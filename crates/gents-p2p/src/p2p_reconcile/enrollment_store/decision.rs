@@ -56,15 +56,33 @@ impl GraphqlEnrollmentStore {
         kind: WireDecisionKind,
         lease: Duration,
     ) -> Result<EnrollmentDecisionOutcome> {
-        self.decide_request_inner(request_id, kind, Some(lease))
+        self.decide_request_inner(request_id, kind, Some(lease), None)
             .await
+    }
+
+    /// Approve `request_id` for `lease` with `sealed_answer`, which the
+    /// caller sealed to the request's sealing key; the request must name
+    /// one. An approval already recorded stands as it is.
+    pub async fn approve_request_with_sealed_answer(
+        &self,
+        request_id: &str,
+        lease: Duration,
+        sealed_answer: String,
+    ) -> Result<EnrollmentDecisionOutcome> {
+        self.decide_request_inner(
+            request_id,
+            WireDecisionKind::Approved,
+            Some(lease),
+            Some(sealed_answer),
+        )
+        .await
     }
 
     pub async fn decide_automatic_renewal(
         &self,
         request_id: &str,
     ) -> Result<EnrollmentDecisionOutcome> {
-        self.decide_request_inner(request_id, WireDecisionKind::Approved, None)
+        self.decide_request_inner(request_id, WireDecisionKind::Approved, None, None)
             .await
     }
 
@@ -73,6 +91,7 @@ impl GraphqlEnrollmentStore {
         request_id: &str,
         kind: WireDecisionKind,
         operator_lease: Option<Duration>,
+        sealed_answer: Option<String>,
     ) -> Result<EnrollmentDecisionOutcome> {
         let _guard = self.decision_lock.lock().await;
         let projection = self.load_projection().await?;
@@ -90,6 +109,17 @@ impl GraphqlEnrollmentStore {
                 kind == WireDecisionKind::Approved,
                 "request {request_id} is already approved"
             );
+            if let Some(expected) = sealed_answer.as_deref() {
+                match active.decision.sealed_answer.as_deref() {
+                    Some(recorded) if recorded == expected => {}
+                    Some(_) => anyhow::bail!(
+                        "request {request_id} is already approved with a different sealed answer"
+                    ),
+                    None => anyhow::bail!(
+                        "request {request_id} is already approved without a sealed answer"
+                    ),
+                }
+            }
             let request = active.request.clone();
             let decision_doc_id = active.decision_doc_id.clone();
             let revision_doc_id = active.revision_doc_id.clone();
@@ -146,6 +176,14 @@ impl GraphqlEnrollmentStore {
         let pending = projection.pending_for_decision(request_id)?;
 
         if kind == WireDecisionKind::Approved {
+            let requests_sealed = pending.request.candidate_sealing_key.is_some()
+                || pending.request.candidate_sealing_kem_key.is_some();
+            if requests_sealed {
+                anyhow::ensure!(
+                    sealed_answer.is_some(),
+                    "request {request_id} requested a sealed answer and cannot be approved without one"
+                );
+            }
             let offer = decode_offer(&pending.request.offer_token)?;
             super::super::enrollment_candidate::verify_offer_live_schema(&self.node, &offer)
                 .await
@@ -220,6 +258,7 @@ impl GraphqlEnrollmentStore {
             authorization_expires_at: authorization_expires_at.clone(),
             decided_at: decided_at.clone(),
             signer_did: self.identity.did().to_string(),
+            sealed_answer,
             admin_sig: Vec::new(),
         };
         decision.admin_sig = self.identity.sign(&decision.signing_payload()).await?;

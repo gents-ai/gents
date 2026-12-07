@@ -209,18 +209,19 @@ fn responses_items(script: &StreamScript, ordinal: usize) -> Vec<(usize, Value)>
                 items.push((index, responses_message(ordinal, &script.text())));
             }
             StreamChunk::Text(_) => {}
-            StreamChunk::Reasoning(reasoning) => items.push((
-                index,
-                json!({
-                    "type": "reasoning", "id": format!("rs_{ordinal}"),
-                    "summary": if reasoning.is_empty() {
-                        json!([])
-                    } else {
-                        json!([{ "type": "summary_text", "text": reasoning }])
-                    },
-                    "encrypted_content": format!("sealed-{ordinal}"),
-                }),
-            )),
+            StreamChunk::Reasoning(reasoning) | StreamChunk::VllmReasoning(reasoning) => items
+                .push((
+                    index,
+                    json!({
+                        "type": "reasoning", "id": format!("rs_{ordinal}"),
+                        "summary": if reasoning.is_empty() {
+                            json!([])
+                        } else {
+                            json!([{ "type": "summary_text", "text": reasoning }])
+                        },
+                        "encrypted_content": format!("sealed-{ordinal}"),
+                    }),
+                )),
             StreamChunk::ToolCall {
                 id,
                 name,
@@ -356,7 +357,7 @@ fn chunk_events(
             let item = &items[output_index].1;
             match chunk {
                 StreamChunk::Text(_) => responses_delta(reply.ordinal, output_index, chunk),
-                StreamChunk::Reasoning(_) => vec![typed(json!({
+                StreamChunk::Reasoning(_) | StreamChunk::VllmReasoning(_) => vec![typed(json!({
                     "type": "response.output_item.done", "output_index": output_index,
                     "item": item,
                 }))],
@@ -391,7 +392,7 @@ fn messages_chunk(index: usize, chunk: &StreamChunk) -> Vec<WireEvent> {
             json!({ "type": "text", "text": "" }),
             vec![json!({ "type": "text_delta", "text": text })],
         ),
-        StreamChunk::Reasoning(reasoning) => (
+        StreamChunk::Reasoning(reasoning) | StreamChunk::VllmReasoning(reasoning) => (
             json!({ "type": "thinking", "thinking": "" }),
             vec![
                 json!({ "type": "thinking_delta", "thinking": reasoning }),
@@ -429,6 +430,9 @@ fn chat_chunk(index: usize, chunk: &StreamChunk) -> Value {
         StreamChunk::Text(content) => json!({ "content": content, "tool_calls": [] }),
         StreamChunk::Reasoning(reasoning) => {
             json!({ "content": null, "reasoning_content": reasoning, "tool_calls": [] })
+        }
+        StreamChunk::VllmReasoning(reasoning) => {
+            json!({ "content": null, "reasoning": reasoning, "tool_calls": [] })
         }
         StreamChunk::ToolCall {
             id,

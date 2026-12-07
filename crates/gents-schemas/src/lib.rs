@@ -255,6 +255,13 @@ pub const AGENT_MEMORY_ALIAS_GUARD_NAME: &str = "AgentMemoryAliasGuard";
 pub const AGENT_MEMORY_ALIAS_GUARD: &str =
     include_str!("../schemas/agent/agent_memory_alias_guard.graphql");
 
+pub const SESSION_SEARCH_CHUNK_NAME: &str = "SessionSearchChunk";
+pub const SESSION_SEARCH_CHUNK: &str =
+    include_str!("../schemas/agent/session_search_chunk.graphql");
+pub const EXTERNAL_IMPORT_CURSOR_NAME: &str = "ExternalImportCursor";
+pub const EXTERNAL_IMPORT_CURSOR: &str =
+    include_str!("../schemas/agent/external_import_cursor.graphql");
+
 pub const ALL: &[&str] = &[
     NODE,
     ACCOUNT_DEVICE_GROUP,
@@ -353,6 +360,8 @@ pub const ALL: &[&str] = &[
     AGENT_MEMORY_OUTCOME,
     AGENT_MEMORY_ALIAS,
     AGENT_MEMORY_ALIAS_GUARD,
+    SESSION_SEARCH_CHUNK,
+    EXTERNAL_IMPORT_CURSOR,
 ];
 
 pub const ALL_COLLECTION_NAMES: &[&str] = &[
@@ -453,6 +462,8 @@ pub const ALL_COLLECTION_NAMES: &[&str] = &[
     AGENT_MEMORY_OUTCOME_NAME,
     AGENT_MEMORY_ALIAS_NAME,
     AGENT_MEMORY_ALIAS_GUARD_NAME,
+    SESSION_SEARCH_CHUNK_NAME,
+    EXTERNAL_IMPORT_CURSOR_NAME,
 ];
 
 /// The discovery and enrollment documents Gents' own routes carry across a

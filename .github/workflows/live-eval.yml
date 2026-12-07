@@ -156,7 +156,15 @@ jobs:
 
       - name: Build gents
         if: steps.probe.outputs.usable == 'true' && env.LIVE_EVAL_SCOPE == 'ladder'
-        run: cargo build --locked --profile fast-dev -p gents-cli --bin gents -p gents-fs-runner --bin gents-fs-runner
+        run: |
+          set -euo pipefail
+          packs="${LIVE_EVAL_DIR}/core-packs"
+          GENTS_CORE_PACKS_DIR="${packs}" \
+            cargo build --locked --profile fast-dev -p gents-cli --bin gents
+          env -u CARGO_TARGET_DIR make core-packs CORE_PACKS_DIR="${packs}" \
+            CORE_PACK_TOOL="${CARGO_TARGET_DIR}/fast-dev/gents"
+          GENTS_CORE_PACKS_DIR="${packs}" GENTS_REQUIRE_CORE_PACKS=1 \
+            cargo build --locked --profile fast-dev -p gents-cli --bin gents -p gents-fs-runner --bin gents-fs-runner
 
       - name: Run the live Engineer eval
         if: steps.probe.outputs.usable == 'true'

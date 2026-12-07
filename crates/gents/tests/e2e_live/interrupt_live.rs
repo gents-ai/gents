@@ -478,6 +478,7 @@ async fn configure_live_interrupt(actors: &RequestActors, target: &InferenceTarg
                 .to_string(),
         ),
         tools_id: None,
+        message_time_mode: None,
         compaction_id: None,
         skill_ids: Vec::new(),
         tags: Vec::new(),

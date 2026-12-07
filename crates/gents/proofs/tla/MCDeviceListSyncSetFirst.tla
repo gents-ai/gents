@@ -1,0 +1,3 @@
+---- MODULE MCDeviceListSyncSetFirst ----
+EXTENDS DeviceListSync
+====

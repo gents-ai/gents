@@ -1,16 +1,10 @@
 {
   "install": {
     "documents": [
-      "Skill/automate",
-      "Skill/control-access",
-      "Skill/design-data",
-      "Skill/design-page",
-      "Skill/exact-rules",
-      "Skill/import-data",
-      "Skill/package-or-install",
-      "Skill/plan-app",
-      "Skill/troubleshoot",
-      "Skill/use-helpers"
+      "Skill/gents::automation",
+      "Skill/gents::packs",
+      "Skill/gents::pages",
+      "Skill/gents::plugins"
     ],
     "slots": [],
     "dependencies": []

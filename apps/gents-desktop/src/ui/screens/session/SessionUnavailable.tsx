@@ -142,7 +142,7 @@ export function sessionReport(
   return [
     `Session: ${sessionId ?? "none"}`,
     `Node: ${node ? `${nameOf(node)} (${nodeDid})` : (nodeDid ?? "none")}${node ? "" : " (not on this app's list)"}`,
-    ...(answer ? [`Answer: ${answer.replace(/^BridgeInvokeError: /, "")}`] : []),
+    ...(answer ? [`Answer: ${answer}`] : []),
   ].join("\n");
 }
 

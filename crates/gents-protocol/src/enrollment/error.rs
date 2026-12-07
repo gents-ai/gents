@@ -34,6 +34,17 @@ pub enum EnrollmentError {
     OfferFieldTooLarge { name: &'static str },
     #[error("invalid enrollment request signature length")]
     RequestSignatureLength,
+    #[error("request sealing key is not a hexadecimal X25519 public key")]
+    RequestSealingKeyMalformed,
+    #[error("enrollment request version {version} requires the {algorithm} sealing key")]
+    RequestSealingKeyMissing {
+        version: u8,
+        algorithm: &'static str,
+    },
+    #[error("request ML-KEM-768 sealing key is not canonical base64 of the required length")]
+    RequestSealingKemKeyMalformed,
+    #[error("request listen address is not a dialable socket address")]
+    RequestListenMalformed,
     #[error("request issuance is outside the signed offer window")]
     RequestOutsideOfferWindow,
     #[error("unsupported operator decision command version {version}")]
@@ -106,6 +117,12 @@ pub enum EnrollmentError {
     DecisionSignatureLength,
     #[error("decision is outside the signed request window")]
     DecisionOutsideRequestWindow,
+    #[error("only an approval carries a sealed answer")]
+    SealedAnswerOnDenial,
+    #[error("an approval of a request carrying sealing keys must carry a sealed answer")]
+    SealedAnswerRequired,
+    #[error("sealed answer is empty or exceeds the size limit")]
+    SealedAnswerSize,
     #[error("unsupported authorization revision version {version}")]
     UnsupportedRevisionVersion { version: u8 },
     #[error("authorization revision requires an approved decision")]

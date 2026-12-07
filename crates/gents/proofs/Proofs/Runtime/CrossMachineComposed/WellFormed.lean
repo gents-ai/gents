@@ -145,6 +145,9 @@ theorem allToolsCoherent_preserved
     | interrupt_backend_wait _ _ _ h_post =>
       exact coherent_of_request_clock_eq (h_coherent tool h_in_pre h_live) h_requestId
         (by simp [h_post]) (by simp [h_post])
+    | fail_backend_wait_agent_gone _ _ h_post =>
+      exact coherent_of_request_clock_eq (h_coherent tool h_in_pre h_live) h_requestId
+        (by simp [h_post]) (by simp [h_post])
     | expire_backend_wait _ _ _ _ h_post =>
       exact coherent_of_request_clock_eq (h_coherent tool h_in_pre h_live) h_requestId
         (by simp [h_post]) (by simp [h_post])
@@ -340,6 +343,8 @@ theorem noToolsBeforeProcessing_preserved
     | expire_resuming _ _ _ _ h_post =>
       simp [h_post]
     | interrupt_backend_wait _ _ _ h_post =>
+      simp [h_post]
+    | fail_backend_wait_agent_gone _ _ h_post =>
       simp [h_post]
     | expire_backend_wait _ _ _ _ h_post =>
       simp [h_post]

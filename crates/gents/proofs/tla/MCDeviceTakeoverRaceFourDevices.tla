@@ -1,0 +1,3 @@
+---- MODULE MCDeviceTakeoverRaceFourDevices ----
+EXTENDS DeviceTakeoverRace
+====

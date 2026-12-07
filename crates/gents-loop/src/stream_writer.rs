@@ -37,6 +37,7 @@ impl PendingOutput {
 pub struct CanonicalPublishedTurn<Accepted> {
     pub message_doc_id: String,
     pub accepted_tools: Vec<Accepted>,
+    pub message_time: Option<gents_protocol::message_time::MessageTime>,
 }
 
 pub trait CanonicalStreamWriter<L>: StreamWriter
@@ -51,6 +52,16 @@ where
         key: &str,
         message: &Message,
     ) -> impl std::future::Future<Output = Result<String, Self::Error>> + Send;
+
+    fn authored_message_time(
+        &self,
+        _lifecycle: &L,
+        _message_doc_id: &str,
+    ) -> impl std::future::Future<
+        Output = Result<Option<gents_protocol::message_time::MessageTime>, Self::Error>,
+    > + Send {
+        async { Ok(None) }
+    }
 
     /// Atomically validates and publishes one candidate; `None` fences a stale
     /// candidate and its remaining ordered batch out of provider input.

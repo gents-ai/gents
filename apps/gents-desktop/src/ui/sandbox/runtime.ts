@@ -183,6 +183,7 @@ export function createSandboxRuntime(
     selectedSessionId: null,
   };
   /* the node the page last heard of as the selection */
+  let dataNodeDid: string | null | undefined;
   let announcedNode: string | null = null;
   let storage: Record<string, unknown> = {};
   const callbacks = new Map<string, (...args: unknown[]) => unknown>();
@@ -458,6 +459,11 @@ export function createSandboxRuntime(
       },
       os,
       data: {
+        get nodeDid() {
+          return dataNodeDid === undefined
+            ? ((shell.selectedDeployment as UxDeployment | null)?.nodeDid ?? null)
+            : dataNodeDid;
+        },
         watch: async (surface, tool, args, listener) => {
           const id = `watch${nextId++}`;
           dataWatches.set(id, listener);
@@ -510,6 +516,7 @@ export function createSandboxRuntime(
       case "init": {
         storage = message.storage;
         shell = message.shell;
+        dataNodeDid = message.dataNodeDid;
         announcedNode =
           (shell.selectedDeployment as UxDeployment | null)?.nodeDid ?? null;
         applyTheme(message.theme);
@@ -596,9 +603,18 @@ export function createSandboxRuntime(
         }
         return;
       }
-      case "data-watch-closed":
+      case "data-watch-closed": {
+        const listener = dataWatches.get(message.id);
         dataWatchStops.get(message.id)?.();
+        if (listener && message.reason) {
+          try {
+            listener({ kind: "error", message: message.reason });
+          } catch (error) {
+            log("error", `data watch listener threw: ${String(error)}`);
+          }
+        }
         return;
+      }
       case "shell": {
         shell = message.shell;
         const current =

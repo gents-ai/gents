@@ -272,6 +272,7 @@ pub async fn promote(
         wire: Vec::new(),
         expect_digest: None,
         root_agents: None,
+        move_pin_tools: Vec::new(),
         explicit: true,
     };
     let installed = async {

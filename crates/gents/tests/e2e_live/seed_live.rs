@@ -147,6 +147,7 @@ async fn configure_seed_and_compaction(
                         description: None,
                         system_prompt: None,
                         tools_id: None,
+                        message_time_mode: None,
                         compaction_id: None,
                         skill_ids: Vec::new(),
                         tags: Vec::new(),

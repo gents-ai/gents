@@ -237,7 +237,7 @@ export type DesktopCommands = {
   desktop_operations_snapshot: { args: { request: DesktopOperationsSnapshotRequest }; result: DesktopOperationsSnapshot };
   desktop_pack_info: { args: { package: string; registry?: string | null }; result: PackInfoView };
   desktop_pack_install: { args: { request: PackInstallRequest }; result: PackInstallView };
-  desktop_pack_installed: { args: { registry?: string | null }; result: InstalledPacksView };
+  desktop_pack_installed: { args: { nodeDid?: string | null; registry?: string | null }; result: InstalledPacksView };
   desktop_pack_login: { args: { token: string; registry?: string | null }; result: PackLoginView };
   desktop_pack_logout: { args: { registry?: string | null }; result: PackLogoutView };
   desktop_pack_plugin_bind: { args: { request: PluginBindRequest }; result: PackPluginBindingView };

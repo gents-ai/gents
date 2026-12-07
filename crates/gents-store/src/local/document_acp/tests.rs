@@ -73,8 +73,16 @@ fn admission_matches_the_lean_model() {
                     store.path(),
                     &Deployment {
                         consensus_key: "recorded".into(),
+                        keys: Some(super::HeldKeys::Sealed),
                         connection: Default::default(),
                         transport: None,
+                        listen: None,
+                        interface: None,
+                        dialable: None,
+                        devices: Vec::new(),
+                        membership: None,
+                        pending: None,
+                        pending_handover: None,
                     },
                 )
                 .unwrap();
@@ -381,7 +389,35 @@ fn what_a_person_reads_names_no_internals() {
             what: "consensus key",
         },
         DocumentAcpError::DeploymentMissing { path: path.clone() },
-        DocumentAcpError::DeploymentReplaced { path },
+        DocumentAcpError::DeploymentReplaced { path: path.clone() },
+        DocumentAcpError::OldEmbeddedHome { path },
+        DocumentAcpError::KeysLocked { code: -25308 },
+        DocumentAcpError::KeysUnreadable("unreadable".into()),
+        DocumentAcpError::KeysMissing,
+        DocumentAcpError::PairingRequired,
+        DocumentAcpError::NotShared,
+        DocumentAcpError::NotActive,
+        DocumentAcpError::AccountKeyElsewhere,
+        DocumentAcpError::PairingNotRegistered,
+        DocumentAcpError::NotPaired("restart failed".into()),
+        DocumentAcpError::PairingDamaged,
+        DocumentAcpError::PairingUnsealed,
+        DocumentAcpError::PairingWrongKey,
+        DocumentAcpError::PairingNotOpened,
+        DocumentAcpError::PairingMismatch,
+        DocumentAcpError::PairingNotFromActive,
+        DocumentAcpError::PairingOtherAccount,
+        DocumentAcpError::PairingTooLarge,
+        DocumentAcpError::PairingWithoutAddress,
+        DocumentAcpError::DevicesDamaged,
+        DocumentAcpError::ListenerTaken,
+        DocumentAcpError::PortHeld { port: 7001 },
+        DocumentAcpError::TooManyDevices,
+        DocumentAcpError::HomeMoving,
+        DocumentAcpError::HomeStopped,
+        DocumentAcpError::KeysDamaged,
+        DocumentAcpError::KeysNotKept("not kept".into()),
+        DocumentAcpError::KeysNotCreated("not created".into()),
     ];
     let delegation = [crate::config_client::DelegationError::AudienceUnavailable];
     let read = refusals
@@ -401,6 +437,7 @@ fn what_a_person_reads_names_no_internals() {
         for internal in [
             "vera",
             "defradb",
+            "pinc",
             "acp",
             "delegation",
             "audience",
@@ -416,15 +453,244 @@ fn what_a_person_reads_names_no_internals() {
 }
 
 #[test]
+fn started_node_acceptance_matches_the_lean_model() {
+    gents_lean_vocab::families::document_acp_choice_accepts_deployment::replay(|input| {
+        super::accepts_deployment(input.external, input.hosted, input.same_deployment)
+    });
+}
+
+#[test]
 fn policy_ids_match_the_lean_model() {
     gents_lean_vocab::families::document_acp_choice_policy_ids::replay::<super::PolicyIds, Provider>(
         |input| super::policy_ids(document_acp(input.provider)),
     );
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RecordLayout {
+    Current,
+    OldExternalHost,
+    OldExternalFollower,
+    OldEmbeddedRole,
+    OldSoloMissingKeys,
+    DamagedSharedMissingKeys,
+    Malformed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RecordCompatibility {
+    Compatible,
+    OtherVersion,
+    Corrupt,
+}
+
 #[test]
-fn deployment_role_and_anchor_match_the_model() {
-    gents_lean_vocab::families::document_acp_choice_accepts_deployment::replay(|input| {
-        super::accepts_deployment(input.follows, input.hosted, input.same_anchor)
+fn record_compatibility_matches_the_lean_model() {
+    use gents_protocol::operations::install_repair::IncompatibleStoreKind;
+    gents_lean_vocab::families::document_acp_choice_record_compatibility::replay::<
+        RecordCompatibility,
+        RecordLayout,
+    >(|input| {
+        let store = tempfile::tempdir().unwrap();
+        let bytes = match input.record_layout {
+            RecordLayout::Current => serde_json::to_vec(&Deployment {
+                consensus_key: "recorded".into(),
+                keys: Some(super::HeldKeys::Sealed),
+                connection: Default::default(),
+                transport: None,
+                listen: None,
+                interface: None,
+                dialable: None,
+                devices: Vec::new(),
+                membership: None,
+                pending: None,
+                pending_handover: None,
+            })
+            .unwrap(),
+            RecordLayout::OldExternalHost => serde_json::to_vec(&serde_json::json!({
+                "consensus_key": "recorded",
+                "connection": {
+                    "role": "externalhost",
+                    "rpc_urls": ["http://127.0.0.1:26657"],
+                    "deployment": 1,
+                    "consensus_key": "recorded"
+                }
+            }))
+            .unwrap(),
+            RecordLayout::OldExternalFollower => serde_json::to_vec(&serde_json::json!({
+                "consensus_key": "recorded",
+                "connection": {
+                    "role": "externalfollower",
+                    "rpc_urls": ["http://127.0.0.1:26657"]
+                }
+            }))
+            .unwrap(),
+            RecordLayout::OldEmbeddedRole => serde_json::to_vec(&serde_json::json!({
+                "consensus_key": "recorded",
+                "connection": {
+                    "role": "host",
+                    "account": "did:key:z6MkAccount"
+                }
+            }))
+            .unwrap(),
+            RecordLayout::OldSoloMissingKeys => serde_json::to_vec(&serde_json::json!({
+                "consensus_key": "recorded",
+                "connection": { "role": "solo" }
+            }))
+            .unwrap(),
+            RecordLayout::DamagedSharedMissingKeys => serde_json::to_vec(&serde_json::json!({
+                "consensus_key": "recorded",
+                "connection": {
+                    "role": "shared",
+                    "account": "did:key:z6MkAccount",
+                    "device": { "part": "active" }
+                }
+            }))
+            .unwrap(),
+            RecordLayout::Malformed => b"{not-valid-json".to_vec(),
+        };
+        let path = store.path().join(super::DEPLOYMENT_RECORD);
+        std::fs::write(&path, &bytes).unwrap();
+        let before_entries: std::collections::BTreeSet<_> = std::fs::read_dir(store.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        let outcome = match super::recorded_deployment(store.path()) {
+            Ok(Some(_)) => RecordCompatibility::Compatible,
+            Ok(None) => panic!("{input:?}: expected a recorded deployment"),
+            Err(error) => match error.refusal() {
+                Some(IncompatibleStoreKind::OtherVersionSchema) => {
+                    RecordCompatibility::OtherVersion
+                }
+                Some(IncompatibleStoreKind::UnsupportedOrCorrupt) => RecordCompatibility::Corrupt,
+                other => panic!("{input:?}: unexpected refusal {other:?} ({error})"),
+            },
+        };
+        if outcome != RecordCompatibility::Compatible {
+            assert!(super::state_reach(
+                store.path(),
+                "did:key:z6MkOwn",
+                super::StatedReach::default()
+            )
+            .is_err());
+        }
+        let after_entries: std::collections::BTreeSet<_> = std::fs::read_dir(store.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            after_entries, before_entries,
+            "compatibility refusal must not create lock or staging files"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            bytes,
+            "refusal leaves the home record untouched"
+        );
+        outcome
     });
+}
+
+#[test]
+fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+    let store = tempfile::tempdir().unwrap();
+    let initial_listen = SocketAddr::from((Ipv4Addr::LOCALHOST, 4100));
+    let account =
+        identity::Did::new("did:key:z6MkoAccount0000000000000000000000000000000000000").unwrap();
+    let own_device = super::HomeDevice {
+        key: "00".repeat(32),
+        address: initial_listen,
+        peer_address: None,
+        peer_address_written: None,
+        node: "did:key:z6MkOwn".into(),
+        node_document: None,
+        part: super::DevicePart::Active,
+        hub: None,
+        replaced: Vec::new(),
+    };
+    record(
+        store.path(),
+        &Deployment {
+            consensus_key: "recorded".into(),
+            keys: Some(super::HeldKeys::Sealed),
+            connection: super::VeraConnection::Shared {
+                account,
+                device: super::SharedDevice::Active,
+            },
+            transport: None,
+            listen: Some(initial_listen),
+            interface: None,
+            dialable: None,
+            devices: vec![own_device],
+            membership: None,
+            pending: None,
+            pending_handover: None,
+        },
+    )
+    .unwrap();
+
+    let data = store.path().to_path_buf();
+    let dialable = SocketAddr::from((Ipv4Addr::new(203, 0, 113, 9), 7400));
+    let hub = "peer1@203.0.113.9:9172".to_owned();
+    std::thread::scope(|scope| {
+        let data_a = data.clone();
+        let a = scope.spawn(move || {
+            for index in 1..=20u16 {
+                super::list_device(
+                    &data_a,
+                    super::HomeDevice {
+                        key: format!("{index:064x}"),
+                        address: SocketAddr::from((Ipv4Addr::LOCALHOST, 5000 + index)),
+                        peer_address: None,
+                        peer_address_written: None,
+                        node: format!("did:key:z6MkBackup{index}"),
+                        node_document: None,
+                        part: super::DevicePart::Backup,
+                        hub: None,
+                        replaced: Vec::new(),
+                    },
+                )
+                .unwrap();
+            }
+        });
+        let data_b = data.clone();
+        let b = scope.spawn(move || {
+            for _ in 0..20 {
+                super::state_reach(
+                    &data_b,
+                    "did:key:z6MkOwn",
+                    super::StatedReach {
+                        interface: Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))),
+                        address: Some(dialable),
+                    },
+                )
+                .unwrap();
+            }
+        });
+        let data_c = data.clone();
+        let hub_c = hub.clone();
+        let c = scope.spawn(move || {
+            for _ in 0..20 {
+                super::list_own_hub(&data_c, "did:key:z6MkOwn", Some(hub_c.clone())).unwrap();
+            }
+        });
+        a.join().unwrap();
+        b.join().unwrap();
+        c.join().unwrap();
+    });
+
+    let final_record = super::recorded_deployment(store.path()).unwrap().unwrap();
+    assert_eq!(final_record.dialable, Some(dialable));
+    assert_eq!(final_record.devices.len(), 21);
+    let own = final_record
+        .devices
+        .iter()
+        .find(|device| device.node == "did:key:z6MkOwn")
+        .unwrap();
+    assert_eq!(own.address, dialable);
+    assert_eq!(own.hub.as_deref(), Some(hub.as_str()));
 }

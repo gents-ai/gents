@@ -37,6 +37,7 @@ async fn install(home: &Path, package: String) -> anyhow::Result<Value> {
         wire: Vec::new(),
         expect_digest: None,
         root_agents: None,
+        move_pin_tools: Vec::new(),
         explicit: true,
     }))
     .await

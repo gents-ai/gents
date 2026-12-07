@@ -260,6 +260,7 @@ gate-run:
 gate-selftest:
 	python3 scripts/ci/test_gate.py
 	bash scripts/tests/macos-linker-cache.test.sh
+	python3 scripts/test-check-ios-provisioning.py
 
 .PHONY: tla-traces
 tla-traces:

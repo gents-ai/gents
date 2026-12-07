@@ -397,7 +397,7 @@ pub async fn wait_for_runtime_ready(node: &EmbeddedNode, node_did: &str) -> Resu
     wait_for_runtime_ready_within(node, node_did, RUNTIME_READY_TIMEOUT).await
 }
 
-async fn wait_for_runtime_ready_within(
+pub(crate) async fn wait_for_runtime_ready_within(
     node: &EmbeddedNode,
     node_did: &str,
     ready_timeout: Duration,
@@ -412,7 +412,10 @@ async fn wait_for_runtime_ready_within(
                 && snapshot.reconcile_phase == "idle"
                 && snapshot.active_generation >= 1
                 && readiness.as_ref().is_some_and(|readiness| {
-                    readiness.process_state.accepts_work()
+                    // A router that failed terminally admits no work until
+                    // the process restarts, whatever the row's agents say.
+                    !readiness.router_failed
+                        && readiness.process_state.accepts_work()
                         && readiness.agents.iter().any(|agent| {
                             agent.state
                                 == gents_protocol::node_readiness::AgentReadinessState::Ready

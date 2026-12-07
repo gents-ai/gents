@@ -62,7 +62,8 @@ pub use execution_lease::revoke_execution_preserving_output_at_with_access;
 pub use execution_lease::terminalize_owned_at_with_access;
 pub use execution_lease::{
     stage_revoke_execution_preserving_output, stage_supersede_parked_execution,
-    terminalize_parked_request, ExecutionOwnershipLost, RequestExecutionLease,
+    terminalize_parked_request, terminalize_unassigned_parked_request, ExecutionOwnershipLost,
+    RequestExecutionLease,
 };
 pub use execution_lease::{RequestTerminalOutcome, TerminalizeResult};
 pub(crate) use gents_loop::execution_policy;

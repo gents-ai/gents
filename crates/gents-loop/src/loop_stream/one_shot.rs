@@ -446,6 +446,7 @@ where
                     turn,
                     attempt,
                     message,
+                    ..
                 } => {
                     if auxiliary_enabled {
                         let identity = active_auxiliary.ok_or(OneShotError::TurnWithoutSource)?;

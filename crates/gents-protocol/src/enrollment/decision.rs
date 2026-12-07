@@ -5,7 +5,7 @@ use super::error::{EnrollmentError, Result};
 use super::request::EnrollmentRequestRecord;
 use super::{
     DECISION_SIGNATURE_DOMAIN, ENROLLMENT_PROTOCOL_VERSION,
-    MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+    MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS, MAX_SEALED_ANSWER_CHARACTERS,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +53,20 @@ pub struct EnrollmentDecisionRecord {
     pub authorization_expires_at: String,
     pub decided_at: String,
     pub signer_did: String,
+    /// What an approval seals to the request's sealing key, in standard
+    /// base64; only the candidate holding the key's private half opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_answer: Option<String>,
     pub admin_sig: Vec<u8>,
+}
+
+/// The signed fields of a decision's sealed answer. A decision without one,
+/// as every decision written before it existed, signs and verifies as before.
+pub fn sealed_answer_fields(sealed: Option<&str>) -> Vec<&str> {
+    match sealed {
+        None => Vec::new(),
+        Some(sealed) => vec!["sealed-answer-v1", sealed],
+    }
 }
 
 impl EnrollmentDecisionRecord {
@@ -77,7 +90,9 @@ impl EnrollmentDecisionRecord {
                 &self.authorization_expires_at,
                 &self.decided_at,
                 &self.signer_did,
-            ],
+            ]
+            .into_iter()
+            .chain(sealed_answer_fields(self.sealed_answer.as_deref())),
         )
     }
 
@@ -146,6 +161,28 @@ impl EnrollmentDecisionRecord {
                 )?;
             }
         }
+        let request_has_keys =
+            request.candidate_sealing_key.is_some() || request.candidate_sealing_kem_key.is_some();
+        match (
+            &self.decision,
+            request_has_keys,
+            self.sealed_answer.as_deref(),
+        ) {
+            (EnrollmentDecisionKind::Denied, _, Some(_)) => {
+                return Err(EnrollmentError::SealedAnswerOnDenial);
+            }
+            (EnrollmentDecisionKind::Approved, true, None) => {
+                return Err(EnrollmentError::SealedAnswerRequired);
+            }
+            (EnrollmentDecisionKind::Approved, _, Some(sealed)) => {
+                request.sealing_keys(true)?;
+                if sealed.is_empty() || sealed.len() > MAX_SEALED_ANSWER_CHARACTERS {
+                    return Err(EnrollmentError::SealedAnswerSize);
+                }
+            }
+            (EnrollmentDecisionKind::Approved, false, None)
+            | (EnrollmentDecisionKind::Denied, _, None) => {}
+        }
         if self.authorization_sequence > i64::MAX as u64 {
             return Err(EnrollmentError::DecisionSequenceOverflow);
         }
@@ -170,4 +207,155 @@ pub fn derive_decision_id(request_id: &str, request_digest: &str) -> String {
             &[request_id, request_digest],
         )
     )
+}
+
+#[cfg(test)]
+mod sealed_answer_tests {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+    use super::*;
+
+    fn request(sealing_key: Option<String>) -> EnrollmentRequestRecord {
+        EnrollmentRequestRecord {
+            protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+            request_id: "enroll-request".into(),
+            request_digest: "digest".into(),
+            offer_id: "offer".into(),
+            offer_token: "token".into(),
+            challenge: "challenge".into(),
+            network_id: "network".into(),
+            admin_did: "did:key:admin".into(),
+            server_peer: "server".into(),
+            candidate_did: "did:key:candidate".into(),
+            candidate_peer: "peer".into(),
+            candidate_name: None,
+            candidate_sealing_kem_key: sealing_key
+                .as_ref()
+                .map(|_| STANDARD.encode([0; crate::enrollment::SEALING_KEM_KEY_BYTES])),
+            candidate_sealing_key: sealing_key,
+            candidate_listen: None,
+            candidate_ticket: "ticket".into(),
+            owner_node_did: "did:key:owner".into(),
+            profile: "client".into(),
+            client_nonce: "nonce".into(),
+            issued_at: "2030-01-01T00:00:00Z".into(),
+            expires_at: "2030-01-01T01:00:00Z".into(),
+            candidate_sig: vec![1; 64],
+        }
+    }
+
+    fn approval(
+        request: &EnrollmentRequestRecord,
+        sealed: Option<String>,
+    ) -> EnrollmentDecisionRecord {
+        EnrollmentDecisionRecord {
+            protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+            decision_id: derive_decision_id(&request.request_id, &request.request_digest),
+            request_id: request.request_id.clone(),
+            request_digest: request.request_digest.clone(),
+            network_id: request.network_id.clone(),
+            admin_did: request.admin_did.clone(),
+            candidate_did: request.candidate_did.clone(),
+            candidate_peer: request.candidate_peer.clone(),
+            owner_node_did: request.owner_node_did.clone(),
+            decision: EnrollmentDecisionKind::Approved,
+            authorization_sequence: 1,
+            authorization_expires_at: "2030-01-02T00:00:00Z".into(),
+            decided_at: "2030-01-01T00:01:00Z".into(),
+            signer_did: request.admin_did.clone(),
+            sealed_answer: sealed,
+            admin_sig: vec![2; 64],
+        }
+    }
+
+    #[test]
+    fn a_decision_without_an_answer_signs_the_version_and_decision_fields() {
+        let request = request(None);
+        let decision = approval(&request, None);
+        let expected = canonical_domain_payload(
+            DECISION_SIGNATURE_DOMAIN,
+            [
+                "3",
+                &decision.decision_id,
+                "enroll-request",
+                "digest",
+                "network",
+                "did:key:admin",
+                "did:key:candidate",
+                "peer",
+                "did:key:owner",
+                "approved",
+                "1",
+                "2030-01-02T00:00:00Z",
+                "2030-01-01T00:01:00Z",
+                "did:key:admin",
+            ],
+        );
+        assert_eq!(decision.signing_payload(), expected);
+        decision.validate_against_request(&request).unwrap();
+    }
+
+    #[test]
+    fn the_answer_binds_the_signature_payload() {
+        let request = request(Some("ab".repeat(32)));
+        let without = approval(&request, None);
+        let first = approval(&request, Some("Zmlyc3Q=".into()));
+        let second = approval(&request, Some("c2Vjb25k".into()));
+        assert_ne!(without.signing_payload(), first.signing_payload());
+        assert_ne!(first.signing_payload(), second.signing_payload());
+        first.validate_against_request(&request).unwrap();
+    }
+
+    #[test]
+    fn only_an_approval_of_a_keyed_request_carries_a_bounded_answer() {
+        let keyed = request(Some("ab".repeat(32)));
+        let mut denial = approval(&keyed, Some("Zmlyc3Q=".into()));
+        denial.decision = EnrollmentDecisionKind::Denied;
+        denial.authorization_sequence = 0;
+        denial.authorization_expires_at = denial.decided_at.clone();
+        assert!(matches!(
+            denial.validate_against_request(&keyed),
+            Err(EnrollmentError::SealedAnswerOnDenial)
+        ));
+
+        let unkeyed = request(None);
+        assert!(matches!(
+            approval(&unkeyed, Some("Zmlyc3Q=".into())).validate_against_request(&unkeyed),
+            Err(EnrollmentError::RequestSealingKeyMissing {
+                version: ENROLLMENT_PROTOCOL_VERSION,
+                algorithm: "ML-KEM-768"
+            })
+        ));
+
+        for size in [0, MAX_SEALED_ANSWER_CHARACTERS + 1] {
+            assert!(matches!(
+                approval(&keyed, Some("A".repeat(size))).validate_against_request(&keyed),
+                Err(EnrollmentError::SealedAnswerSize)
+            ));
+        }
+        assert!(matches!(
+            approval(&keyed, None).validate_against_request(&keyed),
+            Err(EnrollmentError::SealedAnswerRequired)
+        ));
+        approval(&keyed, Some("A".repeat(MAX_SEALED_ANSWER_CHARACTERS)))
+            .validate_against_request(&keyed)
+            .unwrap();
+    }
+
+    #[test]
+    fn sealed_decision_validity_matches_the_lean_model() {
+        gents_lean_vocab::families::enrollment_candidate_sealing_keys_decision_valid::replay(
+            |input| {
+                let req = request(input.request_has_keys.then(|| "ab".repeat(32)));
+                let answer = input.decision_has_answer.then(|| "Zmlyc3Q=".to_owned());
+                let mut decision = approval(&req, answer);
+                if !input.approved {
+                    decision.decision = EnrollmentDecisionKind::Denied;
+                    decision.authorization_sequence = 0;
+                    decision.authorization_expires_at = decision.decided_at.clone();
+                }
+                decision.validate_against_request(&req).is_ok()
+            },
+        );
+    }
 }

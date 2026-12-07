@@ -70,7 +70,11 @@ inductive Fence where
   | commonWrite (doc : Doc)
   /-- The decider reads, by document id, a document the writer writes. -/
   | pointRead (doc : Doc)
-  /-- Both insert one value of a unique index. -/
+  /-- Both insert one value of a unique index. A composite index treats the
+  whole tuple as one value. ToolServiceHealthState uses (node DID, service
+  ID), so only two writes of the same pair contend on this fence. Its native
+  collection is runtime-local, which excludes replicated merge from this
+  invariant. -/
   | uniqueIndex (value : UniqueValue)
   deriving DecidableEq, Repr
 

@@ -154,7 +154,7 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                         .cloned();
                     let to_issue = match &existing {
                         Some(receipt) if receipt.withdrawn => Vec::new(),
-                        Some(receipt) => receipt.tuples.clone(),
+                        Some(receipt) => plan_reissue(receipt),
                         None => {
                             let member_held: Vec<_> = held
                                 .iter()
@@ -325,6 +325,70 @@ fn withdrawal_plan_retires_only_the_live_receipt_for_its_request() {
         planned.tuples.is_empty(),
         "b still accounts for every tuple"
     );
+}
+
+/// A receipt an earlier build wrote, naming a permission this build no longer
+/// derives, is withdrawn in full by either revocation and reissues only what is
+/// still derived (Lean `retiredCases`).
+#[test]
+fn receipts_naming_retired_permissions_replay_lean() {
+    use gents_lean_vocab::families::enrollment_grant_traces_retired_cases as retired;
+    retired::replay(|input| {
+        let receipt = EnrollmentGrantReceipt {
+            doc_id: "receipt".to_owned(),
+            request_id: "request".to_owned(),
+            member_did: "member".to_owned(),
+            tuples: input
+                .recorded
+                .iter()
+                .map(|name| EnrollmentGrantTuple::parse(name).unwrap())
+                .collect(),
+            withdrawn: false,
+            owed: false,
+            restore: false,
+        };
+        let receipts = [receipt.clone()];
+        let owned = |tuples: Vec<EnrollmentGrantTuple>| -> Vec<String> {
+            names(&tuples).into_iter().map(str::to_owned).collect()
+        };
+        match input.action.as_str() {
+            "reissue" => retired::RetiredOutput {
+                withdrawn: Vec::new(),
+                reissued: owned(plan_reissue(&receipt)),
+            },
+            "revoke" => retired::RetiredOutput {
+                withdrawn: owned(plan_withdrawal(&receipt, &receipts)),
+                reissued: Vec::new(),
+            },
+            _ => retired::RetiredOutput {
+                withdrawn: owned(plan_membership_withdrawal("member", &receipts)),
+                reissued: Vec::new(),
+            },
+        }
+    });
+}
+
+#[test]
+fn a_receipt_naming_a_retired_permission_decodes_and_an_unknown_name_is_refused() {
+    let row = |tuples: Value| {
+        json!({
+            "_docID": "doc", "request_id": "request", "member_did": "member",
+            "tuples": tuples, "withdrawn_at": null, "withdrawal_owed_at": null,
+            "restoration_owed_at": null,
+        })
+    };
+    let decoded = decode_receipt(&row(json!(["node-administrator", "get-nac-status"]))).unwrap();
+    assert_eq!(
+        decoded.tuples,
+        [
+            EnrollmentGrantTuple::NodeAdministrator,
+            EnrollmentGrantTuple::Permission(NodePermission::NacStatus),
+        ]
+    );
+    assert!(matches!(
+        decode_receipt(&row(json!(["not-a-permission"]))),
+        Err(EnrollmentGrantError::MalformedReceipt(_))
+    ));
 }
 
 #[test]

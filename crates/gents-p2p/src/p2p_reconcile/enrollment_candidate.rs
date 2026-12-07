@@ -12,7 +12,7 @@ use defra_node::Node as EmbeddedNode;
 use defra_p2p_adapter::{P2POperations, P2pDocumentRequest, ReplicationFilter, TransportPeerId};
 use gents_protocol::enrollment::{
     decode_offer, derive_enrollment_id, enrollment_schema_fingerprint, EnrollmentOfferRecord,
-    EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
+    EnrollmentRequestRecord, EnrollmentSealingKeys, ENROLLMENT_PROTOCOL_VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Map};
@@ -129,7 +129,7 @@ pub async fn request_renewal_offer(
     Ok(intent)
 }
 
-const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
+const REQUEST_FIELDS: &str = "_docID protocol_version request_id request_digest offer_id offer_token challenge network_id admin_did server_peer candidate_did candidate_peer candidate_name candidate_sealing_key candidate_sealing_kem_key candidate_listen candidate_ticket owner_node_did profile client_nonce issued_at expires_at candidate_sig";
 
 /// Author (or reuse) this node's request for `offer_token` and deliver it to
 /// the offering server, whose operator then decides it.
@@ -138,10 +138,32 @@ pub async fn request_enrollment(
     identity: &dyn NodeIdentity,
     offer_token: &str,
 ) -> Result<EnrollmentRequestRecord> {
+    request_enrollment_sealed_to(node, identity, offer_token, None, None).await
+}
+
+/// [`request_enrollment`] naming `sealing_key`, the public half of a
+/// one-time hybrid X25519 and ML-KEM-768 key, so an approval can seal
+/// what this node receives to it, and `listen`, the address this device's
+/// node listens on for the account's other devices. A request this node
+/// already made for the offer under another key or address, or none, cannot
+/// receive it: that is refused, and the device asks for a new invitation.
+pub async fn request_enrollment_sealed_to(
+    node: &Arc<EmbeddedNode>,
+    identity: &dyn NodeIdentity,
+    offer_token: &str,
+    sealing_key: Option<EnrollmentSealingKeys>,
+    listen: Option<std::net::SocketAddr>,
+) -> Result<EnrollmentRequestRecord> {
+    let listen = listen.map(|address| address.to_string());
     let p2p = crate::node_access::operations(node).context("this node has no P2P transport")?;
     let offer = decode_offer(offer_token).context("decoding server enrollment offer")?;
     verify_enrollment_offer(&p2p, identity, &offer).await?;
-    verify_offer_live_schema(node, &offer).await?;
+    // A sealed pairing request bootstraps a joining device that has not yet
+    // initialized the shared home's replicated schema; offer.schema_fingerprint
+    // above still enforces enrollment schema compatibility.
+    if sealing_key.is_none() {
+        verify_offer_live_schema(node, &offer).await?;
+    }
     confirm_network_admin_pin(node, &offer).await?;
     let candidate_peer = p2p.local_peer_id().await.map_err(anyhow::Error::msg)?;
     let candidate_ticket = local_enrollment_ticket(&p2p, &candidate_peer).await?;
@@ -154,14 +176,32 @@ pub async fn request_enrollment(
     )
     .await?
     {
-        Some(existing) => existing,
+        Some(existing) => {
+            anyhow::ensure!(
+                sealing_key.as_ref().is_none_or(|key| {
+                    existing.0.candidate_sealing_key.as_ref() == Some(&key.x25519)
+                        && existing.0.candidate_sealing_kem_key.as_ref() == Some(&key.ml_kem)
+                }),
+                "this invitation was already answered under another sealing key; ask for a new invitation"
+            );
+            anyhow::ensure!(
+                listen.is_none() || existing.0.candidate_listen == listen,
+                "this invitation was already answered under another listen address; ask for a new invitation"
+            );
+            existing
+        }
         None => {
-            let request = sign_enrollment_request(
+            let request = sign_enrollment_request_sealed_to(
                 identity,
                 &offer,
                 offer_token,
                 candidate_peer,
                 candidate_ticket,
+                CandidateFields {
+                    name: None,
+                    sealing_key,
+                    listen,
+                },
             )
             .await?;
             let document_id = match write_enrollment_request(node, &request).await {
@@ -344,6 +384,42 @@ pub async fn sign_enrollment_request_with_name(
     candidate_ticket: String,
     candidate_name: Option<String>,
 ) -> Result<EnrollmentRequestRecord> {
+    sign_enrollment_request_sealed_to(
+        identity,
+        offer,
+        offer_token,
+        candidate_peer,
+        candidate_ticket,
+        CandidateFields {
+            name: candidate_name,
+            ..CandidateFields::default()
+        },
+    )
+    .await
+}
+
+/// The optional signed fields a candidate states about itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CandidateFields {
+    /// The name the candidate shows its approver.
+    pub name: Option<String>,
+    /// The public half of a one-time hybrid X25519 and ML-KEM-768 key,
+    /// under which an approval may seal what the candidate receives.
+    pub sealing_key: Option<EnrollmentSealingKeys>,
+    /// The address the candidate's node listens on, written as
+    /// [`gents_protocol::enrollment::decode_listen_address`] reads it.
+    pub listen: Option<String>,
+}
+
+/// Sign a request that states the candidate's optional `fields`.
+pub async fn sign_enrollment_request_sealed_to(
+    identity: &dyn NodeIdentity,
+    offer: &EnrollmentOfferRecord,
+    offer_token: &str,
+    candidate_peer: String,
+    candidate_ticket: String,
+    fields: CandidateFields,
+) -> Result<EnrollmentRequestRecord> {
     let client_nonce = Uuid::new_v4().simple().to_string();
     let request_id = format!(
         "enroll-{}",
@@ -357,6 +433,9 @@ pub async fn sign_enrollment_request_with_name(
             ],
         )
     );
+    let (candidate_sealing_key, candidate_sealing_kem_key) = fields
+        .sealing_key
+        .map_or((None, None), |key| (Some(key.x25519), Some(key.ml_kem)));
     let mut request = EnrollmentRequestRecord {
         protocol_version: ENROLLMENT_PROTOCOL_VERSION,
         request_id,
@@ -369,7 +448,10 @@ pub async fn sign_enrollment_request_with_name(
         server_peer: offer.server_peer.clone(),
         candidate_did: identity.did().to_string(),
         candidate_peer,
-        candidate_name,
+        candidate_name: fields.name,
+        candidate_sealing_key,
+        candidate_sealing_kem_key,
+        candidate_listen: fields.listen,
         candidate_ticket,
         owner_node_did: offer.owner_node_did.clone(),
         profile: offer.profile.clone(),
@@ -739,6 +821,21 @@ fn enrollment_request_input_for_publisher(
         .as_deref()
         .map(|name| format!("\"{}\"", field(name)))
         .unwrap_or_else(|| "null".to_owned());
+    let candidate_sealing_key = request
+        .candidate_sealing_key
+        .as_deref()
+        .map(|key| format!("\"{}\"", field(key)))
+        .unwrap_or_else(|| "null".to_owned());
+    let candidate_sealing_kem_key = request
+        .candidate_sealing_kem_key
+        .as_deref()
+        .map(|key| format!("\"{}\"", field(key)))
+        .unwrap_or_else(|| "null".to_owned());
+    let candidate_listen = request
+        .candidate_listen
+        .as_deref()
+        .map(|listen| format!("\"{}\"", field(listen)))
+        .unwrap_or_else(|| "null".to_owned());
     format!(
         r#"{{
             {publisher} {initial_reader}
@@ -754,6 +851,9 @@ fn enrollment_request_input_for_publisher(
             candidate_did: "{}",
             candidate_peer: "{}",
             candidate_name: {},
+            candidate_sealing_key: {},
+            candidate_sealing_kem_key: {},
+            candidate_listen: {},
             candidate_ticket: "{}",
             owner_node_did: "{}",
             profile: "{}",
@@ -774,6 +874,9 @@ fn enrollment_request_input_for_publisher(
         field(&request.candidate_did),
         field(&request.candidate_peer),
         candidate_name,
+        candidate_sealing_key,
+        candidate_sealing_kem_key,
+        candidate_listen,
         field(&request.candidate_ticket),
         field(&request.owner_node_did),
         field(&request.profile),

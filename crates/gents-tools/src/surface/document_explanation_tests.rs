@@ -1,7 +1,9 @@
 use crate::surface::{
     measured_mcp_services_for_access, AgentToolSurfaceConfig, RuntimeToolAvailability, ToolCeiling,
 };
-use gents_protocol::document_query::{fields::tool_service_health_state as health, Create, Input};
+use gents_protocol::document_query::{
+    fields::tool_service_health_state as health, Create, Filter, Input, Update,
+};
 use gents_store::config_client::ConfigAccess;
 use rapidhash::{HashSetExt, RapidHashSet};
 use serde_json::json;
@@ -98,12 +100,10 @@ async fn measured_explanation_uses_scoped_endpoint_health_not_registry_presence(
             .unwrap()
             .is_empty()
     );
-    let mutation = Create::new(
+    let mutation = Update::matching(
+        Filter::eq(health::NODE_DID, "owner").and(Filter::eq(health::SERVICE_ID, "service")),
         Input::new()
-            .set(health::NODE_DID, "owner")
-            .set(health::SERVICE_ID, "service")
             .set(health::ENDPOINT, "http://server.invalid:8000/mcp")
-            .set(health::STATUS, "healthy")
             .set(health::UPDATED_AT, "2026-01-02T00:00:00Z"),
     )
     .render();

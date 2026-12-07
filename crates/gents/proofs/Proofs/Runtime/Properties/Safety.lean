@@ -124,6 +124,7 @@ theorem terminal_irreversibility
   | interrupt_resuming h_pre _ _ _ => rw [h_pre] at h_terminal; exact (resuming_backend_not_terminal h_terminal).elim
   | expire_resuming h_pre _ _ _ _ => rw [h_pre] at h_terminal; exact (resuming_backend_not_terminal h_terminal).elim
   | interrupt_backend_wait h_pre _ _ _ => rw [h_pre] at h_terminal; exact (waiting_backend_not_terminal h_terminal).elim
+  | fail_backend_wait_agent_gone h_pre _ _ => rw [h_pre] at h_terminal; exact (waiting_backend_not_terminal h_terminal).elim
   | expire_backend_wait h_pre _ _ _ _ => rw [h_pre] at h_terminal; exact (waiting_backend_not_terminal h_terminal).elim
 
 theorem continue_processing_is_lifecycle_stutter
@@ -170,6 +171,7 @@ theorem completed_not_deadline_expired
   | interrupt_resuming _ _ _ h_post => simp [h_post] at h_completed
   | expire_resuming _ _ _ _ h_post => simp [h_post] at h_completed
   | interrupt_backend_wait _ _ _ h_post => simp [h_post] at h_completed
+  | fail_backend_wait_agent_gone _ _ h_post => simp [h_post] at h_completed
   | expire_backend_wait _ _ _ _ h_post => simp [h_post] at h_completed
 
 theorem recovery_blocks_claims
@@ -264,6 +266,7 @@ theorem persistence_before_completion
   | interrupt_resuming _ _ _ h_post => simp [h_post] at h_completed
   | expire_resuming _ _ _ _ h_post => simp [h_post] at h_completed
   | interrupt_backend_wait _ _ _ h_post => simp [h_post] at h_completed
+  | fail_backend_wait_agent_gone _ _ h_post => simp [h_post] at h_completed
   | expire_backend_wait _ _ _ _ h_post => simp [h_post] at h_completed
 
 theorem deadline_structural_bound
@@ -311,6 +314,7 @@ theorem claim_deadline_structural_bound
   | interrupt_resuming _ _ _ h_post => simp [h_post] at h_claimed
   | expire_resuming _ _ _ _ h_post => simp [h_post] at h_claimed
   | interrupt_backend_wait _ _ _ h_post => simp [h_post] at h_claimed
+  | fail_backend_wait_agent_gone _ _ h_post => simp [h_post] at h_claimed
   | expire_backend_wait _ _ _ _ h_post => simp [h_post] at h_claimed
 
 theorem interrupt_monotonicity

@@ -85,7 +85,7 @@ function verifierRequestFor(
       return (
         content.includes(`finding_id: ${findingId}`) ||
         content.includes(`finding_id=${findingId}`) ||
-        content.includes(`\"finding_id\":\"${findingId}\"`) ||
+        content.includes(`"finding_id":"${findingId}"`) ||
         content.includes(`\`${findingId}\``)
       );
     })

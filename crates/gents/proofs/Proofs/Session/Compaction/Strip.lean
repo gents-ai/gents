@@ -119,6 +119,28 @@ theorem reportsStub_of_stubShaped {sizes : ResultSizes} {key : ToolResultKey}
     (h : (sizes key).stubShaped = true) : reportsStub sizes key = false := by
   simp [reportsStub, h]
 
+/-- Mask `sizes` to preserve selected tool results (e.g. tool outputs belonging
+to the currently resumed request). Preserved keys measure `0` bytes so
+`stripKey` leaves them unchanged and `reportsStub` returns `false`, while
+unpreserved keys keep their original measured sizes and strip behavior. -/
+def preservingSizes (preserve : ToolResultKey → Bool) (sizes : ResultSizes) : ResultSizes :=
+  fun key => if preserve key then ⟨0, 0, false⟩ else sizes key
+
+theorem stripKey_preservingSizes_of_preserved (preserve : ToolResultKey → Bool)
+    (sizes : ResultSizes) {key : ToolResultKey} (h : preserve key = true) :
+    stripKey (preservingSizes preserve sizes) key = key := by
+  simp [stripKey, stubs, stubEligible, preservingSizes, h]
+
+theorem reportsStub_preservingSizes_of_preserved (preserve : ToolResultKey → Bool)
+    (sizes : ResultSizes) {key : ToolResultKey} (h : preserve key = true) :
+    reportsStub (preservingSizes preserve sizes) key = false := by
+  simp [reportsStub, stubs, stubEligible, preservingSizes, h]
+
+theorem stripKey_preservingSizes_of_unpreserved (preserve : ToolResultKey → Bool)
+    (sizes : ResultSizes) {key : ToolResultKey} (h : preserve key = false) :
+    stripKey (preservingSizes preserve sizes) key = stripKey sizes key := by
+  simp [stripKey, stubs, preservingSizes, h]
+
 /-- What stripping reports for a history: how many stubs it reported, and the
 bytes of the outputs they replaced and of the stubs. One per result, not per
 content block. -/

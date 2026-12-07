@@ -274,6 +274,7 @@ jobs:
           bash -n .github/scripts/setup-macos-rust-toolchain.sh .github/scripts/setup-cmake.sh
           shellcheck -s sh scripts/harbor/run_gents.sh
           shellcheck scripts/measure-gents-binary.sh
+          shellcheck scripts/bump-version.sh
           shellcheck scripts/measure-gents-build-attribution.sh
           shellcheck .github/scripts/desktop-runtime-journey.sh
           shellcheck .github/scripts/setup-macos-rust-toolchain.sh .github/scripts/setup-cmake.sh

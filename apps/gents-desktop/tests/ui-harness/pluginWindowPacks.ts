@@ -6,13 +6,16 @@ import type {
 export const PACK_VERSION_PATH = "/__fixtures__/plugin-window-pack-version";
 const UPDATED_PACK = "fixtures/window_pack";
 const UNRELATED_PACK = "fixtures/unrelated_pack";
-const COUNTER = { id: "window_counter", name: "Window counter", pack: UPDATED_PACK };
+export const WINDOW_COUNTERS = [
+  { id: "window_counter", name: "Window counter", pack: UPDATED_PACK },
+  { id: "second_counter", name: "Second counter", pack: UPDATED_PACK },
+] as const;
 const UNRELATED = {
   id: "unrelated_counter",
   name: "Unrelated counter",
   pack: UNRELATED_PACK,
 };
-const plugins = [COUNTER, UNRELATED];
+const plugins = [...WINDOW_COUNTERS, UNRELATED];
 
 async function version(method = "GET") {
   const response = await fetch(PACK_VERSION_PATH, { method });

@@ -168,7 +168,7 @@ describe("example plugins", () => {
     expect(uxPluginRecords().board?.status).toBe("loaded");
     /* the nav row opens the plugin's own page, never the agent's configuration */
     const nav = registry.getArea(NAV_AREA).find((c) => c.id === "board:nav");
-    const to = (nav?.data as { to: (ctx: unknown) => unknown }).to;
+    const to = (nav!.data as { to: (ctx: unknown) => unknown }).to;
     expect(to({ mailboxCount: 0, selectedNodeDid: null })).toEqual({
       name: "plugin",
       pluginId: "board",
@@ -178,7 +178,7 @@ describe("example plugins", () => {
     const directive = registry
       .getArea(TRANSCRIPT_DIRECTIVE_AREA)
       .find((c) => c.id === "board:directive");
-    expect((directive?.data as { name: string }).name).toBe("board");
+    expect((directive!.data as { name: string }).name).toBe("board");
   });
 
   it("board is refused when its pack declares less than it registers", async () => {

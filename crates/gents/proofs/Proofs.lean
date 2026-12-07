@@ -18,6 +18,7 @@ import Proofs.Store.NativeCompletion
 import Proofs.Store.NativeClaimLifetime
 import Proofs.Store.StoreHandoff
 import Proofs.Store.StoreMigration
+import Proofs.Store.CustomCrdts
 import Proofs.Inference.Operations
 import Proofs.Inference.Scheduling
 import Proofs.Inference.AccountListing
@@ -44,6 +45,7 @@ import Proofs.Session.SessionFork
 import Proofs.Session.SessionRecovery
 import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary
+import Proofs.Observe.DatasetExport
 import Proofs.Session.SessionQueue.Properties
 import Proofs.Session.SessionQueue.Interrupt
 import Proofs.Session.SessionQueue.NaturalFinish
@@ -174,14 +176,17 @@ import Proofs.Shared.ToolExecution.Parallel
 
 import Proofs.Automation.Hooks
 import Proofs.Pack.Operations
+import Proofs.Pack.PinMigration
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 
 import Proofs.Session.Request.PreclaimBoundary
+import Proofs.Session.SearchIndex
 
 import Proofs.Clients.InstallRepair
 import Proofs.Clients.RepairBackups
 import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
+import Proofs.Tools.ExternalImport

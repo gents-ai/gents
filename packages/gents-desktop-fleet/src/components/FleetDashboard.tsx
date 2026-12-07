@@ -47,7 +47,6 @@ export function FleetDashboard({
   onRemoveRuntime,
   onRenameRuntime,
   brand,
-  copy,
   headerLeadingActions,
   localRuntimeSetup,
   renderInferenceSetup,

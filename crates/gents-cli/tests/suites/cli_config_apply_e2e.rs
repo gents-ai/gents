@@ -17,8 +17,6 @@ async fn config_apply_reconciles_canonical_event_source_and_trigger() -> Result<
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model)
             .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
             .start()?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
     let init = run_init_json(
         &home,
         &[
@@ -61,9 +59,16 @@ async fn config_apply_reconciles_canonical_event_source_and_trigger() -> Result<
     }]);
     write_json_file(&path, &config)?;
 
-    let mut server = spawn_server(&home, port)?;
-    wait_for_port(port, &mut server)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let (server, port, _) =
+        spawn_server_with_ready_json_recovering(&home, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
+    server
+        .capturing(wait_for_runtime_ready(
+            &graphql,
+            &node_did,
+            Duration::from_secs(30),
+        ))
+        .await?;
     let applied = run_cli_json(
         &home,
         &[
@@ -106,8 +111,6 @@ async fn config_apply_round_trips_canonical_datastore_surface() -> Result<()> {
         ],
     )?;
     let node_did = node_did_from_init(&init)?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
     run_cli_text(
         &home,
         &["config", "export", "--root", root.to_str().unwrap()],
@@ -126,9 +129,16 @@ async fn config_apply_round_trips_canonical_datastore_surface() -> Result<()> {
         }]
     }]);
     write_json_file(&path, &config)?;
-    let mut server = spawn_server(&home, port)?;
-    wait_for_port(port, &mut server)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let (server, port, _) =
+        spawn_server_with_ready_json_recovering(&home, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
+    server
+        .capturing(wait_for_runtime_ready(
+            &graphql,
+            &node_did,
+            Duration::from_secs(30),
+        ))
+        .await?;
     run_cli_json(
         &home,
         &[

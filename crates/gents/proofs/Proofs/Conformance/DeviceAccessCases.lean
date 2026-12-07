@@ -100,4 +100,19 @@ def decisions : Conformance.Family DecisionsInput Decisions where
       denial := plannedOf (denial rs i.device)
       revocation := plannedOf (revocation rs i.device) }
 
+/-- `standings` as the terminal's Sharing menu replays it. The terminal reads a
+request's state as the protocol's, which has only the four known states, so the
+lists holding an "expired" row are left out. -/
+@[conformance_family]
+def terminalStandings : Conformance.Family (List Row) Standings where
+  inputs := standings.inputs.filter (·.all (·.state != "expired"))
+  model := standings.model
+
+/-- `decisions` as the terminal's Sharing menu replays it, without the lists
+holding an "expired" row for the same reason as `terminalStandings`. -/
+@[conformance_family]
+def terminalDecisions : Conformance.Family DecisionsInput Decisions where
+  inputs := decisions.inputs.filter (·.rows.all (·.state != "expired"))
+  model := decisions.model
+
 end DeviceAccess.Contracts

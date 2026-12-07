@@ -14,8 +14,10 @@ pub enum BackendClient {
     OpenAiChatCompletions(
         ChatCompletionsClient<
             crate::clients::inference_http::SessionTaggingHttpClient<
-                crate::rendered_request::RenderedRequestCapturingHttpClient<
-                    crate::clients::provider_http::ProviderHttpClient,
+                crate::clients::inference_http::ChatReasoningHttpClient<
+                    crate::rendered_request::RenderedRequestCapturingHttpClient<
+                        crate::clients::provider_http::ProviderHttpClient,
+                    >,
                 >,
             >,
         >,
@@ -206,8 +208,10 @@ pub async fn build_backend_client(
                         api_key,
                         &agent.backend_endpoint,
                         crate::clients::inference_http::SessionTaggingHttpClient::new(
-                            crate::rendered_request::RenderedRequestCapturingHttpClient::new(
-                                api_key_http(&cache, &node, agent)?,
+                            crate::clients::inference_http::ChatReasoningHttpClient::new(
+                                crate::rendered_request::RenderedRequestCapturingHttpClient::new(
+                                    api_key_http(&cache, &node, agent)?,
+                                ),
                             ),
                         ),
                     )
