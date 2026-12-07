@@ -29,6 +29,7 @@ import {
   resetInstalledPacks,
   statusOf,
   sourceOf,
+  publisherBadge,
   resourceTree,
   nodeLinks,
   rememberPacksQuery,
@@ -331,6 +332,10 @@ describe("who published a pack", () => {
     });
     expect(publisherOf("unread", "dave")).toBeNull();
     expect(publisherOf({}, "dave")).toBeNull();
+    expect(publisherBadge({ owner: "dave" }, "dave")).toBe("Yours");
+    expect(publisherBadge({ owner: "gents" }, "dave")).toBe("By gents");
+    expect(publisherBadge({ owner: "gents" }, null)).toBeNull();
+    expect(publisherBadge("unread", "dave")).toBeNull();
   });
 
   it("says where an installed pack came from, or nothing when its record predates sources", () => {
@@ -399,6 +404,7 @@ describe("the Packs page", () => {
       within(rows[0]!).getByText("Searches the web and writes a cited summary."),
     ).toBeInTheDocument();
     expect(await within(rows[0]!).findByText("Yours")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("By acme")).toBeInTheDocument();
     expect(within(rows[1]!).queryByText("Yours")).toBeNull();
     await act(async () => {});
     expect(packInfo).not.toHaveBeenCalled();
