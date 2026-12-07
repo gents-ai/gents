@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::local::backend_protection::BackendProtectionError;
 use crate::local::document_acp::{
-    ensure_present, ensure_recorded, node_dir, record, refused, Deployment, DocumentAcpError,
+    Deployment, DocumentAcpError, ensure_present, ensure_recorded, node_dir, record, refused,
 };
 use crate::local::storage_backend::incompatible_store;
 
