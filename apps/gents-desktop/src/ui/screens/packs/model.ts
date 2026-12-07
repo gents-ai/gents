@@ -97,6 +97,15 @@ export function publisherOf(
   return { name: owner, yours: Boolean(me) && owner === me };
 }
 
+export function publisherBadge(
+  info: PackInfo | "unread" | undefined,
+  me: string | null | undefined,
+): string | null {
+  const publisher = publisherOf(info, me);
+  if (!publisher || !me) return null;
+  return publisher.yours ? "Yours" : `By ${publisher.name}`;
+}
+
 type PacksView = "installed" | "registry";
 
 /* Which list the Packs page shows, what it searches, the registry's page it
