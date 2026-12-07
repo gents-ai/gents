@@ -364,6 +364,149 @@ pub async fn build_session_snapshot_for_node_with_transcript(
     preferred_request_id: Option<&str>,
     inputs: SessionReadInputs<'_>,
 ) -> anyhow::Result<Option<DesktopSessionSnapshot>> {
+    let live = load_session_live_reads(
+        core,
+        access,
+        node_did,
+        session_id,
+        inputs.request_projection,
+        inputs.include_live_tail,
+    )
+    .await?;
+    build_session_snapshot_from_live_reads(
+        access,
+        node_did,
+        session_id,
+        preferred_request_id,
+        inputs,
+        live,
+    )
+    .await
+}
+
+/// The node reads a session snapshot makes before projecting: the request
+/// store it projects, the pending queue and the latest context accounting.
+pub struct SessionLiveReads {
+    store: gents_observe::client_projection::store::SharedClientStore,
+    projection_revision: gents_observe::client_projection::observe::StoreProjectionRevision,
+    pending_queue: Option<(Vec<crate::types::PendingQueueEntryView>, Vec<String>)>,
+    loaded_context: Option<LoadedRequestContext>,
+}
+
+fn session_requester<'store>(
+    store: &'store ClientStore,
+    node_did: Option<&str>,
+    session_id: &str,
+) -> Option<Option<&'store str>> {
+    node_did.and_then(|node_did| {
+        store
+            .sessions
+            .iter()
+            .find(|session| session.node_did == node_did && session.session_id == session_id)
+            .map(|session| session.requester_did.as_deref())
+    })
+}
+
+/// Captures the node's store when called, so a caller that merges the
+/// selected request patch must call this after the merge.
+pub async fn load_session_live_reads(
+    core: &ClientRuntime,
+    access: &ConfigAccess,
+    node_did: Option<&str>,
+    session_id: &str,
+    request_projection: Option<&[AgentRequestRow]>,
+    include_live_tail: bool,
+) -> anyhow::Result<SessionLiveReads> {
+    let (store, projection_revision) = core
+        .stores()
+        .snapshot_with_revision(node_did.unwrap_or_default());
+    let observed_queue_ids = pending_queue_doc_ids(
+        request_projection.unwrap_or(&store.requests),
+        node_did,
+        session_id,
+    );
+    let pending_read = async {
+        let node_did = match node_did {
+            Some(node_did)
+                if include_live_tail && core.session_unreadable_reason(node_did).is_none() =>
+            {
+                node_did
+            }
+            _ => return Ok(None),
+        };
+        match core
+            .pending_user_queue_projection(node_did, session_id, &observed_queue_ids)
+            .await
+        {
+            Ok(projection) => Ok(Some((
+                projection
+                    .pending
+                    .entries
+                    .into_iter()
+                    .map(|entry| crate::types::PendingQueueEntryView {
+                        request_doc_id: entry.request_doc_id,
+                        request_id: entry.request_id.clone(),
+                        content: entry.content,
+                        selected_skill_ids: (!entry.selected_skill_ids.is_empty())
+                            .then_some(entry.selected_skill_ids),
+                        captured_context: (!entry.captured_context.is_empty())
+                            .then_some(entry.captured_context),
+                        attachments: (!entry.attachments.is_empty()).then_some(entry.attachments),
+                        editable: entry.editable,
+                        steerable: entry.steerable,
+                        edit_group: entry.edit_group,
+                    })
+                    .collect(),
+                projection.arrival_order,
+            ))),
+            Err(error) if error.permission_denied() => Err(error),
+            Err(error) => {
+                tracing::warn!(session_id, node_did, error = %error, "pending queue unavailable");
+                Ok(None)
+            }
+        }
+    };
+    let context_read = async {
+        let (Some(node_did), Some(requester_did)) =
+            (node_did, session_requester(&store, node_did, session_id))
+        else {
+            return Ok(None);
+        };
+        match load_latest_session_request_context(access, node_did, requester_did, session_id).await
+        {
+            Ok(context) => Ok(context),
+            Err(error) if error.permission_denied() => Err(error),
+            Err(error) => {
+                tracing::warn!(
+                    target: "gents_desktop::chat",
+                    node_did,
+                    session_id,
+                    error = %error,
+                    "loading latest session context accounting failed"
+                );
+                Ok(None)
+            }
+        }
+    };
+    let (pending_queue, loaded_context) = tokio::join!(pending_read, context_read);
+    let pending_queue = pending_queue?;
+    let loaded_context = loaded_context?;
+    Ok(SessionLiveReads {
+        store,
+        projection_revision,
+        pending_queue,
+        loaded_context,
+    })
+}
+
+pub async fn build_session_snapshot_from_live_reads(
+    access: &ConfigAccess,
+    node_did: Option<&str>,
+    session_id: &str,
+    preferred_request_id: Option<&str>,
+    inputs: SessionReadInputs<'_>,
+    live: SessionLiveReads,
+) -> anyhow::Result<Option<DesktopSessionSnapshot>> {
     let SessionReadInputs {
         transcript_store,
         canonical_dependencies,
@@ -373,84 +516,13 @@ pub async fn build_session_snapshot_for_node_with_transcript(
         include_live_tail,
         request_projection,
     } = inputs;
-    let (store, projection_revision) = core
-        .stores()
-        .snapshot_with_revision(node_did.unwrap_or_default());
-    let observed_queue_ids = pending_queue_doc_ids(
-        request_projection.unwrap_or(&store.requests),
-        node_did,
-        session_id,
-    );
-    let mut arrival_order = None;
-    let pending_queue = match node_did {
-        Some(node_did)
-            if include_live_tail && core.session_unreadable_reason(node_did).is_none() =>
-        {
-            match core
-                .pending_user_queue_projection(node_did, session_id, &observed_queue_ids)
-                .await
-            {
-                Ok(projection) => {
-                    arrival_order = Some(projection.arrival_order);
-                    Some(
-                        projection
-                            .pending
-                            .entries
-                            .into_iter()
-                            .map(|entry| crate::types::PendingQueueEntryView {
-                                request_doc_id: entry.request_doc_id,
-                                request_id: entry.request_id.clone(),
-                                content: entry.content,
-                                selected_skill_ids: (!entry.selected_skill_ids.is_empty())
-                                    .then_some(entry.selected_skill_ids),
-                                captured_context: (!entry.captured_context.is_empty())
-                                    .then_some(entry.captured_context),
-                                attachments: (!entry.attachments.is_empty())
-                                    .then_some(entry.attachments),
-                                editable: entry.editable,
-                                steerable: entry.steerable,
-                                edit_group: entry.edit_group,
-                            })
-                            .collect(),
-                    )
-                }
-                Err(error) if error.permission_denied() => return Err(error),
-                Err(error) => {
-                    tracing::warn!(session_id, node_did, error = %error, "pending queue unavailable");
-                    None
-                }
-            }
-        }
-        _ => None,
-    };
-    let session_requester = node_did.and_then(|node_did| {
-        store
-            .sessions
-            .iter()
-            .find(|session| session.node_did == node_did && session.session_id == session_id)
-            .map(|session| session.requester_did.as_deref())
-    });
-    let loaded_context = match (node_did, session_requester) {
-        (Some(node_did), Some(requester_did)) => {
-            match load_latest_session_request_context(access, node_did, requester_did, session_id)
-                .await
-            {
-                Ok(context) => context,
-                Err(error) if error.permission_denied() => return Err(error),
-                Err(error) => {
-                    tracing::warn!(
-                        target: "gents_desktop::chat",
-                        node_did,
-                        session_id,
-                        error = %error,
-                        "loading latest session context accounting failed"
-                    );
-                    None
-                }
-            }
-        }
-        _ => None,
-    };
+    let SessionLiveReads {
+        store,
+        projection_revision,
+        pending_queue,
+        loaded_context,
+    } = live;
+    let session_requester = session_requester(&store, node_did, session_id);
     let mut snapshot = build_session_snapshot_from_store_for_node_with_transcript(
         SessionProjection {
             store: store.as_ref(),
@@ -469,22 +541,34 @@ pub async fn build_session_snapshot_for_node_with_transcript(
         preferred_request_id,
     );
     if let Some(snapshot) = snapshot.as_mut() {
-        goal_provenance::attach(
-            access,
-            request_projection.unwrap_or(&store.requests),
-            &transcript_store
-                .unwrap_or(store.as_ref())
-                .transcript_messages,
-            canonical_dependencies,
-            snapshot,
-        )
-        .await?;
-        fill_job_outcomes(
-            access,
-            snapshot,
-            &transcript_store.unwrap_or(store.as_ref()).tool_calls,
-        )
-        .await?;
+        let transcript = transcript_store.unwrap_or(store.as_ref());
+        let history_read = async {
+            match (node_did, session_requester) {
+                (Some(node_did), Some(requester_did)) => load_context_history_on(
+                    access,
+                    session_id,
+                    node_did,
+                    requester_did,
+                    &transcript.transcript_messages,
+                )
+                .await
+                .map(Some),
+                _ => Ok(None),
+            }
+        };
+        let (provenance, outcomes, history) = tokio::join!(
+            goal_provenance::observe_snapshot(
+                access,
+                request_projection.unwrap_or(&store.requests),
+                &transcript.transcript_messages,
+                canonical_dependencies,
+                snapshot,
+            ),
+            load_job_outcomes(access, snapshot, &transcript.tool_calls),
+            history_read,
+        );
+        goal_provenance::apply(provenance?, snapshot);
+        apply_job_outcomes(snapshot, &outcomes?);
         if let Some(context) = loaded_context {
             attach_last_request_context(
                 snapshot,
@@ -494,18 +578,8 @@ pub async fn build_session_snapshot_for_node_with_transcript(
                 context.accounting,
             )
         }
-        if let (Some(node_did), Some(requester_did)) = (node_did, session_requester) {
-            let history = attach_context_history_rows(
-                access,
-                session_id,
-                node_did,
-                requester_did,
-                &transcript_store
-                    .unwrap_or(store.as_ref())
-                    .transcript_messages,
-                &mut snapshot.timeline_items,
-            )
-            .await?;
+        if let Some(history) = history? {
+            let history = history.attach(&mut snapshot.timeline_items);
             if let Some(compactions) = history.compactions {
                 snapshot.context.session_compaction_count =
                     Some(i64::try_from(compactions.len()).unwrap_or(i64::MAX));
@@ -517,6 +591,7 @@ pub async fn build_session_snapshot_for_node_with_transcript(
             store_version: projection_revision.store_version,
             provenance_version: projection_revision.provenance_version,
         });
+        let (pending_queue, arrival_order) = pending_queue.unzip();
         snapshot.pending_queue = pending_queue;
         if let Some(arrivals) = arrival_order {
             order_queued_turns(snapshot, &arrivals);
@@ -533,21 +608,7 @@ pub(crate) struct ContextHistory {
     pub(crate) reductions_loaded: bool,
 }
 
-/// Compaction and context-reduction rows for the messages a read holds,
-/// placed among `items` by the message each is anchored to. A failed load
-/// leaves its rows out; the read itself still stands.
-pub(crate) async fn attach_context_history_rows(
-    access: &ConfigAccess,
-    session_id: &str,
-    node_did: &str,
-    requester_did: Option<&str>,
-    messages: &[TranscriptMessageRow],
-    items: &mut Vec<RenderedTimelineItem>,
-) -> anyhow::Result<ContextHistory> {
-    attach_context_history_rows_on(access, session_id, node_did, requester_did, messages, items)
-        .await
-}
-
+#[cfg(test)]
 pub(super) async fn attach_context_history_rows_on(
     access: &dyn ConfigRead,
     session_id: &str,
@@ -556,6 +617,32 @@ pub(super) async fn attach_context_history_rows_on(
     messages: &[TranscriptMessageRow],
     items: &mut Vec<RenderedTimelineItem>,
 ) -> anyhow::Result<ContextHistory> {
+    Ok(
+        load_context_history_on(access, session_id, node_did, requester_did, messages)
+            .await?
+            .attach(items),
+    )
+}
+
+/// Compaction and context-reduction rows for the messages a read holds,
+/// placed among timeline items by the message each is anchored to. A failed
+/// load leaves its rows out; the read itself still stands.
+struct LoadedContextHistory {
+    page_sequences: RapidHashSet<i64>,
+    compactions: Option<Vec<gents_protocol::row::CompactionEntryRow>>,
+    reductions: Option<Vec<LoadedReduction>>,
+    history: Option<Vec<LoadedRequestContext>>,
+    starts: RapidHashMap<String, i64>,
+    reductions_loaded: bool,
+}
+
+async fn load_context_history_on(
+    access: &dyn ConfigRead,
+    session_id: &str,
+    node_did: &str,
+    requester_did: Option<&str>,
+    messages: &[TranscriptMessageRow],
+) -> anyhow::Result<LoadedContextHistory> {
     let page_sequences = messages
         .iter()
         .map(|row| i64::from(row.message.sequence))
@@ -647,30 +734,51 @@ pub(super) async fn attach_context_history_rows_on(
             }
         }
     }
-    let markers = compactions
-        .iter()
-        .flat_map(|entries| session_compaction_markers(entries, &starts, &page_sequences, true))
-        .chain(
-            reductions
-                .iter()
-                .flat_map(|reductions| reduction_compaction_markers(reductions, &page_sequences)),
-        )
-        .collect::<Vec<_>>();
-    attach_compaction_markers(items, markers);
-    let compactions = compactions
-        .map(|entries| session_compaction_views(&entries, &starts, reductions.as_deref()));
-    if let Some(history) = history {
-        attach_context_reduction_timeline_events(
-            items,
-            history,
-            &page_sequences,
-            reductions.is_some(),
-        );
-    }
-    Ok(ContextHistory {
+    Ok(LoadedContextHistory {
+        page_sequences,
         compactions,
+        reductions,
+        history,
+        starts,
         reductions_loaded,
     })
+}
+
+impl LoadedContextHistory {
+    fn attach(self, items: &mut Vec<RenderedTimelineItem>) -> ContextHistory {
+        let Self {
+            page_sequences,
+            compactions,
+            reductions,
+            history,
+            starts,
+            reductions_loaded,
+        } = self;
+        let markers = compactions
+            .iter()
+            .flat_map(|entries| session_compaction_markers(entries, &starts, &page_sequences, true))
+            .chain(
+                reductions.iter().flat_map(|reductions| {
+                    reduction_compaction_markers(reductions, &page_sequences)
+                }),
+            )
+            .collect::<Vec<_>>();
+        attach_compaction_markers(items, markers);
+        let compactions = compactions
+            .map(|entries| session_compaction_views(&entries, &starts, reductions.as_deref()));
+        if let Some(history) = history {
+            attach_context_reduction_timeline_events(
+                items,
+                history,
+                &page_sequences,
+                reductions.is_some(),
+            );
+        }
+        ContextHistory {
+            compactions,
+            reductions_loaded,
+        }
+    }
 }
 
 /// Page-bounded compaction and context-reduction markers for transcript-page
@@ -1042,14 +1150,24 @@ fn validate_failed_job_row(session_id: &str, row: &AgentToolCallRow) -> Option<F
     })
 }
 
-/// The sync builder holds no `ConfigRead`, so a failed or timed-out job
-/// row's outcome and every job row's next calls are filled here, once per tool
-/// call, on both the flat rows and the rendered groups.
+#[cfg(test)]
 async fn fill_job_outcomes(
     access: &dyn ConfigRead,
     snapshot: &mut DesktopSessionSnapshot,
     tool_rows: &[AgentToolCallRow],
 ) -> anyhow::Result<()> {
+    let outcomes = load_job_outcomes(access, snapshot, tool_rows).await?;
+    apply_job_outcomes(snapshot, &outcomes);
+    Ok(())
+}
+
+/// The sync builder holds no `ConfigRead`, so a failed or timed-out job
+/// row's outcome is read here, once per tool call.
+async fn load_job_outcomes(
+    access: &dyn ConfigRead,
+    snapshot: &DesktopSessionSnapshot,
+    tool_rows: &[AgentToolCallRow],
+) -> anyhow::Result<RapidHashMap<String, JobOutcome>> {
     let ended =
         |state: Option<JobState>| matches!(state, Some(JobState::Failed | JobState::TimedOut));
     let mut call_ids = snapshot
@@ -1180,13 +1298,22 @@ async fn fill_job_outcomes(
             }
         }
     }
+    Ok(outcomes)
+}
+
+/// Fills every job row's outcome and next calls, once per tool call, on both
+/// the flat rows and the rendered groups.
+fn apply_job_outcomes(
+    snapshot: &mut DesktopSessionSnapshot,
+    outcomes: &RapidHashMap<String, JobOutcome>,
+) {
     let session_id = snapshot.session_id.as_str();
     for tool in &mut snapshot.tool_calls {
         if let Some((outcome, next_calls)) = job_row_fill(
             session_id,
             tool.tool_call_id.as_deref(),
             tool.job_state,
-            &outcomes,
+            outcomes,
         ) {
             tool.job_outcome = outcome;
             tool.job_next_calls = next_calls;
@@ -1199,7 +1326,7 @@ async fn fill_job_outcomes(
                     session_id,
                     tool.tool_call_id.as_deref(),
                     tool.job_state,
-                    &outcomes,
+                    outcomes,
                 ) {
                     tool.job_outcome = outcome;
                     tool.job_next_calls = next_calls;
@@ -1207,7 +1334,6 @@ async fn fill_job_outcomes(
             }
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]

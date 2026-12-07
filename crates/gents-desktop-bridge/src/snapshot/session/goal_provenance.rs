@@ -20,7 +20,7 @@ struct ProvenanceView<'a> {
     pending: Vec<&'a PendingTurnView>,
 }
 
-struct ObservedProvenance<'source, 'request> {
+pub(super) struct ObservedProvenance<'source, 'request> {
     confirmed: gents_automation::goal::OpeningGoalProvenance,
     candidates: Vec<&'request AgentRequestRow>,
     copied: Vec<(
@@ -128,6 +128,7 @@ async fn observe<'source, 'request>(
     }))
 }
 
+#[cfg(test)]
 pub(crate) async fn attach(
     access: &dyn ConfigRead,
     requests: &[AgentRequestRow],
@@ -135,11 +136,19 @@ pub(crate) async fn attach(
     dependencies: Option<&CanonicalTranscriptDependencies>,
     snapshot: &mut DesktopSessionSnapshot,
 ) -> anyhow::Result<()> {
-    let Some(ObservedProvenance {
-        confirmed,
-        candidates,
-        copied,
-    }) = observe(
+    let observed = observe_snapshot(access, requests, headers, dependencies, snapshot).await?;
+    apply(observed, snapshot);
+    Ok(())
+}
+
+pub(super) async fn observe_snapshot<'source, 'request>(
+    access: &dyn ConfigRead,
+    requests: &'request [AgentRequestRow],
+    headers: &'source [TranscriptMessageRow],
+    dependencies: Option<&'source CanonicalTranscriptDependencies>,
+    snapshot: &DesktopSessionSnapshot,
+) -> anyhow::Result<Option<ObservedProvenance<'source, 'request>>> {
+    observe(
         access,
         requests,
         headers,
@@ -155,9 +164,22 @@ pub(crate) async fn attach(
                 .collect(),
         },
     )
-    .await?
+    .await
+}
+
+/// Marks the turns, messages and rows an observed opening Goal started; the
+/// observation must have been taken from this same snapshot.
+pub(super) fn apply(
+    observed: Option<ObservedProvenance<'_, '_>>,
+    snapshot: &mut DesktopSessionSnapshot,
+) {
+    let Some(ObservedProvenance {
+        confirmed,
+        candidates,
+        copied,
+    }) = observed
     else {
-        return Ok(());
+        return;
     };
     for request in candidates {
         let Some(doc) = request.doc_id.as_deref() else {
@@ -235,7 +257,6 @@ pub(crate) async fn attach(
             }
         }
     }
-    Ok(())
 }
 
 pub(super) async fn attach_messages(
