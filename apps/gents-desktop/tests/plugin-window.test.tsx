@@ -413,9 +413,10 @@ describe("following other windows", () => {
     expect(uxPluginRecords().board?.status).toBe("loaded");
   });
 
-  it("reloads a changed pack's pages here and in the other windows", async () => {
+  it("reloads a changed pack's pages here and in every other window", async () => {
     const list = vi.fn(async () => ({ plugins: [] }));
     configureUxDoors({ list, source: vi.fn() });
+    disposers.push(followOtherWindowsPackChanges());
     disposers.push(followOtherWindowsPackChanges());
 
     await refreshRuntimePackUxPlugins("acme/tools");
@@ -425,6 +426,6 @@ describe("following other windows", () => {
     ).toMatchObject({ pack: "acme/tools" });
 
     storage("gents.ux-plugins-changed.v1", { pack: "acme/tools", at: 1 });
-    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
   });
 });
