@@ -744,7 +744,7 @@ mod profile_switch_tests;
 pub mod script_engine;
 pub mod store;
 pub mod ux;
-mod wasi_runtime;
+pub(crate) mod wasi_runtime;
 
 pub use afterburner_core::manifold::Manifold;
 

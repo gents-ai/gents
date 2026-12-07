@@ -32,6 +32,7 @@ pub type P2PConfigForPath = Arc<dyn Fn(&Path) -> PincConfig + Send + Sync>;
 /// live together; the key binds the fresh-store provenance, not host secrecy.
 pub struct EmbeddedHome {
     home: ServedHome,
+    pack_router: Option<Arc<gents_pack::actor::PackStreamRouter>>,
     evaluator: Option<(
         Arc<dyn NodeIdentity>,
         gents_store::config_client::ClientSigningCapability,
@@ -89,13 +90,18 @@ impl EmbeddedHome {
     }
 
     async fn open_at(path: PathBuf, p2p: Option<P2PConfigForPath>) -> Result<Self> {
-        let (projection, _plugins) = trial_projection(&path).await?;
-        let home = ServedHome::open_at(path, trial_serving(p2p), projection).await?;
+        let pack_router = p2p
+            .as_ref()
+            .map(|_| gents_pack::actor::PackStreamRouter::new());
+        let (projection, _plugins) = trial_projection(&path, pack_router.clone()).await?;
+        let home =
+            ServedHome::open_at(path, trial_serving(p2p, pack_router.clone()), projection).await?;
         ensure_runtime_schemas(&home.node)
             .await
             .context("runtime schemas")?;
         Ok(Self {
             home,
+            pack_router,
             evaluator: None,
         })
     }
@@ -116,17 +122,18 @@ impl EmbeddedHome {
             "retained trial identity {} does not match recorded DID {expected_did}",
             identity.did()
         );
-        let (projection, _plugins) = trial_projection(dir).await?;
+        let (projection, _plugins) = trial_projection(dir, None).await?;
         let home = ServedHome::open_with_identity(
             dir.to_path_buf(),
             identity,
             false,
-            trial_serving(None),
+            trial_serving(None, None),
             projection,
         )
         .await?;
         Ok(Self {
             home,
+            pack_router: None,
             evaluator: None,
         })
     }
@@ -198,7 +205,8 @@ impl EmbeddedHome {
     }
 
     pub async fn reopen(&mut self) -> Result<()> {
-        let (projection, _plugins) = trial_projection(self.home.path()).await?;
+        let (projection, _plugins) =
+            trial_projection(self.home.path(), self.pack_router.clone()).await?;
         self.home.reopen(projection).await?;
         ensure_runtime_schemas(&self.home.node)
             .await
@@ -212,13 +220,18 @@ impl EmbeddedHome {
 /// has started.
 async fn trial_projection(
     home: &Path,
+    pack_router: Option<Arc<gents_pack::actor::PackStreamRouter>>,
 ) -> Result<(NodeProjection, gents_pack::plugin::store::StoreGuard)> {
     let (plugins, guard) = crate::runtime::node_start::installed_plugins(home).await?;
+    let mut composition = gents_automation::lifecycle_hooks::composition();
+    if let Some(router) = pack_router {
+        composition.attach(router)?;
+    }
     Ok((
         NodeProjection {
             tool_policy: Arc::new(gents_tools::surface::ToolCeiling::meta_only()),
             plugins,
-            composition: gents_automation::lifecycle_hooks::composition(),
+            composition,
         },
         guard,
     ))
@@ -226,7 +239,10 @@ async fn trial_projection(
 
 /// A trial endpoint serves the runtime's client routes beside the home's
 /// own: goal control, inference settings and client access.
-fn trial_serving(p2p: Option<P2PConfigForPath>) -> HomeServing {
+fn trial_serving(
+    p2p: Option<P2PConfigForPath>,
+    pack_router: Option<Arc<gents_pack::actor::PackStreamRouter>>,
+) -> HomeServing {
     HomeServing {
         routes: Some(Arc::new(|served: ServedNode| {
             goal_control_routes(served.clone())
@@ -236,7 +252,11 @@ fn trial_serving(p2p: Option<P2PConfigForPath>) -> HomeServing {
         configure: p2p.map(|p2p| -> NodeConfigure {
             Arc::new(
                 move |path: &Path, builder: crate::defra_node::NodeBuilder| {
-                    builder.with_pinc(p2p(path))
+                    let builder = builder.with_pinc(p2p(path));
+                    match &pack_router {
+                        Some(router) => router.register_on(builder),
+                        None => builder,
+                    }
                 },
             )
         }),

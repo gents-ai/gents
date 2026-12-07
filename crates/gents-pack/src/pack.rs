@@ -108,8 +108,10 @@ pub use loader::{
 };
 pub use manifest_validation::{validate_manifest, validate_pack_manifest};
 pub use plugin::{
-    tool_instructions, BindAccess, HostImport, PackPlugin, PluginDirBinding, PluginLimits,
-    PluginService, MAX_TOOL_INSTRUCTIONS_BYTES, PLUGIN_ARTIFACT_PREFIX, SUPPORTED_PLUGIN_LANGUAGES,
+    admit_actor_declaration, is_valid_actor_protocol, tool_instructions, ActorAdmissionInput,
+    BindAccess, HostImport, PackPlugin, PluginActorDeclaration, PluginDirBinding, PluginLimits,
+    PluginService, MAX_TOOL_INSTRUCTIONS_BYTES, MIN_ACTOR_TICK_MS, PLUGIN_ARTIFACT_PREFIX,
+    SUPPORTED_PLUGIN_LANGUAGES,
 };
 pub use plugin_wiring::{
     consent_tool_calls, dynamic_enabled, operator_enable_dynamic, unwire_plugin, wire_plugin,

@@ -18,6 +18,7 @@ wat = { version = "1.254", optional = true }
 gents-store.workspace = true
 gents-documents.workspace = true
 gents-inference.workspace = true
+gents-p2p.workspace = true
 gents-core-packs.workspace = true
 acp.workspace = true
 async-trait = "0.1"
@@ -29,6 +30,7 @@ axum = "0.8"
 base64.workspace = true
 chrono.workspace = true
 defra-core.workspace = true
+defra-p2p-adapter.workspace = true
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-loop = { workspace = true, features = ["native"] }
 gents-protocol.workspace = true
@@ -46,6 +48,7 @@ schemars = "1"
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
@@ -68,6 +71,7 @@ gents-workspace-hack = { workspace = true }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-documents = { workspace = true, features = ["test-fixtures"] }
 gents-inference = { workspace = true, features = ["test-fixtures"] }
+gents-p2p = { workspace = true, features = ["test-fixtures"] }
 axum = { version = "0.8", features = ["ws"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
