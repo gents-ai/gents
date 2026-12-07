@@ -382,6 +382,9 @@ pub enum DocumentAcpError {
     #[cfg(feature = "vera")]
     #[error("opening the home device's Vera backup credentials")]
     BackupCredentials(#[source] device_transport::DeviceTransportError),
+    #[cfg(feature = "vera")]
+    #[error("the Vera admission does not register this Node for the shared account")]
+    BackupRegistration(#[source] Box<crate::config_client::ConfigClientError>),
     #[error("this version of Gents cannot open this home; update Gents on this device")]
     Unavailable,
     #[error(
@@ -450,7 +453,7 @@ impl DocumentAcpError {
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
             #[cfg(feature = "vera")]
-            Self::BackupCredentials(_) => None,
+            Self::BackupCredentials(_) | Self::BackupRegistration(_) => None,
             Self::DeploymentDiffers { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
@@ -1090,6 +1093,34 @@ pub(crate) async fn configure_fresh(
     apply(builder, data, key, Open::Fresh(connection), requested, node).await
 }
 
+/// Verify staged credentials before reserving a fresh home for initialization.
+#[cfg(feature = "vera")]
+pub async fn validate_staged_backup(
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+    connection: &VeraConnection,
+) -> Result<()> {
+    connection.validate()?;
+    let VeraConnection::EmbeddedBackup {
+        anchor,
+        backup,
+        device_registration,
+    } = connection
+    else {
+        return Err(DocumentAcpError::BackupRecord);
+    };
+    let device = identity::Did::new(node.did()).map_err(|_| DocumentAcpError::BackupRecord)?;
+    crate::config_client::verified_publisher_node(
+        device_registration.clone(),
+        &device,
+        &anchor.account,
+    )
+    .map_err(|error| DocumentAcpError::BackupRegistration(Box::new(error)))?;
+    embedded_vera::prepare_backup(data, key, node, anchor, backup).await?;
+    Ok(())
+}
+
 async fn apply(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1151,8 +1182,8 @@ async fn apply(
                 if !matches!(open, Open::Fresh(_)) {
                     ensure_present(data)?;
                 }
-                return embedded_vera::configure_backup(builder, data, key, node, anchor, backup)
-                    .await;
+                let config = embedded_vera::prepare_backup(data, key, node, anchor, backup).await?;
+                return Ok(builder.with_embedded_vera(config));
             }
             if let VeraConnection::Follower { anchor, port, .. } = connection {
                 return anchor.configure_follower(builder, *port, data, key, node);

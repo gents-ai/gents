@@ -81,6 +81,12 @@ pub(crate) enum P2pNetworkCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum P2pEnrollmentCommand {
+    /// Stage a new home's local Vera keys and print a signed join request.
+    #[cfg(feature = "vera")]
+    StageVeraJoin(StageVeraJoinArgs),
+    /// Prove possession of the staged key for the active home's challenge.
+    #[cfg(feature = "vera")]
+    ProveVeraJoin(ProveVeraJoinArgs),
     /// Grant a device membership in the account's Vera transport group.
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
@@ -95,6 +101,32 @@ pub(crate) enum P2pEnrollmentCommand {
     Deny(P2pEnrollmentDecisionArgs),
     #[command(about = "Revoke the current authorization for a request")]
     Revoke(P2pEnrollmentDecisionArgs),
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct StageVeraJoinArgs {
+    /// Vera deployment anchor exported by the active home.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) vera_anchor: PathBuf,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    /// Custody for the joining home's store key.
+    #[arg(long, value_enum)]
+    pub(crate) store_key_custody: Option<gents_host::args::StoreKeyCustodyArg>,
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct ProveVeraJoinArgs {
+    /// Challenge returned by the active home's admit-device command.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) challenge: PathBuf,
+    /// Write the binary proof to this file.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) output: PathBuf,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]

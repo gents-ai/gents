@@ -2,6 +2,8 @@
 
 use std::{net::SocketAddr, path::Path};
 
+const CREDENTIALS_DIRECTORY: &str = "vera-device-credentials";
+
 use defra_node::keyring::{self, Keyring as _};
 use sha2::{Digest as _, Sha256};
 use vera_embedded::{
@@ -51,9 +53,14 @@ impl DeviceTransportKeys {
     /// Keep staged credentials beside the home data so pairing can precede store creation.
     pub fn for_home(home: &Path, store_key: &StoreKey) -> Self {
         Self(WorkerKeyring::for_home(
-            &home.join("vera-device-credentials"),
+            &home.join(CREDENTIALS_DIRECTORY),
             store_key,
         ))
+    }
+
+    /// Whether the protected device credential namespace has been opened.
+    pub fn has_custody(home: &Path) -> std::io::Result<bool> {
+        home.join(CREDENTIALS_DIRECTORY).try_exists()
     }
 
     /// Create or recover this device's network identity before asking to join.

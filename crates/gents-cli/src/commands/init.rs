@@ -130,6 +130,13 @@ pub(crate) async fn lock_init_store_for_user(
     fs::create_dir_all(&data_dir)
         .with_context(|| format!("creating data directory {}", data_dir.display()))?;
     let lock = acquire_init_store(home_dir, &data_dir).await?;
+    #[cfg(feature = "vera")]
+    if gents_service::home_state::read_finished_init_config(&home)?.is_none() {
+        anyhow::ensure!(
+            super::p2p::vera_join::staged_anchor(&home)?.is_none(),
+            "initialize the staged Vera home without --dangerously-overwrite"
+        );
+    }
     let overwritten_encryption = read_init_config(&home)
         .ok()
         .flatten()
@@ -238,6 +245,8 @@ pub(crate) async fn init_home_with_core_packs(
     // lock_init_store so --dangerously-overwrite cannot wipe an existing home on
     // a missing or malformed external Vera input.
     let prepared_vera = prepare_vera_connection(&args, requested_acp).await?;
+    #[cfg(feature = "vera")]
+    validate_staged_vera_options(&home_dir, &prepared_vera, args.dangerously_overwrite)?;
     crate::interactive_backend::resolve_backend_interactively(&mut args, || {}).await?;
     if !args.identity_only {
         resolve_init_model_name(&args)?;
@@ -247,6 +256,8 @@ pub(crate) async fn init_home_with_core_packs(
         .clone()
         .unwrap_or_else(|| default_data_dir(&home_dir));
     let store_lock = lock_init_store(&home_dir, &data_dir, args.dangerously_overwrite).await?;
+    #[cfg(feature = "vera")]
+    validate_staged_vera_options(&home_dir, &prepared_vera, args.dangerously_overwrite)?;
     let recorded_registry = gents_store::local::home::normalize_registry(registry.as_deref())
         .or_else(|| gents_store::local::home::recorded_registry(&home_dir));
     let fresh_store = tokio::fs::read_dir(&data_dir)
@@ -409,6 +420,24 @@ pub(crate) async fn init_home_with_core_packs(
         .context("creating or loading node identity key")?;
     stage("identity_ready");
 
+    #[cfg(feature = "vera")]
+    if fresh_store
+        && matches!(
+            connection,
+            gents_store::local::document_acp::VeraConnection::EmbeddedBackup { .. }
+        )
+    {
+        let store_key = super::p2p::vera_join::load_staged_store_key(&home_dir, &data_dir)?;
+        // Resolve the local credentials and verify the package before consuming
+        // the home bootstrap reservation. Building the node still happens below.
+        gents_store::local::document_acp::validate_staged_backup(
+            &data_dir,
+            &store_key,
+            &initialized_identity.identity,
+            &connection,
+        )
+        .await?;
+    }
     if fresh_store {
         reserve_fresh_bootstrap(&home_dir).await?;
     }
@@ -623,6 +652,10 @@ pub(crate) async fn init_home_with_core_packs(
             None => summary,
         };
         clear_init_pending(&home_dir)?;
+        #[cfg(feature = "vera")]
+        if let Err(error) = super::p2p::vera_join::clear_staged_join(&home_dir) {
+            tracing::warn!(%error, "could not remove the completed Vera pairing marker");
+        }
 
         let mut output = json!({
             "status": "initialized",
@@ -866,6 +899,35 @@ impl PreparedVeraConnection {
             },
         })
     }
+}
+
+#[cfg(feature = "vera")]
+fn validate_staged_vera_options(
+    home: &Path,
+    connection: &PreparedVeraConnection,
+    overwrite: bool,
+) -> Result<()> {
+    use super::p2p::vera_join::staged_anchor;
+    if gents_service::home_state::read_finished_init_config(home)?.is_some() {
+        anyhow::ensure!(
+            !matches!(connection, PreparedVeraConnection::EmbeddedBackup { .. }),
+            "the Vera backup admission requires a newly staged home"
+        );
+        return Ok(());
+    }
+    if let Some(staged) = staged_anchor(home)? {
+        anyhow::ensure!(
+            !overwrite,
+            "initialize the staged Vera home without --dangerously-overwrite"
+        );
+        match connection {
+            PreparedVeraConnection::EmbeddedBackup { anchor, .. } if &staged == anchor => {}
+            _ => anyhow::bail!("the staged Vera home requires an embedded backup admission for its selected anchor"),
+        }
+    } else if matches!(connection, PreparedVeraConnection::EmbeddedBackup { .. }) {
+        anyhow::bail!("stage the joining home with stage-vera-join before initializing its backup");
+    }
+    Ok(())
 }
 
 async fn prepare_vera_connection(
@@ -1563,7 +1625,7 @@ fn admit_document_acp(
 
 /// Identity and key custody must survive an error or interruption before
 /// runtime configuration finishes. The caller holds the home's store lock.
-async fn initialize_home_store(
+pub(super) async fn initialize_home_store(
     home: &Path,
     data_path: &Path,
     choice: gents_store::local::store_key::StoreKeyCustodyChoice,

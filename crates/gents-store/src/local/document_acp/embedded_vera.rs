@@ -336,14 +336,13 @@ pub(super) fn configure_external(
     })
 }
 
-pub(super) async fn configure_backup(
-    builder: defra_node::NodeBuilder,
+pub(super) async fn prepare_backup(
     data: &Path,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
     anchor: &super::VeraDeploymentAnchor,
     backup: &super::VeraBackup,
-) -> super::Result<defra_node::NodeBuilder> {
+) -> super::Result<EmbeddedVeraConfig> {
     use commonware_codec::{Copying, DecodeExt as _};
     use vera_embedded::{
         ConsensusPublicKey, Device, DeviceTransportAnchor, DeviceTransportEvidence, PublicKey,
@@ -400,7 +399,7 @@ pub(super) async fn configure_backup(
     );
     config.device = role;
     config.listen = backup.listen;
-    Ok(builder.with_embedded_vera(config))
+    Ok(config)
 }
 
 pub(super) fn configure(
