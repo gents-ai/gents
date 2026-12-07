@@ -50,6 +50,9 @@ pub(crate) enum BulletinCommand {
         /// Staged reader public key in hexadecimal.
         #[arg(long, value_parser = parse_public_key)]
         public_key: Box<[u8; 1216]>,
+        /// Print the certified reader-policy revision as JSON.
+        #[arg(long)]
+        details: bool,
     },
     /// Withdraw the device's reader grant for future posts.
     RevokeReader {
@@ -57,6 +60,9 @@ pub(crate) enum BulletinCommand {
         /// Admitted Vera transport public key in hexadecimal.
         #[arg(long, value_parser = parse_hex::<32>)]
         device: [u8; 32],
+        /// Print the certified reader-policy revision as JSON.
+        #[arg(long)]
+        details: bool,
     },
     /// Encrypt a file for the given readers and save the envelope for publication.
     Seal {
@@ -64,6 +70,9 @@ pub(crate) enum BulletinCommand {
         /// Admitted Vera transport public key in hexadecimal. Repeat for more readers.
         #[arg(long = "recipient", required = true, value_parser = parse_hex::<32>)]
         recipients: Vec<[u8; 32]>,
+        /// Wait for this certified reader-policy revision before sealing.
+        #[arg(long)]
+        minimum_revision: Option<NonZeroU64>,
         #[arg(long)]
         input: PathBuf,
         #[arg(long)]

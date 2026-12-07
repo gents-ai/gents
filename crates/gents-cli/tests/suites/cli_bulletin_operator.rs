@@ -43,14 +43,20 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
     ])?;
     call(&["register", "inbox"])?;
     call(&["enable", "inbox"])?;
-    call(&[
+    let grant = call(&[
         "set-reader",
         "inbox",
         "--device",
         &device,
         "--public-key",
         public.trim(),
+        "--details",
     ])?;
+    let grant: serde_json::Value = serde_json::from_str(&grant)?;
+    let revision = grant["revision"]
+        .as_u64()
+        .context("certified grant revision")?
+        .to_string();
 
     let input = temp.path().join("input");
     let envelope = temp.path().join("saved.vsb");
@@ -65,6 +71,8 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
         "inbox",
         "--recipient",
         &device,
+        "--minimum-revision",
+        &revision,
         "--input",
         input,
         "--output",

@@ -75,17 +75,31 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
             namespace,
             device,
             public_key,
+            details,
         } => {
-            bulletin
-                .set_reader(&namespace, device, Some(public_key.as_ref()))
+            let revision = bulletin
+                .set_reader_with_revision(&namespace, device, Some(public_key.as_ref()))
                 .await?;
+            if details {
+                crate::print_json(&serde_json::json!({ "revision": revision }))?;
+            }
         }
-        BulletinCommand::RevokeReader { namespace, device } => {
-            bulletin.set_reader(&namespace, device, None).await?;
+        BulletinCommand::RevokeReader {
+            namespace,
+            device,
+            details,
+        } => {
+            let revision = bulletin
+                .set_reader_with_revision(&namespace, device, None)
+                .await?;
+            if details {
+                crate::print_json(&serde_json::json!({ "revision": revision }))?;
+            }
         }
         BulletinCommand::Seal {
             namespace,
             recipients,
+            minimum_revision,
             input,
             output,
         } => {
@@ -95,7 +109,12 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
             );
             let plaintext = read_input(&input).await?;
             let post = bulletin
-                .prepare_post(&namespace, &recipients, &plaintext)
+                .prepare_post_at_least(
+                    &namespace,
+                    &recipients,
+                    &plaintext,
+                    minimum_revision.map_or(0, std::num::NonZeroU64::get),
+                )
                 .await?;
             write_private_file(output, Zeroizing::new(post.encode()?)).await?;
         }

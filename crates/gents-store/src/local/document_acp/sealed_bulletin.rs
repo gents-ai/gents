@@ -163,7 +163,19 @@ impl<'a> SealedBulletinKeys<'a> {
         device: [u8; 32],
         public_key: Option<&[u8; 1216]>,
     ) -> Result<(), BulletinKeyError> {
-        self.submit(SealedBulletinCommand::SetReader {
+        self.set_reader_with_revision(namespace, device, public_key)
+            .await
+            .map(drop)
+    }
+
+    /// Register or withdraw the reader and return the certified revision for publishers.
+    pub async fn set_reader_with_revision(
+        &self,
+        namespace: &str,
+        device: [u8; 32],
+        public_key: Option<&[u8; 1216]>,
+    ) -> Result<u64, BulletinKeyError> {
+        self.submit_with_revision(SealedBulletinCommand::SetReader {
             namespace,
             device,
             public_key,
@@ -179,9 +191,27 @@ impl<'a> SealedBulletinKeys<'a> {
         devices: &[[u8; 32]],
         plaintext: &[u8],
     ) -> Result<SealedPost, BulletinKeyError> {
+        self.prepare_post_at_least(namespace, devices, plaintext, 0)
+            .await
+    }
+
+    /// Seal the body only after verifying the supplied reader-policy revision.
+    pub async fn prepare_post_at_least(
+        &self,
+        namespace: &str,
+        devices: &[[u8; 32]],
+        plaintext: &[u8],
+        minimum_revision: u64,
+    ) -> Result<SealedPost, BulletinKeyError> {
         Ok(self
             .acp
-            .prepare_sealed_bulletin_post(namespace, &self.publisher, devices, plaintext)
+            .prepare_sealed_bulletin_at_least(
+                namespace,
+                &self.publisher,
+                devices,
+                plaintext,
+                minimum_revision,
+            )
             .await?)
     }
 
@@ -199,9 +229,20 @@ impl<'a> SealedBulletinKeys<'a> {
     }
 
     async fn submit(&self, command: SealedBulletinCommand<'_>) -> Result<(), BulletinKeyError> {
-        let receipt = self.acp.submit_sealed_bulletin(command).await?;
+        self.submit_with_revision(command).await.map(drop)
+    }
+
+    async fn submit_with_revision(
+        &self,
+        command: SealedBulletinCommand<'_>,
+    ) -> Result<u64, BulletinKeyError> {
+        let confirmed = self
+            .acp
+            .submit_sealed_bulletin_with_revision(command)
+            .await?;
+        let receipt = confirmed.receipt;
         if receipt.success() {
-            return Ok(());
+            return Ok(confirmed.revision);
         }
         Err(BulletinKeyError::Refused {
             submission: receipt.tx_hash.to_string(),
