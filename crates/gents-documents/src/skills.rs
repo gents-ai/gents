@@ -243,6 +243,9 @@ fn split_leading_skill_token(input: &str) -> Option<(&str, &str)> {
     let end = input
         .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':')))
         .unwrap_or(input.len());
+    if input[end..].starts_with('/') {
+        return None;
+    }
     let token = input[..end].trim_end_matches(':');
     if token.is_empty() || token.starts_with(':') {
         return None;
@@ -264,10 +267,6 @@ fn leading_slash_skill_selector(line: &str) -> Option<SlashSkillSelector> {
         return None;
     }
 
-    if after_command.starts_with('/') {
-        return None;
-    }
-
     Some(SlashSkillSelector {
         skill_id: command.to_string(),
         remainder: after_command.trim_start().to_string(),
@@ -276,9 +275,6 @@ fn leading_slash_skill_selector(line: &str) -> Option<SlashSkillSelector> {
 
 fn parse_skill_command_argument(input: &str) -> Option<SlashSkillSelector> {
     let (skill_id, remainder) = split_leading_skill_token(input)?;
-    if remainder.starts_with('/') {
-        return None;
-    }
     Some(SlashSkillSelector {
         skill_id: skill_id.to_string(),
         remainder: remainder.trim_start().to_string(),
@@ -429,5 +425,13 @@ mod tests {
         let leading_colon = prompt_slash_skill_selection("/:pages inspect");
         assert!(leading_colon.selected_skill_ids.is_empty());
         assert_eq!(leading_colon.prompt, "/:pages inspect");
+
+        let mount_path = prompt_slash_skill_selection("/data:/data is the mount");
+        assert!(mount_path.selected_skill_ids.is_empty());
+        assert_eq!(mount_path.prompt, "/data:/data is the mount");
+
+        let windows_path = prompt_slash_skill_selection("/c:/Users/x inspect");
+        assert!(windows_path.selected_skill_ids.is_empty());
+        assert_eq!(windows_path.prompt, "/c:/Users/x inspect");
     }
 }

@@ -124,6 +124,9 @@ describe("a message brought back to the composer", () => {
       chip("review"),
       text("now"),
     ]);
+    expect(
+      recalledParts({ text: "use /gents::pages here", skills: ["gents::pages"] }),
+    ).toEqual([text("use "), chip("gents::pages"), text("here")]);
   });
 
   it("puts a skill its text doesn't name in front, as a chip", () => {

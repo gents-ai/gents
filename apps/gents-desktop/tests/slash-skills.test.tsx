@@ -130,6 +130,15 @@ describe("slashSkillSuggestion", () => {
 
     const secondLine = slashSkillSuggestion("/gents::pages\n/dep", 18, namespaced);
     expect(secondLine?.items.map((s) => s.skillId)).toEqual(["deploy-skill"]);
+
+    expect(slashSkillSuggestion("/review:\n/dep", 13, namespaced)).toBeNull();
+    expect(slashSkillSuggestion("/:bad\n/dep", 10, namespaced)).toBeNull();
+
+    const midLine = slashSkillSuggestion("/gents::p keep this text", 9, namespaced);
+    expect(midLine).not.toBeNull();
+    expect(
+      applySkillSelection("/gents::p keep this text", midLine!, "gents::pages").draft,
+    ).toBe("/gents::pages\nkeep this text");
   });
 });
 
