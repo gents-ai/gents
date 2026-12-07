@@ -339,12 +339,13 @@ pub(super) fn configure(
     data: &Path,
     port: Option<std::num::NonZeroU16>,
     deployment: EmbeddedVeraDeployment,
+    transport: defra_node::EmbeddedVeraTransport,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
 ) -> defra_node::NodeBuilder {
     let root = super::vera_dir(data);
     builder.with_embedded_vera(EmbeddedVeraConfig {
-        transport: Default::default(),
+        transport,
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
         data_dir: super::node_dir(data),

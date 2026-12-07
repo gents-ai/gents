@@ -155,7 +155,8 @@ fn embedded_vera_deployment_records_preserve_sealed_bulletin_opt_in() {
         assert!(matches!(
             connection,
             VeraConnection::Solo {
-                sealed_bulletin: false
+                sealed_bulletin: false,
+                hybrid_transport: false,
             } | VeraConnection::Host {
                 sealed_bulletin: false,
                 ..

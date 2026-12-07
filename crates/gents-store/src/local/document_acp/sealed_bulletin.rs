@@ -62,7 +62,8 @@ impl SoloBulletinSetup {
             matches!(
                 recorded_connection(data)?,
                 Some(VeraConnection::Solo {
-                    sealed_bulletin: true
+                    sealed_bulletin: true,
+                    ..
                 })
             ),
             "encrypted bulletin setup requires a solo Vera home with sealed bulletin enabled"

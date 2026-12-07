@@ -264,6 +264,12 @@ pub(crate) async fn init_home_with_core_packs(
             "--vera-sealed-bulletin requires initializing a fresh embedded Vera home"
         );
     }
+    if args.vera_hybrid_transport {
+        anyhow::ensure!(
+            fresh_store,
+            "--vera-hybrid-transport requires initializing a fresh embedded Vera home"
+        );
+    }
     if args.vera_rpc_port.is_some() {
         anyhow::ensure!(
             fresh_store && !document_acp.is_local() && !args.identity_only,
@@ -723,6 +729,15 @@ fn validate_vera_init_args_preflight(
             "--vera-sealed-bulletin requires initializing an embedded Vera home"
         );
     }
+    if args.vera_hybrid_transport {
+        anyhow::ensure!(
+            !requested_acp.is_local()
+                && !args.identity_only
+                && args.vera_rpc_urls.is_empty()
+                && args.vera_anchor.is_none(),
+            "--vera-hybrid-transport requires initializing an embedded Vera home"
+        );
+    }
     if args.vera_rpc_port.is_some() && !args.vera_rpc_urls.is_empty() {
         anyhow::bail!("--vera-rpc-url cannot be combined with --vera-rpc-port");
     }
@@ -763,10 +778,12 @@ fn validate_vera_init_args_preflight(
 enum PreparedVeraConnection {
     Solo {
         sealed_bulletin: bool,
+        hybrid_transport: bool,
     },
     Host {
         port: std::num::NonZeroU16,
         sealed_bulletin: bool,
+        hybrid_transport: bool,
     },
     Follower {
         port: std::num::NonZeroU16,
@@ -791,14 +808,22 @@ impl PreparedVeraConnection {
     ) -> Result<gents_store::local::document_acp::VeraConnection> {
         use gents_store::local::document_acp::VeraConnection;
         Ok(match self {
-            Self::Solo { sealed_bulletin } => VeraConnection::Solo { sealed_bulletin },
+            Self::Solo {
+                sealed_bulletin,
+                hybrid_transport,
+            } => VeraConnection::Solo {
+                sealed_bulletin,
+                hybrid_transport,
+            },
             Self::Host {
                 port,
                 sealed_bulletin,
+                hybrid_transport,
             } => VeraConnection::Host {
                 port,
                 account: identity::Did::new(client_did)?,
                 sealed_bulletin,
+                hybrid_transport,
             },
             Self::Follower {
                 port,
@@ -914,11 +939,13 @@ async fn prepare_vera_connection(
         return Ok(PreparedVeraConnection::Host {
             port,
             sealed_bulletin: args.vera_sealed_bulletin,
+            hybrid_transport: args.vera_hybrid_transport,
         });
     }
 
     Ok(PreparedVeraConnection::Solo {
         sealed_bulletin: args.vera_sealed_bulletin,
+        hybrid_transport: args.vera_hybrid_transport,
     })
 }
 
@@ -3774,12 +3801,14 @@ mod tests {
 
         let mut args = init_args();
         args.vera_sealed_bulletin = true;
+        args.vera_hybrid_transport = true;
         let client = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Local).is_err());
         assert!(matches!(
             resolve_vera_connection(&args, client).await.unwrap(),
             VeraConnection::Solo {
-                sealed_bulletin: true
+                sealed_bulletin: true,
+                hybrid_transport: true,
             }
         ));
 
@@ -3788,6 +3817,7 @@ mod tests {
             resolve_vera_connection(&args, client).await.unwrap(),
             VeraConnection::Host {
                 sealed_bulletin: true,
+                hybrid_transport: true,
                 ..
             }
         ));
@@ -3995,6 +4025,7 @@ mod tests {
             store_key_custody: Some(gents_host::args::StoreKeyCustodyArg::File),
             document_acp: None,
             vera_sealed_bulletin: false,
+            vera_hybrid_transport: false,
             vera_rpc_port: None,
             vera_rpc_urls: Vec::new(),
             vera_cluster_trust: None,

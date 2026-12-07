@@ -159,12 +159,16 @@ pub enum VeraConnection {
     Solo {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sealed_bulletin: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hybrid_transport: bool,
     },
     Host {
         account: identity::Did,
         port: std::num::NonZeroU16,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sealed_bulletin: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hybrid_transport: bool,
     },
     Follower {
         port: std::num::NonZeroU16,
@@ -198,6 +202,7 @@ impl Default for VeraConnection {
     fn default() -> Self {
         Self::Solo {
             sealed_bulletin: false,
+            hybrid_transport: false,
         }
     }
 }
@@ -311,6 +316,8 @@ pub enum DocumentAcpError {
     ShareRequiresVera,
     #[error("sealed bulletin requires a fresh embedded Vera home")]
     SealedBulletinRequiresVera,
+    #[error("hybrid transport requires a fresh embedded Vera home")]
+    HybridTransportRequiresVera,
     #[error("this version of Gents cannot open this home; update Gents on this device")]
     Unavailable,
     #[error(
@@ -384,6 +391,7 @@ impl DocumentAcpError {
             | Self::Record { .. } => Some(IncompatibleStoreKind::UnsupportedOrCorrupt),
             Self::ShareRequiresVera
             | Self::SealedBulletinRequiresVera
+            | Self::HybridTransportRequiresVera
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }
@@ -1023,11 +1031,23 @@ async fn apply(
             if matches!(
                 open,
                 Open::Fresh(VeraConnection::Solo {
-                    sealed_bulletin: true
+                    sealed_bulletin: true,
+                    ..
                 })
             ) =>
         {
             Err(DocumentAcpError::SealedBulletinRequiresVera)
+        }
+        DocumentAcp::Local
+            if matches!(
+                open,
+                Open::Fresh(VeraConnection::Solo {
+                    hybrid_transport: true,
+                    ..
+                })
+            ) =>
+        {
+            Err(DocumentAcpError::HybridTransportRequiresVera)
         }
         DocumentAcp::Local if matches!(open, Open::Fresh(connection) if !matches!(connection, VeraConnection::Solo { .. })) => {
             Err(DocumentAcpError::ShareRequiresVera)
@@ -1098,24 +1118,37 @@ async fn apply(
             if !matches!(open, Open::Fresh(_)) {
                 ensure_present(data)?;
             }
-            let (account, port, sealed_bulletin) = match connection {
+            let (account, port, sealed_bulletin, hybrid_transport) = match connection {
                 VeraConnection::Host {
                     account,
                     port,
                     sealed_bulletin,
+                    hybrid_transport,
                 } => (
                     Some(account),
                     matches!(open, Open::Serve).then_some(*port),
                     *sealed_bulletin,
+                    *hybrid_transport,
                 ),
-                VeraConnection::Solo { sealed_bulletin } => (None, None, *sealed_bulletin),
+                VeraConnection::Solo {
+                    sealed_bulletin,
+                    hybrid_transport,
+                } => (None, None, *sealed_bulletin, *hybrid_transport),
                 _ => unreachable!("external Vera connections are configured above"),
+            };
+            let transport = if hybrid_transport {
+                defra_node::EmbeddedVeraTransport::KeyringValidator {
+                    create: matches!(open, Open::Fresh(_)),
+                }
+            } else {
+                defra_node::EmbeddedVeraTransport::default()
             };
             Ok(embedded_vera::configure(
                 builder,
                 data,
                 port,
                 embedded_vera::deployment(node.did(), account, sealed_bulletin),
+                transport,
                 key,
                 node,
             ))

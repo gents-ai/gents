@@ -142,6 +142,9 @@ pub(crate) struct InitArgs {
     /// Enable the sealed bulletin when creating an embedded Vera home.
     #[arg(long, conflicts_with_all = ["identity_only", "vera_anchor", "vera_rpc_urls"])]
     pub(crate) vera_sealed_bulletin: bool,
+    /// Use hybrid peer transport when creating an embedded Vera home.
+    #[arg(long, conflicts_with_all = ["identity_only", "vera_anchor", "vera_rpc_urls"])]
+    pub(crate) vera_hybrid_transport: bool,
     /// Host Vera on this loopback port, or connect through it when --vera-anchor is given.
     #[arg(long, conflicts_with_all = ["identity_only", "vera_rpc_urls"])]
     pub(crate) vera_rpc_port: Option<std::num::NonZeroU16>,

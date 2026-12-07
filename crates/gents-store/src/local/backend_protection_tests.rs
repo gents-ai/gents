@@ -139,6 +139,7 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
         DocumentAcp::Vera,
         &VeraConnection::Solo {
             sealed_bulletin: true,
+            hybrid_transport: true,
         },
     )
     .await?;
@@ -165,6 +166,22 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
 
     let first = open().await?;
     let hosted = first.embedded_vera().context("solo home hosts Vera")?;
+    let deployed = hosted.export().await?;
+    let genesis: serde_json::Value = serde_json::from_slice(deployed.record())?;
+    let validator = &genesis["validator_transport"][0];
+    assert_eq!(
+        validator["consensus_pubkey"],
+        genesis["validators"][0]["consensus_pubkey"]
+    );
+    assert_eq!(
+        hex::decode(
+            validator["mldsa65_public_key"]
+                .as_str()
+                .context("hybrid transport key")?
+        )?
+        .len(),
+        1952
+    );
     let expires_at = unreached_deadline_at().timestamp().try_into()?;
     let request = hosted
         .device_request(DeviceChange::Add(transport_key.clone()), expires_at)
@@ -209,6 +226,12 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     drop(first);
 
     let reopened = open().await?;
+    let restarted = reopened
+        .embedded_vera()
+        .context("reopened hybrid Vera home")?
+        .export()
+        .await?;
+    assert_eq!(restarted.record(), deployed.record());
     let keys = SealedBulletinKeys::for_home(&reopened, &store.data, &store.key)?;
     assert_eq!(keys.stage_reader("inbox", device, version)?, public);
     let prepared = SealedPost::decode(&std::fs::read(&prepared_path)?)?;
