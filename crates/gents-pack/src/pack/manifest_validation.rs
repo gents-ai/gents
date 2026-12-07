@@ -49,6 +49,18 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         "pack namespace must be snake_case: {:?}",
         manifest.metadata.namespace
     );
+    for (field, link) in [
+        ("repository", manifest.metadata.repository.as_deref()),
+        ("homepage", manifest.metadata.homepage.as_deref()),
+    ] {
+        if let Some(link) = link {
+            anyhow::ensure!(
+                reqwest::Url::parse(link)
+                    .is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some()),
+                "pack {field} must be an absolute https URL: {link}"
+            );
+        }
+    }
     let mut unique = BTreeSet::new();
     for path in &manifest.metadata.assets {
         anyhow::ensure!(
@@ -270,5 +282,35 @@ mod tests {
                 && error.contains("CHANGELOG.md"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn pack_links_are_optional_https_urls() {
+        let mut manifest = manifest_with_assets(&["README.md", "pack_config.json"]);
+        validate_pack_manifest(&manifest).unwrap();
+
+        manifest.metadata.repository = Some("https://github.com/acme/demo_pack".into());
+        manifest.metadata.homepage = Some("https://acme.example/demo_pack".into());
+        validate_pack_manifest(&manifest).unwrap();
+
+        for field in ["repository", "homepage"] {
+            for bad in [
+                "http://acme.example/demo_pack",
+                "git@github.com:acme/demo_pack.git",
+                "javascript:alert(1)",
+                "/acme/demo_pack",
+            ] {
+                manifest.metadata.repository = None;
+                manifest.metadata.homepage = None;
+                match field {
+                    "repository" => manifest.metadata.repository = Some(bad.into()),
+                    "homepage" => manifest.metadata.homepage = Some(bad.into()),
+                    _ => unreachable!(),
+                }
+                let error = validate_pack_manifest(&manifest).unwrap_err().to_string();
+                assert!(error.contains(field), "{field} {bad}: {error}");
+                assert!(error.contains("https"), "{field} {bad}: {error}");
+            }
+        }
     }
 }
