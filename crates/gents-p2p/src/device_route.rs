@@ -196,7 +196,17 @@ pub async fn follow_new_terms(
     node: Arc<defra_node::Node>,
     device: PairedDevice,
     cadence: Duration,
+    shutdown: watch::Receiver<bool>,
+) {
+    follow_new_terms_and_notify(node, device, cadence, shutdown, |_| {}).await;
+}
+
+pub(crate) async fn follow_new_terms_and_notify(
+    node: Arc<defra_node::Node>,
+    device: PairedDevice,
+    cadence: Duration,
     mut shutdown: watch::Receiver<bool>,
+    mut followed: impl FnMut(u64),
 ) {
     async fn stop(shutdown: &mut watch::Receiver<bool>) {
         let _ = shutdown.wait_for(|stopped| *stopped).await;
@@ -273,6 +283,7 @@ pub async fn follow_new_terms(
             match node.follow_hybrid_embedded_vera(authorization).await {
                 Ok(discarded) => {
                     retired = false;
+                    followed(term);
                     tracing::info!(
                         term,
                         discarded = discarded.len(),

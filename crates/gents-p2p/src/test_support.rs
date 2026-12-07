@@ -4,3 +4,5 @@ pub mod pairing_invariants;
 pub(crate) mod doubles;
 pub mod enrollment;
 pub mod transport;
+#[cfg(feature = "vera")]
+pub mod vera_handoff;
