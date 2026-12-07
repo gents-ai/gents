@@ -7,6 +7,7 @@ repository.workspace = true
 description = "P2P observability and enrollment reconcilers for Gents"
 
 [features]
+vera = ["gents-store/vera", "defra-node/p2p"]
 default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
 typescript = ["gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e"]

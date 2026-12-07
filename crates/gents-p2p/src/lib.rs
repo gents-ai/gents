@@ -15,3 +15,6 @@ pub mod views;
 
 #[cfg(test)]
 mod access_classification_tests;
+
+#[cfg(feature = "vera")]
+pub mod device_route;

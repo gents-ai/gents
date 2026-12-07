@@ -49,6 +49,11 @@ pub struct BackupRoute {
 /// The home keyring's device transport namespace.
 pub struct DeviceTransportKeys(WorkerKeyring);
 
+pub use vera_embedded::{
+    DiscardedSubmission, HybridFollowRoute, HybridRpcRequest, HybridRpcRoute,
+    HybridTermAuthorization,
+};
+
 impl DeviceTransportKeys {
     /// Keep staged credentials beside the home data so pairing can precede store creation.
     pub fn for_home(home: &Path, store_key: &StoreKey) -> Self {
@@ -92,6 +97,21 @@ impl DeviceTransportKeys {
             context.admission,
         )
         .map_err(|_| DeviceTransportError::Signature)
+    }
+
+    /// Sign a holder route challenge with the already staged device credentials.
+    pub fn sign_rpc_request(
+        &self,
+        device: [u8; 32],
+        admission: u64,
+        term: vera_embedded::TermChange,
+        challenge: [u8; 32],
+    ) -> Result<vera_embedded::HybridRpcRequest, DeviceTransportError> {
+        let genesis = term.genesis_id.0;
+        let identity = self.identity(&genesis, &device)?;
+        let seed = decode_seed(&self.0.get(&key_name(&genesis, &device, admission))?)?;
+        seed.sign_rpc_request(term, challenge.into(), admission, &identity)
+            .map_err(|_| DeviceTransportError::Signature)
     }
 
     /// Configure a backup from an independently verified device binding.

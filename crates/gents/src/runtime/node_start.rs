@@ -27,7 +27,13 @@ pub async fn start_node(
     plugin_home: &Path,
 ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
     let (plugins, _plugin_guard) = installed_plugins(plugin_home).await?;
-    preflight
+    #[cfg(feature = "vera")]
+    let device_route = p2p
+        .as_ref()
+        .map(|_| Arc::new(gents_p2p::device_route::DeviceRoutes::default()));
+    #[cfg(feature = "vera")]
+    let handler = device_route.clone();
+    let started = preflight
         .start_node_with_projection(
             key,
             runtime,
@@ -37,6 +43,11 @@ pub async fn start_node(
                 }
                 if let Some(p2p) = p2p {
                     builder = builder.with_pinc(p2p);
+                    #[cfg(feature = "vera")]
+                    if let Some(handler) = handler {
+                        builder = builder
+                            .with_stream_protocol(gents_p2p::device_route::PROTOCOL, handler);
+                    }
                 }
                 builder
             },
@@ -44,7 +55,12 @@ pub async fn start_node(
             plugins,
             &gents_automation::lifecycle_hooks::composition(),
         )
-        .await
+        .await?;
+    #[cfg(feature = "vera")]
+    if let Some(device_route) = device_route {
+        device_route.attach(&started.0);
+    }
+    Ok(started)
 }
 
 /// The plugins installed in `plugin_home`, read under the plugin store's
