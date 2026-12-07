@@ -166,7 +166,14 @@ fn discover_sessions(
         let cursor_key = format!("grok:{source_path}");
         match stat_safe_file(Some(grok_dir), &candidate.chat_path) {
             SafeFileStat::Ok { mtime_ms, byte_len } => {
-                if cursor_stat_unchanged(cursors, &cursor_key, mtime_ms, byte_len, options) {
+                let effective_mtime_ms = grok_effective_mtime_ms(grok_dir, &candidate, mtime_ms);
+                if cursor_stat_unchanged(
+                    cursors,
+                    &cursor_key,
+                    effective_mtime_ms,
+                    byte_len,
+                    options,
+                ) {
                     bundle.unchanged_cursors += 1;
                     continue;
                 }
@@ -196,6 +203,20 @@ fn discover_sessions(
         )
     });
     bundle.sessions.extend(parsed);
+}
+
+fn grok_effective_mtime_ms(
+    grok_dir: &Path,
+    candidate: &GrokSessionCandidate,
+    chat_mtime_ms: i64,
+) -> i64 {
+    let mut mtime = chat_mtime_ms;
+    for path in [&candidate.updates_path, &candidate.usage_path] {
+        if let SafeFileStat::Ok { mtime_ms, .. } = stat_safe_file(Some(grok_dir), path) {
+            mtime = mtime.max(mtime_ms);
+        }
+    }
+    mtime
 }
 
 fn parse_grok_session(
@@ -437,7 +458,7 @@ fn parse_grok_session(
         session_id,
         cursor_key,
         source_path,
-        mtime_ms: meta.mtime_ms,
+        mtime_ms: grok_effective_mtime_ms(grok_dir, candidate, meta.mtime_ms),
         byte_len: meta.byte_len,
         content_hash: meta.content_hash,
         prefix_hash_at_cursor: meta.prefix_hash_at_cursor,

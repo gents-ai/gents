@@ -15,25 +15,6 @@ fn max_opt(current: Option<u64>, incoming: Option<u64>) -> Option<u64> {
     }
 }
 
-fn sum_optional(parts: &[Option<u64>]) -> Option<u64> {
-    if parts.iter().all(Option::is_none) {
-        return None;
-    }
-    let mut total = 0u64;
-    for part in parts.iter().flatten() {
-        total = total.checked_add(*part)?;
-    }
-    Some(total)
-}
-
-pub(crate) fn usage_completeness_str(completeness: UsageCompleteness) -> &'static str {
-    match completeness {
-        UsageCompleteness::Missing => "missing",
-        UsageCompleteness::Partial => "partial",
-        UsageCompleteness::Complete => "complete",
-    }
-}
-
 /// Deduplicates streaming Claude Code assistant lines that repeat `message.usage`
 /// across multiple content blocks for the same `message.id`.
 #[derive(Default)]
@@ -107,19 +88,18 @@ impl ClaudeUsageAccumulator {
             .into_iter()
             .enumerate()
             .filter_map(|(idx, slot)| {
-                let input_tokens =
-                    sum_optional(&[slot.raw_input, slot.cache_read, slot.cache_write]);
+                let input_tokens = slot.raw_input.and_then(|raw| {
+                    raw.checked_add(slot.cache_read.unwrap_or(0))?
+                        .checked_add(slot.cache_write.unwrap_or(0))
+                });
                 let output_tokens = slot.output;
-                let provider_total_tokens = input_tokens
-                    .zip(output_tokens)
-                    .and_then(|(i, o)| i.checked_add(o));
                 let usage = TokenUsage {
                     input_tokens,
                     output_tokens,
                     cached_input_tokens: slot.cache_read,
                     cache_creation_input_tokens: slot.cache_write,
                     reasoning_output_tokens: None,
-                    provider_total_tokens,
+                    provider_total_tokens: None,
                     final_response: input_tokens.is_some() && output_tokens.is_some(),
                 }
                 .for_storage();
@@ -182,7 +162,10 @@ impl CodexTokenCounters {
 
     fn is_all_zero(self) -> bool {
         self.input_tokens.unwrap_or(0) == 0
+            && self.cached_input_tokens.unwrap_or(0) == 0
+            && self.cache_write_input_tokens.unwrap_or(0) == 0
             && self.output_tokens.unwrap_or(0) == 0
+            && self.reasoning_output_tokens.unwrap_or(0) == 0
             && self.total_tokens.unwrap_or(0) == 0
     }
 
@@ -224,7 +207,8 @@ impl CodexTokenCounters {
 
 /// Deduplicates Codex `event_msg/token_count` updates (which repeat identical
 /// `total_token_usage` snapshots on rate-limit ticks) and records per-call
-/// `last_token_usage` deltas (handling cumulative counter resets on resume).
+/// `last_token_usage` deltas (handling cumulative counter resets on resume
+/// and inherited pre-fork baselines).
 #[derive(Default)]
 pub(crate) struct CodexUsageAccumulator {
     prev_total: Option<CodexTokenCounters>,
@@ -232,6 +216,17 @@ pub(crate) struct CodexUsageAccumulator {
 }
 
 impl CodexUsageAccumulator {
+    /// Seeds the cumulative baseline from an inherited pre-fork `token_count`
+    /// snapshot without emitting an `InferenceCall` for the parent's work.
+    pub(crate) fn seed_baseline(&mut self, info: &serde_json::Map<String, Value>) {
+        if let Some(total) = info
+            .get("total_token_usage")
+            .and_then(CodexTokenCounters::from_value)
+        {
+            self.prev_total = Some(total);
+        }
+    }
+
     pub(crate) fn record(
         &mut self,
         native_call_id: String,
@@ -261,9 +256,7 @@ impl CodexUsageAccumulator {
             (Some(last_counters), _, _) => last_counters,
             (None, None, _) => return,
         };
-        if let Some(current_total) = total {
-            self.prev_total = Some(current_total);
-        }
+        self.prev_total = total;
         if selected.is_all_zero() {
             return;
         }
@@ -297,8 +290,17 @@ impl CodexUsageAccumulator {
 /// Antigravity reports `input_tokens` excluding `cache_read_tokens`.
 #[derive(Default)]
 pub(crate) struct AgyUsageAccumulator {
-    calls: Vec<DiscoveredInferenceCall>,
+    calls: Vec<AgyCallSlot>,
     index: RapidHashMap<String, usize>,
+}
+
+struct AgyCallSlot {
+    native_call_id: String,
+    model_name: Option<String>,
+    timestamp: String,
+    raw_input: Option<u64>,
+    cache_read: Option<u64>,
+    output: Option<u64>,
 }
 
 impl AgyUsageAccumulator {
@@ -315,64 +317,89 @@ impl AgyUsageAccumulator {
         if raw_input.is_none() && cache_read.is_none() && output.is_none() {
             return;
         }
-        let input_tokens = sum_optional(&[raw_input, cache_read]);
-        let provider_total_tokens = input_tokens.zip(output).and_then(|(i, o)| i.checked_add(o));
-        let usage = TokenUsage {
-            input_tokens,
-            output_tokens: output,
-            cached_input_tokens: cache_read,
-            cache_creation_input_tokens: None,
-            reasoning_output_tokens: None,
-            provider_total_tokens,
-            final_response: input_tokens.is_some() && output.is_some(),
-        }
-        .for_storage();
-        if usage.completeness() == UsageCompleteness::Missing {
-            return;
-        }
         if let Some(&slot_idx) = self.index.get(&native_call_id) {
-            let call = &mut self.calls[slot_idx];
-            call.usage = usage;
-            if call.model_name.is_none() {
-                call.model_name = model_name.filter(|m| !m.is_empty()).map(str::to_owned);
+            let slot = &mut self.calls[slot_idx];
+            slot.raw_input = max_opt(slot.raw_input, raw_input);
+            slot.cache_read = max_opt(slot.cache_read, cache_read);
+            slot.output = max_opt(slot.output, output);
+            if slot.model_name.is_none() {
+                slot.model_name = model_name.filter(|m| !m.is_empty()).map(str::to_owned);
             }
             if !timestamp.is_empty() {
-                call.timestamp = timestamp.to_owned();
+                slot.timestamp = timestamp.to_owned();
             }
             return;
         }
         if self.calls.len() >= MAX_INFERENCE_CALLS_PER_SESSION {
             return;
         }
-        let Ok(call_seq) = u32::try_from(self.calls.len()) else {
-            return;
-        };
         let slot_idx = self.calls.len();
         self.index.insert(native_call_id.clone(), slot_idx);
-        self.calls.push(DiscoveredInferenceCall {
-            call_seq,
+        self.calls.push(AgyCallSlot {
             native_call_id,
             model_name: model_name.filter(|m| !m.is_empty()).map(str::to_owned),
             timestamp: timestamp.to_owned(),
-            usage,
+            raw_input,
+            cache_read,
+            output,
         });
     }
 
-    pub(crate) fn finish(mut self, fallback_ts: &str) -> Vec<DiscoveredInferenceCall> {
-        for call in &mut self.calls {
-            if call.timestamp.is_empty() {
-                call.timestamp = fallback_ts.to_owned();
-            }
-        }
+    pub(crate) fn finish(self, fallback_ts: &str) -> Vec<DiscoveredInferenceCall> {
         self.calls
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, slot)| {
+                let input_tokens = slot
+                    .raw_input
+                    .and_then(|raw| raw.checked_add(slot.cache_read.unwrap_or(0)));
+                let usage = TokenUsage {
+                    input_tokens,
+                    output_tokens: slot.output,
+                    cached_input_tokens: slot.cache_read,
+                    cache_creation_input_tokens: None,
+                    reasoning_output_tokens: None,
+                    provider_total_tokens: None,
+                    final_response: input_tokens.is_some() && slot.output.is_some(),
+                }
+                .for_storage();
+                if usage.completeness() == UsageCompleteness::Missing {
+                    return None;
+                }
+                let call_seq = u32::try_from(idx).ok()?;
+                Some(DiscoveredInferenceCall {
+                    call_seq,
+                    native_call_id: slot.native_call_id,
+                    model_name: slot.model_name,
+                    timestamp: if slot.timestamp.is_empty() {
+                        fallback_ts.to_owned()
+                    } else {
+                        slot.timestamp
+                    },
+                    usage,
+                })
+            })
+            .collect()
     }
 }
 
 /// Deduplicates Grok `updates.jsonl` `turn_completed` events by `prompt_id`.
 #[derive(Default)]
 pub(crate) struct GrokUsageAccumulator {
-    calls: Vec<DiscoveredInferenceCall>,
+    calls: Vec<GrokCallSlot>,
     index: RapidHashMap<String, usize>,
+}
+
+struct GrokCallSlot {
+    native_call_id: String,
+    model_name: Option<String>,
+    timestamp: String,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    cached_input_tokens: Option<u64>,
+    cache_creation_input_tokens: Option<u64>,
+    reasoning_output_tokens: Option<u64>,
+    provider_total_tokens: Option<u64>,
 }
 
 impl GrokUsageAccumulator {
@@ -390,44 +417,50 @@ impl GrokUsageAccumulator {
             usage_obj.get("cacheCreationTokens").and_then(Value::as_u64);
         let reasoning_output_tokens = usage_obj.get("reasoningTokens").and_then(Value::as_u64);
         let provider_total_tokens = usage_obj.get("totalTokens").and_then(Value::as_u64);
-        let usage = TokenUsage {
-            input_tokens,
-            output_tokens,
-            cached_input_tokens,
-            cache_creation_input_tokens,
-            reasoning_output_tokens,
-            provider_total_tokens,
-            final_response: input_tokens.is_some() && output_tokens.is_some(),
-        }
-        .for_storage();
-        if usage.completeness() == UsageCompleteness::Missing {
+        if input_tokens.is_none()
+            && output_tokens.is_none()
+            && cached_input_tokens.is_none()
+            && cache_creation_input_tokens.is_none()
+            && reasoning_output_tokens.is_none()
+            && provider_total_tokens.is_none()
+        {
             return;
         }
         if let Some(&slot_idx) = self.index.get(&native_call_id) {
-            let call = &mut self.calls[slot_idx];
-            call.usage = usage;
-            if call.model_name.is_none() {
-                call.model_name = model_name.filter(|m| !m.is_empty()).map(str::to_owned);
+            let slot = &mut self.calls[slot_idx];
+            slot.input_tokens = max_opt(slot.input_tokens, input_tokens);
+            slot.output_tokens = max_opt(slot.output_tokens, output_tokens);
+            slot.cached_input_tokens = max_opt(slot.cached_input_tokens, cached_input_tokens);
+            slot.cache_creation_input_tokens = max_opt(
+                slot.cache_creation_input_tokens,
+                cache_creation_input_tokens,
+            );
+            slot.reasoning_output_tokens =
+                max_opt(slot.reasoning_output_tokens, reasoning_output_tokens);
+            slot.provider_total_tokens = max_opt(slot.provider_total_tokens, provider_total_tokens);
+            if slot.model_name.is_none() {
+                slot.model_name = model_name.filter(|m| !m.is_empty()).map(str::to_owned);
             }
             if !timestamp.is_empty() {
-                call.timestamp = timestamp.to_owned();
+                slot.timestamp = timestamp.to_owned();
             }
             return;
         }
         if self.calls.len() >= MAX_INFERENCE_CALLS_PER_SESSION {
             return;
         }
-        let Ok(call_seq) = u32::try_from(self.calls.len()) else {
-            return;
-        };
         let slot_idx = self.calls.len();
         self.index.insert(native_call_id.clone(), slot_idx);
-        self.calls.push(DiscoveredInferenceCall {
-            call_seq,
+        self.calls.push(GrokCallSlot {
             native_call_id,
             model_name: model_name.filter(|m| !m.is_empty()).map(str::to_owned),
             timestamp: timestamp.to_owned(),
-            usage,
+            input_tokens,
+            output_tokens,
+            cached_input_tokens,
+            cache_creation_input_tokens,
+            reasoning_output_tokens,
+            provider_total_tokens,
         });
     }
 
@@ -435,13 +468,38 @@ impl GrokUsageAccumulator {
         self.calls.is_empty()
     }
 
-    pub(crate) fn finish(mut self, fallback_ts: &str) -> Vec<DiscoveredInferenceCall> {
-        for call in &mut self.calls {
-            if call.timestamp.is_empty() {
-                call.timestamp = fallback_ts.to_owned();
-            }
-        }
+    pub(crate) fn finish(self, fallback_ts: &str) -> Vec<DiscoveredInferenceCall> {
         self.calls
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, slot)| {
+                let usage = TokenUsage {
+                    input_tokens: slot.input_tokens,
+                    output_tokens: slot.output_tokens,
+                    cached_input_tokens: slot.cached_input_tokens,
+                    cache_creation_input_tokens: slot.cache_creation_input_tokens,
+                    reasoning_output_tokens: slot.reasoning_output_tokens,
+                    provider_total_tokens: slot.provider_total_tokens,
+                    final_response: slot.input_tokens.is_some() && slot.output_tokens.is_some(),
+                }
+                .for_storage();
+                if usage.completeness() == UsageCompleteness::Missing {
+                    return None;
+                }
+                let call_seq = u32::try_from(idx).ok()?;
+                Some(DiscoveredInferenceCall {
+                    call_seq,
+                    native_call_id: slot.native_call_id,
+                    model_name: slot.model_name,
+                    timestamp: if slot.timestamp.is_empty() {
+                        fallback_ts.to_owned()
+                    } else {
+                        slot.timestamp
+                    },
+                    usage,
+                })
+            })
+            .collect()
     }
 }
 
@@ -483,16 +541,42 @@ mod tests {
         assert_eq!(calls[0].usage.cached_input_tokens, Some(22021));
         assert_eq!(calls[0].usage.cache_creation_input_tokens, Some(6186));
         assert_eq!(calls[0].usage.output_tokens, Some(999));
-        assert_eq!(calls[0].usage.provider_total_tokens, Some(29209));
+        assert_eq!(calls[0].usage.provider_total_tokens, None);
         assert_eq!(calls[0].usage.completeness(), UsageCompleteness::Complete);
         assert_eq!(calls[0].timestamp, "2026-11-01T10:00:05Z");
     }
 
     #[test]
-    fn codex_deduplicates_repeated_totals_and_handles_resume_resets() {
+    fn claude_without_raw_input_tokens_stays_partial() {
+        let mut acc = ClaudeUsageAccumulator::default();
+        let partial = json!({
+            "cache_read_input_tokens": 2000,
+            "output_tokens": 120
+        });
+        acc.record(
+            "msg_partial".into(),
+            Some("claude-opus-4-6"),
+            "2026-11-01T10:00:01Z",
+            partial.as_object().unwrap(),
+        );
+        let calls = acc.finish("2026-11-01T10:00:00Z");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].usage.input_tokens, None);
+        assert_eq!(calls[0].usage.output_tokens, Some(120));
+        assert_eq!(calls[0].usage.completeness(), UsageCompleteness::Partial);
+    }
+
+    #[test]
+    fn codex_deduplicates_repeated_totals_and_handles_resume_resets_and_fork_baseline() {
         let mut acc = CodexUsageAccumulator::default();
+        let inherited = json!({
+            "total_token_usage": { "input_tokens": 5000, "cached_input_tokens": 3000, "cache_write_input_tokens": 0, "output_tokens": 100, "reasoning_output_tokens": 20, "total_tokens": 5100 },
+            "last_token_usage": { "input_tokens": 5000, "cached_input_tokens": 3000, "cache_write_input_tokens": 0, "output_tokens": 100, "reasoning_output_tokens": 20, "total_tokens": 5100 }
+        });
+        acc.seed_baseline(inherited.as_object().unwrap());
+
         let ev1 = json!({
-            "total_token_usage": { "input_tokens": 15764, "cached_input_tokens": 11008, "cache_write_input_tokens": 0, "output_tokens": 269, "reasoning_output_tokens": 68, "total_tokens": 16033 },
+            "total_token_usage": { "input_tokens": 20764, "cached_input_tokens": 14008, "cache_write_input_tokens": 0, "output_tokens": 369, "reasoning_output_tokens": 88, "total_tokens": 21133 },
             "last_token_usage": { "input_tokens": 15764, "cached_input_tokens": 11008, "cache_write_input_tokens": 0, "output_tokens": 269, "reasoning_output_tokens": 68, "total_tokens": 16033 }
         });
         let ev2_dup = ev1.clone();
@@ -529,29 +613,38 @@ mod tests {
     }
 
     #[test]
-    fn agy_sums_uncached_and_cache_read_input_tokens() {
+    fn agy_sums_uncached_and_cache_read_input_tokens_and_merges_sparse_duplicates() {
         let mut acc = AgyUsageAccumulator::default();
-        let row = json!({
+        let full = json!({
             "input_tokens": 6201,
             "cache_read_tokens": 10458,
             "output_tokens": 640
+        });
+        let sparse_dup = json!({
+            "output_tokens": 700
         });
         acc.record(
             "step-5".into(),
             Some("gemini-4-neon-high"),
             "2026-11-30T18:58:13Z",
-            &row,
+            &full,
+        );
+        acc.record(
+            "step-5".into(),
+            Some("gemini-4-neon-high"),
+            "2026-11-30T18:58:14Z",
+            &sparse_dup,
         );
         let calls = acc.finish("2026-11-30T18:58:00Z");
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].usage.input_tokens, Some(16659));
         assert_eq!(calls[0].usage.cached_input_tokens, Some(10458));
-        assert_eq!(calls[0].usage.output_tokens, Some(640));
-        assert_eq!(calls[0].usage.provider_total_tokens, Some(17299));
+        assert_eq!(calls[0].usage.output_tokens, Some(700));
+        assert_eq!(calls[0].usage.provider_total_tokens, None);
     }
 
     #[test]
-    fn grok_deduplicates_by_prompt_id() {
+    fn grok_deduplicates_by_prompt_id_without_erasing_counters() {
         let mut acc = GrokUsageAccumulator::default();
         let u = json!({
             "inputTokens": 685805,
@@ -560,6 +653,9 @@ mod tests {
             "cachedReadTokens": 557696,
             "cacheCreationTokens": 0,
             "reasoningTokens": 1200
+        });
+        let sparse = json!({
+            "outputTokens": 9700
         });
         acc.record_usage_object(
             "p1".into(),
@@ -571,13 +667,13 @@ mod tests {
             "p1".into(),
             Some("grok-4.6"),
             "2026-11-01T10:00:02Z",
-            u.as_object().unwrap(),
+            sparse.as_object().unwrap(),
         );
         let calls = acc.finish("2026-11-01T10:00:00Z");
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].usage.input_tokens, Some(685805));
         assert_eq!(calls[0].usage.cached_input_tokens, Some(557696));
-        assert_eq!(calls[0].usage.output_tokens, Some(9691));
+        assert_eq!(calls[0].usage.output_tokens, Some(9700));
         assert_eq!(calls[0].usage.reasoning_output_tokens, Some(1200));
         assert_eq!(calls[0].usage.provider_total_tokens, Some(695496));
     }

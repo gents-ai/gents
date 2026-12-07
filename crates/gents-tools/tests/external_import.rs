@@ -1402,13 +1402,14 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let repo_str = repo_dir.to_string_lossy().into_owned();
 
-    // 1. Claude Code: two streaming lines sharing the same message.id must deduplicate to 1 call.
+    // 1. Claude Code: two streaming lines sharing the same message.id must deduplicate to 1 call,
+    //    and `<synthetic>` error placeholder lines must be skipped.
     let claude_dir = base.join("claude");
     let claude_path = claude_dir.join("projects/-Users-dev-repo/claude-usage-001.jsonl");
     write_file(
         &claude_path,
         &format!(
-            "{}\n{}\n{}\n",
+            "{}\n{}\n{}\n{}\n",
             json!({
                 "type": "user",
                 "sessionId": "claude-usage-001",
@@ -1453,6 +1454,23 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
                         "output_tokens": 120
                     },
                     "content": [{ "type": "tool_use", "name": "Read", "input": { "file_path": "/repo/a.rs" } }]
+                }
+            }),
+            json!({
+                "type": "assistant",
+                "sessionId": "claude-usage-001",
+                "uuid": "ca-synth",
+                "cwd": repo_str,
+                "timestamp": "2026-11-01T10:00:06Z",
+                "message": {
+                    "id": "msg_synth_1",
+                    "role": "assistant",
+                    "model": "<synthetic>",
+                    "usage": {
+                        "input_tokens": 0,
+                        "output_tokens": 0
+                    },
+                    "content": [{ "type": "text", "text": "Request interrupted" }]
                 }
             }),
         ),
@@ -1656,9 +1674,31 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     assert_eq!(claude_call["completion_tokens"], 120);
     assert_eq!(claude_call["cached_input_tokens"], 2000);
     assert_eq!(claude_call["cache_creation_input_tokens"], 500);
-    assert_eq!(claude_call["provider_total_tokens"], 2623);
+    assert!(claude_call["provider_total_tokens"].is_null());
     assert_eq!(claude_call["model_name"], "claude-opus-4-6");
     assert_eq!(claude_call["usage_completeness"], "complete");
+
+    // Verify `sessions get --details` aggregates imported InferenceCall rows even with 0 AgentRequests.
+    let sessions_tool = build_session_history_tool(
+        db.node.clone(),
+        node_did.clone(),
+        identity::Did::new(&agent_did).expect("agent did"),
+    );
+    let claude_details = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["get", "ext:claude:claude-usage-001"],
+            "options": { "details": true }
+        }),
+    )
+    .await;
+    let token_usage = &claude_details["details"]["token_usage"];
+    assert_eq!(token_usage["model_calls"], 1);
+    assert_eq!(token_usage["input_tokens"], 2503);
+    assert_eq!(token_usage["cached_input_tokens"], 2000);
+    assert_eq!(token_usage["cache_creation_input_tokens"], 500);
+    assert_eq!(token_usage["output_tokens"], 120);
+    assert_eq!(token_usage["incomplete"], false);
 
     let codex_call = by_session("ext:codex:codex-usage-001");
     assert_eq!(codex_call["prompt_tokens"], 1500);
@@ -1672,7 +1712,7 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     assert_eq!(agy_call["prompt_tokens"], 1000);
     assert_eq!(agy_call["completion_tokens"], 150);
     assert_eq!(agy_call["cached_input_tokens"], 400);
-    assert_eq!(agy_call["provider_total_tokens"], 1150);
+    assert!(agy_call["provider_total_tokens"].is_null());
     assert_eq!(agy_call["model_name"], "gemini-4-neon-high");
 
     let grok_call = by_session("ext:grok:grok-usage-001");
@@ -1786,4 +1826,213 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     assert_eq!(second_force.messages_written, 0);
     assert_eq!(second_force.chunks_indexed, 0);
     assert_eq!(second_force.inference_calls_written, 0);
+
+    // 5. Incremental counter upgrade: append a higher output_tokens line for the same Claude message.id
+    //    and verify the existing InferenceCall row upgrades in-place instead of sticking at 120.
+    let mut claude_content = fs::read_to_string(&claude_path).unwrap();
+    claude_content.push_str(&format!(
+        "{}\n",
+        json!({
+            "type": "assistant",
+            "sessionId": "claude-usage-001",
+            "uuid": "ca-3",
+            "cwd": repo_str,
+            "timestamp": "2026-11-01T10:00:09Z",
+            "message": {
+                "id": "msg_dedup_1",
+                "role": "assistant",
+                "model": "claude-opus-4-6",
+                "usage": {
+                    "input_tokens": 3,
+                    "cache_read_input_tokens": 2000,
+                    "cache_creation_input_tokens": 500,
+                    "output_tokens": 240
+                },
+                "content": [{ "type": "text", "text": "Finished." }]
+            }
+        })
+    ));
+    fs::write(&claude_path, claude_content).unwrap();
+
+    let upgrade_report = apply_import(&user_access, &target, &roots, &options, None)
+        .await
+        .expect("incremental upgrade succeeds");
+    assert!(upgrade_report.errors.is_empty());
+    assert_eq!(upgrade_report.inference_calls_written, 1);
+
+    let upgraded_details = call_tool(
+        sessions_tool.as_ref(),
+        json!({
+            "argv": ["get", "ext:claude:claude-usage-001"],
+            "options": { "details": true }
+        }),
+    )
+    .await;
+    assert_eq!(upgraded_details["details"]["token_usage"]["model_calls"], 1);
+    assert_eq!(
+        upgraded_details["details"]["token_usage"]["output_tokens"],
+        240
+    );
+
+    // 6. Reopened live session preserves closed_at=null across `--force` ReindexInPlace.
+    let claude_session_doc = agent_access
+        .execute(r#"{ AgentSession(filter: { session_id: { _eq: "ext:claude:claude-usage-001" } }) { _docID } }"#)
+        .await
+        .expect("query session doc")
+        .pointer("/data/AgentSession/0/_docID")
+        .and_then(Value::as_str)
+        .expect("session doc id")
+        .to_owned();
+    user_access
+        .transact_signed_conflict_rebuild("test.reopen_imported_session", |txn| {
+            let doc_id = claude_session_doc.clone();
+            Box::pin(async move {
+                let mutation = format!(
+                    r#"mutation($input: AgentSessionMutationInputArg!) {{ update_AgentSession(docID: "{doc_id}", input: $input) {{ _docID }} }}"#
+                );
+                txn.execute_client_signed_update(
+                    &mutation,
+                    &json!({ "input": { "closed_at": Value::Null } }),
+                    gents_protocol::schemas::AGENT_SESSION,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("reopen session");
+    let preserve_report = apply_import(&user_access, &target, &roots, &force_options, None)
+        .await
+        .expect("force reindex on live session succeeds");
+    assert!(preserve_report.errors.is_empty());
+    let live_closed_at = agent_access
+        .execute(r#"{ AgentSession(filter: { session_id: { _eq: "ext:claude:claude-usage-001" } }) { closed_at } }"#)
+        .await
+        .expect("query closed_at")
+        .pointer("/data/AgentSession/0/closed_at")
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert!(
+        live_closed_at.is_null(),
+        "force reindex must not re-close an open session: {live_closed_at}"
+    );
+
+    // 7. ReindexNewGeneration supersedes previous generation's InferenceCall rows so active
+    //    completed totals never double-count across generations.
+    let regen_options = ImportOptions {
+        include_tool_outputs: true,
+        ..options.clone()
+    };
+    let regen_report = apply_import(&user_access, &target, &roots, &regen_options, None)
+        .await
+        .expect("new-generation reindex succeeds");
+    assert!(regen_report.errors.is_empty());
+    let completed_claude_calls = agent_access
+        .execute(r#"{ InferenceCall(filter: { backend_id: { _eq: "external:claude" }, call_state: { _eq: "completed" } }) { session_id completion_tokens } }"#)
+        .await
+        .expect("query completed claude calls")
+        .pointer("/data/InferenceCall")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        completed_claude_calls.len(),
+        1,
+        "old generation InferenceCall must be superseded: {completed_claude_calls:?}"
+    );
+    assert_eq!(
+        completed_claude_calls[0]["session_id"],
+        "ext:claude:claude-usage-001:v1"
+    );
+    assert_eq!(completed_claude_calls[0]["completion_tokens"], 240);
+
+    // 8. Grok usage.json fallback row is superseded cleanly once updates.jsonl arrives.
+    let grok_fallback_dir = grok_dir.join("sessions/%2FUsers%2Fdev%2Frepo/grok-summary-003");
+    write_file(
+        &grok_fallback_dir.join("summary.json"),
+        &json!({
+            "info": { "id": "grok-summary-003", "cwd": repo_str },
+            "created_at": "2026-11-01T15:00:00Z",
+            "updated_at": "2026-11-01T15:00:10Z",
+            "current_model_id": "grok-4.6"
+        })
+        .to_string(),
+    );
+    write_file(
+        &grok_fallback_dir.join("chat_history.jsonl"),
+        &format!(
+            "{}\n{}\n",
+            json!({ "type": "user", "content": "Summary fallback test" }),
+            json!({ "type": "assistant", "content": "Initial reply.", "model_id": "grok-4.6" }),
+        ),
+    );
+    write_file(
+        &grok_fallback_dir.join("usage.json"),
+        &json!({
+            "updatedAt": "2026-11-01T15:00:10Z",
+            "session": {
+                "primaryModelId": "grok-4.6",
+                "modelUsage": {
+                    "grok-4.6": {
+                        "inputTokens": 5000,
+                        "outputTokens": 200,
+                        "totalTokens": 5200
+                    }
+                }
+            }
+        })
+        .to_string(),
+    );
+    let summary_report = apply_import(&user_access, &target, &roots, &regen_options, None)
+        .await
+        .expect("grok summary fallback import");
+    assert!(summary_report.errors.is_empty());
+
+    write_file(
+        &grok_fallback_dir.join("updates.jsonl"),
+        &format!(
+            "{}\n",
+            json!({
+                "timestamp": "2026-11-01T15:00:12Z",
+                "method": "_x.ai/session/update",
+                "params": {
+                    "update": {
+                        "sessionUpdate": "turn_completed",
+                        "prompt_id": "p-grok-real-1",
+                        "usage": {
+                            "inputTokens": 5000,
+                            "outputTokens": 200,
+                            "totalTokens": 5200
+                        }
+                    }
+                }
+            }),
+        ),
+    );
+    let grok_force_opts = ImportOptions {
+        force: true,
+        ..regen_options.clone()
+    };
+    let upgrade_grok = apply_import(&user_access, &target, &roots, &grok_force_opts, None)
+        .await
+        .expect("grok updates.jsonl replaces summary fallback");
+    assert!(upgrade_grok.errors.is_empty());
+    let active_grok_calls = agent_access
+        .execute(r#"{ InferenceCall(filter: { session_id: { _eq: "ext:grok:grok-summary-003" }, call_state: { _eq: "completed" } }) { call_id prompt_tokens } }"#)
+        .await
+        .expect("query active grok calls")
+        .pointer("/data/InferenceCall")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        active_grok_calls.len(),
+        1,
+        "Grok summary-* row must be superseded by updates.jsonl call: {active_grok_calls:?}"
+    );
+    assert!(
+        active_grok_calls[0]["call_id"]
+            .as_str()
+            .is_some_and(|id| id.ends_with(":p-grok-real-1")),
+        "expected per-turn call_id, got: {active_grok_calls:?}"
+    );
 }

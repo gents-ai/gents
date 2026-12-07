@@ -451,6 +451,9 @@ pub(crate) fn parse_codex_session(
         .to_owned();
     let mut saw_session_meta = false;
     let mut is_sidechain = false;
+    let mut is_forked = false;
+    let mut fork_ts: Option<chrono::DateTime<chrono::FixedOffset>> = None;
+    let mut in_inherited_fork_prefix = false;
     let mut parent_native_id: Option<String> = None;
     let mut project_path: Option<String> = None;
     let mut git_branch: Option<String> = None;
@@ -477,7 +480,10 @@ pub(crate) fn parse_codex_session(
             match peek.kind {
                 Some("session_meta" | "turn_context") => {}
                 Some("event_msg") => {
-                    if peek.payload.as_ref().and_then(|p| p.kind) != Some("token_count") {
+                    if !matches!(
+                        peek.payload.as_ref().and_then(|p| p.kind),
+                        Some("token_count" | "task_started" | "turn_started")
+                    ) {
                         return true;
                     }
                 }
@@ -526,6 +532,15 @@ pub(crate) fn parse_codex_session(
                                 .filter(|id| !id.is_empty())
                                 .map(str::to_owned);
                         }
+                        if payload
+                            .get("forked_from_id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| !id.is_empty())
+                        {
+                            is_forked = true;
+                            in_inherited_fork_prefix = true;
+                            fork_ts = chrono::DateTime::parse_from_rfc3339(&ts).ok();
+                        }
                         if parent_native_id.is_none() {
                             parent_native_id = payload
                                 .get("forked_from_id")
@@ -563,6 +578,14 @@ pub(crate) fn parse_codex_session(
             }
             Some("turn_context") => {
                 if let Some(payload) = value.get("payload").and_then(Value::as_object) {
+                    if in_inherited_fork_prefix
+                        && payload
+                            .get("turn_id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|tid| is_codex_own_turn_id(tid, &native_id))
+                    {
+                        in_inherited_fork_prefix = false;
+                    }
                     if project_path.is_none() {
                         project_path = payload
                             .get("cwd")
@@ -615,15 +638,42 @@ pub(crate) fn parse_codex_session(
             }
             Some("event_msg") => {
                 if let Some(payload) = value.get("payload").and_then(Value::as_object) {
-                    if payload.get("type").and_then(Value::as_str) == Some("token_count") {
-                        if let Some(info) = payload.get("info").and_then(Value::as_object) {
-                            usage_acc.record(
-                                format!("line-{line_idx}"),
-                                current_model.as_deref(),
-                                &ts,
-                                info,
-                            );
+                    match payload.get("type").and_then(Value::as_str) {
+                        Some("task_started" | "turn_started") => {
+                            if in_inherited_fork_prefix
+                                && payload
+                                    .get("turn_id")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|tid| is_codex_own_turn_id(tid, &native_id))
+                            {
+                                in_inherited_fork_prefix = false;
+                            }
                         }
+                        Some("token_count") => {
+                            if let Some(info) = payload.get("info").and_then(Value::as_object) {
+                                if is_forked && in_inherited_fork_prefix {
+                                    let past_copy_burst = fork_ts
+                                        .zip(chrono::DateTime::parse_from_rfc3339(&ts).ok())
+                                        .is_some_and(|(ft, et)| {
+                                            et.signed_duration_since(ft).num_milliseconds() > 1000
+                                        });
+                                    if past_copy_burst {
+                                        in_inherited_fork_prefix = false;
+                                    }
+                                }
+                                if in_inherited_fork_prefix {
+                                    usage_acc.seed_baseline(info);
+                                } else {
+                                    usage_acc.record(
+                                        format!("line-{line_idx}"),
+                                        current_model.as_deref(),
+                                        &ts,
+                                        info,
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -698,6 +748,20 @@ pub(crate) fn parse_codex_session(
         turns,
         inference_calls: usage_acc.finish(&started_at),
     })
+}
+
+fn is_uuid_v7(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 36
+        && bytes[8] == b'-'
+        && bytes[13] == b'-'
+        && bytes[14] == b'7'
+        && bytes[18] == b'-'
+        && bytes[23] == b'-'
+}
+
+fn is_codex_own_turn_id(turn_id: &str, session_id: &str) -> bool {
+    is_uuid_v7(turn_id) && is_uuid_v7(session_id) && turn_id >= session_id
 }
 
 fn render_codex_response_item(

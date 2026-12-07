@@ -490,7 +490,8 @@ pub(crate) fn parse_claude_session(
             .get("model")
             .and_then(Value::as_str)
             .filter(|m| !m.is_empty());
-        if let Some(model) = model {
+        let is_synthetic_model = model == Some("<synthetic>");
+        if let Some(model) = model.filter(|_| !is_synthetic_model) {
             models.insert(model.to_owned());
         }
         let ts =
@@ -509,7 +510,7 @@ pub(crate) fn parse_claude_session(
             {
                 service_tier = Some(tier.to_owned());
             }
-            if role == MessageRole::Assistant {
+            if role == MessageRole::Assistant && !is_synthetic_model {
                 let call_key = message
                     .get("id")
                     .and_then(Value::as_str)

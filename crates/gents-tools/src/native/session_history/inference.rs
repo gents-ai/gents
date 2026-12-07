@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 
 use super::{InferenceDetailRow, SessionTokenUsage};
 
-pub(super) const INFERENCE_DETAIL_FIELDS: &str = "request_id call_id call_seq queued_at started_at ended_at prompt_tokens call_kind completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness context_accounting_json";
+pub(super) const INFERENCE_DETAIL_FIELDS: &str = "request_id call_id call_seq queued_at started_at ended_at prompt_tokens call_kind call_state completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness context_accounting_json";
 
 pub(super) fn aggregate_inference_usage(rows: &[InferenceDetailRow]) -> Result<SessionTokenUsage> {
     let api_duration_ms = rows.iter().try_fold(0_u64, |total, row| {
