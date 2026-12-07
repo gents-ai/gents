@@ -716,6 +716,40 @@ mod tests {
         backup_node.shutdown().await?;
         let proof: vera_embedded::DeviceTransportEvidence =
             serde_json::from_value(backup.evidence)?;
+        #[cfg(unix)]
+        {
+            use super::super::host_switching::{
+                load_stable_deployment, store_stable_deployment, AuthenticatedHostPeer,
+            };
+
+            let installed = read_solo_public_genesis(&node_dir(&host_data))?;
+            AuthenticatedHostPeer::verify(
+                &installed,
+                request.device,
+                embedded.consensus_addr(),
+                backup.admission,
+                &proof,
+                proof.height(),
+                &operator.finality,
+            )?;
+            assert!(AuthenticatedHostPeer::verify(
+                &installed,
+                request.device,
+                embedded.consensus_addr(),
+                backup.admission + 1,
+                &proof,
+                proof.height(),
+                &operator.finality,
+            )
+            .is_err());
+            assert!(load_stable_deployment(&host_data, &key, &installed).is_err());
+            let exported = embedded.export().await?;
+            store_stable_deployment(&host_data, &key, &installed, &exported)?;
+            store_stable_deployment(&host_data, &key, &installed, &exported)?;
+            let reopened = load_stable_deployment(&host_data, &key, &installed)?;
+            assert_eq!(reopened.record(), exported.record());
+            assert_eq!(reopened.keys().public_key(), exported.keys().public_key());
+        }
         let binding = proof
             .verify(
                 &request.genesis_id,

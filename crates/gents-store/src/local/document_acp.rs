@@ -18,6 +18,8 @@ mod enrollment;
 mod external_vera;
 mod http_edge;
 #[cfg(feature = "vera")]
+pub mod host_switching;
+#[cfg(feature = "vera")]
 pub mod live_pairing;
 #[cfg(feature = "vera")]
 pub mod sealed_bulletin;
