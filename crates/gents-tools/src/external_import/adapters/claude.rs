@@ -21,6 +21,7 @@ use crate::external_import::types::{
     DiscoveredBundle, DiscoveredEnvItem, DiscoveredSession, EnvPayload, ExternalSource,
     ImportOptions, ImportRoots, SkippedItem,
 };
+use crate::external_import::usage::ClaudeUsageAccumulator;
 use crate::external_import::watermark::StoredCursor;
 
 #[derive(Deserialize)]
@@ -401,6 +402,7 @@ pub(crate) fn parse_claude_session(
     let mut models = BTreeSet::new();
     let mut files_touched = BTreeSet::new();
     let mut turns = Vec::new();
+    let mut usage_acc = ClaudeUsageAccumulator::default();
     let mut first_ts: Option<String> = None;
     let mut last_ts: Option<String> = None;
 
@@ -484,18 +486,12 @@ pub(crate) fn parse_claude_session(
             Some("assistant") => MessageRole::Assistant,
             _ => return true,
         };
-        if let Some(model) = message.get("model").and_then(Value::as_str) {
-            if !model.is_empty() {
-                models.insert(model.to_owned());
-            }
-        }
-        if let Some(tier) = message
-            .get("usage")
-            .and_then(|u| u.get("service_tier"))
+        let model = message
+            .get("model")
             .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-        {
-            service_tier = Some(tier.to_owned());
+            .filter(|m| !m.is_empty());
+        if let Some(model) = model {
+            models.insert(model.to_owned());
         }
         let ts =
             normalize_rfc3339(value.get("timestamp").and_then(Value::as_str)).unwrap_or_default();
@@ -504,6 +500,25 @@ pub(crate) fn parse_claude_session(
                 first_ts = Some(ts.clone());
             }
             last_ts = Some(ts.clone());
+        }
+        if let Some(usage_obj) = message.get("usage").and_then(Value::as_object) {
+            if let Some(tier) = usage_obj
+                .get("service_tier")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+            {
+                service_tier = Some(tier.to_owned());
+            }
+            if role == MessageRole::Assistant {
+                let call_key = message
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .or_else(|| value.get("requestId").and_then(Value::as_str))
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("line-{line_idx}"));
+                usage_acc.record(call_key, model, &ts, usage_obj);
+            }
         }
 
         let raw_text = render_claude_content(
@@ -578,9 +593,10 @@ pub(crate) fn parse_claude_session(
         cli_version,
         originator: Some("claude-code".to_owned()),
         files_touched: files_touched.into_iter().collect(),
-        started_at,
+        started_at: started_at.clone(),
         ended_at,
         turns,
+        inference_calls: usage_acc.finish(&started_at),
     })
 }
 
