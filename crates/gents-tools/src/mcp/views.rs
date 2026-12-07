@@ -146,14 +146,6 @@ impl View for Health<'_> {
         )
         .filter(Filter::eq(health::NODE_DID, self.node_did))
         .order_by(health::SERVICE_ID, Direction::Asc)
-        .order_by(health::UPDATED_AT, Direction::Desc)
-        .order_by(health::DOC_ID, Direction::Asc)
-    }
-
-    fn finish(&self, mut rows: Vec<Self::Row>) -> Vec<Self::Row> {
-        let mut seen = rapidhash::RapidHashSet::default();
-        rows.retain(|row| seen.insert(row.service_id.clone()));
-        rows
     }
 }
 

@@ -28,6 +28,14 @@ impl RequestLifecycle {
     pub(super) async fn request_view(&self) -> Result<Option<AgentRequestRow>> {
         request_view(&self.node, &self.actor_did()?, &self.request.doc_id).await
     }
+
+    /// The row's lifecycle state as it is now, for diagnostics about a refusal.
+    pub async fn observed_lifecycle_state(&self) -> Result<Option<RequestLifecycleState>> {
+        Ok(self
+            .request_view()
+            .await?
+            .and_then(|row| row.lifecycle_state))
+    }
 }
 
 pub(super) async fn request_view(

@@ -330,11 +330,13 @@ fn generated_mode_sanitize_cases_bind_composed_provider_view() {
             .enumerate()
             .map(|(row, message)| match &message {
                 Message::Assistant { content, .. } => TaggedMessage {
+                    message_time: None,
                     block_indices: (0..content.len()).collect(),
                     source: Some(physical_replay_tag(row)),
                     physical_header: Some(format!("header-{row}")),
                     message,
                     stub_receipts: Vec::new(),
+                    current_request_context: false,
                 },
                 _ => TaggedMessage::unassociated(message),
             })
@@ -612,6 +614,7 @@ fn native_tagged_message(
     row: &gents_lean_vocab::claude_replay::Row,
 ) -> crate::loop_stream::TaggedMessage {
     crate::loop_stream::TaggedMessage {
+        message_time: None,
         message: Message::Assistant {
             request_id: None,
             id: None,
@@ -621,6 +624,7 @@ fn native_tagged_message(
         physical_header: row.physical_header.clone(),
         block_indices: row.block_indices(),
         stub_receipts: Vec::new(),
+        current_request_context: false,
     }
 }
 

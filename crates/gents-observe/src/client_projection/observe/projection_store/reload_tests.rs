@@ -61,6 +61,72 @@ fn notice_delivery_matches_the_lean_model() {
 }
 
 #[test]
+fn chat_patch_notices_match_the_lean_model() {
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
+    use gents_protocol::session::{SessionTitle, SessionTitleSource};
+
+    gents_lean_vocab::families::client_data_publication_chat_patch_notice::replay(|case| {
+        let mut initial = requests(&["request"]).to_rows();
+        initial.requests[0].doc_id = Some("request-doc".into());
+        initial.requests[0].lifecycle_state = Some(RequestLifecycleState::Pending);
+        initial.sessions.push(
+            serde_json::from_value(serde_json::json!({
+                "node_did": NODE,
+                "session_id": "session",
+                "agent_did": "agent",
+                "created_at": "2026-01-01T00:00:00Z"
+            }))
+            .unwrap(),
+        );
+        initial.goals.push(
+            serde_json::from_value(serde_json::json!({
+                "goal_id": "goal",
+                "session_id": "session",
+                "node_did": NODE,
+                "objective": "original goal"
+            }))
+            .unwrap(),
+        );
+        let mut incoming = initial.clone();
+        if case.requests_changed {
+            incoming.requests[0].lifecycle_state = Some(RequestLifecycleState::Processing);
+        }
+        if case.sessions_changed {
+            incoming.sessions[0].title = Some(SessionTitle {
+                text: "New title".into(),
+                source: SessionTitleSource::User,
+            });
+        }
+        if case.goals_changed {
+            incoming.goals[0].objective = Some("updated goal".into());
+        }
+
+        let stores = ObservedStores::new();
+        let store = stores.ensure(NODE);
+        store.replace_snapshot(ClientStore::from_rows(initial));
+        let fleet = stores.subscribe();
+        let changes = store.subscribe_changes();
+        let versions = store.subscribe();
+        let previous_version = *versions.borrow();
+        let previous_fleet_version = *fleet.borrow();
+        let captured = store.capture_read();
+        let patch = ClientStore::from_rows(incoming);
+        let version = store
+            .merge_chat_patch_at_read(&captured, patch.clone())
+            .expect("a fresh read is accepted");
+        let noticed = changes.has_changed().unwrap();
+        assert_eq!(fleet.has_changed().unwrap(), noticed);
+        assert_eq!(versions.has_changed().unwrap(), noticed);
+        assert_eq!(version, *versions.borrow());
+        assert_eq!(version, previous_version + u64::from(noticed));
+        assert_eq!(*fleet.borrow(), previous_fleet_version + u64::from(noticed));
+        assert_eq!(store.projection_revision(), changes.borrow().revision);
+        assert!(store.merge_chat_patch_at_read(&captured, patch).is_none());
+        noticed
+    });
+}
+
+#[test]
 fn provenance_revision_ignores_transcript_and_lease_but_tracks_remote_completion() {
     use gents_protocol::request_lifecycle::RequestLifecycleState;
 

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use futures::FutureExt as _;
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 use sha2::{Digest as _, Sha256};
 
@@ -40,12 +41,32 @@ pub enum StoreCompatibilityError {
         #[source]
         source: Box<defra_node::Error>,
     },
+    /// The store holds values of the custom CRDT type `name`, which this
+    /// program does not register. The store is whole; the program that
+    /// registers the type reads it.
+    #[error(
+        "{} holds values of the custom CRDT type '{name}', which this program does not \
+         register; open it with the program that does",
+        path.display()
+    )]
+    UnregisteredCrdt { path: PathBuf, name: String },
     #[error("checking a copy of {}", path.display())]
     Check {
         path: PathBuf,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+}
+
+impl StoreCompatibilityError {
+    pub(crate) fn unregistered_crdt(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            match gents_protocol::error_chain::as_owner::<Self>(cause)? {
+                Self::UnregisteredCrdt { name, .. } => Some(name.clone()),
+                _ => None,
+            }
+        })
+    }
 }
 
 /// The collections and access policies this build serves. Any change to them
@@ -101,21 +122,15 @@ fn refused(kind: IncompatibleStoreKind, data_path: PathBuf) -> StoreCompatibilit
     StoreCompatibility::Refused(IncompatibleStore { kind, data_path })
 }
 
-/// Decides, without writing to `home`, whether this build can open its
-/// store: the backend's own markers, the lineage marker, the encryption
-/// record, the modes of its key files, then the collections' policies and
-/// schema on a copy of the store taken outside the home. A store this build
-/// already stamped is not copied. A copy that cannot be opened is returned as
-/// an error: it does not show that the store is incompatible.
-pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCompatibilityError> {
+/// The verdict available from the store markers and key permissions alone.
+/// A current backend needs further inspection, which status polling must avoid.
+pub fn store_compatibility_from_files(
+    home: &Path,
+) -> Result<Option<StoreCompatibility>, StoreCompatibilityError> {
     if let Some(key) = insecure_key_file(home)? {
-        return Ok(refused(IncompatibleStoreKind::InsecureKey, key));
+        return Ok(Some(refused(IncompatibleStoreKind::InsecureKey, key)));
     }
     let data = default_data_dir(home);
-    let io = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source| StoreCompatibilityError::Io { path, source }
-    };
     if let Some(kind) = incompatible_store_kind(&data).map_err(|error| match error {
         crate::local::storage_backend::StorageBackendError::Io(source) => {
             StoreCompatibilityError::Io {
@@ -128,11 +143,29 @@ pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCo
             source: Box::new(error),
         },
     })? {
-        return Ok(refused(kind, data));
+        return Ok(Some(refused(kind, data)));
     }
     if !data.join("MANIFEST").is_file() {
-        return Ok(StoreCompatibility::Absent);
+        return Ok(Some(StoreCompatibility::Absent));
     }
+    Ok(None)
+}
+
+/// Decides, without writing to `home`, whether this build can open its
+/// store: the backend's own markers, the lineage marker, the encryption
+/// record, the modes of its key files, then the collections' policies and
+/// schema on a copy of the store taken outside the home. A store this build
+/// already stamped is not copied. A copy that cannot be opened is returned as
+/// an error: it does not show that the store is incompatible.
+pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCompatibilityError> {
+    if let Some(verdict) = store_compatibility_from_files(home)? {
+        return Ok(verdict);
+    }
+    let data = default_data_dir(home);
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| StoreCompatibilityError::Io { path, source }
+    };
     match refuse_lineage(&data, false) {
         Ok(()) => {}
         Err(BackendProtectionError::Io(source)) => return Err(io(&data)(source)),
@@ -202,43 +235,68 @@ pub(crate) async fn check_copy(
             source: Box::new(source),
         })?
         .map_err(io(&data))?;
-    let opened = |source| StoreCompatibilityError::Open {
-        path: data.clone(),
-        source: Box::new(source),
-    };
-    let node = crate::local::store_key::persistent_builder(
-        &copied,
-        key,
-        crate::local::storage_backend::StoreMemory::SERVER,
-    )?
-    .build()
-    .await
-    .map_err(opened)?;
-    let verdict = match crate::local::backend_protection::validate_policy_binding(&node, ids).await
-    {
-        Err(BackendProtectionError::InvalidBinding) => {
-            Ok(Some(IncompatibleStoreKind::OtherVersionSchema))
-        }
-        Err(error) => Err(StoreCompatibilityError::Check {
-            path: data.clone(),
-            source: Box::new(error),
-        }),
-        Ok(()) => match crate::schema::catalog::validate_existing_schema(&node, ids).await {
-            Ok(()) => Ok(None),
-            Err(source) => match incompatible_store(&source, &data) {
-                Some(store) => Ok(Some(store.kind)),
-                None => Err(StoreCompatibilityError::Check {
+    crate::local::backend_protection::with_default_pool_held(
+        async {
+            let opened = |source| StoreCompatibilityError::Open {
+                path: data.clone(),
+                source: Box::new(source),
+            };
+            let node = crate::local::store_key::persistent_builder(
+                &copied,
+                key,
+                crate::local::storage_backend::StoreMemory::SERVER,
+            )?
+            .build()
+            .await
+            .map_err(|source| {
+                match crate::local::crdt_extension::unregistered_stored_crdt(&source) {
+                    // The copy holds values of a type this build lacks; the store itself
+                    // is whole (Lean `CustomCrdts.a_store_needing_an_unregistered_type_is_refused`).
+                    Some(name) => StoreCompatibilityError::UnregisteredCrdt {
+                        path: data.clone(),
+                        name,
+                    },
+                    None => opened(source),
+                }
+            })?;
+            let verdict = match crate::local::backend_protection::validate_policy_binding(&node, ids)
+                .await
+            {
+                Err(BackendProtectionError::InvalidBinding) => {
+                    Ok(Some(IncompatibleStoreKind::OtherVersionSchema))
+                }
+                Err(error) => Err(StoreCompatibilityError::Check {
                     path: data.clone(),
-                    source: Box::new(source),
+                    source: Box::new(error),
                 }),
-            },
+                Ok(()) => match crate::schema::catalog::validate_existing_schema(&node, ids).await {
+                    Ok(()) => Ok(None),
+                    Err(source) => match incompatible_store(&source, &data) {
+                        Some(store) => Ok(Some(store.kind)),
+                        None => Err(StoreCompatibilityError::Check {
+                            path: data.clone(),
+                            source: Box::new(source),
+                        }),
+                    },
+                },
+            };
+            if let Err(error) = node.shutdown().await {
+                tracing::debug!(error = %gents_protocol::error_chain::ErrorChain(&error), "closing the store check's copy");
+            }
+            drop(copy);
+            verdict
+        }
+        .boxed(),
+        |source| StoreCompatibilityError::Check {
+            path: data.clone(),
+            source: Box::new(source),
         },
-    };
-    if let Err(error) = node.shutdown().await {
-        tracing::debug!(error = %gents_protocol::error_chain::ErrorChain(&error), "closing the store check's copy");
-    }
-    drop(copy);
-    verdict
+        |source| StoreCompatibilityError::Check {
+            path: data.clone(),
+            source: Box::new(source),
+        },
+    )
+    .await
 }
 
 /// A key file in the home's key folder that other users can read: a node

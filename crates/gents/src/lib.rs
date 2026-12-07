@@ -63,15 +63,6 @@ pub mod __test_internals {
         lifecycle.park_for_backend().await
     }
 
-    pub async fn wake_backend(
-        lifecycle: &mut gents_session::request::lifecycle::RequestLifecycle,
-    ) -> anyhow::Result<bool> {
-        Ok(lifecycle
-            .wake_for_backend(Some(chrono::Utc::now()))
-            .await?
-            .resumed())
-    }
-
     pub fn backend_generation(
         lifecycle: &gents_session::request::lifecycle::RequestLifecycle,
     ) -> anyhow::Result<&str> {

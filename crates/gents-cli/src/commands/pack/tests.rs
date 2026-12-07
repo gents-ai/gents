@@ -108,7 +108,7 @@ async fn plugin_slot_bindings_need_a_declared_slot_and_open_no_store_without_one
     );
 }
 
-fn plugin_manifest(
+pub(super) fn plugin_manifest(
     namespace: &str,
     pack_name: &str,
     plugin_name: &str,
@@ -200,54 +200,7 @@ fn document_pack_preview_shows_the_install_variable_and_its_target() {
     }
 }
 
-#[test]
-fn dependency_preview_reads_installed_literals_instead_of_the_current_environment() {
-    let dir = documents_pack_dir("1.0.0");
-    let config_path = dir.path().join("pack_config.json");
-    let mut authored: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
-    authored["tools"][0]["display_name"] = json!("${DISPLAY_LABEL:-fallback}");
-    std::fs::write(config_path, serde_json::to_vec(&authored).unwrap()).unwrap();
-    let (bytes, _) = gents_pack::pack::archive::pack_dir(dir.path()).unwrap();
-    let source = ResolvedPack::received(
-        gents_pack::pack::archive::PackArchive::from_bytes(&bytes).unwrap(),
-        gents_pack::pack::PackSource::Installed,
-    )
-    .unwrap();
-    let config: gents_documents::PackConfig = serde_json::from_value(json!({
-        "node": {"node_did": "did:key:node"},
-        "tools": [{"node_did": "did:key:node", "tools_id": "demo-tools", "display_name": "installed value"}]
-    })).unwrap();
-    let preview =
-        gents_pack::pack::install_flow::reused_variable_preview(&source, &config).unwrap();
-    let node = preview["uses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["path"] == "/node/node_did")
-        .unwrap();
-    assert!(node.get("resolved").is_none(), "{node}");
-    let target = preview["uses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["path"] == "/tools/0/display_name")
-        .unwrap();
-    assert_eq!(
-        target["variables"],
-        json!([{"name": "DISPLAY_LABEL", "source": "installed", "present": true}])
-    );
-    assert!(
-        !preview.to_string().contains("installed value"),
-        "a preview shows an installed variable's value: {preview}"
-    );
-    assert_eq!(
-        target["document"],
-        json!({"collection": "Tools", "id": "demo-tools"})
-    );
-}
-
-async fn initialized_home() -> tempfile::TempDir {
+pub(super) async fn initialized_home() -> tempfile::TempDir {
     use clap::Parser;
     let home = tempfile::tempdir().unwrap();
     let cli = crate::cli::Cli::try_parse_from([
@@ -317,6 +270,7 @@ fn document_install_args(
         wire: Vec::new(),
         expect_digest: None,
         root_agents: None,
+        move_pin_tools: Vec::new(),
         explicit: true,
     }
 }

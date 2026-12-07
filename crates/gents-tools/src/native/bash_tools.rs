@@ -34,9 +34,25 @@ fn validate_read_only_bash_input(
     })
 }
 
-fn unrestricted_argv(args: &BashArgs) -> (&str, Vec<String>) {
+pub(crate) fn resolve_default_unrestricted_shell() -> &'static str {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::metadata("/bin/bash")
+            .is_ok_and(|meta| meta.is_file() && (meta.permissions().mode() & 0o111 != 0))
+        {
+            return "/bin/bash";
+        }
+    }
+    "/bin/sh"
+}
+
+fn unrestricted_argv<'a>(
+    default_shell: &'static str,
+    args: &'a BashArgs,
+) -> (&'a str, Vec<String>) {
     if args.args.is_empty() {
-        ("/bin/sh", vec!["-lc".to_string(), args.command.clone()])
+        (default_shell, vec!["-lc".to_string(), args.command.clone()])
     } else {
         (args.command.as_str(), args.args.clone())
     }
@@ -116,6 +132,7 @@ pub(super) struct UnrestrictedBashTool {
     max_output_chars: usize,
     background_lifetime: Duration,
     policy: CommandExecutionPolicy,
+    default_shell: &'static str,
 }
 
 impl UnrestrictedBashTool {
@@ -128,6 +145,7 @@ impl UnrestrictedBashTool {
             max_output_chars: crate::native::DEFAULT_MAX_COMMAND_CHARS,
             background_lifetime: Duration::from_secs(BACKGROUND_COMMAND_TIMEOUT_SECS),
             policy: CommandExecutionPolicy::write_capable(),
+            default_shell: resolve_default_unrestricted_shell(),
         }
     }
 
@@ -145,6 +163,7 @@ impl UnrestrictedBashTool {
             max_output_chars,
             background_lifetime: Duration::from_secs(BACKGROUND_COMMAND_TIMEOUT_SECS),
             policy,
+            default_shell: resolve_default_unrestricted_shell(),
         }
     }
 
@@ -304,7 +323,7 @@ impl Tool for UnrestrictedBashTool {
                         "type": "array",
                         "items": { "type": "string" },
                         "default": [],
-                        "description": "Exec args; empty runs /bin/sh -lc."
+                        "description": "Exec args; empty runs /bin/bash -lc (or /bin/sh -lc)."
                     },
                     "cwd": {
                         "type": "string",
@@ -331,7 +350,7 @@ impl Tool for UnrestrictedBashTool {
         args: &Self::Args,
         call: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<(), Self::Error> {
-        let (command, command_args) = unrestricted_argv(args);
+        let (command, command_args) = unrestricted_argv(self.default_shell, args);
         let policy = crate::native::effective_command_policy(call, &self.policy);
         validate_command_policy(command, &command_args, &policy)
     }
@@ -343,7 +362,7 @@ impl Tool for UnrestrictedBashTool {
     ) -> Result<Self::Output, Self::Error> {
         let context = self.context.for_call(call);
         Tool::admit(self, &args, call)?;
-        let (command, command_args) = unrestricted_argv(&args);
+        let (command, command_args) = unrestricted_argv(self.default_shell, &args);
         let policy = crate::native::effective_command_policy(call, &self.policy);
         run_command(
             call,

@@ -102,6 +102,170 @@ async fn peer_status_fetches_a_mixed_case_http_endpoint() {
     assert_eq!(status["node_did"], "did:key:node");
 }
 
+async fn status_server(body: serde_json::Value) -> wiremock::MockServer {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn an_address_names_the_runtime_it_serves() {
+    let server = status_server(json!({"node_did": "did:key:rack", "node_name": "rack-7"})).await;
+    assert_eq!(
+        runtime_connection_at(&server.uri()).await.unwrap(),
+        RuntimeConnection {
+            node_did: "did:key:rack".to_owned(),
+            label: "rack-7".to_owned(),
+            graphql: format!("{}/api/v0/graphql", server.uri()),
+            local_node_home: None,
+            access_request: None,
+            access_state: None,
+        }
+    );
+
+    let unnamed = status_server(json!({"node_did": "did:key:rack"})).await;
+    let connection = runtime_connection_at(&unnamed.uri()).await.unwrap();
+    assert_eq!(connection.label, connection.node_did);
+}
+
+#[tokio::test]
+async fn an_address_nothing_answers_is_unreachable_at_its_origin() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let error = runtime_connection_at(&format!("127.0.0.1:{port}"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.code,
+        gents_store::client_error::BridgeErrorCode::EndpointUnreachable
+    );
+    assert_eq!(
+        error.endpoint.as_deref(),
+        Some(format!("http://127.0.0.1:{port}").as_str())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saved_access_requests_record_each_answer() {
+    use gents_protocol::client_access::{
+        ClientAccessDecision, ClientAccessState, DecideClientAccess,
+    };
+    use gents_store::client_journal::principal_identity::PrincipalIdentity;
+    use gents_store::client_journal::runtime_access::{self, AccessStatus};
+    use gents_store::config_client::runtime_endpoints::RuntimeEndpoints;
+    use gents_store::identity::NodeIdentity;
+
+    let runtime = crate::client_test_support::ServedRuntimeHome::start().await;
+    let root = tempfile::tempdir().unwrap();
+    let paths = DesktopPaths::from_root(root.path());
+    paths.ensure_root_dirs().await.unwrap();
+    let identity = PrincipalIdentity::load_or_create(&paths).await.unwrap();
+    let endpoint = RuntimeEndpoints::new(identity.client_signing_capability().unwrap())
+        .endpoint(runtime.node_did(), runtime.graphql())
+        .unwrap();
+    let directory = RuntimeDirectory::open(paths.runtime_directory_path())
+        .await
+        .unwrap();
+    let node = runtime.node_did();
+
+    let pending = runtime_access::request_access(
+        &directory,
+        &endpoint,
+        RuntimeConnection {
+            node_did: node.to_owned(),
+            label: "rack-7".to_owned(),
+            graphql: runtime.graphql().to_owned(),
+            local_node_home: None,
+            access_request: None,
+            access_state: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(pending.state, ClientAccessState::Pending);
+    let saved = runtime_access::saved(&directory, node).unwrap();
+    assert_eq!(
+        saved
+            .access_request
+            .as_ref()
+            .map(|request| request.request_id.as_str()),
+        Some(pending.request_id.as_str())
+    );
+    assert_eq!(saved.access_state, Some(ClientAccessState::Pending));
+
+    assert!(matches!(
+        runtime_access::access_status(&directory, &endpoint, saved)
+            .await
+            .unwrap(),
+        AccessStatus::Answered { changed: false, .. }
+    ));
+
+    runtime
+        .user_endpoint()
+        .decide_runtime_access(&DecideClientAccess {
+            node_did: node.to_owned(),
+            request_id: pending.request_id.clone(),
+            decision: ClientAccessDecision::Reject,
+        })
+        .await
+        .unwrap();
+    let saved = runtime_access::saved(&directory, node).unwrap();
+    let AccessStatus::Answered {
+        receipt,
+        changed: true,
+    } = runtime_access::access_status(&directory, &endpoint, saved)
+        .await
+        .unwrap()
+    else {
+        panic!("a decided request is an answered change");
+    };
+    assert_eq!(receipt.state, ClientAccessState::Rejected);
+    assert_eq!(
+        runtime_access::saved(&directory, node)
+            .unwrap()
+            .access_state,
+        Some(ClientAccessState::Rejected)
+    );
+
+    runtime_access::rename(&directory, node, "  lab  ")
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime_access::saved(&directory, node).unwrap().label,
+        "lab"
+    );
+    assert_eq!(
+        runtime_access::rename(&directory, node, "   ")
+            .await
+            .unwrap_err()
+            .to_string(),
+        "runtime label is required"
+    );
+    assert_eq!(
+        runtime_access::saved(&directory, "did:key:none")
+            .unwrap_err()
+            .to_string(),
+        "runtime connection is not configured"
+    );
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_runtime_that_names_no_node_is_refused() {
+    let server = status_server(json!({})).await;
+    let error = runtime_connection_at(&server.uri()).await.unwrap_err();
+    assert_eq!(error.message, "the runtime did not identify its Node");
+}
+
 #[test]
 fn desktop_graphql_rewrites_loopback_endpoint_for_remote_status_host() {
     assert_eq!(
@@ -233,7 +397,7 @@ fn seed_home(home: &std::path::Path, did: &str, graphql: &str) {
             "graphql": graphql,
             "node_name": "Local",
             "node_did": did,
-            "p2p_transport": "iroh",
+            "p2p_transport": "pinc",
         })
         .to_string(),
     )
@@ -497,7 +661,7 @@ async fn managed_readiness_status_rejects_redirects_without_forwarding_authority
     // key path the hosted record opens.
     std::fs::write(
         home.join("runtime.json"),
-        json!({"graphql": graphql, "node_name": "Local", "node_did": did, "p2p_transport": "iroh"})
+        json!({"graphql": graphql, "node_name": "Local", "node_did": did, "p2p_transport": "pinc"})
             .to_string(),
     )
     .unwrap();

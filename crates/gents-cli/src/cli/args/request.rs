@@ -195,6 +195,8 @@ pub(crate) enum SessionCommand {
     Show(ConfigShowArgs),
     #[command(about = "Fork an existing session at a user-turn boundary")]
     Fork(SessionForkArgs),
+    #[command(about = "Build or backfill hybrid BM25 + vector search chunks for native sessions")]
+    Reindex(SessionReindexArgs),
 }
 
 #[derive(clap::Args)]
@@ -237,6 +239,37 @@ pub(crate) struct SessionForkArgs {
         help = "Target agent_did for the child; omit to inherit the parent's agent"
     )]
     pub(crate) agent: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SessionReindexArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "GraphQL endpoint for reindexing through a running runtime instead of opening local state"
+    )]
+    pub(crate) graphql: Option<String>,
+    #[arg(
+        long,
+        help = "Override the target node DID (defaults to local identity)"
+    )]
+    pub(crate) node_did: Option<String>,
+    #[arg(
+        long,
+        value_name = "SESSION_ID",
+        help = "Reindex a single session by logical session_id"
+    )]
+    pub(crate) session: Option<String>,
+    #[arg(long, help = "Include archived sessions when scanning all sessions")]
+    pub(crate) include_archived: bool,
+    #[arg(
+        long,
+        help = "Include externally imported sessions when repairing missing search chunks"
+    )]
+    pub(crate) include_imported: bool,
+    #[arg(long, value_enum, default_value_t = crate::cli::output_format::OutputFormat::Json)]
+    pub(crate) output: crate::cli::output_format::OutputFormat,
 }
 
 #[derive(Subcommand)]

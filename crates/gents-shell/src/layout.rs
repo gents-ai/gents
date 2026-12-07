@@ -1,6 +1,7 @@
 use ratatui::layout::{Margin, Rect};
 
-use crate::sample::{MenuId, View};
+use crate::keys::KeySet;
+use crate::sample::{key_rows, MenuId, View};
 
 pub const MIN_W: u16 = 60;
 pub const KEYS_FULL_W: u16 = 84;
@@ -155,7 +156,8 @@ fn size_of(kind: LayerKind, on_top: bool) -> (u16, u16) {
         LayerKind::Jump if on_top => (72, 19),
         LayerKind::Jump => (40, 15),
         LayerKind::Picker => (66, 16),
-        LayerKind::Menu(MenuId::NodeSettings) => (50, 23),
+        LayerKind::Menu(MenuId::NodeSettings) => (50, 24),
+        LayerKind::Menu(MenuId::Nodes | MenuId::Sharing) => (76, 20),
         // As wide as a form, so the desktop's empty copy and footers fit.
         LayerKind::Menu(
             MenuId::Skills
@@ -174,12 +176,23 @@ fn size_of(kind: LayerKind, on_top: bool) -> (u16, u16) {
             | MenuId::Experimental,
         ) => (76, 20),
         LayerKind::Menu(_) => (50, 13),
-        LayerKind::Keys => (KEYS_FULL_W, 25),
+        LayerKind::Keys => (KEYS_FULL_W, keys_height()),
         LayerKind::Sessions => (36, 15),
         LayerKind::Sidebar => (40, 20),
         LayerKind::Setup => (72, 20),
         LayerKind::Form => (76, 30),
     }
+}
+
+/// The longest key set's rows and the 7 rows `keys_rows_area` keeps around them.
+fn keys_height() -> u16 {
+    let sets = [KeySet::Regular, KeySet::Vim, KeySet::Emacs];
+    let rows = sets
+        .iter()
+        .map(|&set| key_rows(set).len())
+        .max()
+        .unwrap_or_default();
+    rows as u16 + 7
 }
 
 /// Each step of depth moves by (4, 2), and a window too small for that keeps the layer inside it.
@@ -214,7 +227,6 @@ pub fn layer_rect(kind: LayerKind, area: Rect, depth: u16, on_top: bool) -> Rect
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::KeySet;
 
     const ON: Wanted = Wanted {
         sessions: true,
@@ -365,8 +377,8 @@ mod tests {
 
     #[test]
     fn keys_table_has_room_for_every_row_when_the_layer_is_full_size() {
-        let rows = keys_rows_area(Rect::new(24, 5, 84, 25));
-        assert_eq!(rows, Rect::new(27, 9, 80, 18));
+        let full = layer_rect(LayerKind::Keys, Rect::new(0, 0, 168, 47), 0, true);
+        let rows = keys_rows_area(full);
         for set in [KeySet::Regular, KeySet::Vim, KeySet::Emacs] {
             let keys = crate::sample::key_rows(set);
             assert!(keys.len() <= usize::from(rows.height), "{set:?}");

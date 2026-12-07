@@ -49,8 +49,8 @@ pub(crate) use enqueue::enqueue_steering_request;
 pub(crate) use folding::PendingInputChanged;
 pub use folding::FOLDED_REASON;
 pub(crate) use folding::{
-    consume_folded_in_txn, ensure_folded_consumed_in_txn, select_fold_in_claim_txn,
-    FoldedConsumption,
+    consume_folded_in_txn, ensure_folded_consumed_in_txn, folded_request_doc_id,
+    select_fold_in_claim_txn, FoldedConsumption,
 };
 pub use folding::{
     fold_candidates, folded_input_key, heads_user_turn, load_consumed_folded_inputs, FoldedInput,

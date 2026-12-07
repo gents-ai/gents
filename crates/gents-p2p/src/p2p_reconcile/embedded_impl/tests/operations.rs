@@ -10,10 +10,12 @@ async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
     let test = runtime_test_node().await;
     let access = ConfigAccess::local(Arc::clone(&test.node));
     let now = chrono::Utc::now();
+    let (peer_id, address) =
+        crate::test_support::enrollment::wait_for_peer_identity(&test.node).await;
     let registration = RegistryRegistration {
-        peer_id: Some("peer-one".to_owned()),
+        peer_id: Some(peer_id.clone()),
         node_did: "did:key:node-one".to_owned(),
-        listen_addresses: vec!["/ip4/127.0.0.1/udp/4001/quic-v1".to_owned()],
+        listen_addresses: vec![address.clone()],
         display_name: Some(" Studio ".to_owned()),
         templates: vec!["machine".to_owned(), "machine".to_owned()],
         network_id: None,
@@ -50,10 +52,7 @@ async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
         .expect("register");
     assert_eq!(registered.templates, ["machine"]);
     assert_eq!(registered.display_name.as_deref(), Some("Studio"));
-    assert_eq!(
-        registered.addresses,
-        ["/ip4/127.0.0.1/udp/4001/quic-v1/p2p/peer-one"]
-    );
+    assert_eq!(registered.addresses, [address]);
 
     let peers = registry::list_registered_peers(&access, now)
         .await
@@ -61,7 +60,7 @@ async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
     let [peer] = peers.as_slice() else {
         panic!("one registered peer, found {peers:?}")
     };
-    assert_eq!(peer.peer_id, "peer-one");
+    assert_eq!(peer.peer_id, peer_id);
     assert!(peer.online && !peer.paired, "{peer:?}");
     let later = now + chrono::Duration::hours(1);
     let stale = registry::list_registered_peers(&access, later)
@@ -78,7 +77,7 @@ async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
         .expect("reader targets");
     assert!(targets.desired.is_empty() && targets.applied.is_empty());
 
-    let removed = registry::deregister_self(&access, Some("peer-one"))
+    let removed = registry::deregister_self(&access, Some(&peer_id))
         .await
         .expect("deregister");
     assert_eq!(removed.removed_count, 1);

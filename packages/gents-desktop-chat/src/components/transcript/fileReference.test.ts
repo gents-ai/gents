@@ -14,6 +14,10 @@ it("preserves file paths and extracts one-based line references", () => {
     path: "src/main.rs",
     line: undefined,
   });
+  expect(fileReference("docs/Why%3F%23.md#L2")).toEqual({
+    path: "docs/Why?#.md",
+    line: 2,
+  });
 });
 
 it("leaves external links and page anchors to the host's ordinary link handler", () => {
@@ -23,8 +27,11 @@ it("leaves external links and page anchors to the host's ordinary link handler",
     "command:run",
     "//host/file",
     "#heading",
+    "docs/intro.md#heading",
+    "docs/intro.md#L2-typo",
     "file?query=1",
     "file#L0",
+    "docs/name%00.txt",
     "%broken",
     undefined,
   ])

@@ -5,6 +5,7 @@ import type {
   DesktopSessionSnapshot,
   RenderedTimelineItem,
 } from "@source-inc/gents-desktop-client";
+import type { OptimisticPendingTurn } from "../../chat-shell.js";
 import { ChatTranscriptPanel } from "./ChatTranscriptPanel.js";
 
 const originalScrollTo = Object.getOwnPropertyDescriptor(
@@ -18,6 +19,43 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
   vi.restoreAllMocks();
 });
+
+function snapshot(
+  timelineItems: RenderedTimelineItem[],
+): DesktopSessionSnapshot {
+  return {
+    sessionId: "s",
+    nodeDid: "did:x",
+    agentDid: "a",
+    title: null,
+    previewText: null,
+    status: "active",
+    goal: null,
+    turnState: "running",
+    latestRequestId: null,
+    retryEligibility: { eligible: false, denialReason: "notFailed" },
+    latestRequestOutcome: null,
+    pendingTurn: null,
+    queuedTurns: [],
+    foldedInputs: [],
+    timelineItems,
+    context: {
+      estimatedDurableTokens: 0,
+      estimatedConversationTokens: 0,
+      contextWindow: 1,
+      compactionThreshold: 1,
+      compactionThresholdTokens: 1,
+      compactionStrategy: "summary",
+      durableMessageCount: 0,
+      providerMessageCount: 0,
+      totalCompactedMessages: 0,
+      sessionCompactionCount: null,
+      requestReductionHistoryLoaded: false,
+      compactions: [],
+      lastRequest: null,
+    },
+  };
+}
 
 test.each([false, true])(
   "retains the latest user row when scrolling away from an active long turn (page older: %s)",
@@ -54,38 +92,7 @@ test.each([false, true])(
         reconstruction: { state: "ready" as const },
       })),
     ];
-    const session = {
-      sessionId: "s",
-      nodeDid: "did:x",
-      agentDid: "a",
-      title: null,
-      previewText: null,
-      status: "active",
-      goal: null,
-      turnState: "running",
-      latestRequestId: null,
-      retryEligibility: { eligible: false, denialReason: "notFailed" },
-      latestRequestOutcome: null,
-      pendingTurn: null,
-      queuedTurns: [],
-      foldedInputs: [],
-      timelineItems,
-      context: {
-        estimatedDurableTokens: 0,
-        estimatedConversationTokens: 0,
-        contextWindow: 1,
-        compactionThreshold: 1,
-        compactionThresholdTokens: 1,
-        compactionStrategy: "summary",
-        durableMessageCount: 0,
-        providerMessageCount: 0,
-        totalCompactedMessages: 0,
-        sessionCompactionCount: null,
-        requestReductionHistoryLoaded: false,
-        compactions: [],
-        lastRequest: null,
-      },
-    } satisfies DesktopSessionSnapshot;
+    const session = snapshot(timelineItems);
     const { rerender } = render(
       <ChatTranscriptPanel
         selectedSessionId="s"
@@ -266,3 +273,72 @@ test.each([false, true])(
     expect(screen.queryByText("streamed response 49")).not.toBeNull();
   },
 );
+
+test("keeps a reader in place for a replicated send and follows a local send", () => {
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+    configurable: true,
+    value(this: HTMLElement, { top }: ScrollToOptions) {
+      this.scrollTop = top ?? 0;
+    },
+  });
+  const turn: OptimisticPendingTurn = {
+    sessionId: "s",
+    requestId: "local",
+    content: "sent from this window",
+    selectedSkillIds: [],
+    lifecycleState: "pending",
+    foldedIntoRequestId: null,
+    origin: null,
+    createdAt: null,
+  };
+  const session = snapshot([
+    {
+      kind: "assistantMessage",
+      itemKey: "older",
+      content: "older response",
+      reconstruction: { state: "ready" },
+    },
+  ]);
+  const { rerender } = render(
+    <ChatTranscriptPanel selectedSessionId="s" session={session} />,
+  );
+  const panel = screen.getByTestId("transcript-panel");
+  Object.defineProperties(panel, {
+    scrollHeight: { configurable: true, value: 1200 },
+    clientHeight: { configurable: true, value: 300 },
+    scrollTop: { configurable: true, writable: true, value: 500 },
+  });
+  fireEvent.scroll(panel);
+
+  const replicated: DesktopSessionSnapshot = {
+    ...session,
+    timelineItems: [
+      ...session.timelineItems,
+      {
+        kind: "pendingUserTurn",
+        itemKey: "remote",
+        requestId: "remote",
+        content: "sent from another window",
+        selectedSkillIds: [],
+        lifecycleState: "pending",
+        foldedIntoRequestId: null,
+        origin: null,
+        createdAt: null,
+      },
+    ],
+  };
+  rerender(<ChatTranscriptPanel selectedSessionId="s" session={replicated} />);
+  expect(panel.scrollTop).toBe(500);
+  expect(screen.getByRole("button", { name: "Scroll to bottom" }).title).toBe(
+    "New activity below. Scroll to bottom",
+  );
+
+  rerender(
+    <ChatTranscriptPanel
+      selectedSessionId="s"
+      session={replicated}
+      optimisticPendingTurn={turn}
+    />,
+  );
+  expect(panel.scrollTop).toBe(1200);
+});

@@ -18,7 +18,7 @@
                 "final_message": "RoomHold None failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "hold_room",
                     "status": "failed",
                     "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
                   }
@@ -34,7 +34,7 @@
                 "final_message": "Added GameBrief ER-31.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "game_brief",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -59,7 +59,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-3b55ad129b1ac5fc-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               }
@@ -79,7 +79,7 @@
                 "final_message": "Added RoomHold None.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "hold_room",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -95,7 +95,7 @@
                 "final_message": "Added GameBrief ER-32.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "game_brief",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -120,7 +120,7 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-3b55ad129b1ac5fc-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               }
@@ -140,7 +140,7 @@
                 "final_message": "RoomHold None failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "hold_room",
                     "status": "failed",
                     "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
                   }
@@ -156,7 +156,7 @@
                 "final_message": "Added GameBrief ER-33.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "game_brief",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -181,13 +181,13 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-3b55ad129b1ac5fc-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               },
               {
                 "_docID": "bae-call-f7159819c045843a-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0005-5e1a-4c2d-9f3b-000000000005",
                 "lifecycle_state": "failed"
               }
@@ -207,7 +207,7 @@
                 "final_message": "Added RoomHold None.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "hold_room",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -223,7 +223,7 @@
                 "final_message": "Added GameBrief ER-34.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "game_brief",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -248,13 +248,13 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-3b55ad129b1ac5fc-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               },
               {
                 "_docID": "bae-call-f7159819c045843a-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0005-5e1a-4c2d-9f3b-000000000005",
                 "lifecycle_state": "failed"
               }
@@ -274,7 +274,7 @@
                 "final_message": "Added RoomHold None.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "hold_room",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -290,7 +290,7 @@
                 "final_message": "Added GameBrief ER-35.",
                 "tool_results": [
                   {
-                    "tool_name": "write",
+                    "tool_name": "game_brief",
                     "status": "completed",
                     "result": "ok"
                   }
@@ -315,13 +315,13 @@
             "failed_calls": [
               {
                 "_docID": "bae-call-3b55ad129b1ac5fc-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0001-5e1a-4c2d-9f3b-000000000001",
                 "lifecycle_state": "failed"
               },
               {
                 "_docID": "bae-call-f7159819c045843a-0",
-                "tool_name": "write",
+                "tool_name": "hold_room",
                 "request_id": "cf0d0005-5e1a-4c2d-9f3b-000000000005",
                 "lifecycle_state": "failed"
               }

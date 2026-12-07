@@ -12,6 +12,7 @@ import Proofs.Conformance.LspServerStart
 import Proofs.Conformance.NativeRefinement
 import Proofs.Conformance.ProcessStop
 import Proofs.Conformance.PromptAssemblyBudget
+import Proofs.Conformance.PlaintextReplay
 import Proofs.Conformance.RequestPatchPublicationCases
 import Proofs.Conformance.RootCandidates.ReadinessPersistence
 import Proofs.Conformance.SourceBoundary

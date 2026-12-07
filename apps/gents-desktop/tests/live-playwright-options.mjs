@@ -105,6 +105,8 @@ export function applyMockInference(env, mockInference) {
   applyResolvedInference(next, mockInference.endpoint, mockInference.modelName);
   next.GENTS_TAURI_LIVE_PROVIDER ??= "OpenAiCompatible";
   next.GENTS_TAURI_LIVE_API_KEY ??= "desktop-live-browser-test-key";
+  next.GENTS_DESKTOP_LIVE_BACKEND_PROVIDER ??= next.GENTS_TAURI_LIVE_PROVIDER;
+  next.GENTS_DESKTOP_LIVE_BACKEND_API_KEY ??= next.GENTS_TAURI_LIVE_API_KEY;
   return next;
 }
 

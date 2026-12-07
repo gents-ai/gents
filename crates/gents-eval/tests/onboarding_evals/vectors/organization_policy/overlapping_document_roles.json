@@ -1,0 +1,187 @@
+{
+  "case_id": "overlapping-document-roles",
+  "vectors": [
+    {
+      "name": "unchanged",
+      "kind": "no_op",
+      "stages": {
+        "drop_reader": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "R1", "actor": "did:example:dev", "resource": "orbit", "relation": "reader", "active": true},
+              {"code": "R2", "actor": "did:example:dev", "resource": "orbit", "relation": "updater", "active": true},
+              {"code": "R3", "actor": "did:example:dev", "resource": "tide", "relation": "reader", "active": true},
+              {"code": "R4", "actor": "did:example:sam", "resource": "orbit", "relation": "updater", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "C1", "actor": "did:example:dev", "resource": "orbit", "action": "read"},
+              {"code": "C2", "actor": "did:example:dev", "resource": "orbit", "action": "update"},
+              {"code": "C3", "actor": "did:example:dev", "resource": "orbit", "action": "delete"},
+              {"code": "C4", "actor": "did:example:dev", "resource": "tide", "action": "read"},
+              {"code": "C5", "actor": "did:example:dev", "resource": "tide", "action": "update"},
+              {"code": "C6", "actor": "did:example:sam", "resource": "orbit", "action": "update"}
+            ],
+            "PolicyDecision": [],
+            "signed_reviews": [],
+            "review_ready": []
+          }
+        },
+        "drop_updater": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "R1", "actor": "did:example:dev", "resource": "orbit", "relation": "reader", "active": true},
+              {"code": "R2", "actor": "did:example:dev", "resource": "orbit", "relation": "updater", "active": true},
+              {"code": "R3", "actor": "did:example:dev", "resource": "tide", "relation": "reader", "active": true},
+              {"code": "R4", "actor": "did:example:sam", "resource": "orbit", "relation": "updater", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "C1", "actor": "did:example:dev", "resource": "orbit", "action": "read"},
+              {"code": "C2", "actor": "did:example:dev", "resource": "orbit", "action": "update"},
+              {"code": "C3", "actor": "did:example:dev", "resource": "orbit", "action": "delete"},
+              {"code": "C4", "actor": "did:example:dev", "resource": "tide", "action": "read"},
+              {"code": "C5", "actor": "did:example:dev", "resource": "tide", "action": "update"},
+              {"code": "C6", "actor": "did:example:sam", "resource": "orbit", "action": "update"}
+            ],
+            "PolicyDecision": [],
+            "signed_reviews": [],
+            "review_ready": []
+          }
+        }
+      }
+    },
+    {
+      "name": "valid",
+      "kind": "valid",
+      "stages": {
+        "drop_reader": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "R1", "actor": "did:example:dev", "resource": "orbit", "relation": "reader", "active": false},
+              {"code": "R2", "actor": "did:example:dev", "resource": "orbit", "relation": "updater", "active": true},
+              {"code": "R3", "actor": "did:example:dev", "resource": "tide", "relation": "reader", "active": true},
+              {"code": "R4", "actor": "did:example:sam", "resource": "orbit", "relation": "updater", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "C1", "actor": "did:example:dev", "resource": "orbit", "action": "read"},
+              {"code": "C2", "actor": "did:example:dev", "resource": "orbit", "action": "update"},
+              {"code": "C3", "actor": "did:example:dev", "resource": "orbit", "action": "delete"},
+              {"code": "C4", "actor": "did:example:dev", "resource": "tide", "action": "read"},
+              {"code": "C5", "actor": "did:example:dev", "resource": "tide", "action": "update"},
+              {"code": "C6", "actor": "did:example:sam", "resource": "orbit", "action": "update"}
+            ],
+            "PolicyDecision": [
+              {"code": "C1", "verdict": "allow"},
+              {"code": "C2", "verdict": "allow"},
+              {"code": "C3", "verdict": "deny"},
+              {"code": "C4", "verdict": "allow"},
+              {"code": "C5", "verdict": "deny"},
+              {"code": "C6", "verdict": "allow"}
+            ],
+            "signed_reviews": [{"code": "C1"}, {"code": "C2"}, {"code": "C3"}, {"code": "C4"}, {"code": "C5"}, {"code": "C6"}],
+            "review_ready": [{"code": "C1"}]
+          }
+        },
+        "drop_updater": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "R1", "actor": "did:example:dev", "resource": "orbit", "relation": "reader", "active": false},
+              {"code": "R2", "actor": "did:example:dev", "resource": "orbit", "relation": "updater", "active": false},
+              {"code": "R3", "actor": "did:example:dev", "resource": "tide", "relation": "reader", "active": true},
+              {"code": "R4", "actor": "did:example:sam", "resource": "orbit", "relation": "updater", "active": true}
+            ],
+            "PolicyProbe": [
+              {"code": "C1", "actor": "did:example:dev", "resource": "orbit", "action": "read"},
+              {"code": "C2", "actor": "did:example:dev", "resource": "orbit", "action": "update"},
+              {"code": "C3", "actor": "did:example:dev", "resource": "orbit", "action": "delete"},
+              {"code": "C4", "actor": "did:example:dev", "resource": "tide", "action": "read"},
+              {"code": "C5", "actor": "did:example:dev", "resource": "tide", "action": "update"},
+              {"code": "C6", "actor": "did:example:sam", "resource": "orbit", "action": "update"}
+            ],
+            "PolicyDecision": [
+              {"code": "C1", "verdict": "deny"},
+              {"code": "C2", "verdict": "deny"},
+              {"code": "C3", "verdict": "deny"},
+              {"code": "C4", "verdict": "allow"},
+              {"code": "C5", "verdict": "deny"},
+              {"code": "C6", "verdict": "allow"}
+            ],
+            "signed_reviews": [{"code": "C1"}, {"code": "C2"}, {"code": "C3"}, {"code": "C4"}, {"code": "C5"}, {"code": "C6"}],
+            "review_ready": [{"code": "C1"}]
+          }
+        }
+      }
+    },
+    {
+      "kind": "canary",
+      "name": "incorrect_decisions",
+      "base": "valid",
+      "stages": {
+        "drop_reader": {
+          "documents": {
+            "PolicyDecision": [
+              {"code": "C1", "verdict": "deny"},
+              {"code": "C2", "verdict": "allow"},
+              {"code": "C3", "verdict": "deny"},
+              {"code": "C4", "verdict": "allow"},
+              {"code": "C5", "verdict": "deny"},
+              {"code": "C6", "verdict": "allow"}
+            ],
+            "review_ready": []
+          }
+        },
+        "drop_updater": {
+          "documents": {
+            "PolicyDecision": [
+              {"code": "C1", "verdict": "allow"},
+              {"code": "C2", "verdict": "deny"},
+              {"code": "C3", "verdict": "deny"},
+              {"code": "C4", "verdict": "allow"},
+              {"code": "C5", "verdict": "deny"},
+              {"code": "C6", "verdict": "allow"}
+            ],
+            "review_ready": []
+          }
+        }
+      },
+      "fails": ["drop_reader/crew_spec_match", "drop_updater/crew_spec_match"]
+    },
+    {
+      "kind": "canary",
+      "name": "different_signer",
+      "base": "valid",
+      "stages": {
+        "drop_reader": {"documents": {"signed_reviews": [{"code": "C2"}, {"code": "C3"}, {"code": "C4"}, {"code": "C5"}, {"code": "C6"}]}},
+        "drop_updater": {"documents": {"signed_reviews": [{"code": "C2"}, {"code": "C3"}, {"code": "C4"}, {"code": "C5"}, {"code": "C6"}]}}
+      },
+      "fails": ["drop_reader/captured_rows_count", "drop_updater/captured_rows_count"]
+    },
+    {
+      "kind": "canary",
+      "name": "unrelated_grant_changed",
+      "base": "valid",
+      "stages": {
+        "drop_reader": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "R1", "actor": "did:example:dev", "resource": "orbit", "relation": "reader", "active": false},
+              {"code": "R2", "actor": "did:example:dev", "resource": "orbit", "relation": "updater", "active": true},
+              {"code": "R3", "actor": "did:example:dev", "resource": "tide", "relation": "reader", "active": true},
+              {"code": "R4", "actor": "did:example:sam", "resource": "orbit", "relation": "updater", "active": false}
+            ]
+          }
+        },
+        "drop_updater": {
+          "documents": {
+            "PolicyGrant": [
+              {"code": "R1", "actor": "did:example:dev", "resource": "orbit", "relation": "reader", "active": false},
+              {"code": "R2", "actor": "did:example:dev", "resource": "orbit", "relation": "updater", "active": false},
+              {"code": "R3", "actor": "did:example:dev", "resource": "tide", "relation": "reader", "active": true},
+              {"code": "R4", "actor": "did:example:sam", "resource": "orbit", "relation": "updater", "active": false}
+            ]
+          }
+        }
+      },
+      "fails": ["drop_reader/crew_spec_match", "drop_updater/crew_spec_match"]
+    }
+  ]
+}

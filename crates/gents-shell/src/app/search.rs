@@ -181,7 +181,7 @@ impl App {
                 .collect(),
             (Pane::Agent, _) => self
                 .pane_rows(pane)
-                .map_or(Vec::new(), |rows| texts(self.conversation_rows(rows.width))),
+                .map_or(Vec::new(), |rows| self.conversation_text(rows.width)),
         }
     }
 

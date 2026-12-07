@@ -359,9 +359,26 @@ impl ExactReduction<'_> {
         compacted_prefix: Vec<Message>,
         retained_suffix: Vec<Message>,
     ) -> Result<AssociationReduction, CompactionError> {
-        if history::normalize_assistant_content_order(profile, compacted_prefix.clone())
+        self.over_projected_association_view(
+            profile,
+            compacted_prefix.clone(),
+            retained_suffix.clone(),
+            compacted_prefix,
+            retained_suffix,
+        )
+    }
+
+    pub fn over_projected_association_view(
+        &self,
+        profile: ProviderInputProfile,
+        projected_prefix: Vec<Message>,
+        projected_suffix: Vec<Message>,
+        compacted_prefix: Vec<Message>,
+        retained_suffix: Vec<Message>,
+    ) -> Result<AssociationReduction, CompactionError> {
+        if history::normalize_assistant_content_order(profile, projected_prefix)
             != self.compacted_prefix
-            || history::normalize_assistant_content_order(profile, retained_suffix.clone())
+            || history::normalize_assistant_content_order(profile, projected_suffix)
                 != self.retained_suffix
         {
             return Err(CompactionError::AssociationOrder);

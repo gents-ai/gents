@@ -47,6 +47,7 @@ def contained_trials(report, selected):
 def trial_counts(rows, planned, label, *, contained):
     seen = set()
     finished = passes = 0
+    failures = []
     for row in rows:
         index = row["trial_index"]
         if type(index) is not int or not 0 <= index < planned:
@@ -62,12 +63,17 @@ def trial_counts(rows, planned, label, *, contained):
         if grade in ("pass", "fail"):
             finished += 1
             passes += grade == "pass"
-    return finished, passes
+        if grade == "fail":
+            failures.append({"trial_index": index, **{field: row[field] for field in (
+                "score_bp", "failed_verdicts", "failed_tool_calls", "unmet", "stages"
+            ) if field in row}})
+    return (finished, passes), sorted(failures, key=lambda failure: failure["trial_index"])
 
 
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
     observed = {}
+    failures = {}
     for report in reports:
         for field, required in configuration.items():
             if report.get(field) != required:
@@ -75,13 +81,15 @@ def check(expected, reports, configuration, trials, minimum):
         smoke_runs = report.get("smoke_runs") or ()
         if not isinstance(smoke_runs, (list, tuple)):
             raise ValueError("report smoke_runs must be a list")
-        if any(
-            isinstance(item, dict) and item.get("kind") == "binary_not_checkout"
-            for run in (report, *smoke_runs)
-            if isinstance(run, dict)
-            for item in run.get("divergences") or []
-        ):
+        divergence_kinds = {
+            item.get("kind")
+            for run in (report, *smoke_runs) if isinstance(run, dict)
+            for item in run.get("divergences") or [] if isinstance(item, dict)
+        }
+        if "binary_not_checkout" in divergence_kinds:
             raise ValueError("report binary does not match the checkout")
+        if overrides := divergence_kinds & {"definition_override", "subject_override"}:
+            raise ValueError(f"report used an eval override: {', '.join(sorted(overrides))}")
         if report.get("outcome") not in ("pass", "fail"):
             raise ValueError("report does not contain a completed eval outcome")
         contained = contained_trials(report, selected)
@@ -98,9 +106,14 @@ def check(expected, reports, configuration, trials, minimum):
             if not 0 <= passes <= finished <= planned:
                 raise ValueError(f"inconsistent trial counts: {label}")
             rows = case["trials"] if contained is None else contained.get(key, [])
-            if trial_counts(rows, planned, label, contained=contained is not None) != (finished, passes):
+            counts, failed = trial_counts(rows, planned, label, contained=contained is not None)
+            if counts != (finished, passes):
                 raise ValueError(f"case counts do not match retained trial evidence: {label}")
+            if "seed_base" in configuration:
+                validate_trial_seeds(rows, configuration["seed_base"], label)
             observed[key] = (planned, finished, passes)
+            if failed:
+                failures[key] = failed
 
     rows = {}
     for suite, cases in expected.items():
@@ -121,7 +134,48 @@ def check(expected, reports, configuration, trials, minimum):
                        "missing_cases": [key[1:] for key in missing],
                        "incomplete_cases": [key[1:] for key in incomplete]}
     return {"configuration": configuration, "trials_per_case": trials, "minimum_pass_rate": str(minimum),
-            "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows}
+            "passed": all(row["status"] == "passes" for row in rows.values()), "suites": rows,
+            "failed_cases": [{"suite": suite, "case_id": case, "split": split, "trials": trials}
+                             for (suite, case, split), trials in sorted(failures.items())]}
+
+
+def validate_trial_seeds(rows, seed_base, label):
+    for row in rows:
+        if row.get("class") in ("pass", "fail"):
+            index = row["trial_index"]
+            if type(row.get("seed")) is not int or row["seed"] != seed_base + index:
+                raise ValueError(f"trial {index} does not record its required seed: {label}")
+
+
+def compare(expected, candidate_reports, baseline_reports, configuration, baseline_model,
+            trials, minimum, max_regression):
+    if baseline_model == configuration["model"]:
+        raise ValueError("baseline and candidate must use distinct model names")
+    first = candidate_reports[0]
+    seed_base = first.get("seed_base")
+    if type(seed_base) is not int or seed_base < 0:
+        raise ValueError("comparison requires a recorded nonnegative seed_base")
+    if first.get("agent_memory") not in suites.AGENT_MEMORY:
+        raise ValueError("comparison requires a recorded agent_memory mode")
+    if not first.get("reasoning_effort"):
+        raise ValueError("comparison requires recorded reasoning_effort")
+    shared = {**configuration, "seed_base": seed_base, "agent_memory": first["agent_memory"],
+              "reasoning_effort": first["reasoning_effort"], "scope": first["scope"], "concurrency": first["concurrency"],
+              "trials": trials, "shards": first.get("shards"), "subject": first.get("subject")}
+    candidate = check(expected, candidate_reports, shared, trials, minimum)
+    baseline = check(expected, baseline_reports, {**shared, "model": baseline_model}, trials, minimum)
+    rows = {}
+    for suite, candidate_row in candidate["suites"].items():
+        baseline_row = baseline["suites"][suite]
+        complete = all(row["status"] != "insufficient_evidence" for row in (baseline_row, candidate_row))
+        trial_count = candidate_row["required_trials"]
+        delta_passes = candidate_row["passes"] - baseline_row["passes"]
+        rows[suite] = {
+            "pass_rate_delta": str(Decimal(delta_passes) / trial_count) if complete else None,
+            "within_margin": delta_passes >= -max_regression * trial_count if complete else None,
+        }
+    return {"candidate": candidate, "baseline": baseline, "maximum_pass_rate_regression": str(max_regression),
+            "suites": rows, "passed": candidate["passed"] and all(row["within_margin"] for row in rows.values())}
 
 
 def main():
@@ -135,13 +189,24 @@ def main():
     parser.add_argument("--sampling", required=True)
     parser.add_argument("--command-execution", required=True, choices=suites.COMMAND_EXECUTION)
     parser.add_argument("--isolation", required=True)
+    parser.add_argument("--baseline-report", action="append", type=Path,
+                        help="retained result.json for the stock model, repeat for each report")
+    parser.add_argument("--baseline-model", help="model name in the baseline reports")
+    parser.add_argument("--max-regression", help="largest allowed drop in a suite's pass rate, as a fraction in [0, 1]")
     args = parser.parse_args()
+    comparison = (args.baseline_report, args.baseline_model, args.max_regression)
+    if any(value is not None for value in comparison) and not all(value is not None for value in comparison):
+        parser.error("comparison requires --baseline-report, --baseline-model and --max-regression")
     try:
         minimum = Decimal(args.minimum_pass_rate)
         if args.trials < 1 or not minimum.is_finite() or not 0 < minimum <= 1:
             raise ValueError("require positive trials and a finite pass rate in (0, 1]")
+        if args.max_regression is not None:
+            max_regression = Decimal(args.max_regression)
+            if not max_regression.is_finite() or not 0 <= max_regression <= 1:
+                raise ValueError("require a finite maximum regression in [0, 1]")
     except InvalidOperation:
-        parser.error("minimum pass rate must be a decimal number")
+        parser.error("pass rates and the maximum regression must be decimal numbers")
     except ValueError as error:
         parser.error(str(error))
     try:
@@ -153,9 +218,14 @@ def main():
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         configuration = {"gents_revision": revision, "model": args.model, "sampling": args.sampling,
                          "command_execution": args.command_execution, "isolation": args.isolation}
-        result = check(required_cases(ROOT, args.suite, args.split),
-                       (json.loads(path.read_text()) for path in args.reports),
-                       configuration, args.trials, minimum)
+        expected = required_cases(ROOT, args.suite, args.split)
+        candidate = [json.loads(path.read_text()) for path in args.reports]
+        if args.baseline_report:
+            baseline = [json.loads(path.read_text()) for path in args.baseline_report]
+            result = compare(expected, candidate, baseline, configuration, args.baseline_model,
+                             args.trials, minimum, max_regression)
+        else:
+            result = check(expected, candidate, configuration, args.trials, minimum)
     except (OSError, ValueError, KeyError, TypeError, InvalidOperation, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))

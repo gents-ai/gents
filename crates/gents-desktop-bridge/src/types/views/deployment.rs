@@ -57,6 +57,9 @@ pub enum AgentReadinessUnknownReasonView {
     RouterGenerationStale,
     AgentNotAssigned,
     StorageUnavailable,
+    /// The node's request router terminally failed; it accepts no work until
+    /// its process restarts.
+    RouterFailed,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]

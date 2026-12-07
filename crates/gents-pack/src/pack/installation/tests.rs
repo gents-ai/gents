@@ -1834,6 +1834,7 @@ fn prepared() -> PreparedDocumentPackInstall {
         collections: Vec::new(),
         sources: BTreeMap::new(),
         root_snapshot: None,
+        pin_migration: None,
         variables: BTreeMap::new(),
         installer_root_tools: Vec::new(),
     }
@@ -3844,6 +3845,7 @@ async fn dependency_and_root_pin_update_commit_as_one_graph() {
         variables: None,
         reconfigure: false,
         reuse_plugins: false,
+        pin_migration: None,
         installer_root_tools: Vec::new(),
     };
     let initial = vec![

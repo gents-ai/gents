@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use chrono::{Duration, SecondsFormat, Utc};
+use defra_node::defra_pinc::parse_public_peer_addr;
 use defra_node::Node as EmbeddedNode;
 use defra_p2p_adapter::P2POperations;
 use gents_protocol::enrollment::{
     derive_enrollment_id, encode_offer, enrollment_schema_fingerprint, linkable_offer_length,
     renewal_challenge, EnrollmentOfferRecord, ENROLLMENT_PROTOCOL_VERSION,
 };
-use p2p::iroh::parse_public_peer_addr;
 use serde::Serialize;
 use uuid::Uuid;
 

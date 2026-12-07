@@ -104,8 +104,7 @@ export interface UxHost {
       (`<ns>/<pack>/<name>`) of the UX plugin calling; the bridge resolves
       the pack from the listing. Absent where no runtime is reachable. */
   plugin?: (listing: string, name: string, input: unknown) => Promise<unknown>;
-  /** the data door: a declared tool of a declared surface, on the selected
-      node, under the calling plugin's listing; the bridge checks all three */
+  /** the calling plugin's declared tool and surface on its data node */
   data?: {
     call: (
       listing: string,
@@ -479,9 +478,11 @@ export function createUxContext(
           );
         }
         if (!nodeDid)
-          return Promise.reject(new Error(`${pluginId}: no node is selected`));
+          return Promise.reject(
+            new Error(`${pluginId}: this app’s data node is unavailable`),
+          );
         if (expectedNodeDid !== undefined && nodeDid !== expectedNodeDid)
-          return Promise.reject(new Error(`${pluginId}: the selected runtime changed`));
+          return Promise.reject(new Error(`${pluginId}: the app’s data node changed`));
         return h.data.call(options.listing, nodeDid, surface, tool, args ?? {});
       },
       surfaces: () => {
@@ -493,7 +494,9 @@ export function createUxContext(
           );
         }
         if (!nodeDid)
-          return Promise.reject(new Error(`${pluginId}: no node is selected`));
+          return Promise.reject(
+            new Error(`${pluginId}: this app’s data node is unavailable`),
+          );
         return h.data.surfaces(options.listing, nodeDid);
       },
     },

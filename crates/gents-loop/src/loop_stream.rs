@@ -54,12 +54,12 @@ mod tool_dispatch;
 mod turn_threading;
 
 pub use contract::{
-    AuthoredInput, EstimateSeedGuard, FinishOrIntake, FoldedPrompt, LoopConfig, LoopReplayInput,
-    LoopStreamItem, ProviderConfigurationGuard, ProviderConfigurationGuardError, ReboundTools,
-    RenderedRequestSink, ReplayEstimateSeed, ReplayEvidenceResolveError, ReplayEvidenceResolver,
-    ReplayEvidenceRow, ReplayEvidenceViolation, SteeringSnapshot, StructuredOutputConfig,
-    TaggedMessage, ToolRebinding, TurnCompactionError, TurnCompactionOutcome,
-    TurnCompactionRequest, TurnReductionCommit,
+    AuthoredInput, AuthoredInputPublication, EstimateSeedGuard, FinishOrIntake, FoldedPrompt,
+    LoopConfig, LoopReplayInput, LoopStreamItem, ProviderConfigurationGuard,
+    ProviderConfigurationGuardError, ReboundTools, RenderedRequestSink, ReplayEstimateSeed,
+    ReplayEvidenceResolveError, ReplayEvidenceResolver, ReplayEvidenceRow, ReplayEvidenceViolation,
+    SteeringSnapshot, StructuredOutputConfig, TaggedMessage, ToolRebinding, TurnCompactionError,
+    TurnCompactionOutcome, TurnCompactionRequest, TurnReductionCommit,
 };
 pub use invalid_tool_progress::DEFAULT_MAX_INVALID_TOOL_CALLS;
 pub use one_shot::{
@@ -75,8 +75,9 @@ pub use request_assembly::dispatch::{
 pub use request_assembly::repair::repair_provider_input;
 pub use request_assembly::resolve_replay_evidence;
 pub use request_assembly::tagged_history::{
-    association_reduction, provider_messages, provider_view_tagged, sanitize_tagged_history,
-    select_tagged_assistant_blocks,
+    association_reduction, association_reduction_with_time, provider_messages,
+    provider_messages_with_time, provider_view_tagged, provider_view_tagged_preserving,
+    sanitize_tagged_history, select_tagged_assistant_blocks,
 };
 pub use request_assembly::{
     assemble_new_messages, is_request_context_message, keeps_stored_context, stored_history,
@@ -315,8 +316,12 @@ where
         })?;
         let history = entry_projection;
         let authored_prompt = prompt.message.clone();
-        let mut history: Vec<TaggedMessage> =
-            stored_history(HistoryReader::Dispatch, history, |row| &row.message);
+        let mut history: Vec<TaggedMessage> = stored_history(
+            HistoryReader::Dispatch,
+            history,
+            |row| &row.message,
+            |row| row.current_request_context,
+        );
         let mut new_messages: Vec<TaggedMessage> =
             assemble_new_messages(config.context_message.clone(), prompt);
         if hook.is_none() {
@@ -357,6 +362,8 @@ where
             current_turn += 1;
 
             let turn_index = current_turn - 1;
+            let include_time = config.provider_input_counter.message_time_mode()
+                != gents_protocol::message_time::MessageTimeMode::None;
             if current_turn == 1 && hook.is_some() && turn_index == 0 && !config.resume_from_history {
                 let authored = config.authored_input.clone().unwrap_or_else(|| AuthoredInput {
                     context: config.context_message.clone(),
@@ -367,6 +374,7 @@ where
                 yield OwnedLoopItem::Output(LoopStreamItem::AuthoredInputReady {
                     context: authored.context,
                     prompt: authored.prompt,
+                    include_time,
                     folded: authored
                         .folded
                         .into_iter()
@@ -374,12 +382,14 @@ where
                         .collect(),
                     reply,
                 });
-                new_messages.extend(receive_steering(committed).await?.into_iter().map(|row| TaggedMessage::unassociated(row.message)));
+                let input = receive_publication(committed).await?;
+                new_messages.last_mut().expect("publication follows the authored prompt").message_time = input.prompt_time;
+                new_messages.extend(input.folded);
             }
             if hook.is_some() {
                 let (reply, committed) = tokio::sync::oneshot::channel();
-                yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { reply });
-                new_messages.extend(receive_steering(committed).await?.into_iter().map(|row| TaggedMessage::unassociated(row.message)));
+                yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { include_time, reply });
+                new_messages.extend(receive_publication(committed).await?.folded);
             }
             if let Some(rebound) = take_rebound_tools(&mut config).await {
                 tools = rebound;
@@ -460,10 +470,17 @@ where
                     )?;
                     let dispatch_request = prepared_dispatch.request().clone();
                     if let Some(on_rendered_request) = config.on_rendered_request.as_ref() {
+                        let mode = config.provider_input_counter.message_time_mode();
                         let effective_messages = history
                             .iter()
                             .chain(new_messages.iter())
-                            .map(|row| row.message.clone())
+                            .map(|row| {
+                                crate::provider_input::message_time::project_message(
+                                    &row.message,
+                                    mode,
+                                    row.message_time,
+                                )
+                            })
                             .collect();
                         let assembly_trace = if retain_effective_messages_oracle {
                             AssemblyTrace::from_effective_messages(build_path, effective_messages)
@@ -522,6 +539,7 @@ where
                         prepared_dispatch.projection().estimated_input_tokens;
                     let dispatch_model = model.for_call(&crate::provider_call::ProviderCall {
                         routing_affinity: routing_affinity.clone(),
+                        chat_reasoning: config.provider_input_counter.chat_reasoning_replay(&dispatch_request).map(Arc::new),
                         ..config.provider_call.clone()
                     });
                     let dispatch_activity = activity.clone();
@@ -1167,6 +1185,7 @@ where
                     &mut accumulator,
                     turn_ids.clone(),
                     None,
+                    None,
                     pending_results,
                 ) {
                     yield OwnedLoopItem::Output(item);
@@ -1177,7 +1196,7 @@ where
 
             if crate::execution_policy::provider_eof_is_failure(saw_final_usage_event) {
                 for item in close_streaming_turn(
-                    &mut new_messages, &mut accumulator, turn_ids.clone(), None, pending_results,
+                    &mut new_messages, &mut accumulator, turn_ids.clone(), None, None, pending_results,
                 ) {
                     yield OwnedLoopItem::Output(item);
                 }
@@ -1209,6 +1228,7 @@ where
                     &mut new_messages,
                     &mut accumulator,
                     turn_ids.clone(),
+                    None,
                     None,
                     pending_results,
                 ) {
@@ -1349,11 +1369,22 @@ where
                     crate::claude_messages_body::reasoning_witness(content),
                 _ => Vec::new(),
             };
+            let (time_tx, time_rx) = if include_time && hook.is_some() {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                (Some(tx), Some(rx))
+            } else {
+                (None, None)
+            };
             yield OwnedLoopItem::Output(LoopStreamItem::ProviderTurnReady {
                 turn: turn_index,
                 attempt,
                 message: accepted_message,
+                message_time_reply: time_tx,
             });
+            let accepted_message_time = match time_rx {
+                Some(rx) => rx.await.ok().flatten(),
+                None => None,
+            };
             let accepted_source = match (hook.is_some(), replay.request_doc_id.as_ref(), attempt_capture_scope) {
                 (true, Some(request_doc_id), Some(scope)) => {
                     let turn_index = u32::try_from(turn_index).map_err(|_| {
@@ -1374,6 +1405,9 @@ where
                 }
                 _ => None,
             };
+            if config.provider_input_counter.replays_plaintext_reasoning() {
+                replay.plaintext_capture_scope = attempt_capture_scope;
+            }
             if provider_profile == crate::provider_input::ProviderInputProfile::ClaudeMessages
                 && !pending_calls.is_empty()
                 && !accepted_reasoning.is_empty()
@@ -1438,7 +1472,7 @@ where
                     }
                     let stop_reason = repeated_tool_failure.success_stop_reason().or_else(|| invalid_tool_progress.exhausted().then(|| invalid_tool_progress.exhaustion_reason()));
                     if let Some(reason) = stop_reason {
-                        for item in close_streaming_turn(&mut new_messages, &mut accumulator, turn_ids.clone(), accepted_source.clone(), pending_results) { yield OwnedLoopItem::Output(item); }
+                        for item in close_streaming_turn(&mut new_messages, &mut accumulator, turn_ids.clone(), accepted_source.clone(), accepted_message_time, pending_results) { yield OwnedLoopItem::Output(item); }
                         Err(StreamingError::Completion(CompletionError::ProviderError(reason)))?;
                         unreachable!("tool progress guard ends the stream");
                     }
@@ -1454,6 +1488,7 @@ where
                         &mut accumulator,
                         turn_ids.clone(),
                         accepted_source.clone(),
+                        accepted_message_time,
                         pending_results,
                     ) {
                         yield OwnedLoopItem::Output(item);
@@ -1507,6 +1542,7 @@ where
                             &mut accumulator,
                             turn_ids.clone(),
                             accepted_source.clone(),
+                            accepted_message_time,
                             pending_results,
                         ) {
                             yield OwnedLoopItem::Output(item);
@@ -1663,6 +1699,7 @@ where
                         &mut accumulator,
                         turn_ids.clone(),
                         accepted_source.clone(),
+                        accepted_message_time,
                         pending_results,
                     ) {
                         yield OwnedLoopItem::Output(item);
@@ -1677,18 +1714,20 @@ where
             if pending_results.is_empty() {
                 if hook.is_some() {
                     let (reply, committed) = tokio::sync::oneshot::channel();
-                    yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { reply });
-                    let committed = receive_steering(committed).await?;
+                    yield OwnedLoopItem::Output(LoopStreamItem::SteeringBoundary { include_time, reply });
+                    let committed = receive_publication(committed).await?.folded;
                     if !committed.is_empty() {
                         if let Some(mut message) = accumulator.take_message() {
                             turn_ids.stamp(&mut message);
                             new_messages.push(TaggedMessage {
+                                message_time: accepted_message_time,
                                 message, source: accepted_source.clone(),
                                 physical_header: None, block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
+                                current_request_context: false,
                             });
                         }
-                        new_messages.extend(committed.into_iter().map(|row| TaggedMessage::unassociated(row.message)));
+                        new_messages.extend(committed);
                         continue 'turns;
                     }
                 }
@@ -1702,11 +1741,13 @@ where
                         if let Some(mut assistant_message) = accumulator.take_message() {
                             turn_ids.stamp(&mut assistant_message);
                             new_messages.push(TaggedMessage {
+                                message_time: accepted_message_time,
                                 message: assistant_message,
                                 source: accepted_source.clone(),
                                 physical_header: None,
                                 block_indices: Vec::new(),
                                 stub_receipts: Vec::new(),
+                                current_request_context: false,
                             });
                         }
                         let reminder = Message::user(
@@ -1719,7 +1760,7 @@ where
                 }
                 if hook.is_some() {
                     let (reply, decision) = tokio::sync::oneshot::channel();
-                    yield OwnedLoopItem::Output(LoopStreamItem::FinishOrIntake { text: turn_text.clone(), reply });
+                    yield OwnedLoopItem::Output(LoopStreamItem::FinishOrIntake { text: turn_text.clone(), include_time, reply });
                     match decision.await.map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish acknowledgment dropped: {error}"))))?
                         .map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish or intake failed: {}", ErrorChain(&error)))))? {
                         FinishOrIntake::Finished => {
@@ -1729,9 +1770,17 @@ where
                         FinishOrIntake::Continue(inputs) => {
                             if let Some(mut message) = accumulator.take_message() {
                                 turn_ids.stamp(&mut message);
-                                new_messages.push(TaggedMessage { message, source: accepted_source.clone(), physical_header: None, block_indices: Vec::new(), stub_receipts: Vec::new() });
+                                new_messages.push(TaggedMessage {
+                                    message_time: accepted_message_time,
+                                    message,
+                                    source: accepted_source.clone(),
+                                    physical_header: None,
+                                    block_indices: Vec::new(),
+                                    stub_receipts: Vec::new(),
+                                    current_request_context: false,
+                                });
                             }
-                            new_messages.extend(inputs.into_iter().map(|input| TaggedMessage::unassociated(input.message)));
+                            new_messages.extend(inputs);
                             continue 'turns;
                         }
                     }
@@ -1745,6 +1794,7 @@ where
                 &mut accumulator,
                 turn_ids.clone(),
                 accepted_source,
+                accepted_message_time,
                 pending_results,
             ) {
                 yield OwnedLoopItem::Output(item);
@@ -1768,9 +1818,11 @@ async fn take_rebound_tools(config: &mut LoopConfig) -> Option<Arc<Vec<Box<dyn T
     Some(rebound.tools)
 }
 
-async fn receive_steering(
-    committed: tokio::sync::oneshot::Receiver<Result<Vec<FoldedPrompt>, StreamProcessorError>>,
-) -> Result<Vec<FoldedPrompt>, StreamingError> {
+async fn receive_publication(
+    committed: tokio::sync::oneshot::Receiver<
+        Result<AuthoredInputPublication, StreamProcessorError>,
+    >,
+) -> Result<AuthoredInputPublication, StreamingError> {
     committed
         .await
         .map_err(|error| {
@@ -1965,21 +2017,12 @@ fn replace_core_chat_history(
     history: &[TaggedMessage],
     new_messages: &[TaggedMessage],
 ) -> Result<(), StreamingError> {
-    let prompt = &new_messages
-        .last()
-        .expect("new messages retain a prompt")
-        .message;
-    let prior = new_messages[..new_messages.len() - 1]
-        .iter()
-        .map(|row| row.message.clone())
-        .collect::<Vec<_>>();
-    let history = history
-        .iter()
-        .map(|row| row.message.clone())
-        .collect::<Vec<_>>();
+    let mut prior = request_assembly::provider_rows(config, new_messages);
+    let prompt = prior.pop().expect("new messages retain a prompt");
+    let history = request_assembly::provider_rows(config, history);
     request.chat_history = rig::one_or_many::OneOrMany::many(assemble_rig_chat_history(
         config,
-        prompt,
+        &prompt,
         &history,
         &prior,
         &mut request.additional_params,

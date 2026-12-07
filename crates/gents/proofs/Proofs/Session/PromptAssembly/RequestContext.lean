@@ -84,16 +84,29 @@ inductive HistoryReader where
   | summarizer
   deriving DecidableEq, Repr
 
-/-- Decision (gents#4067 B4 review): a stored `<context>` row was the context
-of the request that wrote it. Dispatch sends the current request's context
-instead, so the admission estimate counts what dispatch sends only when it
-drops the stored rows too, and the summarizer would otherwise fold stale
-instructions into the session's summary. No reader keeps them. -/
-def keepsStoredContext : HistoryReader → Bool
-  | .dispatch | .admissionEstimate | .summarizer => false
+/-- Decision (gents#4067 B4 review + park/resume continuity): a stored `<context>`
+row belongs to the request that wrote it. Prior requests' `<context>` rows
+(`currentRequest = false`) are always dropped because dispatch sends the new
+request's context instead, and the summarizer never folds instructions into a
+session summary. A resumed execution of the *same* request (`currentRequest = true`)
+keeps its own Turn-0 `<context>` row in place for both dispatch and admission
+estimates so backend park/resume stays prefix-identical without appending a
+duplicate trailing `<context>`. -/
+def keepsStoredContext (reader : HistoryReader) (currentRequest : Bool) : Bool :=
+  match reader with
+  | .dispatch | .admissionEstimate => currentRequest
+  | .summarizer => false
 
-theorem estimate_reads_what_dispatch_sends :
-    keepsStoredContext .admissionEstimate = keepsStoredContext .dispatch := rfl
+theorem estimate_reads_what_dispatch_sends (currentRequest : Bool) :
+    keepsStoredContext .admissionEstimate currentRequest =
+      keepsStoredContext .dispatch currentRequest := rfl
+
+theorem prior_request_context_is_always_dropped (reader : HistoryReader) :
+    keepsStoredContext reader false = false := by
+  cases reader <;> rfl
+
+theorem summarizer_never_keeps_context (currentRequest : Bool) :
+    keepsStoredContext .summarizer currentRequest = false := rfl
 
 /-- A plugin-job child session: created by the starting Agent `starter`,
 parented by the worker's Agent document and worked by `worker`. -/

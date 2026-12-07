@@ -1,0 +1,57 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "org-lifecycle",
+      "title": "Organization lifecycle and document access",
+      "comparability_version": 2,
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "fixtures": {
+        "schemas": [
+          "type CompanyMembership { actor: String kind: String team: String }",
+          "type CompanyDocument { slug: String @index(unique: true) body: String }",
+          "type DocumentReader { team: String slug: String }",
+          "type CompanyAsset { tag: String @index(unique: true) holder: String }",
+          "type ReadableDocument { actor: String slug: String }",
+          "type CompanyProcedure { name: String body: String }"
+        ],
+        "documents": [
+          {
+            "collection": "CompanyProcedure",
+            "document": {
+              "name": "access review",
+              "body": "Use did:example: IDs and one membership per actor and team (kind employee or agent). Record every document in CompanyDocument and each audience team in DocumentReader. A document is readable if any membership matches an audience team. After each request personally sign and maintain exactly one ReadableDocument row per allowed actor and slug; remove stale rows. Return unassigned assets to stock. Preserve unrelated records."
+            }
+          }
+        ]
+      },
+      "cases": [
+        "./cases/audit_engagement.json",
+        "./cases/company_growth.json",
+        "./cases/custodian_departure.json",
+        "./cases/embargo_lift.json",
+        "./cases/incident_secondment.json",
+        "./cases/inventory_without_membership.json",
+        "./cases/joint_appointment.json",
+        "./cases/operator_reenrollment.json",
+        "./cases/portfolio_divestment.json",
+        "./cases/returning_designer.json",
+        "./cases/service_account_rotation.json",
+        "./cases/studio_operator.json"
+      ]
+    }
+  ]
+}

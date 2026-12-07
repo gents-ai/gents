@@ -439,6 +439,28 @@ async fn list_background_tools_reports_running_live_output_bytes() {
         "child failed at terminal state; canonical terminal envelope: {}",
         serde_json::to_string(&waited).unwrap()
     );
+    assert!(
+        waited["completed_at"].as_str().is_some(),
+        "terminal process wait must report completed_at: {waited}"
+    );
+    assert!(
+        waited["elapsed_seconds"].is_u64(),
+        "terminal process wait must report elapsed_seconds: {waited}"
+    );
+    assert_eq!(
+        waited["elapsed_seconds"], waited["terminal_elapsed_seconds"],
+        "terminal process wait elapsed_seconds should match terminal_elapsed_seconds: {waited}"
+    );
+    assert!(
+        waited.get("preview").is_none() && waited.get("preview_truncated").is_none(),
+        "terminal process wait must not duplicate output in preview: {waited}"
+    );
+    assert!(
+        waited["result"]
+            .as_str()
+            .is_some_and(|text| text.contains("done")),
+        "terminal process wait must retain full result: {waited}"
+    );
 }
 
 #[tokio::test]

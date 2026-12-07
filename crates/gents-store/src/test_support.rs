@@ -1,12 +1,16 @@
 pub mod acp_policies;
 pub mod blocking_steps;
 pub mod bounded_process;
+#[cfg(feature = "vera")]
+pub mod device_peers;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod embedded_conductor;
 #[cfg(unix)]
 mod executable_script;
 pub mod relationships;
+#[cfg(feature = "vera")]
+pub mod shared_home;
 pub mod snapshot_reader;
 pub mod template_pool;
 mod test_store;
@@ -25,6 +29,19 @@ pub use test_store::{NoToolSources, TestStore};
 /// has no quiescence notification to fail on instead, and a fixture that holds
 /// a provider response or a process is quiet by design.
 pub const STALL_CEILING: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// A pending blocking task keeps Tokio's paused clock from auto-advancing during external I/O.
+pub async fn with_manual_clock<F>(operation: F) -> F::Output
+where
+    F: std::future::Future,
+{
+    let (finish, hold) = std::sync::mpsc::channel();
+    let clock = tokio::task::spawn_blocking(move || hold.recv_timeout(STALL_CEILING));
+    let result = operation.await;
+    finish.send(()).expect("manual clock stalled");
+    clock.await.expect("clock task").expect("clock release");
+    result
+}
 
 /// A fixture deadline the scenario does not exercise: beyond any run the hang
 /// ceiling lets finish, so the product's deadline cut is never enabled
@@ -60,6 +77,33 @@ where
         .unwrap_or_else(|last| {
             panic!("{what}: {collection} showed no new answer for {STALL_CEILING:?}; last: {last}")
         })
+}
+
+/// Resolves with the first `Some` that `look` returns, looking again after
+/// each document update, merge or access-state height `node` reports, and
+/// fails with `what` once none of them has brought an answer for
+/// [`STALL_CEILING`]. The subscription opens before the first look, so an
+/// event between two looks is never missed.
+pub async fn found_on_node<T, F>(node: &defra_node::Node, what: &str, mut look: F) -> T
+where
+    F: AsyncFnMut() -> Option<T>,
+{
+    let mut events = node.subscribe(&[
+        events::EventName::Update,
+        events::EventName::MergeComplete,
+        events::EventName::AcpHeightAdvanced,
+    ]);
+    observe_until(
+        STALL_CEILING,
+        async || {
+            if events.recv().await.is_none() {
+                std::future::pending::<()>().await;
+            }
+        },
+        async || look().await.ok_or("not yet"),
+    )
+    .await
+    .unwrap_or_else(|last| panic!("{what}: {last} after {STALL_CEILING:?} without progress"))
 }
 
 /// Re-runs `read` after each `changed` until it returns `Ok`, or returns the

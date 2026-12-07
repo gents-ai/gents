@@ -87,6 +87,7 @@ async fn publish_ready_node_readiness(db: &TestStore, agent_did: &str) {
             reason: None,
             effective_inference: None,
         }],
+        router_failed: false,
     };
     let did = escape_graphql_string(db.node_identity.did());
     let snapshot_json = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());
@@ -1016,7 +1017,7 @@ async fn fail_request_with_usage(
                 });
                 let created = txn
                     .execute_with_variables(
-                        "mutation($input: InferenceCallMutationInputArg!) {add_InferenceCall(input:$input) {_docID}}",
+                        "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
                         &serde_json::json!({"input": input}),
                     )
                     .await?;

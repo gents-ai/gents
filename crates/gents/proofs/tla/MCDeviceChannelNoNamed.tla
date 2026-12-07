@@ -1,0 +1,3 @@
+---- MODULE MCDeviceChannelNoNamed ----
+EXTENDS DeviceChannel
+====

@@ -6,6 +6,9 @@ pub mod native_logging;
 pub(crate) mod node_readiness_publisher;
 pub mod node_start;
 pub mod oneshot;
+pub(crate) mod session_search_indexer;
+#[cfg(feature = "vera")]
+pub mod shared_home;
 pub mod shutdown;
 pub mod startup_readiness;
 pub mod startup_recovery;

@@ -329,7 +329,7 @@ fn post_apply_server_marker_is_required_before_pack_mutations() {
         "gents server is running local-only. Press Ctrl-C to stop."
     ));
     assert!(server_ready_marker(
-        "\u{1b}[32mgents server is running with IROH P2P. Press Ctrl-C to stop.\u{1b}[0m"
+        "\u{1b}[32mgents server is running with PINC P2P. Press Ctrl-C to stop.\u{1b}[0m"
     ));
 }
 

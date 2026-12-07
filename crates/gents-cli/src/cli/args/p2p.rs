@@ -22,6 +22,9 @@ is observational and cannot grant, replace, or revoke enrollment authority."
         #[command(subcommand)]
         command: P2pPairingsCommand,
     },
+    #[cfg(feature = "vera")]
+    #[command(about = "Recover a shared Vera home on its surviving backup")]
+    RecoverDevice(RecoverDeviceArgs),
     #[command(about = "Operate authenticated enrollment authority")]
     Enrollment {
         #[command(subcommand)]
@@ -95,6 +98,26 @@ pub(crate) enum P2pEnrollmentCommand {
     Deny(P2pEnrollmentDecisionArgs),
     #[command(about = "Revoke the current authorization for a request")]
     Revoke(P2pEnrollmentDecisionArgs),
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct RecoverDeviceArgs {
+    /// Choose the client home holding the account key.
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    /// Connect to the surviving backup's GraphQL endpoint.
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    /// Expected deployment genesis digest (hex, optional 0x prefix) to verify before signing.
+    #[arg(long)]
+    pub(crate) expected_genesis: Option<String>,
+    /// Expected backup device transport key (hex, optional 0x prefix) to verify before signing.
+    #[arg(long)]
+    pub(crate) expected_holder: Option<String>,
+    /// Confirm the active device is lost and any changes the backup missed may be lost.
+    #[arg(long)]
+    pub(crate) confirm_data_loss: bool,
 }
 
 #[derive(clap::Args)]

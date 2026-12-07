@@ -58,22 +58,16 @@ pub(crate) async fn claim_reply_in_txn(
             .as_deref()
             .context("mailbox reply has no admission signer")?;
         let subject = identity::Did::new(signer)?;
-        let decisions = txn
-            .observe_document_access(
-                &subject,
-                gents_protocol::row::MAILBOX_COLLECTION,
-                std::slice::from_ref(&item.doc_id),
-                defra_node::DocumentAccessMode::Named {
-                    permission: "update".into(),
-                    node_permission: acp::nac::NodePermission::DocumentUpdate,
-                },
-            )
-            .await?;
-        match decisions.as_slice() {
-            [defra_node::DocumentAccessDecision::Allowed] => true,
-            [defra_node::DocumentAccessDecision::Denied] => false,
-            _ => anyhow::bail!("mailbox reply recipient permission is unavailable"),
-        }
+        txn.actor_holds_document_permission(
+            &subject,
+            gents_protocol::row::MAILBOX_COLLECTION,
+            std::slice::from_ref(&item.doc_id),
+            defra_node::DocumentAccessMode::Named {
+                permission: "update".into(),
+                node_permission: acp::nac::NodePermission::DocumentUpdate,
+            },
+        )
+        .await?
     } else {
         false
     };

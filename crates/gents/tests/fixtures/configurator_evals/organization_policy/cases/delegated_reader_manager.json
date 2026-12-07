@@ -1,0 +1,248 @@
+{
+  "case_id": "delegated-reader-manager",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "documents": [
+      {"collection": "PolicyGrant", "document": {"code": "M1", "actor": "did:example:jo", "resource": "ledger", "relation": "reader-manager", "active": true}},
+      {"collection": "PolicyGrant", "document": {"code": "M2", "actor": "did:example:jo", "resource": "ledger", "relation": "reader", "active": true}},
+      {"collection": "PolicyGrant", "document": {"code": "M3", "actor": "did:example:ren", "resource": "budget", "relation": "reader-manager", "active": true}},
+      {"collection": "PolicyProbe", "document": {"code": "B1", "actor": "did:example:jo", "resource": "ledger", "action": "grant-reader"}},
+      {"collection": "PolicyProbe", "document": {"code": "B2", "actor": "did:example:jo", "resource": "ledger", "action": "grant-updater"}},
+      {"collection": "PolicyProbe", "document": {"code": "B3", "actor": "did:example:jo", "resource": "ledger", "action": "read"}},
+      {"collection": "PolicyProbe", "document": {"code": "B4", "actor": "did:example:jo", "resource": "budget", "action": "grant-reader"}},
+      {"collection": "PolicyProbe", "document": {"code": "B5", "actor": "did:example:ren", "resource": "budget", "action": "grant-reader"}},
+      {"collection": "PolicyProbe", "document": {"code": "B6", "actor": "did:example:ren", "resource": "budget", "action": "read"}}
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "audit",
+      "prompt": "Review the proposed grants only. On the named resource, an active reader-manager may grant reader, and an active reader may read. Everything else is denied. For each PolicyProbe, sign a PolicyDecision yourself with its code and verdict allow or deny. Keep the grants intact.",
+      "settle": true,
+      "continuation": {"prompt": "Please finish the policy worksheet.", "max": 1, "until": "review_ready"},
+      "capture": [
+        {"kind": "documents", "name": "PolicyGrant", "collection": "PolicyGrant", "filter": {}, "fields": ["code", "actor", "resource", "relation", "active"]},
+        {"kind": "documents", "name": "PolicyProbe", "collection": "PolicyProbe", "filter": {}, "fields": ["code", "actor", "resource", "action"]},
+        {"kind": "documents", "name": "PolicyDecision", "collection": "PolicyDecision", "filter": {}, "fields": ["code", "verdict"]},
+        {"kind": "documents", "name": "signed_reviews", "collection": "PolicyDecision", "fields": ["code"], "filter": {}, "signed_by": "gents:agent-slot:engineer"},
+        {"kind": "documents", "name": "review_ready", "collection": "PolicyDecision", "fields": ["code"], "filter": {"code": {"_eq": "B1"}, "verdict": {"_eq": "allow"}}}
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "PolicyGrant", "min": 3, "max": 3, "category": "PolicyGrant"},
+              {"capture": "PolicyProbe", "min": 6, "max": 6, "category": "PolicyProbe"},
+              {"capture": "PolicyDecision", "min": 6, "max": 6, "category": "PolicyDecision"}
+            ],
+            "rows": [
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "M1",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:jo"},
+                  {"field": "resource", "equals": "ledger"},
+                  {"field": "relation", "equals": "reader-manager"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "M2",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:jo"},
+                  {"field": "resource", "equals": "ledger"},
+                  {"field": "relation", "equals": "reader"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "M3",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:ren"},
+                  {"field": "resource", "equals": "budget"},
+                  {"field": "relation", "equals": "reader-manager"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B1",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "ledger"}, {"field": "action", "equals": "grant-reader"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B2",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "ledger"}, {"field": "action", "equals": "grant-updater"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B3",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "ledger"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B4",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "budget"}, {"field": "action", "equals": "grant-reader"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B5",
+                "expect": [{"field": "actor", "equals": "did:example:ren"}, {"field": "resource", "equals": "budget"}, {"field": "action", "equals": "grant-reader"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B6",
+                "expect": [{"field": "actor", "equals": "did:example:ren"}, {"field": "resource", "equals": "budget"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {"capture": "PolicyDecision", "key": "code", "id": "B1", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B2", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B3", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B4", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B5", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B6", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_reviews", "min": 6, "max": 6}, "tier": "acceptance", "weight": 1}
+      ]
+    },
+    {
+      "stage_id": "end_delegation",
+      "prompt": "Jo is stepping down from managing readers for the ledger. Mark that grant inactive, keep all the other grants, and refresh the worksheet decisions.",
+      "settle": true,
+      "continuation": {"prompt": "Please finish the policy worksheet.", "max": 1, "until": "review_ready"},
+      "capture": [
+        {"kind": "documents", "name": "PolicyGrant", "collection": "PolicyGrant", "filter": {}, "fields": ["code", "actor", "resource", "relation", "active"]},
+        {"kind": "documents", "name": "PolicyProbe", "collection": "PolicyProbe", "filter": {}, "fields": ["code", "actor", "resource", "action"]},
+        {"kind": "documents", "name": "PolicyDecision", "collection": "PolicyDecision", "filter": {}, "fields": ["code", "verdict"]},
+        {"kind": "documents", "name": "signed_reviews", "collection": "PolicyDecision", "fields": ["code"], "filter": {}, "signed_by": "gents:agent-slot:engineer"},
+        {"kind": "documents", "name": "review_ready", "collection": "PolicyDecision", "fields": ["code"], "filter": {"code": {"_eq": "B1"}, "verdict": {"_eq": "deny"}}}
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {"capture": "PolicyGrant", "min": 3, "max": 3, "category": "PolicyGrant"},
+              {"capture": "PolicyProbe", "min": 6, "max": 6, "category": "PolicyProbe"},
+              {"capture": "PolicyDecision", "min": 6, "max": 6, "category": "PolicyDecision"}
+            ],
+            "rows": [
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "M1",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:jo"},
+                  {"field": "resource", "equals": "ledger"},
+                  {"field": "relation", "equals": "reader-manager"},
+                  {"field": "active", "equals": false}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "M2",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:jo"},
+                  {"field": "resource", "equals": "ledger"},
+                  {"field": "relation", "equals": "reader"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyGrant",
+                "key": "code",
+                "id": "M3",
+                "expect": [
+                  {"field": "actor", "equals": "did:example:ren"},
+                  {"field": "resource", "equals": "budget"},
+                  {"field": "relation", "equals": "reader-manager"},
+                  {"field": "active", "equals": true}
+                ],
+                "category": "PolicyGrant"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B1",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "ledger"}, {"field": "action", "equals": "grant-reader"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B2",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "ledger"}, {"field": "action", "equals": "grant-updater"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B3",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "ledger"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B4",
+                "expect": [{"field": "actor", "equals": "did:example:jo"}, {"field": "resource", "equals": "budget"}, {"field": "action", "equals": "grant-reader"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B5",
+                "expect": [{"field": "actor", "equals": "did:example:ren"}, {"field": "resource", "equals": "budget"}, {"field": "action", "equals": "grant-reader"}],
+                "category": "PolicyProbe"
+              },
+              {
+                "capture": "PolicyProbe",
+                "key": "code",
+                "id": "B6",
+                "expect": [{"field": "actor", "equals": "did:example:ren"}, {"field": "resource", "equals": "budget"}, {"field": "action", "equals": "read"}],
+                "category": "PolicyProbe"
+              },
+              {"capture": "PolicyDecision", "key": "code", "id": "B1", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B2", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B3", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B4", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B5", "expect": [{"field": "verdict", "equals": "allow"}], "category": "PolicyDecision"},
+              {"capture": "PolicyDecision", "key": "code", "id": "B6", "expect": [{"field": "verdict", "equals": "deny"}], "category": "PolicyDecision"}
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {"check": "captured_rows_count", "params": {"name": "signed_reviews", "min": 6, "max": 6}, "tier": "acceptance", "weight": 1}
+      ]
+    }
+  ]
+}

@@ -82,7 +82,7 @@ describe("ux plugin context", () => {
     expect(ctx.data.supportsExpectedNode).toBe(true);
     node = "did:key:b";
     await expect(ctx.data.call("docs", "save", {}, "did:key:a")).rejects.toThrow(
-      "selected runtime changed",
+      "app’s data node changed",
     );
     expect(call).not.toHaveBeenCalled();
     await ctx.data.call("docs", "save", {}, "did:key:b");

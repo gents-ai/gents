@@ -1,4 +1,4 @@
-pub const ENROLLMENT_PROTOCOL_VERSION: u8 = 2;
+pub const ENROLLMENT_PROTOCOL_VERSION: u8 = 3;
 pub const DEFAULT_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS: u64 = 30 * 24 * 60 * 60;
 pub const MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS: u64 = 90 * 24 * 60 * 60;
 pub const ENROLLMENT_DIGEST_DOMAIN: &str = "gents-enrollment-request-v1";
@@ -14,6 +14,9 @@ const OPERATOR_QUERY_COMMAND_SIGNATURE_DOMAIN: &str = "gents-enrollment-operator
 const MAX_OFFER_TOKEN_BYTES: usize = 32 * 1024;
 pub const MAX_LINKABLE_OFFER_CHARACTERS: usize = 1900;
 const MAX_ENROLLMENT_FIELD_BYTES: usize = 16 * 1024;
+/// The longest sealed answer a decision carries, in base64 characters: 48
+/// KiB of ciphertext.
+pub const MAX_SEALED_ANSWER_CHARACTERS: usize = 64 * 1024;
 const ENROLLMENT_SCHEMA_DOMAIN: &str = "gents-enrollment-schema-v1";
 
 mod canonical;
@@ -34,7 +37,7 @@ pub use canonical::{
     SIGNED_COMMAND_MAX_AGE_SECS, SIGNED_COMMAND_MAX_FUTURE_SKEW_SECS,
 };
 pub use decision::{
-    derive_decision_id, EnrollmentDecisionKind, EnrollmentDecisionRecord,
+    derive_decision_id, sealed_answer_fields, EnrollmentDecisionKind, EnrollmentDecisionRecord,
     EnrollmentDecisionRefusalCode,
 };
 pub use error::EnrollmentError;
@@ -51,7 +54,11 @@ pub use operator::{
     EnrollmentOperatorQueryCommand,
 };
 pub use renewal_intent::{RenewalIntent, RenewalOfferResponse, RENEWAL_INTENT_VALIDITY_SECONDS};
-pub use request::{candidate_name_fields, EnrollmentRequestRecord};
+pub use request::{
+    candidate_listen_fields, candidate_name_fields, candidate_sealing_key_fields,
+    decode_listen_address, DecodedEnrollmentSealingKeys, EnrollmentRequestRecord,
+    EnrollmentSealingKeys, SEALING_KEM_KEY_BYTES, SEALING_KEY_BYTES,
+};
 pub use revision::{derive_revision_id, AuthorizationRevisionKind, AuthorizationRevisionRecord};
 pub use route_receipt::{
     derive_route_receipt_id, EnrollmentRouteReceiptDirection, EnrollmentRouteReceiptRecord,

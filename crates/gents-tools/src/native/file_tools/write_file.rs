@@ -99,7 +99,7 @@ impl Tool for WriteFileTool {
                     },
                     "content": {
                         "type": "string",
-                        "description": "Full text. Existing file contents are replaced."
+                        "description": "Full text. Existing file contents are replaced only with expected_content_hash or overwrite=true."
                     },
                     "expected_content_hash": {
                         "type": "string",

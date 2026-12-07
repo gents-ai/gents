@@ -704,7 +704,7 @@ describe("add another account", () => {
   });
 
   it("offers no Cancel while Retry save runs: Cancel stops a sign-in", async () => {
-    let finish = (_: unknown) => {};
+    let finish: (value: unknown) => void = () => {};
     const work = {
       ...stored(KIND.anthropic),
       credentialId: "credential-work",

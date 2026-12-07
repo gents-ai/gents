@@ -296,7 +296,7 @@ async fn managed_parent_receives_child_completion_without_unrelated_reader_acces
     );
     let key = background_completion_notification_message_key(&tool_doc_id, "tool");
     let query = format!(
-        r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{}" }} }}) {{ _docID }} AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ status completion_notification_delivered_at }} }}"#,
+        r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{}" }} }}) {{ _docID }} AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ status started_at completed_at completion_notification_delivered_at }} }}"#,
         escape_graphql_string(&key),
         escape_graphql_string(&tool_doc_id),
     );
@@ -317,6 +317,30 @@ async fn managed_parent_receives_child_completion_without_unrelated_reader_acces
     assert!(tool["completion_notification_delivered_at"]
         .as_str()
         .is_some());
+    let time = gents_session::session::message_times::load(
+        &access,
+        &gents_protocol::session::SessionScope {
+            node_did: parent.node_did.clone(),
+            session_id: admission.tool.session_id().to_owned(),
+            requester_did: parent.requester_did.clone(),
+        },
+        None,
+    )
+    .await
+    .unwrap()[doc_id];
+    let read_seconds = |field: &str| {
+        tool[field].as_str().map(|value| {
+            chrono::DateTime::parse_from_rfc3339(value)
+                .unwrap()
+                .timestamp()
+        })
+    };
+    assert_eq!(
+        time.kind,
+        gents_protocol::message_time::MessageTimeKind::Completion
+    );
+    assert_eq!(Some(time.created), read_seconds("completed_at"));
+    assert_eq!(time.predecessor, read_seconds("started_at"));
     settle_running_session_message_rows_with_access(
         node,
         &access,

@@ -27,6 +27,7 @@
 #   installs every core pack, so the binary must carry them (`make core-packs` first).
 # GENTS_EVAL_SUBJECT: subject pack directory every selected suite runs instead; select
 #   one suite to override only its subject.
+# GENTS_EVAL_AGENT_MEMORY: default (shipped Engineer) or off (disable its built-in memory).
 # GENTS_EVAL_DEFINITION_SOURCE: definition directory every selected suite applies.
 # GENTS_EVAL_COMMAND_EXECUTION: off (default: no bash, no background processes) or
 #   unrestricted (the bash and background processes init gives the Engineer), the mode
@@ -260,7 +261,7 @@ fi
 for level in "${SELECTED[@]}"; do
   SUITE_PATH=$(python3 "$SUITES" field "$level" path)
   DEFINITION_ID=$(python3 "$SUITES" field "$level" definition_id)
-  RUN_SUBJECT=$(GENTS_BIN="$GENTS" python3 "$SUITES" prepare-subject "$level" "$EVAL_HOME/subjects-$SHA/$level")
+  RUN_SUBJECT=$(GENTS_BIN="$GENTS" python3 "$SUITES" prepare-subject "$level" "$EVAL_HOME/subjects-$STAMP/$level")
   RECEIPTS+=("$RUN_SUBJECT.receipt.json")
   DEFINITION="$EVAL_HOME/definitions/$level"
   rm -rf "$DEFINITION" && mkdir -p "$EVAL_HOME/definitions" && cp -R "${GENTS_EVAL_DEFINITION_SOURCE:-$FIXTURES/$SUITE_PATH}" "$DEFINITION"

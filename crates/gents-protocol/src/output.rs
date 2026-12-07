@@ -325,6 +325,13 @@ pub enum MessagePublication {
     Fork {
         origin_message_doc_id: String,
     },
+    /// Imported historical turn from an external agent home (`claude`, `codex`,
+    /// `agy`). Carries no live request membership (`request_doc_id: None`) and
+    /// references authored output segments committed inside its own session.
+    ExternalImport {
+        source: String,
+        native_id: String,
+    },
 }
 
 /// The terminal owner writes this with terminal state and final header publication.

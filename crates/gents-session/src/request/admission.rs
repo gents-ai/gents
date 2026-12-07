@@ -583,7 +583,7 @@ impl ClientClaimAdmission {
             node_permission: acp::nac::NodePermission::DocumentUpdate,
         };
         let session_permission = txn
-            .observe_document_access(
+            .actor_holds_document_permission(
                 &subject,
                 "AgentSession",
                 &[session_doc.to_owned()],
@@ -591,25 +591,19 @@ impl ClientClaimAdmission {
             )
             .await?;
         let agent_permission = txn
-            .observe_document_access(&subject, "Agent", &[agent_doc.to_owned()], named("invoke"))
+            .actor_holds_document_permission(
+                &subject,
+                "Agent",
+                &[agent_doc.to_owned()],
+                named("invoke"),
+            )
             .await?;
-        use defra_node::DocumentAccessDecision::{
-            Allowed as AccessAllowed, Denied as AccessDenied,
-        };
-        let [session_permission @ (AccessAllowed | AccessDenied)] = session_permission.as_slice()
-        else {
-            return Ok(Unavailable);
-        };
-        let [agent_permission @ (AccessAllowed | AccessDenied)] = agent_permission.as_slice()
-        else {
-            return Ok(Unavailable);
-        };
         if !bound
             || !owner_matches
             || !session_matches
             || !agent_matches
-            || *session_permission == AccessDenied
-            || *agent_permission == AccessDenied
+            || !session_permission
+            || !agent_permission
         {
             return Ok(Denied);
         }
@@ -619,18 +613,14 @@ impl ClientClaimAdmission {
             .is_some_and(|input| input.unrestricted_run)
         {
             let admin_permission = txn
-                .observe_document_access(
+                .actor_holds_document_permission(
                     &subject,
                     "Agent",
                     &[agent_doc.to_owned()],
                     named("session_admin"),
                 )
                 .await?;
-            let [admin_permission @ (AccessAllowed | AccessDenied)] = admin_permission.as_slice()
-            else {
-                return Ok(Unavailable);
-            };
-            let has_admin_standing = *admin_permission == AccessAllowed
+            let has_admin_standing = admin_permission
                 && row.requester_did.as_deref() == Some(retained.signer_did.as_str());
             if !unrestricted_run_admitted(true, true, true, has_admin_standing) {
                 return Ok(Denied);

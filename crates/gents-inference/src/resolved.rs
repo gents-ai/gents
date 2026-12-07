@@ -91,6 +91,7 @@ pub struct ResolvedAgent {
     pub model_name: String,
     pub profile_id: Option<String>,
     pub service_tier: Option<ServiceTier>,
+    pub replay_plaintext_reasoning: bool,
     /// Provider-advertised effort choices for the selected model. `None` is
     /// unknown and must not be inferred from the model name at dispatch.
     pub resolved_reasoning_efforts: Option<Vec<ReasoningEffort>>,
@@ -99,6 +100,7 @@ pub struct ResolvedAgent {
     pub max_turns: usize,
     pub max_turns_provenance: MaxTurnsProvenance,
     pub system_prompt: String,
+    pub message_time_mode: gents_protocol::message_time::MessageTimeMode,
     pub compaction: Option<gents_documents::CompactionConfig>,
     pub compaction_inference: Option<ResolvedInference>,
     pub max_total_tokens: Option<u64>,
@@ -406,6 +408,10 @@ impl std::fmt::Debug for ResolvedAgent {
             .field("claude_platform", &self.claude_platform)
             .field("model_name", &self.model_name)
             .field("service_tier", &self.service_tier)
+            .field(
+                "replay_plaintext_reasoning",
+                &self.replay_plaintext_reasoning,
+            )
             .field(
                 "resolved_reasoning_efforts",
                 &self.resolved_reasoning_efforts,
@@ -726,20 +732,37 @@ pub fn advertised_model_for_profile(
     observation: Option<&gents_documents::InferenceBackendObservation>,
 ) -> anyhow::Result<Option<gents_documents::AdvertisedModel>> {
     validate_service_tier(backend.provider_kind, profile.service_tier)?;
+    anyhow::ensure!(
+        profile.replay_plaintext_reasoning != Some(true)
+            || gents_loop::provider_input::supports_plaintext_reasoning_replay(
+                backend.provider_kind,
+                OpenAiWireApi::effective_for_provider(
+                    backend.provider_kind,
+                    backend.openai_wire_api,
+                ),
+            ),
+        "replay_plaintext_reasoning requires a vLLM or OpenAI-compatible Chat Completions backend"
+    );
     let Some(catalog) = backend_catalog(backend, observation)? else {
         return Ok(None);
     };
+    if catalog.models.is_empty() {
+        return Ok(None);
+    }
     let mut models = catalog
         .models
         .iter()
         .filter(|model| model.model_name == profile.model_name);
-    let model = models.next().ok_or_else(|| {
-        anyhow::anyhow!(
+    let Some(model) = models.next() else {
+        if catalog.models.iter().any(|model| model.model_name == "*") {
+            return Ok(None);
+        }
+        anyhow::bail!(
             "model {} is not advertised by backend {} in the selected credential scope",
             profile.model_name,
             backend.backend_id
-        )
-    })?;
+        );
+    };
     anyhow::ensure!(
         models.next().is_none(),
         "ambiguous advertised model {}",
@@ -982,12 +1005,14 @@ mod tests {
             client_version: None,
             model_name: DEFAULT_MODEL_NAME.to_string(),
             service_tier: None,
+            replay_plaintext_reasoning: false,
             resolved_reasoning_efforts: None,
             context_window: DEFAULT_CONTEXT_WINDOW,
             max_output_tokens: DEFAULT_MAX_OUTPUT_TOKENS,
             max_turns: DEFAULT_MAX_TURNS,
             max_turns_provenance: MaxTurnsProvenance::Default,
             system_prompt: "system".to_string(),
+            message_time_mode: Default::default(),
             compaction: None,
             compaction_inference: None,
             max_total_tokens: None,
@@ -1126,6 +1151,67 @@ mod tests {
                         .map(|model| model.model_name.clone())
                         .collect(),
                 })
+        });
+    }
+
+    #[test]
+    fn advertised_model_for_profile_matches_the_modeled_catalog_policy() {
+        gents_lean_vocab::families::configuration_scope_model_advertisement::replay(|i| {
+            let backend: gents_documents::InferenceBackend =
+                serde_json::from_value(serde_json::json!({
+                    "node_did": "alice",
+                    "backend_id": "backend",
+                    "name": "Backend",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": "http://127.0.0.1:4011/v1",
+                    "auth": {"kind": "api_key", "key": "stub"},
+                }))
+                .unwrap();
+            let profile: gents_documents::InferenceProfile =
+                serde_json::from_value(serde_json::json!({
+                    "node_did": "alice",
+                    "profile_id": "profile",
+                    "backend_id": "backend",
+                    "model_name": i.requested,
+                }))
+                .unwrap();
+            let observation = i.catalog_present.then(|| {
+                let models: Vec<_> = i
+                    .advertised_models
+                    .iter()
+                    .map(|model_name| {
+                        serde_json::json!({
+                            "model_name": model_name,
+                            "display_name": null,
+                            "context_window": null,
+                            "max_context_window": null,
+                            "max_output_tokens": null,
+                            "reasoning_efforts": null,
+                        })
+                    })
+                    .collect();
+                serde_json::from_value::<gents_documents::InferenceBackendObservation>(
+                    serde_json::json!({
+                        "backend_id": "backend",
+                        "catalogs": [{
+                            "node_did": null,
+                            "observed_at": "2026-01-01T00:00:00Z",
+                            "models": models,
+                        }],
+                        "probe_status": null,
+                        "last_probe": null,
+                    }),
+                )
+                .unwrap()
+            });
+            match advertised_model_for_profile(&backend, &profile, observation.as_ref()) {
+                Ok(None) => "uncataloged".to_owned(),
+                Ok(Some(_)) => "matched".to_owned(),
+                Err(error) if error.to_string().contains("ambiguous advertised model") => {
+                    "ambiguous".to_owned()
+                }
+                Err(_) => "rejected".to_owned(),
+            }
         });
     }
 

@@ -42,7 +42,7 @@ pub struct ManagedServerState {
     /// Lets shutdown drain an explicit enrollment before releasing its core.
     pub pairing_cancel: Option<Arc<tokio_util::sync::CancellationToken>>,
     pub starting: bool,
-    pub last_error: Option<String>,
+    pub last_error: Option<gents_store::client_error::BridgeError>,
     /// The last error the background Node logged, read when its exit is observed.
     pub last_exit_error: Option<String>,
     /// The exit `last_exit_error` was read for.
@@ -124,7 +124,7 @@ impl DesktopBridge {
     }
 
     /// Changes a window's selected node and reports whether it changed. The
-    /// window's pack watches are cancelled first, while the old node is
+    /// window's selection-bound watches are cancelled first, while the old node is
     /// still selected: a delivery holds only the watch registry's lock, so
     /// cancelling after the write would let a watch of the old node deliver
     /// to a window that already selects the new one (TLA `PackUxWatch`

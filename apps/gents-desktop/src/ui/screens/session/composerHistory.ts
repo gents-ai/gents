@@ -116,6 +116,7 @@ const signature = (parts: readonly ComposerPart[]) =>
     .map((part) => (part.type === "chip" ? `\u0000${part.chip.id}\u0000` : part.text))
     .join("")
     .replace(/\s+/g, " ")
+    // oxlint-disable-next-line no-control-regex -- NUL delimits chips in the signature
     .replace(/ ?\u0000 ?/g, "\u0000")
     .trim();
 

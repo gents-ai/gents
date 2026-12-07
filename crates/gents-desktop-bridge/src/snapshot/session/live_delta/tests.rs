@@ -270,7 +270,7 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
         runtime_home.join("runtime.json"),
         serde_json::json!({
             "graphql": graphql, "node_name": "Live test", "node_did": node_did,
-            "p2p_transport": "iroh"
+            "p2p_transport": "pinc"
         })
         .to_string(),
     )

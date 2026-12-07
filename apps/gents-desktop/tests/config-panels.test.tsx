@@ -2366,6 +2366,17 @@ describe("configuration panels", () => {
       "Retry policy ID",
       "Tags",
     ]);
+    expect(
+      screen.getByLabelText("Execution lease seconds"),
+    ).toHaveAccessibleDescription(
+      "Execution ownership expires if the runtime cannot renew this lease.",
+    );
+    expect(screen.getByLabelText("Provider idle seconds")).toHaveAccessibleDescription(
+      "Limits silence while opening or reading a single provider stream.",
+    );
+    expect(screen.getByLabelText("Deadline seconds")).toHaveAccessibleDescription(
+      "Default wall-clock budget for a request. An explicit request deadline takes precedence.",
+    );
     expect(screen.getByLabelText("Temperature")).toHaveValue(0.7);
     expect(screen.getByLabelText("Top-p")).toHaveValue(1);
     const topP = screen.getByLabelText("Top-p");
@@ -2855,18 +2866,18 @@ describe("configuration panels", () => {
         ?.display_name ?? "profile-a";
     const cases: Array<[React.ReactElement, RegExp, string]> = [
       [
-        <InferencePanel deployment={deployment} item="backend-a" />,
+        <InferencePanel key="backend" deployment={deployment} item="backend-a" />,
         /Still used by \d+ inference profiles?\. Repoint or delete (?:it|them) first\./,
         profileLabel,
       ],
       [
-        <ProfilesPanel deployment={deployment} item="profile-a" />,
+        <ProfilesPanel key="profile" deployment={deployment} item="profile-a" />,
         /Still used by \d+ agents?\. Repoint or delete (?:it|them) first\./,
         deployment.agents.find((a) => a.inferenceProfileId === "profile-a")!
           .displayName,
       ],
       [
-        <SchedulesPanel deployment={deployment} item="timer-a" />,
+        <SchedulesPanel key="schedule" deployment={deployment} item="timer-a" />,
         /Still used by 1 trigger\. Repoint or delete it first\./,
         deployment.triggers[0]!.config.display_name ??
           deployment.triggers[0]!.config.trigger_id,

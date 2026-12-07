@@ -118,6 +118,7 @@ it.each(["grep", "glob", "list_files"])(
     const html = renderToStaticMarkup(
       createElement(TranscriptNavigationProvider, {
         navigation: { openFile() {}, openDiff() {} },
+        // oxlint-disable-next-line react/no-children-prop -- the provider's props type requires children
         children: createElement(ToolGroup, { tools: [row] }),
       }),
     );

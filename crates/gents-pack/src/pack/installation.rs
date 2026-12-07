@@ -20,6 +20,7 @@ mod documents;
 mod host_roots;
 pub use host_roots::listed_root_agents;
 mod hosted;
+mod pin_migration;
 pub use documents::declared_collections;
 pub(crate) use documents::{
     policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
@@ -1409,6 +1410,7 @@ pub async fn record_plugin_retirement_as(
         PluginStageContext {
             node_binding: None,
             changes: None,
+            pin_migration: None,
             retired: true,
         },
         profile_policy,
@@ -1434,6 +1436,7 @@ pub async fn record_plugin_store_change_as_with_node_binding(
         PluginStageContext {
             node_binding,
             changes: None,
+            pin_migration: None,
             retired: false,
         },
         profile_policy,
@@ -1446,21 +1449,34 @@ pub async fn record_plugin_store_change_as_with_node_binding(
 pub async fn record_staged_plugin_store_change(
     access: &ConfigAccess,
     owner: &str,
-    home: &Path,
-    coordinate: &str,
+    location: PluginStoreLocation<'_>,
     installed: Option<&PackIdentity>,
     changes: &crate::pack::plugin_lifecycle::PluginStageChanges,
+    move_pin_tools: &[String],
     profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
 ) -> std::result::Result<(), PluginStoreChangeError> {
+    let migration = if move_pin_tools.is_empty() {
+        None
+    } else {
+        let replacement = installed.ok_or_else(|| {
+            PluginStoreChangeError::Rejected(anyhow::anyhow!(
+                "moving pins requires a replacement pack"
+            ))
+        })?;
+        pin_migration::prepare(access, owner, replacement, move_pin_tools)
+            .await
+            .map_err(|error| PluginStoreChangeError::Rejected(error.into()))?
+    };
     record_plugin_store_change_with_stage(
         access,
         owner,
         None,
-        PluginStoreLocation { home, coordinate },
+        location,
         installed,
         PluginStageContext {
             node_binding: None,
             changes: Some(changes),
+            pin_migration: migration.as_ref(),
             retired: false,
         },
         profile_policy,
@@ -1498,6 +1514,7 @@ pub struct PluginStoreLocation<'a> {
 pub(crate) struct PluginStageContext<'a> {
     pub(crate) node_binding: Option<&'a gents_documents::ConfigurationNodeBinding>,
     pub(crate) changes: Option<&'a crate::pack::plugin_lifecycle::PluginStageChanges>,
+    pub(super) pin_migration: Option<&'a pin_migration::PreparedPinMigration>,
     /// The plugins were retired, so the node's record of them is released
     /// rather than kept as evidence (Lean `Configuration.retainPluginStoreRecord`).
     pub(crate) retired: bool,
@@ -1519,8 +1536,11 @@ async fn record_plugin_store_change_with_stage(
             ));
         }
     }
-    let result = access
-        .transact_write_with_finality("pack.record_plugin_store", |txn| {
+    let result = pin_migration::transact_publication(
+        access,
+        "pack.record_plugin_store",
+        stage.pin_migration,
+        |txn| {
             let stage = &stage;
             Box::pin(async move {
                 if let Some(changes) = stage.changes {
@@ -1538,10 +1558,14 @@ async fn record_plugin_store_change_with_stage(
                     )
                     .await?;
                 }
+                pin_migration::apply(stage.pin_migration, txn, owner, profile_policy)
+                    .await
+                    .map_err(|error| PluginStoreChangeError::Rejected(error.into()))?;
                 write_plugin_record(txn, owner, location, installed, stage, profile_policy).await
             })
-        })
-        .await;
+        },
+    )
+    .await;
     result.map_err(|failure| classify_plugin_store_failure(failure.error, failure.unconfirmed))
 }
 
@@ -1636,6 +1660,7 @@ async fn write_plugin_record(
         node_binding,
         changes,
         retired,
+        ..
     } = *stage;
     let dropped: BTreeSet<String> = changes
         .map(|changes| {

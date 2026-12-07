@@ -225,11 +225,15 @@ impl App {
         self.form = None;
     }
 
-    /// A lost source reads no more intents, so the form stays and says why.
+    /// A lost source reads no more intents but the node forms', so another form stays and
+    /// says why.
     pub(super) fn form_says_lost(&mut self) -> bool {
         let Some(form) = &mut self.form else {
             return false;
         };
+        if !self.source_closed && matches!(form.form, FormRef::AddNode | FormRef::RenameNode(_)) {
+            return false;
+        }
         fields::status_says_lost(&self.connection, &mut form.status)
     }
 
@@ -404,6 +408,7 @@ impl App {
                     }
                     FormRef::AddFolder => self.read_menu(MenuId::AllowedFolders),
                     FormRef::PackSearch | FormRef::PackSignIn => self.read_menu(MenuId::Packs),
+                    FormRef::AddNode | FormRef::RenameNode(_) => self.read_menu(MenuId::Nodes),
                     FormRef::Node => {}
                 }
             }
@@ -874,6 +879,48 @@ mod tests {
         assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::Packs)]);
         assert_eq!(app.notice.as_deref(), Some("earlier"));
         assert_eq!(drain(&rx), [Intent::ReadMenu(MenuId::Packs)]);
+    }
+
+    #[test]
+    fn a_closed_source_reports_the_failure_in_node_forms() {
+        for form in [FormRef::AddNode, FormRef::RenameNode("rack".into())] {
+            let (mut app, receiver) = connected(Vim, 132, 36);
+            drop(receiver);
+            app.open_form(form);
+            assert!(shows(&app, "runtime source stopped"));
+            assert!(!shows(&app, LOADING));
+        }
+    }
+
+    #[test]
+    fn a_saved_node_form_reads_the_nodes_again() {
+        for (which, notice) in [
+            (
+                FormRef::AddNode,
+                "Access request r1 sent · waiting for acceptance",
+            ),
+            (FormRef::RenameNode("did:key:rack".to_string()), "Renamed"),
+        ] {
+            let (mut app, rx) = connected(Vim, 132, 36);
+            app.open_form(which.clone());
+            app.apply(Update::Form {
+                form: which.clone(),
+                opening: 1,
+                result: Ok(Form {
+                    form: which.clone(),
+                    ..form(vec![text("address", "Node server address", "")], Vec::new())
+                }),
+            });
+            press(&mut app, "ctrl-s");
+            rx.try_iter().for_each(drop);
+            app.apply(Update::FormSaved {
+                form: which.clone(),
+                opening: 1,
+                result: Ok(notice.to_string()),
+            });
+            assert_eq!(app.notice.as_deref(), Some(notice), "{which:?}");
+            assert_eq!(drain(&rx), [Intent::ReadMenu(MenuId::Nodes)], "{which:?}");
+        }
     }
 
     #[test]

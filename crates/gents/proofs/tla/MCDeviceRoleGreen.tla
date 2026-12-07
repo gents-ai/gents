@@ -1,0 +1,3 @@
+---- MODULE MCDeviceRoleGreen ----
+EXTENDS DeviceRole
+====

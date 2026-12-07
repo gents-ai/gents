@@ -10,6 +10,8 @@ use crate::backend_provider::BackendProviderKind;
 use crate::claude_messages_body::AssistantCodecError;
 use crate::openai_wire::OpenAiWireApi;
 
+pub mod message_time;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderInputError {
     #[error("provider request must be an object")]
@@ -44,6 +46,8 @@ pub enum ProviderInputError {
     MessagesBody(#[from] crate::claude_messages_body::MessagesBodyError),
     #[error(transparent)]
     Message(#[from] MessageError),
+    #[error(transparent)]
+    ChatReasoningReplay(#[from] chat_reasoning::ChatReasoningReplayError),
     #[error("projecting OpenAI Chat Completions request")]
     OpenAiChatProjection(#[source] CompletionError),
     #[error("serializing OpenAI Chat Completions request")]
@@ -82,11 +86,19 @@ pub enum ProviderInputError {
     EstimateSerialize(#[source] serde_json::Error),
 }
 
+pub fn supports_plaintext_reasoning_replay(
+    provider: BackendProviderKind,
+    wire: OpenAiWireApi,
+) -> bool {
+    chat_reasoning::ChatReasoningField::for_wire(provider, wire).is_some()
+}
+
 type Result<T, E = ProviderInputError> = std::result::Result<T, E>;
 
 #[path = "provider_input_budget.rs"]
 pub mod budget;
 
+pub mod chat_reasoning;
 pub mod replay_frontier;
 pub mod routing_affinity;
 mod tool_call_identity;
@@ -309,6 +321,9 @@ pub struct ProviderInputCounter {
     profile: ProviderInputProfile,
     model: String,
     service_tier: Option<ServiceTier>,
+    replay_plaintext_reasoning: bool,
+    chat_reasoning_field: Option<chat_reasoning::ChatReasoningField>,
+    message_time_mode: gents_protocol::message_time::MessageTimeMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -328,12 +343,46 @@ impl ProviderInputCounter {
             profile: ProviderInputProfile::resolve(provider, wire),
             model: model.into(),
             service_tier: None,
+            replay_plaintext_reasoning: false,
+            chat_reasoning_field: chat_reasoning::ChatReasoningField::for_wire(provider, wire),
+            message_time_mode: Default::default(),
         }
     }
 
     pub fn with_service_tier(mut self, service_tier: Option<ServiceTier>) -> Self {
         self.service_tier = service_tier;
         self
+    }
+
+    pub fn with_plaintext_reasoning_replay(mut self, enabled: bool) -> Self {
+        self.replay_plaintext_reasoning = enabled && self.chat_reasoning_field.is_some();
+        self
+    }
+
+    pub fn replays_plaintext_reasoning(&self) -> bool {
+        self.replay_plaintext_reasoning
+    }
+
+    pub fn chat_reasoning_replay(
+        &self,
+        request: &CompletionRequest,
+    ) -> Option<chat_reasoning::ChatReasoningReplay> {
+        if !self.replays_plaintext_reasoning() {
+            return None;
+        }
+        chat_reasoning::ChatReasoningReplay::from_request(request, self.chat_reasoning_field?)
+    }
+
+    pub fn with_message_time_mode(
+        mut self,
+        mode: gents_protocol::message_time::MessageTimeMode,
+    ) -> Self {
+        self.message_time_mode = mode;
+        self
+    }
+
+    pub(crate) fn message_time_mode(&self) -> gents_protocol::message_time::MessageTimeMode {
+        self.message_time_mode
     }
 
     pub fn profile(&self) -> ProviderInputProfile {
@@ -397,6 +446,9 @@ impl ProviderInputCounter {
                 let mut body =
                     serde_json::to_value(dto).map_err(ProviderInputError::OpenAiChatSerialize)?;
                 set_streaming_fields(&mut body, true);
+                if let Some(replay) = self.chat_reasoning_replay(request) {
+                    replay.apply(&mut body)?;
+                }
                 body
             }
             ProviderInputProfile::OpenAiResponsesNormalized => {

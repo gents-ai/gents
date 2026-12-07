@@ -454,6 +454,9 @@ class Run:
             raise ValueError("case selection requires one named suite")
         if self.config["command_execution"] not in COMMAND_EXECUTION:
             raise ValueError(f"command_execution must be one of {sorted(COMMAND_EXECUTION)}")
+        self.agent_memory = self.config.get("agent_memory", "default")
+        if self.agent_memory not in registry.AGENT_MEMORY:
+            raise ValueError(f"agent_memory must be one of {registry.AGENT_MEMORY}")
         size_bytes(self.config["limits"]["disk"])
         per_trial = self.config["per_trial"]
         if not isinstance(per_trial, int) or isinstance(per_trial, bool) or per_trial < 1:
@@ -559,20 +562,21 @@ class Run:
         view = self.dir / "overrides-view"
         stamp = self.dir / "overrides-view.splits.json"
         expected = sorted(set(self.config["splits"]))
-        if not view.exists() or not stamp.is_file() or load(stamp) != expected:
-            staging = view.with_name(view.name + ".tmp")
-            shutil.rmtree(staging, ignore_errors=True)
-            staging.mkdir(parents=True, exist_ok=True)
-            for child in directory.iterdir():
-                if child.name == "definition":
-                    self.stage_filtered_definition(child, staging / "definition", "overrides/definition")
-                elif child.is_dir() and not child.is_symlink():
-                    shutil.copytree(child, staging / child.name, symlinks=True)
-                else:
-                    shutil.copy2(child, staging / child.name, follow_symlinks=False)
-            shutil.rmtree(view, ignore_errors=True)
-            os.replace(staging, view)
-            dump(stamp, expected)
+        with self.lock:
+            if not view.exists() or not stamp.is_file() or load(stamp) != expected:
+                staging = view.with_name(view.name + ".tmp")
+                shutil.rmtree(staging, ignore_errors=True)
+                staging.mkdir(parents=True, exist_ok=True)
+                for child in directory.iterdir():
+                    if child.name == "definition":
+                        self.stage_filtered_definition(child, staging / "definition", "overrides/definition")
+                    elif child.is_dir() and not child.is_symlink():
+                        shutil.copytree(child, staging / child.name, symlinks=True)
+                    else:
+                        shutil.copy2(child, staging / child.name, follow_symlinks=False)
+                shutil.rmtree(view, ignore_errors=True)
+                os.replace(staging, view)
+                dump(stamp, expected)
         return ["--mount", f"type=bind,src={mount_path(view)},dst=/overrides,readonly"]
 
     def definition_dir(self, suite):
@@ -724,6 +728,7 @@ class Run:
         exec_timeout = timeout + (INLINE_EXPORT_MARGIN_SECS if self.export_jsonl else 0)
         environment = {"HOME": "/eval/user", "NVIDIA_VISIBLE_DEVICES": "void", "GENTS_EVAL_TARGET": replica.name}
         environment["GENTS_EVAL_COMMAND_EXECUTION"] = self.config["command_execution"]
+        environment["GENTS_EVAL_AGENT_MEMORY"] = self.agent_memory
         environment["GENTS_EVAL_PER_TRIAL"] = str(self.config["per_trial"])
         if self.config["command_execution"] == "unrestricted":
             environment["GENTS_EVAL_ALLOW_HOST_BASH"] = "1"
@@ -1008,6 +1013,7 @@ def summarize(run, slots):
         "run": run.name, "image": run.config["image"], "image_id": run.config["image_id"],
         "image_commit": run.config.get("image_commit"),
         "command_execution": run.config["command_execution"],
+        "agent_memory": run.agent_memory,
         "results": "unauthenticated" if host_bash else "grader-written",
         "results_note": (
             "host bash ran as the uid of each trial's runner and grader, so the trial could rewrite its own "

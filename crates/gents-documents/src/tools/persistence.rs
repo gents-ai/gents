@@ -3,7 +3,9 @@ use anyhow::{Context, Result};
 use super::Tools;
 use crate::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_store::collection::Collection;
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+use gents_store::config_client::{
+    ConfigAccess, ConfigApplyTxn, ConfigClientError, TransactionFailure,
+};
 
 /// Replace a complete Tools document; omitted groups revoke their capabilities.
 pub async fn write_tools_document(
@@ -35,6 +37,15 @@ pub enum ToolsWriteError {
     Invalid(#[source] anyhow::Error),
     #[error(fmt = gents_protocol::error_chain::held)]
     Publication(#[source] anyhow::Error),
+}
+
+impl TransactionFailure for ToolsWriteError {
+    fn config_client_error(&self) -> Option<&ConfigClientError> {
+        match self {
+            Self::Publication(error) => error.config_client_error(),
+            Self::Invalid(_) => None,
+        }
+    }
 }
 
 pub async fn write_tools_document_in_txn(

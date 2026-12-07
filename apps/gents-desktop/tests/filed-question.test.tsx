@@ -101,8 +101,11 @@ describe("a question in the transcript", () => {
     expect(screen.getByText("Or a written answer · Optional")).toBeVisible();
   });
 
-  it("says it is waiting while the question is open", () => {
+  it("shows an open optional question without claiming the session is waiting", () => {
     show(true);
-    expect(screen.getByText(/Waiting for your answer/)).toBeVisible();
+    expect(
+      screen.getByText("Or a written answer · Optional · Open question"),
+    ).toBeVisible();
+    expect(screen.queryByText(/Waiting for your answer/)).toBeNull();
   });
 });

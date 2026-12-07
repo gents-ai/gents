@@ -1108,7 +1108,7 @@ async fn modeled_job_policy_updates_follow_native_tools_authorization() {
         .await
         .unwrap();
         assert_eq!(
-            decisions == [defra_node::DocumentAccessDecision::Allowed],
+            decisions == [defra_node::DocumentAccessDecision::Visible],
             case.input.native_authorized,
             "{}: native Tools update",
             case.input.name

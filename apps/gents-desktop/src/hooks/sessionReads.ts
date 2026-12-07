@@ -322,7 +322,7 @@ export function createSessionReads({
           writeSessionGoalRead(sessionStore, { kind: "refused" });
         } else clearUnconfirmed();
         const phase = code === "projectionPending" ? "pending" : "failed";
-        const message = String(error);
+        const message = error instanceof Error ? error.message : String(error);
         noteRead(
           nextSessionId,
           phase === "failed" ? `failed ${message}` : phase,

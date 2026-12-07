@@ -136,3 +136,86 @@ async fn a_picked_port_taken_before_the_first_serve_is_picked_again() {
     );
     app.abort();
 }
+
+/// A listener answering `/status` as another Gents node.
+async fn other_gents_node() -> (tokio::task::JoinHandle<()>, u16) {
+    // The move searches upward, so the last port would leave it nowhere to go.
+    let (listener, port) = loop {
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        if port < u16::MAX {
+            break (listener, port);
+        }
+    };
+    let body = format!(
+        r#"{{"node_did":"did:key:other-node","node_name":"other","home":"/tmp/other","graphql":"http://127.0.0.1:{port}/api/v0/graphql"}}"#
+    );
+    let response = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let _ = stream.write_all(response.as_bytes()).await;
+        }
+    });
+    (task, port)
+}
+
+#[tokio::test]
+async fn fresh_home_port_preflight_blocks_chosen_port_without_creating_home() {
+    let temp = tempfile::tempdir().unwrap();
+    let absent_home = temp.path().join("fresh-home");
+    let (node, taken) = other_gents_node().await;
+
+    let error = preflight_port_at(
+        &listening_on(&absent_home, taken),
+        PortSource::Chosen,
+        false,
+        None,
+    )
+    .await
+    .expect_err("another Gents node on a chosen port blocks a fresh home before init");
+    assert_eq!(error.code, BridgeErrorCode::InvalidArgument);
+    assert!(
+        !absent_home.exists(),
+        "port preflight must not create the home directory"
+    );
+
+    preflight_port_at(
+        &listening_on(&absent_home, taken),
+        PortSource::Unset,
+        false,
+        None,
+    )
+    .await
+    .expect("an unset port occupied by another node can move on a fresh home");
+    assert!(
+        !absent_home.exists(),
+        "port preflight must not persist network.json before init"
+    );
+    node.abort();
+
+    let (app, other_port) = other_app().await;
+    preflight_port_at(
+        &listening_on(&absent_home, other_port),
+        PortSource::Unset,
+        false,
+        None,
+    )
+    .await
+    .expect("a movable non-Gents port passes fresh-home preflight");
+    assert!(
+        !absent_home.exists(),
+        "port preflight must not persist network.json before init"
+    );
+    app.abort();
+
+    preflight_fresh_home_port(&absent_home, None)
+        .await
+        .expect("reading defaults for an absent home succeeds");
+    assert!(!absent_home.exists());
+}

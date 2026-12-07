@@ -503,6 +503,7 @@ impl From<AgentReadinessUnknownReason> for AgentReadinessUnknownReasonView {
             AgentReadinessUnknownReason::RouterGenerationStale => Self::RouterGenerationStale,
             AgentReadinessUnknownReason::AgentNotAssigned => Self::AgentNotAssigned,
             AgentReadinessUnknownReason::StorageUnavailable => Self::StorageUnavailable,
+            AgentReadinessUnknownReason::RouterFailed => Self::RouterFailed,
         }
     }
 }

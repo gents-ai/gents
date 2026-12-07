@@ -14,7 +14,7 @@ import { DEFAULT_LEASE_SECONDS, type JoinRequest } from "../../../hooks/sharing"
 import { useSharingActions } from "@/hooks/useSharing";
 import { SHARING_SECTION } from "@/lib/sharingSection";
 import { navigate } from "@/lib/router";
-import { fullTime } from "../TranscriptMarker";
+import { fullTime, shortTime } from "../TranscriptMarker";
 import { CopyButton, errorMessage, LeaseSelect, partyName, shortDid } from "./parts";
 import { MonitorSmartphone, TriangleAlert } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
@@ -100,6 +100,7 @@ export function JoinRequestDialog() {
     : left < 60_000
       ? "Expires in under a minute"
       : `Expires in ${Math.round(left / 60_000)} min`;
+  const asked = request.requestedAt && shortTime(request.requestedAt);
   return (
     <Dialog
       open
@@ -121,6 +122,17 @@ export function JoinRequestDialog() {
                 {who} asks to join {nodeName}
               </DialogTitle>
               <DialogDescription className="flex flex-wrap items-center gap-x-1 text-xs">
+                {asked && request.requestedAt && (
+                  <>
+                    <time
+                      dateTime={request.requestedAt}
+                      title={fullTime(request.requestedAt)}
+                    >
+                      Asked {asked}
+                    </time>
+                    <span aria-hidden>·</span>
+                  </>
+                )}
                 <span
                   className={cn(left < 60_000 && !gone && "text-warning")}
                   title={fullTime(request.expiresAt)}
@@ -143,6 +155,12 @@ export function JoinRequestDialog() {
 
         {/* a strong label over a softer line, so each answer reads apart */}
         <div className="grid gap-3 rounded-lg border border-border bg-muted/40 px-3.5 py-3 text-sm">
+          {request.profile.name && (
+            <p className="grid gap-0.5">
+              <b className="font-semibold text-foreground">Requested profile</b>
+              <span className="text-foreground/75">{request.profile.name}</span>
+            </p>
+          )}
           <p className="grid gap-0.5">
             <b className="font-semibold text-foreground">They'd be able to</b>
             <span className="text-foreground/75">{ableTo(request, nodeName)}</span>

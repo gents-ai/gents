@@ -54,6 +54,9 @@ structure Request where
   candidateDid : Did
   candidatePeer : PeerId
   candidateName : Option String := none
+  candidateSealingKey : Option String := none
+  candidateSealingKemKey : Option String := none
+  candidateListen : Option String := none
   observedCandidatePeer : PeerId
   resolvedCandidateDid : Did
   candidateTicketPeer : PeerId
@@ -74,10 +77,62 @@ def candidateNameFields : Option String → List String
   | none => []
   | some name => ["candidate-name-v1", name]
 
+/-- The X25519 half of the one-time key for a sealed answer. -/
+def candidateSealingKeyFields : Option String → List String
+  | none => []
+  | some key => ["candidate-sealing-key-v1", key]
+
+/-- The ML-KEM-768 half of the one-time key for a sealed answer. -/
+def candidateSealingKemKeyFields : Option String → List String
+  | none => []
+  | some key => ["candidate-sealing-kem-key-v1", key]
+
+/-- A regular enrollment can omit both keys. A sealed answer requires both. -/
+def sealingKeySetValid (x25519 mlKem sealed : Bool) : Bool :=
+  if sealed then x25519 && mlKem else x25519 == mlKem
+
+theorem sealed_answer_requires_both_keys (x25519 mlKem : Bool)
+    (h : sealingKeySetValid x25519 mlKem true = true) : x25519 = true ∧ mlKem = true := by
+  simpa [sealingKeySetValid] using h
+
+/-- Under the hybrid AEAD premise, opening requires both decapsulation results
+for this request and its authenticated approval. -/
+def canOpenSealedAnswer (x25519 mlKem requestMatches approvalMatches : Bool) : Bool :=
+  x25519 && mlKem && requestMatches && approvalMatches
+
+theorem x25519_alone_cannot_open (requestMatches approvalMatches : Bool) :
+    canOpenSealedAnswer true false requestMatches approvalMatches = false := by
+  simp [canOpenSealedAnswer]
+
+/-- Whether an enrollment decision's sealed-answer presence agrees with the
+request's sealing keys: a denial never carries a sealed answer, an approval of
+a keyed request must carry one, and an approval of a keyless request carries
+none. -/
+def sealedDecisionValid (approved requestHasKeys decisionHasAnswer : Bool) : Bool :=
+  if approved then requestHasKeys == decisionHasAnswer else !decisionHasAnswer
+
+theorem denial_never_carries_sealed_answer (requestHasKeys : Bool) :
+    sealedDecisionValid false requestHasKeys true = false := rfl
+
+theorem approved_keyed_request_requires_sealed_answer :
+    sealedDecisionValid true true false = false := rfl
+
+theorem approved_keyless_request_forbids_sealed_answer :
+    sealedDecisionValid true false true = false := rfl
+
+/-- The address a candidate's node listens on; a request without one signs
+the fields it signed before the address existed. -/
+def candidateListenFields : Option String → List String
+  | none => []
+  | some listen => ["candidate-listen-v1", listen]
+
 def canonicalRequestTextFields (r : Request) : List String :=
   [r.requestId, r.offerId, r.challenge, r.networkId, r.adminDid,
    r.serverPeer, r.candidateDid, r.candidatePeer, r.ownerNode, r.profile,
    r.clientNonce, r.issuedAt, r.expiresAt] ++ candidateNameFields r.candidateName
+    ++ candidateSealingKeyFields r.candidateSealingKey
+    ++ candidateSealingKemKeyFields r.candidateSealingKemKey
+    ++ candidateListenFields r.candidateListen
 
 def textFieldsToBytes (fields : List String) : CanonicalFields := fields.map stringBytes
 

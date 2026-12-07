@@ -1,8 +1,8 @@
-import type {
-  DesktopApiAdapter,
-  FileChangeImages,
-  FileImage,
-  ToolFileChanges,
+import {
+  BridgeInvokeError,
+  type DesktopApiAdapter,
+  type FileChangeImages,
+  type FileImage,
 } from "@source-inc/gents-desktop-client";
 import type { ChangedFile, FileEdit } from "../ui/lib/turnChanges";
 
@@ -98,6 +98,12 @@ export async function recordedDiff(
     };
   } catch (error) {
     if (isUnreachable(error)) return { kind: "unavailable", reason: error.message };
+    if (error instanceof BridgeInvokeError && error.code === "permissionDenied") {
+      return {
+        kind: "unavailable",
+        reason: "You don’t have access to these recorded file versions.",
+      };
+    }
     return {
       kind: "unavailable",
       reason:
@@ -118,8 +124,9 @@ async function changeOf(
     requestId: edit.requestId,
     toolCallDocId: edit.toolCallDocId,
   };
-  const recorded: ToolFileChanges | null = await fetch(args);
-  const change = recorded?.changes.find((c) => isReported(c, edit.path));
-  if (!change) throw new Unavailable("This edit recorded no file versions.");
+  const recorded = await fetch(args);
+  if (!recorded) throw new Unavailable("These recorded file versions are unavailable.");
+  const change = recorded.changes.find((c) => isReported(c, edit.path));
+  if (!change) throw new Unavailable("No recorded version matches this file.");
   return change;
 }

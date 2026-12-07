@@ -129,7 +129,7 @@ fn linux_unit_definition_sets_restart_policy_refusal_fences_and_private_mode() -
     assert!(definition.lines().any(|line| line == "RestartSec=2"));
     assert!(definition
         .lines()
-        .any(|line| line == "RestartPreventExitStatus=203 126 127 65 66 67 68 69 72"));
+        .any(|line| line == "RestartPreventExitStatus=203 126 127 65 66 67 68 69 72 73"));
     assert!(definition
         .lines()
         .any(|line| line == "StartLimitIntervalSec=60"));
@@ -1154,5 +1154,74 @@ fn recorded_home_registry_is_rendered_and_preserved_by_service_definitions() -> 
             "default home must not emit --registry: {text}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn linux_failed_install_removes_newly_written_unit() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let cfg = config(temp.path(), "gents");
+    let unit_path = cfg.definition_path(NativeServicePlatform::Linux);
+    assert!(!unit_path.exists());
+    let reload_runner =
+        ScriptedRunner::with_outputs([output(false, "", "Failed to connect to bus")]);
+    let error = manager(
+        cfg.clone(),
+        NativeServicePlatform::Linux,
+        reload_runner.clone(),
+    )
+    .install()
+    .expect_err("daemon-reload fails");
+    assert!(
+        !unit_path.exists(),
+        "failed daemon-reload ({error:#}) left behind orphaned unit"
+    );
+    assert_eq!(
+        reload_runner.calls(),
+        [["systemctl", "--user", "daemon-reload"]]
+    );
+
+    let disable_runner =
+        ScriptedRunner::with_outputs([ok(), output(false, "", "systemctl disable failed"), ok()]);
+    let error = manager(
+        cfg.clone(),
+        NativeServicePlatform::Linux,
+        disable_runner.clone(),
+    )
+    .install()
+    .expect_err("disable fails");
+    assert!(
+        !unit_path.exists(),
+        "failed disable ({error:#}) left behind orphaned unit"
+    );
+    assert_eq!(
+        disable_runner.calls(),
+        vec![
+            vec!["systemctl", "--user", "daemon-reload"],
+            vec!["systemctl", "--user", "disable", SYSTEMD_UNIT],
+            vec!["systemctl", "--user", "daemon-reload"],
+        ]
+    );
+
+    // An update failure on an already-installed unit must not delete it.
+    manager(
+        cfg.clone(),
+        NativeServicePlatform::Linux,
+        ScriptedRunner::with_outputs([ok(), ok()]),
+    )
+    .install()?;
+    assert!(unit_path.exists());
+    let mut updated = cfg;
+    updated.executable = temp.path().join("gents-v2");
+    write_executable(&updated.executable, "fixture executable v2");
+    let update_runner = ScriptedRunner::with_outputs([
+        output(false, "inactive", ""),
+        output(false, "disabled", ""),
+        output(false, "", "reload failed on update"),
+    ]);
+    manager(updated, NativeServicePlatform::Linux, update_runner)
+        .install()
+        .expect_err("failed update reload must return Err");
+    assert!(unit_path.exists());
     Ok(())
 }

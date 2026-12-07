@@ -135,6 +135,16 @@ pub(super) async fn handle_request(
             let home = fixture.node_home().to_path_buf();
             json(run_pack(runtime, move || packs::whoami(home, None)).await?)
         }
+        ("POST", "/desktop/packs/installed") => {
+            let request = decode::<RuntimeRequest>(&request.body, "decoding pack list request")?;
+            let access = fixture.desktop_core().operator_access(&request.node_did)?;
+            json(
+                run_pack(runtime, move || {
+                    packs::installed_with_access(None, None, access, request.node_did)
+                })
+                .await?,
+            )
+        }
         ("GET", "/desktop/packs/installed") => {
             let home = fixture.node_home().to_path_buf();
             let node_did = fixture.node_did().to_owned();
@@ -145,7 +155,7 @@ pub(super) async fn handle_request(
             );
             json(
                 run_pack(runtime, move || {
-                    packs::installed_with_access(home, None, access, node_did)
+                    packs::installed_with_access(Some(home), None, access, node_did)
                 })
                 .await?,
             )
