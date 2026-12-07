@@ -456,4 +456,40 @@ mod tests {
             .unwrap()
             .contains(&serde_json::json!("open-plugin-window")));
     }
+
+    #[test]
+    fn views_may_read_and_set_telemetry_while_only_main_reports_app_opened() {
+        let grants = |file: &str| -> Vec<String> {
+            let path = format!("{}/capabilities/{file}.json", env!("CARGO_MANIFEST_DIR"));
+            let capability: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            capability["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|permission| permission.as_str())
+                .map(str::to_owned)
+                .collect()
+        };
+
+        let default = grants("default");
+        assert!(default.contains(&"product-telemetry".to_owned()));
+        assert!(!default.contains(&"product-telemetry-app-opened".to_owned()));
+        assert_eq!(
+            grants("product-telemetry"),
+            vec!["product-telemetry-app-opened"]
+        );
+
+        let permission = include_str!("../../permissions/product-telemetry.toml");
+        let preference = permission
+            .split("identifier = \"product-telemetry\"")
+            .nth(1)
+            .unwrap()
+            .split("[[permission]]")
+            .next()
+            .unwrap();
+        assert!(preference.contains("\"product_telemetry_status\""));
+        assert!(preference.contains("\"product_telemetry_set_enabled\""));
+        assert!(!preference.contains("\"product_telemetry_app_opened\""));
+    }
 }
