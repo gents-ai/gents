@@ -1,6 +1,6 @@
 //! Issue a backup admission against a running embedded Vera home.
 
-use std::{net::SocketAddr, path::Path};
+use std::{net::SocketAddr, num::NonZeroU16, path::Path};
 
 use anyhow::{ensure, Context as _};
 use commonware_codec::Encode as _;
@@ -25,7 +25,8 @@ const REQUEST_DOMAIN: &str = "gents-vera-device-join-v1";
 
 mod incumbent;
 pub use incumbent::{
-    enroll_host, recorded_host_admission, AuthenticatedHostAdmission, VeraHostAdmission,
+    enroll_host, migrate_host_custody, recorded_host_admission, AuthenticatedHostAdmission,
+    VeraHostAdmission,
 };
 
 /// A joining Node's authorization to admit its locally held Vera transport key.
@@ -112,13 +113,15 @@ impl FinalityTrust for PairingFinality {
     }
 }
 
-impl<'a> LivePairingHost<'a> {
-    /// Bind issuance to this home's recorded account, installed genesis and local RPC.
-    pub async fn for_home(
-        data: &Path,
-        host: &'a dyn NodeIdentity,
-        account: &'a dyn NodeIdentity,
-    ) -> anyhow::Result<Self> {
+struct InstalledPairingHost {
+    genesis: SoloPublicGenesis,
+    anchor: VeraDeploymentAnchor,
+    port: NonZeroU16,
+    finality: PairingFinality,
+}
+
+impl InstalledPairingHost {
+    fn read(data: &Path) -> anyhow::Result<Self> {
         let deployment =
             recorded_deployment(data)?.context("the home has no recorded Vera deployment")?;
         let VeraConnection::Host {
@@ -134,8 +137,8 @@ impl<'a> LivePairingHost<'a> {
             .transport
             .context("the home has no shared device group")?;
         ensure!(
-            owner == scope.account && owner.as_str() == account.did(),
-            "the signing account does not own this Vera home"
+            owner == scope.account,
+            "the recorded account does not own this Vera home"
         );
         ensure!(
             scope.host_node == scope.device_node,
@@ -148,50 +151,27 @@ impl<'a> LivePairingHost<'a> {
             deployment.consensus_key == consensus_key,
             "the installed Vera genesis differs from the recorded deployment"
         );
-        let client = VeraClient::new(format!("http://127.0.0.1:{port}"));
-        let (finality, finality_transition, proof_floor) =
-            match read_mldsa65_activation_pin(&directory)? {
-                Some(pin) => {
-                    let trust = Mldsa65LiveFinality::from_local_pin(
-                        Mldsa65ScheduleAnchor {
-                            genesis: BlockId(genesis.genesis_id.into()),
-                            epoch_length: genesis.blocks_per_epoch,
-                            historical_key: genesis.consensus_key,
-                            activation_commitment: pin.commitment,
-                        },
-                        pin.epoch,
-                        Mldsa65EvidenceStore::new(directory.join("committee-evidence")),
-                    );
-                    let height = client
-                        .node_status()
-                        .await?
-                        .finalized_height
-                        .context("the local Vera host has no finalized revision")?;
-                    let epoch = height / genesis.blocks_per_epoch.get();
-                    ensure!(
-                        epoch >= pin.epoch.get(),
-                        "wait for the pinned Vera activation before pairing"
-                    );
-                    ensure!(
-                        trust.refresh_through(epoch).await?,
-                        "the local Vera checkpoint schedule is incomplete"
-                    );
-                    let verified = client
-                        .read_finalized_revision_with_trust(height, &trust)
-                        .await?;
-                    (
-                        PairingFinality::Transition(trust),
-                        Some(VeraFinalityCheckpoint {
-                            activation_commitment: pin.commitment.0,
-                            activation_epoch: pin.epoch,
-                            epoch_length: genesis.blocks_per_epoch,
-                            required_through: pin.epoch,
-                        }),
-                        verified.height,
-                    )
-                }
-                None => (PairingFinality::Historical(genesis.consensus_key), None, 0),
-            };
+        let (finality, finality_transition) = match read_mldsa65_activation_pin(&directory)? {
+            Some(pin) => (
+                PairingFinality::Transition(Mldsa65LiveFinality::from_local_pin(
+                    Mldsa65ScheduleAnchor {
+                        genesis: BlockId(genesis.genesis_id.into()),
+                        epoch_length: genesis.blocks_per_epoch,
+                        historical_key: genesis.consensus_key,
+                        activation_commitment: pin.commitment,
+                    },
+                    pin.epoch,
+                    Mldsa65EvidenceStore::new(directory.join("committee-evidence")),
+                )),
+                Some(VeraFinalityCheckpoint {
+                    activation_commitment: pin.commitment.0,
+                    activation_epoch: pin.epoch,
+                    epoch_length: genesis.blocks_per_epoch,
+                    required_through: pin.epoch,
+                }),
+            ),
+            None => (PairingFinality::Historical(genesis.consensus_key), None),
+        };
         let anchor = VeraDeploymentAnchor {
             host_node: scope.host_node,
             group: scope.group,
@@ -201,6 +181,56 @@ impl<'a> LivePairingHost<'a> {
             genesis_id: genesis.genesis_id,
             finality_transition,
             rpc_urls: Vec::new(),
+        };
+        Ok(Self {
+            genesis,
+            anchor,
+            port,
+            finality,
+        })
+    }
+}
+
+impl<'a> LivePairingHost<'a> {
+    /// Bind issuance to this home's recorded account, installed genesis and local RPC.
+    pub async fn for_home(
+        data: &Path,
+        host: &'a dyn NodeIdentity,
+        account: &'a dyn NodeIdentity,
+    ) -> anyhow::Result<Self> {
+        let InstalledPairingHost {
+            genesis,
+            anchor,
+            port,
+            finality,
+        } = InstalledPairingHost::read(data)?;
+        ensure!(
+            anchor.account.as_str() == account.did(),
+            "the signing account does not own this Vera home"
+        );
+        let client = VeraClient::new(format!("http://127.0.0.1:{port}"));
+        let proof_floor = match (&finality, &anchor.finality_transition) {
+            (PairingFinality::Transition(trust), Some(pins)) => {
+                let height = client
+                    .node_status()
+                    .await?
+                    .finalized_height
+                    .context("the local Vera host has no finalized revision")?;
+                let epoch = height / genesis.blocks_per_epoch.get();
+                ensure!(
+                    epoch >= pins.activation_epoch.get(),
+                    "wait for the pinned Vera activation before pairing"
+                );
+                ensure!(
+                    trust.refresh_through(epoch).await?,
+                    "the local Vera checkpoint schedule is incomplete"
+                );
+                client
+                    .read_finalized_revision_with_trust(height, trust)
+                    .await?
+                    .height
+            }
+            _ => 0,
         };
         Ok(Self {
             genesis,

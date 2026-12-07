@@ -8,7 +8,11 @@ use vera_embedded::{
     HostTransport, Switching, TransportSeed,
 };
 
-use super::{DeviceTransportKeys, LivePairingHost, VeraDeploymentAnchor, VeraJoinRequest};
+use super::{
+    super::host_switching::{load_stable_deployment, store_stable_deployment},
+    DeviceTransportKeys, InstalledPairingHost, LivePairingHost, PairingFinality,
+    VeraDeploymentAnchor, VeraJoinRequest,
+};
 use crate::identity::NodeIdentity;
 use crate::local::{home, store_key};
 
@@ -118,6 +122,70 @@ pub async fn enroll_host(
     pairing
         .enroll_incumbent(&data, &DeviceTransportKeys::for_home(home, &key))
         .await
+}
+
+/// Move the stopped host's original validator credentials into protected home custody.
+pub async fn migrate_host_custody(
+    home: &Path,
+    host: &dyn NodeIdentity,
+) -> anyhow::Result<[u8; 32]> {
+    let data = home::default_data_dir(home);
+    let claim = home::acquire_store(home, &data, home::STORE_RELEASE_WAIT)
+        .await
+        .context("claim the stopped Vera host home")?;
+    super::super::ensure_present(&data)?;
+    let installed = InstalledPairingHost::read(&data)?;
+    let admission = recorded_host_admission(&data)?
+        .context("enroll the original Vera host before migrating custody")?;
+    let init = home::read_init_config::<serde_json::Value, serde_json::Value>(home)?
+        .context("the Vera host home is not initialized")?;
+    let key = init
+        .store_encryption
+        .context("the Vera host has no recorded store key custody")?
+        .load(&store_key::home_key_file(home), &data)?;
+    let keys = DeviceTransportKeys::for_home(home, &key);
+    let minimum = if let (PairingFinality::Transition(trust), Some(pins)) =
+        (&installed.finality, &installed.anchor.finality_transition)
+    {
+        let epoch = admission.evidence.height() / installed.genesis.blocks_per_epoch.get();
+        ensure!(
+            trust.refresh_through(epoch).await?,
+            "the local Vera checkpoint schedule does not cover the saved host admission"
+        );
+        pins.activation_epoch
+            .get()
+            .checked_mul(pins.epoch_length.get())
+            .context("the Vera activation revision is out of range")?
+    } else {
+        0
+    };
+    admission
+        .verify(&installed.anchor, host, &keys, minimum, &installed.finality)
+        .await?;
+    let genesis = installed.genesis;
+    let genesis_id = genesis.genesis_id;
+    tokio::task::spawn_blocking(move || {
+        let _claim = claim;
+        vera_node::migrate_legacy_solo_custody(
+            &super::node_dir(&data),
+            genesis_id.into(),
+            |observed, legacy| {
+                ensure!(
+                    observed.0 == genesis_id,
+                    "the Vera genesis changed during custody migration"
+                );
+                if let Some(legacy) = legacy {
+                    let deployment =
+                        vera_node::SoloDeployment::new(genesis.record.clone(), legacy.clone());
+                    store_stable_deployment(&data, &key, &genesis, &deployment)?;
+                }
+                let stored = load_stable_deployment(&data, &key, &genesis)?;
+                Ok(stored.keys().clone())
+            },
+        )
+    })
+    .await??;
+    Ok(genesis_id)
 }
 
 impl LivePairingHost<'_> {

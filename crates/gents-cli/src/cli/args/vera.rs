@@ -16,6 +16,12 @@ pub(crate) enum VeraCommand {
         #[arg(long)]
         home: Option<PathBuf>,
     },
+    /// Move the stopped Vera host's original validator credentials into protected custody.
+    MigrateHostCustody {
+        /// Enrolled hybrid Vera host home to migrate locally.
+        #[arg(long)]
+        home: Option<PathBuf>,
+    },
     /// Stage a local finality key on an initialized Vera backup and print public enrollment.
     StageVoterKey {
         /// Vera backup home to open locally.
