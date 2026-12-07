@@ -2,7 +2,6 @@ import Proofs.Runtime.BackendHealth.Observation
 import Proofs.Runtime.RuntimeReconcile.HttpAccess
 import Proofs.Runtime.RuntimeReconcile.MetricsScrapeAccess
 import Proofs.Runtime.RuntimeReconcile.UpdateHandoff
-import Proofs.Runtime.RouterDispatch
 import Proofs.Conformance.Family
 
 namespace Proofs.BackendHealth
@@ -25,12 +24,7 @@ namespace RuntimeReconcile.UpdateHandoff
 deriving instance Lean.ToJson for Phase, Registrant, HelperRegistration
 end RuntimeReconcile.UpdateHandoff
 
-namespace RouterDispatch
-deriving instance Lean.ToJson for WaitEvent, Destination, BlockedDispatch
-end RouterDispatch
-
 attribute [conformance_function]
-  RouterDispatch.blockedDispatch
   Proofs.BackendHealth.HealthState.blocksRouting
   Proofs.BackendHealth.awaitProbeRequest
   Proofs.BackendHealth.probeEvent

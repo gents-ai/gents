@@ -29,7 +29,7 @@ def admitted (children : Nat) : Nat :=
       match WorkerLevels.admit state.1 request.1 (request.2, 1) with
       | some pools => (pools, state.2 + 1)
       | none => state)
-    (WorkerLevels.initial, 0)).2
+    (WorkerLevels.initial WorkerLevels.defaultLevelWorkers, 0)).2
 
 /-- A turn starts `children` delegates of its own Agent and makes its next
 model call; every turn's call is held at the server. Each request holds a
@@ -44,12 +44,30 @@ def heldTurns : Family HeldTurnsInput HeldTurnsObservation where
   model := fun i =>
     let running := admitted i.children
     let atServer := min running i.backendLimit
-    { workers := WorkerLevels.workers
+    { workers := WorkerLevels.workers WorkerLevels.defaultLevelWorkers
       running
       atServer
       queued := running - atServer
       peak := atServer
       sessionTitleStarted := WorkerLevels.lane true 0 == .auxiliary }
+
+structure LevelWorkersInput where
+  requested : Option Nat
+  deriving ToJson
+
+structure LevelWorkersObservation where
+  levelWorkers : Nat
+  workers : Nat
+  deriving ToJson
+
+/-- The workers per level and in all that an Agent runs for the count it
+requests: its own count when set, else the default. -/
+@[conformance_family]
+def levelWorkers : Family LevelWorkersInput LevelWorkersObservation where
+  inputs := [⟨none⟩, ⟨some 0⟩, ⟨some 1⟩, ⟨some 16⟩, ⟨some 40⟩]
+  model := fun i =>
+    let resolved := WorkerLevels.resolveLevelWorkers i.requested
+    { levelWorkers := resolved, workers := WorkerLevels.workers resolved }
 
 theorem every_case_fills_the_backend :
     heldTurns.inputs.all (fun i => i.backendLimit ≤ admitted i.children) = true := by
