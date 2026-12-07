@@ -604,4 +604,138 @@ mod tests {
         node.shutdown().await?;
         Ok(())
     }
+
+    #[tokio::test]
+    #[ignore = "requires the real embedded Vera activation fixture on stdin"]
+    async fn running_host_issues_and_revokes_after_mldsa65_activation() -> anyhow::Result<()> {
+        use serde::Deserialize;
+        use std::path::PathBuf;
+
+        #[derive(Deserialize)]
+        #[serde(tag = "stage", rename_all = "snake_case")]
+        enum Fixture {
+            Prepare {
+                home: PathBuf,
+            },
+            Exercise {
+                home: PathBuf,
+                peer: SocketAddr,
+                rpc_port: NonZeroU16,
+            },
+        }
+        let fixture: Fixture = serde_json::from_reader(std::io::stdin().lock())?;
+        match fixture {
+            Fixture::Prepare { home } => {
+                let host = KeyIdentity::load_or_create(home.join("host.key"), None)?;
+                let account = KeyIdentity::load_or_create(home.join("account.key"), None)?;
+                std::fs::write(
+                    home.join("operators.json"),
+                    serde_json::to_vec(&[host.did(), account.did()])?,
+                )?;
+            }
+            Fixture::Exercise {
+                home,
+                peer,
+                rpc_port,
+            } => {
+                let host = KeyIdentity::load_existing(home.join("host.key"), None)?;
+                let account = KeyIdentity::load_existing(home.join("account.key"), None)?;
+                let data = home.join("data");
+                let genesis = read_solo_public_genesis(&node_dir(&data))?;
+                let account_did = identity::Did::new(account.did())?;
+                record(
+                    &data,
+                    &Deployment {
+                        consensus_key: hex::encode(genesis.consensus_key.encode()),
+                        connection: VeraConnection::Host {
+                            account: account_did.clone(),
+                            port: rpc_port,
+                            peer_port: NonZeroU16::new(peer.port()),
+                            sealed_bulletin: false,
+                            hybrid_transport: true,
+                        },
+                        transport: Some(crate::schema::catalog::SharedTransportHome {
+                            account: account_did,
+                            group: "activated-host".into(),
+                            host_node: "active-node".into(),
+                            device_node: "active-node".into(),
+                        }),
+                    },
+                )?;
+                let operator = LivePairingHost::for_home(&data, &host, &account).await?;
+                let pins = operator
+                    .anchor()
+                    .finality_transition
+                    .as_ref()
+                    .context("the host did not export the activated schedule")?;
+                assert!(
+                    operator.proof_floor >= pins.activation_epoch.get() * pins.epoch_length.get()
+                );
+                let guest: Arc<dyn NodeIdentity> = Arc::new(KeyIdentity::generate()?);
+                let guest_home = home.join("joining");
+                let guest_data = guest_home.join("data");
+                std::fs::create_dir_all(&guest_data)?;
+                let store_key = StoreKey::from_host(&[27; 32])?;
+                let keys = DeviceTransportKeys::for_home(&guest_home, &store_key);
+                let request =
+                    VeraJoinRequest::stage(&keys, genesis.genesis_id, guest.as_ref()).await?;
+                let challenge = operator.challenge(&request).await?;
+                assert_eq!(&challenge.anchor, operator.anchor());
+                let enrollment = keys.stage(&challenge.transport)?;
+                let route = || -> anyhow::Result<VeraJoinRoute> {
+                    Ok(VeraJoinRoute {
+                        active: peer,
+                        listen: "127.0.0.1:0".parse()?,
+                        active_rpc: format!("http://127.0.0.1:{rpc_port}"),
+                    })
+                };
+                let backup = operator.issue(&request, &enrollment, route()?).await?;
+                assert_eq!(
+                    operator
+                        .issue(&request, &enrollment, route()?)
+                        .await?
+                        .admission,
+                    backup.admission
+                );
+                let connection = VeraConnection::EmbeddedBackup {
+                    anchor: challenge.anchor,
+                    backup: Box::new(backup),
+                    device_registration: serde_json::Value::Null,
+                };
+                let follower = super::super::configure_fresh(
+                    Node::builder(),
+                    &guest_data,
+                    &store_key,
+                    super::super::DocumentAcp::Vera,
+                    &guest,
+                    &connection,
+                )
+                .await?
+                .build()
+                .await?;
+                assert_eq!(
+                    follower.embedded_vera().unwrap().genesis_id(),
+                    genesis.genesis_id
+                );
+                follower.shutdown().await?;
+                drop(follower);
+                operator.remove(&request).await?;
+                operator.remove(&request).await?;
+                let (_, active) = operator
+                    .client
+                    .read_device_transport_evidence(
+                        &genesis.genesis_id,
+                        &request.device,
+                        operator.proof_floor,
+                        &operator.finality,
+                    )
+                    .await?;
+                assert!(
+                    active.is_none(),
+                    "revocation kept a certified transport credential"
+                );
+            }
+        }
+        Ok(())
+    }
 }
