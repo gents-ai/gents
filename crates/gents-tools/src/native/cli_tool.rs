@@ -256,17 +256,13 @@ async fn render_cli_outcome(
             &stderr.content
         },
     );
-    let expected = match terminal_cause {
-        Some(_) => rendered.clone(),
-        None => serde_json::to_string(&rendered).context("encoding CLI tool output")?,
-    };
     if let Some(writer) = live_output {
         writer
             .prepare_command_presentation(
-                &expected,
+                &rendered,
                 gents_loop::live_output::CommandPresentationLayout::Labeled {
                     head: &head,
-                    json_string: terminal_cause.is_none(),
+                    json_string: false,
                 },
                 captured_channel(&stdout_raw, &stdout),
                 captured_channel(&stderr_raw, &stderr),
