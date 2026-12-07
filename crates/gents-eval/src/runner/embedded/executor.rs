@@ -366,6 +366,7 @@ fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
         PathBuf::from("/slot"),
         PathBuf::from("/overrides"),
         PathBuf::from("/launcher"),
+        PathBuf::from("/etc/gents/eval-container"),
     ];
     if let Some(run_dir) = trial_dir.parent().and_then(Path::parent) {
         for name in [
@@ -717,7 +718,10 @@ async fn close(home: EmbeddedHome) {
 }
 
 fn workspace_dir(trial_dir: &Path) -> PathBuf {
-    trial_dir.join("workspace")
+    std::env::var_os("GENTS_EVAL_TRIAL_WORKSPACE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| trial_dir.join("workspace"))
 }
 
 fn unprovisioned() -> TrialLocator {

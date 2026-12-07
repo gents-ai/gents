@@ -446,7 +446,7 @@ fn explain_builtin_reads(
         );
         builder.warn(
             "lsp_host_exec",
-            "enable_lsp starts host language-server processes (and their descendants) for the built-in catalog. Enabling the tools self-config category can activate any detected catalog server. Off macOS the server is unsandboxed and may write outside the tool root.",
+            "enable_lsp starts host language-server processes (and their descendants) for the built-in catalog. Enabling the tools self-config category can activate any detected catalog server. On hosts without a kernel sandbox (macOS Seatbelt or Linux Landlock), the server is unsandboxed and may write outside the tool root.",
         );
     } else {
         builder.exclude("lsp", gents_protocol::tool_names::LSP_TOOL_NAME);

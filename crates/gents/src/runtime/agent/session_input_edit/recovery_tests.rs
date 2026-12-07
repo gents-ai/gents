@@ -56,6 +56,7 @@ async fn active_agents(
     let agent = Arc::new(gents_inference::resolved::ResolvedAgent {
         configuration: gents_inference::resolved::ResolvedConfiguration::Static,
         agent_did: agent_identity.did().into(),
+        display_name: None,
         node: node.clone(),
         agent_identity,
         backend_id: None,

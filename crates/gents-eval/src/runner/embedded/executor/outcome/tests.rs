@@ -511,7 +511,7 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
     //    InferenceExecution) -> subject failure, not NotEvidence.
     let mut mutated_profile = spec.inference.profile.clone();
     mutated_profile["node_did"] = serde_json::json!(home.did());
-    mutated_profile["sampling_id"] = serde_json::json!(format!("eval-{}", spec.trial_id));
+    mutated_profile["sampling_id"] = serde_json::json!(format!("{}:default-sampling", home.did()));
     mutated_profile["execution_id"] = serde_json::json!("sabotage-exec");
     let sabotage_exec = serde_json::json!({
         "node_did": home.did(),
@@ -559,7 +559,7 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
     // 6. Restoring profile and mutating the frozen InferenceBackend endpoint -> subject failure.
     let mut restored_profile = spec.inference.profile.clone();
     restored_profile["node_did"] = serde_json::json!(home.did());
-    restored_profile["sampling_id"] = serde_json::json!(format!("eval-{}", spec.trial_id));
+    restored_profile["sampling_id"] = serde_json::json!(format!("{}:default-sampling", home.did()));
     let mut mutated_backend = spec.inference.backend.clone();
     mutated_backend["node_did"] = serde_json::json!(home.did());
     mutated_backend["endpoint"] = serde_json::json!("http://127.0.0.1:9999/v1");

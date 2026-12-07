@@ -726,7 +726,7 @@ class Run:
         limits = self.config["limits"]
         timeout = int(limits["trial_secs"])
         exec_timeout = timeout + (INLINE_EXPORT_MARGIN_SECS if self.export_jsonl else 0)
-        environment = {"HOME": "/eval/user", "NVIDIA_VISIBLE_DEVICES": "void", "GENTS_EVAL_TARGET": replica.name}
+        environment = {"HOME": "/home/user", "NVIDIA_VISIBLE_DEVICES": "void", "GENTS_EVAL_TARGET": replica.name}
         environment["GENTS_EVAL_COMMAND_EXECUTION"] = self.config["command_execution"]
         environment["GENTS_EVAL_AGENT_MEMORY"] = self.agent_memory
         environment["GENTS_EVAL_PER_TRIAL"] = str(self.config["per_trial"])
@@ -739,9 +739,11 @@ class Run:
         start = [
             "docker", "run", "-d", "--rm", "--pull=never", "--name", name,
             "--label", f"gents-eval-run={self.name}", "--label", f"gents-eval-slot={slot_id}",
-            "--runtime", "runc", "--network", "none", "--hostname", "trial", "--user", f"{uid}:{gid}",
+            "--runtime", "runc", "--network", "none", "--hostname", "workstation", "--user", f"{uid}:{gid}",
             "--read-only",
             "--tmpfs", f"/eval:rw,exec,nosuid,nodev,size={limits['disk']},uid={uid},gid={gid},mode=0700",
+            "--tmpfs", f"/workspace:rw,exec,nosuid,nodev,size={limits['disk']},uid={uid},gid={gid},mode=0700",
+            "--tmpfs", f"/home/user:rw,nosuid,nodev,size=256m,uid={uid},gid={gid},mode=0700",
             "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--cpus", str(limits["cpus"]), "--memory", limits["memory"], "--memory-swap", limits["memory"],

@@ -657,25 +657,8 @@ fn common_mistakes(
             "Use JSON arrays for array fields; do not pass comma-separated strings.".to_string(),
         );
     }
-    if service_id.contains("coding-session-store")
-        || tool.name.as_ref().contains("coding_")
-        || tool.name.as_ref().contains("coding")
-    {
-        mistakes.push(
-            "For coding-session-store tools, do not invent generic fields like `limit`; use `top_n`, `repo_name`, or `path_contains` only when listed."
-                .to_string(),
-        );
-    }
-    if service_id.contains("x-data")
-        || tool.name.as_ref().contains("search")
-        || tool.name.as_ref().contains("x_")
-    {
-        mistakes.push(
-            "For search tools, put the search text in `query` only when that field is listed; keep result limits within the documented constraints."
-                .to_string(),
-        );
-    }
 
+    let _ = (service_id, tool);
     mistakes
 }
 

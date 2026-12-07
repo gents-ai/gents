@@ -41,7 +41,11 @@ pub(crate) fn load_pack(source: &CellSource, owner: &str) -> Result<LoadedPack> 
         &manifest,
         &options,
         &|path| asset(path).cloned(),
-        &|name| std::env::var(name).ok(),
+        &|name| {
+            (!name.starts_with("GENTS_EVAL_") && name != "GENTS_IMAGE_COMMIT")
+                .then(|| std::env::var(name).ok())
+                .flatten()
+        },
     )?;
     let files = declared_paths(&manifest)
         .into_iter()

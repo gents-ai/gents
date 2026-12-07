@@ -316,17 +316,15 @@ fn self_runner_argv(program: String, root: &Path, base: &Path) -> Vec<String> {
 }
 
 fn resolve_base_dir(root: &Path, base: &Path) -> Result<PathBuf, ToolError> {
-    let canonical = std::fs::canonicalize(base)
-        .with_context(|| format!("canonicalizing native filesystem base {}", base.display()))?;
+    let canonical =
+        std::fs::canonicalize(base).context("resolving native filesystem base directory")?;
     if canonical.is_dir() && canonical.starts_with(root) {
         Ok(canonical)
     } else {
-        Err(anyhow!(
-            "native filesystem base {} is outside root {} or is not a directory",
-            canonical.display(),
-            root.display()
+        Err(
+            anyhow!("native filesystem base is outside workspace/root or is not a directory")
+                .into(),
         )
-        .into())
     }
 }
 
@@ -376,11 +374,13 @@ fn handle_exited(
         .into());
     }
 
+    let exit_label = code
+        .map(|value| format!("code {value}"))
+        .unwrap_or_else(|| "signal".to_string());
     if let Ok(response) = response {
         if let Some(error) = response.error {
             return Err(anyhow!(
-                "native filesystem runner for {tool_name} exited with {:?}: {error}",
-                code
+                "native filesystem runner for {tool_name} exited with {exit_label}: {error}"
             )
             .into());
         }
@@ -388,9 +388,9 @@ fn handle_exited(
 
     let stderr = String::from_utf8_lossy(&stderr);
     let stdout_preview = String::from_utf8_lossy(&stdout);
+    let _ = (stdout_truncated, stderr_truncated);
     Err(anyhow!(
-        "native filesystem runner for {tool_name} exited with {:?}; stderr_truncated={stderr_truncated}; stdout_truncated={stdout_truncated}; stderr={}; stdout={}",
-        code,
+        "native filesystem runner for {tool_name} exited with {exit_label}; stderr={}; stdout={}",
         truncate_error_preview(&stderr),
         truncate_error_preview(&stdout_preview)
     )

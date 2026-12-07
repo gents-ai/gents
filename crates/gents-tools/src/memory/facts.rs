@@ -48,16 +48,12 @@ fn warn_once_a_minute(
     tracing::warn!(%error, "{message}");
 }
 
-/// The setting a recall is read against: the model, profile, backend and
-/// configuration version the turn will run. Only `model_name` and the agent
-/// DID decide provenance; the rest are shown to the reader as they are and
-/// are never inferred.
+/// The setting a recall is read against: only `model_name` (alongside the
+/// agent DID) decides relative provenance (`same setting`, `other model`); the
+/// raw model name is never printed into the context.
 #[derive(Debug, Clone, Copy)]
 pub struct RecallSetting<'a> {
     pub model_name: &'a str,
-    pub profile_id: Option<&'a str>,
-    pub backend_id: Option<&'a str>,
-    pub configuration_version: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -575,14 +571,12 @@ fn chunks(text: &str, max: usize) -> Vec<String> {
 }
 
 fn format_section(outcome: &SearchOutcome) -> String {
-    let mut section = format!(
-        "<memory>\nStored memory relevant to this turn ({} ranking):\n",
-        outcome.ranking
-    );
+    let mut section = String::from("<memory>\nStored memory relevant to this turn:\n");
     for hit in &outcome.hits {
-        let origin = match hit.carried_from.as_deref() {
-            Some(agent) => format!(" (carried from {agent})"),
-            None => String::new(),
+        let origin = if hit.carried_from.is_some() {
+            " (carried from another agent)"
+        } else {
+            ""
         };
         let line = format!("- [{}] {}{origin}\n", hit.kind, hit.text.replace('\n', " "));
         if section.len() + line.len() > MAX_FACTS_INJECT_CHARS {
@@ -594,29 +588,7 @@ fn format_section(outcome: &SearchOutcome) -> String {
     section
 }
 
-fn experience_header(setting: &RecallSetting<'_>, ranking: &str) -> String {
-    let mut parts = Vec::new();
-    if !setting.model_name.is_empty() {
-        parts.push(format!("model {}", setting.model_name));
-    }
-    if let Some(profile) = setting.profile_id {
-        parts.push(format!("profile {profile}"));
-    }
-    if let Some(backend) = setting.backend_id {
-        parts.push(format!("backend {backend}"));
-    }
-    if let Some(version) = setting.configuration_version {
-        parts.push(format!("configuration {version}"));
-    }
-    if parts.is_empty() {
-        format!("Problems by root cause ({ranking} ranking, highest first):")
-    } else {
-        format!(
-            "Problems by root cause ({ranking} ranking, highest first), current {}:",
-            parts.join(", ")
-        )
-    }
-}
+const EXPERIENCE_HEADER: &str = "Problems by root cause (highest first):";
 
 fn omitted_line(omitted: u64, retrieval_capped: bool) -> String {
     match (omitted, retrieval_capped) {
@@ -648,19 +620,14 @@ fn partial_scan_line() -> String {
     )
 }
 
-fn experience_section(
-    page: &RecallPage,
-    setting: &RecallSetting<'_>,
-    budget: usize,
-) -> Option<String> {
+fn experience_section(page: &RecallPage, budget: usize) -> Option<String> {
     if page.experience.problems.is_empty() {
         return None;
     }
-    let header = experience_header(setting, page.ranking);
     let omitted_reserve =
         omitted_line(page.experience.problems.len() as u64, page.retrieval_capped);
     let frame = "<experience>\n".chars().count()
-        + header.chars().count()
+        + EXPERIENCE_HEADER.chars().count()
         + 1
         + EXPERIENCE_RULES.chars().count()
         + 1
@@ -684,7 +651,7 @@ fn experience_section(
         + "</experience>".chars().count();
     let index = recall(&page.experience, &page.ranks, budget.saturating_sub(frame));
     let mut section = String::from("<experience>\n");
-    section.push_str(&header);
+    section.push_str(EXPERIENCE_HEADER);
     for line in &index.lines {
         section.push('\n');
         section.push_str(line);
@@ -855,7 +822,7 @@ pub async fn inject_with_experience_budget(
         executed_model_name: Some(setting.model_name.to_owned()).filter(|name| !name.is_empty()),
     };
     let experience = match store.recall_page(prompt, &current).await {
-        Ok(page) => experience_section(&page, setting, experience_budget),
+        Ok(page) => experience_section(&page, experience_budget),
         Err(error) => {
             tracing::warn!(
                 %error,
@@ -878,15 +845,31 @@ pub async fn inject_with_experience_budget(
 
 pub fn merge_context(existing: Option<Message>, section: String) -> Message {
     match existing {
-        Some(Message::User { mut content }) => {
+        Some(Message::User { content }) => {
+            if let [gents_protocol::message::UserContent::Text(existing_text)] = content.as_slice()
+            {
+                let trimmed = existing_text.text.trim();
+                if let Some(inner) = trimmed
+                    .strip_prefix("<context>")
+                    .and_then(|rest| rest.strip_suffix("</context>"))
+                {
+                    let inner = inner.trim();
+                    let body = if inner.is_empty() {
+                        section
+                    } else {
+                        format!("{inner}\n\n{section}")
+                    };
+                    return Message::user(format!("<context>\n{body}\n</context>"));
+                }
+            }
+            let mut content = content;
             content.push(gents_protocol::message::UserContent::text(section));
             Message::User { content }
         }
         Some(Message::System { content }) => Message::System {
             content: format!("{content}\n{section}"),
         },
-        Some(_) => Message::user(section),
-        None => Message::user(section),
+        Some(_) | None => Message::user(format!("<context>\n{section}\n</context>")),
     }
 }
 
@@ -910,7 +893,6 @@ mod tests {
     #[test]
     fn a_capped_problem_scan_is_named_within_the_experience_budget() {
         let page = RecallPage {
-            ranking: "bm25",
             ranks: vec!["p".to_owned()],
             experience: Experience {
                 problems: vec![FoldedProblem {
@@ -929,13 +911,7 @@ mod tests {
             retrieval_capped: false,
             unresolved_scan_capped: true,
         };
-        let setting = RecallSetting {
-            model_name: "m",
-            profile_id: None,
-            backend_id: None,
-            configuration_version: None,
-        };
-        let section = experience_section(&page, &setting, 1_600).expect("a section");
+        let section = experience_section(&page, 1_600).expect("a section");
         assert!(section.contains("newest 50 problems"), "{section}");
         assert!(section.chars().count() <= 1_600, "{section}");
     }
@@ -989,19 +965,25 @@ mod tests {
     }
 
     #[test]
-    fn merge_context_appends_to_one_user_message() {
+    fn merge_context_preserves_request_context_envelope() {
         let merged = merge_context(
-            Some(Message::user("<context>base</context>")),
+            Some(Message::user("<context>\nbase\n</context>")),
             "<memory>m</memory>".to_owned(),
         );
+        assert!(gents_loop::loop_stream::is_request_context_message(&merged));
         let Message::User { content } = merged else {
             panic!("expected a user message");
         };
-        assert_eq!(content.len(), 2);
+        assert_eq!(content.len(), 1);
+
+        let standalone = merge_context(None, "<memory>m</memory>".to_owned());
+        assert!(gents_loop::loop_stream::is_request_context_message(
+            &standalone
+        ));
     }
 
     #[test]
-    fn format_section_states_the_ranking_and_bounds_the_text() {
+    fn format_section_omits_ranking_metadata_and_bounds_the_text() {
         let outcome = SearchOutcome {
             ranking: "hybrid",
             hits: vec![SearchHit {
@@ -1018,7 +1000,7 @@ mod tests {
             }],
         };
         let section = format_section(&outcome);
-        assert!(section.contains("hybrid ranking"));
+        assert!(!section.contains("hybrid ranking"), "{section}");
         assert!(section.len() <= MAX_FACTS_INJECT_CHARS + 128);
     }
 
@@ -1034,9 +1016,6 @@ mod tests {
         );
         let setting = RecallSetting {
             model_name: "test-model",
-            profile_id: None,
-            backend_id: None,
-            configuration_version: None,
         };
         let section = inject_with_experience_budget(
             &db.node,

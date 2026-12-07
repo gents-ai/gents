@@ -184,14 +184,14 @@ impl Tool for ReadOnlyBashTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Run one read-only command under workspace/root (macOS sandbox blocks writes, saved credentials, and network except curl/tailscale)."
+            description: "Run one read-only command under workspace/root (sandbox blocks writes, saved credentials, and network except curl/tailscale)."
                 .to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": format!("One executable (not shell string), e.g. {{\"command\":\"ls\",\"args\":[\"crates\"]}}. Allowed: {}.", self.policy.read_only_allowlist().join(", "))
+                        "description": format!("One executable (not shell string), e.g. {{\"command\":\"ls\",\"args\":[\".\"]}}. Allowed: {}.", self.policy.read_only_allowlist().join(", "))
                     },
                     "args": {
                         "type": "array",
@@ -284,13 +284,13 @@ impl Tool for UnrestrictedBashTool {
         let policy = crate::native::effective_command_policy(call, &self.policy);
         let policy_description = match policy.mode {
             CommandExecutionMode::ReadOnly => {
-                "read-only policy (macOS sandbox blocks writes/credentials)"
+                "read-only policy (sandbox blocks writes/credentials)"
             }
             CommandExecutionMode::ArtifactWrite => {
                 "artifact_write policy (source read-only; CARGO_TARGET_DIR/TMPDIR in private artifact dir)"
             }
             CommandExecutionMode::WorkspaceWrite => {
-                "workspace_write policy (macOS sandbox confines writes to root; ps and kill cannot see or signal processes this command did not start)"
+                "workspace_write policy (sandbox confines writes to root; ps and kill cannot see or signal processes this command did not start)"
             }
             CommandExecutionMode::Unrestricted => "unrestricted policy (no sandbox)",
         };

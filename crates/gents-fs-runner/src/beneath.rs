@@ -28,7 +28,7 @@ const MAX_LINK_HOPS: usize = 40;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BeneathError {
-    #[error("path is outside the allowed tool root {}: {}", root.display(), path.display())]
+    #[error("path is outside the allowed tool root")]
     Outside { root: PathBuf, path: PathBuf },
     #[error("path is not a directory: {}", path.display())]
     NotADirectory { path: PathBuf },

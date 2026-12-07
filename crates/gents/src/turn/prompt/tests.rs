@@ -340,3 +340,30 @@ fn turn_zero_preamble_is_byte_identical_when_hidden_tools_change() {
         assert!(!empty.contains(hidden), "leaked hidden tool {hidden}");
     }
 }
+
+#[test]
+fn preamble_uses_display_name_or_neutral_fallback_and_never_raw_did() {
+    let named = build_preamble("Custom prompt.", "Research Helper", &["bash"], false);
+    assert!(named.contains("You are Research Helper."), "{named}");
+    assert!(!named.contains("did:"), "{named}");
+
+    let raw_did_empty_prompt = build_preamble("", "did:key:z6MkExample", &["bash"], false);
+    assert!(
+        raw_did_empty_prompt.contains("You are a helpful assistant."),
+        "{raw_did_empty_prompt}"
+    );
+    assert!(
+        !raw_did_empty_prompt.contains("did:key:z6MkExample"),
+        "{raw_did_empty_prompt}"
+    );
+
+    let unnamed_with_prompt = build_preamble("Custom prompt.", "", &["bash"], false);
+    assert!(
+        unnamed_with_prompt.contains("Custom prompt."),
+        "{unnamed_with_prompt}"
+    );
+    assert!(
+        !unnamed_with_prompt.contains("You are a helpful assistant."),
+        "{unnamed_with_prompt}"
+    );
+}

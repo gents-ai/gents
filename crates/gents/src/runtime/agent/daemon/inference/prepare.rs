@@ -462,24 +462,8 @@ where
         {
             match authored_prompt.rag_text() {
                 Some(prompt) => {
-                    let configuration_version = match &self.agent_config.configuration {
-                        gents_inference::resolved::ResolvedConfiguration::Documents(selection) => {
-                            selection
-                                .documents
-                                .iter()
-                                .find(|document| {
-                                    document.collection
-                                        == gents_store::collection::Collection::Agent
-                                })
-                                .map(|document| document.version.clone())
-                        }
-                        gents_inference::resolved::ResolvedConfiguration::Static => None,
-                    };
                     let recall_setting = gents_tools::memory::RecallSetting {
                         model_name: &self.agent_config.model_name,
-                        profile_id: self.agent_config.profile_id.as_deref(),
-                        backend_id: self.agent_config.backend_id.as_deref(),
-                        configuration_version: configuration_version.as_deref(),
                     };
                     match gents_tools::memory::inject(
                         &self.node,

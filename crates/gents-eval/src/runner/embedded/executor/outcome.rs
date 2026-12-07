@@ -360,12 +360,13 @@ fn expected_harness_inference(
     let backend = InferenceBackend::from_value(&with_node_did(&binding.backend, node_did))
         .context("decoding frozen trial InferenceBackend")?;
     let wire = gents_inference::backends::registry::backend_fields(&backend);
+    let _ = trial_id;
     let mut sampling: InferenceSampling = match &binding.sampling {
         Some(value) => serde_json::from_value(with_node_did(value, node_did))
             .context("decoding frozen trial InferenceSampling")?,
         None => InferenceSampling {
             node_did: node_did.to_owned(),
-            sampling_id: format!("eval-{trial_id}"),
+            sampling_id: format!("{node_did}:default-sampling"),
             ..Default::default()
         },
     };

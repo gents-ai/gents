@@ -82,7 +82,11 @@ pub(super) async fn install(
                 .cloned()
                 .with_context(|| format!("pack has no asset {path:?}"))
         },
-        &|name| std::env::var(name).ok(),
+        &|name| {
+            (!name.starts_with("GENTS_EVAL_") && name != "GENTS_IMAGE_COMMIT")
+                .then(|| std::env::var(name).ok())
+                .flatten()
+        },
         InstalledVia::Operator,
         Some(&provisioner),
     )
@@ -428,11 +432,12 @@ fn inference_plan(
     let mut backend = binding.backend.clone();
     own(&mut backend, "InferenceBackend", node_did)?;
 
+    let _ = trial_id;
     let mut sampling = match binding.sampling.clone() {
         Some(sampling) => sampling,
         None => serde_json::to_value(InferenceSampling {
             node_did: node_did.to_string(),
-            sampling_id: format!("eval-{trial_id}"),
+            sampling_id: format!("{node_did}:default-sampling"),
             ..Default::default()
         })?,
     };
@@ -508,7 +513,7 @@ async fn install_workspace_root(
         access,
         node_did,
         root,
-        Some("Eval trial workspace"),
+        None,
         true,
         reader_agents,
     )

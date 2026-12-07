@@ -2032,7 +2032,9 @@ fn tools_for_package(
                         _ => BashMode::Unrestricted,
                     },
                     execution_mode: match tool_package {
-                        ToolPackageArg::Write if cfg!(target_os = "macos") => {
+                        ToolPackageArg::Write
+                            if gents_session::workspace::sandbox::workspace_write_sandbox_enforced() =>
+                        {
                             Some(CommandExecutionMode::WorkspaceWrite)
                         }
                         ToolPackageArg::Write | ToolPackageArg::Yolo => {

@@ -320,6 +320,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     });
     let resolved_agent = Arc::new(gents_inference::resolved::ResolvedAgent {
         agent_did: agent_did.to_owned(),
+        display_name: None,
         node: runtime_node.clone(),
         agent_identity: agent.clone(),
         configuration: gents_inference::resolved::ResolvedConfiguration::Static,

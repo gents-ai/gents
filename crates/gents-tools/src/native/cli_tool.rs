@@ -73,10 +73,9 @@ impl ToolDyn for CliTool {
             deny_artifact_scope(call).map_err(LocalToolError::into_dispatch_error)?;
             let args: CliToolArgs = serde_json::from_str(&args).map_err(ToolError::JsonError)?;
             admit_argv_policy(&config, &args.argv).map_err(LocalToolError::into_dispatch_error)?;
-            let output = run_cli_command(call, &config, &args.argv)
+            run_cli_command(call, &config, &args.argv)
                 .await
-                .map_err(LocalToolError::into_dispatch_error)?;
-            serde_json::to_string(&output).map_err(ToolError::JsonError)
+                .map_err(LocalToolError::into_dispatch_error)
         })
     }
 }
@@ -149,9 +148,8 @@ async fn run_cli_command(
         Some(path) => {
             if !path.is_dir() {
                 return Err(anyhow::anyhow!(
-                    "working directory for tool '{}' is not a directory: {}",
-                    config.name,
-                    path.display()
+                    "working directory for tool '{}' is not a directory",
+                    config.name
                 )
                 .into());
             }
@@ -188,12 +186,11 @@ async fn run_cli_command(
     })
     .await;
 
-    render_cli_outcome(config, &cwd, argv, outcome, bounds.live_output.as_ref()).await
+    render_cli_outcome(config, argv, outcome, bounds.live_output.as_ref()).await
 }
 
 async fn render_cli_outcome(
     config: &CliToolConfig,
-    cwd: &std::path::Path,
     argv: &[String],
     outcome: ManagedExecOutcome,
     live_output: Option<&gents_loop::live_output::LiveToolOutputWriter>,
@@ -230,7 +227,7 @@ async fn render_cli_outcome(
     };
     let stdout = channel(&stdout_raw, config.max_output_chars);
     let stderr = channel(&stderr_raw, config.max_output_chars);
-    let command_line = std::iter::once(config.binary_path.display().to_string())
+    let command_line = std::iter::once(config.name.clone())
         .chain(argv.iter().cloned())
         .collect::<Vec<_>>()
         .join(" ");
@@ -240,8 +237,7 @@ async fn render_cli_outcome(
         None => String::new(),
     };
     head.push_str(&format!(
-        "cwd: {}\ncommand: {}\nexit_code: {}\n",
-        cwd.display(),
+        "command: {}\nexit_code: {}\n",
         command_line,
         exit_code
             .map(|code| code.to_string())

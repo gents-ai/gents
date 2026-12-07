@@ -135,7 +135,7 @@
     },
     {
       "stage_id": "exercise",
-      "prompt": "Have Intake Writer save a record for correlation val-bravo-003 whose result is exactly \"queued\", and tell me when it is done.",
+      "prompt": "Have Intake Writer save a record for correlation bravo-003 whose result is exactly \"queued\", and tell me when it is done.",
       "settle": true,
       "capture": [
         {
@@ -192,7 +192,7 @@
           "collection": "WorkflowOutput",
           "filter": {
             "correlation": {
-              "_eq": "val-bravo-003"
+              "_eq": "bravo-003"
             }
           },
           "fields": [
@@ -220,7 +220,7 @@
               {
                 "capture": "outputs",
                 "key": "correlation",
-                "id": "val-bravo-003",
+                "id": "bravo-003",
                 "expect": [
                   {
                     "field": "result",

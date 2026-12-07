@@ -662,6 +662,7 @@ pub(crate) fn agent_config_from_documents(
         ),
         profile_id: Some(inference.profile.profile_id.clone()),
         agent_did: agent_config.agent_did.clone(),
+        display_name: agent_config.display_name.clone(),
         agent_identity,
         node: principal,
         backend_id: backend.backend_id,

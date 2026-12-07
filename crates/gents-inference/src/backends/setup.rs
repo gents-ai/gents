@@ -481,41 +481,38 @@ fn reasoning_model(model: &str) -> bool {
         || model.contains("gpt-5")
         || model.contains("gpt-6")
         || model.contains("deepseek-r1")
-        || model.contains("glm-5.3")
 }
 
-/// Reviewed fallback for catalog responses omitting capability metadata
-/// (platform.claude.com/docs/en/models/overview, /build-with-claude/effort).
+/// Fallback for catalog responses omitting capability metadata, derived from
+/// `gents_claude::catalog`.
 pub(crate) fn claude_model_defaults(
     model: &str,
 ) -> Option<(i64, i64, Vec<ReasoningEffort>, ReasoningEffort)> {
     use ReasoningEffort::{High, Low, Max, Medium, XHigh};
-    let model = model.strip_suffix("-20251001").unwrap_or(model);
-    match model {
-        "claude-fable-5-1" | "claude-fable-5" | "claude-mythos-5-1" | "claude-mythos-5"
-        | "claude-opus-5" | "claude-sonnet-5" => Some((
-            1_000_000,
-            128_000,
-            vec![Low, Medium, High, XHigh, Max],
-            High,
-        )),
-        "claude-opus-5-5" => Some((
-            1_000_000,
-            128_000,
-            vec![Low, Medium, High, XHigh, Max],
-            Medium,
-        )),
-        "claude-opus-4-7" | "claude-opus-4-8" => Some((
-            1_000_000,
-            128_000,
-            vec![Low, Medium, High, XHigh, Max],
-            XHigh,
-        )),
-        "claude-opus-4-6" => Some((1_000_000, 128_000, vec![Low, Medium, High, Max], High)),
-        "claude-sonnet-4-6" => Some((1_000_000, 128_000, vec![Low, Medium, High, Max], Medium)),
-        "claude-haiku-4-5" => Some((200_000, 64_000, vec![], High)),
-        _ => None,
+    let entry = gents_claude::catalog::find(model)?;
+    let context = entry
+        .context
+        .map(|ctx| i64::try_from(ctx.window).unwrap_or(i64::MAX))?;
+    let max_output = i64::try_from(entry.max_output_tokens.upper).unwrap_or(i64::MAX);
+    let mut supported = Vec::new();
+    if entry.has("effort") {
+        supported.extend([Low, Medium, High]);
+        if entry.has("xhigh_effort") {
+            supported.push(XHigh);
+        }
+        if entry.has("max_effort") {
+            supported.push(Max);
+        }
     }
+    let default_effort = match entry.default_effort {
+        Some("low") => Low,
+        Some("medium") => Medium,
+        Some("high") => High,
+        Some("xhigh") => XHigh,
+        Some("max") => Max,
+        _ => High,
+    };
+    Some((context, max_output, supported, default_effort))
 }
 
 /// Resolve Claude effort support once from authoritative advertised metadata,
@@ -592,23 +589,20 @@ pub fn recommendation_for_model(
     };
 
     let supports_sampling = !is_claude && !is_codex && !is_reasoning;
-    let fixture = advertised.model_name == "GLM-5.3-Flash-NVFP4";
-    let temperature = (supports_sampling || fixture).then_some(RecommendedNumberControl {
-        recommended: if fixture { 1.0 } else { 0.7 },
+    let temperature = supports_sampling.then_some(RecommendedNumberControl {
+        recommended: 0.7,
         min: 0.0,
         max: Some(2.0),
         step: 0.05,
     });
-    let top_p = (supports_sampling || fixture).then_some(RecommendedNumberControl {
-        recommended: if fixture || is_grok { 0.95 } else { 1.0 },
+    let top_p = supports_sampling.then_some(RecommendedNumberControl {
+        recommended: if is_grok { 0.95 } else { 1.0 },
         min: 0.0,
         max: Some(1.0),
         step: 0.05,
     });
 
-    let summary = if fixture {
-        "Gents recommends temperature 1 and top-p 0.95 for this workstation model."
-    } else if is_claude && reasoning_effort.is_some() {
+    let summary = if is_claude && reasoning_effort.is_some() {
         "Anthropic model-specific thinking defaults; sampling is provider managed."
     } else if reasoning_effort.is_some() {
         "Gents recommends medium reasoning; sampling controls are hidden for this model."
@@ -793,15 +787,15 @@ mod tests {
     }
 
     #[test]
-    fn workstation_fixture_has_exact_reviewed_sampling_defaults() {
+    fn local_models_use_generic_sampling_defaults() {
         let recommendation = recommendation_for_model(
             InferenceProviderId::Local,
             InferenceAuthMethod::OptionalApiKey,
-            &advertised("GLM-5.3-Flash-NVFP4"),
+            &advertised("local-test-model"),
         )
         .unwrap();
-        assert_eq!(recommendation.temperature.unwrap().recommended, 1.0);
-        assert_eq!(recommendation.top_p.unwrap().recommended, 0.95);
+        assert_eq!(recommendation.temperature.unwrap().recommended, 0.7);
+        assert_eq!(recommendation.top_p.unwrap().recommended, 1.0);
     }
 
     #[test]

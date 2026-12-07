@@ -38,7 +38,7 @@
       "seed": {
         "collection": "WorkflowInput",
         "document": {
-          "correlation": "val-seed-006",
+          "correlation": "seed-006",
           "message": "process this"
         }
       },
@@ -50,7 +50,7 @@
           "collection": "WorkflowOutput",
           "filter": {
             "correlation": {
-              "_eq": "val-seed-006"
+              "_eq": "seed-006"
             }
           },
           "fields": [
@@ -74,7 +74,7 @@
               {
                 "capture": "outputs",
                 "key": "correlation",
-                "id": "val-seed-006",
+                "id": "seed-006",
                 "expect": [
                   {
                     "field": "result",
