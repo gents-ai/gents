@@ -31,7 +31,7 @@ function lineBoundsAt(
   return { start, end: lineBreak === -1 ? draft.length : lineBreak };
 }
 
-const SELECTOR_LINE = /^\s*\/[\w.-]*\s*$/;
+const SELECTOR_LINE = /^\s*\/[\w.:-]*\s*$/;
 
 /** The slash word being typed at the caret, on a line that only selectors
     precede, or null. */
@@ -41,7 +41,7 @@ export function slashQueryAt(
 ): { query: string; lineStart: number; lineEnd: number } | null {
   const { start, end } = lineBoundsAt(draft, caret);
   const line = draft.slice(start, end);
-  const match = /^\s*\/([\w.-]*)$/.exec(line.slice(0, caret - start));
+  const match = /^\s*\/([\w.:-]*)$/.exec(line.slice(0, caret - start));
   if (!match) {
     return null;
   }

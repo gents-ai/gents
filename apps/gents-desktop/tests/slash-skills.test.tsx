@@ -119,6 +119,18 @@ describe("slashSkillSuggestion", () => {
     );
     expect(applied.draft).toBe("/review-skill\nplan the work");
   });
+
+  it("suggests namespaced skills containing colons across leading selector lines", () => {
+    const namespaced: SkillView[] = [
+      ...skills,
+      { ...skills[0], skillId: "gents::pages", name: "Pages" },
+    ];
+    const typingNamespace = slashSkillSuggestion("/gents::p", 9, namespaced);
+    expect(typingNamespace?.items.map((s) => s.skillId)).toEqual(["gents::pages"]);
+
+    const secondLine = slashSkillSuggestion("/gents::pages\n/dep", 18, namespaced);
+    expect(secondLine?.items.map((s) => s.skillId)).toEqual(["deploy-skill"]);
+  });
 });
 
 describe("composer slash menu", () => {
