@@ -77,11 +77,13 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
             public_key,
             details,
         } => {
-            let revision = bulletin
-                .set_reader_with_revision(&namespace, device, Some(public_key.as_ref()))
+            let fence = bulletin
+                .set_reader_with_fence(&namespace, device, Some(public_key.as_ref()))
                 .await?;
             if details {
-                crate::print_json(&serde_json::json!({ "revision": revision }))?;
+                crate::print_json(
+                    &serde_json::json!({ "revision": fence.revision, "fence": fence }),
+                )?;
             }
         }
         BulletinCommand::RevokeReader {
@@ -89,17 +91,20 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
             device,
             details,
         } => {
-            let revision = bulletin
-                .set_reader_with_revision(&namespace, device, None)
+            let fence = bulletin
+                .set_reader_with_fence(&namespace, device, None)
                 .await?;
             if details {
-                crate::print_json(&serde_json::json!({ "revision": revision }))?;
+                crate::print_json(
+                    &serde_json::json!({ "revision": fence.revision, "fence": fence }),
+                )?;
             }
         }
         BulletinCommand::Seal {
             namespace,
             recipients,
             minimum_revision,
+            after,
             input,
             output,
         } => {
@@ -108,14 +113,20 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
                 "at most {MAX_RECIPIENTS} bulletin recipients are supported"
             );
             let plaintext = read_input(&input).await?;
-            let post = bulletin
-                .prepare_post_at_least(
-                    &namespace,
-                    &recipients,
-                    &plaintext,
-                    minimum_revision.map_or(0, std::num::NonZeroU64::get),
-                )
-                .await?;
+            let post = if let Some(fence) = after {
+                bulletin
+                    .prepare_post_after(&namespace, &recipients, &plaintext, &fence)
+                    .await?
+            } else {
+                bulletin
+                    .prepare_post_at_least(
+                        &namespace,
+                        &recipients,
+                        &plaintext,
+                        minimum_revision.map_or(0, std::num::NonZeroU64::get),
+                    )
+                    .await?
+            };
             write_private_file(output, Zeroizing::new(post.encode()?)).await?;
         }
         BulletinCommand::Publish { envelope, details } => {
@@ -132,18 +143,25 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
             post_id,
             reader,
             minimum_revision,
+            after,
             output,
         } => {
-            let plaintext = bulletin
-                .open_post_at_least(
-                    &namespace,
-                    &post_id,
-                    &reader.device,
-                    reader.version,
-                    minimum_revision.map_or(0, std::num::NonZeroU64::get),
-                )
-                .await?
-                .with_context(|| format!("no certified bulletin post {post_id}"))?;
+            let plaintext = if let Some(fence) = after {
+                bulletin
+                    .open_post_after(&namespace, &post_id, &reader.device, reader.version, &fence)
+                    .await?
+            } else {
+                bulletin
+                    .open_post_at_least(
+                        &namespace,
+                        &post_id,
+                        &reader.device,
+                        reader.version,
+                        minimum_revision.map_or(0, std::num::NonZeroU64::get),
+                    )
+                    .await?
+            }
+            .with_context(|| format!("no certified bulletin post {post_id}"))?;
             write_private_file(output, Zeroizing::new(plaintext)).await?;
         }
     }
