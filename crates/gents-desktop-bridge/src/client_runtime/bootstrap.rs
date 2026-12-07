@@ -69,6 +69,10 @@ impl ClientRuntime {
         if let Some(stages) = completed_stage {
             stages.send_replace("runtime_observation_ready");
         }
+        let inference_activity_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| anyhow::anyhow!("build inference activity client: {error}"))?;
         Ok(Self {
             owed: Default::default(),
             delivery_started: Default::default(),
@@ -81,6 +85,7 @@ impl ClientRuntime {
             options,
             node_identity,
             runtime_endpoints,
+            inference_activity_client,
             directory,
             stores,
             observer: tokio::sync::Mutex::new(Some(observer)),
