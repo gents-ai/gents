@@ -211,6 +211,27 @@ pub(crate) async fn outdated(args: PackOutdatedArgs) -> Result<()> {
 }
 
 pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> {
+    let (report, error) = update_report(args).await?;
+    crate::print_json(&report)?;
+    match error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+pub(crate) async fn update_value(args: PackUpdateArgs) -> Result<Value, PackChangeError> {
+    let (report, error) = update_report(args).await?;
+    match error {
+        Some(error) => Err(crate::request_helpers::pack_change_error_with_report(
+            error, report,
+        )),
+        None => Ok(report),
+    }
+}
+
+async fn update_report(
+    args: PackUpdateArgs,
+) -> Result<(Value, Option<PackChangeError>), PackChangeError> {
     if !args.move_pin_tools.is_empty() && args.package.is_none() {
         return Err(anyhow::anyhow!("--move-pin-tools requires a named pack").into());
     }
@@ -261,6 +282,14 @@ pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> 
             }));
             continue;
         }
+        // Preserve dependency-only installs as `explicit: false` (so they stay
+        // released with their last dependent) while keeping explicitly installed
+        // packs' `HomePackInstall` records current on disk.
+        let explicit = args.scope.graphql.is_none()
+            && gents_pack::pack::read_home_install(&home, &coordinate)
+                .ok()
+                .flatten()
+                .is_some();
         let install_args = PackInstallArgs {
             package: format!("{coordinate}@{latest}"),
             inference_slots: args.inference_slots.clone(),
@@ -272,14 +301,14 @@ pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> 
             force_rebind_concrete_did: false,
             registry: args.registry.clone(),
             drift: args.drift,
-            grant_authority: false,
+            grant_authority: args.grant_authority,
             wire: Vec::new(),
             expect_digest: None,
             root_agents: None,
             move_pin_tools: args.move_pin_tools.clone(),
-            explicit: false,
+            explicit,
         };
-        match crate::request_helpers::capture_report(super::install(install_args)).await {
+        match super::install_value(install_args).await {
             Ok(_) => updated.push(coordinate),
             Err(error) => {
                 failed.push(json!({ "pack": coordinate, "error": format!("{error:#}") }));
@@ -295,17 +324,19 @@ pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> 
     if !kept.is_empty() {
         report["kept"] = kept.into();
     }
-    crate::print_json(&report)?;
-    if let Some(error) = own_failure {
-        return Err(error);
-    }
-    if any_failed {
-        return Err(anyhow::anyhow!(
-            "updating failed for at least one pack; see \"failed\" in the report above"
+    let error = if let Some(error) = own_failure {
+        Some(error)
+    } else if any_failed {
+        Some(
+            anyhow::anyhow!(
+                "updating failed for at least one pack; see \"failed\" in the report above"
+            )
+            .into(),
         )
-        .into());
-    }
-    Ok(())
+    } else {
+        None
+    };
+    Ok((report, error))
 }
 
 #[cfg(test)]
@@ -426,6 +457,7 @@ mod tests {
             scope,
             registry: Some(registry_b),
             drift: crate::cli::PackDriftArgs::default(),
+            grant_authority: false,
         }))
         .await
         .expect("nothing should fail");
@@ -808,6 +840,7 @@ mod tests {
                 scope: scope.clone(),
                 registry: Some(registry),
                 drift: crate::cli::PackDriftArgs::default(),
+                grant_authority: false,
             }));
             async move { format!("{:#}", failed.await.expect_err("the update fails")) }
         };
@@ -930,6 +963,7 @@ mod tests {
                     scope,
                     registry: Some(registry),
                     drift: crate::cli::PackDriftArgs::default(),
+                    grant_authority: false,
                 }))
                 .await
                 .unwrap_or_else(|error| {

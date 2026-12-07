@@ -48,7 +48,22 @@ impl PackInstaller {
         let prepared = packs
             .prepare_documents(args, distribution, &dependencies, provisioner.as_ref())
             .await?;
-        let blockers = packs.install_blockers_for_prepared(distribution.manifest(), &prepared);
+        let grants_guard = std::sync::Arc::new(PackGrantsGuard::new(
+            self.core.held_grants().clone(),
+            self.core.node_did().to_owned(),
+            &prepared,
+        )?);
+        access
+            .transact_readonly("self_config.pack_tools_grants", |txn| {
+                let guard = grants_guard.clone();
+                Box::pin(async move { guard.check_in_txn(txn).await })
+            })
+            .await?;
+        let blockers = packs.install_blockers_for_prepared(
+            distribution.manifest(),
+            distribution.digest(),
+            &prepared,
+        );
         // Inference slot bindings pick provider accounts exactly like the
         // install lifecycle: every selected profile must be account-free or on
         // its provider's default account. Fence before the preview return or
@@ -103,12 +118,13 @@ impl PackInstaller {
             "pack plugins require operator authorization: {blockers:?}"
         );
         let (receipt, mut effective) = packs
-            .install_documents(
+            .install_documents_with_guard(
                 distribution,
                 &dependencies,
                 &prepared,
                 gents_pack::operations::pack::drift_policy(edited),
                 &gents_inference::resolved::ProviderProfilePolicy,
+                Some(grants_guard),
             )
             .await?;
         // Reader on a published root is the User's to grant, so an agent the
@@ -223,4 +239,215 @@ fn schema_summary(schema: &impl serde::Serialize) -> anyhow::Result<Value> {
         summary["field_deltas"] = schema["field_deltas"].clone();
     }
     Ok(summary)
+}
+
+/// Enforces `SelfConfig.keepsGrants` and `SelfConfig.reselectionKeepsGrants`
+/// over the effective pack graph (shipped `Tools`, `AgentContext`, and `Agent`
+/// rows across root + dependencies) inside the publication transaction.
+struct PackGrantsGuard {
+    held_grants: ops::OperatorGrants,
+    node_did: String,
+    shipped_tools: rapidhash::RapidHashMap<String, serde_json::Map<String, Value>>,
+    shipped_contexts: rapidhash::RapidHashMap<String, Option<String>>,
+    shipped_agents: Vec<(String, Option<String>)>,
+}
+
+impl PackGrantsGuard {
+    fn new(
+        held_grants: ops::OperatorGrants,
+        node_did: String,
+        prepared: &gents_pack::pack::PreparedDocumentPackInstall,
+    ) -> anyhow::Result<Self> {
+        let configs = std::iter::once(&prepared.config)
+            .chain(prepared.dependencies.iter().map(|dep| &dep.config));
+        let mut shipped_tools = rapidhash::RapidHashMap::default();
+        let mut shipped_contexts = rapidhash::RapidHashMap::default();
+        let mut shipped_agents = Vec::new();
+        for config in configs {
+            for tools in &config.tools {
+                let candidate = serde_json::to_value(tools)?
+                    .as_object()
+                    .cloned()
+                    .context("pack Tools document must serialize as a JSON object")?;
+                shipped_tools.insert(tools.tools_id.clone(), candidate);
+            }
+            for context in &config.contexts {
+                let tools_id = context
+                    .tools_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .map(ToOwned::to_owned);
+                shipped_contexts.insert(context.context_id.clone(), tools_id);
+            }
+            for agent in &config.agents {
+                let context_id = agent
+                    .context_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .map(ToOwned::to_owned);
+                shipped_agents.push((agent.agent_did.clone(), context_id));
+            }
+        }
+        Ok(Self {
+            held_grants,
+            node_did,
+            shipped_tools,
+            shipped_contexts,
+            shipped_agents,
+        })
+    }
+
+    async fn read_doc_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        collection: gents_store::collection::Collection,
+        id: &str,
+    ) -> anyhow::Result<Option<serde_json::Map<String, Value>>> {
+        Ok(
+            gents_documents::read_desired_state_record_in_txn(txn, collection, &self.node_did, id)
+                .await?
+                .and_then(|(_, value)| value.as_object().cloned()),
+        )
+    }
+
+    async fn effective_tools_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        tools_id: Option<&str>,
+    ) -> anyhow::Result<Option<serde_json::Map<String, Value>>> {
+        let Some(id) = tools_id.filter(|id| !id.is_empty()) else {
+            return Ok(None);
+        };
+        if let Some(shipped) = self.shipped_tools.get(id) {
+            return Ok(Some(shipped.clone()));
+        }
+        self.read_doc_in_txn(txn, gents_store::collection::Collection::Tools, id)
+            .await
+    }
+
+    async fn stored_context_tools_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        context_id: Option<&str>,
+    ) -> anyhow::Result<Option<serde_json::Map<String, Value>>> {
+        let Some(id) = context_id.filter(|id| !id.is_empty()) else {
+            return Ok(None);
+        };
+        let Some(context) = self
+            .read_doc_in_txn(txn, gents_store::collection::Collection::AgentContext, id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let tools_id = context
+            .get("tools_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty());
+        match tools_id {
+            Some(tid) => {
+                self.read_doc_in_txn(txn, gents_store::collection::Collection::Tools, tid)
+                    .await
+            }
+            None => Ok(None),
+        }
+    }
+
+    async fn effective_context_tools_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        context_id: Option<&str>,
+    ) -> anyhow::Result<Option<serde_json::Map<String, Value>>> {
+        let Some(id) = context_id.filter(|id| !id.is_empty()) else {
+            return Ok(None);
+        };
+        let tools_id = if let Some(shipped_tid) = self.shipped_contexts.get(id) {
+            shipped_tid.clone()
+        } else {
+            self.read_doc_in_txn(txn, gents_store::collection::Collection::AgentContext, id)
+                .await?
+                .and_then(|ctx| {
+                    ctx.get("tools_id")
+                        .and_then(Value::as_str)
+                        .filter(|tid| !tid.is_empty())
+                        .map(ToOwned::to_owned)
+                })
+        };
+        self.effective_tools_in_txn(txn, tools_id.as_deref()).await
+    }
+
+    async fn check_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    ) -> anyhow::Result<()> {
+        for (tools_id, candidate) in &self.shipped_tools {
+            let stored = self
+                .read_doc_in_txn(txn, gents_store::collection::Collection::Tools, tools_id)
+                .await?;
+            ops::guard_tools_keep_grants(&self.held_grants, stored.as_ref(), candidate)?;
+        }
+        for (context_id, after_tools_id) in &self.shipped_contexts {
+            let stored = self
+                .read_doc_in_txn(
+                    txn,
+                    gents_store::collection::Collection::AgentContext,
+                    context_id,
+                )
+                .await?;
+            let before_tools_id = stored
+                .as_ref()
+                .and_then(|doc| doc.get("tools_id"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty());
+            if before_tools_id != after_tools_id.as_deref() {
+                let before_tools = match before_tools_id {
+                    Some(tid) => {
+                        self.read_doc_in_txn(txn, gents_store::collection::Collection::Tools, tid)
+                            .await?
+                    }
+                    None => None,
+                };
+                let after_tools = self
+                    .effective_tools_in_txn(txn, after_tools_id.as_deref())
+                    .await?;
+                ops::reselection_keeps_grants(
+                    &self.held_grants,
+                    before_tools.as_ref(),
+                    after_tools.as_ref(),
+                )?;
+            }
+        }
+        for (agent_did, after_context_id) in &self.shipped_agents {
+            let stored = self
+                .read_doc_in_txn(txn, gents_store::collection::Collection::Agent, agent_did)
+                .await?;
+            let before_context_id = stored
+                .as_ref()
+                .and_then(|doc| doc.get("context_id"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty());
+            if before_context_id != after_context_id.as_deref() {
+                let before_tools = self
+                    .stored_context_tools_in_txn(txn, before_context_id)
+                    .await?;
+                let after_tools = self
+                    .effective_context_tools_in_txn(txn, after_context_id.as_deref())
+                    .await?;
+                ops::reselection_keeps_grants(
+                    &self.held_grants,
+                    before_tools.as_ref(),
+                    after_tools.as_ref(),
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl gents_pack::pack::DocumentGraphGuard for PackGrantsGuard {
+    fn check_in_txn<'a>(
+        &'a self,
+        txn: &'a gents_store::config_client::ConfigApplyTxn<'a>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send + 'a>> {
+        Box::pin(Self::check_in_txn(self, txn))
+    }
 }

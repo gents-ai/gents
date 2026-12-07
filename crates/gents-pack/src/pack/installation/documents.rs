@@ -1408,14 +1408,57 @@ async fn prepare_document_pack_install_inner(
                 .map(|dependency| (dependency.coordinate.clone(), &dependency.config)),
         )
         .collect();
-    for tools in &config.tools {
-        crate::pack::job_admission::pack_job_block_admissible(
-            tools,
-            &manifest.metadata,
-            &coordinate,
-            &shipped,
-            recorded_via,
-        )?;
+    let deps_by_coord: BTreeMap<&str, &[String]> = std::iter::once((
+        coordinate.as_str(),
+        manifest.metadata.dependencies.as_slice(),
+    ))
+    .chain(prepared_dependencies.iter().map(|dependency| {
+        (
+            dependency.coordinate.as_str(),
+            dependency.manifest.metadata.dependencies.as_slice(),
+        )
+    }))
+    .collect();
+    let closure_for = |root_coord: &str| -> Vec<(String, &PackConfig)> {
+        let mut reachable = std::collections::BTreeSet::new();
+        let mut stack = vec![root_coord];
+        while let Some(next) = stack.pop() {
+            if !reachable.insert(next) {
+                continue;
+            }
+            if let Some(children) = deps_by_coord.get(next) {
+                for child in *children {
+                    stack.push(child.as_str());
+                }
+            }
+        }
+        shipped
+            .iter()
+            .filter(|(coord, _)| reachable.contains(coord.as_str()))
+            .cloned()
+            .collect()
+    };
+    for (pack_coord, pack_meta, pack_config) in
+        std::iter::once((coordinate.as_str(), &manifest.metadata, &config)).chain(
+            prepared_dependencies.iter().map(|dependency| {
+                (
+                    dependency.coordinate.as_str(),
+                    &dependency.manifest.metadata,
+                    &dependency.config,
+                )
+            }),
+        )
+    {
+        let closure = closure_for(pack_coord);
+        for tools in &pack_config.tools {
+            crate::pack::job_admission::pack_job_block_admissible(
+                tools,
+                pack_meta,
+                pack_coord,
+                &closure,
+                recorded_via,
+            )?;
+        }
     }
     let mut shipped_digests = BTreeMap::new();
     let pinned = std::iter::once(&config)
@@ -1673,6 +1716,23 @@ fn plugin_references_resolve(
     Ok(Ok(()))
 }
 
+/// Pre-commit validation hook executed inside the document-graph publication
+/// transaction (including on conflict rebuilds).
+pub trait DocumentGraphGuard: Send + Sync {
+    fn check_in_txn<'a>(
+        &'a self,
+        txn: &'a gents_store::config_client::ConfigApplyTxn<'a>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>>;
+}
+
+/// Options controlling an install of a prepared document pack graph.
+pub struct DocumentPackInstallOptions {
+    pub grant_authority: bool,
+    pub installed_via: InstalledVia,
+    pub policy: DocumentGraphPolicy,
+    pub guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
+}
+
 pub async fn install_prepared_document_pack(
     target: &InstallTarget<'_>,
     archive: &PackArchive,
@@ -1682,24 +1742,59 @@ pub async fn install_prepared_document_pack(
     installed_via: InstalledVia,
     policy: DocumentGraphPolicy,
 ) -> Result<InstallReport> {
+    install_prepared_document_pack_with_options(
+        target,
+        archive,
+        dependency_archives,
+        prepared,
+        DocumentPackInstallOptions {
+            grant_authority,
+            installed_via,
+            policy,
+            guard: None,
+        },
+    )
+    .await
+}
+
+pub async fn install_prepared_document_pack_with_options(
+    target: &InstallTarget<'_>,
+    archive: &PackArchive,
+    dependency_archives: &[&PackArchive],
+    prepared: &PreparedDocumentPackInstall,
+    options: DocumentPackInstallOptions,
+) -> Result<InstallReport> {
+    let DocumentPackInstallOptions {
+        grant_authority,
+        installed_via,
+        policy,
+        guard,
+    } = options;
     let InstallTarget {
         access,
         owner,
         plugin_home,
     } = *target;
     let plugin_home = plugin_home.map(crate::plugin::store::StoreWriter::home);
+    let coordinate = format!(
+        "{}/{}",
+        archive.manifest().metadata.namespace,
+        archive.manifest().name
+    );
     crate::pack::command_authority::require_command_task_grant(
         access,
         owner,
-        &format!(
-            "{}/{}",
-            archive.manifest().metadata.namespace,
-            archive.manifest().name
-        ),
+        &coordinate,
         prepared,
         grant_authority,
     )
     .await?;
+    crate::operations::pack::require_privileged_tools_grant(
+        &coordinate,
+        archive.digest(),
+        prepared,
+        grant_authority,
+    )?;
     anyhow::ensure!(
         document_ux_install_allowed(
             !archive.manifest().metadata.ux.is_empty(),
@@ -1795,13 +1890,12 @@ pub async fn install_prepared_document_pack(
         }
     }
     let (reports, plugins) = match install_document_graph_with_finality(
-        target.access,
-        target.owner,
+        target,
         stages,
         policy,
-        target.plugin_home,
         grant_authority,
         prepared.node_binding.clone(),
+        guard,
     )
     .await
     {
@@ -1972,13 +2066,12 @@ pub async fn install_prepared_document_graph_with_finality(
     let stages = document_graph_stages(archive, prepared, explicit)
         .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
     let (reports, plugins) = install_document_graph_with_finality(
-        target.access,
-        target.owner,
+        target,
         stages,
         policy,
-        target.plugin_home,
         consent,
         prepared.node_binding.clone(),
+        None,
     )
     .await?;
     let report = assemble_document_graph_report(prepared, reports)
@@ -2411,19 +2504,29 @@ pub(super) async fn install_document_graph(
     ),
     PackChangeError,
 > {
-    install_document_graph_with_finality(access, owner, stages, policy, home, consent, node_binding)
-        .await
-        .map_err(|(error, _)| *error)
+    install_document_graph_with_finality(
+        &InstallTarget {
+            access,
+            owner,
+            plugin_home: home,
+        },
+        stages,
+        policy,
+        consent,
+        node_binding,
+        None,
+    )
+    .await
+    .map_err(|(error, _)| *error)
 }
 
 pub(super) async fn install_document_graph_with_finality(
-    access: &ConfigAccess,
-    owner: &str,
+    target: &InstallTarget<'_>,
     stages: Vec<DocumentPackStage>,
     policy: DocumentGraphPolicy,
-    home: Option<&crate::plugin::store::StoreWriter>,
     consent: bool,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
+    guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
 ) -> std::result::Result<
     (
         Vec<InstallReport>,
@@ -2431,9 +2534,9 @@ pub(super) async fn install_document_graph_with_finality(
     ),
     (Box<PackChangeError>, bool),
 > {
-    let access = access.clone();
-    let owner = owner.to_owned();
-    let home = home.cloned();
+    let access = target.access.clone();
+    let owner = target.owner.to_owned();
+    let home = target.plugin_home.cloned();
     tokio::spawn(async move {
         let documents = stages
             .iter()
@@ -2544,7 +2647,11 @@ pub(super) async fn install_document_graph_with_finality(
                 let node_binding = node_binding.clone();
                 let reused_plugins = reused_plugins.clone();
                 let node_owner = owner.to_owned();
+                let guard = guard.clone();
                 Box::pin(async move {
+                    if let Some(guard) = &guard {
+                        guard.check_in_txn(txn).await?;
+                    }
                     txn.stage_plugin_delete_roots(
                         &previous_plugins
                             .iter()

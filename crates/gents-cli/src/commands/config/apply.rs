@@ -16,7 +16,7 @@ pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
 
     let schemas =
-        gents_pack::pack::schema_apply::apply_pack_schemas_if_present(&access, &args.root)
+        gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(&access, &args.root)
             .await
             .context("config apply: pack-local schemas/")?;
 
@@ -35,7 +35,7 @@ pub(super) async fn config_apply(args: ConfigApplyArgs) -> Result<()> {
     if report
         .schemas
         .as_ref()
-        .is_some_and(gents_pack::pack::schema_apply::PackSchemaPhase::changed)
+        .is_some_and(gents_pack::pack::collection_ownership::PackSchemaPhase::changed)
         && report.status == "noop"
     {
         report.status = "applied";

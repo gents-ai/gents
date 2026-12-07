@@ -582,13 +582,22 @@ fn narrow_manifold_never_widens_past_what_the_plugin_declared() {
         fs: FsAccess::ReadOnly(vec![PathBuf::from("/a")]),
         ..Manifold::sealed()
     };
-    let granted = narrow_manifold(&declared, &Manifold::open());
+    let wider = Manifold {
+        fs: FsAccess::ReadWrite(vec![PathBuf::from("/a"), PathBuf::from("/b")]),
+        ..Manifold::open()
+    };
+    let granted = narrow_manifold(&declared, &wider);
     assert_eq!(
         granted.fs,
         FsAccess::ReadOnly(vec![PathBuf::from("/a")]),
         "a wider ceiling must never widen the plugin's own declared grant"
     );
     assert!(!granted.crypto, "the plugin never declared crypto");
+    assert_eq!(
+        narrow_manifold(&declared, &Manifold::open()).fs,
+        FsAccess::None,
+        "an empty-vec FsAccess ceiling is never a wildcard"
+    );
 }
 
 #[test]
@@ -927,4 +936,34 @@ fn a_failed_second_run_script_call_does_not_hand_back_the_first_answer() {
         "{}",
         outcome.diagnostics
     );
+}
+
+#[test]
+fn empty_fs_access_is_refused_by_plugin_validation_and_gents_home_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join(".gents");
+    std::fs::create_dir_all(home.join("nested")).unwrap();
+    for fs in [
+        afterburner_core::manifold::FsAccess::ReadOnly(vec![]),
+        afterburner_core::manifold::FsAccess::ReadWrite(vec![]),
+    ] {
+        let mut decl = importing_plugin(false);
+        let mut manifold = Manifold::sealed();
+        manifold.fs = fs;
+        decl.manifold = Some(serde_json::to_value(&manifold).unwrap());
+        let err = decl.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("no roots"),
+            "unexpected error: {err:#}"
+        );
+    }
+    let mut home_manifold = Manifold::sealed();
+    home_manifold.fs = afterburner_core::manifold::FsAccess::ReadOnly(vec![home.join("nested")]);
+    let err = check_fs_roots_outside_home(&home_manifold, &home).unwrap_err();
+    assert!(err.to_string().contains("gents home"), "{err:#}");
+    let outside = dir.path().join("workspace");
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut ok_manifold = Manifold::sealed();
+    ok_manifold.fs = afterburner_core::manifold::FsAccess::ReadOnly(vec![outside]);
+    check_fs_roots_outside_home(&ok_manifold, &home).unwrap();
 }

@@ -1,4 +1,4 @@
-mod bind;
+pub(crate) mod bind;
 mod build;
 mod dirs;
 mod install;

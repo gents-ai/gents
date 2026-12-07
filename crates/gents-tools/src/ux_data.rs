@@ -225,6 +225,41 @@ pub async fn call(home: &Path, access: &ConfigAccess, request: UxDataCall) -> Re
     Ok(json!({ "kind": kind, "output": output }))
 }
 
+/// Executes one declared read-only query tool without ever touching a write
+/// declaration, closing the TOCTOU gap between checking a tool's kind and
+/// executing it.
+pub async fn call_query(home: &Path, access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
+    let declaration = watch_declaration(home, access, &request).await?;
+    execute_query_declaration(access, &request, &declaration).await
+}
+
+async fn execute_query_declaration(
+    access: &ConfigAccess,
+    request: &UxDataCall,
+    decl: &QueryToolDecl,
+) -> Result<Value> {
+    let args = args_object(request.args.clone())?;
+    let tool = BoundedQueryTool::new(access.clone(), decl.clone())
+        .declared_by(Some(request.surface.clone()))
+        .with_visible_surface_owner(request.node_did.clone());
+    let output = Tool::call(
+        &tool,
+        BoundedQueryParams(args),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await?;
+    let output: Value = serde_json::from_str(&output)
+        .with_context(|| format!("tool {:?} answered something other than JSON", request.tool))?;
+    tracing::info!(
+        ux = %request.ux,
+        surface = %request.surface,
+        tool = %request.tool,
+        kind = "query",
+        "ux data query call"
+    );
+    Ok(json!({ "kind": "query", "output": output }))
+}
+
 async fn watch_declaration(
     home: &Path,
     access: &ConfigAccess,
@@ -292,7 +327,8 @@ impl UxDataWatch {
                     == self.declaration,
                 "pack data declaration changed; reconnect the observation"
             );
-            let current = call(&self.home, &self.access, self.request.clone()).await?;
+            let current =
+                execute_query_declaration(&self.access, &self.request, &self.declaration).await?;
             anyhow::ensure!(
                 watch_declaration(&self.home, &self.access, &self.request).await?
                     == self.declaration,
@@ -306,11 +342,13 @@ impl UxDataWatch {
     }
 }
 
-/// The caller must authenticate the runtime Node DID as operator. Subscription
-/// precedes the initial read so a concurrent change remains pending for the next read.
+/// Subscription precedes the initial read so a concurrent change remains pending
+/// for the next read. Callers must pass the authenticated caller's `ConfigAccess`
+/// (User DID) rather than escalating to the Node DID.
 pub async fn watch_local(
     home: &Path,
     node: Arc<defra_node::Node>,
+    access: ConfigAccess,
     request: UxDataCall,
 ) -> Result<UxDataWatch> {
     let node_did = node
@@ -320,7 +358,6 @@ pub async fn watch_local(
         node_did == request.node_did,
         "selected node does not own this runtime"
     );
-    let access = ConfigAccess::local_as(node.clone(), identity::Did::new(node_did)?);
     let declaration = watch_declaration(home, &access, &request).await?;
     let changes = gents_store::subscription_source::subscribe_collections(
         &node,
@@ -330,7 +367,7 @@ pub async fn watch_local(
             "Page",
         ],
     )?;
-    let last = call(home, &access, request.clone()).await?;
+    let last = execute_query_declaration(&access, &request, &declaration).await?;
     anyhow::ensure!(
         watch_declaration(home, &access, &request).await? == declaration,
         "pack data declaration changed; reconnect the observation"

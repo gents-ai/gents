@@ -461,7 +461,11 @@ pub(super) fn installed(
     let title = format!("Install {pack}");
     match done {
         Ok(_) => Update::Notice(format!("Installed {pack}")),
-        Err(refusal @ PackChangeError::Grant(GrantError::Ungranted { .. })) => {
+        Err(
+            refusal @ PackChangeError::Grant(
+                GrantError::Ungranted { .. } | GrantError::PrivilegedTools { .. },
+            ),
+        ) => {
             let allow = vec![
                 row(" Allow it?".to_string(), Tone::Label),
                 choice(" Allow", install(edited, true, slots)),

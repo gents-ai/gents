@@ -1392,9 +1392,12 @@ async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindin
     )
     .unwrap();
     assert!(
-        crate::pack::schema_apply::apply_pack_schemas_if_present(&node_access, orphan_dir.path())
-            .await
-            .is_err(),
+        crate::pack::collection_ownership::apply_pack_schemas_if_present(
+            &node_access,
+            orphan_dir.path(),
+        )
+        .await
+        .is_err(),
         "conflicting schema must fail during preview"
     );
     assert!(

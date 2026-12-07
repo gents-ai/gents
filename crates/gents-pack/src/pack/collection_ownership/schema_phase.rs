@@ -21,9 +21,9 @@ pub struct SchemaInput {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SchemaApplyFileResult {
-    path: String,
-    status: &'static str,
-    collections: Vec<String>,
+    pub(super) path: String,
+    pub(super) status: &'static str,
+    pub(super) collections: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,21 +53,6 @@ impl PackSchemaPhase {
                 .patch_files
                 .iter()
                 .any(|patch| patch.status != "already_exists")
-    }
-
-    pub fn mark_published(&mut self, published: &[String]) {
-        if published.is_empty() {
-            return;
-        }
-        for file in &mut self.schema_files {
-            if file
-                .collections
-                .iter()
-                .any(|collection| published.contains(collection))
-            {
-                file.status = "applied";
-            }
-        }
     }
 }
 
@@ -411,9 +396,17 @@ async fn apply_sdl_file(
 async fn apply_patch_file(access: &ConfigAccess, path: &Path) -> Result<SchemaApplyPatchResult> {
     let raw = fs::read_to_string(path)
         .with_context(|| format!("reading schema patch {}", path.display()))?;
+    apply_patch_raw(access, &path.display().to_string(), &raw).await
+}
+
+pub(super) async fn apply_patch_raw(
+    access: &ConfigAccess,
+    path_label: &str,
+    raw: &str,
+) -> Result<SchemaApplyPatchResult> {
     let patch = normalize_patch_value(
-        serde_json::from_str::<Value>(&raw)
-            .with_context(|| format!("parsing schema patch JSON {}", path.display()))?,
+        serde_json::from_str::<Value>(raw)
+            .with_context(|| format!("parsing schema patch JSON {path_label}"))?,
     )?;
     let collection = collection_name_from_patch(&patch)?;
     let field_adds = additive_field_ops(&collection, &patch)?;
@@ -423,7 +416,7 @@ async fn apply_patch_file(access: &ConfigAccess, path: &Path) -> Result<SchemaAp
         filter_existing_field_adds(&patch, &field_adds, &existing_fields)?;
     if patch_to_apply.as_array().is_some_and(Vec::is_empty) {
         return Ok(SchemaApplyPatchResult {
-            path: path.display().to_string(),
+            path: path_label.to_owned(),
             status: "already_exists",
             collection: collection.clone(),
             applied_fields,
@@ -441,7 +434,7 @@ async fn apply_patch_file(access: &ConfigAccess, path: &Path) -> Result<SchemaAp
         .map(str::to_owned);
 
     Ok(SchemaApplyPatchResult {
-        path: path.display().to_string(),
+        path: path_label.to_owned(),
         status: "applied",
         collection,
         applied_fields,
@@ -506,6 +499,7 @@ pub(crate) fn parse_and_validate_patch_targets(
             }
         }
     }
+    additive_field_ops(&collection, &patch)?;
     Ok((patch, collection))
 }
 
@@ -543,19 +537,28 @@ fn additive_field_ops(collection: &str, patch: &Value) -> Result<Vec<FieldAdd>> 
     let ops = patch
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("schema patch must be a JSON Patch array"))?;
-    let mut fields = Vec::new();
+    anyhow::ensure!(
+        !ops.is_empty(),
+        "schema patch must contain at least one operation"
+    );
+    let expected_path = format!("/{collection}/Fields/-");
+    let mut fields = Vec::with_capacity(ops.len());
     for (index, op) in ops.iter().enumerate() {
         let op_name = op.get("op").and_then(Value::as_str).unwrap_or_default();
         let path = op.get("path").and_then(Value::as_str).unwrap_or_default();
-        if op_name != "add" || path != format!("/{collection}/Fields/-") {
-            return Ok(Vec::new());
-        }
+        anyhow::ensure!(
+            op_name == "add" && path == expected_path,
+            "pack schema patches support only additive field operations (op \"add\" at {expected_path:?}); got op {op_name:?} at {path:?}. Nothing was published"
+        );
         let Some(name) = op
             .get("value")
             .and_then(|value| value.get("Name"))
             .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
         else {
-            return Ok(Vec::new());
+            anyhow::bail!(
+                "pack schema patch add operation at index {index} must carry a non-empty field Name. Nothing was published"
+            );
         };
         fields.push(FieldAdd {
             index,

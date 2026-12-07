@@ -247,7 +247,14 @@ pub fn declared_environment(manifold: &Manifold) -> serde_json::Value {
 }
 
 pub fn manifold_within(requested: &Manifold, granted: &Manifold) -> bool {
-    super::narrow_manifold(requested, granted) == *requested
+    if !super::fs_access_servable(&requested.fs) || !super::fs_access_servable(&granted.fs) {
+        return false;
+    }
+    let canonical = Manifold {
+        fs: super::canonical_fs_access(&requested.fs),
+        ..requested.clone()
+    };
+    super::narrow_manifold(requested, granted) == canonical
 }
 
 pub fn describe_manifold(manifold: &Manifold) -> Option<String> {
@@ -333,6 +340,10 @@ fn paths_list(paths: &[std::path::PathBuf]) -> String {
 pub enum GrantError {
     #[error("plugin {plugin} asks for {asks}; install it with --grant-authority to allow that")]
     Ungranted { plugin: String, asks: String },
+    #[error(
+        "{coordinate} ships privileged Tools fields ({summary}). Nothing was installed. Install it with --grant-authority to allow that"
+    )]
+    PrivilegedTools { coordinate: String, summary: String },
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
 }
@@ -382,6 +393,86 @@ pub fn limits_consented(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fs_narrowing_matches_the_lean_model() {
+        use afterburner_core::manifold::FsAccess;
+        use gents_lean_vocab::families::plugin_grant_declaration_fs_narrowing::{
+            self as family, FsNarrowOutput, FsShape,
+        };
+        use std::path::PathBuf;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum FsMode {
+            None,
+            ReadOnly,
+            ReadWrite,
+        }
+
+        let to_fs = |shape: &FsShape<FsMode>| -> FsAccess {
+            let roots: Vec<PathBuf> = shape
+                .roots
+                .iter()
+                .map(|r| PathBuf::from(format!("/root/{r}")))
+                .collect();
+            match shape.mode {
+                FsMode::None => FsAccess::None,
+                FsMode::ReadOnly => FsAccess::ReadOnly(roots),
+                FsMode::ReadWrite => FsAccess::ReadWrite(roots),
+            }
+        };
+        let from_fs = |fs: &FsAccess| -> FsShape<FsMode> {
+            let parse = |roots: &[PathBuf]| -> Vec<u64> {
+                roots
+                    .iter()
+                    .map(|p| {
+                        p.to_str()
+                            .unwrap()
+                            .strip_prefix("/root/")
+                            .unwrap()
+                            .parse::<u64>()
+                            .unwrap()
+                    })
+                    .collect()
+            };
+            match fs {
+                FsAccess::None => FsShape {
+                    mode: FsMode::None,
+                    roots: Vec::new(),
+                },
+                FsAccess::ReadOnly(roots) => FsShape {
+                    mode: FsMode::ReadOnly,
+                    roots: parse(roots),
+                },
+                FsAccess::ReadWrite(roots) => FsShape {
+                    mode: FsMode::ReadWrite,
+                    roots: parse(roots),
+                },
+            }
+        };
+
+        family::replay::<FsMode>(|input| {
+            let declared_fs = to_fs(&input.declared);
+            let ceiling_fs = to_fs(&input.ceiling);
+            let declared = Manifold {
+                fs: declared_fs.clone(),
+                ..Manifold::sealed()
+            };
+            let ceiling = Manifold {
+                fs: ceiling_fs,
+                ..Manifold::sealed()
+            };
+            let narrowed = crate::plugin::narrow_manifold(&declared, &ceiling);
+            let within = manifold_within(&declared, &ceiling);
+            let declared_servable = crate::plugin::fs_access_servable(&declared_fs);
+            FsNarrowOutput {
+                narrowed: from_fs(&narrowed.fs),
+                within,
+                declared_servable,
+            }
+        });
+    }
 
     #[test]
     fn declared_environment_identifies_runtime_scope_without_reading_values() {

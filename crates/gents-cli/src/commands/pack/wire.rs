@@ -9,7 +9,7 @@ use gents_store::config_client::ConfigAccess;
 
 use crate::cli::{PackApproveArgs, PackWireArgs};
 
-pub(crate) async fn wire(args: PackWireArgs) -> Result<()> {
+pub(crate) async fn wire_value(args: PackWireArgs) -> Result<serde_json::Value> {
     let (access, owner) = super::resolve_scope_owner(&args.scope).await?;
     let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
     let request = WireRequest {
@@ -36,17 +36,19 @@ pub(crate) async fn wire(args: PackWireArgs) -> Result<()> {
         }
         _ => None,
     };
-    crate::print_json(
-        &wire_in_planned(
-            &access,
-            &owner,
-            &home,
-            &request,
-            plan,
-            gents_host::http::pack_wire_client::SIGNERS,
-        )
-        .await?,
+    wire_in_planned(
+        &access,
+        &owner,
+        &home,
+        &request,
+        plan,
+        gents_host::http::pack_wire_client::SIGNERS,
     )
+    .await
+}
+
+pub(crate) async fn wire(args: PackWireArgs) -> Result<()> {
+    crate::print_json(&wire_value(args).await?)
 }
 
 /// `gents config pack approve`: the client resolves the pack itself and
