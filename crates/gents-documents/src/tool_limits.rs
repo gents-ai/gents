@@ -26,6 +26,64 @@ pub fn resolve_instruction_chars(configured: Option<i64>) -> usize {
         .unwrap_or(DEFAULT_MAX_INSTRUCTION_CHARS)
         .min(MAX_CONFIGURED_INSTRUCTION_CHARS)
 }
+/// Facts a memory search keeps when neither the call nor the Tools document
+/// sets a count.
+pub const DEFAULT_MEMORY_TOP_K: usize = 8;
+/// Bound one memory search so its result cannot fill a tool response.
+pub const MAX_MEMORY_TOP_K: usize = 50;
+pub const DEFAULT_MEMORY_FACT_CHARS: usize = 2_400;
+pub const DEFAULT_MEMORY_EXPERIENCE_CHARS: usize = 1_600;
+/// Limit configured recall so stored memory cannot consume the context before
+/// the request is assembled.
+pub const MAX_CONFIGURED_MEMORY_RECALL_CHARS: usize = 32_000;
+
+/// A Tools document's `built_ins.memory_recall`, resolved: unset fields take
+/// their defaults, and a value validation would reject never exceeds its
+/// maximum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryRecallLimits {
+    pub inject: bool,
+    pub top_k: usize,
+    pub max_fact_chars: usize,
+    pub max_experience_chars: usize,
+}
+
+impl Default for MemoryRecallLimits {
+    fn default() -> Self {
+        Self::resolve(None)
+    }
+}
+
+impl MemoryRecallLimits {
+    pub fn resolve(configured: Option<&crate::MemoryRecall>) -> Self {
+        fn bounded(value: Option<i64>, default: usize, maximum: usize) -> usize {
+            value
+                .and_then(|value| usize::try_from(value).ok())
+                .filter(|value| *value > 0)
+                .unwrap_or(default)
+                .min(maximum)
+        }
+        Self {
+            inject: configured.and_then(|recall| recall.inject).unwrap_or(false),
+            top_k: bounded(
+                configured.and_then(|recall| recall.top_k),
+                DEFAULT_MEMORY_TOP_K,
+                MAX_MEMORY_TOP_K,
+            ),
+            max_fact_chars: bounded(
+                configured.and_then(|recall| recall.max_fact_chars),
+                DEFAULT_MEMORY_FACT_CHARS,
+                MAX_CONFIGURED_MEMORY_RECALL_CHARS,
+            ),
+            max_experience_chars: bounded(
+                configured.and_then(|recall| recall.max_experience_chars),
+                DEFAULT_MEMORY_EXPERIENCE_CHARS,
+                MAX_CONFIGURED_MEMORY_RECALL_CHARS,
+            ),
+        }
+    }
+}
+
 pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 120;
 
 /// Default wait when neither the call nor the Tools group sets one; the

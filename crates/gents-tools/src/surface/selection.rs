@@ -56,6 +56,8 @@ pub struct ResolvedToolSelection {
     pub background_limit: gents_protocol::job::BackgroundLimit,
     pub enable_session_history_tool: bool,
     pub enable_memory_tool: bool,
+    /// `built_ins.memory_recall`, resolved.
+    pub memory_recall: gents_documents::tool_limits::MemoryRecallLimits,
     pub enable_external_import_tool: bool,
     pub enable_schema_tool: bool,
     pub enable_p2p_tool: bool,
@@ -102,6 +104,7 @@ impl Default for ResolvedToolSelection {
             background_limit: Default::default(),
             enable_session_history_tool: true,
             enable_memory_tool: false,
+            memory_recall: gents_documents::tool_limits::MemoryRecallLimits::default(),
             enable_external_import_tool: false,
             enable_schema_tool: false,
             enable_p2p_tool: false,
@@ -259,6 +262,9 @@ impl ResolvedToolSelection {
             enable_memory_tool: built_ins
                 .and_then(|built| built.enable_memory_tool)
                 .unwrap_or(true),
+            memory_recall: gents_documents::tool_limits::MemoryRecallLimits::resolve(
+                built_ins.and_then(|built| built.memory_recall.as_ref()),
+            ),
             enable_external_import_tool: built_ins
                 .and_then(|built| built.enable_external_import_tool)
                 .unwrap_or(false),

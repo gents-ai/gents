@@ -48,7 +48,7 @@ async fn call(tool: &dyn ToolDyn, args: Value, runtime: CurrentToolRuntimeContex
     serde_json::from_str(&text).expect("the memory tool returns JSON")
 }
 
-async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool) {
+async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool, inject: bool) {
     let node_did = home.home.node_did().to_owned();
     let agent_did = agent_did.to_owned();
     home.home
@@ -61,10 +61,12 @@ async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool
                     gents_documents::load_agent_tools_in_txn(txn, &node_did, &agent_did)
                         .await?
                         .expect("agent selects a Tools document");
-                tools
-                    .built_ins
-                    .get_or_insert_with(Default::default)
-                    .enable_memory_tool = Some(enabled);
+                let built_ins = tools.built_ins.get_or_insert_with(Default::default);
+                built_ins.enable_memory_tool = Some(enabled);
+                built_ins.memory_recall = inject.then(|| gents_documents::MemoryRecall {
+                    inject: Some(true),
+                    ..Default::default()
+                });
                 let value = serde_json::to_value(&tools)?;
                 let plan = gents_documents::DesiredStateApplyPlan::new(vec![
                     gents_documents::DesiredStateApplyDocument {
@@ -87,6 +89,15 @@ async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool
 
 #[tokio::test]
 async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
+    no_memory_is_injected("memory-disabled-explicit", Some(false)).await;
+}
+
+#[tokio::test]
+async fn an_agent_that_did_not_ask_for_injection_reads_memory_only_through_the_tool() {
+    no_memory_is_injected("memory-injection-unset", None).await;
+}
+
+async fn no_memory_is_injected(home_name: &str, memory_tool: Option<bool>) {
     let backend = ScriptedBackend::start(
         MODEL,
         vec![
@@ -96,7 +107,7 @@ async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
     )
     .expect("mock backend");
     let home = AgentRuntimeHome::start(
-        "memory-disabled-explicit",
+        home_name,
         None,
         backend.endpoint(),
         2,
@@ -104,7 +115,9 @@ async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
     )
     .await;
     let agent_did = home.agent.did().to_owned();
-    set_memory_tool(&home, &agent_did, false).await;
+    if let Some(enabled) = memory_tool {
+        set_memory_tool(&home, &agent_did, enabled, false).await;
+    }
     let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
     runtime
         .readiness_when("the fixture agent holds a ready executor", |snapshot| {
@@ -128,8 +141,6 @@ async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
         RequestLifecycleState::Completed
     );
 
-    // Even if memory rows exist in the store, an agent with memory disabled
-    // must not inject memory/experience or expose the memory tool.
     let tool = gents_tools::memory::build_memory_tool(
         home.home.node.clone(),
         home.home.node_did().to_owned(),
@@ -179,7 +190,7 @@ async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
         let serialized = serde_json::to_string(&body).expect("the body serializes");
         assert!(
             !serialized.contains("<experience>") && !serialized.contains("<memory>"),
-            "memory-disabled agent must not inject memory or experience: {serialized}"
+            "{home_name} must not inject memory or experience: {serialized}"
         );
         let tool_names: Vec<&str> = body
             .get("tools")
@@ -192,10 +203,12 @@ async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
                     .and_then(Value::as_str)
             })
             .collect();
-        assert!(
-            !tool_names.contains(&gents_protocol::tool_names::MEMORY_TOOL_NAME),
-            "memory-disabled agent must not expose memory tool: {tool_names:?}"
-        );
+        if memory_tool == Some(false) {
+            assert!(
+                !tool_names.contains(&gents_protocol::tool_names::MEMORY_TOOL_NAME),
+                "{home_name} must not expose memory tool: {tool_names:?}"
+            );
+        }
     }
 
     runtime.shutdown().await.expect("the runtime shuts down");
@@ -220,6 +233,7 @@ async fn the_provider_input_carries_the_experience_block() {
     )
     .await;
     let agent_did = home.agent.did().to_owned();
+    set_memory_tool(&home, &agent_did, true, true).await;
     let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
     runtime
         .readiness_when("the fixture agent holds a ready executor", |snapshot| {

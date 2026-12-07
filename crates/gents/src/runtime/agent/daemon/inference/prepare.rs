@@ -457,9 +457,11 @@ where
             self.agent_config.agent_identity.as_ref(),
         )?;
         let has_stored_context = history.iter().any(|row| row.current_request_context);
-        let request_context_message = if !(resume_from_history && has_stored_context)
-            && self.tool_config.memory_tool_requested()
-        {
+        let memory_injection = self
+            .tool_config
+            .memory_injection()
+            .filter(|_| !(resume_from_history && has_stored_context));
+        let request_context_message = if let Some(recall_limits) = memory_injection {
             match authored_prompt.rag_text() {
                 Some(prompt) => {
                     let configuration_version = match &self.agent_config.configuration {
@@ -488,6 +490,7 @@ where
                         &reduction_access,
                         &prompt,
                         &recall_setting,
+                        &recall_limits,
                     )
                     .await
                     {

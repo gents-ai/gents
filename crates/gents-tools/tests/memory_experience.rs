@@ -683,6 +683,7 @@ async fn recall_names_the_current_model_and_states_omissions() {
         &db.agent_access,
         prompt,
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the experience block is retrieved");
@@ -706,14 +707,17 @@ async fn recall_names_the_current_model_and_states_omissions() {
         "{section}"
     );
 
-    let truncated = gents_tools::memory::inject_with_experience_budget(
+    let truncated = gents_tools::memory::inject(
         &db.node,
         db.node_did(),
         db.agent_did(),
         &db.agent_access,
         prompt,
         &setting,
-        1,
+        &gents_documents::tool_limits::MemoryRecallLimits {
+            max_experience_chars: 1,
+            ..Default::default()
+        },
     )
     .await
     .expect("the experience block is still retrieved");
@@ -771,6 +775,7 @@ async fn recall_includes_the_newest_unresolved_problem_without_a_match() {
         &db.agent_access,
         "an unrelated question about widget ordering",
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the experience block is retrieved");
@@ -834,6 +839,7 @@ async fn recall_renders_nothing_without_experience_rows() {
         &db.agent_access,
         text,
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the fact is retrieved");
