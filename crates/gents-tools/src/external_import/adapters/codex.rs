@@ -452,6 +452,7 @@ pub(crate) fn parse_codex_session(
     let mut saw_session_meta = false;
     let mut is_sidechain = false;
     let mut is_forked = false;
+    let mut saw_parent_turn_id = false;
     let mut fork_ts: Option<chrono::DateTime<chrono::FixedOffset>> = None;
     let mut in_inherited_fork_prefix = false;
     let mut parent_native_id: Option<String> = None;
@@ -578,13 +579,14 @@ pub(crate) fn parse_codex_session(
             }
             Some("turn_context") => {
                 if let Some(payload) = value.get("payload").and_then(Value::as_object) {
-                    if in_inherited_fork_prefix
-                        && payload
-                            .get("turn_id")
-                            .and_then(Value::as_str)
-                            .is_some_and(|tid| is_codex_own_turn_id(tid, &native_id))
-                    {
-                        in_inherited_fork_prefix = false;
+                    if in_inherited_fork_prefix {
+                        if let Some(tid) = payload.get("turn_id").and_then(Value::as_str) {
+                            if is_codex_own_turn_id(tid, &native_id) {
+                                in_inherited_fork_prefix = false;
+                            } else if is_uuid_v7(tid) {
+                                saw_parent_turn_id = true;
+                            }
+                        }
                     }
                     if project_path.is_none() {
                         project_path = payload
@@ -640,18 +642,19 @@ pub(crate) fn parse_codex_session(
                 if let Some(payload) = value.get("payload").and_then(Value::as_object) {
                     match payload.get("type").and_then(Value::as_str) {
                         Some("task_started" | "turn_started") => {
-                            if in_inherited_fork_prefix
-                                && payload
-                                    .get("turn_id")
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|tid| is_codex_own_turn_id(tid, &native_id))
-                            {
-                                in_inherited_fork_prefix = false;
+                            if in_inherited_fork_prefix {
+                                if let Some(tid) = payload.get("turn_id").and_then(Value::as_str) {
+                                    if is_codex_own_turn_id(tid, &native_id) {
+                                        in_inherited_fork_prefix = false;
+                                    } else if is_uuid_v7(tid) {
+                                        saw_parent_turn_id = true;
+                                    }
+                                }
                             }
                         }
                         Some("token_count") => {
                             if let Some(info) = payload.get("info").and_then(Value::as_object) {
-                                if is_forked && in_inherited_fork_prefix {
+                                if is_forked && in_inherited_fork_prefix && !saw_parent_turn_id {
                                     let past_copy_burst = fork_ts
                                         .zip(chrono::DateTime::parse_from_rfc3339(&ts).ok())
                                         .is_some_and(|(ft, et)| {
