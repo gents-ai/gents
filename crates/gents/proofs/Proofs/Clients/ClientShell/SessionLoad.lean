@@ -26,6 +26,12 @@ shows that read at once in phase `cached` while it is read again. The copy is
 on screen only while its read is on the way, and the read settles the screen
 as it would have without the copy: a confirmed read keeps it, any other
 outcome clears it, and a refused read also forgets it.
+
+A first read of a session not on screen also asks for the session's newest
+rows alone, which come back long before the whole session. While that read
+runs they are drawn in phase `preview`, apart from the session: nothing that
+needs the session (sending, stopping, the queue, the Goal) is offered, and the
+read replaces them as it would have settled without them.
 -/
 namespace ClientSessionLoad
 
@@ -33,6 +39,8 @@ inductive Phase where
   | idle | loading | pending | loaded | failed
   /-- a recent read of the selection is shown while its read runs or is owed -/
   | cached
+  /-- the selection's newest rows are drawn while its first read runs -/
+  | preview
   deriving DecidableEq, Repr
 
 /-- A phase that waits on the runtime rather than on a read the shell runs:
@@ -168,6 +176,12 @@ def cachedStatus : Status :=
     detail := "Showing the last read of this session while it is read again."
     action := none }
 
+/-- The selection's newest rows are drawn while the session is read; the
+session itself is not shown, so the status stands where the composer would. -/
+def previewStatus : Status :=
+  { layer := .localDatabase, phase := .loading, title := "Loading session"
+    detail := "Showing the newest messages while the rest is read.", action := none }
+
 def openingStatus : Status :=
   { layer := .localDatabase, phase := .loading, title := "Opening session"
     detail := "Preparing the runtime session read.", action := none }
@@ -189,6 +203,8 @@ def project (i : Input) : Option Status :=
     some loadingStatus
   else if i.loadMatches && i.phase == .cached then
     some (if i.sessionMatches then cachedStatus else loadingStatus)
+  else if i.loadMatches && i.phase == .preview then
+    some previewStatus
   else if i.loadMatches && i.phase == .failed then
     some (failedLoadStatus i.error i.blocker)
   else if !i.loadMatches && !i.sessionMatches then
@@ -200,8 +216,8 @@ def project (i : Input) : Option Status :=
 
 /-- What a status without an action relies on to move. -/
 inductive Exit where
-  /-- the selected load's read (of a `loading` or `cached` load) is running or
-  owed and will settle its phase -/
+  /-- the selected load's read (of a `loading`, `cached` or `preview` load) is
+  running or owed and will settle its phase -/
   | readRunning
   /-- the load names another target; the read for the selection is queued -/
   | readQueued
@@ -219,7 +235,7 @@ inductive Exit where
 connection's refusal in place of a failed load, which shows nothing. -/
 theorem actionless_status_has_exit (i : Input) (s : Status)
     (h : project i = some s) (hn : s.action = none) :
-    (i.loadMatches = true ∧ (i.phase = .loading ∨ i.phase = .cached)) ∨
+    (i.loadMatches = true ∧ (i.phase = .loading ∨ i.phase = .cached ∨ i.phase = .preview)) ∨
       i.loadMatches = false ∨
       (i.phase.isWaiting = true ∧ i.reread = true) ∨
       (i.sessionMatches = true ∧ i.blocker.isSome) ∨
@@ -248,8 +264,12 @@ theorem actionless_status_has_exit (i : Input) (s : Status)
     rw [if_neg h4] at h
     by_cases hc : (i.loadMatches && i.phase == .cached) = true
     · simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      exact Or.inl ⟨hc.1, Or.inr hc.2⟩
+      exact Or.inl ⟨hc.1, Or.inr (Or.inl hc.2)⟩
     rw [if_neg hc] at h
+    by_cases hp : (i.loadMatches && i.phase == .preview) = true
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hp
+      exact Or.inl ⟨hp.1, Or.inr (Or.inr hp.2)⟩
+    rw [if_neg hp] at h
     by_cases h5 : (i.loadMatches && i.phase == .failed) = true
     · rw [if_pos h5] at h
       cases h
@@ -338,6 +358,11 @@ structure State where
   busy : Bool
   /-- the drain loop waits out its burst window before its next pass -/
   window : Bool
+  /-- the target whose newest rows are drawn, apart from the session -/
+  rows : Option Nat
+  /-- the latest read's request for its target's newest rows, while it is
+  unanswered -/
+  previewing : Option Nat
   deriving DecidableEq, Repr
 
 inductive Outcome where
@@ -375,6 +400,9 @@ is already on screen rather than loading it. -/
 def State.refreshes (s : State) : Bool :=
   s.load == some s.selected && s.phase == .loaded && s.shown == some s.selected
 
+/-- A load whose drawn rows are dropped is a load still being read. -/
+def State.unpreviewed (s : State) : Phase := if s.phase == .preview then .loading else s.phase
+
 /-- The user selects target `n`. While the observer runs, its selection
 subscription requests the read and shows a recent read of `n`, if one is kept,
 in phase `cached` until that read lands. Without one, `drop` is a writer
@@ -382,11 +410,20 @@ dropping the shown session with the move. -/
 def selectTarget (s : State) (n : Nat) (drop : Bool) : State :=
   if s.running && s.recent.contains n then
     { s.owe with selected := n, fresh := true, timer := false, shown := some n,
-                 load := some n, phase := .cached, found := none, errored := false }
+                 load := some n, phase := .cached, found := none, errored := false,
+                 rows := none }
   else if s.running then
-    { s.owe with selected := n, fresh := true, shown := if drop then none else s.shown }
+    { s.owe with selected := n, fresh := true, shown := if drop then none else s.shown,
+                 rows := none, phase := s.unpreviewed }
   else
-    { s with selected := n, timer := false, shown := if drop then none else s.shown }
+    { s with selected := n, timer := false, shown := if drop then none else s.shown,
+             rows := none, phase := s.unpreviewed }
+
+/-- The phase a read that takes over the load gives it. -/
+def State.launchPhase (s : State) : Phase :=
+  if s.load == some s.selected &&
+      (s.phase.isWaiting || s.phase == .cached || s.phase == .preview) then s.phase
+  else .loading
 
 /-- A read of the selection starts and takes over the load. A waiting phase of
 the same target stays while it is read again, as does a shown recent read,
@@ -395,19 +432,27 @@ which says it is not current until the read lands; and a shown session stays
 activity anywhere on its node, and each such read reporting `loading` would
 reload the whole session view for a read that usually finds nothing new. Its
 load is left as it was, so the read is carried by the refresh fence alone. Any
-read cancels the scheduled re-read. -/
+read cancels the scheduled re-read. A drawn preview stays while its session is
+read again. Only a read that starts a `loading` load of a session not on
+screen, while the observer runs, asks for the newest rows: the observer's
+selection subscription is what drops them when the selection moves. -/
 def launch (s : State) : State :=
-  if s.refreshes then { s with reading := some s.selected, timer := false, fired := false }
+  if s.refreshes then
+    { s with reading := some s.selected, timer := false, fired := false, previewing := none }
   else
     let same := s.load == some s.selected
     { s with
       reading := some s.selected
       load := some s.selected
-      phase := if same && (s.phase.isWaiting || s.phase == .cached) then s.phase else .loading
+      phase := s.launchPhase
       found := if same && s.found == some false then some false else none
       errored := same && s.errored
       timer := false
-      fired := false }
+      fired := false
+      previewing :=
+        if s.running && s.launchPhase == .loading && s.shown != some s.selected then
+          some s.selected
+        else none }
 
 /-- The drain loop starts a pass for the owed read; a read the timer alone
 asked for continues its streak. -/
@@ -429,7 +474,7 @@ def finish (s : State) (target : Nat) (o : Outcome) : State :=
     { s with reading := none, busy := false,
              recent := if o.withdraws then forgetRecent target s.recent else s.recent }
   else
-    let s := { s with reading := none, busy := false, load := some target }
+    let s := { s with reading := none, busy := false, load := some target, rows := none }
     match o with
     | .found =>
         { s with shown := some target, phase := .loaded, found := some true,
@@ -454,16 +499,30 @@ def finish (s : State) (target : Nat) (o : Outcome) : State :=
     | .mismatch =>
         { s with shown := s.unconfirmed, phase := .failed, found := none, errored := true }
 
+/-- The load's phase says its read is running or owed. -/
+def State.reads (s : State) : Bool :=
+  s.phase == .loading || s.phase == .cached || s.phase == .preview
+
 /-- The client stops: the observer drops its reads and timer. Nothing will
-settle the held load, so a `loading` or `cached` load fails visibly, a shown
-recent read is cleared, and a waiting phase loses its re-read, which offers
-the retry action. -/
+settle the held load, so a load being read fails visibly, a shown recent read
+and drawn rows are cleared, and a waiting phase loses its re-read, which
+offers the retry action. -/
 def stopObserver (s : State) : State :=
   { s with running := false, reading := none, queued := false, fresh := false,
            timer := false, fired := false, busy := false, window := false,
-           shown := s.unconfirmed,
-           phase := if s.phase == .loading || s.phase == .cached then .failed else s.phase,
-           errored := s.errored || s.phase == .loading || s.phase == .cached }
+           shown := s.unconfirmed, rows := none, previewing := none,
+           phase := if s.reads then .failed else s.phase,
+           errored := s.errored || s.reads }
+
+/-- The newest rows of `t` arrive (`ok`) or fail. They are drawn only while
+they are still the selection's, its read has not settled, and the session is
+not on screen; otherwise the answer changes nothing. A failed or refused
+answer changes nothing either: the session's own read decides. -/
+def landPreview (s : State) (t : Nat) (ok : Bool) : State :=
+  let s := { s with previewing := none }
+  if ok && t == s.selected && s.phase == .loading && s.load == some t && s.shown != some t then
+    { s with phase := .preview, rows := some t }
+  else s
 
 inductive Step : State → State → Prop where
   /-- the user selects another session; while the observer runs, its selection
@@ -497,6 +556,9 @@ inductive Step : State → State → Prop where
   /-- the client's identity changes or a node is removed: the recent reads it
   covered are dropped -/
   | forget (s : State) (t : Nat) : Step s { s with recent := forgetRecent t s.recent }
+  /-- the latest read's request for the newest rows is answered -/
+  | preview (s : State) (t : Nat) (ok : Bool) (h : s.previewing = some t) :
+      Step s (landPreview s t ok)
 
 /-- The observer owes the selection a read from the start. Its listener's
 registration requests it; until a registration succeeds, a rejection or a
@@ -508,7 +570,8 @@ def initial (selected : Nat) : State :=
   { selected, load := none, phase := .idle, shown := none, found := none,
     errored := false, reading := none, queued := true, fresh := true, timer := false,
     fired := false,
-    budget := rereadBudget, running := true, recent := [], busy := false, window := true }
+    budget := rereadBudget, running := true, recent := [], busy := false, window := true,
+    rows := none, previewing := none }
 
 inductive Reachable : State → Prop where
   | init (n : Nat) : Reachable (initial n)
@@ -532,17 +595,21 @@ def input (s : State) (blocker : Option Blocker) : Input :=
     blocker }
 
 /-- The machine's invariant: a named load has left `idle`. While the observer
-runs, a `loading` or `cached` load is being read or owed a read, a load naming
-another target is owed a read for the selection, and a read whose selection
-moved leaves the moved selection's read owed. The recent reads stay within
-their bound. -/
+runs, a `loading`, `cached` or `preview` load is being read or owed a read, a
+load naming another target is owed a read for the selection, and a read whose
+selection moved leaves the moved selection's read owed. The recent reads stay
+within their bound. Rows are drawn exactly in phase `preview`, and only the
+selection's, for its load, while its session is not on screen. -/
 def Invariant (s : State) : Prop :=
   (s.load.isSome = true → s.phase ≠ .idle) ∧
-  (s.running = true → (s.phase = .loading ∨ s.phase = .cached) →
+  (s.running = true → (s.phase = .loading ∨ s.phase = .cached ∨ s.phase = .preview) →
       s.reading.isSome = true ∨ s.queued = true) ∧
   (s.running = true → s.load ≠ some s.selected → s.queued = true ∨ s.reading.isSome = true) ∧
   (s.running = true → ∀ t, s.reading = some t → t ≠ s.selected → s.queued = true) ∧
-  s.recent.length ≤ cacheBound
+  s.recent.length ≤ cacheBound ∧
+  (∀ t, s.rows = some t →
+      t = s.selected ∧ s.phase = .preview ∧ s.load = some t ∧ s.shown ≠ some t) ∧
+  (s.phase = .preview → s.rows.isSome = true)
 
 theorem forgetRecent_length (t : Nat) (l : List Nat) : (forgetRecent t l).length ≤ l.length :=
   List.length_filter_le _ _
@@ -579,33 +646,84 @@ theorem launch_phase_ne_idle (s : State) : (launch s).phase ≠ .idle := by
   · rename_i h
     simp only [State.refreshes, Bool.and_eq_true, beq_iff_eq] at h
     simp [h.1.2]
-  · simp only
+  · simp only [State.launchPhase]
     split
     · rename_i h
       intro hp
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-      rcases h.2 with h2 | h2 <;> simp [hp, Phase.isWaiting] at h2
+      rcases h.2 with (h2 | h2) | h2 <;> simp [hp, Phase.isWaiting] at h2
     · simp
 
+theorem launch_rows (s : State) : (launch s).rows = s.rows := by
+  unfold launch; split <;> rfl
+
+theorem launch_shown (s : State) : (launch s).shown = s.shown := by
+  unfold launch; split <;> rfl
+
+/-- A read leaves phase `preview` only as it found it. -/
+theorem launch_preview (s : State) (h : (launch s).phase = .preview) : s.phase = .preview := by
+  unfold launch at h
+  split at h
+  · exact h
+  · simp only [State.launchPhase] at h
+    split at h
+    · exact h
+    · cases h
+
+/-- A read of a load showing rows keeps them drawn. -/
+theorem launch_keeps_preview (s : State) (h : s.phase = .preview)
+    (hl : s.load = some s.selected) : (launch s).phase = .preview := by
+  unfold launch
+  split
+  · rename_i hr
+    simp only [State.refreshes, Bool.and_eq_true, beq_iff_eq] at hr
+    rw [h] at hr; cases hr.1.2
+  · simp only [State.launchPhase]
+    split
+    · exact h
+    · rename_i hn
+      simp [h, hl] at hn
+
+theorem unpreviewed_ne_idle (s : State) (h : s.phase ≠ .idle) : s.unpreviewed ≠ .idle := by
+  unfold State.unpreviewed; split <;> simp_all
+
+theorem unpreviewed_ne_preview (s : State) : s.unpreviewed ≠ .preview := by
+  unfold State.unpreviewed; split <;> simp_all
+
+theorem landPreview_eq (s : State) (t : Nat) (ok : Bool) :
+    landPreview s t ok = { s with previewing := none } ∨
+      ((ok && t == s.selected && s.phase == .loading && s.load == some t &&
+          s.shown != some t) = true ∧
+        landPreview s t ok = { s with previewing := none, phase := .preview, rows := some t }) := by
+  unfold landPreview
+  dsimp only
+  split
+  · rename_i h; exact Or.inr ⟨h, rfl⟩
+  · exact Or.inl rfl
+
 theorem invariant_initial (n : Nat) : Invariant (initial n) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> simp [initial]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp [initial]
 
 theorem invariant_step {s t : State} (hs : Invariant s) (step : Step s t) : Invariant t := by
-  obtain ⟨hi, hl, ho, hm, hb⟩ := hs
+  obtain ⟨hi, hl, ho, hm, hb, hr, hp⟩ := hs
   cases step with
   | select n drop h =>
       unfold selectTarget
       split
       · exact ⟨fun _ => by simp, fun _ _ => Or.inr rfl, fun _ _ => Or.inl rfl,
-          fun _ _ _ _ => rfl, hb⟩
+          fun _ _ _ _ => rfl, hb, fun _ h => by simp at h, fun h => by simp at h⟩
       · split
-        · refine ⟨hi, ?_, ?_, ?_, hb⟩ <;> intros <;> simp [State.owe]
+        · refine ⟨fun hs => unpreviewed_ne_idle s (hi hs), ?_, ?_, ?_, hb,
+            fun _ h => by simp at h, fun h => absurd h (unpreviewed_ne_preview s)⟩ <;>
+            intros <;> simp [State.owe]
         · rename_i hrun
-          refine ⟨hi, ?_, ?_, ?_, hb⟩ <;> intro hr <;> simp_all
+          refine ⟨fun hs => unpreviewed_ne_idle s (hi hs), ?_, ?_, ?_, hb,
+            fun _ h => by simp at h, fun h => absurd h (unpreviewed_ne_preview s)⟩ <;>
+            intro hr <;> simp_all
   | notice h =>
-      refine ⟨hi, ?_, ?_, ?_, hb⟩ <;> intros <;> simp [State.owe]
+      refine ⟨hi, ?_, ?_, ?_, hb, hr, hp⟩ <;> intros <;> simp [State.owe]
   | begin h =>
-      refine ⟨?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro _; exact launch_phase_ne_idle s
       · intros; simp [beginRead, launch_reading]
       · intros; simp [beginRead, launch_reading]
@@ -613,11 +731,19 @@ theorem invariant_step {s t : State} (hs : Invariant s) (step : Step s t) : Inva
         simp only [beginRead, launch_reading, launch_selected, Option.some.injEq] at ht hne
         exact absurd ht.symm hne
       · simp only [beginRead, launch_recent]; exact hb
+      · intro t ht
+        simp only [beginRead, launch_rows] at ht
+        obtain ⟨h1, h2, h3, h4⟩ := hr t ht
+        simp only [beginRead, launch_selected, launch_load, launch_shown]
+        exact ⟨h1, launch_keeps_preview s h2 (by rw [h3, h1]), by rw [h1], h4⟩
+      · intro h
+        simp only [beginRead, launch_rows] at h ⊢
+        exact hp (launch_preview s h)
   | complete target o h =>
       unfold finish
       by_cases hsel : target ≠ s.selected
       · simp only [hsel, ↓reduceIte, ne_eq, not_false_eq_true]
-        refine ⟨fun hs => hi hs, ?_, ?_, fun _ _ h => by simp at h, ?_⟩
+        refine ⟨fun hs => hi hs, ?_, ?_, fun _ _ h => by simp at h, ?_, hr, hp⟩
         · intro hrun _; exact Or.inr (hm hrun target h hsel)
         · intro hrun _; exact Or.inl (hm hrun target h hsel)
         · split
@@ -629,32 +755,36 @@ theorem invariant_step {s t : State} (hs : Invariant s) (step : Step s t) : Inva
         cases o with
         | found =>
             exact ⟨fun _ => by simp, fun _ h => by simp at h, fun _ hne => absurd rfl hne,
-              fun _ _ h => by simp at h, rememberRecent_length _ _⟩
+              fun _ _ h => by simp at h, rememberRecent_length _ _, fun _ h => by simp at h,
+              fun h => by simp at h⟩
         | missing =>
             exact ⟨fun _ => by simp, fun _ h => by simp at h, fun _ hne => absurd rfl hne,
-              fun _ _ h => by simp at h, Nat.le_trans (forgetRecent_length _ _) hb⟩
-        | waiting p hp =>
+              fun _ _ h => by simp at h, Nat.le_trans (forgetRecent_length _ _) hb,
+              fun _ h => by simp at h, fun h => by simp at h⟩
+        | waiting p hwp =>
             refine ⟨fun _ hpi => ?_, fun _ hpl => ?_, fun _ hne => absurd rfl hne,
-              fun _ _ h => by simp at h, hb⟩
-            · simp only at hpi; subst hpi; simp [Phase.isWaiting] at hp
+              fun _ _ h => by simp at h, hb, fun _ h => by simp at h, fun hpp => ?_⟩
+            · simp only at hpi; subst hpi; simp [Phase.isWaiting] at hwp
             · simp only at hpl
-              rcases hpl with hpl | hpl <;> subst hpl <;>
-                simp [Phase.isWaiting] at hp
+              rcases hpl with hpl | hpl | hpl <;> subst hpl <;>
+                simp [Phase.isWaiting] at hwp
+            · simp only at hpp; subst hpp; simp [Phase.isWaiting] at hwp
         | failed =>
             exact ⟨fun _ => by simp, fun _ h => by simp at h, fun _ hne => absurd rfl hne,
-              fun _ _ h => by simp at h, hb⟩
+              fun _ _ h => by simp at h, hb, fun _ h => by simp at h, fun h => by simp at h⟩
         | refused =>
             exact ⟨fun _ => by simp, fun _ h => by simp at h, fun _ hne => absurd rfl hne,
-              fun _ _ h => by simp at h, Nat.le_trans (forgetRecent_length _ _) hb⟩
+              fun _ _ h => by simp at h, Nat.le_trans (forgetRecent_length _ _) hb,
+              fun _ h => by simp at h, fun h => by simp at h⟩
         | mismatch =>
             exact ⟨fun _ => by simp, fun _ h => by simp at h, fun _ hne => absurd rfl hne,
-              fun _ _ h => by simp at h, hb⟩
+              fun _ _ h => by simp at h, hb, fun _ h => by simp at h, fun h => by simp at h⟩
   | fire h =>
-      refine ⟨hi, ?_, ?_, ?_, hb⟩ <;> intros <;> simp [State.owe]
+      refine ⟨hi, ?_, ?_, ?_, hb, hr, hp⟩ <;> intros <;> simp [State.owe]
   | elapse h =>
-      exact ⟨hi, hl, ho, hm, hb⟩
+      exact ⟨hi, hl, ho, hm, hb, hr, hp⟩
   | retry =>
-      refine ⟨?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro _; exact launch_phase_ne_idle s
       · intros; simp [launch_reading]
       · intros; simp [launch_reading]
@@ -662,18 +792,43 @@ theorem invariant_step {s t : State} (hs : Invariant s) (step : Step s t) : Inva
         simp only [launch_reading, launch_selected, Option.some.injEq] at ht hne
         exact absurd ht.symm hne
       · simp only [launch_recent]; exact hb
+      · intro t ht
+        simp only [launch_rows] at ht
+        obtain ⟨h1, h2, h3, h4⟩ := hr t ht
+        simp only [launch_selected, launch_load, launch_shown]
+        exact ⟨h1, launch_keeps_preview s h2 (by rw [h3, h1]), by rw [h1], h4⟩
+      · intro h
+        simp only [launch_rows] at h ⊢
+        exact hp (launch_preview s h)
   | drop =>
-      exact ⟨hi, hl, ho, hm, hb⟩
+      exact ⟨hi, hl, ho, hm, hb,
+        fun t h => ⟨(hr t h).1, (hr t h).2.1, (hr t h).2.2.1, by simp⟩, hp⟩
   | stop h =>
       refine ⟨fun hs => ?_, fun h => by simp [stopObserver] at h,
-        fun h => by simp [stopObserver] at h, fun h => by simp [stopObserver] at h, hb⟩
-      have := hi hs
-      simp only [stopObserver] at this ⊢
-      split <;> simp_all
+        fun h => by simp [stopObserver] at h, fun h => by simp [stopObserver] at h, hb,
+        fun _ h => by simp [stopObserver] at h, fun h => ?_⟩
+      · have := hi hs
+        simp only [stopObserver] at this ⊢
+        split <;> simp_all
+      · simp only [stopObserver] at h
+        split at h
+        · cases h
+        · rename_i hn; simp [State.reads, h] at hn
   | restart h =>
-      refine ⟨hi, ?_, ?_, ?_, hb⟩ <;> intros <;> simp [State.owe]
+      refine ⟨hi, ?_, ?_, ?_, hb, hr, hp⟩ <;> intros <;> simp [State.owe]
   | forget t =>
-      exact ⟨hi, hl, ho, hm, Nat.le_trans (forgetRecent_length _ _) hb⟩
+      exact ⟨hi, hl, ho, hm, Nat.le_trans (forgetRecent_length _ _) hb, hr, hp⟩
+  | preview t ok h =>
+      rcases landPreview_eq s t ok with he | ⟨hg, he⟩ <;> rw [he]
+      · exact ⟨hi, hl, ho, hm, hb, hr, hp⟩
+      · simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hg
+        obtain ⟨⟨⟨⟨_, hsel⟩, hload⟩, hld⟩, hsh⟩ := hg
+        refine ⟨fun _ => by simp, fun hrun _ => hl hrun (Or.inl hload), ho, hm, hb, ?_,
+          fun _ => by simp⟩
+        intro t' ht'
+        simp only [Option.some.injEq] at ht'
+        subst ht'
+        exact ⟨hsel, rfl, hld, hsh⟩
 
 theorem reachable_invariant {s : State} (h : Reachable s) : Invariant s := by
   induction h with
@@ -727,6 +882,8 @@ theorem drain_invariant_step {s t : State} (hs : DrainInvariant s) (step : Step 
   | stop h => intro hb; simp [stopObserver] at hb
   | restart h => exact owe_keeps_drain_invariant _ hs
   | forget t => exact hs
+  | preview t ok h =>
+      rcases landPreview_eq s t ok with he | ⟨_, he⟩ <;> rw [he] <;> exact hs
 
 theorem reachable_drain_invariant {s : State} (h : Reachable s) : DrainInvariant s := by
   induction h with
@@ -749,6 +906,14 @@ theorem request_while_idle_opens_window (s : State) (hb : s.busy = false) :
 
 theorem launch_queued (s : State) : (launch s).queued = s.queued := by
   unfold launch; split <;> rfl
+
+theorem landPreview_queued (s : State) (t : Nat) (ok : Bool) :
+    (landPreview s t ok).queued = s.queued := by
+  rcases landPreview_eq s t ok with he | ⟨_, he⟩ <;> rw [he]
+
+theorem landPreview_fired (s : State) (t : Nat) (ok : Bool) :
+    (landPreview s t ok).fired = s.fired := by
+  rcases landPreview_eq s t ok with he | ⟨_, he⟩ <;> rw [he]
 
 theorem finish_queued (s : State) (t : Nat) (o : Outcome) :
     (finish s t o).queued = s.queued := by
@@ -781,6 +946,7 @@ theorem owed_read_clears_only_when_a_pass_starts {s t : State} (step : Step s t)
   | stop h => exact Or.inr rfl
   | restart h => simp [State.owe] at ht
   | forget t => simp [hq] at ht
+  | preview t ok h => rw [landPreview_queued] at ht; simp [hq] at ht
 
 /-- Every request is read by a pass that starts after it. A request leaves a
 read owed (`State.owe`), and an owed read is cleared only by a pass that starts
@@ -835,6 +1001,8 @@ theorem fired_owes {s : State} (hs : Reachable s) (h : s.fired = true) : s.queue
       | stop => simp [stopObserver] at h
       | restart => rfl
       | forget => exact ih h
+      | preview t ok hp =>
+          rw [landPreview_fired] at h; rw [landPreview_queued]; exact ih h
 
 /-- While the observer runs, nothing the selected session shows is silently
 stuck: every status without an action has a read running, a read queued, a
@@ -847,7 +1015,7 @@ theorem phase_has_exit {s : State} (hs : Reachable s) (hrun : s.running = true)
     s.reading.isSome ∨ s.queued = true ∨ s.timer = true ∨
       (s.shown = some s.selected ∧ blocker.isSome) ∨
       (s.phase = .failed ∧ ∃ b, blocker = some b ∧ b.refusesApp = true) := by
-  obtain ⟨_, hl, ho, _, _⟩ := reachable_invariant hs
+  obtain ⟨_, hl, ho, _, _, _, _⟩ := reachable_invariant hs
   rcases actionless_status_has_exit _ _ h hn with
     ⟨_, hp⟩ | hm | ⟨_, hr⟩ | ⟨hm, hb⟩ | ⟨_, hf, hb⟩
   · rcases hl hrun hp with h | h
@@ -861,7 +1029,7 @@ theorem phase_has_exit {s : State} (hs : Reachable s) (hrun : s.running = true)
   · simp only [input, State.loadReread, Bool.or_eq_true, Bool.and_eq_true] at hr
     rcases hr with ((h | h) | h) | h
     · exact Or.inl h.1
-    · rcases hl hrun (Or.inr (by simpa using h)) with h | h
+    · rcases hl hrun (Or.inr (Or.inl (by simpa using h))) with h | h
       · exact Or.inl h
       · exact Or.inr (Or.inl h)
     · exact Or.inr (Or.inr (Or.inl h))
@@ -884,15 +1052,15 @@ theorem stop_leaves_action {s : State} (hs : Reachable s)
     (h : project (input (stopObserver s) blocker) = some st) (hn : st.action = none) :
     ((stopObserver s).shown = some s.selected ∧ blocker.isSome) ∨
       ((stopObserver s).phase = .failed ∧ ∃ b, blocker = some b ∧ b.refusesApp = true) := by
-  obtain ⟨hi, _, _, _, _⟩ := reachable_invariant hs
+  obtain ⟨hi, _, _, _, _, _, _⟩ := reachable_invariant hs
   have hidle := hi (by simp [hload])
   rcases actionless_status_has_exit _ _ h hn with
     ⟨_, hp⟩ | hm | ⟨_, hr⟩ | ⟨hm, hb⟩ | ⟨_, hf, hb⟩
   · simp only [input, stopObserver] at hp
-    split at hp <;> simp_all
+    split at hp <;> simp_all [State.reads]
   · simp [input, stopObserver, hload] at hm
   · simp only [input, stopObserver, State.loadReread] at hr
-    split at hr <;> simp_all
+    split at hr <;> simp_all [State.reads]
   · simp only [input, stopObserver, beq_iff_eq] at hm
     exact Or.inl ⟨hm, hb⟩
   · exact Or.inr ⟨hf, hb⟩
@@ -927,12 +1095,12 @@ theorem mismatched_reply_fails (s : State) :
 read is running or owed, and stopping the observer fails it visibly. -/
 theorem cached_has_exit {s : State} (hs : Reachable s) (hrun : s.running = true)
     (hc : s.phase = .cached) : s.reading.isSome = true ∨ s.queued = true :=
-  (reachable_invariant hs).2.1 hrun (Or.inr hc)
+  (reachable_invariant hs).2.1 hrun (Or.inr (Or.inl hc))
 
 /-- Stopping the observer leaves no shown recent read and no `cached` load. -/
 theorem stop_clears_cached (s : State) (hc : s.phase = .cached) :
     (stopObserver s).phase = .failed ∧ (stopObserver s).shown = none := by
-  simp [stopObserver, State.unconfirmed, hc]
+  simp [stopObserver, State.unconfirmed, State.reads, hc]
 
 /-- A read of the selection settles its load as `loaded`, `failed` (a refusal
 included) or a waiting phase, so a `cached` load never outlives its read. -/
@@ -983,6 +1151,88 @@ theorem select_shows_only_its_own (s : State) (n : Nat) (drop : Bool) (m : Nat)
 
 /-- The recent reads never exceed their bound. -/
 theorem recent_bounded {s : State} (hs : Reachable s) : s.recent.length ≤ cacheBound :=
-  (reachable_invariant hs).2.2.2.2
+  (reachable_invariant hs).2.2.2.2.1
+
+/-! ## Drawn rows -/
+
+/-- The newest rows are asked for only by a read that starts a `loading` load
+of the selection while the observer runs and the session is not on screen: a
+refresh, a waiting phase's re-read, a recent read's read and a read of a shown
+session ask for none. -/
+theorem preview_asked_only_cold (s : State) (t : Nat) (h : (launch s).previewing = some t) :
+    t = s.selected ∧ s.running = true ∧ (launch s).phase = .loading ∧
+      s.shown ≠ some s.selected := by
+  unfold launch at h ⊢
+  split at h
+  · cases h
+  · rename_i hr
+    rw [if_neg hr]
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hc
+      exact ⟨h.symm, hc.1.1, hc.1.2, hc.2⟩
+    · cases h
+
+/-- Rows are drawn only for the selection, for its load, while its session is
+not on screen. -/
+theorem rows_only_of_selection {s : State} (hs : Reachable s) (t : Nat) (h : s.rows = some t) :
+    t = s.selected ∧ s.phase = .preview ∧ s.load = some t ∧ s.shown ≠ some t :=
+  (reachable_invariant hs).2.2.2.2.2.1 t h
+
+/-- Drawn rows always have a way out: while the observer runs, their session's
+read is running or owed, and that read settles the phase. -/
+theorem preview_has_exit {s : State} (hs : Reachable s) (hrun : s.running = true)
+    (hp : s.phase = .preview) : s.reading.isSome = true ∨ s.queued = true :=
+  (reachable_invariant hs).2.1 hrun (Or.inr (Or.inr hp))
+
+/-- Stopping the observer clears drawn rows and fails their load visibly. -/
+theorem stop_clears_preview (s : State) (hp : s.phase = .preview) :
+    (stopObserver s).rows = none ∧ (stopObserver s).phase = .failed := by
+  simp [stopObserver, State.reads, hp]
+
+/-- The session's read settles as it would have without the drawn rows: they
+are replaced, never merged into what is shown. -/
+theorem preview_settles_as_loading (s : State) (o : Outcome) (hp : s.phase = .preview) :
+    finish s s.selected o = finish { s with phase := .loading, rows := none } s.selected o ∧
+      (finish s s.selected o).rows = none := by
+  cases o <;> simp [finish, State.unconfirmed, hp]
+
+/-- An answer for rows no longer wanted changes nothing but the answered
+request: one whose selection moved, one that lands after the session's read
+settled, and a failed or refused one. -/
+theorem late_preview_dropped (s : State) (t : Nat) (ok : Bool) :
+    (t ≠ s.selected → landPreview s t ok = { s with previewing := none }) ∧
+      (∀ o, landPreview (finish s s.selected o) t ok =
+        { finish s s.selected o with previewing := none }) ∧
+      landPreview s t false = { s with previewing := none } := by
+  have dropped : ∀ (s : State) (ok : Bool), (ok && t == s.selected && s.phase == .loading &&
+      s.load == some t && s.shown != some t) = false →
+      landPreview s t ok = { s with previewing := none } := by
+    intro s ok hg
+    unfold landPreview
+    dsimp only
+    rw [if_neg (by simp only [hg]; decide)]
+  refine ⟨fun h => dropped s ok ?_, fun o => dropped _ ok ?_, dropped s false (by simp)⟩
+  · have : (t == s.selected) = false := by simpa using h
+    simp [this]
+  · have hl : (finish s s.selected o).phase ≠ .loading := by
+      intro hl
+      rcases read_resolves s o with h | h | h <;> rw [hl] at h <;> simp [Phase.isWaiting] at h
+    simp [hl]
+
+/-- While rows are drawn the session is not shown, so nothing that needs it
+(sending, stopping, the queue, the Goal) is offered: the projection shows the
+preview status, which offers no action, whatever the operational owner says. -/
+theorem preview_admits_no_send {s : State} (hs : Reachable s) (hp : s.phase = .preview)
+    (blocker : Option Blocker) :
+    (input s blocker).sessionMatches = false ∧ project (input s blocker) = some previewStatus := by
+  obtain ⟨_, _, _, _, _, hr, hrows⟩ := reachable_invariant hs
+  obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (hrows hp)
+  obtain ⟨hsel, _, hload, hshown⟩ := hr t ht
+  subst hsel
+  have hm : (s.shown == some s.selected) = false := by simpa using hshown
+  refine ⟨by simp [input, hm], ?_⟩
+  simp [project, input, hm, hload, hp]
 
 end ClientSessionLoad

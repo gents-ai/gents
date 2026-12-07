@@ -24,11 +24,13 @@ import { selectionMatches, type SessionLoadState } from "../lib/loadingStatus";
 import type { SelectionStore } from "./selectionStore";
 import {
   IDLE_LOAD,
+  dropSessionPreview,
   heldFor,
   readSession,
   writeSession,
   writeSessionGoalRead,
   writeSessionLoad,
+  writeSessionPreview,
   writeSessionRead,
   writeSessionRecent,
   type SessionStore,
@@ -210,6 +212,37 @@ export function createSessionReads({
     });
   };
 
+  /* The newest rows of a session not on screen come back long before the
+     whole session. They are drawn only while they are still the latest
+     read's, of the selection, its read has not settled and the session is
+     not shown; any other answer, failed or refused included, changes
+     nothing (Lean `ClientSessionLoad.landPreview`). */
+  async function readPreview(sessionId: string, nodeDid: string, read: number) {
+    let rows: SessionRowsView | null;
+    try {
+      rows = await api.fetchSessionRows({
+        sessionId,
+        nodeDid,
+        window: { kind: "tip" },
+        limit: SESSION_TIMELINE_PAGE_SIZE,
+      });
+    } catch {
+      return;
+    }
+    const { load } = sessionStore.getState();
+    if (
+      rows?.rows.length &&
+      !rows.unreadable &&
+      refreshSeq === read &&
+      selects(sessionId, nodeDid) &&
+      load.phase === "loading" &&
+      load.sessionId === sessionId &&
+      load.nodeDid === nodeDid &&
+      !heldFor(readSession(sessionStore), sessionId, nodeDid)
+    )
+      writeSessionPreview(sessionStore, rows);
+  }
+
   async function readSelectedSession(
     nextSessionId: string | null,
     nodeDidOverride: string | null | undefined,
@@ -235,16 +268,16 @@ export function createSessionReads({
     const waiting = previous.phase === "pending";
     const heldAtStart = readSession(sessionStore);
 
-    const refreshes =
-      sameSelection &&
-      previous.phase === "loaded" &&
-      heldFor(heldAtStart, nextSessionId, nodeDid) !== null;
-    if (!refreshes)
+    const shown = heldFor(heldAtStart, nextSessionId, nodeDid) !== null;
+    const refreshes = sameSelection && previous.phase === "loaded" && shown;
+    if (!refreshes) {
+      const phase =
+        sameSelection &&
+        (waiting || previous.phase === "cached" || previous.phase === "preview")
+          ? previous.phase
+          : "loading";
       setSessionLoad({
-        phase:
-          sameSelection && (waiting || previous.phase === "cached")
-            ? previous.phase
-            : "loading",
+        phase,
         sessionId: nextSessionId,
         nodeDid,
         /* looking again doesn't bring a missing session back until it's found */
@@ -252,6 +285,10 @@ export function createSessionReads({
         error: sameSelection ? previous.error : null,
         reread: true,
       });
+      /* only an observer drops drawn rows when the selection moves */
+      if (phase === "loading" && !shown && nodeDid && requestReread)
+        void readPreview(nextSessionId, nodeDid, currentRefresh);
+    }
     const started = performance.now();
     try {
       const next = await api.fetchSessionSnapshot(
@@ -516,7 +553,11 @@ export function createSessionReads({
       refreshSeq += 1;
       liveSeq += 1;
       const load = sessionStore.getState().load;
-      if (load.phase === "loading" || load.phase === "cached") {
+      if (
+        load.phase === "loading" ||
+        load.phase === "cached" ||
+        load.phase === "preview"
+      ) {
         clearUnconfirmed();
         setSessionLoad({
           ...load,
@@ -527,7 +568,10 @@ export function createSessionReads({
         });
       } else if (load.reread) setSessionLoad({ ...load, reread: false });
     },
-    showRecentRead() {
+    /** The selection moved: drawn rows go, and a recent read of the new
+        selection is shown while it is read again. */
+    selectionMoved() {
+      dropSessionPreview(sessionStore);
       const { sessionId, nodeDid } = store.getState();
       if (!sessionId || !nodeDid) return;
       const entry = recent.get(recentKey(nodeDid, sessionId));

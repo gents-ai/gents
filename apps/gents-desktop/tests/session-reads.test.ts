@@ -586,3 +586,189 @@ describe("createSessionReads", () => {
     });
   });
 });
+
+describe("the drawn rows of a cold read", () => {
+  const page = {
+    totalItems: 1,
+    pageItems: 1,
+    hasOlder: false,
+    hasNewer: false,
+    oldestItemKey: "k1",
+    newestItemKey: "k1",
+  };
+  const firstRows = (sessionId = "session-1"): SessionRowsView => ({
+    ...rowsRead(sessionId),
+    rows: session(["k1"], page).timelineItems,
+  });
+  /* the reads take an answer one turn of the microtask queue after it settles */
+  const taken = () => Promise.resolve();
+  const refused = () =>
+    new BridgeInvokeError({
+      code: "permissionDenied",
+      message: "Access denied",
+      retryable: false,
+      endpoint: null,
+    });
+
+  /* each read and each rows request waits for the test to answer it */
+  function coldOpen({ follow = true } = {}) {
+    const snapshots: PromiseWithResolvers<DesktopSessionSnapshot | null>[] = [];
+    const rows: PromiseWithResolvers<SessionRowsView | null>[] = [];
+    const fetchSessionRows = vi.fn(() => {
+      const next = Promise.withResolvers<SessionRowsView | null>();
+      rows.push(next);
+      return next.promise;
+    });
+    const store = createSelectionStore({
+      nodeDid: "did:key:test",
+      sessionId: "session-1",
+    });
+    const reads = readsFor(
+      {
+        fetchSessionSnapshot: vi.fn(() => {
+          const next = Promise.withResolvers<DesktopSessionSnapshot | null>();
+          snapshots.push(next);
+          return next.promise;
+        }),
+        fetchSessionRows,
+      } as unknown as DesktopApiAdapter,
+      store,
+    );
+    if (follow) reads.followSessionReads(() => {});
+    const status = () =>
+      projectSessionLoadingStatus({
+        selectedSessionId: store.getState().sessionId,
+        selectedNodeDid: store.getState().nodeDid,
+        session: readSession(reads.sessionStore),
+        sessionLoad: reads.sessionStore.getState().load,
+        operationalState: null,
+      });
+    return { reads, store, snapshots, rows, fetchSessionRows, status };
+  }
+
+  it("draws the newest rows before the read and offers nothing beside them", async () => {
+    const { reads, snapshots, rows, fetchSessionRows, status } = coldOpen();
+    const read = reads.refreshSession("session-1");
+    expect(fetchSessionRows).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      nodeDid: "did:key:test",
+      window: { kind: "tip" },
+      limit: 40,
+    });
+    rows[0]!.resolve(firstRows());
+    await vi.waitFor(() =>
+      expect(reads.sessionStore.getState().preview).not.toBeNull(),
+    );
+    expect(readSession(reads.sessionStore)).toBeNull();
+    expect(reads.sessionStore.getState().load.phase).toBe("preview");
+    expect(status()).toMatchObject({ title: "Loading session", action: null });
+
+    snapshots[0]!.resolve(session(["k1", "k2"], page));
+    await read;
+    expect(reads.sessionStore.getState().preview).toBeNull();
+    expect(
+      readSession(reads.sessionStore)?.timelineItems.map((row) => row.itemKey),
+    ).toEqual(["k1", "k2"]);
+    expect(reads.sessionStore.getState().load.phase).toBe("loaded");
+  });
+
+  it.each([
+    [
+      "missing",
+      (read: PromiseWithResolvers<DesktopSessionSnapshot | null>) => read.resolve(null),
+    ],
+    [
+      "refused",
+      (read: PromiseWithResolvers<DesktopSessionSnapshot | null>) =>
+        read.reject(refused()),
+    ],
+    [
+      "failed",
+      (read: PromiseWithResolvers<DesktopSessionSnapshot | null>) =>
+        read.reject(new Error("down")),
+    ],
+  ])("clears the drawn rows when the read finds the session %s", async (_, answer) => {
+    const { reads, snapshots, rows } = coldOpen();
+    const read = reads.refreshSession("session-1");
+    rows[0]!.resolve(firstRows());
+    await vi.waitFor(() =>
+      expect(reads.sessionStore.getState().preview).not.toBeNull(),
+    );
+    answer(snapshots[0]!);
+    await read;
+    expect(reads.sessionStore.getState().preview).toBeNull();
+    expect(readSession(reads.sessionStore)).toBeNull();
+    expect(reads.sessionStore.getState().load.phase).not.toBe("preview");
+  });
+
+  it("drops rows that arrive after the read settled", async () => {
+    const { reads, snapshots, rows } = coldOpen();
+    const read = reads.refreshSession("session-1");
+    snapshots[0]!.resolve(null);
+    await read;
+    rows[0]!.resolve(firstRows());
+    await taken();
+    expect(reads.sessionStore.getState().preview).toBeNull();
+    expect(reads.sessionStore.getState().load).toMatchObject({
+      phase: "loaded",
+      found: false,
+    });
+  });
+
+  it("drops rows whose selection moved, and the rows drawn when it moves", async () => {
+    const { reads, store, rows } = coldOpen();
+    void reads.refreshSession("session-1");
+    rows[0]!.resolve(firstRows());
+    await vi.waitFor(() =>
+      expect(reads.sessionStore.getState().preview).not.toBeNull(),
+    );
+    store.setState({ sessionId: "session-2" });
+    reads.selectionMoved();
+    expect(reads.sessionStore.getState().preview).toBeNull();
+    expect(reads.sessionStore.getState().load.phase).toBe("loading");
+
+    void reads.refreshSession("session-2");
+    store.setState({ sessionId: "session-3" });
+    reads.selectionMoved();
+    rows[1]!.resolve(firstRows("session-2"));
+    await taken();
+    expect(reads.sessionStore.getState().preview).toBeNull();
+  });
+
+  it.each([
+    ["failed", new Error("down")],
+    ["refused", refused()],
+  ])("draws nothing when the rows read is %s", async (_, error) => {
+    const { reads, rows } = coldOpen();
+    void reads.refreshSession("session-1");
+    rows[0]!.reject(error);
+    await taken();
+    expect(reads.sessionStore.getState().preview).toBeNull();
+    expect(reads.sessionStore.getState().load.phase).toBe("loading");
+  });
+
+  it("asks for no rows on a refresh, a recent read's read or without an observer", async () => {
+    const { reads, store, snapshots, fetchSessionRows } = coldOpen();
+    const first = reads.refreshSession("session-1");
+    snapshots[0]!.resolve(session(["k1"], page));
+    await first;
+    expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+
+    const refresh = reads.refreshSession("session-1");
+    snapshots[1]!.resolve(session(["k1"], page));
+    await refresh;
+    expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+
+    store.setState({ sessionId: "session-2" });
+    reads.selectionMoved();
+    store.setState({ sessionId: "session-1" });
+    reads.selectionMoved();
+    expect(reads.sessionStore.getState().load.phase).toBe("cached");
+    void reads.refreshSession("session-1");
+    expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+
+    const unfollowed = coldOpen({ follow: false });
+    void unfollowed.reads.refreshSession("session-1");
+    expect(unfollowed.fetchSessionRows).not.toHaveBeenCalled();
+  });
+});

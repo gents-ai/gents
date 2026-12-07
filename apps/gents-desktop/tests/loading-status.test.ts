@@ -77,4 +77,31 @@ describe("selected-session loading projection", () => {
       action: null,
     });
   });
+
+  it("says the session is still read while its newest rows are drawn, even beside a refusal", () => {
+    expect(
+      projectSessionLoadingStatus({
+        selectedSessionId: "session-1",
+        selectedNodeDid: "did:key:node",
+        session: null,
+        sessionLoad: {
+          phase: "preview",
+          sessionId: "session-1",
+          nodeDid: "did:key:node",
+          found: null,
+          error: null,
+          reread: true,
+        },
+        operationalState: {
+          admissionBlocker: projectRuntimeConnectionStatus("refused"),
+        } as unknown as DeploymentOperationalState,
+      }),
+    ).toEqual({
+      layer: "localDatabase",
+      phase: "loading",
+      title: "Loading session",
+      detail: "Showing the newest messages while the rest is read.",
+      action: null,
+    });
+  });
 });

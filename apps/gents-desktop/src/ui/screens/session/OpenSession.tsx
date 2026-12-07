@@ -29,6 +29,7 @@ import { useSentTurnPlacement } from "@/preferences";
 import { listedSession, nodeOf } from "../../../hooks/fleetStore";
 import { useFleet } from "../../hooks/useFleet";
 import {
+  useSelectedPreview,
   useSelectedSession,
   useSelectedSessionFields,
 } from "../../hooks/useSelectedSession";
@@ -43,11 +44,16 @@ import { ParentLine, StartedByAutomation, Title } from "../SessionHeader";
 import { DROPDOWN_MENU, SessionItems, useRenameFromMenu } from "../SessionMenu";
 import { MOD } from "../shortcutKeys";
 import { openFind } from "./find";
+import { LoadingStatus } from "../LoadingStatus";
 import { SessionLoading } from "../SessionLoading";
 import { SessionUnavailable, useSessionAbsence } from "./SessionUnavailable";
 import { useComposerRoom, useHeaderScrolledOut } from "../sessionLayout";
 import { sentTurnKey } from "../stream-reveal";
-import { TranscriptPanel, type TranscriptOwner } from "../Transcript";
+import {
+  TranscriptPanel,
+  type TranscriptOwner,
+  type TranscriptSource,
+} from "../Transcript";
 import { type WorkerActions } from "../WorkerActions";
 import { useSessionProvenance, useWorkers } from "../workers";
 import { ProviderRecovery } from "./ProviderRecovery";
@@ -66,6 +72,10 @@ export function OpenSession() {
   const selectedSessionId = stores.selection.use.sessionId();
   const sessionLoad = useSessionLoad();
   const session = useSelectedSessionFields(selectScreenFacts);
+  /* rows drawn while the first read runs carry no turn state, so nothing
+     that acts on the session is offered beside them */
+  const preview = useSelectedPreview();
+  const drawn = session ? null : preview;
   const absence = useSessionAbsence(!session);
   const loadContextDetails = useCallback(
     (input: NonNullable<DesktopSessionSnapshot["context"]["lastRequest"]>) => {
@@ -135,9 +145,11 @@ export function OpenSession() {
     [interruptRequest],
   );
   const summary = useFleet((s) =>
-    listedSession(s, deployment?.nodeDid, session?.sessionId),
+    listedSession(s, deployment?.nodeDid, session?.sessionId ?? drawn?.sessionId),
   );
-  const sessionNode = useFleet((s) => nodeOf(s, session?.nodeDid));
+  const nodeDid = session?.nodeDid ?? drawn?.nodeDid;
+  const agentDid = session ? session.agentDid : (summary?.agentDid ?? null);
+  const sessionNode = useFleet((s) => nodeOf(s, nodeDid));
   const [renaming, setRenaming] = useState(false);
   const rename = useRenameFromMenu(session ? () => setRenaming(true) : null);
   /* the find bar's field keeps the focus the menu would hand back, as a
@@ -173,7 +185,12 @@ export function OpenSession() {
 
   if (absence === "missing") return <SessionUnavailable />;
   if (absence === "waiting") return <SessionLoading />;
-  if (!session && sessionLoad.phase !== "failed" && sessionLoad.found !== false)
+  if (
+    !session &&
+    !drawn &&
+    sessionLoad.phase !== "failed" &&
+    sessionLoad.found !== false
+  )
     return <SessionLoading />;
 
   return (
@@ -212,8 +229,8 @@ export function OpenSession() {
                 >
                   <div className="shrink-0">
                     <NodeAgentStack
-                      nodeDid={session?.nodeDid}
-                      agentDid={session?.agentDid}
+                      nodeDid={nodeDid}
+                      agentDid={agentDid}
                       size="sm"
                       keyboard
                     />
@@ -232,7 +249,7 @@ export function OpenSession() {
                       />
                     ) : (
                       <h1 className="font-heading text-sm font-medium text-heading">
-                        Session
+                        {summary?.title ?? "Session"}
                       </h1>
                     )}
                   </div>
@@ -314,7 +331,7 @@ export function OpenSession() {
                     />
                   ) : (
                     <h1 className="font-heading text-lg font-medium text-heading">
-                      Session
+                      {summary?.title ?? "Session"}
                     </h1>
                   )}
                   {parentWork.parent && (
@@ -335,12 +352,9 @@ export function OpenSession() {
                       </div>
                     )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <NodeAgentStack
-                      nodeDid={session?.nodeDid}
-                      agentDid={session?.agentDid}
-                    />
+                    <NodeAgentStack nodeDid={nodeDid} agentDid={agentDid} />
                     <span className="text-sm text-muted-foreground">
-                      {agentName(session?.agentDid ?? null, deployment)}
+                      {agentName(agentDid, deployment)}
                       {sessionNode && !isWorkingNode(sessionNode, homeDid)
                         ? ` on ${sessionNode.node.displayName ?? sessionNode.label}`
                         : null}
@@ -367,7 +381,7 @@ export function OpenSession() {
                 />
               )}
               <SelectedTranscript
-                inFlight={inFlight}
+                inFlight={inFlight && !drawn}
                 stopping={stopping}
                 scroller={scroller}
                 sentTurn={sentTurn}
@@ -377,14 +391,23 @@ export function OpenSession() {
                 parentWork={parentWork}
                 workerActions={workerActions}
               />
-              <OpenSessionComposer
-                roomRef={composer}
-                atBottom={atBottom}
-                toBottom={toBottom}
-                stop={stop}
-                stopping={stopping}
-                agentDid={session?.agentDid ?? null}
-              />
+              {drawn ? (
+                <div
+                  ref={composer}
+                  className="sticky bottom-0 z-20 mt-auto bg-background pt-6 pb-6"
+                >
+                  <LoadingStatus />
+                </div>
+              ) : (
+                <OpenSessionComposer
+                  roomRef={composer}
+                  atBottom={atBottom}
+                  toBottom={toBottom}
+                  stop={stop}
+                  stopping={stopping}
+                  agentDid={session?.agentDid ?? null}
+                />
+              )}
             </div>
           </ScrollArea>
         </div>
@@ -402,7 +425,18 @@ const NO_OWNER: TranscriptOwner = {
 function SelectedTranscript(
   props: Omit<ComponentProps<typeof TranscriptPanel>, "session">,
 ) {
-  return <TranscriptPanel {...props} session={useSelectedSession()} />;
+  const session = useSelectedSession();
+  const preview = useSelectedPreview();
+  const drawn = useMemo<TranscriptSource | null>(
+    () =>
+      preview && {
+        sessionId: preview.sessionId,
+        nodeDid: preview.nodeDid,
+        timelineItems: preview.rows,
+      },
+    [preview],
+  );
+  return <TranscriptPanel {...props} session={session ?? drawn} />;
 }
 
 type ScreenFacts = Pick<

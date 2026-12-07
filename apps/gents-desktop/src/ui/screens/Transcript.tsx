@@ -724,6 +724,24 @@ function shapeOf(entry: TranscriptEntry, changedFiles = 0): RowShape {
   }
 }
 
+/** What the transcript draws: a session, or rows drawn apart from one, which
+    carry none of its turn state. */
+export type TranscriptSource = Pick<
+  DesktopSessionSnapshot,
+  "sessionId" | "nodeDid" | "timelineItems"
+> &
+  Partial<
+    Pick<
+      DesktopSessionSnapshot,
+      | "timelinePage"
+      | "latestRequestOutcome"
+      | "inferenceActivity"
+      | "turnState"
+      | "latestRequestId"
+      | "retryEligibility"
+    >
+  >;
+
 export const TranscriptPanel = memo(function TranscriptPanel({
   inFlight,
   stopping = false,
@@ -739,7 +757,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   inFlight: boolean;
   stopping?: boolean;
   scroller: HTMLElement | null;
-  session: DesktopSessionSnapshot | null;
+  session: TranscriptSource | null;
   workers: Workers;
   parentWork: ParentWork;
   workerActions: WorkerActions;
