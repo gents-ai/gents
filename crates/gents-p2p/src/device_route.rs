@@ -212,7 +212,8 @@ pub(crate) async fn follow_new_terms_and_notify(
         let _ = shutdown.wait_for(|stopped| *stopped).await;
     }
 
-    let (Some(p2p), Some(hosted)) = (node.p2p_arc(), node.embedded_vera()) else {
+    let (Some(p2p), Some(hosted)) = (crate::node_access::operations(&node), node.embedded_vera())
+    else {
         return;
     };
     if hosted.hybrid_rpc().is_none() {
@@ -255,14 +256,18 @@ pub(crate) async fn follow_new_terms_and_notify(
         let peers = if let Some(peer) = connected {
             vec![peer]
         } else {
-            let Ok(peers) = (tokio::select! {
+            let peers = tokio::select! {
                 biased;
                 _ = stop(&mut shutdown) => return,
                 peers = p2p.connected_peers() => peers,
-            }) else {
-                continue;
             };
-            peers
+            match peers {
+                Ok(peers) => peers,
+                Err(error) => {
+                    tracing::debug!(%error, "could not list peers for Vera term discovery");
+                    continue;
+                }
+            }
         };
         for peer in peers {
             let result = tokio::select! {
