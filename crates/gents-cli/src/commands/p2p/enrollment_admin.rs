@@ -112,7 +112,7 @@ pub(super) async fn device_membership(args: DeviceGroupMemberArgs, admit: bool) 
 }
 
 #[cfg(feature = "vera")]
-async fn vera_pairing_identities(
+pub(crate) async fn vera_pairing_identities(
     home: &std::path::Path,
 ) -> Result<(
     std::sync::Arc<dyn gents_store::identity::NodeIdentity>,

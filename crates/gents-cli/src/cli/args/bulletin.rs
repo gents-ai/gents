@@ -19,8 +19,12 @@ pub(crate) enum BulletinCommand {
         #[arg(long, value_parser = parse_hex::<32>)]
         device: [u8; 32],
     },
-    /// Certify this solo home's device-local hybrid signing key.
-    EnrollSigningKey,
+    /// Certify a device-local hybrid signing key.
+    EnrollSigningKey {
+        /// Enroll a staged proof through the running shared home's operators.
+        #[arg(long)]
+        proof: Option<PathBuf>,
+    },
     /// Stage this home's hybrid signing key for Vera operator approval.
     StageSigningKey {
         /// Write the enrollment proof to a new file.

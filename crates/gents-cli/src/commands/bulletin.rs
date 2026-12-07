@@ -13,6 +13,16 @@ use zeroize::Zeroizing;
 use crate::cli::{BulletinArgs, BulletinCommand};
 
 pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
+    if let BulletinCommand::EnrollSigningKey { proof: Some(path) } = &args.command {
+        use gents_store::local::document_acp::live_pairing::LivePairingHost;
+
+        let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
+        let (node, account) = super::p2p::enrollment_admin::vera_pairing_identities(&home).await?;
+        let host =
+            LivePairingHost::for_home(&crate::default_data_dir(&home), node.as_ref(), &account)
+                .await?;
+        return host.enroll_worker(&read_input(path).await?).await;
+    }
     let resolved =
         crate::resolve_config_access_inner(args.home.as_deref(), None, false, None).await?;
     let node = resolved
@@ -23,7 +33,7 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
         let data = crate::default_data_dir(&resolved.home);
         let setup = match args.command {
             BulletinCommand::AdmitDevice { device } => SoloBulletinSetup::AdmitDevice(device),
-            BulletinCommand::EnrollSigningKey => SoloBulletinSetup::EnrollSigningKey,
+            BulletinCommand::EnrollSigningKey { .. } => SoloBulletinSetup::EnrollSigningKey,
             BulletinCommand::StageSigningKey { output } => {
                 let enrollment = stage_node_hybrid_worker(node).await?;
                 return write_private_file(output, Zeroizing::new(enrollment.encode())).await;
@@ -51,7 +61,7 @@ pub(crate) async fn run(args: BulletinArgs) -> Result<()> {
 async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> Result<()> {
     match command {
         BulletinCommand::AdmitDevice { .. }
-        | BulletinCommand::EnrollSigningKey
+        | BulletinCommand::EnrollSigningKey { .. }
         | BulletinCommand::StageSigningKey { .. } => {
             unreachable!("operator setup is handled before opening the bulletin")
         }

@@ -12,6 +12,7 @@ use vera_embedded::{
     LightBlock, LightBlockError, Mldsa65EvidenceStore, Mldsa65LiveFinality, Mldsa65ScheduleAnchor,
     SignedAdministrativeRequest, VeraClient,
 };
+use vera_modules::vera::command_keys::CommandKeyChange;
 use vera_node::{read_mldsa65_activation_pin, read_solo_public_genesis, SoloPublicGenesis};
 
 use super::{
@@ -347,6 +348,41 @@ impl<'a> LivePairingHost<'a> {
                 "device removal was not certified"
             );
         }
+        Ok(())
+    }
+
+    /// Enroll an operator-selected native worker using its device-local proof.
+    /// Repeating a certified enrollment succeeds without another operator action.
+    pub async fn enroll_worker(&self, proof: &[u8]) -> anyhow::Result<()> {
+        let proof = CommandKeyChange::decode(proof)?;
+        ensure!(
+            proof.expected_generation == 0,
+            "worker enrollment requires a first-generation possession proof"
+        );
+        proof.verify(&self.anchor.genesis_id)?;
+        let (revision, current) = self
+            .client
+            .read_hybrid_command_key_with_trust(&proof.signer, self.proof_floor, &self.finality)
+            .await?;
+        let key = if let Some(current) = current {
+            current
+        } else {
+            let revision = self
+                .apply(
+                    AdministrativeCommand::EnrollHybridCommandKey(proof.encode()),
+                    revision,
+                )
+                .await?;
+            self.client
+                .read_hybrid_command_key_with_trust(&proof.signer, revision, &self.finality)
+                .await?
+                .1
+                .context("the worker enrollment was not certified")?
+        };
+        ensure!(
+            key.generation == 1 && key.public_key == proof.public_key,
+            "the worker already has a different certified key or generation"
+        );
         Ok(())
     }
 
