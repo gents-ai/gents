@@ -78,6 +78,10 @@ pub fn acknowledges(binding: bool, runtime_confirmed: bool) -> bool {
     binding && runtime_confirmed
 }
 
+pub fn requires_retained_chat_binding(ordinary: bool, local_binding: bool) -> bool {
+    ordinary && local_binding
+}
+
 pub fn select<'a>(pending: &'a [String], steer: Option<&str>) -> Option<&'a str> {
     match steer {
         None => pending.first().map(String::as_str),
