@@ -14,6 +14,9 @@ use zeroize::Zeroizing;
 use super::{embedded_vera::WorkerKeyring, live_pairing::AuthenticatedHostAdmission};
 use crate::local::store_key::StoreKey;
 
+mod mode;
+pub(super) use mode::{has_host_mode, prepare_host_mode, prepare_recorded_host};
+
 /// An operator-selected consensus route for a device whose admission was independently
 /// verified. Vera authenticates the device's identity when it connects at the address.
 pub struct AuthenticatedHostPeer {

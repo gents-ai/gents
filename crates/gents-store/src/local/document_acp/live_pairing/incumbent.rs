@@ -1,4 +1,5 @@
 use std::io::{ErrorKind, Read as _, Write as _};
+use std::net::SocketAddr;
 use std::path::Path;
 
 use anyhow::{ensure, Context as _};
@@ -9,9 +10,12 @@ use vera_embedded::{
 };
 
 use super::{
-    super::host_switching::{load_stable_deployment, store_stable_deployment},
-    DeviceTransportKeys, InstalledPairingHost, LivePairingHost, PairingFinality,
-    VeraDeploymentAnchor, VeraJoinRequest,
+    super::{
+        embedded_vera::WorkerKeyring,
+        host_switching::{load_stable_deployment, prepare_host_mode, store_stable_deployment},
+    },
+    DeviceTransportKeys, InstalledPairingHost, LivePairingHost, VeraDeploymentAnchor,
+    VeraJoinRequest,
 };
 use crate::identity::NodeIdentity;
 use crate::local::{home, store_key};
@@ -128,6 +132,8 @@ pub async fn enroll_host(
 pub async fn migrate_host_custody(
     home: &Path,
     host: &dyn NodeIdentity,
+    replacement_admission: &Path,
+    replacement_peer: SocketAddr,
 ) -> anyhow::Result<[u8; 32]> {
     let data = home::default_data_dir(home);
     let claim = home::acquire_store(home, &data, home::STORE_RELEASE_WAIT)
@@ -135,40 +141,45 @@ pub async fn migrate_host_custody(
         .context("claim the stopped Vera host home")?;
     super::super::ensure_present(&data)?;
     let installed = InstalledPairingHost::read(&data)?;
-    let admission = recorded_host_admission(&data)?
-        .context("enroll the original Vera host before migrating custody")?;
+    ensure!(
+        installed.peer_port.is_some(),
+        "the original Vera host needs a fixed consensus port for switching"
+    );
     let init = home::read_init_config::<serde_json::Value, serde_json::Value>(home)?
         .context("the Vera host home is not initialized")?;
     let key = init
         .store_encryption
         .context("the Vera host has no recorded store key custody")?
         .load(&store_key::home_key_file(home), &data)?;
-    let keys = DeviceTransportKeys::for_home(home, &key);
-    let minimum = if let (PairingFinality::Transition(trust), Some(pins)) =
-        (&installed.finality, &installed.anchor.finality_transition)
-    {
-        let epoch = admission.evidence.height() / installed.genesis.blocks_per_epoch.get();
-        ensure!(
-            trust.refresh_through(epoch).await?,
-            "the local Vera checkpoint schedule does not cover the saved host admission"
-        );
-        pins.activation_epoch
-            .get()
-            .checked_mul(pins.epoch_length.get())
-            .context("the Vera activation revision is out of range")?
-    } else {
-        0
+    let worker_keys =
+        WorkerKeyring::for_home(&super::super::vera_dir(&data), &key).open_existing()?;
+    defra_node::check_embedded_validator_transport_key(&worker_keys)?;
+    let mode = prepare_host_mode(
+        &data,
+        &key,
+        host,
+        &installed,
+        replacement_admission,
+        replacement_peer,
+    )
+    .await?;
+    let pins = installed
+        .anchor
+        .finality_transition
+        .context("switchable Vera startup needs the local activation pin")?;
+    let pin = vera_node::Mldsa65ActivationPin {
+        epoch: pins.activation_epoch,
+        commitment: pins.activation_commitment.into(),
+        archive: None,
     };
-    admission
-        .verify(&installed.anchor, host, &keys, minimum, &installed.finality)
-        .await?;
     let genesis = installed.genesis;
     let genesis_id = genesis.genesis_id;
     tokio::task::spawn_blocking(move || {
         let _claim = claim;
-        vera_node::migrate_legacy_solo_custody(
+        vera_node::migrate_legacy_mldsa65_solo_custody(
             &super::node_dir(&data),
             genesis_id.into(),
+            pin,
             |observed, legacy| {
                 ensure!(
                     observed.0 == genesis_id,
@@ -180,6 +191,7 @@ pub async fn migrate_host_custody(
                     store_stable_deployment(&data, &key, &genesis, &deployment)?;
                 }
                 let stored = load_stable_deployment(&data, &key, &genesis)?;
+                mode.persist(&data)?;
                 Ok(stored.keys().clone())
             },
         )

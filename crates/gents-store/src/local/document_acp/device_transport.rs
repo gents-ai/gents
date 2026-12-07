@@ -63,19 +63,35 @@ pub struct PairedDevice {
 }
 
 impl PairedDevice {
-    /// Load the existing backup's admission from the same home the node opened.
+    /// Load the paired device's admission from the same home the node opened.
     pub fn recorded(data: &Path, store_key: &StoreKey) -> super::Result<Option<Self>> {
-        let Some(super::VeraConnection::EmbeddedBackup { anchor, backup, .. }) =
-            super::recorded_connection(data)?
-        else {
-            return Ok(None);
+        let (genesis, device, admission) = match super::recorded_connection(data)? {
+            Some(super::VeraConnection::EmbeddedBackup { anchor, backup, .. }) => {
+                (anchor.genesis_id, backup.device, backup.admission)
+            }
+            Some(super::VeraConnection::Host {
+                hybrid_transport: true,
+                ..
+            }) if super::host_switching::has_host_mode(data)
+                .map_err(|error| super::DocumentAcpError::HostSwitching(Box::new(error)))? =>
+            {
+                let host = super::live_pairing::recorded_host_admission(data)
+                    .and_then(|record| {
+                        record.ok_or_else(|| {
+                            anyhow::anyhow!("the original Vera host admission is missing")
+                        })
+                    })
+                    .map_err(|error| super::DocumentAcpError::HostSwitching(error.into()))?;
+                (host.anchor.genesis_id, host.request.device, host.admission)
+            }
+            _ => return Ok(None),
         };
         let home = data.parent().ok_or(super::DocumentAcpError::BackupRecord)?;
         Ok(Some(Self {
             keys: DeviceTransportKeys::for_home(home, store_key),
-            genesis: anchor.genesis_id,
-            device: backup.device,
-            admission: backup.admission,
+            genesis,
+            device,
+            admission,
         }))
     }
 

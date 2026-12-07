@@ -21,6 +21,12 @@ pub(crate) enum VeraCommand {
         /// Enrolled hybrid Vera host home to migrate locally.
         #[arg(long)]
         home: Option<PathBuf>,
+        /// JSON output from approving the replacement device, containing its embedded_backup admission.
+        #[arg(long)]
+        replacement_admission: PathBuf,
+        /// Replacement device's reachable Vera consensus address.
+        #[arg(long)]
+        replacement_peer: std::net::SocketAddr,
     },
     /// Stage a local finality key on an initialized Vera backup and print public enrollment.
     StageVoterKey {

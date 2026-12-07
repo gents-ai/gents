@@ -99,7 +99,7 @@ pub struct LivePairingHost<'a> {
     account: &'a dyn NodeIdentity,
 }
 
-enum PairingFinality {
+pub(super) enum PairingFinality {
     Historical(ConsensusPublicKey),
     Transition(Mldsa65LiveFinality),
 }
@@ -113,20 +113,22 @@ impl FinalityTrust for PairingFinality {
     }
 }
 
-struct InstalledPairingHost {
-    genesis: SoloPublicGenesis,
-    anchor: VeraDeploymentAnchor,
-    port: NonZeroU16,
-    finality: PairingFinality,
+pub(super) struct InstalledPairingHost {
+    pub(super) genesis: SoloPublicGenesis,
+    pub(super) anchor: VeraDeploymentAnchor,
+    pub(super) port: NonZeroU16,
+    pub(super) peer_port: Option<NonZeroU16>,
+    pub(super) finality: PairingFinality,
 }
 
 impl InstalledPairingHost {
-    fn read(data: &Path) -> anyhow::Result<Self> {
+    pub(super) fn read(data: &Path) -> anyhow::Result<Self> {
         let deployment =
             recorded_deployment(data)?.context("the home has no recorded Vera deployment")?;
         let VeraConnection::Host {
             account: owner,
             port,
+            peer_port,
             hybrid_transport: true,
             ..
         } = deployment.connection
@@ -186,6 +188,7 @@ impl InstalledPairingHost {
             genesis,
             anchor,
             port,
+            peer_port,
             finality,
         })
     }
@@ -203,6 +206,7 @@ impl<'a> LivePairingHost<'a> {
             anchor,
             port,
             finality,
+            ..
         } = InstalledPairingHost::read(data)?;
         ensure!(
             anchor.account.as_str() == account.did(),
@@ -711,6 +715,26 @@ mod tests {
         let backup = operator.issue(&request, &enrollment, route()?).await?;
         assert_eq!(backup.device, request.device);
         assert_eq!(backup.admission, challenge.transport.admission);
+        {
+            use super::super::host_switching::{has_host_mode, prepare_host_mode};
+            let replacement = directory.path().join("replacement-admission.json");
+            std::fs::write(
+                &replacement,
+                serde_json::to_vec(&serde_json::json!({ "embedded_backup": &backup }))?,
+            )?;
+            let installed = InstalledPairingHost::read(&host_data)?;
+            assert!(prepare_host_mode(
+                &host_data,
+                &key,
+                host_identity.as_ref(),
+                &installed,
+                &replacement,
+                embedded.consensus_addr(),
+            )
+            .await
+            .is_err());
+            assert!(!has_host_mode(&host_data)?);
+        }
         assert_eq!(
             operator
                 .issue(&request, &enrollment, route()?)

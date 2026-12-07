@@ -16,9 +16,9 @@ pub mod device_transport;
 mod embedded_vera;
 mod enrollment;
 mod external_vera;
-mod http_edge;
 #[cfg(feature = "vera")]
 pub mod host_switching;
+mod http_edge;
 #[cfg(feature = "vera")]
 pub mod live_pairing;
 #[cfg(feature = "vera")]
@@ -421,6 +421,9 @@ pub enum DocumentAcpError {
     #[error("opening the home device's Vera backup credentials")]
     BackupCredentials(#[source] device_transport::DeviceTransportError),
     #[cfg(feature = "vera")]
+    #[error("opening the original host's Vera switching mode")]
+    HostSwitching(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[cfg(feature = "vera")]
     #[error("the Vera admission does not register this Node for the shared account")]
     BackupRegistration(#[source] Box<crate::config_client::ConfigClientError>),
     #[error("this version of Gents cannot open this home; update Gents on this device")]
@@ -493,7 +496,8 @@ impl DocumentAcpError {
             #[cfg(feature = "vera")]
             Self::BackupCredentials(_)
             | Self::BackupRegistration(_)
-            | Self::BackupFinality { .. } => None,
+            | Self::BackupFinality { .. }
+            | Self::HostSwitching(_) => None,
             Self::DeploymentDiffers { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
@@ -1324,6 +1328,11 @@ async fn apply(
             );
             if let Some(peer_port) = peer_port {
                 config.listen.set_port(peer_port.get());
+            }
+            if !matches!(open, Open::Fresh(_)) && account.is_some() {
+                config = host_switching::prepare_recorded_host(config, data, key, node.as_ref())
+                    .await
+                    .map_err(|error| DocumentAcpError::HostSwitching(error.into()))?;
             }
             Ok(builder.with_embedded_vera(config))
         }

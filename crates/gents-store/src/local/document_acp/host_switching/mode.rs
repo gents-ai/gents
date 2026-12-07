@@ -1,0 +1,228 @@
+use std::io::{ErrorKind, Read as _, Write as _};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::num::NonZeroU64;
+use std::path::Path;
+
+use anyhow::{ensure, Context as _};
+use defra_node::{EmbeddedVeraConfig, Mldsa65FinalityConfig};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use vera_embedded::DeviceTransportEvidence;
+
+use super::{configure_switchable_host, load_stable_deployment, AuthenticatedHostPeer};
+use crate::identity::NodeIdentity;
+use crate::local::document_acp::{
+    device_transport::DeviceTransportKeys,
+    live_pairing::{
+        recorded_host_admission, AuthenticatedHostAdmission, InstalledPairingHost, PairingFinality,
+    },
+    node_dir, VeraBackup,
+};
+use crate::local::store_key::StoreKey;
+
+const MODE: &str = "vera-host-switching.json";
+const MAX_BYTES: u64 = vera_node::HybridTermAuthorization::RPC_RESPONSE_BYTES as u64;
+
+pub(in crate::local::document_acp) fn has_host_mode(data: &Path) -> std::io::Result<bool> {
+    data.join(MODE).try_exists()
+}
+
+#[derive(Deserialize)]
+struct ApprovedReplacement {
+    embedded_backup: VeraBackup,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct HostMode {
+    genesis_id: [u8; 32],
+    device: [u8; 32],
+    admission: u64,
+    address: SocketAddr,
+    evidence: DeviceTransportEvidence,
+    signature: Vec<u8>,
+}
+
+impl HostMode {
+    fn signing_payload(&self) -> Vec<u8> {
+        let genesis = hex::encode(self.genesis_id);
+        let device = hex::encode(self.device);
+        let admission = self.admission.to_string();
+        let address = self.address.to_string();
+        gents_protocol::enrollment::canonical_domain_payload(
+            "gents-vera-host-switching-v1",
+            [
+                genesis.as_str(),
+                device.as_str(),
+                admission.as_str(),
+                address.as_str(),
+            ],
+        )
+    }
+
+    async fn authenticate(
+        &self,
+        data: &Path,
+        key: &StoreKey,
+        host: &dyn NodeIdentity,
+        installed: &InstalledPairingHost,
+    ) -> anyhow::Result<(
+        AuthenticatedHostAdmission,
+        AuthenticatedHostPeer,
+        Mldsa65FinalityConfig,
+    )> {
+        ensure!(
+            self.genesis_id == installed.genesis.genesis_id
+                && host
+                    .verify(host.did(), &self.signing_payload(), &self.signature)
+                    .await?,
+            "the original host did not authorize this Vera switching route"
+        );
+        let (PairingFinality::Transition(trust), Some(pins)) =
+            (&installed.finality, &installed.anchor.finality_transition)
+        else {
+            anyhow::bail!("switchable Vera startup requires an installed ML-DSA activation pin");
+        };
+        let local = recorded_host_admission(data)?
+            .context("enroll the original Vera host before migrating custody")?;
+        ensure!(
+            local.request.device != self.device,
+            "the replacement is the original Vera host"
+        );
+        let floor = pins
+            .activation_epoch
+            .get()
+            .checked_mul(pins.epoch_length.get())
+            .context("the Vera activation revision is out of range")?;
+        let through = local.evidence.height().max(self.evidence.height()) / pins.epoch_length.get();
+        ensure!(
+            trust.refresh_through(through).await?,
+            "the local Vera checkpoint schedule does not cover both device admissions"
+        );
+        let home = data
+            .parent()
+            .context("the Vera host has no home directory")?;
+        let keys = DeviceTransportKeys::for_home(home, key);
+        let own = local
+            .verify(&installed.anchor, host, &keys, floor, &installed.finality)
+            .await?;
+        let peer = AuthenticatedHostPeer::verify(
+            &installed.genesis,
+            self.device,
+            self.address,
+            self.admission,
+            &self.evidence,
+            floor,
+            &installed.finality,
+        )?;
+        let finality = Mldsa65FinalityConfig {
+            activation_commitment: pins.activation_commitment,
+            activation_epoch: pins.activation_epoch,
+            epoch_length: pins.epoch_length,
+            required_through: pins
+                .required_through
+                .max(NonZeroU64::new(through).unwrap_or(pins.activation_epoch)),
+            evidence_dir: node_dir(data).join("committee-evidence"),
+        };
+        Ok((own, peer, finality))
+    }
+}
+
+pub(in crate::local::document_acp) struct PreparedHostMode(Vec<u8>);
+
+pub(in crate::local::document_acp) async fn prepare_host_mode(
+    data: &Path,
+    key: &StoreKey,
+    host: &dyn NodeIdentity,
+    installed: &InstalledPairingHost,
+    replacement: &Path,
+    address: SocketAddr,
+) -> anyhow::Result<PreparedHostMode> {
+    let admission: ApprovedReplacement = read_record(replacement)?
+        .context("the approved replacement admission file does not exist")?;
+    let replacement = admission.embedded_backup;
+    ensure!(
+        replacement.record == installed.genesis.record,
+        "the replacement was paired to another Vera deployment"
+    );
+    let path = data.join(MODE);
+    let mode = if let Some(mode) = read_record::<HostMode>(&path)? {
+        ensure!(
+            (mode.device, mode.admission, mode.address)
+                == (replacement.device, replacement.admission, address),
+            "the stored Vera switching mode names a different replacement or address"
+        );
+        mode
+    } else {
+        let mut mode = HostMode {
+            genesis_id: installed.genesis.genesis_id,
+            device: replacement.device,
+            admission: replacement.admission,
+            address,
+            evidence: serde_json::from_value(replacement.evidence)?,
+            signature: Vec::new(),
+        };
+        mode.signature = host.sign(&mode.signing_payload()).await?;
+        mode
+    };
+    mode.authenticate(data, key, host, installed).await?;
+    let bytes = serde_json::to_vec(&mode)?;
+    ensure!(
+        bytes.len() as u64 <= MAX_BYTES,
+        "the Vera switching mode record is too large"
+    );
+    Ok(PreparedHostMode(bytes))
+}
+
+impl PreparedHostMode {
+    /// Publish before Vera records migration and removes its legacy key files.
+    pub(in crate::local::document_acp) fn persist(self, data: &Path) -> anyhow::Result<()> {
+        let mut staged = tempfile::NamedTempFile::new_in(data)?;
+        staged.write_all(&self.0)?;
+        staged.as_file().sync_all()?;
+        staged.persist(data.join(MODE))?;
+        #[cfg(unix)]
+        std::fs::File::open(data)?.sync_all()?;
+        Ok(())
+    }
+}
+
+pub(in crate::local::document_acp) async fn prepare_recorded_host(
+    mut config: EmbeddedVeraConfig,
+    data: &Path,
+    key: &StoreKey,
+    host: &dyn NodeIdentity,
+) -> anyhow::Result<EmbeddedVeraConfig> {
+    let Some(mode) = read_record::<HostMode>(&data.join(MODE))? else {
+        return Ok(config);
+    };
+    let installed = InstalledPairingHost::read(data)?;
+    ensure!(
+        vera_node::has_migrated_legacy_solo_custody(
+            &config.data_dir,
+            installed.genesis.genesis_id.into()
+        )
+        .context("Vera host custody migration is incomplete")?,
+        "complete the Vera host custody migration before starting this home"
+    );
+    let (own, peer, finality) = mode.authenticate(data, key, host, &installed).await?;
+    let deployment = load_stable_deployment(data, key, &installed.genesis)?;
+    if config.rpc_listen.is_none() {
+        config.rpc_listen = Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)));
+    }
+    configure_switchable_host(config, &installed.genesis, deployment, own, peer, finality)
+}
+
+fn read_record<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= MAX_BYTES,
+        "the Vera switching record is too large"
+    );
+    Ok(Some(serde_json::from_slice(&bytes)?))
+}
