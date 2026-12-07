@@ -2107,6 +2107,12 @@ export function createDesktopUiHarness(
     async decideRuntimeAccess() {
       throw new Error("No device access request is selected.");
     },
+    async recoverHome() {
+      throw new Error("This home is not shared with other devices.");
+    },
+    async homeRecoveryAvailable() {
+      return false;
+    },
     async requestRuntimeAccess() {
       const request: ClientAccessRequestView = {
         requestId: "enrollment-request-harness",

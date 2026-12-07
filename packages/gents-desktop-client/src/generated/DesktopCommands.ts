@@ -49,6 +49,7 @@ import type { GoalSubmissionReceipt } from "./GoalSubmissionReceipt.js";
 import type { GoalSubmissionRecovery } from "./GoalSubmissionRecovery.js";
 import type { GrokLoginRequest } from "./GrokLoginRequest.js";
 import type { GrokLoginResult } from "./GrokLoginResult.js";
+import type { HomeRecoveryRequest } from "./HomeRecoveryRequest.js";
 import type { InferenceBackendRecommendationRequest } from "./InferenceBackendRecommendationRequest.js";
 import type { InferenceDiscoveryRequest } from "./InferenceDiscoveryRequest.js";
 import type { InferenceDiscoveryResult } from "./InferenceDiscoveryResult.js";
@@ -197,6 +198,8 @@ export type DesktopCommands = {
   desktop_goal_submission_resume: { args: { request: GoalControlRequest; receipt: GoalSubmissionReceipt }; result: GoalControlResult };
   desktop_grok_login: { args: { request: GrokLoginRequest }; result: GrokLoginResult };
   desktop_grok_login_cancel: { args: Record<string, never>; result: void };
+  desktop_home_recover: { args: { request: HomeRecoveryRequest }; result: void };
+  desktop_home_recovery_available: { args: { nodeDid: string }; result: boolean };
   desktop_inference_backend_recommendation: { args: { request: InferenceBackendRecommendationRequest }; result: InferenceModelRecommendation };
   desktop_inference_model_recommendation: { args: { request: InferenceRecommendationRequest }; result: InferenceModelRecommendation };
   desktop_inference_models_discover: { args: { request: InferenceDiscoveryRequest }; result: InferenceDiscoveryResult };

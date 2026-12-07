@@ -68,6 +68,28 @@ pub async fn desktop_runtime_access_list(
 }
 
 #[tauri::command]
+pub async fn desktop_home_recover(
+    request: crate::types::HomeRecoveryRequest,
+    state: State<'_, DesktopAppState>,
+) -> Result<(), BridgeError> {
+    let core = current_core(&state)
+        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    core.recover_home_on_this_device(&request.node_did)
+        .await
+        .map_err(|error| BridgeError::untyped(format!("{error:#}")))
+}
+
+#[tauri::command]
+pub async fn desktop_home_recovery_available(
+    node_did: String,
+    state: State<'_, DesktopAppState>,
+) -> Result<bool, BridgeError> {
+    let core = current_core(&state)
+        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    Ok(core.home_recovery_available(&node_did).await)
+}
+
+#[tauri::command]
 pub async fn desktop_runtime_access_decide(
     request: crate::types::RuntimeAccessDecisionRequest,
     state: State<'_, DesktopAppState>,

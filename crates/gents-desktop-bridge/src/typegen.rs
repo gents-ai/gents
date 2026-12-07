@@ -229,6 +229,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         gents_protocol::operations::workspace_root::AgentWorkspaceRoot,
         RuntimeAccessConnectRequest,
         RuntimeAccessDecisionRequest,
+        HomeRecoveryRequest,
         ChatSendRequest,
         gents_protocol::request_input::AuthoredRequestInput,
         PendingMessageEditRequest,

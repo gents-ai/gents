@@ -73,6 +73,8 @@ export function createBridgeHttpAdapter(
       client.postJson("/desktop/runtime/access/list", { nodeDid }),
     decideRuntimeAccess: (request) =>
       client.postJson("/desktop/runtime/access/decide", request),
+    recoverHome: unsupported("recoverHome"),
+    homeRecoveryAvailable: async () => false,
     removeRuntime: (nodeDid) => client.postJson("/desktop/runtime/remove", { nodeDid }),
     renameRuntime: (nodeDid, label) =>
       client.postJson("/desktop/runtime/rename", { nodeDid, label }),

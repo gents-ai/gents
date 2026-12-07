@@ -167,12 +167,17 @@ class Selection(unittest.TestCase):
         ])
         self.assertEqual(live[0][1]["CARGO_TARGET_DIR"], "/cache/runner-a/live-e2e")
         self.assertEqual((live[0][1]["CARGO_INCREMENTAL"], live[0][1]["RUSTC_WRAPPER"]), ("1", ""))
-        [vera] = [item for item in calls if item[0][:2] == ["cargo", "check"]]
+        [vera, bridge] = [item for item in calls if item[0][:2] == ["cargo", "check"]]
         self.assertEqual(vera[0], [
             "cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", "--profile", "ci-native",
         ])
         self.assertEqual(vera[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera")
         self.assertEqual((vera[1]["CARGO_INCREMENTAL"], vera[1]["RUSTC_WRAPPER"]), ("1", ""))
+        self.assertEqual(bridge[0], [
+            "cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
+            "--profile", "ci-native",
+        ])
+        self.assertEqual(bridge[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera")
         [wasm] = [item for item in calls if item[0][:2] == ["cargo", "build"]]
         self.assertEqual(wasm[0], [
             "cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", "--profile", "ci-native",

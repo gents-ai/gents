@@ -789,8 +789,9 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The live suites (`live-e2e`) run after merge; lint them when they or a
     # crate they use changed.
     live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built]
-    # The CLI's `vera` feature check, wherever the Vera tests run.
-    lint_vera = "gents-cli" in built
+    # The `vera` feature checks of the CLI, wherever the Vera tests run, and of
+    # the desktop bridge, whose shared-home recovery only that feature builds.
+    lint_vera = bool({"gents-cli", "gents-desktop-bridge"} & built)
     jobs = {
         "fmt": rust,
         "lint": rust,
@@ -1187,6 +1188,9 @@ def run_lint_variants(selection):
     if selection.get("lint_vera"):
         sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
            env={**os.environ, **side_tree_env("vera")})
+        if "gents-desktop-bridge" in selection.get("built", []):
+            sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
+                *profile], env={**os.environ, **side_tree_env("vera")})
     if "gents-loop" in built:
         sh(["rustup", "target", "add", "wasm32-wasip1"])
         sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],

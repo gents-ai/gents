@@ -723,6 +723,13 @@ pub struct SessionContextDetailsRequest {
     pub call_id: String,
 }
 
+/// Recover the shared home of the runtime `node_did` on this device.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HomeRecoveryRequest {
+    pub node_did: String,
+}
+
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RuntimeAccessDecisionRequest {

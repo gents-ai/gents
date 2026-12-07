@@ -127,6 +127,8 @@ where
             tauri_commands::peers::desktop_runtime_access_request,
             tauri_commands::peers::desktop_runtime_access_list,
             tauri_commands::peers::desktop_runtime_access_decide,
+            tauri_commands::peers::desktop_home_recover,
+            tauri_commands::peers::desktop_home_recovery_available,
             tauri_commands::workspace::desktop_workspace_list,
             tauri_commands::lifecycle::desktop_client_snapshot,
             tauri_commands::lifecycle::desktop_set_selected_node,
