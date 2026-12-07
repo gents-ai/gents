@@ -11,6 +11,8 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
+pub mod device_transport;
+#[cfg(feature = "vera")]
 mod embedded_vera;
 mod enrollment;
 mod external_vera;

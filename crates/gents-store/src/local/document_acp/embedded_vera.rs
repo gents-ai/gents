@@ -344,6 +344,7 @@ pub(super) fn configure(
 ) -> defra_node::NodeBuilder {
     let root = super::vera_dir(data);
     builder.with_embedded_vera(EmbeddedVeraConfig {
+        transport: Default::default(),
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
         data_dir: super::node_dir(data),
