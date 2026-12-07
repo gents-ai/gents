@@ -32,6 +32,15 @@ fn authored_outbox_transitions_follow_the_model() {
         let input = &case.input;
         case.check(acknowledges(input.binding_matches, input.runtime_confirmed));
     }
+    for case in
+        gents_lean_vocab::families::client_authored_outbox_requires_retained_chat_binding::cases()
+    {
+        let input = &case.input;
+        case.check(requires_retained_chat_binding(
+            input.ordinary,
+            input.local_binding,
+        ));
+    }
     for case in gents_lean_vocab::families::client_delegation_outbox_selection::cases() {
         let input = &case.input;
         case.check(select(&input.pending, input.steer.as_deref()).map(str::to_owned));

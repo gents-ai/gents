@@ -177,6 +177,8 @@ pub fn identity_and_authority_with_variables(
         "coordinate": format!("{}/{}", manifest.metadata.namespace, manifest.name),
         "version": manifest.version,
         "description": manifest.description,
+        "repository": manifest.metadata.repository,
+        "homepage": manifest.metadata.homepage,
         "installed_plugins": packs().flat_map(|(pack, _)| &pack.metadata.plugins).collect::<Vec<_>>(),
         "ux_plugins": packs().flat_map(|(pack, _)| &pack.metadata.ux).collect::<Vec<_>>(),
         "authority": authority,
@@ -582,6 +584,24 @@ mod tests {
                     "gents:agent-slot:fixture-reviewer",
                 ],
             }])
+        );
+    }
+
+    #[test]
+    fn an_install_preview_carries_the_pack_links() {
+        let archive = fixture("documents_fixture");
+        let mut manifest = archive.manifest().clone();
+        manifest.metadata.repository = Some("https://github.com/gents-ai/documents_fixture".into());
+        manifest.metadata.homepage = Some("https://gents.xyz/packs/documents_fixture".into());
+
+        let identity = identity_and_authority(&manifest, &[]).unwrap();
+        assert_eq!(
+            identity["repository"],
+            "https://github.com/gents-ai/documents_fixture"
+        );
+        assert_eq!(
+            identity["homepage"],
+            "https://gents.xyz/packs/documents_fixture"
         );
     }
 

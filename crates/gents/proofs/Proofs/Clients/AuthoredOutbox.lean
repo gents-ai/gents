@@ -31,6 +31,17 @@ def select (pending : List String) (steer : Option String) : Option String :=
   | none => pending.head?
   | some id => if pending.contains id then some id else none
 
+/-- A landed ordinary send with a local authored reservation can recover its
+receipt only after validating the whole original binding. A route-only
+recovery with no available authored proposal can still report the held
+request. Lookup of the binding follows observation of the receipt, since the
+reservation is durable before any publisher can produce that receipt. -/
+def requiresRetainedChatBinding (ordinary localBinding : Bool) : Bool :=
+  ordinary && localBinding
+
+theorem landed_ordinary_reservation_checks_binding :
+    requiresRetainedChatBinding true true = true := rfl
+
 def reservationToken : Reservation → String
   | .insert => "insert" | .retained => "retained" | .refused => "refused"
 

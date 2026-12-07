@@ -57,7 +57,14 @@ pub(crate) async fn outdated_packs_on(
                 .and_then(|package| package[field].as_str())
                 .map(str::to_owned)
         };
-        let (description, owner) = (said("description"), said("owner"));
+        let valid_link =
+            |field: &str| said(field).filter(|link| gents_pack::pack::is_valid_pack_link(link));
+        let (description, owner, repository, homepage) = (
+            said("description"),
+            said("owner"),
+            valid_link("repository"),
+            valid_link("homepage"),
+        );
         let (latest, outdated, mut error) = match page {
             Err(error) => (None, None, Some(format!("{error:#}"))),
             Ok(package) => match package["latest"].as_str() {
@@ -88,6 +95,8 @@ pub(crate) async fn outdated_packs_on(
             "outdated": outdated,
             "description": description,
             "owner": owner,
+            "repository": repository,
+            "homepage": homepage,
         });
         let newer = match (&latest, outdated, &error) {
             (Some(latest), Some(true), None) => Some(latest.clone()),

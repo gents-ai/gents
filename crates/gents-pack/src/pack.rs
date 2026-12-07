@@ -31,6 +31,7 @@ pub mod job_admission;
 mod loader;
 pub mod local;
 mod manifest_validation;
+pub use manifest_validation::is_valid_pack_link;
 pub mod materialize;
 pub mod node_packs;
 mod plugin;
@@ -139,6 +140,10 @@ pub struct PackMetadata {
     #[serde(default = "default_namespace")]
     pub namespace: String,
     pub authors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
     #[serde(
         default,
         deserialize_with = "gents_documents::deserialize_default_on_null",

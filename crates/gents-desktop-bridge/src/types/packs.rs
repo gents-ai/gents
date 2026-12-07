@@ -31,6 +31,14 @@ pub struct InstalledPackView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub owner: Option<String>,
+    /// The pack's source repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository: Option<String>,
+    /// The pack's documentation or landing page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub homepage: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
@@ -441,9 +449,12 @@ mod tests {
         let report: InstalledPacksView = serde_json::from_value(serde_json::json!({ "packs": [
             { "pack": "demo/research", "installed": "1.0.0", "digest": "sha256:0",
               "latest": "1.1.0", "outdated": true, "error": null,
-              "description": "Searches the web", "owner": "demo" },
+              "description": "Searches the web", "owner": "demo",
+              "repository": "https://github.com/demo/research",
+              "homepage": "https://demo.example/research" },
             { "pack": "demo/offline", "installed": "0.2.0", "latest": null,
-              "outdated": null, "error": "offline", "description": null, "owner": null },
+              "outdated": null, "error": "offline", "description": null, "owner": null,
+              "repository": null, "homepage": null },
         ] }))
         .unwrap();
         assert_eq!(
@@ -451,11 +462,23 @@ mod tests {
             Some("Searches the web")
         );
         assert_eq!(report.packs[0].owner.as_deref(), Some("demo"));
+        assert_eq!(
+            report.packs[0].repository.as_deref(),
+            Some("https://github.com/demo/research")
+        );
+        assert_eq!(
+            report.packs[0].homepage.as_deref(),
+            Some("https://demo.example/research")
+        );
         assert_eq!(report.packs[1].description, None);
         assert_eq!(report.packs[1].owner, None);
+        assert_eq!(report.packs[1].repository, None);
+        assert_eq!(report.packs[1].homepage, None);
         let sent = serde_json::to_value(&report.packs[1]).unwrap();
         assert!(sent.get("description").is_none());
         assert!(sent.get("owner").is_none());
+        assert!(sent.get("repository").is_none());
+        assert!(sent.get("homepage").is_none());
     }
 }
 

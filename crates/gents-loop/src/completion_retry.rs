@@ -147,7 +147,7 @@ impl CompletionRetryPolicy {
 
     pub fn interactive_default() -> Self {
         Self {
-            transport_backoff: vec![Duration::from_secs(2)],
+            transport_backoff: vec![Duration::from_secs(2), Duration::from_secs(5)],
             max_resample: 0,
             max_empty_resample: 1,
             allow_repair: true,

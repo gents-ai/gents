@@ -69,7 +69,7 @@ import {
   packsScroll,
   partLabel,
   partsOf,
-  publisherOf,
+  publisherBadge,
   readInstalledPacks,
   readRegistryAccount,
   rememberPacksAuthor,
@@ -504,7 +504,7 @@ function PacksHome({
                     }
                     status={status.text}
                     warn={status.warn}
-                    badge={publisherOf({ owner: p.owner }, me)?.yours ? "Yours" : null}
+                    badge={publisherBadge({ owner: p.owner }, me)}
                     menu={
                       <PackMenu
                         opens
