@@ -186,6 +186,33 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
         device_registration: serde_json::Value::Null,
     };
     let connection: VeraConnection = serde_json::from_str(&serde_json::to_string(&connection)?)?;
+    let VeraConnection::EmbeddedBackup { anchor, backup, .. } = &connection else {
+        anyhow::bail!("expected a paired backup");
+    };
+    let mut unverified =
+        super::super::embedded_vera::prepare_backup(&data, &store_key, &joining, anchor, backup)
+            .await?;
+    unverified.data_dir = backup_dir.join("missing-checkpoint");
+    let defra_node::EmbeddedVeraTransport::PairedBackup { finality, .. } =
+        &mut unverified.transport
+    else {
+        anyhow::bail!("expected paired backup credentials");
+    };
+    *finality = Some(defra_node::Mldsa65FinalityConfig {
+        activation_commitment: [0x87; 32],
+        activation_epoch: std::num::NonZeroU64::new(3).unwrap(),
+        epoch_length: std::num::NonZeroU64::new(8).unwrap(),
+        required_through: std::num::NonZeroU64::new(3).unwrap(),
+        evidence_dir: backup_dir.join("missing-checkpoint-consumer-evidence"),
+    });
+    let Err(error) = Node::builder().with_embedded_vera(unverified).build().await else {
+        anyhow::bail!("backup started without the pinned checkpoint");
+    };
+    assert!(
+        format!("{error:#}").contains("ML-DSA archive has no proof for epoch 3"),
+        "{error:#}"
+    );
+
     let mut policy: Option<String> = None;
     for fresh in [true, false] {
         let builder = Node::builder();

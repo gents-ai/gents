@@ -393,7 +393,10 @@ pub(super) async fn prepare_backup(
         data,
         None,
         deployment,
-        EmbeddedVeraTransport::PairedBackup(transport),
+        EmbeddedVeraTransport::PairedBackup {
+            transport,
+            finality: None,
+        },
         key,
         node,
     );
