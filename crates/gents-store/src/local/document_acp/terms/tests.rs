@@ -49,6 +49,13 @@ fn what_follows_a_refused_approval_matches_the_lean_model() {
     });
 }
 
+#[test]
+fn next_account_term_matches_the_lean_model() {
+    gents_lean_vocab::families::term_approval_next_account_term::replay(|input| {
+        super::next_account_term(input.proposed, input.approved, input.max_term)
+    });
+}
+
 async fn is_active(node: &defra_node::Node) -> bool {
     node.embedded_vera()
         .expect("the home runs its node")

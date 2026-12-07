@@ -75,3 +75,40 @@ impl DevicePeer for GonePeer {
         Err(TakeOverError::Unconfirmed(Box::new(Gone)))
     }
 }
+
+/// Wraps a real [`HomePeer`] so `standing()` and `approve_term()` work as
+/// usual while `take_over()` reports [`TakeOverError::Unconfirmed`] (modeling
+/// a dropped reply or post-switch local persistence failure).
+pub struct UnconfirmedTakeoverPeer {
+    inner: HomePeer,
+}
+
+impl UnconfirmedTakeoverPeer {
+    pub fn new(desk: HomeDesk) -> Self {
+        Self {
+            inner: HomePeer::new(desk),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TermApprover for UnconfirmedTakeoverPeer {
+    async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
+        self.inner.approve_term(change).await
+    }
+}
+
+#[async_trait::async_trait]
+impl DevicePeer for UnconfirmedTakeoverPeer {
+    fn key(&self) -> &str {
+        self.inner.key()
+    }
+
+    async fn standing(&self) -> Result<Standing, ApprovalError> {
+        self.inner.standing().await
+    }
+
+    async fn take_over(&self, _: &TermCertificate) -> Result<(), TakeOverError> {
+        Err(TakeOverError::Unconfirmed(Box::new(Gone)))
+    }
+}

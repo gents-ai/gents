@@ -17,14 +17,14 @@ pub struct DeviceChannelHandler {
 
 impl DeviceChannelHandler {
     pub fn new(desk: Arc<dyn Desk>) -> Self {
-        Self {
-            desk,
-            nonces: Nonces::default(),
-        }
+        let nonces = Nonces::load(desk.nonces_path(), admission::now());
+        Self { desk, nonces }
     }
 
     /// The signed answer to the sealed letter `bytes`, read at `now`; none
-    /// for bytes that are no letter at all.
+    /// for bytes that are no letter at all or that fail sender authentication
+    /// (`Verdict::Unlisted` / `Verdict::Forged`), so unauthenticated senders
+    /// cannot probe membership or obtain signed answers.
     pub(super) async fn answer(&self, bytes: &[u8], now: u64, peer: &str) -> Option<Vec<u8>> {
         let sealed = Sealed::parse(bytes).ok()?;
         let (letter, signed) = sealed.open::<Ask>().ok()?;
@@ -38,13 +38,30 @@ impl DeviceChannelHandler {
             letter.body.names(&letter.from, &own),
             letter.body.kind(),
         );
+        if matches!(verdict, Verdict::Unlisted | Verdict::Forged) {
+            tracing::warn!(?verdict, from = %letter.from, "dropped an unauthenticated device-channel letter");
+            return None;
+        }
         let body = match verdict {
-            Verdict::Accept if self.nonces.accept(&letter.from, &letter.nonce, now) => {
-                self.act(letter.from.clone(), letter.written, letter.body, peer)
-                    .await
-            }
-            Verdict::Accept => Answer::Refused {
-                verdict: Verdict::Replayed,
+            Verdict::Accept => match self.nonces.accept(&letter.from, &letter.nonce, now) {
+                Some(snapshot) => {
+                    if let Some((path, bytes)) = snapshot {
+                        let persisted = tokio::task::spawn_blocking(move || {
+                            admission::persist_nonces(&path, &bytes)
+                        })
+                        .await;
+                        if !matches!(persisted, Ok(Ok(()))) {
+                            tracing::warn!(
+                                "failed to persist accepted device-channel nonce window"
+                            );
+                        }
+                    }
+                    self.act(letter.from.clone(), letter.written, letter.body, peer)
+                        .await
+                }
+                None => Answer::Refused {
+                    verdict: Verdict::Replayed,
+                },
             },
             verdict => {
                 tracing::warn!(?verdict, from = %letter.from, "refused a letter from a device of the home");
@@ -65,9 +82,12 @@ impl DeviceChannelHandler {
 
     async fn act(&self, from: String, written: u64, ask: Ask, peer: &str) -> Answer {
         match ask {
-            Ask::RefreshAddress { address } => match self
+            Ask::RefreshAddress {
+                address,
+                vera_address,
+            } => match self
                 .desk
-                .refresh_peer_address(from, peer.to_owned(), address, written)
+                .refresh_peer_address(from, peer.to_owned(), address, vera_address, written)
                 .await
             {
                 Ok(()) => Answer::RefreshedAddress,
@@ -94,8 +114,8 @@ impl DeviceChannelHandler {
                 Ok(()) => Answer::TookOver,
                 Err(TakeOverError::Refused(reason)) => Answer::Declined { reason },
                 Err(error @ TakeOverError::Unconfirmed(_)) => {
-                    tracing::warn!(%error, "a takeover another device asked for did not finish");
-                    Answer::Declined {
+                    tracing::warn!(%error, "a takeover another device asked for did not confirm");
+                    Answer::Unconfirmed {
                         reason: error.to_string(),
                     }
                 }

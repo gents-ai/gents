@@ -38,6 +38,7 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
             confirmed.clear();
             current = Some(address.clone());
         }
+        let vera_address = desk.own_vera_address().await.ok().flatten();
         let Ok(peers) = desk.listed_peers_with_addresses().await else {
             continue;
         };
@@ -48,6 +49,7 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
             let remote = RemoteDevice::new(node, desk.clone(), peer.key.clone(), destination);
             let ask = Ask::RefreshAddress {
                 address: address.clone(),
+                vera_address,
             };
             Some(async move {
                 let answer = tokio::time::timeout(Duration::from_secs(3), remote.ask(ask)).await;

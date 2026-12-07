@@ -19,11 +19,16 @@ pub trait Desk: Send + Sync {
     fn sign(&self, letter: &[u8]) -> String;
     /// Whether the home's state lists the device with transport key `key`.
     async fn listed(&self, key: &str) -> bool;
+    /// Where accepted nonces are persisted across restarts, if backed by a home.
+    fn nonces_path(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     async fn refresh_peer_address(
         &self,
         key: String,
         peer: String,
         address: String,
+        vera_address: Option<SocketAddr>,
         written: u64,
     ) -> Result<(), DocumentAcpError>;
     async fn standing(&self) -> Result<Standing, ApprovalError>;
@@ -49,17 +54,22 @@ impl Desk for HomeDesk {
         HomeDesk::listed(self, key).await
     }
 
+    fn nonces_path(&self) -> Option<std::path::PathBuf> {
+        Some(HomeDesk::nonces_path(self))
+    }
+
     async fn refresh_peer_address(
         &self,
         key: String,
         peer: String,
         address: String,
+        vera_address: Option<SocketAddr>,
         written: u64,
     ) -> Result<(), DocumentAcpError> {
         if !ticket_for_peer(&address, &peer) {
             return Err(DocumentAcpError::DeviceAddressRefused);
         }
-        HomeDesk::refresh_peer_address(self, key, address, written, move |enrolled| {
+        HomeDesk::refresh_peer_address(self, key, address, vera_address, written, move |enrolled| {
             ticket_for_peer(enrolled, &peer)
         })
         .await

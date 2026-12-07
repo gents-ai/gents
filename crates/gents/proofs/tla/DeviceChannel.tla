@@ -14,12 +14,14 @@ EXTENDS LeanDecision_DeviceChannel, Naturals, Sequences
 \* `remembered` are restated with a window of `Span` ticks.
 \*
 \* Safeguards, each removed by one constant:
-\*   Nonces  R refuses a nonce it remembers; without it, a replay acts again;
-\*   Window  R refuses a letter outside the window; without it, a replay
-\*           acts again once its nonce is forgotten;
-\*   Named   R approves only a change naming the sender or itself.
+\*   Nonces        R refuses a nonce it remembers; without it, a replay acts again;
+\*   Window        R refuses a letter outside the window; without it, a replay
+\*                 acts again once its nonce is forgotten;
+\*   Named         R approves only a change naming the sender or itself;
+\*   PersistNonces R persists accepted nonces across process restarts; without
+\*                 it, restarting within the freshness window allows a replay.
 
-CONSTANTS Nonces, Window, Named, Span, MaxTime, MaxNonce, MaxActs
+CONSTANTS Nonces, Window, Named, PersistNonces, Span, MaxTime, MaxNonce, MaxActs
 
 Listed == {"S", "B"}
 
@@ -67,7 +69,11 @@ Receive == \E l \in net :
      /\ seen' = {e \in seen : remembered(e.at, now)} \cup {[from |-> l.from, nonce |-> l.nonce, at |-> now]}
      /\ UNCHANGED <<net, now, next>>
 
-Next == Honest \/ Bystander \/ Forger \/ Tick \/ Receive
+Restart ==
+  /\ seen' = IF PersistNonces THEN {e \in seen : remembered(e.at, now)} ELSE {}
+  /\ UNCHANGED <<net, now, next, acted>>
+
+Next == Honest \/ Bystander \/ Forger \/ Tick \/ Receive \/ Restart
 Spec == Init /\ [][Next]_vars
 
 \* R acts only on letters a listed device signed.

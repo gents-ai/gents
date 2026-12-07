@@ -52,9 +52,11 @@ def onLeave (backupAnswers : Bool) : Leave :=
 
 /-- Decision: a backup counts the active device gone when its own newest
 block is older than the freshness Vera's switching uses and the active
-device does not answer on the channel. A device that answers is not gone
-however old the blocks; one that is merely quiet produces blocks again
-before the freshness passes.
+device does not answer as active on the channel (`answers = true` requires the
+peer to report `standing.active = true`; a peer that answers as a backup is not
+serving as active). A device that answers as active is not gone however old the
+blocks; one that is merely quiet produces blocks again before the freshness
+passes.
 External premise: an active vera.rs node with nothing to finalize still
 proposes within its heartbeat, which is shorter than the freshness. -/
 def activeGone (stale answers : Bool) : Bool :=

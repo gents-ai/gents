@@ -1009,6 +1009,17 @@ impl PreflightProtectedBackendStore<'_> {
         Ok(document_acp::HomeDesk::open(&self.store.data, key)?)
     }
 
+    #[cfg(feature = "vera")]
+    pub async fn device_desk_async(
+        &self,
+        key: &StoreKey,
+    ) -> Result<Option<document_acp::HomeDesk>> {
+        if self.document_acp != DocumentAcp::Vera {
+            return Ok(None);
+        }
+        Ok(document_acp::HomeDesk::open_async(self.store.data.clone(), key.duplicate()).await?)
+    }
+
     /// Size the served node's store memory; the preflight check itself
     /// always opens with the server preset.
     #[must_use]

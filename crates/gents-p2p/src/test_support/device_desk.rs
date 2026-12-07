@@ -18,6 +18,8 @@ pub struct MemoryDesk {
     seed: [u8; 32],
     home: String,
     listed: Mutex<Vec<String>>,
+    nonces_path: Option<std::path::PathBuf>,
+    unconfirmed_takeover: std::sync::atomic::AtomicBool,
     pub refreshed_addresses: Mutex<Vec<(String, String, String, u64)>>,
     pub approvals: AtomicUsize,
     pub takeovers: AtomicUsize,
@@ -29,10 +31,22 @@ impl MemoryDesk {
             seed: [seed; 32],
             home: home.to_owned(),
             listed: Mutex::new(Vec::new()),
+            nonces_path: None,
+            unconfirmed_takeover: std::sync::atomic::AtomicBool::new(false),
             refreshed_addresses: Mutex::default(),
             approvals: AtomicUsize::new(0),
             takeovers: AtomicUsize::new(0),
         }
+    }
+
+    pub fn with_nonces_path(mut self, path: std::path::PathBuf) -> Self {
+        self.nonces_path = Some(path);
+        self
+    }
+
+    pub fn set_unconfirmed_takeover(&self, unconfirmed: bool) {
+        self.unconfirmed_takeover
+            .store(unconfirmed, Ordering::SeqCst);
     }
 
     /// List the device with transport key `key`.
@@ -68,11 +82,16 @@ impl Desk for MemoryDesk {
             .any(|listed| listed == key)
     }
 
+    fn nonces_path(&self) -> Option<std::path::PathBuf> {
+        self.nonces_path.clone()
+    }
+
     async fn refresh_peer_address(
         &self,
         key: String,
         peer: String,
         address: String,
+        _vera_address: Option<std::net::SocketAddr>,
         written: u64,
     ) -> Result<(), DocumentAcpError> {
         self.refreshed_addresses
@@ -96,6 +115,11 @@ impl Desk for MemoryDesk {
 
     async fn take_over(&self, _: TermCertificate) -> Result<(), TakeOverError> {
         self.takeovers.fetch_add(1, Ordering::SeqCst);
+        if self.unconfirmed_takeover.load(Ordering::SeqCst) {
+            return Err(TakeOverError::Unconfirmed(
+                "local role persistence failed after Vera switched".into(),
+            ));
+        }
         Ok(())
     }
 }

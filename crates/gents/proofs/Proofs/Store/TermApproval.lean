@@ -59,4 +59,45 @@ theorem a_refused_term_is_never_asked_again (refusal : Refusal) (held : Bool) :
     afterRefusal refusal held = .nextTermByAccount → refusal = .approvedOther := by
   cases refusal <;> cases held <;> simp [afterRefusal]
 
+/-- Decision (owner): the term the account key approves after a peer refused
+`proposed` having already approved `approved` for a term at or above it. The
+new term is strictly greater than both `proposed` and `approved`, unless the
+term counter is already at `maxTerm` (exhausted). -/
+def nextAccountTerm (proposed : Nat) (approved : Option Nat) (maxTerm : Nat) : Option Nat :=
+  let base := match approved with
+    | none => proposed
+    | some a => max proposed a
+  if base < maxTerm then some (base + 1) else none
+
+theorem next_account_term_exceeds_proposed (proposed maxTerm next : Nat) (approved : Option Nat)
+    (h : nextAccountTerm proposed approved maxTerm = some next) :
+    proposed < next := by
+  unfold nextAccountTerm at h
+  cases approved with
+  | none =>
+    split at h <;> simp_all
+    omega
+  | some a =>
+    split at h <;> simp_all
+    omega
+
+theorem next_account_term_exceeds_approved (proposed approved maxTerm next : Nat)
+    (h : nextAccountTerm proposed (some approved) maxTerm = some next) :
+    approved < next := by
+  unfold nextAccountTerm at h
+  split at h <;> simp_all
+  omega
+
+theorem next_account_term_none_at_max (proposed maxTerm : Nat) (approved : Option Nat)
+    (h : maxTerm ≤ proposed) :
+    nextAccountTerm proposed approved maxTerm = none := by
+  unfold nextAccountTerm
+  cases approved with
+  | none =>
+    have : ¬ proposed < maxTerm := Nat.not_lt.mpr h
+    simp [this]
+  | some a =>
+    have : ¬ max proposed a < maxTerm := by omega
+    simp [this]
+
 end TermApproval

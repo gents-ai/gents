@@ -82,6 +82,7 @@ fn admission_matches_the_lean_model() {
                         devices: Vec::new(),
                         membership: None,
                         pending: None,
+                        pending_handover: None,
                     },
                 )
                 .unwrap();
@@ -503,6 +504,9 @@ fn record_compatibility_matches_the_lean_model() {
                 interface: None,
                 dialable: None,
                 devices: Vec::new(),
+                membership: None,
+                pending: None,
+                pending_handover: None,
             })
             .unwrap(),
             RecordLayout::OldExternalHost => serde_json::to_vec(&serde_json::json!({
@@ -600,9 +604,13 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
     let own_device = super::HomeDevice {
         key: "00".repeat(32),
         address: initial_listen,
+        peer_address: None,
+        peer_address_written: None,
         node: "did:key:z6MkOwn".into(),
+        node_document: None,
         part: super::DevicePart::Active,
         hub: None,
+        replaced: Vec::new(),
     };
     record(
         store.path(),
@@ -618,6 +626,9 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
             interface: None,
             dialable: None,
             devices: vec![own_device],
+            membership: None,
+            pending: None,
+            pending_handover: None,
         },
     )
     .unwrap();
@@ -634,9 +645,13 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
                     super::HomeDevice {
                         key: format!("{index:064x}"),
                         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 5000 + index)),
+                        peer_address: None,
+                        peer_address_written: None,
                         node: format!("did:key:z6MkBackup{index}"),
+                        node_document: None,
                         part: super::DevicePart::Backup,
                         hub: None,
+                        replaced: Vec::new(),
                     },
                 )
                 .unwrap();

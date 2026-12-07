@@ -413,6 +413,18 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await;
     assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
     second_home.create_paired(pairing).await.unwrap();
+
+    let fourth_guest = test_p2p_db("sealed-pairing-fourth").await;
+    wait_for_peer_identity(&fourth_guest.node).await;
+    let fourth = ask_to_join(&host, &fourth_guest).await;
+    let fourth_pending = pending(&host.node, &store, &fourth.request).await;
+    assert!(
+        matches!(
+            pair_and_seal_device(&active_home.data, &active, &owner_access, &fourth_pending).await,
+            Err(DocumentAcpError::TooManyDevices)
+        ),
+        "pairing a fourth distinct device must be refused to preserve 2-of-3 quorum intersection"
+    );
     assert_eq!(
         recorded_devices(&joining_home.data).unwrap().len(),
         2,

@@ -29,6 +29,8 @@ pub enum ChannelError {
     Refused(Verdict),
     #[error("the other device did not do what was asked: {0}")]
     Declined(String),
+    #[error("the other device did not confirm the switch: {0}")]
+    Unconfirmed(String),
     #[error("the other device answered something else than what was asked")]
     Unexpected,
 }
@@ -96,15 +98,22 @@ impl RemoteDevice {
         match answer.body {
             Answer::Refused { verdict } => Err(ChannelError::Refused(verdict)),
             Answer::Declined { reason } => Err(ChannelError::Declined(reason)),
+            Answer::Unconfirmed { reason } => Err(ChannelError::Unconfirmed(reason)),
             body => Ok(body),
         }
     }
 }
 
+const RPC_TIMEOUT: Duration = Duration::from_secs(5);
+
 #[async_trait::async_trait]
 impl TermApprover for RemoteDevice {
     async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
-        match self.ask(Ask::ApproveTerm { change: *change }).await {
+        let answer =
+            tokio::time::timeout(RPC_TIMEOUT, self.ask(Ask::ApproveTerm { change: *change }))
+                .await
+                .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        match answer {
             Ok(Answer::Approved { approval }) => Ok(approval),
             Ok(Answer::ApprovedOther { change }) => {
                 Err(ApprovalError::ApprovedOther(Box::new(change)))
@@ -135,17 +144,23 @@ impl DevicePeer for RemoteDevice {
     }
 
     async fn take_over(&self, certificate: &TermCertificate) -> Result<(), TakeOverError> {
-        match self
-            .ask(Ask::TakeOver {
+        let answer = tokio::time::timeout(
+            RPC_TIMEOUT,
+            self.ask(Ask::TakeOver {
                 certificate: Box::new(certificate.clone()),
-            })
-            .await
-        {
+            }),
+        )
+        .await
+        .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
+        match answer {
             Ok(Answer::TookOver) => Ok(()),
             Ok(_) => Err(TakeOverError::Unconfirmed(Box::new(
                 ChannelError::Unexpected,
             ))),
             Err(ChannelError::Declined(reason)) => Err(TakeOverError::Refused(reason)),
+            Err(ChannelError::Unconfirmed(reason)) => {
+                Err(TakeOverError::Unconfirmed(reason.into()))
+            }
             Err(error) => Err(TakeOverError::Unconfirmed(Box::new(error))),
         }
     }

@@ -13,6 +13,31 @@ pub struct AccountRecoveryProposal(TermChange);
 pub struct AccountRecoveryApproval(TermCertificate);
 
 impl AccountRecoveryProposal {
+    /// Hex-encoded deployment genesis block identifier.
+    pub fn genesis_hex(&self) -> String {
+        hex::encode(self.0.genesis_id.as_slice())
+    }
+
+    /// Hex-encoded transport key of the backup device proposed to become active.
+    pub fn holder_key(&self) -> String {
+        hex::encode(self.0.holder.as_slice())
+    }
+
+    /// The new term number this recovery proposes.
+    pub fn term(&self) -> u64 {
+        self.0.term
+    }
+
+    /// The block height at which the recovery cuts the chain.
+    pub fn cut_height(&self) -> u64 {
+        self.0.cut.height
+    }
+
+    /// Hex-encoded digest of the cut block.
+    pub fn cut_block_hex(&self) -> String {
+        hex::encode(self.0.cut.block.as_slice())
+    }
+
     pub async fn approve(self, account: Account<'_>) -> Result<AccountRecoveryApproval> {
         terms::by_account(self.0, account)
             .await
@@ -55,7 +80,9 @@ impl HomeDesk {
             return Err(DocumentAcpError::RecoveryProposalChanged);
         }
         let node = self.node()?;
-        switch::take_over(&self.data, &node, &self.key, certificate).await
+        switch::take_over(&self.data, &node, &self.key, certificate).await?;
+        self.set_active(true);
+        Ok(())
     }
 
     async fn recovery_proposal(&self, caller: &identity::Did) -> Result<AccountRecoveryProposal> {

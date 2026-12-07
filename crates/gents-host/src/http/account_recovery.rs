@@ -11,7 +11,7 @@ use gents_store::local::document_acp::{AccountRecoveryApproval, DocumentAcpError
 
 use super::{access::failure, private_reader::private, router::RuntimeHttpState};
 
-pub const PATH: &str = "/devices/recovery";
+pub const PATH: &str = gents_protocol::operations::p2p::ACCOUNT_RECOVERY_PATH;
 
 pub(super) async fn proposal(
     State(state): State<RuntimeHttpState>,
@@ -52,19 +52,18 @@ fn recovery_desk(
             "Connect as the account to recover this shared home.",
         ))
     })?;
-    let runtime = state.activation_runtime.get().ok_or_else(|| {
+    let node = state.observation_node().ok_or_else(|| {
         Box::new(failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime is still starting.",
         ))
     })?;
-    let desk = gents_store::node_extension::attached::<HomeDesk>(runtime.observation_node())
-        .ok_or_else(|| {
-            Box::new(failure(
-                StatusCode::NOT_FOUND,
-                "This runtime does not serve a shared Vera device.",
-            ))
-        })?;
+    let desk = gents_store::node_extension::attached::<HomeDesk>(node).ok_or_else(|| {
+        Box::new(failure(
+            StatusCode::NOT_FOUND,
+            "This runtime does not serve a shared Vera device.",
+        ))
+    })?;
     Ok((desk, caller))
 }
 

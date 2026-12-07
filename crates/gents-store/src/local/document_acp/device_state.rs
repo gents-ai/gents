@@ -317,9 +317,18 @@ pub async fn change_device(
 
 /// On the active device of the shared home at `data`, whose running node is
 /// `node`: have the account, through its own client `owner`, remove the
-/// device with transport key `key` (lowercase hexadecimal) from Vera and
-/// revoke its transport grants. The stored entry is kept until both settle
-/// so the account can retry with the same key after an interruption.
+/// device with transport key `key` (lowercase hexadecimal) — together with any
+/// earlier keys recorded for that device — from Vera and revoke its transport
+/// grants. The stored entry is kept until every key removal and grant
+/// revocation settles so the account can retry with the same key after an
+/// interruption.
+///
+/// Trust limit: every paired backup receives the deployment's shared validator
+/// export so it can take over as active. Removing a device revokes its voting
+/// authority in Vera state and its DefraDB transport grants, but cannot erase
+/// a validator export a compromised device already copied; excluding a
+/// compromised former device from signing under the old consensus key requires
+/// rotating to a fresh deployment.
 pub async fn remove_device(
     data: &Path,
     node: &Arc<defra_node::Node>,
@@ -343,24 +352,36 @@ async fn revoke(
     key: &str,
 ) -> Result<()> {
     let removed = embedded_vera::device_key(key)?;
-    let grants = match DeviceList::of(data)
+    let listed_entry = DeviceList::of(data)
         .read()?
         .into_iter()
-        .find(|device| device.key == key)
-    {
+        .find(|device| device.key == key);
+    let mut keys_to_remove = vec![removed];
+    let grants = match listed_entry {
         Some(device) => {
+            for replaced in &device.replaced {
+                if replaced != key {
+                    keys_to_remove.push(embedded_vera::device_key(replaced)?);
+                }
+            }
             let account = account_of(data)?;
             let scope = recorded_deployment(data)?
                 .and_then(|deployment| deployment.transport)
                 .filter(|scope| scope.account == account)
                 .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
-            let did =
-                identity::Did::new(&device.node).map_err(|_| DocumentAcpError::DevicesDamaged)?;
-            Some((scope, did, device.node_document))
+            if device.node.is_empty() {
+                None
+            } else {
+                let did = identity::Did::new(&device.node)
+                    .map_err(|_| DocumentAcpError::DevicesDamaged)?;
+                Some((scope, did, device.node_document))
+            }
         }
         None => None,
     };
-    change_device(data, node, owner, DeviceChange::Remove(removed)).await?;
+    for target_key in keys_to_remove {
+        change_device(data, node, owner, DeviceChange::Remove(target_key)).await?;
+    }
     if let Some((scope, did, document)) = grants {
         let result = match document {
             Some(document) => {

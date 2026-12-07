@@ -98,23 +98,41 @@ async fn quitting_with_no_backup_that_answers_keeps_the_home_active() -> anyhow:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_reply_from_the_previous_holder_prevents_takeover() -> anyhow::Result<()> {
+async fn only_an_active_reply_from_the_holder_prevents_takeover() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let account = paired.account()?;
-    let responder = peer(&paired.backup_home, &paired.backup)?;
-    assert!(!responder.standing().await?.active);
-    let moved = take_over_when_gone(
+    let active_responder = peer(&paired.active_home, &paired.active)?;
+    assert!(active_responder.standing().await?.active);
+    let stayed = take_over_when_gone(
         &paired.backup_home.data,
         &paired.backup,
         &paired.backup_home.key,
-        Some(responder.as_ref()),
+        Some(active_responder.as_ref()),
         &[],
         Some((&paired.owner, &account)),
         Duration::ZERO,
     )
     .await?;
-    assert_eq!(moved, Moved::Stayed);
-    paired.stop().await
+    assert_eq!(stayed, Moved::Stayed);
+
+    // A peer that answers with `standing.active == false` (for instance a
+    // former active that already demoted to backup) must not block takeover.
+    paired.active.shutdown().await?;
+    let non_active_responder = peer(&paired.backup_home, &paired.backup)?;
+    assert!(!non_active_responder.standing().await?.active);
+    let moved = take_over_when_gone(
+        &paired.backup_home.data,
+        &paired.backup,
+        &paired.backup_home.key,
+        Some(non_active_responder.as_ref()),
+        &[],
+        Some((&paired.owner, &account)),
+        Duration::ZERO,
+    )
+    .await?;
+    assert_eq!(moved, Moved::To(paired.key_of(&paired.backup_home)?));
+    paired.backup.shutdown().await?;
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -228,4 +246,91 @@ async fn two_backups_take_over_a_home_whose_active_device_is_gone() -> anyhow::R
     third.shutdown().await?;
     paired.backup.shutdown().await?;
     Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unconfirmed_handover_stays_fenced_and_redelivers_journaled_certificate(
+) -> anyhow::Result<()> {
+    use crate::test_support::device_peers::UnconfirmedTakeoverPeer;
+    let paired = Paired::start().await?;
+    paired.connected().await?;
+
+    let unconfirmed_desk = HomeDesk::open(&paired.backup_home.data, &paired.backup_home.key)?
+        .expect("backup home has a desk");
+    unconfirmed_desk.attach(&paired.backup);
+    let unconfirmed_peer: Arc<dyn DevicePeer> =
+        Arc::new(UnconfirmedTakeoverPeer::new(unconfirmed_desk));
+
+    let moved = leave(
+        &paired.active_home.data,
+        &paired.active,
+        std::slice::from_ref(&unconfirmed_peer),
+        None,
+    )
+    .await?;
+    assert_eq!(moved, Moved::To(unconfirmed_peer.key().to_owned()));
+    assert!(
+        !is_active(&paired.active).await,
+        "outgoing active device must stay fenced as backup after unconfirmed delivery"
+    );
+    assert!(
+        super::role::pending_handover(&paired.active_home.data)?.is_some(),
+        "unconfirmed handover must retain its journaled certificate for redelivery"
+    );
+
+    // Once the successor is reachable again, redelivery promotes it and clears the journal.
+    let active_desk = HomeDesk::open(&paired.active_home.data, &paired.active_home.key)?
+        .expect("active home has a desk");
+    active_desk.attach(&paired.active);
+    let real_backup = peer(&paired.backup_home, &paired.backup)?;
+    active_desk
+        .redeliver_pending_handover(std::slice::from_ref(&real_backup))
+        .await?;
+    assert!(
+        is_active(&paired.backup).await,
+        "redelivered handover certificate must promote the successor"
+    );
+    assert!(
+        super::role::pending_handover(&paired.active_home.data)?.is_none(),
+        "confirmed redelivery must clear the journaled handover"
+    );
+
+    // The newly promoted backup (which started with DevicePart::Backup in its list)
+    // must be able to pair a 3rd device, and pairing a 4th distinct device must be refused.
+    let third_dir = tempfile::tempdir()?;
+    let third_home = DeviceHome::new(
+        third_dir.path(),
+        "third",
+        51,
+        node_identity(third_dir.path(), "third.key").await?,
+    )
+    .await?;
+    let third_pairing = pair_device(
+        &paired.backup_home.data,
+        &paired.backup,
+        &paired.owner,
+        &request(third_home.identity.did(), Some(free_listen()?)),
+    )
+    .await?;
+    assert_eq!(third_pairing.devices().len(), 3);
+
+    let fourth_dir = tempfile::tempdir()?;
+    let fourth_id = node_identity(fourth_dir.path(), "fourth.key").await?;
+    let fourth_err = pair_device(
+        &paired.backup_home.data,
+        &paired.backup,
+        &paired.owner,
+        &request(fourth_id.did(), Some(free_listen()?)),
+    )
+    .await
+    .expect_err("a 4th distinct device must be refused to preserve intersecting 2-of-3 quorums");
+    assert!(
+        matches!(
+            fourth_err,
+            crate::local::document_acp::DocumentAcpError::TooManyDevices
+        ),
+        "expected TooManyDevices for 4th device, got {fourth_err:?}"
+    );
+
+    paired.stop().await
 }

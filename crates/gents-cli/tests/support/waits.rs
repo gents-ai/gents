@@ -121,6 +121,36 @@ pub async fn wait_for_runtime_state_graphql(
     expected_graphql: &str,
     timeout: Duration,
 ) -> Result<Value> {
+    wait_for_runtime_state_matching(home_dir, expected_graphql, timeout, |state| {
+        state.get("graphql").and_then(Value::as_str) == Some(expected_graphql)
+    })
+    .await
+}
+
+/// Wait until `runtime.json` advertises `expected_graphql` with a populated
+/// `default_agent_did` (e.g., after a shared-home backup promotes to active
+/// and boots its agent runtime to `Ready`).
+pub async fn wait_for_runtime_state_active_agent(
+    home_dir: &Path,
+    expected_graphql: &str,
+    timeout: Duration,
+) -> Result<Value> {
+    wait_for_runtime_state_matching(home_dir, expected_graphql, timeout, |state| {
+        state.get("graphql").and_then(Value::as_str) == Some(expected_graphql)
+            && state
+                .get("default_agent_did")
+                .and_then(Value::as_str)
+                .is_some_and(|did| !did.is_empty())
+    })
+    .await
+}
+
+async fn wait_for_runtime_state_matching(
+    home_dir: &Path,
+    expected_graphql: &str,
+    timeout: Duration,
+    matches: impl Fn(&Value) -> bool,
+) -> Result<Value> {
     let nested_home = home_dir.join(".gents");
     let mut changes = RuntimeStateChanges::watch(
         [home_dir, nested_home.as_path()]
@@ -134,7 +164,7 @@ pub async fn wait_for_runtime_state_graphql(
     loop {
         match read_runtime_state_json(home_dir) {
             Ok(state) => {
-                if state.get("graphql").and_then(Value::as_str) == Some(expected_graphql) {
+                if matches(&state) {
                     return Ok(state);
                 }
                 last_state = Some(state);

@@ -165,6 +165,7 @@ PACKAGE_FEATURES = {
 # build beside the package's or the archive's, never by enabling it there.
 VERA_TESTS = {
     "gents-store": (("--lib",), "local::document_acp::"),
+    "gents-p2p": (("--lib",), "device_channel::"),
     "gents-tools": (("--lib",), "surface::source_policy::embedded_vera_tests::"),
     "gents-toolcalls": (("--lib",), "call::lifecycle::recovery::vera_tests::"),
     "gents": (("--test", "e2e_triggers"), "sealed_pairing_p2p_e2e::"),

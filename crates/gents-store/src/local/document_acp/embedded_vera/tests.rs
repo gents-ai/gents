@@ -46,6 +46,7 @@ fn deployment(consensus_key: &str) -> Deployment {
         devices: Vec::new(),
         membership: None,
         pending: None,
+        pending_handover: None,
     }
 }
 

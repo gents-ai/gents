@@ -251,27 +251,8 @@ pub(crate) fn keep_moved_active(node: &std::sync::Arc<defra_node::Node>) {
     if node.embedded_vera().is_none() {
         return;
     }
-    let runtime = node_runtime();
     let node = std::sync::Arc::downgrade(node);
-    drop(runtime.clone().spawn(async move {
-        let watched = crate::local::storage_backend::drive_unsendable(&runtime, move || {
-            watch_moved_active(node)
-        })
-        .await;
-        if let Err(error) = watched {
-            tracing::warn!(%error, "the watch of where the home's active device moved ended");
-        }
-    }));
-}
-
-/// The runtime the starting node runs on, which its watch runs on as long.
-#[cfg(feature = "vera")]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a node's watch lives as long as the node, on the runtime of the task that starts it; its futures are not Send, so it is driven on that runtime's blocking pool"
-)]
-fn node_runtime() -> tokio::runtime::Handle {
-    tokio::runtime::Handle::current()
+    crate::drop_cleanup::DropCleanup::current().spawn_unsendable(move || watch_moved_active(node));
 }
 
 /// Watch `node` until it is shut down or dropped, holding it one

@@ -34,6 +34,7 @@ fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::T
             devices,
             membership: None,
             pending: None,
+            pending_handover: None,
         },
     )
     .unwrap();
@@ -117,6 +118,16 @@ fn address_refresh_acceptance_matches_the_lean_model() {
     });
 }
 
+#[test]
+fn shared_home_device_admission_cap_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_can_admit_device::replay(|input| {
+        super::can_admit_device(
+            usize::try_from(input.current_count).expect("small device count"),
+            input.already_listed,
+        )
+    });
+}
+
 #[cfg(feature = "vera")]
 #[test]
 fn a_peer_address_and_its_signed_time_are_kept_together() {
@@ -131,7 +142,7 @@ fn a_peer_address_and_its_signed_time_are_kept_together() {
         vec![active, device("bb", 4001, DevicePart::Backup)],
     );
     super::DeviceList::of(data.path())
-        .refresh_peer_address("aa", true, "second".into(), 20, |old| old == "first")
+        .refresh_peer_address("aa", true, "second".into(), None, 20, |old| old == "first")
         .unwrap();
 
     let book = super::DeviceList::of(data.path());
@@ -142,12 +153,12 @@ fn a_peer_address_and_its_signed_time_are_kept_together() {
         ("bb", true, 21),
     ] {
         assert!(matches!(
-            book.refresh_peer_address(key, listed, "different".into(), written, |_| true),
+            book.refresh_peer_address(key, listed, "different".into(), None, written, |_| true),
             Err(DocumentAcpError::DeviceAddressRefused)
         ));
     }
     assert!(matches!(
-        book.refresh_peer_address("aa", true, "different".into(), 21, |_| false),
+        book.refresh_peer_address("aa", true, "different".into(), None, 21, |_| false),
         Err(DocumentAcpError::DeviceAddressRefused)
     ));
     let saved = book.read().unwrap();

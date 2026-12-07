@@ -109,6 +109,12 @@ pub(crate) struct RecoverDeviceArgs {
     /// Connect to the surviving backup's GraphQL endpoint.
     #[arg(long)]
     pub(crate) graphql: Option<String>,
+    /// Expected deployment genesis digest (hex, optional 0x prefix) to verify before signing.
+    #[arg(long)]
+    pub(crate) expected_genesis: Option<String>,
+    /// Expected backup device transport key (hex, optional 0x prefix) to verify before signing.
+    #[arg(long)]
+    pub(crate) expected_holder: Option<String>,
     /// Confirm the active device is lost and any changes the backup missed may be lost.
     #[arg(long)]
     pub(crate) confirm_data_loss: bool,

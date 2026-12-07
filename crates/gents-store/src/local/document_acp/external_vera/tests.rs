@@ -221,6 +221,7 @@ fn external_deployment(connection: VeraConnection) -> Deployment {
         devices: Vec::new(),
         membership: None,
         pending: None,
+        pending_handover: None,
     }
 }
 

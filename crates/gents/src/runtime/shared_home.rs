@@ -20,6 +20,26 @@ pub async fn hand_over_on_leave(node: &Arc<defra_node::Node>) -> Result<Moved, D
     desk.leave(&peers).await
 }
 
+/// [`hand_over_on_leave`] bounded by `budget` so sleep and graceful shutdown
+/// never block indefinitely waiting on unreachable peers; any certificate
+/// already issued before the budget expires is durably journaled for
+/// redelivery on restart.
+pub async fn hand_over_on_leave_bounded(
+    node: &Arc<defra_node::Node>,
+    budget: Duration,
+) -> Result<Moved, DocumentAcpError> {
+    match tokio::time::timeout(budget, hand_over_on_leave(node)).await {
+        Ok(result) => result,
+        Err(_) => {
+            tracing::warn!(
+                budget_secs = budget.as_secs(),
+                "shared home handover timed out before finishing"
+            );
+            Ok(Moved::Stayed)
+        }
+    }
+}
+
 async fn device_peers(
     node: &Arc<defra_node::Node>,
     desk: &Arc<HomeDesk>,
@@ -92,41 +112,71 @@ async fn watch_switches(
     let Some(hosted) = node.embedded_vera() else {
         return;
     };
+    desk.report_pending_discarded().await;
     let mut followed = None;
     let mut reported = None;
     let mut probe = tokio::time::interval(Duration::from_secs(5));
     probe.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        let certificate = tokio::select! {
-            biased;
-            _ = shutdown.wait_for(|stopping| *stopping) => return,
-            certificate = hosted.demoted() => certificate,
-            _ = probe.tick() => {
+        if *shutdown.borrow() {
+            return;
+        }
+        enum Event<D, C> {
+            Shutdown,
+            Demoted(Option<D>),
+            Contested(Option<C>),
+            Probe,
+        }
+        // Keep `demoted()`, `contested()` and `probe.tick()` fair so a repeated
+        // demotion signal never starves takeover probes or handover redelivery.
+        let event = tokio::select! {
+            _ = shutdown.wait_for(|stopping| *stopping) => Event::Shutdown,
+            certificate = hosted.demoted() => Event::Demoted(certificate),
+            contest = hosted.contested() => Event::Contested(contest),
+            _ = probe.tick() => Event::Probe,
+        };
+        match event {
+            Event::Shutdown | Event::Demoted(None) | Event::Contested(None) => return,
+            Event::Contested(Some(contest)) => {
+                tracing::error!(
+                    ?contest,
+                    "another device answered as active for this shared home without a settling term certificate"
+                );
+                tokio::select! {
+                    _ = shutdown.wait_for(|stopping| *stopping) => return,
+                    _ = tokio::time::sleep(RETRY_DELAY) => {}
+                }
+            }
+            Event::Probe => {
+                desk.report_pending_discarded().await;
+                if let Ok(peers) = device_peers(&node, &desk).await {
+                    if let Err(error) = desk.redeliver_pending_handover(&peers).await {
+                        tracing::debug!(%error, "pending handover redelivery did not settle");
+                    }
+                }
                 match try_takeover(&node, &desk).await {
                     Ok(Moved::To(_)) => tracing::info!("this device took over the shared home"),
                     Ok(Moved::Stayed) => {}
                     Err(error) => tracing::debug!(%error, "shared home takeover did not settle"),
                 }
-                continue;
             }
-        };
-        let Some(certificate) = certificate else {
-            return;
-        };
-        let term = certificate.change.term;
-        if followed.is_none_or(|seen| term > seen) {
-            match desk.follow_demotion(certificate).await {
-                Ok(()) => followed = Some(term),
-                Err(error) if reported != Some(term) => {
-                    reported = Some(term);
-                    tracing::warn!(term, %error, "could not follow the new active device");
+            Event::Demoted(Some(certificate)) => {
+                let term = certificate.change.term;
+                if followed.is_none_or(|seen| term > seen) {
+                    match desk.follow_demotion(certificate).await {
+                        Ok(()) => followed = Some(term),
+                        Err(error) if reported != Some(term) => {
+                            reported = Some(term);
+                            tracing::warn!(term, %error, "could not follow the new active device");
+                        }
+                        Err(_) => {}
+                    }
                 }
-                Err(_) => {}
+                tokio::select! {
+                    _ = shutdown.wait_for(|stopping| *stopping) => return,
+                    _ = tokio::time::sleep(RETRY_DELAY) => {}
+                }
             }
-        }
-        tokio::select! {
-            _ = shutdown.wait_for(|stopping| *stopping) => return,
-            _ = tokio::time::sleep(RETRY_DELAY) => {}
         }
     }
 }

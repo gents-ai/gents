@@ -327,6 +327,11 @@ pub(crate) struct Deployment {
     /// recorded yet (`DeviceRole.Pending`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pending: Option<role::PendingSwitch>,
+    /// A handover certificate issued by this device whose delivery to the
+    /// successor has not been confirmed yet; kept across restarts so the
+    /// outgoing device stays fenced and redelivers the certificate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pending_handover: Option<role::PendingHandover>,
 }
 
 /// What a device of a shared home holds to take either part.
@@ -506,6 +511,8 @@ pub enum DocumentAcpError {
     PairingWithoutAddress,
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
+    #[error("this home does not yet know where to reach the active device {holder}")]
+    HolderAddressUnknown { holder: String },
     #[error("the peer address refresh does not match a listed device or is older than its current address")]
     DeviceAddressRefused,
     #[error(
@@ -648,6 +655,7 @@ impl DocumentAcpError {
             | Self::TooManyDevices
             | Self::HomeMoving
             | Self::HomeStopped
+            | Self::HolderAddressUnknown { .. }
             | Self::DeviceAddressRefused
             | Self::DevicesNotChanged(_)
             | Self::DeviceGrantsNotRevoked(_)
@@ -1277,6 +1285,7 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             devices: Vec::new(),
             membership: None,
             pending: None,
+            pending_handover: None,
         })
     }
     #[cfg(not(feature = "vera"))]

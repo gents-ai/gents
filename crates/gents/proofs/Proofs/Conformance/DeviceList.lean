@@ -38,4 +38,15 @@ def retryDelayMs : Conformance.Family DelayInput Nat where
   inputs := [0, 1, 2, 6, 7, 8, 40].map fun attempt => { attempt }
   model := fun i => _root_.DeviceList.retryDelayMs i.attempt
 
+structure AdmitInput where
+  currentCount : Nat
+  alreadyListed : Bool
+  deriving ToJson
+
+@[conformance_family]
+def canAdmitDevice : Conformance.Family AdmitInput Bool where
+  inputs := [(0, false), (1, false), (2, false), (3, false), (4, false), (3, true), (4, true)].map
+    fun (currentCount, alreadyListed) => { currentCount, alreadyListed }
+  model := fun i => _root_.DeviceList.canAdmitDevice i.currentCount i.alreadyListed
+
 end Conformance.DeviceList

@@ -134,7 +134,7 @@ async fn a_switch_whose_part_was_never_recorded_restarts_in_the_part_vera_holds(
         .backup
         .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
         .await?;
-    begin_follow(&paired.active_home.data, &certificate)?;
+    begin_follow(&paired.active_home.data, &certificate).await?;
     paired
         .active
         .embedded_vera()

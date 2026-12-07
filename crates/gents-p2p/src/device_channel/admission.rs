@@ -2,6 +2,7 @@
 //! (`DeviceChannel.admit`, `DeviceChannel.fresh`, `DeviceChannel.remembered`,
 //! `DeviceChannel.takesAnswer`), and the nonces it remembers.
 
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use rapidhash::RapidHashMap;
@@ -77,33 +78,103 @@ pub fn takes_answer(signed_by_asked: bool, addressed: bool, answers_nonce: bool)
     signed_by_asked && addressed && answers_nonce
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredNonce {
+    sender: String,
+    nonce: String,
+    accepted: u64,
+}
+
 /// The nonces this device accepted, by sender, with when it accepted each,
-/// for as long as `remembered` keeps them.
+/// for as long as `remembered` keeps them. When backed by a file path, the
+/// active replay window is persisted atomically so accepted nonces survive
+/// process restarts (`DeviceChannel.tla` `PersistNonces`).
 #[derive(Default)]
-pub(super) struct Nonces(Mutex<RapidHashMap<(String, String), u64>>);
+pub(super) struct Nonces {
+    held: Mutex<RapidHashMap<(String, String), u64>>,
+    path: Option<PathBuf>,
+}
 
 impl Nonces {
+    /// Load any still-remembered accepted nonces from `path` (when present).
+    pub(super) fn load(path: Option<PathBuf>, now: u64) -> Self {
+        let mut held = RapidHashMap::default();
+        if let Some(ref path) = path {
+            if let Ok(bytes) = std::fs::read(path) {
+                if let Ok(entries) = serde_json::from_slice::<Vec<StoredNonce>>(&bytes) {
+                    for entry in entries {
+                        if remembered(entry.accepted, now) {
+                            held.insert((entry.sender, entry.nonce), entry.accepted);
+                        }
+                    }
+                }
+            }
+        }
+        Self {
+            held: Mutex::new(held),
+            path,
+        }
+    }
+
     /// Whether `sender` used `nonce` in a letter this device accepted and
     /// still remembers at `now`.
     pub(super) fn seen(&self, sender: &str, nonce: &str, now: u64) -> bool {
-        let held = self.0.lock().expect("the nonce memory is never poisoned");
+        let held = self
+            .held
+            .lock()
+            .expect("the nonce memory is never poisoned");
         held.get(&(sender.to_owned(), nonce.to_owned()))
             .is_some_and(|accepted| remembered(*accepted, now))
     }
 
     /// Remember that this device accepted `sender`'s `nonce` at `now`, and
-    /// forget every nonce `remembered` no longer keeps. Says whether the
-    /// nonce was new, so two letters that race with one nonce act once.
-    pub(super) fn accept(&self, sender: &str, nonce: &str, now: u64) -> bool {
-        let mut held = self.0.lock().expect("the nonce memory is never poisoned");
+    /// forget every nonce `remembered` no longer keeps. Returns a snapshot to
+    /// persist when the nonce was new, or `None` when it was already seen so
+    /// two letters that race with one nonce act once.
+    pub(super) fn accept(
+        &self,
+        sender: &str,
+        nonce: &str,
+        now: u64,
+    ) -> Option<Option<(PathBuf, Vec<u8>)>> {
+        let mut held = self
+            .held
+            .lock()
+            .expect("the nonce memory is never poisoned");
         held.retain(|_, accepted| remembered(*accepted, now));
         let key = (sender.to_owned(), nonce.to_owned());
         if held.contains_key(&key) {
-            return false;
+            return None;
         }
         held.insert(key, now);
-        true
+        let snapshot = self.path.as_ref().and_then(|path| {
+            let entries: Vec<StoredNonce> = held
+                .iter()
+                .map(|((sender, nonce), accepted)| StoredNonce {
+                    sender: sender.clone(),
+                    nonce: nonce.clone(),
+                    accepted: *accepted,
+                })
+                .collect();
+            serde_json::to_vec(&entries)
+                .ok()
+                .map(|bytes| (path.clone(), bytes))
+        });
+        Some(snapshot)
     }
+}
+
+pub(super) fn persist_nonces(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut staged = tempfile::Builder::new()
+        .prefix(".gents-device-channel-nonces.")
+        .suffix(".tmp")
+        .tempfile_in(parent)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    staged.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
 impl std::fmt::Debug for Nonces {

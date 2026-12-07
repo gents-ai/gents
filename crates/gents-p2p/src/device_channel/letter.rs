@@ -12,9 +12,17 @@ use super::Verdict;
 #[serde(tag = "ask", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Ask {
     Standing,
-    RefreshAddress { address: String },
-    ApproveTerm { change: TermChange },
-    TakeOver { certificate: Box<TermCertificate> },
+    RefreshAddress {
+        address: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vera_address: Option<std::net::SocketAddr>,
+    },
+    ApproveTerm {
+        change: TermChange,
+    },
+    TakeOver {
+        certificate: Box<TermCertificate>,
+    },
 }
 
 impl Ask {
@@ -59,6 +67,12 @@ pub enum Answer {
         change: TermChange,
     },
     TookOver,
+    /// The device did not confirm that it took the home over and may already
+    /// have switched; the sender must remain fenced and reconcile rather than
+    /// resume.
+    Unconfirmed {
+        reason: String,
+    },
     /// The device did not do what the letter asked, and why.
     Declined {
         reason: String,

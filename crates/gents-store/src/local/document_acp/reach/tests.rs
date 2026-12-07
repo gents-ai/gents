@@ -60,6 +60,7 @@ fn shared(
         ],
         membership: None,
         pending: None,
+        pending_handover: None,
     }
 }
 

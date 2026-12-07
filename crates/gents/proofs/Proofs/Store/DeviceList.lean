@@ -171,4 +171,31 @@ theorem an_old_refresh_cannot_replace_a_new_one (listed bound : Bool) (written p
     (old : written ≤ previous) : acceptsPeerAddress listed bound written (some previous) = false := by
   simp [acceptsPeerAddress, Nat.not_lt.mpr old]
 
+/-- The maximum number of distinct devices a shared home admits.
+External premise: vera.rs certifies a device-approved term change from any two
+distinct listed devices (`TERM_DEVICE_APPROVALS = 2`). With at most three
+listed devices, any two 2-device quorums share at least one device, so the
+one-change-per-term rule prevents two disjoint pairs from certifying competing
+holders for the same term (`tla/DeviceTakeoverRace.tla`). -/
+def maxSharedDevices : Nat := 3
+
+/-- Decision (owner): whether pairing may admit a device when the shared home
+currently lists `currentCount` distinct devices and `alreadyListed` indicates
+whether this device's Node is already listed (re-pairing replaces its entry
+without growing membership). -/
+def canAdmitDevice (currentCount : Nat) (alreadyListed : Bool) : Bool :=
+  alreadyListed || decide (currentCount < maxSharedDevices)
+
+theorem re_pairing_a_listed_device_is_always_admitted (currentCount : Nat) :
+    canAdmitDevice currentCount true = true := rfl
+
+theorem a_fourth_distinct_device_is_refused :
+    canAdmitDevice maxSharedDevices false = false := rfl
+
+theorem any_new_device_keeps_membership_within_intersecting_quorum (currentCount : Nat)
+    (h : canAdmitDevice currentCount false = true) :
+    currentCount + 1 ≤ maxSharedDevices := by
+  simp [canAdmitDevice, maxSharedDevices] at h ⊢
+  omega
+
 end DeviceList

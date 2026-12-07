@@ -149,17 +149,23 @@ async fn a_forged_stale_misdirected_or_unconcerned_letter_is_refused() {
             Vec::new(),
         )),
     };
-    let cases = [
+    let dropped_cases = [
         (
             "signed by another key",
             sealed(&letter(&asking, &own, approve(&own), now()), &stranger),
-            Verdict::Forged,
         ),
         (
             "from a device the home does not list",
             sealed(&letter(&stranger, &own, approve(&own), now()), &stranger),
-            Verdict::Unlisted,
         ),
+    ];
+    for (what, bytes) in dropped_cases {
+        assert!(
+            handler.answer(&bytes, now(), "peer").await.is_none(),
+            "an unauthenticated letter ({what}) receives no signed answer"
+        );
+    }
+    let cases = [
         (
             "written long ago",
             sealed(&letter(&asking, &own, approve(&own), now() - 300), &asking),
@@ -229,7 +235,8 @@ async fn letters_travel_between_two_nodes_and_a_replay_is_refused() -> anyhow::R
     assert_eq!(
         remote
             .ask(Ask::RefreshAddress {
-                address: address.clone()
+                address: address.clone(),
+                vera_address: None,
             })
             .await?,
         Answer::RefreshedAddress,
@@ -280,5 +287,68 @@ async fn letters_travel_between_two_nodes_and_a_replay_is_refused() -> anyhow::R
     assert_eq!(asked.approvals.load(Ordering::SeqCst), 2);
     asking_node.shutdown().await?;
     asked_node.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unconfirmed_takeover_travels_as_unconfirmed_not_refused() -> anyhow::Result<()> {
+    use gents_store::local::document_acp::{DevicePeer as _, TakeOverError};
+    let (asked, asking, _) = devices();
+    asked.set_unconfirmed_takeover(true);
+    let (asked_dir, asking_dir) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let asked_node = serving(asked_dir.path(), asked.clone()).await;
+    let asking_node = serving(asking_dir.path(), asking.clone()).await;
+    let peer = wait_for_listen_addr(&asked_node).await;
+
+    let remote = RemoteDevice::new(&asking_node, asking.clone(), asked.own_key(), peer);
+    let cert = vera_embedded::TermCertificate::by_devices(change(&asked.own_key()), Vec::new());
+    let outcome = remote.take_over(&cert).await;
+    assert!(
+        matches!(outcome, Err(TakeOverError::Unconfirmed(_))),
+        "unconfirmed takeover must never degrade into Refused on the wire, got {outcome:?}"
+    );
+    asking_node.shutdown().await?;
+    asked_node.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn accepted_nonces_survive_handler_restart() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let asked = Arc::new(MemoryDesk::new(1, HOME).with_nonces_path(dir.path().join("nonces.json")));
+    let asking = Arc::new(MemoryDesk::new(2, HOME));
+    asked.list(&asking.own_key());
+
+    let approve = letter(
+        &asking,
+        &asked.own_key(),
+        Ask::ApproveTerm {
+            change: change(&asked.own_key()),
+        },
+        now(),
+    );
+    let bytes = sealed(&approve, &asking);
+
+    let first = DeviceChannelHandler::new(asked.clone());
+    assert!(matches!(
+        answered(first.answer(&bytes, now(), "peer").await, &asked, &approve),
+        Answer::Approved { .. }
+    ));
+    drop(first);
+
+    // Simulate a process restart: a fresh handler loads the persisted window.
+    let restarted = DeviceChannelHandler::new(asked.clone());
+    assert_eq!(
+        answered(
+            restarted.answer(&bytes, now(), "peer").await,
+            &asked,
+            &approve
+        ),
+        Answer::Refused {
+            verdict: Verdict::Replayed
+        },
+        "a still-fresh letter replayed after restart must be refused"
+    );
+    assert_eq!(asked.approvals.load(Ordering::SeqCst), 1);
     Ok(())
 }

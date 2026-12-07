@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 use vera_embedded::{DeviceApproval, DeviceKey, HostError, TermCertificate, TermChange};
 
 use super::device_state::{key_bytes, membership_changes, record_of, StateRecord};
@@ -92,6 +92,7 @@ pub struct HomeDesk {
     home: String,
     node: OnceLock<Weak<defra_node::Node>>,
     switching: Arc<Mutex<()>>,
+    active: watch::Sender<bool>,
 }
 
 impl HomeDesk {
@@ -105,7 +106,15 @@ impl HomeDesk {
         if deployment.membership.is_none() || deployment.connection.is_external() {
             return Ok(None);
         }
+        let initially_active = matches!(
+            deployment.connection,
+            VeraConnection::Shared {
+                device: SharedDevice::Active,
+                ..
+            }
+        );
         let (device, _) = embedded_vera::held(data, key)?;
+        let (active, _) = watch::channel(initially_active);
         Ok(Some(Self {
             data: data.to_path_buf(),
             key: key.duplicate(),
@@ -113,7 +122,37 @@ impl HomeDesk {
             home: deployment.consensus_key,
             node: OnceLock::new(),
             switching: Arc::default(),
+            active,
         }))
+    }
+
+    /// Async counterpart to [`open`](Self::open) that runs record and keychain
+    /// reads on Tokio's blocking pool so callers never block a runtime thread.
+    pub async fn open_async(data: PathBuf, key: StoreKey) -> Result<Option<Self>> {
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        tokio::task::spawn_blocking(move || Self::open(&data, &key))
+            .await
+            .map_err(|source| DocumentAcpError::Inspect {
+                path,
+                source: std::io::Error::other(source),
+            })?
+    }
+
+    /// Subscribe to live transitions of whether this device is the shared
+    /// home's active validator.
+    pub fn subscribe_active(&self) -> watch::Receiver<bool> {
+        self.active.subscribe()
+    }
+
+    pub(crate) fn set_active(&self, active: bool) {
+        self.active.send_if_modified(|current| {
+            if *current == active {
+                false
+            } else {
+                *current = active;
+                true
+            }
+        });
     }
 
     /// Answer for the home's running `node` from now on.
@@ -140,6 +179,27 @@ impl HomeDesk {
         embedded_vera::transport_key(&self.device)
     }
 
+    /// Where the device channel persists its active replay-protection nonce
+    /// window so accepted nonces survive process restarts.
+    pub fn nonces_path(&self) -> PathBuf {
+        self.data.join(".gents-device-channel-nonces.json")
+    }
+
+    /// This device's own Vera consensus address (dialable or bound listen
+    /// address), for sharing with newly-listed peers over the signed channel.
+    pub async fn own_vera_address(&self) -> Result<Option<std::net::SocketAddr>> {
+        let data = self.data.clone();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        tokio::task::spawn_blocking(move || {
+            Ok(recorded_deployment(&data)?.and_then(|deployment| deployment.listed_at()))
+        })
+        .await
+        .map_err(|source| DocumentAcpError::Inspect {
+            path,
+            source: std::io::Error::other(source),
+        })?
+    }
+
     pub async fn listed_peers_with_addresses(&self) -> Result<Vec<HomeDevice>> {
         let node = self.node()?;
         let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
@@ -148,8 +208,16 @@ impl HomeDesk {
             .await
             .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
         let own = self.own_key();
+        let data = self.data.clone();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        let devices = tokio::task::spawn_blocking(move || recorded_devices(&data))
+            .await
+            .map_err(|source| DocumentAcpError::Inspect {
+                path,
+                source: std::io::Error::other(source),
+            })??;
         let mut peers = Vec::new();
-        for device in recorded_devices(&self.data)? {
+        for device in devices {
             if device.key == own || device.peer_address.is_none() {
                 continue;
             }
@@ -167,7 +235,15 @@ impl HomeDesk {
         if hosted.is_active().await || super::node_provider_time(&node).is_none() {
             return Ok(None);
         }
-        let Some(deployment) = recorded_deployment(&self.data)? else {
+        let data = self.data.clone();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        let Some(deployment) = tokio::task::spawn_blocking(move || recorded_deployment(&data))
+            .await
+            .map_err(|source| DocumentAcpError::Inspect {
+                path,
+                source: std::io::Error::other(source),
+            })??
+        else {
             return Ok(None);
         };
         let VeraConnection::Shared {
@@ -199,8 +275,10 @@ impl HomeDesk {
 
     /// This device's signature of `letter`, in hexadecimal.
     pub fn sign(&self, letter: &[u8]) -> String {
-        let seed = self.device.encode();
-        let seed: [u8; 32] = seed.as_slice().try_into().expect("a 32-byte seed");
+        let encoded = zeroize::Zeroizing::new(self.device.encode());
+        let seed = zeroize::Zeroizing::new(
+            <[u8; 32]>::try_from(encoded.as_slice()).expect("a 32-byte seed"),
+        );
         sign_letter(&seed, letter).1
     }
 
@@ -229,6 +307,7 @@ impl HomeDesk {
         &self,
         key: String,
         address: String,
+        vera_address: Option<std::net::SocketAddr>,
         written: u64,
         matches_enrolled_peer: impl FnOnce(&str) -> bool + Send + 'static,
     ) -> Result<()> {
@@ -243,6 +322,7 @@ impl HomeDesk {
                 &key,
                 listed,
                 address,
+                vera_address,
                 written,
                 matches_enrolled_peer,
             )
@@ -263,10 +343,9 @@ impl HomeDesk {
             .vera_acp()
             .and_then(|provider| provider.light_client_status().ok())
             .map_or(0, |status| status.height);
-        Ok(Standing {
-            active: hosted.is_active().await,
-            height,
-        })
+        let active = hosted.is_active().await;
+        self.set_active(active);
+        Ok(Standing { active, height })
     }
 
     /// This device's approval of `change`, by its running node.
@@ -296,7 +375,10 @@ impl HomeDesk {
             .map_err(|error| TakeOverError::Unconfirmed(Box::new(error)))?;
         let _switching = self.switching.lock().await;
         match switch::take_over(&self.data, &node, &self.key, certificate).await {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                self.set_active(true);
+                Ok(())
+            }
             Err(DocumentAcpError::MoveRefused(source)) => {
                 Err(TakeOverError::Refused(source.to_string()))
             }
@@ -310,13 +392,119 @@ impl HomeDesk {
             return Ok(Moved::Stayed);
         }
         let node = self.node()?;
-        super::leave(&self.data, &node, peers, None).await
+        let moved = super::leave(&self.data, &node, peers, None).await?;
+        if matches!(moved, Moved::To(_)) {
+            self.set_active(false);
+        }
+        Ok(moved)
     }
 
     pub async fn follow_demotion(&self, certificate: TermCertificate) -> Result<()> {
         let _switching = self.switching.lock().await;
         let node = self.node()?;
+        let term = certificate.change.term;
         switch::follow(&self.data, &node, certificate).await?;
+        self.set_active(false);
+        let data = self.data.clone();
+        let _ =
+            tokio::task::spawn_blocking(move || super::role::clear_pending_handover(&data, term))
+                .await;
+        Ok(())
+    }
+
+    /// Surface and acknowledge any voided submissions that remained unread from
+    /// an earlier demotion.
+    pub async fn report_pending_discarded(&self) {
+        let Ok(node) = self.node() else {
+            return;
+        };
+        let Some(hosted) = node.embedded_vera() else {
+            return;
+        };
+        match hosted.discarded().await {
+            Ok(discarded) if !discarded.is_empty() => {
+                switch::report_discarded(hosted, &discarded).await;
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::debug!(%error, "could not inspect pending voided submissions");
+            }
+        }
+    }
+
+    /// If this device previously issued a handover certificate whose delivery
+    /// was unconfirmed or interrupted by a crash, redeliver that exact
+    /// certificate to its intended successor until confirmed or superseded.
+    pub async fn redeliver_pending_handover(&self, peers: &[Arc<dyn DevicePeer>]) -> Result<()> {
+        let data = self.data.clone();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        let Some(pending) =
+            tokio::task::spawn_blocking(move || super::role::pending_handover(&data))
+                .await
+                .map_err(|source| DocumentAcpError::Inspect {
+                    path,
+                    source: std::io::Error::other(source),
+                })??
+        else {
+            return Ok(());
+        };
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        if let Ok(current_term) = hosted.term().await {
+            if current_term > pending.term {
+                let data = self.data.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    super::role::clear_pending_handover(&data, current_term)
+                })
+                .await;
+                return Ok(());
+            }
+        }
+        let Some(target) = peers.iter().find(|peer| peer.key() == pending.holder) else {
+            return Ok(());
+        };
+        if matches!(target.standing().await, Ok(standing) if standing.active) {
+            let data = self.data.clone();
+            let term = pending.term;
+            let _ = tokio::task::spawn_blocking(move || {
+                super::role::clear_pending_handover(&data, term)
+            })
+            .await;
+            return Ok(());
+        }
+        let certificate: TermCertificate = serde_json::from_value(pending.certificate)
+            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+        match target.take_over(&certificate).await {
+            Ok(()) => {
+                let data = self.data.clone();
+                let term = pending.term;
+                let _ = tokio::task::spawn_blocking(move || {
+                    super::role::clear_pending_handover(&data, term)
+                })
+                .await;
+                tracing::info!(
+                    holder = %pending.holder,
+                    term = pending.term,
+                    "redelivered pending handover certificate to successor"
+                );
+            }
+            Err(TakeOverError::Refused(reason)) => {
+                tracing::warn!(
+                    holder = %pending.holder,
+                    term = pending.term,
+                    %reason,
+                    "successor refused redelivered handover certificate"
+                );
+            }
+            Err(error @ TakeOverError::Unconfirmed(_)) => {
+                tracing::debug!(
+                    holder = %pending.holder,
+                    term = pending.term,
+                    %error,
+                    "pending handover certificate redelivery still unconfirmed"
+                );
+            }
+        }
         Ok(())
     }
 
@@ -341,6 +529,10 @@ impl HomeDesk {
         )
         .await;
         match result {
+            Ok(moved @ Moved::To(_)) => {
+                self.set_active(true);
+                Ok(moved)
+            }
             Err(DocumentAcpError::MoveNeedsAccount) => Ok(Moved::Stayed),
             other => other,
         }

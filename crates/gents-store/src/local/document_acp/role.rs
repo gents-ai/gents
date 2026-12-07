@@ -18,9 +18,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::DEPLOYMENT_RECORD;
 use super::{
-    recorded_deployment, Deployment, DocumentAcpError, Result, SharedDevice, VeraConnection,
+    recorded_deployment, update_deployment, Deployment, DevicePart, DocumentAcpError, Result,
+    SharedDevice, VeraConnection,
 };
 
 /// A switch of this device's part that began and whose outcome the home has
@@ -33,6 +33,18 @@ pub(crate) enum PendingSwitch {
     /// A handover to, or a follow of, the device with transport key
     /// `holder`, reached at `active`.
     Backup { holder: String, active: SocketAddr },
+}
+
+/// An issued handover certificate whose delivery to `holder` has not yet been
+/// confirmed. Persisted before transmission and retained across unconfirmed
+/// delivery or restarts so the outgoing device remains fenced and redelivers
+/// the exact certificate until the successor confirms or takes over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PendingHandover {
+    pub(crate) holder: String,
+    pub(crate) term: u64,
+    pub(crate) certificate: serde_json::Value,
 }
 
 /// `DeviceRole.Part`.
@@ -139,16 +151,16 @@ pub(super) fn starting(deployment: &Deployment) -> VeraConnection {
 }
 
 /// Change the record of the shared home at `data` with `change`, whole or
-/// not at all.
+/// not at all, under the home's single record lock.
 fn rewrite(data: &Path, change: impl FnOnce(&mut Deployment) -> Result<()>) -> Result<()> {
-    let path = data.join(DEPLOYMENT_RECORD);
-    let mut deployment = recorded_deployment(data)?
-        .ok_or_else(|| DocumentAcpError::DeploymentMissing { path: path.clone() })?;
-    if parts(&deployment).is_none() {
-        return Err(DocumentAcpError::NotShared);
-    }
-    change(&mut deployment)?;
-    super::rewrite(data, &deployment).map_err(|source| DocumentAcpError::Inspect { path, source })
+    let _ = update_deployment(data, |deployment| {
+        if parts(deployment).is_none() {
+            return Err(DocumentAcpError::NotShared);
+        }
+        change(deployment)?;
+        Ok(Some(()))
+    })?;
+    Ok(())
 }
 
 /// Before this device of the shared home at `data` asks Vera to switch, or
@@ -160,8 +172,25 @@ pub(crate) fn begin(data: &Path, pending: PendingSwitch) -> Result<()> {
     })
 }
 
+/// Before this device transmits an issued handover certificate to its
+/// successor: atomically record both the `PendingSwitch::Backup` fence and
+/// `handover` for crash-safe redelivery.
+#[cfg(feature = "vera")]
+pub(crate) fn begin_handover(
+    data: &Path,
+    pending: PendingSwitch,
+    handover: PendingHandover,
+) -> Result<()> {
+    rewrite(data, |deployment| {
+        deployment.pending = Some(pending);
+        deployment.pending_handover = Some(handover);
+        Ok(())
+    })
+}
+
 /// Once Vera runs this device of the shared home at `data` as `device`:
-/// record the part and drop a pending switch.
+/// record the part and drop a pending switch. Any unconfirmed
+/// `pending_handover` is preserved for redelivery unless cleared explicitly.
 pub(crate) fn finish(data: &Path, device: SharedDevice) -> Result<()> {
     rewrite(data, |deployment| {
         let VeraConnection::Shared {
@@ -170,19 +199,63 @@ pub(crate) fn finish(data: &Path, device: SharedDevice) -> Result<()> {
         else {
             return Err(DocumentAcpError::NotShared);
         };
+        if matches!(device, SharedDevice::Active) {
+            deployment.pending_handover = None;
+        }
         *recorded = device;
         deployment.pending = None;
         Ok(())
     })
 }
 
-/// Drop the pending switch of the shared home at `data`, its part as
-/// recorded.
+/// Mark the active device in `deployment.devices` when known (informational;
+/// authoritative role is `deployment.connection` / certified holder).
+#[cfg(feature = "vera")]
+pub(crate) fn mark_active_holder(data: &Path, holder_key: &str) -> Result<()> {
+    rewrite(data, |deployment| {
+        for listed in &mut deployment.devices {
+            listed.part = if listed.key == holder_key {
+                DevicePart::Active
+            } else {
+                DevicePart::Backup
+            };
+        }
+        Ok(())
+    })
+}
+
+/// Drop the pending switch (and any unissued/refused pending handover) of the
+/// shared home at `data`, keeping its recorded part.
 pub(crate) fn abandon(data: &Path) -> Result<()> {
     rewrite(data, |deployment| {
         deployment.pending = None;
+        deployment.pending_handover = None;
         Ok(())
     })
+}
+
+/// Read any journaled handover certificate awaiting confirmed delivery.
+#[cfg(feature = "vera")]
+pub(crate) fn pending_handover(data: &Path) -> Result<Option<PendingHandover>> {
+    Ok(recorded_deployment(data)?.and_then(|deployment| deployment.pending_handover))
+}
+
+/// Clear a journaled handover certificate once delivery to its successor is
+/// confirmed or superseded by `settled_term`.
+#[cfg(feature = "vera")]
+pub(crate) fn clear_pending_handover(data: &Path, settled_term: u64) -> Result<()> {
+    let _ = update_deployment(data, |deployment| {
+        let clear = deployment
+            .pending_handover
+            .as_ref()
+            .is_some_and(|pending| pending.term <= settled_term);
+        if !clear {
+            return Ok(None);
+        }
+        deployment.pending_handover = None;
+        Ok(Some(()))
+    })?;
+    Ok(())
 }
 
 #[cfg(feature = "vera")]

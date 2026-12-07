@@ -14,7 +14,7 @@ use objc2_io_kit::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::{hand_over_on_leave, Moved};
+use super::{hand_over_on_leave_bounded, Moved};
 
 // IOKit gives clients 30 seconds to acknowledge. Leave most of that budget to the OS.
 const SLEEP_ALLOWANCE: Duration = Duration::from_secs(5);
@@ -35,8 +35,8 @@ pub(super) async fn watch(node: Arc<defra_node::Node>, mut shutdown: watch::Rece
             if Instant::now() >= request.deadline {
                 continue;
             }
-            // Leaving can change the term. Keep driving it even after the OS wait elapses.
-            let result = hand_over_on_leave(&node).await;
+            let remaining = request.deadline.saturating_duration_since(Instant::now());
+            let result = hand_over_on_leave_bounded(&node, remaining).await;
             let _ = request.finished.send(());
             match result {
                 Ok(Moved::To(_)) => tracing::info!("handed the shared home over for sleep"),

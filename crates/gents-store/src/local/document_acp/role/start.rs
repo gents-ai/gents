@@ -72,7 +72,7 @@ pub(crate) async fn settle_refused(
                 .iter()
                 .find(|device| device.key == holder)
                 .map(|device| device.address)
-                .ok_or(DocumentAcpError::DevicesDamaged)?;
+                .ok_or(DocumentAcpError::HolderAddressUnknown { holder })?;
             finish(data, SharedDevice::Backup { active })?;
             Ok(true)
         }

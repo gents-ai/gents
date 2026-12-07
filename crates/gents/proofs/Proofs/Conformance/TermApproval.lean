@@ -8,3 +8,28 @@ deriving instance Lean.ToJson for Approvers, Refusal, Next
 attribute [conformance_function] approvers afterRefusal
 
 end TermApproval
+
+namespace Conformance.TermApproval
+
+open Lean
+
+structure NextAccountTermInput where
+  proposed : Nat
+  approved : Option Nat
+  maxTerm : Nat
+  deriving ToJson
+
+@[conformance_family]
+def nextAccountTerm : Conformance.Family NextAccountTermInput (Option Nat) where
+  inputs := [
+    (1, none, 10),
+    (1, some 1, 10),
+    (1, some 4, 10),
+    (5, some 2, 10),
+    (10, none, 10),
+    (5, some 10, 10),
+    (11, some 2, 10)
+  ].map fun (proposed, approved, maxTerm) => { proposed, approved, maxTerm }
+  model := fun i => _root_.TermApproval.nextAccountTerm i.proposed i.approved i.maxTerm
+
+end Conformance.TermApproval

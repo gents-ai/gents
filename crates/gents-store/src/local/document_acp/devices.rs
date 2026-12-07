@@ -126,17 +126,18 @@ impl<'a> DeviceList<'a> {
 
     #[cfg(feature = "vera")]
     pub(super) fn remember_peer_address(&self, node: &str, address: String) -> Result<()> {
-        self.change(|devices| {
+        let _ = self.change_with(|devices| {
             let device = devices
                 .iter_mut()
                 .find(|device| device.node == node)
                 .ok_or(DocumentAcpError::DevicesDamaged)?;
             if device.peer_address.as_deref() == Some(address.as_str()) {
-                return Ok(false);
+                return Ok(None);
             }
             device.peer_address = Some(address);
-            Ok(true)
-        })
+            Ok(Some(()))
+        })?;
+        Ok(())
     }
 
     #[cfg(feature = "vera")]
@@ -145,31 +146,43 @@ impl<'a> DeviceList<'a> {
         key: &str,
         listed: bool,
         address: String,
+        vera_address: Option<std::net::SocketAddr>,
         written: u64,
         matches_enrolled_peer: impl FnOnce(&str) -> bool,
     ) -> Result<()> {
-        self.change(|devices| {
-            let device = devices
-                .iter_mut()
-                .find(|device| device.key == key)
-                .ok_or(DocumentAcpError::DeviceAddressRefused)?;
-            let bound = device
-                .peer_address
-                .as_deref()
-                .is_some_and(matches_enrolled_peer);
-            if !accepts_peer_address(listed, bound, written, device.peer_address_written) {
-                return Err(DocumentAcpError::DeviceAddressRefused);
+        let _ = self.change_with(|devices| {
+            if let Some(device) = devices.iter_mut().find(|device| device.key == key) {
+                let bound = device
+                    .peer_address
+                    .as_deref()
+                    .is_some_and(matches_enrolled_peer);
+                if !accepts_peer_address(listed, bound, written, device.peer_address_written) {
+                    return Err(DocumentAcpError::DeviceAddressRefused);
+                }
+                device.peer_address = Some(address);
+                device.peer_address_written = Some(written);
+                if let Some(vera_address) = vera_address {
+                    device.address = vera_address;
+                }
+                return Ok(Some(()));
             }
-            device.peer_address = Some(address);
-            device.peer_address_written = Some(written);
-            Ok(true)
-        })
-    }
-
-    /// Take the device with transport key `key` off the list.
-    #[cfg_attr(not(feature = "vera"), allow(dead_code))]
-    pub(crate) fn withdraw(&self, key: &str) -> Result<()> {
-        self.restore(key, None)
+            let Some(vera_address) = vera_address.filter(|_| listed) else {
+                return Err(DocumentAcpError::DeviceAddressRefused);
+            };
+            devices.push(HomeDevice {
+                key: key.to_owned(),
+                address: vera_address,
+                peer_address: Some(address),
+                peer_address_written: Some(written),
+                node: String::new(),
+                node_document: None,
+                part: super::DevicePart::Backup,
+                hub: None,
+                replaced: Vec::new(),
+            });
+            Ok(Some(()))
+        })?;
+        Ok(())
     }
 
     /// Take the device with transport key `key` off the list and re-list
@@ -196,6 +209,16 @@ impl<'a> DeviceList<'a> {
 #[cfg(feature = "vera")]
 fn accepts_peer_address(listed: bool, bound: bool, written: u64, previous: Option<u64>) -> bool {
     listed && bound && previous.is_none_or(|previous| previous < written)
+}
+
+/// `DeviceList.maxSharedDevices`.
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+pub(crate) const MAX_SHARED_HOME_DEVICES: usize = 3;
+
+/// `DeviceList.canAdmitDevice`.
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+pub(crate) fn can_admit_device(current_count: usize, already_listed: bool) -> bool {
+    already_listed || current_count < MAX_SHARED_HOME_DEVICES
 }
 
 /// The devices the shared home at `data` lists, this device included; none

@@ -27,10 +27,10 @@ VARIABLES record, pending, holder, lastBackup, announced, truth, running, pc
 vars == <<record, pending, holder, lastBackup, announced, truth, running, pc>>
 
 Init ==
-  \/ /\ record = "active" /\ holder = "D" /\ lastBackup = FALSE /\ truth = "D"
-     /\ running = "active" /\ pc = "handover"
-  \/ /\ record = "backup" /\ holder = "O" /\ lastBackup = TRUE /\ truth = "O"
-     /\ running = "backup" /\ pc = "takeover"
+  /\ ( \/ /\ record = "active" /\ holder = "D" /\ lastBackup = FALSE /\ truth = "D"
+          /\ running = "active" /\ pc = "handover"
+       \/ /\ record = "backup" /\ holder \in {"none", "O"} /\ lastBackup = TRUE /\ truth = "O"
+          /\ running = "backup" /\ pc = "takeover" )
   /\ pending = "none"
   /\ announced = FALSE
 

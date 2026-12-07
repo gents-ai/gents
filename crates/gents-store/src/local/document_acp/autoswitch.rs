@@ -12,12 +12,12 @@ use serde::{Deserialize, Serialize};
 use vera_embedded::{TermCertificate, TermChange};
 
 use super::role;
-use super::switch::{self, begin_follow, follow_begun};
+use super::switch::{self, begin_handover_follow, follow_begun};
 use super::terms::{
-    self, after_refusal, approvers, by_account, next_account_change, Account, Approvers, Next,
-    Refusal,
+    self, after_refusal, approvers, by_account, next_account_change, refusal_of, Account,
+    Approvers, Next,
 };
-use super::{ApprovalError, DevicePeer, DocumentAcpError, Result, TakeOverError};
+use super::{DevicePeer, DocumentAcpError, Result, TakeOverError};
 use crate::local::store_key::StoreKey;
 
 /// `DeviceSwitch.Candidate`.
@@ -166,8 +166,20 @@ pub async fn leave(
         _ => return Ok(Moved::Stayed),
     };
     let incoming = peer(peers, &successor)?;
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let certificate = terms::hand_over(node, &successor, incoming.as_ref(), account).await?;
-    let active = begin_follow(data, &certificate)?;
+    let active = match begin_handover_follow(data, &certificate).await {
+        Ok(active) => active,
+        Err(error) => {
+            if let Err(resume_error) = hosted.resume().await {
+                tracing::warn!(
+                    error = %resume_error,
+                    "failed to resume proposals after handover recording failed before sending"
+                );
+            }
+            return Err(error);
+        }
+    };
     let delivery = match incoming.take_over(&certificate).await {
         Ok(()) => Delivery::TookOver,
         Err(TakeOverError::Refused(reason)) => {
@@ -181,12 +193,21 @@ pub async fn leave(
     };
     match after_delivery(delivery) {
         AfterDelivery::Follow => {
+            let term = certificate.change.term;
             follow_begun(data, node, certificate, active).await?;
+            if delivery == Delivery::TookOver {
+                let data = data.to_path_buf();
+                let _ =
+                    tokio::task::spawn_blocking(move || role::clear_pending_handover(&data, term))
+                        .await;
+            }
             Ok(Moved::To(successor))
         }
         AfterDelivery::Resume => {
-            role::abandon(data)?;
-            let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+            let data = data.to_path_buf();
+            tokio::task::spawn_blocking(move || role::abandon(&data))
+                .await
+                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))??;
             hosted
                 .resume()
                 .await
@@ -221,10 +242,7 @@ async fn by_devices(
         Ok(theirs) => return Ok(TermCertificate::by_devices(change, vec![own, theirs])),
         Err(error) => error,
     };
-    let (refusal, approved) = match &error {
-        ApprovalError::ApprovedOther(approved) => (Refusal::ApprovedOther, Some(**approved)),
-        ApprovalError::Refused(_) | ApprovalError::Unreached(_) => (Refusal::Other, None),
-    };
+    let (refusal, approved) = refusal_of(&error);
     match (after_refusal(refusal, account.is_some()), account) {
         (Next::NextTermByAccount, Some(account)) => {
             by_account(next_account_change(change, approved)?, account).await
@@ -253,7 +271,7 @@ pub async fn take_over_when_gone(
         return Ok(Moved::Stayed);
     }
     let answers = match active {
-        Some(active) => active.standing().await.is_ok(),
+        Some(active) => matches!(active.standing().await, Ok(standing) if standing.active),
         None => false,
     };
     if !active_gone(stale(node, freshness), answers) {
@@ -263,8 +281,23 @@ pub async fn take_over_when_gone(
     if someone_active || !stale(node, freshness) {
         return Ok(Moved::Stayed);
     }
+    let own_key = {
+        let data = data.to_path_buf();
+        let key = key.duplicate();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        tokio::task::spawn_blocking(move || {
+            Ok::<_, DocumentAcpError>(super::embedded_vera::transport_key(
+                &super::embedded_vera::held(&data, &key)?.0,
+            ))
+        })
+        .await
+        .map_err(|source| DocumentAcpError::Inspect {
+            path,
+            source: std::io::Error::other(source),
+        })??
+    };
     let own = Candidate {
-        key: super::embedded_vera::transport_key(&super::embedded_vera::held(data, key)?.0),
+        key: own_key,
         height: node
             .vera_acp()
             .and_then(|provider| {

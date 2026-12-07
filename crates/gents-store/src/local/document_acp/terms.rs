@@ -80,7 +80,7 @@ pub(crate) fn after_refusal(refusal: Refusal, account_held: bool) -> Next {
 
 /// Why a device did not approve a change, and the change it approved for
 /// the term instead.
-fn refusal_of(error: &ApprovalError) -> (Refusal, Option<TermChange>) {
+pub(super) fn refusal_of(error: &ApprovalError) -> (Refusal, Option<TermChange>) {
     match error {
         ApprovalError::ApprovedOther(approved) => (Refusal::ApprovedOther, Some(**approved)),
         ApprovalError::Refused(_) | ApprovalError::Unreached(_) => (Refusal::Other, None),
@@ -90,12 +90,22 @@ fn refusal_of(error: &ApprovalError) -> (Refusal, Option<TermChange>) {
 /// The account's own client and the account it signs for.
 pub type Account<'a> = (&'a ConfigAccess, &'a identity::Did);
 
+/// `TermApproval.nextAccountTerm`.
+pub(crate) fn next_account_term(
+    proposed: u64,
+    approved: Option<u64>,
+    max_term: u64,
+) -> Option<u64> {
+    let base = approved.map_or(proposed, |approved| approved.max(proposed));
+    (base < max_term).then(|| base + 1)
+}
+
 pub(super) fn next_account_change(
     change: TermChange,
     approved: Option<TermChange>,
 ) -> Result<TermChange> {
-    let term = approved.map_or(change.term, |approved| approved.term.max(change.term));
-    let term = term.checked_add(1).ok_or(DocumentAcpError::TermExhausted)?;
+    let term = next_account_term(change.term, approved.map(|a| a.term), u64::MAX)
+        .ok_or(DocumentAcpError::TermExhausted)?;
     Ok(TermChange { term, ..change })
 }
 

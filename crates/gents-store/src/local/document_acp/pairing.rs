@@ -267,17 +267,34 @@ async fn pair_device_inner(
     let existing_devices = DeviceList::of(data).read()?;
     let active = existing_devices
         .iter()
-        .find(|listed| listed.node == own && listed.part == DevicePart::Active)
+        .find(|listed| listed.node == own)
         .map(|listed| listed.address)
+        .or_else(|| record.listed_at())
         .ok_or(DocumentAcpError::DevicesDamaged)?;
     let had_membership = existing_devices
         .iter()
         .any(|listed| listed.node == joining.node);
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let listed_in_state = match hosted.devices().await {
+        Ok(state) => existing_devices
+            .iter()
+            .filter(|listed| {
+                embedded_vera::device_key(&listed.key)
+                    .ok()
+                    .and_then(|key| device_state::key_bytes(&key).ok())
+                    .is_none_or(|bytes| {
+                        device_state::counts(device_state::record_of(Some(&state), &bytes))
+                    })
+            })
+            .count(),
+        Err(_) => existing_devices.len(),
+    };
+    if !super::devices::can_admit_device(listed_in_state, had_membership) {
+        return Err(DocumentAcpError::TooManyDevices);
+    }
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
-    let deployment = node
-        .embedded_vera()
-        .ok_or(DocumentAcpError::Unavailable)?
+    let deployment = hosted
         .export()
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
@@ -600,6 +617,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
                 registration: pairing.registration,
             }),
             pending: None,
+            pending_handover: None,
         },
         device: pairing.device,
         takeover: pairing.deployment,
