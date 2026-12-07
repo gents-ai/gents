@@ -240,9 +240,9 @@ pub(in crate::local::document_acp) async fn prepare_recorded_host(
             active: backup.active,
             switching: recovered.switching,
         };
-        config.transport = EmbeddedVeraTransport::PairedBackup {
+        config.transport = EmbeddedVeraTransport::RetiredBackup {
             transport: recovered.transport,
-            finality: Some(finality),
+            finality,
         };
     } else {
         let deployment = load_stable_deployment(data, key, &installed.genesis)?;
