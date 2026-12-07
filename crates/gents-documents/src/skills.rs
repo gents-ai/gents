@@ -102,8 +102,8 @@ pub fn render_skill_catalog(skills: &[Skill]) -> Option<String> {
         return None;
     }
     let mut out = String::from(
-        "## Skills\n\nWhen an entry below matches the task, call `load_skill` with its name \
-         before acting or reading tool help, and follow what it returns.\n",
+        "## Skills\n\nLoad a skill with `load_skill` when the task directly matches its \
+         description.\n",
     );
     for skill in skills {
         out.push_str(&format!(
@@ -243,7 +243,7 @@ fn leading_slash_skill_selector(line: &str) -> Option<SlashSkillSelector> {
     let trimmed = line.trim_start();
     let rest = trimmed.strip_prefix('/')?;
     let end = rest
-        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')))
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':')))
         .unwrap_or(rest.len());
     let command = &rest[..end];
     if command.is_empty() {
@@ -272,7 +272,7 @@ fn leading_slash_skill_selector(line: &str) -> Option<SlashSkillSelector> {
 
 fn parse_skill_command_argument(input: &str) -> Option<SlashSkillSelector> {
     let end = input
-        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')))
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':')))
         .unwrap_or(input.len());
     let skill_id = &input[..end];
     if skill_id.is_empty() || input[end..].starts_with('/') {
@@ -404,6 +404,18 @@ mod tests {
         let explicit = prompt_slash_skill_selection("/skill review inspect the diff");
         assert_eq!(explicit.selected_skill_ids, vec!["review"]);
         assert_eq!(explicit.prompt, "inspect the diff");
+
+        let namespaced = prompt_slash_skill_selection("/gents::pages build a tracker");
+        assert_eq!(namespaced.selected_skill_ids, vec!["gents::pages"]);
+        assert_eq!(namespaced.prompt, "build a tracker");
+
+        let explicit_namespaced =
+            prompt_slash_skill_selection("/skill gents::plugins add pricing rule");
+        assert_eq!(
+            explicit_namespaced.selected_skill_ids,
+            vec!["gents::plugins"]
+        );
+        assert_eq!(explicit_namespaced.prompt, "add pricing rule");
 
         let codex_command = prompt_slash_skill_selection("/review inspect the diff");
         assert!(codex_command.selected_skill_ids.is_empty());
