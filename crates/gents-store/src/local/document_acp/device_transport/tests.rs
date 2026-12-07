@@ -202,6 +202,7 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
         &joining,
         &transitioned,
         backup,
+        false,
     )
     .await
     else {
@@ -216,9 +217,10 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
         .contains("ML-DSA archive has no proof for epoch 3"));
     assert!(std::fs::read_dir(&data)?.next().is_none());
 
-    let mut unverified =
-        super::super::embedded_vera::prepare_backup(&data, &store_key, &joining, anchor, backup)
-            .await?;
+    let mut unverified = super::super::embedded_vera::prepare_backup(
+        &data, &store_key, &joining, anchor, backup, false,
+    )
+    .await?;
     unverified.data_dir = backup_dir.join("missing-checkpoint");
     let defra_node::EmbeddedVeraTransport::PairedBackup { finality, .. } =
         &mut unverified.transport

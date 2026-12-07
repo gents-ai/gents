@@ -719,6 +719,23 @@ mod tests {
                 );
                 follower.shutdown().await?;
                 drop(follower);
+                let VeraConnection::EmbeddedBackup { anchor, backup, .. } = connection else {
+                    anyhow::bail!("expected an embedded backup");
+                };
+                let mut backup = *backup;
+                let retired_rpc = std::net::TcpListener::bind("127.0.0.1:0")?;
+                backup.proof_rpc = format!("http://{}", retired_rpc.local_addr()?);
+                // The socket stays bound, so no unrelated service can provide evidence.
+                super::super::embedded_vera::prepare_backup(
+                    &guest_data,
+                    &store_key,
+                    &guest,
+                    &anchor,
+                    &backup,
+                    true,
+                )
+                .await
+                .context("restart preflight should restore its certified admission locally")?;
                 operator.remove(&request).await?;
                 operator.remove(&request).await?;
                 let (_, active) = operator

@@ -342,6 +342,7 @@ pub(super) async fn prepare_backup(
     node: &Arc<dyn NodeIdentity>,
     anchor: &super::VeraDeploymentAnchor,
     backup: &super::VeraBackup,
+    recorded: bool,
 ) -> super::Result<EmbeddedVeraConfig> {
     use commonware_codec::{Copying, DecodeExt as _};
     use vera_embedded::{
@@ -390,8 +391,17 @@ pub(super) async fn prepare_backup(
                 })?;
             minimum_height = minimum_height.max(floor);
             let archive = Arc::new(VeraClient::new(&route.proof_rpc));
-            let dir = tempfile::tempdir().map_err(|error| backup_finality(error.to_string()))?;
-            let store = Mldsa65EvidenceStore::new(dir.path());
+            let evidence_dir = super::vera_dir(data).join("finality-evidence");
+            let staging = if recorded {
+                None
+            } else {
+                Some(tempfile::tempdir().map_err(|error| backup_finality(error.to_string()))?)
+            };
+            let store = Mldsa65EvidenceStore::new(
+                staging
+                    .as_ref()
+                    .map_or(evidence_dir.as_path(), |dir| dir.path()),
+            );
             let schedule_anchor = Mldsa65ScheduleAnchor {
                 genesis: BlockId(anchor.genesis_id.into()),
                 epoch_length: pins.epoch_length,
@@ -441,7 +451,7 @@ pub(super) async fn prepare_backup(
                 activation_epoch: pins.activation_epoch,
                 epoch_length: pins.epoch_length,
                 required_through,
-                evidence_dir: super::vera_dir(data).join("finality-evidence"),
+                evidence_dir,
             };
             (Some(schedule), Some(finality))
         }

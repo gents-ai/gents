@@ -1118,7 +1118,7 @@ pub async fn validate_staged_backup(
         &anchor.account,
     )
     .map_err(|error| DocumentAcpError::BackupRegistration(Box::new(error)))?;
-    embedded_vera::prepare_backup(data, key, node, anchor, backup).await?;
+    embedded_vera::prepare_backup(data, key, node, anchor, backup, false).await?;
     Ok(())
 }
 
@@ -1180,10 +1180,13 @@ async fn apply(
             };
             connection.validate()?;
             if let VeraConnection::EmbeddedBackup { anchor, backup, .. } = connection {
-                if !matches!(open, Open::Fresh(_)) {
+                let recorded = !matches!(open, Open::Fresh(_));
+                if recorded {
                     ensure_present(data)?;
                 }
-                let config = embedded_vera::prepare_backup(data, key, node, anchor, backup).await?;
+                let config =
+                    embedded_vera::prepare_backup(data, key, node, anchor, backup, recorded)
+                        .await?;
                 return Ok(builder.with_embedded_vera(config));
             }
             if let VeraConnection::Follower { anchor, port, .. } = connection {
