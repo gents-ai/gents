@@ -44,6 +44,9 @@ fn deployment(consensus_key: &str) -> Deployment {
         interface: None,
         dialable: None,
         devices: Vec::new(),
+        membership: None,
+        pending: None,
+        pending_handover: None,
     }
 }
 
@@ -89,19 +92,29 @@ fn reopening_matches_the_lean_model() {
 }
 
 #[test]
-fn initial_operator_policy_matches_the_home() {
+fn initial_administration_matches_the_lean_model() {
+    use gents_lean_vocab::families::document_acp_choice_initial_administration as family;
     let account =
         identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76").unwrap();
-    let device = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
-    gents_lean_vocab::families::document_acp_choice_initial_operator_threshold::replay(|input| {
-        let deployment = super::deployment(device, input.shared.then_some(&account));
-        let expected = if input.shared {
-            vec![account.as_str(), device]
-        } else {
-            vec![device]
+    let node = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    let dealer = vera_embedded::DeviceKey::generate().unwrap();
+    family::replay(|input| {
+        let deployment = super::deployment(node, input.shared.then_some(&account), Some(&dealer));
+        let administrator = match deployment.operator_keys.as_slice() {
+            [only] if only == account.as_str() => super::Administrator::Account,
+            [only] if only == node => super::Administrator::Node,
+            keys => panic!("{input:?}: operators {keys:?}"),
         };
-        assert_eq!(deployment.operator_keys, expected);
-        deployment.threshold.into()
+        let lists_own_device = match deployment.devices.as_slice() {
+            [] => false,
+            [listed] if *listed == dealer.public_key() => true,
+            devices => panic!("{input:?}: devices {devices:?}"),
+        };
+        family::Administration {
+            administrator,
+            threshold: deployment.threshold.into(),
+            lists_own_device,
+        }
     });
 }
 
@@ -112,7 +125,7 @@ fn v2_genesis_ids_match_its_seeds() {
     let account =
         identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76").unwrap();
     let device = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
-    let deployment = super::deployment(device, Some(&account));
+    let deployment = super::deployment(device, Some(&account), None);
     let ids = HomePolicyIds::embedded_vera_transport_v2();
     assert_eq!(deployment.policies.len(), BuiltInPolicy::ALL.len());
     for (seed, policy) in deployment.policies.iter().zip(BuiltInPolicy::ALL) {
@@ -219,9 +232,7 @@ async fn a_backup_is_created_only_by_pairing() -> anyhow::Result<()> {
                 "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76",
             )?,
             device: SharedDevice::Backup {
-                record: "{}".into(),
                 active: "127.0.0.1:9".parse()?,
-                registration: serde_json::Value::Null,
             },
         },
     )

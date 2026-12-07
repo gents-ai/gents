@@ -10,6 +10,12 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
+mod autoswitch;
+#[cfg(feature = "vera")]
+mod device_desk;
+#[cfg(feature = "vera")]
+mod device_state;
+#[cfg(feature = "vera")]
 mod device_sync;
 mod devices;
 #[cfg(feature = "vera")]
@@ -20,9 +26,23 @@ mod http_edge;
 #[cfg(feature = "vera")]
 mod pairing;
 mod reach;
+mod role;
+#[cfg(feature = "vera")]
+mod switch;
+#[cfg(feature = "vera")]
+mod terms;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "vera")]
+pub use autoswitch::{leave, take_over_when_gone, Moved};
+#[cfg(feature = "vera")]
+pub use device_desk::{
+    sign_letter, signed_by, AccountRecoveryApproval, AccountRecoveryProposal, ApprovalError,
+    DevicePeer, HomeDesk, Standing, TakeOverError, NONCES_FILE_NAME,
+};
+#[cfg(feature = "vera")]
+pub use device_state::{change_device, home_devices, remove_device};
 pub use devices::{
     list_device, list_own_hub, listed_hubs, recorded_devices, DevicePart, HomeDevice,
 };
@@ -43,10 +63,18 @@ pub use pairing::{
     open_pairing, pair_and_seal_device, pair_device, seal_pairing, Pairing, PairingKey,
 };
 #[cfg(feature = "vera")]
-pub(crate) use reach::await_port;
+pub use reach::active_reach;
 #[cfg(feature = "vera")]
-pub(crate) use reach::keep_bound;
+pub(crate) use reach::await_port;
 pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
+#[cfg(feature = "vera")]
+pub(crate) use reach::{keep_bound, keep_moved_active};
+#[cfg(feature = "vera")]
+pub(crate) use role::{settle_refused, settle_started};
+#[cfg(feature = "vera")]
+pub use switch::{follow, take_over};
+#[cfg(feature = "vera")]
+pub use terms::{hand_over, take_over_alone, Account, TermApprover};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -134,17 +162,12 @@ pub enum VeraConnection {
 pub enum SharedDevice {
     /// Validates the home with the signing material it keeps.
     Active,
-    /// Follows the active device it reaches at `active`, from the home's
-    /// genesis `record`, signing nothing. Only pairing with the active device
-    /// gives a device this part (`pair_device`,
-    /// `FreshBackendStore::initialize_paired`), with the account-signed
-    /// `registration` of its Node; the pairing's signing material, kept for
-    /// a later takeover, stays with the store key.
-    Backup {
-        record: String,
-        active: std::net::SocketAddr,
-        registration: serde_json::Value,
-    },
+    /// Follows the active device it reaches at `active`, signing nothing.
+    /// Pairing with the active device gives a device this part
+    /// (`pair_device`, `FreshBackendStore::initialize_paired`), and so does
+    /// a switch that moves the home to another device (`role`); the signing
+    /// material, kept for a later takeover, stays with the store key.
+    Backup { active: std::net::SocketAddr },
     /// Bootstrapped the home on the external cluster whose chain is
     /// `deployment`, trusting its `consensus_key`.
     ExternalHost {
@@ -296,9 +319,44 @@ pub(crate) struct Deployment {
     /// The account's devices, this one included, on a shared home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     devices: Vec<HomeDevice>,
+    /// What every device of a shared home that runs a node holds, whatever
+    /// its part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) membership: Option<Membership>,
+    /// A switch of this device's part that began and whose outcome is not
+    /// recorded yet (`DeviceRole.Pending`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pending: Option<role::PendingSwitch>,
+    /// A handover certificate issued by this device whose delivery to the
+    /// successor has not been confirmed yet; kept across restarts so the
+    /// outgoing device stays fenced and redelivers the certificate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pending_handover: Option<role::PendingHandover>,
+}
+
+/// What a device of a shared home holds to take either part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Membership {
+    /// The home's genesis record, which a backup's node follows from.
+    pub(crate) record: String,
+    /// The account-signed registration of this device's Node, which every
+    /// open checks against the account and the transport scope.
+    pub(crate) registration: serde_json::Value,
 }
 
 impl Deployment {
+    pub(super) fn keep_transport(
+        &mut self,
+        did: &str,
+        scope: crate::schema::catalog::SharedTransportHome,
+    ) {
+        if let Some(device) = self.devices.iter_mut().find(|device| device.node == did) {
+            device.node_document = Some(scope.device_node.clone());
+        }
+        self.transport = Some(scope);
+    }
+
     /// The address the home lists this device at for the account's other
     /// devices.
     pub(crate) fn listed_at(&self) -> Option<std::net::SocketAddr> {
@@ -453,6 +511,10 @@ pub enum DocumentAcpError {
     PairingWithoutAddress,
     #[error("this home's list of devices is damaged. Restore the home from a backup")]
     DevicesDamaged,
+    #[error("this home does not yet know where to reach the active device {holder}")]
+    HolderAddressUnknown { holder: String },
+    #[error("the peer address refresh does not match a listed device or is older than its current address")]
+    DeviceAddressRefused,
     #[error(
         "another program took the port this home was opening for your other devices; open the \
          home again"
@@ -473,6 +535,36 @@ pub enum DocumentAcpError {
     HomeMoving,
     #[error("this home stopped before the device was added; open it again and add the device")]
     HomeStopped,
+    #[error("your account's devices could not be changed; try again")]
+    DevicesNotChanged(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "Vera removed this device, but its transport grants could not be revoked; retry removal"
+    )]
+    DeviceGrantsNotRevoked(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "this home did not confirm the change to your account's devices in time; it may still \
+         apply, so look at your devices before you try again"
+    )]
+    DevicesChangeUnconfirmed,
+    #[error("this home could not move to your other device; it stays on this one")]
+    NotMoved(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// Vera refused the switch before it accepted anything: the node runs
+    /// in the part it had.
+    #[error("this home did not move; it stays where it was")]
+    MoveRefused(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "this home can move to this device only with your account's approval; move it from the \
+         app or command line where you signed in to your account"
+    )]
+    MoveNeedsAccount,
+    #[error("only a backup device can recover this home")]
+    NotBackup,
+    #[error("the account's recovery approval is invalid")]
+    InvalidRecoveryApproval,
+    #[error("the backup's recovery proposal changed; request and approve it again")]
+    RecoveryProposalChanged,
+    #[error("this home has no later Vera term for a device switch")]
+    TermExhausted,
     /// The record keeps the connection of an earlier Gents' external
     /// cluster mode, which this version keeps as a shared home's part.
     #[error(
@@ -563,6 +655,18 @@ impl DocumentAcpError {
             | Self::TooManyDevices
             | Self::HomeMoving
             | Self::HomeStopped
+            | Self::HolderAddressUnknown { .. }
+            | Self::DeviceAddressRefused
+            | Self::DevicesNotChanged(_)
+            | Self::DeviceGrantsNotRevoked(_)
+            | Self::DevicesChangeUnconfirmed
+            | Self::NotMoved(_)
+            | Self::MoveRefused(_)
+            | Self::MoveNeedsAccount
+            | Self::NotBackup
+            | Self::InvalidRecoveryApproval
+            | Self::RecoveryProposalChanged
+            | Self::TermExhausted
             | Self::KeysLocked { .. }
             | Self::KeysUnreadable(_)
             | Self::KeysNotKept(_)
@@ -857,6 +961,17 @@ pub(crate) fn recorded_deployment(data: &Path) -> Result<Option<Deployment>> {
                     VeraConnection::Shared { .. } => DocumentAcpError::KeysMissing,
                 });
             }
+            if matches!(
+                deployment.connection,
+                VeraConnection::Shared {
+                    device: SharedDevice::Active,
+                    ..
+                }
+            ) && deployment.transport.is_some()
+                && deployment.membership.is_none()
+            {
+                return Err(DocumentAcpError::OldEmbeddedHome { path });
+            }
             Ok(Some(deployment))
         }
         Err(source) => Err(match older_record_error(&bytes, path.clone()) {
@@ -881,6 +996,12 @@ fn older_record_error(bytes: &[u8], path: PathBuf) -> Option<DocumentAcpError> {
             follower: true,
         }),
         "host" | "follower" => Some(DocumentAcpError::OldEmbeddedHome { path }),
+        "shared" => {
+            let device = record.get("connection")?.get("device")?;
+            let is_legacy_backup = device.get("part")?.as_str() == Some("backup")
+                && (device.get("record").is_some() || device.get("registration").is_some());
+            is_legacy_backup.then_some(DocumentAcpError::OldEmbeddedHome { path })
+        }
         _ => None,
     }
 }
@@ -978,6 +1099,10 @@ pub(crate) async fn created(
                             DevicePart::Backup
                         },
                         hub: None,
+                        peer_address: None,
+                        peer_address_written: None,
+                        node_document: None,
+                        replaced: Vec::new(),
                     }];
                 }
                 deployment.keys = Some(
@@ -1006,6 +1131,27 @@ fn lock_deployment_record(data: &Path) -> std::io::Result<crate::local::file_loc
         .truncate(false)
         .open(data.join(DEPLOYMENT_RECORD_LOCK))?;
     crate::local::file_lock::FileLock::exclusive(file)
+}
+
+/// What the active device whose running node is `node` holds to take either
+/// part in its shared home, with the account-signed `registration` of its
+/// Node.
+#[cfg(feature = "vera")]
+pub(crate) async fn membership_of(
+    node: &defra_node::Node,
+    registration: serde_json::Value,
+) -> Result<Membership> {
+    let deployment = node
+        .embedded_vera()
+        .ok_or(DocumentAcpError::Unavailable)?
+        .export()
+        .await
+        .map_err(|source| DocumentAcpError::KeysNotKept(Box::new(source)))?;
+    Ok(Membership {
+        record: String::from_utf8(deployment.record().to_vec())
+            .map_err(|_| DocumentAcpError::KeysDamaged)?,
+        registration,
+    })
 }
 
 /// The caller writes the store's lineage marker only after this returns.
@@ -1154,6 +1300,9 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             interface: None,
             dialable: None,
             devices: Vec::new(),
+            membership: None,
+            pending: None,
+            pending_handover: None,
         })
     }
     #[cfg(not(feature = "vera"))]
@@ -1483,6 +1632,7 @@ fn vera_config(
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<(defra_node::EmbeddedVeraConfig, NewDevice)> {
     let recorded;
+    let starting;
     let mut given = None;
     let (connection, held, kept, devices) = match open {
         Open::Fresh(connection) => (connection, None, None, Vec::new()),
@@ -1500,8 +1650,9 @@ fn vera_config(
                 recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
                     path: data.join(DEPLOYMENT_RECORD),
                 })?;
+            starting = role::starting(&recorded);
             (
-                &recorded.connection,
+                &starting,
                 Some(recorded.keys),
                 Some(&recorded),
                 devices::DeviceList::of(data).read()?,
@@ -1523,15 +1674,20 @@ fn vera_config(
         return Err(DocumentAcpError::Unavailable);
     }
     let mut new_device = None;
+    let genesis = || -> Result<Vec<u8>> {
+        kept.and_then(|kept| kept.membership.as_ref())
+            .map(|membership| membership.record.clone().into_bytes())
+            .ok_or(DocumentAcpError::PairingRequired)
+    };
     let role = match (connection, held) {
         (
             VeraConnection::Shared {
-                device: SharedDevice::Backup { record, active, .. },
+                device: SharedDevice::Backup { active },
                 ..
             },
             None,
         ) => embedded_vera::Role::Backup {
-            record: record.clone().into_bytes(),
+            record: genesis()?,
             active: *active,
             keys: embedded_vera::BackupKeys::Given(
                 given.take().ok_or(DocumentAcpError::PairingRequired)?,
@@ -1539,12 +1695,12 @@ fn vera_config(
         },
         (
             VeraConnection::Shared {
-                device: SharedDevice::Backup { record, active, .. },
+                device: SharedDevice::Backup { active },
                 ..
             },
             Some(Some(held)),
         ) => embedded_vera::Role::Backup {
-            record: record.clone().into_bytes(),
+            record: genesis()?,
             active: *active,
             keys: embedded_vera::BackupKeys::Held(held),
         },

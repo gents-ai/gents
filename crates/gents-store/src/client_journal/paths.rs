@@ -100,6 +100,14 @@ impl DesktopPaths {
         &self.store_key_path
     }
 
+    pub fn account_recovery_votes_path(&self) -> PathBuf {
+        self.root.join("account-recovery-votes.json")
+    }
+
+    pub fn account_recovery_votes_lock_path(&self) -> PathBuf {
+        self.root.join("account-recovery-votes.lock")
+    }
+
     pub fn client_state_exists(&self) -> bool {
         self.principal_metadata_path.is_file()
             && self.identity_key_path.is_file()

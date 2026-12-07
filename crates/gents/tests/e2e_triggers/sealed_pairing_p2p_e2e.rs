@@ -338,6 +338,20 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     let pairing =
         approve_and_open(&store, &guest, joining, &first_pending, pairing, &account).await;
     joining_home.create_paired(pairing).await.unwrap();
+    let offer = gents_protocol::enrollment::decode_offer(&first_pending.offer_token).unwrap();
+    for data in [&active_home.data, &joining_home.data] {
+        let devices = recorded_devices(data).unwrap();
+        for (node, address) in [
+            (host.node_identity.did(), offer.server_ticket.as_str()),
+            (
+                guest.node_identity.did(),
+                first_pending.candidate_ticket.as_str(),
+            ),
+        ] {
+            let device = devices.iter().find(|device| device.node == node).unwrap();
+            assert_eq!(device.peer_address.as_deref(), Some(address));
+        }
+    }
     for data in [&active_home.data, &joining_home.data] {
         let holding = shared_home::files_holding(data, &account_secret);
         assert!(
@@ -399,6 +413,18 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
     .await;
     assert_eq!(pairing.devices().len(), 3, "{:?}", pairing.devices());
     second_home.create_paired(pairing).await.unwrap();
+
+    let fourth_guest = test_p2p_db("sealed-pairing-fourth").await;
+    wait_for_peer_identity(&fourth_guest.node).await;
+    let fourth = ask_to_join(&host, &fourth_guest).await;
+    let fourth_pending = pending(&host.node, &store, &fourth.request).await;
+    assert!(
+        matches!(
+            pair_and_seal_device(&active_home.data, &active, &owner_access, &fourth_pending).await,
+            Err(DocumentAcpError::TooManyDevices)
+        ),
+        "pairing a fourth distinct device must be refused to preserve 2-of-3 quorum intersection"
+    );
     assert_eq!(
         recorded_devices(&joining_home.data).unwrap().len(),
         2,

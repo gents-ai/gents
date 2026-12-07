@@ -50,6 +50,22 @@ impl DropCleanup {
         }));
     }
 
+    #[cfg(feature = "vera")]
+    pub(crate) fn spawn_unsendable<F, Fut>(&self, operation: F)
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = ()>,
+    {
+        let runtime = self.runtime.clone();
+        drop(self.runtime.spawn(async move {
+            if let Err(error) =
+                crate::local::storage_backend::drive_unsendable(&runtime, operation).await
+            {
+                tracing::warn!(%error, "unsendable background store task ended");
+            }
+        }));
+    }
+
     /// Counts work that still owns a guard of this tracker on a task nobody
     /// joins, until the returned value is dropped; `None` for an untracked
     /// guard. Drop it after the guard, so the cleanup the guard's `Drop`

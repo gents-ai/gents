@@ -30,7 +30,7 @@ use crate::test_support::shared_home::{
 type Tamper = fn(&mut serde_json::Value);
 
 const STRANGER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
-const POLICY: &str = "\
+pub(in crate::local::document_acp) const POLICY: &str = "\
 name: paired
 resources:
   - name: users
@@ -78,7 +78,7 @@ impl Home {
 }
 
 /// What the home at `data` keeps with its store key `key`.
-fn held(
+pub(in crate::local::document_acp) fn held(
     data: &Path,
     key: &StoreKey,
 ) -> anyhow::Result<(
@@ -91,6 +91,160 @@ fn held(
     Ok(load_held(keys, key, &vera_dir(data))?)
 }
 
+/// An account's shared home on two devices: the active device and a backup
+/// paired with it, both running.
+pub(in crate::local::document_acp) struct Paired {
+    _directory: tempfile::TempDir,
+    pub(in crate::local::document_acp) owner: ConfigAccess,
+    pub(in crate::local::document_acp) active_home: DeviceHome,
+    pub(in crate::local::document_acp) active: Arc<Node>,
+    pub(in crate::local::document_acp) backup_home: DeviceHome,
+    pub(in crate::local::document_acp) backup: Arc<Node>,
+}
+
+impl Paired {
+    /// Create the home on its active device, pair a second device with it
+    /// and run both, the backup caught up with the block that listed it.
+    pub(in crate::local::document_acp) async fn start() -> anyhow::Result<Self> {
+        let directory = tempfile::tempdir()?;
+        let (account, _) = account_key(directory.path(), "account.key").await?;
+        let active_home = DeviceHome::new(
+            directory.path(),
+            "active",
+            31,
+            node_identity(directory.path(), "active.key").await?,
+        )
+        .await?;
+        active_home.create_active(&account).await?;
+        let (active, url) = active_home.serve().await?;
+        let owner = account_access(&url, &account, &active)?;
+        let backup_home = DeviceHome::new(
+            directory.path(),
+            "backup",
+            37,
+            node_identity(directory.path(), "backup.key").await?,
+        )
+        .await?;
+        let joining = request(backup_home.identity.did(), Some(free_listen()?));
+        let pairing = pair_device(&active_home.data, &active, &owner, &joining).await?;
+        let key = pairing.device_key();
+        backup_home.create_paired(pairing).await?;
+        let (backup, _) = backup_home.serve().await?;
+        let paired = Self {
+            _directory: directory,
+            owner,
+            active_home,
+            active,
+            backup_home,
+            backup,
+        };
+        paired.lists(&paired.backup, &key).await;
+        Ok(paired)
+    }
+
+    /// The account the home is shared by.
+    pub(in crate::local::document_acp) fn account(&self) -> anyhow::Result<identity::Did> {
+        Ok(recorded_deployment(&self.active_home.data)?
+            .and_then(|deployment| deployment.connection.shared_account().cloned())
+            .expect("a shared home"))
+    }
+
+    /// Waits until the state `node` has read lists the device with
+    /// transport key `key`.
+    pub(in crate::local::document_acp) async fn lists(&self, node: &Node, key: &str) {
+        let listed =
+            <[u8; 32]>::try_from(hex::decode(key).expect("hexadecimal")).expect("32 bytes");
+        found_on_node(node, "the state lists the device", async || {
+            node.embedded_vera()?
+                .devices()
+                .await
+                .ok()?
+                .listed()
+                .any(|device| device == listed)
+                .then_some(())
+        })
+        .await;
+    }
+
+    /// Waits until the active device has announced itself to the backup over
+    /// a connection between them.
+    pub(in crate::local::document_acp) async fn connected(&self) -> anyhow::Result<()> {
+        let active = self.active_home.listen()?;
+        found_on_node(
+            &self.backup,
+            "the active device reaches the backup",
+            async || {
+                let hosted = self.backup.embedded_vera()?;
+                (hosted.active_address().await.ok()?? == active).then_some(())
+            },
+        )
+        .await;
+        Ok(())
+    }
+
+    /// The signing material the backup keeps for a take-over.
+    pub(in crate::local::document_acp) fn backup_keys(
+        &self,
+    ) -> anyhow::Result<vera_embedded::SoloKeys> {
+        let (_, deployment) = held(&self.backup_home.data, &self.backup_home.key)?;
+        Ok(deployment
+            .expect("a paired backup keeps the deployment")
+            .keys()
+            .clone())
+    }
+
+    /// The transport key the home lists `home`'s device under.
+    pub(in crate::local::document_acp) fn key_of(
+        &self,
+        home: &DeviceHome,
+    ) -> anyhow::Result<String> {
+        Ok(recorded_devices(&self.active_home.data)?
+            .into_iter()
+            .find(|device| device.node == home.identity.did())
+            .expect("a listed device")
+            .key)
+    }
+
+    /// Stop both devices, release their stores and open them again as every
+    /// open of a home does: first the home of the device that validates
+    /// now, `backup_home`'s when `moved`, since a backup's open waits for
+    /// the blocks of the device it follows.
+    pub(in crate::local::document_acp) async fn restart(self, moved: bool) -> anyhow::Result<Self> {
+        let Self {
+            _directory,
+            owner,
+            active_home,
+            active,
+            backup_home,
+            backup,
+        } = self;
+        backup.shutdown().await?;
+        active.shutdown().await?;
+        drop((backup, active));
+        let (active, backup) = if moved {
+            let (backup, _) = backup_home.serve().await?;
+            (active_home.serve().await?.0, backup)
+        } else {
+            let (active, _) = active_home.serve().await?;
+            (active, backup_home.serve().await?.0)
+        };
+        Ok(Self {
+            _directory,
+            owner,
+            active_home,
+            active,
+            backup_home,
+            backup,
+        })
+    }
+
+    pub(in crate::local::document_acp) async fn stop(self) -> anyhow::Result<()> {
+        self.backup.shutdown().await?;
+        self.active.shutdown().await?;
+        Ok(())
+    }
+}
+
 async fn eventually<F>(node: &Node, what: &str, mut check: F) -> anyhow::Result<()>
 where
     F: AsyncFnMut() -> bool,
@@ -101,7 +255,10 @@ where
 
 /// The pending request of the device with Node `node` that listens at
 /// `listen`, as the active device holds it once verified.
-fn request(node: &str, listen: Option<std::net::SocketAddr>) -> EnrollmentRequestRecord {
+pub(in crate::local::document_acp) fn request(
+    node: &str,
+    listen: Option<std::net::SocketAddr>,
+) -> EnrollmentRequestRecord {
     EnrollmentRequestRecord {
         protocol_version: gents_protocol::enrollment::ENROLLMENT_PROTOCOL_VERSION,
         request_id: "enroll-request".into(),
@@ -128,7 +285,7 @@ fn request(node: &str, listen: Option<std::net::SocketAddr>) -> EnrollmentReques
     }
 }
 
-fn users(policy: &str) -> String {
+pub(in crate::local::document_acp) fn users(policy: &str) -> String {
     format!("type Users @policy(id: \"{policy}\", resource: \"users\") {{ name: String }}")
 }
 
@@ -348,7 +505,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
 
     let tampered: [(&str, Tamper); 3] = [
         ("a missing registration", |record| {
-            record["connection"]["device"]["registration"] = serde_json::Value::Null
+            record["membership"]["registration"] = serde_json::Value::Null
         }),
         ("a registration of another Node", |record| {
             record["transport"]["device_node"] = "another-node".into()

@@ -224,6 +224,13 @@ impl StoreKey {
         self.1.as_deref()
     }
 
+    /// The same key with the same custody, for an owner that outlives the
+    /// borrow it was given.
+    #[cfg(feature = "vera")]
+    pub(crate) fn duplicate(&self) -> Self {
+        Self(self.0.clone(), self.1.clone())
+    }
+
     /// A trusted host supplies keys only over its private startup channel.
     /// The key must remain bound to the store's durable custody record.
     pub fn from_host(bytes: &[u8]) -> Result<Self> {

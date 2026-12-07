@@ -47,7 +47,7 @@ impl Devices {
     /// What the active device would pair the joining device with.
     fn pairing(&self) -> Pairing {
         let device = DeviceKey::generate().unwrap();
-        let deployment = embedded_vera::deployment(self.active.did(), None)
+        let deployment = embedded_vera::deployment(self.active.did(), None, None)
             .deal(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
             .unwrap();
         let (registration, device_node) = signed_registration(
@@ -64,6 +64,10 @@ impl Devices {
                     node: self.active.did().to_owned(),
                     part: DevicePart::Active,
                     hub: None,
+                    peer_address: None,
+                    peer_address_written: None,
+                    node_document: None,
+                    replaced: Vec::new(),
                 },
                 HomeDevice {
                     key: transport_key(&device),
@@ -71,6 +75,10 @@ impl Devices {
                     node: self.joining.did().to_owned(),
                     part: DevicePart::Backup,
                     hub: None,
+                    peer_address: None,
+                    peer_address_written: None,
+                    node_document: None,
+                    replaced: Vec::new(),
                 },
             ],
             device,

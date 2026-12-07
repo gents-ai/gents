@@ -1,0 +1,3 @@
+---- MODULE MCDeviceRoleNoPending ----
+EXTENDS DeviceRole
+====

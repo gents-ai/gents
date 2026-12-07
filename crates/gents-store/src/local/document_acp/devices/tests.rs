@@ -12,6 +12,10 @@ fn device(key: &str, port: u16, part: DevicePart) -> HomeDevice {
         node: format!("did:key:z6Mk{key}"),
         part,
         hub: None,
+        peer_address: None,
+        peer_address_written: None,
+        node_document: None,
+        replaced: Vec::new(),
     }
 }
 
@@ -28,6 +32,9 @@ fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::T
             interface: None,
             dialable: None,
             devices,
+            membership: None,
+            pending: None,
+            pending_handover: None,
         },
     )
     .unwrap();
@@ -101,4 +108,61 @@ fn an_always_on_device_lists_its_hub_for_the_others() {
         list_own_hub(solo.path(), "did:key:z6Mkaa", Some(hub)),
         Err(DocumentAcpError::NotShared)
     ));
+}
+
+#[cfg(feature = "vera")]
+#[test]
+fn address_refresh_acceptance_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_accepts_peer_address::replay(|input| {
+        super::accepts_peer_address(input.listed, input.bound, input.written, input.previous)
+    });
+}
+
+#[test]
+fn shared_home_device_admission_cap_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_can_admit_device::replay(|input| {
+        super::can_admit_device(
+            usize::try_from(input.current_count).expect("small device count"),
+            input.already_listed,
+        )
+    });
+}
+
+#[cfg(feature = "vera")]
+#[test]
+fn a_peer_address_and_its_signed_time_are_kept_together() {
+    let mut active = device("aa", 4000, DevicePart::Active);
+    active.peer_address = Some("first".into());
+    let data = recorded(
+        VeraConnection::Shared {
+            account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
+                .unwrap(),
+            device: SharedDevice::Active,
+        },
+        vec![active, device("bb", 4001, DevicePart::Backup)],
+    );
+    super::DeviceList::of(data.path())
+        .refresh_peer_address("aa", true, "second".into(), None, 20, |old| old == "first")
+        .unwrap();
+
+    let book = super::DeviceList::of(data.path());
+    for (key, listed, written) in [
+        ("aa", true, 19),
+        ("aa", true, 20),
+        ("aa", false, 21),
+        ("bb", true, 21),
+    ] {
+        assert!(matches!(
+            book.refresh_peer_address(key, listed, "different".into(), None, written, |_| true),
+            Err(DocumentAcpError::DeviceAddressRefused)
+        ));
+    }
+    assert!(matches!(
+        book.refresh_peer_address("aa", true, "different".into(), None, 21, |_| false),
+        Err(DocumentAcpError::DeviceAddressRefused)
+    ));
+    let saved = book.read().unwrap();
+    assert_eq!(saved[0].peer_address.as_deref(), Some("second"));
+    assert_eq!(saved[0].peer_address_written, Some(20));
+    assert_eq!(saved[1].peer_address, None);
 }

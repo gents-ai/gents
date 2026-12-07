@@ -789,6 +789,7 @@ async fn serve_foreground(
         Some(backend_health.clone()),
         args.pack_watch_limit,
     );
+    let observation_node = runtime_routers.scrape_state.observation_node.clone();
     let scrape_state = runtime_routers.scrape_state;
     let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
     let extra_routes = runtime_routers.contract.merge(
@@ -841,6 +842,7 @@ async fn serve_foreground(
     )
     .await
     .context("building protected embedded DefraDB node")?;
+    let _ = observation_node.set(node.clone());
     {
         /* subscription events reach only subscribers that still hold node
         read permission */
@@ -903,9 +905,28 @@ async fn serve_foreground(
                     .context("checking the configured host tool root against published WorkspaceRoot documents")?;
             }
         }
-        gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
-            .await
-            .context("claiming the readiness this home's previous process left behind")?;
+        #[cfg(feature = "vera")]
+        let backup_desk = gents_store::node_extension::attached::<
+            gents_store::local::document_acp::HomeDesk,
+        >(&node);
+        #[cfg(feature = "vera")]
+        let started_as_backup = match &backup_desk {
+            Some(desk) => {
+                !desk
+                    .standing()
+                    .await
+                    .context("checking shared home device standing at startup")?
+                    .active
+            }
+            None => false,
+        };
+        #[cfg(not(feature = "vera"))]
+        let started_as_backup = false;
+        if !started_as_backup {
+            gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
+                .await
+                .context("claiming the readiness this home's previous process left behind")?;
+        }
         client_access_ready.store(true, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "test-fixtures")]
         stall_after_client_access(args.stall_after_client_access.as_deref()).await?;
@@ -925,6 +946,64 @@ async fn serve_foreground(
         *enrollment_decisions.write().await = Some(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
         );
+        let signal_tx = runtime.shutdown_tx.clone();
+        tokio::spawn(async move {
+            wait_for_shutdown_signal().await;
+            let _ = signal_tx.send(true);
+        });
+
+        #[cfg(feature = "vera")]
+        if started_as_backup {
+            let Some(desk) = backup_desk.as_ref() else {
+                unreachable!("started_as_backup implies attached HomeDesk");
+            };
+            let promoted = serve_backup_until_active(BackupStandby {
+                node: &node,
+                desk,
+                home_dir: &home_dir,
+                graphql_url: &graphql_url,
+                node_name: &node_name,
+                node_did: identity.did(),
+                p2p_transport: args.p2p_transport,
+                p2p_admission: p2p_admission.clone(),
+                p2p_admission_state: p2p_admission_state.clone(),
+                effective_tool_ceiling,
+                effective_tool_root: effective_tool_root.as_deref(),
+                serve_lifecycle: &serve_lifecycle,
+                native_reservation: &mut native_reservation,
+                startup: &mut startup,
+                client: client.as_ref(),
+                shutdown_rx: runtime.shutdown_tx.subscribe(),
+            })
+            .await?;
+            if !promoted {
+                return Ok(());
+            }
+            gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
+                .await
+                .context("claiming readiness after shared home promotion")?;
+            if gents_documents::load_node(&node, identity.did())
+                .await
+                .context("checking local Node document after shared home promotion")?
+                .is_none()
+            {
+                tracing::info!(
+                    node_did = %identity.did(),
+                    "promoted shared-home device has no local Node document yet; continuing to serve active Vera validator until shutdown or demotion"
+                );
+                let mut promoted_shutdown = runtime.shutdown_tx.subscribe();
+                let mut active_rx = desk.subscribe_active();
+                tokio::select! {
+                    biased;
+                    _ = promoted_shutdown.wait_for(|stopping| *stopping) => {}
+                    _ = active_rx.wait_for(|active| !*active) => {
+                        tracing::info!("promoted validator-only device was demoted back to backup; exiting cleanly");
+                    }
+                }
+                return Ok(());
+            }
+        }
+
         let (ready_tx, mut ready_rx) = watch::channel(ProcessLifecycleState::Uninitialized);
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
@@ -976,15 +1055,39 @@ async fn serve_foreground(
             .set(agent.clone())
             .map_err(|_| anyhow::anyhow!("runtime activation probe was initialized twice"))?;
 
-        let signal_tx = runtime.shutdown_tx.clone();
-        tokio::spawn(async move {
-            wait_for_shutdown_signal().await;
-            let _ = signal_tx.send(true);
-        });
-
         let runtime_access = store_access.clone();
+        #[cfg(feature = "vera")]
+        let demotion_desk = backup_desk.clone();
         runtime.start(move |shutdown_rx| async move {
             let _runtime_access = runtime_access;
+            #[cfg(feature = "vera")]
+            {
+                let (agent_shutdown_tx, agent_shutdown_rx) = watch::channel(*shutdown_rx.borrow());
+                let mut outer_shutdown = shutdown_rx;
+                let mut active_rx = demotion_desk.as_ref().map(|desk| desk.subscribe_active());
+                let guard = tokio::spawn(async move {
+                    if let Some(ref mut active_rx) = active_rx {
+                        tokio::select! {
+                            biased;
+                            _ = outer_shutdown.wait_for(|stopping| *stopping) => {}
+                            changed = active_rx.wait_for(|active| !*active) => {
+                                if changed.is_ok() {
+                                    tracing::info!(
+                                        "shared home device demoted to backup; stopping active agent loop"
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        let _ = outer_shutdown.wait_for(|stopping| *stopping).await;
+                    }
+                    let _ = agent_shutdown_tx.send(true);
+                });
+                let result = agent.run(agent_shutdown_rx).await;
+                guard.abort();
+                result
+            }
+            #[cfg(not(feature = "vera"))]
             agent.run(shutdown_rx).await
         });
         let outcome: Result<()> = async {
@@ -1200,21 +1303,23 @@ async fn serve_foreground(
                 "p2p_admission": p2p_status.get("p2p_admission").cloned().unwrap_or(Value::Null),
                 "apply_root": pack_apply,
             });
-            drop(native_reservation.take());
-            if let Some(crate::prepare_runtime::PreparedStartup { reservation, outcome, .. }) = startup.take() {
-                let report = gents_protocol::serve_lifecycle::preparation::RuntimePreparationResult::Ready {
-                    outcome,
-                    home: home_dir.to_string_lossy().into_owned(),
-                    node_did: identity.did().to_owned(),
-                    graphql: graphql_url.clone(),
-                    build: gents_store::service::executable_build_id().await?,
-                };
-                if let Err(error) = crate::prepare_runtime::emit(report).await {
-                    tracing::warn!(%error, "runtime preparation channel closed after readiness; native work remains owned");
+            if !started_as_backup {
+                drop(native_reservation.take());
+                if let Some(crate::prepare_runtime::PreparedStartup { reservation, outcome, .. }) = startup.take() {
+                    let report = gents_protocol::serve_lifecycle::preparation::RuntimePreparationResult::Ready {
+                        outcome,
+                        home: home_dir.to_string_lossy().into_owned(),
+                        node_did: identity.did().to_owned(),
+                        graphql: graphql_url.clone(),
+                        build: gents_store::service::executable_build_id().await?,
+                    };
+                    if let Err(error) = crate::prepare_runtime::emit(report).await {
+                        tracing::warn!(%error, "runtime preparation channel closed after readiness; native work remains owned");
+                    }
+                    drop(reservation);
+                } else {
+                    client.report(&output)?;
                 }
-                drop(reservation);
-            } else {
-                client.report(&output)?;
             }
             if args.p2p_transport == P2pTransportArg::Pinc {
                 if let Some(admission) = output.get("p2p_admission") {
@@ -1288,7 +1393,7 @@ async fn serve_foreground(
     gents::runtime::shutdown::observe_stage(
         "node_close",
         gents::runtime::shutdown::node_close_budget(),
-        runtime.shutdown_node(),
+        runtime.shutdown_node(runtime_result.is_ok()),
     )
     .await;
     runtime_result
@@ -1299,6 +1404,7 @@ struct ServeRuntime {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<tokio::task::JoinHandle<Result<()>>>,
+    device_watch: Option<tokio::task::JoinHandle<()>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
         gents_store::config_client::ConfigAccess,
@@ -1313,6 +1419,7 @@ impl ServeRuntime {
             shutdown_tx,
             shutdown_rx: Some(shutdown_rx),
             handle: None,
+            device_watch: None,
             shutdown_owner: None,
         }
     }
@@ -1334,13 +1441,21 @@ impl ServeRuntime {
         node: Arc<gents::defra_node::Node>,
         access: gents_store::config_client::ConfigAccess,
     ) -> Self {
+        #[cfg(feature = "vera")]
+        {
+            self.device_watch = gents::runtime::shared_home::watch_device_switches(
+                &self.executor,
+                &node,
+                self.shutdown_tx.subscribe(),
+            );
+        }
         self.shutdown_owner = Some((node, access));
         self
     }
 
-    async fn shutdown_node(&mut self) {
+    async fn shutdown_node(&mut self, graceful: bool) {
         if let Some((node, access)) = self.shutdown_owner.take() {
-            shutdown_claimed_node(node, access).await;
+            shutdown_claimed_node(node, access, graceful).await;
         }
     }
 
@@ -1356,6 +1471,7 @@ impl ServeRuntime {
     async fn finish(&mut self, outcome: Result<()>) -> Result<()> {
         self.shutdown_tx.send_replace(true);
         let drained = self.join().await;
+        join_device_watch(self.device_watch.take()).await;
         match (outcome, drained) {
             (Ok(()), drained) => drained,
             (Err(error), Ok(())) => Err(error),
@@ -1370,6 +1486,7 @@ impl Drop for ServeRuntime {
     fn drop(&mut self) {
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
+        let device_watch = self.device_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let _cleanup = self.executor.spawn(async move {
                 if let Some(handle) = handle {
@@ -1380,8 +1497,17 @@ impl Drop for ServeRuntime {
                         );
                     }
                 }
-                shutdown_claimed_node(node, access).await;
+                join_device_watch(device_watch).await;
+                shutdown_claimed_node(node, access, false).await;
             });
+        }
+    }
+}
+
+async fn join_device_watch(watch: Option<tokio::task::JoinHandle<()>>) {
+    if let Some(watch) = watch {
+        if let Err(error) = watch.await {
+            tracing::warn!(%error, "the shared home watcher failed to join");
         }
     }
 }
@@ -1389,8 +1515,21 @@ impl Drop for ServeRuntime {
 async fn shutdown_claimed_node(
     node: Arc<gents::defra_node::Node>,
     access: gents_store::config_client::ConfigAccess,
+    #[cfg_attr(not(feature = "vera"), allow(unused_variables))] graceful: bool,
 ) {
     let shutdown = tokio::spawn(async move {
+        #[cfg(feature = "vera")]
+        if graceful {
+            const SHUTDOWN_HANDOVER_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+            if let Err(error) = gents::runtime::shared_home::hand_over_on_leave_bounded(
+                &node,
+                SHUTDOWN_HANDOVER_BUDGET,
+            )
+            .await
+            {
+                tracing::warn!(%error, "could not hand the shared home over before shutdown");
+            }
+        }
         if let Err(error) = node.shutdown().await {
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
         }
@@ -1526,6 +1665,140 @@ fn has_node_did(did: &str) -> bool {
 
 fn default_p2p_secret_key_path(home_dir: &Path) -> PathBuf {
     home_dir.join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)
+}
+
+#[cfg(feature = "vera")]
+struct BackupStandby<'a> {
+    node: &'a Arc<gents::defra_node::Node>,
+    desk: &'a Arc<gents_store::local::document_acp::HomeDesk>,
+    home_dir: &'a Path,
+    graphql_url: &'a str,
+    node_name: &'a str,
+    node_did: &'a str,
+    p2p_transport: P2pTransportArg,
+    p2p_admission: Option<Value>,
+    p2p_admission_state: Option<P2pAdmissionState>,
+    effective_tool_ceiling: ToolCeilingArg,
+    effective_tool_root: Option<&'a Path>,
+    serve_lifecycle: &'a ServeLifecycleHandle,
+    native_reservation: &'a mut Option<gents_store::local::home::RuntimeStartupReservation>,
+    startup: &'a mut Option<crate::prepare_runtime::PreparedStartup>,
+    client: &'a dyn ServeClient,
+    shutdown_rx: watch::Receiver<bool>,
+}
+
+/// Runs a paired Vera backup device in standby — serving HTTP (`/status`,
+/// `/devices/recovery`), PINC `device_channel`, and switch watching without
+/// writing ACP-protected readiness documents while Vera refuses backup
+/// submissions — until shutdown (`Ok(false)`) or promotion to active
+/// (`Ok(true)`).
+#[cfg(feature = "vera")]
+async fn serve_backup_until_active(mut standby: BackupStandby<'_>) -> Result<bool> {
+    let mut active_rx = standby.desk.subscribe_active();
+    let p2p_status = load_local_server_p2p_status(
+        standby.node.as_ref(),
+        standby.p2p_transport,
+        standby.p2p_admission,
+    )
+    .await?;
+    write_runtime_state(
+        standby.home_dir,
+        &StoredRuntimeState {
+            home: standby.home_dir.to_string_lossy().to_string(),
+            graphql: standby.graphql_url.to_owned(),
+            node_name: standby.node_name.to_owned(),
+            node_did: standby.node_did.to_owned(),
+            default_agent_did: String::new(),
+            p2p_transport: p2p_status
+                .get("p2p_transport")
+                .and_then(Value::as_str)
+                .unwrap_or(P2pTransportArg::None.as_str())
+                .to_string(),
+            p2p_peer_id: p2p_status
+                .get("p2p_peer_id")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned),
+            p2p_listen_addresses: p2p_status
+                .get("p2p_listen_addresses")
+                .and_then(Value::as_array)
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(Value::as_str)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            p2p_admission: standby.p2p_admission_state,
+        },
+    )?;
+    if let Some((expected, updated)) = standby
+        .startup
+        .as_ref()
+        .and_then(|startup| startup.pending_config.as_ref())
+    {
+        crate::prepare_runtime::commit_root_change(standby.home_dir, expected, updated)?;
+    }
+    standby.serve_lifecycle.mark_ready();
+    let output = json!({
+        "status": "serving",
+        "node_readiness": Value::Null,
+        "readiness_status": "backup",
+        "home": standby.home_dir,
+        "node_name": standby.node_name,
+        "node_did": standby.node_did,
+        "default_agent_did": "",
+        "tool_ceiling": format_tool_ceiling(standby.effective_tool_ceiling),
+        "tool_root": standby.effective_tool_root,
+        "runnable_agents": json!([]),
+        "unavailable_agents": json!([]),
+        "graphql": standby.graphql_url,
+        "p2p_transport": p2p_status.get("p2p_transport").cloned().unwrap_or(Value::String(default_p2p_transport())),
+        "p2p_peer_id": p2p_status.get("p2p_peer_id").cloned().unwrap_or(Value::Null),
+        "p2p_listen_addresses": p2p_status.get("p2p_listen_addresses").cloned().unwrap_or_else(|| json!([])),
+        "p2p_admission": p2p_status.get("p2p_admission").cloned().unwrap_or(Value::Null),
+        "apply_root": Value::Null,
+    });
+    drop(standby.native_reservation.take());
+    if let Some(crate::prepare_runtime::PreparedStartup {
+        reservation,
+        outcome,
+        ..
+    }) = standby.startup.take()
+    {
+        let report =
+            gents_protocol::serve_lifecycle::preparation::RuntimePreparationResult::Ready {
+                outcome,
+                home: standby.home_dir.to_string_lossy().into_owned(),
+                node_did: standby.node_did.to_owned(),
+                graphql: standby.graphql_url.to_owned(),
+                build: gents_store::service::executable_build_id().await?,
+            };
+        if let Err(error) = crate::prepare_runtime::emit(report).await {
+            tracing::warn!(%error, "runtime preparation channel closed after backup standby readiness");
+        }
+        drop(reservation);
+    } else {
+        standby.client.report(&output)?;
+    }
+    tracing::info!("gents server is running in shared-home backup standby");
+    if *standby.shutdown_rx.borrow() {
+        return Ok(false);
+    }
+    if *active_rx.borrow() {
+        return Ok(true);
+    }
+    tokio::select! {
+        biased;
+        _ = standby.shutdown_rx.wait_for(|stopping| *stopping) => Ok(false),
+        changed = active_rx.wait_for(|active| *active) => {
+            if changed.is_ok() {
+                tracing::info!("shared home backup promoted to active; starting agent runtime");
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+    }
 }
 
 /// How the account's other devices reach this device's shared home: its

@@ -1,7 +1,10 @@
 //! The account's devices a shared home names in its record: configuration
-//! the host keeps, not state of the home. Each device's node is configured
-//! with it when it starts, and a device paired while the node runs is handed
-//! to the running node.
+//! the host keeps, not state of the home. Which devices count is the list
+//! the deployment's finalized state holds (`device_state`); the record is
+//! the address book the node dials them at and the devices it admits before
+//! the state lists them. Each device's node is configured with it when it
+//! starts, and a device paired while the node runs is handed to the running
+//! node.
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -21,14 +24,27 @@ pub struct HomeDevice {
     /// Where the device's consensus listener is reached while it validates
     /// the home.
     pub address: SocketAddr,
+    /// Peer address from enrollment, used only to dial the signed device channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_address_written: Option<u64>,
     /// The device's Node identity.
     pub node: String,
+    /// The Node object registered by the account for this device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_document: Option<String>,
     /// The part the device took when it was listed.
     pub part: DevicePart,
     /// The hub an always-on device runs for the account's other devices,
     /// as `<peer id>@<udp address>`; none for a device that runs no hub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
+    /// Transport keys earlier pairings gave this device, which the account
+    /// removes from the deployment's state once this one is listed
+    /// (`DeviceList.removesEarlier`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<String>,
 }
 
 /// Whether a listed device validates the home or follows the one that does.
@@ -41,8 +57,9 @@ pub enum DevicePart {
 
 /// The devices a shared home runs with, this device included: every start
 /// configures the home's node with them and the running node is kept on them
-/// (`device_sync`). It is the home's own record of them; whatever else names
-/// a home's devices reads and changes them here.
+/// (`device_sync`). It is the home's own address book; whatever else names a
+/// home's devices reads and changes it here, and asks the state which of
+/// them count (`device_state::home_devices`).
 pub(crate) struct DeviceList<'a> {
     data: &'a Path,
 }
@@ -107,6 +124,67 @@ impl<'a> DeviceList<'a> {
         Ok(())
     }
 
+    #[cfg(feature = "vera")]
+    pub(super) fn remember_peer_address(&self, node: &str, address: String) -> Result<()> {
+        let _ = self.change_with(|devices| {
+            let device = devices
+                .iter_mut()
+                .find(|device| device.node == node)
+                .ok_or(DocumentAcpError::DevicesDamaged)?;
+            if device.peer_address.as_deref() == Some(address.as_str()) {
+                return Ok(None);
+            }
+            device.peer_address = Some(address);
+            Ok(Some(()))
+        })?;
+        Ok(())
+    }
+
+    #[cfg(feature = "vera")]
+    pub(super) fn refresh_peer_address(
+        &self,
+        key: &str,
+        listed: bool,
+        address: String,
+        vera_address: Option<std::net::SocketAddr>,
+        written: u64,
+        matches_enrolled_peer: impl FnOnce(&str) -> bool,
+    ) -> Result<()> {
+        let _ = self.change_with(|devices| {
+            if let Some(device) = devices.iter_mut().find(|device| device.key == key) {
+                let bound = device
+                    .peer_address
+                    .as_deref()
+                    .is_some_and(matches_enrolled_peer);
+                if !accepts_peer_address(listed, bound, written, device.peer_address_written) {
+                    return Err(DocumentAcpError::DeviceAddressRefused);
+                }
+                device.peer_address = Some(address);
+                device.peer_address_written = Some(written);
+                if let Some(vera_address) = vera_address {
+                    device.address = vera_address;
+                }
+                return Ok(Some(()));
+            }
+            let Some(vera_address) = vera_address.filter(|_| listed) else {
+                return Err(DocumentAcpError::DeviceAddressRefused);
+            };
+            devices.push(HomeDevice {
+                key: key.to_owned(),
+                address: vera_address,
+                peer_address: Some(address),
+                peer_address_written: Some(written),
+                node: String::new(),
+                node_document: None,
+                part: super::DevicePart::Backup,
+                hub: None,
+                replaced: Vec::new(),
+            });
+            Ok(Some(()))
+        })?;
+        Ok(())
+    }
+
     /// Take the device with transport key `key` off the list and re-list
     /// `previous` if one was replaced.
     #[cfg_attr(not(feature = "vera"), allow(dead_code))]
@@ -126,6 +204,21 @@ impl<'a> DeviceList<'a> {
         })?;
         Ok(())
     }
+}
+
+#[cfg(feature = "vera")]
+fn accepts_peer_address(listed: bool, bound: bool, written: u64, previous: Option<u64>) -> bool {
+    listed && bound && previous.is_none_or(|previous| previous < written)
+}
+
+/// `DeviceList.maxSharedDevices`.
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+pub(crate) const MAX_SHARED_HOME_DEVICES: usize = 3;
+
+/// `DeviceList.canAdmitDevice`.
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+pub(crate) fn can_admit_device(current_count: usize, already_listed: bool) -> bool {
+    already_listed || current_count < MAX_SHARED_HOME_DEVICES
 }
 
 /// The devices the shared home at `data` lists, this device included; none

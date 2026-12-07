@@ -230,11 +230,9 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
         "missing device group ID: {provisioned}"
     );
     let device = node_did_from_init(&provisioned)?;
-    let mut operators = [account, device.as_str()];
-    operators.sort_unstable();
     anyhow::ensure!(
-        genesis["operators"] == serde_json::json!({"threshold": 2, "keys": operators}),
-        "shared genesis must require the account and the device"
+        genesis["operators"] == serde_json::json!({"threshold": 1, "keys": [account]}),
+        "shared genesis must be administered by the account alone: {genesis}"
     );
     for kept_in_files in ["validator.key", "secrets.json", "transport.key"] {
         anyhow::ensure!(
@@ -460,4 +458,534 @@ async fn invalid_shared_overwrite_preserves_existing_home() -> Result<()> {
         "invalid --shared --dangerously-overwrite wiped an existing home"
     );
     Ok(())
+}
+
+#[cfg(feature = "vera")]
+fn p2p_ticket_from_status(home_dir: &Path, graphql: &str) -> Result<String> {
+    let status = run_cli_json(
+        home_dir,
+        &["runtime", "p2p", "status", "--graphql", graphql],
+    )?;
+    status
+        .get("p2p_shareable_address")
+        .and_then(Value::as_str)
+        .filter(|addr| !addr.is_empty())
+        .or_else(|| {
+            status
+                .get("p2p_listen_addresses")
+                .and_then(Value::as_array)
+                .and_then(|addrs| addrs.first())
+                .and_then(Value::as_str)
+                .filter(|addr| !addr.is_empty())
+        })
+        .map(str::to_owned)
+        .with_context(|| format!("P2P status did not report a listen address: {status}"))
+}
+
+#[cfg(feature = "vera")]
+async fn kill_unclean(mut serve: ServeProcess) -> Result<()> {
+    let pid = serve.child.id();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let signal = std::process::Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .status()
+            .context("sending SIGKILL to served runtime")?;
+        anyhow::ensure!(signal.success(), "kill -KILL {pid} failed: {signal}");
+        let _ = serve.child.wait()?;
+        Ok(())
+    })
+    .await?
+}
+
+#[cfg(feature = "vera")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_approval(
+) -> Result<()> {
+    use gents_protocol::enrollment::{
+        derive_decision_id, encode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord,
+        EnrollmentOfferRecord, EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
+    };
+    use gents_store::config_client::OwnerStagedRoute;
+    use gents_store::identity::{KeyIdentity, NodeIdentity};
+    use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
+    use gents_store::local::document_acp::{
+        open_pairing, pair_and_seal_device, recorded_devices, DocumentAcp, PairingKey,
+    };
+    use std::sync::Arc;
+
+    let active_root = tempfile::tempdir()?;
+    let backup_root = tempfile::tempdir()?;
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("shared-switch")
+            .replies(REPLY)
+            .start()?;
+
+    let active_init = run_init_json(
+        active_root.path(),
+        &[
+            "--model-name",
+            "shared-switch",
+            "--inference-url",
+            model.endpoint(),
+            "--tool-package",
+            "minimal",
+            "--document-acp",
+            "vera",
+            "--shared",
+        ],
+    )?;
+    let backup_init = run_init_json(
+        backup_root.path(),
+        &[
+            "--model-name",
+            "shared-switch",
+            "--inference-url",
+            model.endpoint(),
+            "--tool-package",
+            "minimal",
+            "--document-acp",
+            "local",
+        ],
+    )?;
+
+    let active_home = Path::new(active_init["home"].as_str().context("active home path")?);
+    let backup_home = Path::new(backup_init["home"].as_str().context("backup home path")?);
+    let active_data = gents_store::local::home::default_data_dir(active_home);
+    let backup_data = gents_store::local::home::default_data_dir(backup_home);
+
+    // Boot each real `gents server` once on a fixed loopback UDP port so each
+    // creates its real PINC key and reports its exact PINC peer ticket.
+    let sock_a = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let sock_b = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let p2p_port_a = sock_a.local_addr()?.port();
+    let p2p_port_b = sock_b.local_addr()?.port();
+    drop((sock_a, sock_b));
+    let p2p_port_a_str = p2p_port_a.to_string();
+    let p2p_port_b_str = p2p_port_b.to_string();
+    let p2p_args_a = [
+        "--p2p-bind-addr",
+        "127.0.0.1",
+        "--p2p-port",
+        p2p_port_a_str.as_str(),
+    ];
+    let p2p_args_b = [
+        "--p2p-bind-addr",
+        "127.0.0.1",
+        "--p2p-port",
+        p2p_port_b_str.as_str(),
+    ];
+
+    let (serve_a, port_a, _) = spawn_server_with_ready_json_recovering(
+        active_root.path(),
+        allocate_port()?,
+        &p2p_args_a,
+        &[],
+    )?;
+    let graphql_a = graphql_url(port_a);
+    wait_for_runtime_state_graphql(
+        active_root.path(),
+        &graphql_a,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    let active_ticket = p2p_ticket_from_status(active_root.path(), &graphql_a)?;
+    stop(serve_a).await?;
+
+    let (serve_b, port_b, _) = spawn_server_with_ready_json_recovering(
+        backup_root.path(),
+        allocate_port()?,
+        &p2p_args_b,
+        &[],
+    )?;
+    let graphql_b = graphql_url(port_b);
+    wait_for_runtime_state_graphql(
+        backup_root.path(),
+        &graphql_b,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    let backup_ticket = p2p_ticket_from_status(backup_root.path(), &graphql_b)?;
+    stop(serve_b).await?;
+
+    // Pair the backup home using the real hybrid sealed pairing owner and
+    // initialize its Vera store with `initialize_paired`.
+    let active_lock = gents_store::local::home::lock_store(active_home, &active_data)?;
+    let active_key =
+        gents_store::local::store_key::open_home_store_key(active_home, &active_data).await?;
+    let active_key_path = Path::new(
+        active_init["key_path"]
+            .as_str()
+            .context("active key_path")?,
+    );
+    let backup_key_path = Path::new(
+        backup_init["key_path"]
+            .as_str()
+            .context("backup key_path")?,
+    );
+    let active_node_id: Arc<dyn NodeIdentity> =
+        Arc::new(KeyIdentity::load_or_create(active_key_path, None)?);
+    let backup_node_id: Arc<dyn NodeIdentity> =
+        Arc::new(KeyIdentity::load_or_create(backup_key_path, None)?);
+    let backup_vera_listen = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let temp_url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+    let route = OwnerStagedRoute::new();
+    let fence_route = route.clone();
+    let http = defra_node::HttpConfig::with_listener(listener)?
+        .with_authenticated_routes(route.router())
+        .with_router_transform(Arc::new(move |router| {
+            fence_route.wrap_relationship_fence(router)
+        }));
+    let active_cfg = gents_service::home_state::read_init_config(active_home)?
+        .context("active home init config")?;
+    let active_ceiling = gents_host::tool_ceiling::host_tool_ceiling(
+        active_cfg.tool_ceiling,
+        active_cfg.tool_root.as_deref().map(Path::new),
+    )?;
+    let preflight = ProtectedBackendStore::open(&active_data, &active_key, &active_lock)
+        .await?
+        .preflight(&active_key, &active_node_id, DocumentAcp::Vera)
+        .await?;
+    let (temp_active, _) = gents::runtime::node_start::start_node(
+        preflight,
+        &active_key,
+        active_node_id.clone(),
+        Some(http),
+        None,
+        active_ceiling,
+        active_home,
+    )
+    .await?;
+    route.serve(&temp_active, active_node_id.clone());
+
+    let shared_audience = gents_store::local::document_acp::node_delegation_audience(&temp_active)
+        .context("active node delegation audience")?;
+    let expected_genesis = shared_audience
+        .genesis_id
+        .clone()
+        .context("active node genesis_id")?;
+    let client_paths = gents_store::local::home::recorded_client_identity(active_home)
+        .map(gents_store::client_journal::paths::DesktopPaths::from_root)
+        .unwrap_or_else(|| crate::support::graphql::cli_client_paths(active_root.path(), &[]));
+    let client_identity =
+        gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(
+            &client_paths,
+        )?;
+    let client_cap = gents_store::config_client::ClientSigningCapability::from_ed25519_key(
+        client_identity.private_key_bytes(),
+    )?;
+    let owner_access = gents_store::test_support::shared_home::account_access(
+        &temp_url,
+        &client_cap,
+        &temp_active,
+    )?;
+    let account_did = identity::Did::new(
+        owner_access
+            .client_held_signer_did()
+            .context("active home must hold its account key")?,
+    )?;
+
+    let server_peer = active_ticket
+        .split('@')
+        .next()
+        .context("active PINC peer id")?
+        .to_owned();
+    let candidate_peer = backup_ticket
+        .split('@')
+        .next()
+        .context("backup PINC peer id")?
+        .to_owned();
+    let mut offer = EnrollmentOfferRecord {
+        version: ENROLLMENT_PROTOCOL_VERSION,
+        offer_id: "offer-shared-switch".to_owned(),
+        challenge: "switch-challenge".to_owned(),
+        network_id: "shared-switch-net".to_owned(),
+        admin_did: active_node_id.did().to_owned(),
+        server_peer: server_peer.clone(),
+        server_ticket: active_ticket.clone(),
+        owner_node_did: active_node_id.did().to_owned(),
+        profile: "client".to_owned(),
+        schema_fingerprint: "schema".to_owned(),
+        live_schema_digest: format!("sha256:{}", "00".repeat(32)),
+        issued_at: "2030-01-01T00:00:00Z".to_owned(),
+        expires_at: "2030-01-01T01:00:00Z".to_owned(),
+        admin_sig: Vec::new(),
+    };
+    offer.admin_sig = active_node_id.sign(&offer.signing_payload()).await?;
+    let offer_token = encode_offer(&offer)?;
+    let _ = gents_protocol::enrollment::decode_offer(&offer_token)
+        .context("test offer token must decode cleanly so pairing records peer addresses")?;
+
+    let pairing_key = PairingKey::generate()?;
+    let public_key = pairing_key.public_key();
+    let client_nonce = "switch-nonce-1";
+    let request_id = format!(
+        "enroll-{}",
+        gents_protocol::enrollment::derive_enrollment_id(
+            "gents-enrollment-request-id-v1",
+            &[
+                &offer.offer_id,
+                backup_node_id.did(),
+                &candidate_peer,
+                client_nonce,
+            ],
+        )
+    );
+    let mut request = EnrollmentRequestRecord {
+        protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+        request_id,
+        request_digest: String::new(),
+        offer_id: offer.offer_id.clone(),
+        offer_token,
+        challenge: offer.challenge.clone(),
+        network_id: offer.network_id.clone(),
+        admin_did: active_node_id.did().to_owned(),
+        server_peer,
+        candidate_did: backup_node_id.did().to_owned(),
+        candidate_peer: candidate_peer.clone(),
+        candidate_name: Some("backup-device".to_owned()),
+        candidate_sealing_key: Some(public_key.x25519),
+        candidate_sealing_kem_key: Some(public_key.ml_kem),
+        candidate_listen: Some(backup_vera_listen.to_string()),
+        candidate_ticket: backup_ticket.clone(),
+        owner_node_did: active_node_id.did().to_owned(),
+        profile: "client".to_owned(),
+        client_nonce: client_nonce.to_owned(),
+        issued_at: offer.issued_at.clone(),
+        expires_at: offer.expires_at.clone(),
+        candidate_sig: Vec::new(),
+    };
+    request.request_digest = request.computed_digest();
+    request.candidate_sig = backup_node_id.sign(&request.signing_payload()).await?;
+    request
+        .validate_against_offer(&offer)
+        .context("test enrollment request must validate against offer")?;
+
+    let sealed = pair_and_seal_device(&active_data, &temp_active, &owner_access, &request).await?;
+    let mut decision = EnrollmentDecisionRecord {
+        protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+        decision_id: derive_decision_id(&request.request_id, &request.request_digest),
+        request_id: request.request_id.clone(),
+        request_digest: request.request_digest.clone(),
+        network_id: request.network_id.clone(),
+        admin_did: active_node_id.did().to_owned(),
+        candidate_did: request.candidate_did.clone(),
+        candidate_peer,
+        owner_node_did: active_node_id.did().to_owned(),
+        decision: EnrollmentDecisionKind::Approved,
+        authorization_sequence: 1,
+        authorization_expires_at: "2030-01-02T00:00:00Z".to_owned(),
+        decided_at: "2030-01-01T00:01:00Z".to_owned(),
+        signer_did: active_node_id.did().to_owned(),
+        sealed_answer: Some(sealed),
+        admin_sig: Vec::new(),
+    };
+    decision.admin_sig = active_node_id.sign(&decision.signing_payload()).await?;
+    let pairing = open_pairing(
+        pairing_key,
+        &request,
+        &decision,
+        &account_did,
+        backup_node_id.as_ref(),
+    )
+    .await?;
+
+    // Replace backup's local data directory with the paired Vera store and
+    // flip its init-config to `vera` while `temp_active` is still running so
+    // `initialize_paired` can catch up with the active Vera node.
+    let backup_key =
+        gents_store::local::store_key::open_home_store_key(backup_home, &backup_data).await?;
+    fs::remove_dir_all(&backup_data)?;
+    fs::create_dir_all(&backup_data)?;
+    let init_config_path = gents_store::local::home::init_config_path(backup_home);
+    let mut backup_cfg: Value = serde_json::from_slice(
+        &fs::read(&init_config_path)
+            .with_context(|| format!("reading {}", init_config_path.display()))?,
+    )?;
+    backup_cfg["document_acp"] = serde_json::json!("vera");
+    fs::write(&init_config_path, serde_json::to_vec_pretty(&backup_cfg)?)?;
+
+    let backup_lock = gents_store::local::home::lock_store(backup_home, &backup_data)?;
+    FreshBackendStore::observe(&backup_data, &backup_lock)
+        .await?
+        .initialize_paired(&backup_key, &backup_node_id, pairing)
+        .await?;
+    drop(backup_lock);
+
+    temp_active.shutdown().await?;
+    drop(temp_active);
+    drop(active_lock);
+
+    let active_transport_key = recorded_devices(&active_data)?
+        .into_iter()
+        .find(|d| d.node == active_node_id.did())
+        .context("active device transport key")?
+        .key;
+
+    // Start BOTH real `gents server` OS processes!
+    let (serve_a, port_a, _) = spawn_server_with_ready_json_recovering(
+        active_root.path(),
+        allocate_port()?,
+        &p2p_args_a,
+        &[],
+    )?;
+    let graphql_a = graphql_url(port_a);
+    wait_for_runtime_state_graphql(
+        active_root.path(),
+        &graphql_a,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+
+    let (serve_b, port_b, ready_b) = spawn_server_with_ready_json_recovering(
+        backup_root.path(),
+        allocate_port()?,
+        &p2p_args_b,
+        &[],
+    )?;
+    anyhow::ensure!(
+        ready_b["readiness_status"] == "backup",
+        "paired backup server did not enter backup standby: {ready_b}"
+    );
+    let graphql_b = graphql_url(port_b);
+    wait_for_runtime_state_graphql(
+        backup_root.path(),
+        &graphql_b,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+
+    // Drive a real prompt through active before handover.
+    prompted(active_root.path(), "write before graceful SIGTERM handover")?;
+
+    // Send real SIGTERM to active `gents server` -> triggers real PINC
+    // device_channel handover to backup `gents server`!
+    stop(serve_a).await?;
+
+    // Verify backup `gents server` promoted to Active (and stayed running!)
+    // while original active settled to Backup on disk.
+    let backup_record: Value = serde_json::from_slice(&fs::read(
+        backup_data.join(".gents-embedded-vera-deployment"),
+    )?)?;
+    anyhow::ensure!(
+        backup_record["connection"]["device"]["part"] == "active",
+        "backup server did not promote to active on SIGTERM handover: {backup_record}"
+    );
+    let active_record: Value = serde_json::from_slice(&fs::read(
+        active_data.join(".gents-embedded-vera-deployment"),
+    )?)?;
+    anyhow::ensure!(
+        active_record["connection"]["device"]["part"] == "backup",
+        "original active server did not demote to backup on SIGTERM handover: {active_record}"
+    );
+    // Verify promoted `serve_b` stays alive serving the active Vera validator.
+    let mut serve_b = serve_b;
+    if let Some(status) = serve_b.child.try_wait()? {
+        let (stdout_text, stderr_text) = serve_b.captured_output()?;
+        anyhow::bail!(
+            "promoted backup server exited after SIGTERM handover ({status}):\nstdout:\n{stdout_text}\nstderr:\n{stderr_text}"
+        );
+    }
+
+    // Restart the original active `gents server` — it must start cleanly in
+    // backup standby following the promoted server.
+    let (serve_a_backup, port_a2, ready_a2) = spawn_server_with_ready_json_recovering(
+        active_root.path(),
+        allocate_port()?,
+        &p2p_args_a,
+        &[],
+    )?;
+    anyhow::ensure!(
+        ready_a2["readiness_status"] == "backup",
+        "restarted original active server did not enter backup standby: {ready_a2}"
+    );
+    let graphql_a2 = graphql_url(port_a2);
+    wait_for_runtime_state_graphql(
+        active_root.path(),
+        &graphql_a2,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+
+    // Uncleanly kill the promoted active server (`SIGKILL` — no handover!).
+    kill_unclean(serve_b).await?;
+
+    // Verify `gents runtime p2p recover-device` REFUSES to sign when `--graphql`
+    // is given without both `--expected-genesis` and `--expected-holder`!
+    let missing_expected = run_cli_json(
+        active_root.path(),
+        &[
+            "runtime",
+            "p2p",
+            "recover-device",
+            "--confirm-data-loss",
+            "--graphql",
+            &graphql_a2,
+            "--expected-holder",
+            &active_transport_key,
+        ],
+    );
+    anyhow::ensure!(
+        missing_expected.is_err(),
+        "recover-device must refuse --graphql without both --expected-genesis and --expected-holder"
+    );
+
+    // Verify `gents runtime p2p recover-device` REFUSES to sign when `--expected-holder`
+    // does not match the surviving backup!
+    let wrong_holder = "00".repeat(32);
+    let mismatch = run_cli_json(
+        active_root.path(),
+        &[
+            "runtime",
+            "p2p",
+            "recover-device",
+            "--confirm-data-loss",
+            "--graphql",
+            &graphql_a2,
+            "--expected-genesis",
+            &expected_genesis,
+            "--expected-holder",
+            &wrong_holder,
+        ],
+    );
+    anyhow::ensure!(
+        mismatch.is_err(),
+        "recover-device must refuse to sign when --expected-holder mismatches"
+    );
+
+    // Now run real `gents runtime p2p recover-device` with the verified expected genesis
+    // and holder -> must succeed and return a structured AccountRecoveryReceipt!
+    let receipt = run_cli_json(
+        active_root.path(),
+        &[
+            "runtime",
+            "p2p",
+            "recover-device",
+            "--confirm-data-loss",
+            "--graphql",
+            &graphql_a2,
+            "--expected-genesis",
+            &expected_genesis,
+            "--expected-holder",
+            &active_transport_key,
+        ],
+    )?;
+    anyhow::ensure!(
+        receipt["active"] == serde_json::json!(true)
+            && receipt["holder"].as_str() == Some(active_transport_key.as_str())
+            && receipt["term"].as_u64().unwrap_or(0) >= 2,
+        "unexpected account recovery receipt: {receipt}"
+    );
+
+    // Recovered server must now wake from backup standby, reach Ready, and
+    // serve a real prompt!
+    crate::support::waits::wait_for_runtime_state_active_agent(
+        active_root.path(),
+        &graphql_a2,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    prompted(active_root.path(), "write after verified account recovery")?;
+    stop(serve_a_backup).await
 }

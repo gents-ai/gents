@@ -23,8 +23,10 @@
 //! approval carries it; the joining device opens it ([`open_pairing`]). The
 //! pairing's only encoding is the one sealed there.
 //!
-//! The active device lists the joining device in the home's stored list and
-//! then has its running node admit it (`device_sync`); it does not restart.
+//! The active device lists the joining device in the home's stored list,
+//! has its running node admit it (`device_sync`), and has the account list
+//! its transport key in the deployment's state (`device_state`), which the
+//! devices' approvals of a later switch count by; it does not restart.
 //! The joining device dials the active device where the active device lists
 //! itself: the address its node's listener bound, or the one its host states
 //! it is dialed at instead (`reach`).
@@ -32,23 +34,25 @@
 //! Limits of this step:
 //! - A shared home listens on loopback unless its host states an interface.
 //!   The joining device states where it listens in its signed request.
-//! - Each device keeps its own list. The joining device gets the whole list
-//!   in its pairing and the active device updates its own; a backup paired
-//!   earlier does not learn of the new device, and no device learns that
-//!   another's address changed.
+//! - Each device keeps its own address book. The joining device gets the
+//!   whole list in its pairing and the active device updates its own; a
+//!   backup paired earlier learns of the new device only from the state,
+//!   without its address, and only a backup learns, from its active device,
+//!   that the active device's address changed.
 
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use gents_protocol::enrollment::{decode_listen_address, EnrollmentRequestRecord};
-use vera_embedded::{DeviceKey, SoloDeployment};
+use gents_protocol::enrollment::{decode_listen_address, decode_offer, EnrollmentRequestRecord};
+use vera_embedded::{DeviceChange, DeviceKey, SoloDeployment};
 
+use super::device_state::{self, AdministerNext};
 use super::devices::DeviceList;
 use super::{device_sync, embedded_vera, reach};
 use super::{
-    recorded_deployment, vera_dir, Deployment, DevicePart, DocumentAcpError, HomeDevice, Result,
-    SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
+    recorded_deployment, vera_dir, Deployment, DevicePart, DocumentAcpError, HomeDevice,
+    Membership, Result, SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
 };
 use crate::config_client::ConfigAccess;
 use crate::local::store_key::StoreKey;
@@ -190,14 +194,31 @@ pub async fn pair_device(
     owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
 ) -> Result<Pairing> {
-    let (pairing, _) = pair_device_inner(data, node, owner, request).await?;
+    let (data, node, owner, request) = (
+        data.to_owned(),
+        node.clone(),
+        owner.clone(),
+        request.clone(),
+    );
+    let pairing = tokio::spawn(async move {
+        let changes = device_state::membership_changes(&node);
+        let _changing = changes.0.lock().await;
+        let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
+        device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed).await;
+        Ok::<_, DocumentAcpError>(pairing)
+    })
+    .await
+    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))??;
     Ok(pairing)
 }
 
 struct PairedRollback {
+    account: identity::Did,
     candidate: identity::Did,
     group: String,
     key: String,
+    device_key: vera_embedded::PublicKey,
+    listed: HomeDevice,
     previous: Option<HomeDevice>,
     had_membership: bool,
 }
@@ -242,20 +263,36 @@ async fn pair_device_inner(
     if joining.node == own {
         return Err(DocumentAcpError::PairingMismatch);
     }
+    let active_peer_address = pairing_peer_address(request, &own)?;
+    let peer_address = active_peer_address
+        .as_ref()
+        .map(|_| request.candidate_ticket.clone());
     let existing_devices = DeviceList::of(data).read()?;
     let active = existing_devices
         .iter()
-        .find(|listed| listed.node == own && listed.part == DevicePart::Active)
+        .find(|listed| listed.node == own)
         .map(|listed| listed.address)
+        .or_else(|| record.listed_at())
         .ok_or(DocumentAcpError::DevicesDamaged)?;
     let had_membership = existing_devices
         .iter()
         .any(|listed| listed.node == joining.node);
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    // Always enforce the 3-device cap against Vera's authoritative finalized
+    // device set (failing closed if unreadable), never against only the local
+    // address book.
+    let listed_in_state = hosted
+        .devices()
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
+        .listed()
+        .count();
+    if !super::devices::can_admit_device(listed_in_state, false) {
+        return Err(DocumentAcpError::TooManyDevices);
+    }
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
-    let deployment = node
-        .embedded_vera()
-        .ok_or(DocumentAcpError::Unavailable)?
+    let deployment = hosted
         .export()
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
@@ -285,16 +322,26 @@ async fn pair_device_inner(
         host_node: scope.host_node,
         device_node,
     };
+    let replaced = replaced_keys(data, &joining.node, &key)?;
+    let listed_device = HomeDevice {
+        key: key.clone(),
+        address: joining.listen,
+        peer_address,
+        peer_address_written: None,
+        node: joining.node,
+        node_document: Some(transport.device_node.clone()),
+        part: DevicePart::Backup,
+        hub: None,
+        replaced,
+    };
     let (devices, previous) = match admit_with_previous(
         data,
         node,
-        HomeDevice {
-            key: key.clone(),
-            address: joining.listen,
-            node: joining.node,
-            part: DevicePart::Backup,
-            hub: None,
-        },
+        owner,
+        &account,
+        device.public_key(),
+        active_peer_address,
+        listed_device.clone(),
     )
     .await
     {
@@ -308,9 +355,10 @@ async fn pair_device_inner(
             return Err(error);
         }
     };
+    let device_key = device.public_key();
     Ok((
         Pairing {
-            account,
+            account: account.clone(),
             consensus_key: record.consensus_key,
             device,
             deployment,
@@ -320,9 +368,12 @@ async fn pair_device_inner(
             transport,
         },
         PairedRollback {
+            account,
             candidate,
             group: scope.group,
             key,
+            device_key,
+            listed: listed_device,
             previous,
             had_membership,
         },
@@ -347,42 +398,114 @@ pub async fn pair_and_seal_device(
     if request.admin_did != own {
         return Err(DocumentAcpError::PairingNotFromActive);
     }
-    let (pairing, rollback) = pair_device_inner(data, node, owner, request).await?;
-    match seal_pairing(pairing, request) {
-        Ok(sealed) => Ok(sealed),
-        Err(error) => {
-            let _ = rollback_admit(data, node, rollback.key, rollback.previous).await;
-            if !rollback.had_membership {
-                let _ = owner
-                    .set_shared_device_membership(&rollback.group, &rollback.candidate, false)
-                    .await;
-            }
-            Err(error)
-        }
-    }
-}
-
-/// List `device` in the shared home at `data` and have its running `node`
-/// admit it, and return the home's list alongside any replaced entry. The work
-/// goes on when the caller is dropped, so a list the node refuses is restored
-/// all the same.
-async fn admit_with_previous(
-    data: &Path,
-    node: &Arc<defra_node::Node>,
-    device: HomeDevice,
-) -> Result<(Vec<HomeDevice>, Option<HomeDevice>)> {
-    let (data, node) = (data.to_path_buf(), Arc::clone(node));
+    let (data, node, owner, request) = (
+        data.to_owned(),
+        node.clone(),
+        owner.clone(),
+        request.clone(),
+    );
     tokio::spawn(async move {
-        let own = node
-            .node_identity_did()
-            .ok_or(DocumentAcpError::Unavailable)?;
-        device_sync::admit_with_previous(&data, own, device, |devices| {
-            node.set_embedded_vera_devices(devices)
-        })
-        .await
+        let changes = device_state::membership_changes(&node);
+        let _changing = changes.0.lock().await;
+        let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
+        match seal_pairing(pairing, &request) {
+            Ok(sealed) => {
+                device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed)
+                    .await;
+                Ok(sealed)
+            }
+            Err(error) => {
+                let _ = device_state::change(
+                    &node,
+                    &owner,
+                    &rollback.account,
+                    DeviceChange::Remove(rollback.device_key),
+                )
+                .await;
+                let _ = rollback_admit(&data, &node, rollback.key, rollback.previous).await;
+                if !rollback.had_membership {
+                    let _ = owner
+                        .set_shared_device_membership(&rollback.group, &rollback.candidate, false)
+                        .await;
+                }
+                Err(error)
+            }
+        }
     })
     .await
     .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
+}
+
+fn pairing_peer_address(request: &EnrollmentRequestRecord, own: &str) -> Result<Option<String>> {
+    let Ok(offer) = decode_offer(&request.offer_token) else {
+        return Ok(None);
+    };
+    request
+        .validate_against_offer(&offer)
+        .map_err(|_| DocumentAcpError::PairingMismatch)?;
+    if offer.owner_node_did != own {
+        return Err(DocumentAcpError::PairingMismatch);
+    }
+    Ok(Some(offer.server_ticket))
+}
+
+/// The keys earlier pairings gave the device whose Node is `node`, which the
+/// home at `data` stores, that differ from `key`, the one it is paired with
+/// now.
+fn replaced_keys(data: &Path, node: &str, key: &str) -> Result<Vec<String>> {
+    let Some(earlier) = DeviceList::of(data)
+        .read()?
+        .into_iter()
+        .find(|listed| listed.node == node)
+    else {
+        return Ok(Vec::new());
+    };
+    let mut replaced = earlier.replaced;
+    replaced.push(earlier.key);
+    replaced.retain(|replaced| replaced != key);
+    replaced.dedup();
+    Ok(replaced)
+}
+
+/// List `device` in the shared home at `data`, have its running `node`
+/// admit it, have `account`, through its own client `owner`, list its
+/// transport `key` in the deployment's state, and return the home's list
+/// alongside any replaced entry. The work goes on when the caller is dropped.
+/// A list the node refuses, or a listing the deployment refuses, restores any
+/// replaced entry (or withdraws the device); a listing that may have applied
+/// leaves it stored, and the next start admits it.
+async fn admit_with_previous(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    key: vera_embedded::PublicKey,
+    active_peer_address: Option<String>,
+    device: HomeDevice,
+) -> Result<(Vec<HomeDevice>, Option<HomeDevice>)> {
+    let own = node
+        .node_identity_did()
+        .ok_or(DocumentAcpError::Unavailable)?;
+    if let Some(address) = active_peer_address {
+        DeviceList::of(data).remember_peer_address(own, address)?;
+    }
+    let stored = device.key.clone();
+    let (devices, previous) = device_sync::admit_with_previous(data, own, device, |devices| {
+        node.set_embedded_vera_devices(devices)
+    })
+    .await?;
+    match device_state::change(node, owner, account, DeviceChange::Add(key)).await {
+        Ok(()) => Ok((devices, previous)),
+        Err(unsettled) => {
+            if unsettled.next == AdministerNext::Withdraw {
+                device_sync::rollback(data, own, stored, previous, |devices| {
+                    node.set_embedded_vera_devices(devices)
+                })
+                .await?;
+            }
+            Err(unsettled.error)
+        }
+    }
 }
 
 async fn rollback_admit(
@@ -391,18 +514,13 @@ async fn rollback_admit(
     key: String,
     previous: Option<HomeDevice>,
 ) -> Result<()> {
-    let (data, node) = (data.to_path_buf(), Arc::clone(node));
-    tokio::spawn(async move {
-        let own = node
-            .node_identity_did()
-            .ok_or(DocumentAcpError::Unavailable)?;
-        device_sync::rollback(&data, own, key, previous, |devices| {
-            node.set_embedded_vera_devices(devices)
-        })
-        .await
+    let own = node
+        .node_identity_did()
+        .ok_or(DocumentAcpError::Unavailable)?;
+    device_sync::rollback(data, own, key, previous, |devices| {
+        node.set_embedded_vera_devices(devices)
     })
     .await
-    .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?
 }
 
 /// A paired device's new home before it is recorded: its record, and the
@@ -486,9 +604,7 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             connection: VeraConnection::Shared {
                 account: pairing.account,
                 device: SharedDevice::Backup {
-                    record,
                     active: pairing.active,
-                    registration: pairing.registration,
                 },
             },
             transport: Some(pairing.transport),
@@ -496,6 +612,12 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
             interface: (!listen.ip().is_loopback()).then_some(listen.ip()),
             dialable: None,
             devices: pairing.devices,
+            membership: Some(Membership {
+                record,
+                registration: pairing.registration,
+            }),
+            pending: None,
+            pending_handover: None,
         },
         device: pairing.device,
         takeover: pairing.deployment,
@@ -503,4 +625,4 @@ pub(crate) fn paired_home(data: &Path, pairing: Pairing, node: &str) -> Result<P
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

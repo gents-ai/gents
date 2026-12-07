@@ -23,6 +23,10 @@ fn listed(key: &DeviceKey, address: SocketAddr, part: DevicePart) -> HomeDevice 
         node: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK".into(),
         part,
         hub: None,
+        peer_address: None,
+        peer_address_written: None,
+        node_document: None,
+        replaced: Vec::new(),
     }
 }
 

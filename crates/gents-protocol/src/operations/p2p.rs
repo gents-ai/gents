@@ -3,6 +3,23 @@ use serde::{Deserialize, Serialize};
 use super::NextCall;
 use crate::enrollment::AuthorizationLeaseState;
 
+/// HTTP path on a serving shared-home runtime for account-approved backup
+/// recovery (`GET` fetches the backup's proposed term change, `POST` delivers
+/// the account-signed certificate).
+pub const ACCOUNT_RECOVERY_PATH: &str = "/devices/recovery";
+
+/// Structured receipt returned after a surviving backup is recovered with the
+/// account key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountRecoveryReceipt {
+    pub active: bool,
+    pub genesis: String,
+    pub holder: String,
+    pub term: u64,
+    pub cut_height: u64,
+    pub cut_block: String,
+}
+
 /// Lean `PeerOperations.peerOnline`.
 pub fn peer_online(reports_online: bool, heartbeat_fresh: bool) -> bool {
     reports_online && heartbeat_fresh

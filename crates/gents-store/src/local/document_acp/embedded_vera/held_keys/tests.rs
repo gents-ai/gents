@@ -7,7 +7,7 @@ use crate::local::store_key::StoreKey;
 const DEVICE: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
 
 fn dealt() -> vera_embedded::SoloDeployment {
-    super::super::deployment(DEVICE, None)
+    super::super::deployment(DEVICE, None, None)
         .deal(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
         .unwrap()
 }
