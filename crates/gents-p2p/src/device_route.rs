@@ -6,6 +6,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use defra_node::defra_pinc::{InboundStream, Priority, StreamHandler, StreamProtocol};
+use defra_node::vera_embedded::{Error as EmbeddedError, HostError, HostedNode};
 use gents_store::local::document_acp::device_transport::{
     DeviceTransportKeys, DiscardedSubmission, HybridFollowRoute, HybridRpcRequest, HybridRpcRoute,
     HybridTermAuthorization, HybridTermQuery, PairedDevice,
@@ -105,11 +106,49 @@ impl StreamHandler for DeviceTermDiscovery {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct DiscoveryFence {
+    term: u64,
+    retirement_cut: Option<(u64, [u8; 32])>,
+}
+
+impl DiscoveryFence {
+    fn accepts(self, term: u64, height: u64, block: [u8; 32]) -> bool {
+        match self.retirement_cut {
+            Some(cut) => self.term.checked_add(1) == Some(term) && cut == (height, block),
+            None => term > self.term,
+        }
+    }
+}
+
+enum FollowState {
+    Discover(DiscoveryFence),
+    Stopped,
+    Idle,
+}
+
+async fn follow_state(hosted: &HostedNode) -> FollowState {
+    match hosted.term().await {
+        Err(EmbeddedError::Host(HostError::Retired(retirement))) => {
+            FollowState::Discover(DiscoveryFence {
+                term: retirement.term,
+                retirement_cut: Some((retirement.cut.height, retirement.cut.block.0)),
+            })
+        }
+        Err(EmbeddedError::Host(HostError::NotRunning)) => FollowState::Stopped,
+        Ok(term) if !hosted.is_active().await => FollowState::Discover(DiscoveryFence {
+            term,
+            retirement_cut: None,
+        }),
+        _ => FollowState::Idle,
+    }
+}
+
 async fn discover(
     node: &defra_node::Node,
     peer: &str,
     device: &PairedDevice,
-    held: u64,
+    fence: DiscoveryFence,
 ) -> anyhow::Result<HybridTermAuthorization> {
     let hosted = node
         .embedded_vera()
@@ -119,7 +158,7 @@ async fn discover(
         .ok_or_else(|| anyhow::anyhow!("no shared Vera RPC route"))?;
     let genesis = hosted.genesis_id();
     let challenge = endpoint.challenge()?;
-    let query = device.sign_query(held, challenge.0)?;
+    let query = device.sign_query(fence.term, challenge.0)?;
     let (mut send, mut recv) = node
         .open_p2p_stream(peer, &DISCOVERY, serde_json::to_vec(&query)?)
         .await?;
@@ -128,9 +167,10 @@ async fn discover(
         .read_to_end(HybridTermAuthorization::RPC_RESPONSE_BYTES)
         .await?;
     let authorization: HybridTermAuthorization = serde_json::from_slice(&bytes)?;
+    let change = authorization.certificate.change;
     anyhow::ensure!(
-        authorization.certificate.change.genesis_id.0 == genesis
-            && authorization.certificate.change.term > held
+        change.genesis_id.0 == genesis
+            && fence.accepts(change.term, change.cut.height, change.cut.block.0)
             && authorization
                 .rpc
                 .as_ref()
@@ -140,7 +180,7 @@ async fn discover(
     Ok(authorization)
 }
 
-/// Recheck connected peers while the paired backup is running.
+/// Recheck connected peers while the local device can follow a certified holder.
 pub async fn follow_new_terms(
     node: Arc<defra_node::Node>,
     device: PairedDevice,
@@ -173,19 +213,20 @@ pub async fn follow_new_terms(
                 Some(peer.peer_id.clone())
             }
         };
-        let held = tokio::select! {
+        let state = tokio::select! {
             biased;
             _ = stop(&mut shutdown) => return,
-            held = hosted.term() => held,
+            state = follow_state(hosted) => state,
         };
-        let Ok(held) = held else {
-            if connected.is_none() {
-                match node.complete_embedded_vera_switch().await {
-                    Ok(()) => tracing::info!("completed interrupted Vera switch"),
-                    Err(error) => tracing::warn!(%error, "Vera switch recovery is still pending"),
+        let fence = match state {
+            FollowState::Discover(fence) => fence,
+            FollowState::Stopped => {
+                if connected.is_none() {
+                    recover_follow(&node).await;
                 }
+                continue;
             }
-            continue;
+            FollowState::Idle => continue,
         };
         let peers = if let Some(peer) = connected {
             vec![peer]
@@ -200,17 +241,19 @@ pub async fn follow_new_terms(
             peers
         };
         for peer in peers {
-            if hosted.is_active().await {
-                break;
-            }
             let result = tokio::select! {
                 biased;
                 _ = stop(&mut shutdown) => return,
-                result = tokio::time::timeout(DISCOVERY.deadline, discover(&node, &peer, &device, held)) => result,
+                result = tokio::time::timeout(DISCOVERY.deadline, discover(&node, &peer, &device, fence)) => result,
             };
             let Ok(Ok(authorization)) = result else {
                 continue;
             };
+            // A peer reply may have crossed a local promotion or retirement.
+            if !matches!(follow_state(hosted).await, FollowState::Discover(current) if current == fence)
+            {
+                break;
+            }
             let term = authorization.certificate.change.term;
             // Once the switch starts, let it settle before shutting down the node.
             match node.follow_hybrid_embedded_vera(authorization).await {
@@ -224,9 +267,20 @@ pub async fn follow_new_terms(
                 }
                 Err(error) => {
                     tracing::debug!(term, %error, "refused Vera holder update");
+                    if matches!(follow_state(hosted).await, FollowState::Stopped) {
+                        recover_follow(&node).await;
+                        break;
+                    }
                 }
             }
         }
+    }
+}
+
+async fn recover_follow(node: &defra_node::Node) {
+    match node.complete_embedded_vera_follow().await {
+        Ok(()) => tracing::info!("completed interrupted Vera follow"),
+        Err(error) => tracing::debug!(%error, "Vera follow recovery is still pending"),
     }
 }
 
@@ -263,4 +317,37 @@ pub async fn follow(
         statement,
     });
     Ok(node.follow_hybrid_embedded_vera(authorization).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DiscoveryFence;
+
+    #[test]
+    fn retired_discovery_requires_the_next_term_at_the_exact_cut() {
+        let fence = DiscoveryFence {
+            term: 3,
+            retirement_cut: Some((11, [23; 32])),
+        };
+        assert!(fence.accepts(4, 11, [23; 32]));
+        assert!(!fence.accepts(3, 11, [23; 32]));
+        assert!(!fence.accepts(5, 11, [23; 32]));
+        assert!(!fence.accepts(4, 11, [42; 32]));
+        assert!(!fence.accepts(4, 10, [23; 32]));
+        let exhausted = DiscoveryFence {
+            term: u64::MAX,
+            ..fence
+        };
+        assert!(!exhausted.accepts(0, 11, [23; 32]));
+    }
+
+    #[test]
+    fn ordinary_backup_discovery_allows_missing_intermediate_terms() {
+        let fence = DiscoveryFence {
+            term: 3,
+            retirement_cut: None,
+        };
+        assert!(fence.accepts(5, 11, [23; 32]));
+        assert!(!fence.accepts(3, 11, [23; 32]));
+    }
 }
