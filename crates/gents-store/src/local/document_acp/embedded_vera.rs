@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use defra_node::keyring::{self, FileKeyring, Keyring};
 
-use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment};
+use defra_node::{
+    EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, EmbeddedVeraTransport,
+};
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DelegationAlgorithm, DelegationSigner, SignerError};
 use zeroize::Zeroizing;
@@ -334,6 +336,73 @@ pub(super) fn configure_external(
     })
 }
 
+pub(super) async fn configure_backup(
+    builder: defra_node::NodeBuilder,
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+    anchor: &super::VeraDeploymentAnchor,
+    backup: &super::VeraBackup,
+) -> super::Result<defra_node::NodeBuilder> {
+    use commonware_codec::{Copying, DecodeExt as _};
+    use vera_embedded::{
+        ConsensusPublicKey, Device, DeviceTransportAnchor, DeviceTransportEvidence, PublicKey,
+    };
+
+    use super::device_transport::{BackupRoute, DeviceTransportError, DeviceTransportKeys};
+
+    let public = super::validate_consensus_key(&anchor.consensus_key)?;
+    let public = hex::decode(public).map_err(|_| super::DocumentAcpError::BackupRecord)?;
+    let trust = ConsensusPublicKey::decode(Copying(public.as_slice()))
+        .map_err(|_| super::DocumentAcpError::BackupRecord)?;
+    let evidence: DeviceTransportEvidence = serde_json::from_value(backup.evidence.clone())
+        .map_err(|_| super::DocumentAcpError::BackupRecord)?;
+    let peers = backup
+        .peers
+        .iter()
+        .map(|peer| {
+            Ok(Device {
+                key: PublicKey::decode(Copying(peer.key.as_slice()))
+                    .map_err(|_| super::DocumentAcpError::BackupRecord)?,
+                address: peer.address,
+            })
+        })
+        .collect::<super::Result<Vec<_>>>()?;
+    let home = data.parent().ok_or(super::DocumentAcpError::BackupRecord)?;
+    let keys = DeviceTransportKeys::for_home(home, key);
+    let pin = DeviceTransportAnchor {
+        genesis_id: anchor.genesis_id,
+        device: backup.device,
+        admission: backup.admission,
+        minimum_height: evidence.height(),
+    };
+    let route = BackupRoute {
+        record: backup.record.clone(),
+        active: backup.active,
+        peers,
+        proof_rpc: super::parse_rpc_url(&backup.proof_rpc)?,
+    };
+    let (role, transport) =
+        tokio::task::spawn_blocking(move || keys.certified_backup(pin, &evidence, &trust, route))
+            .await
+            .map_err(|error| {
+                super::DocumentAcpError::BackupCredentials(DeviceTransportError::Runtime(error))
+            })?
+            .map_err(super::DocumentAcpError::BackupCredentials)?;
+    let deployment = deployment(node.did(), Some(&anchor.account), false);
+    let mut config = configuration(
+        data,
+        None,
+        deployment,
+        EmbeddedVeraTransport::PairedBackup(transport),
+        key,
+        node,
+    );
+    config.device = role;
+    config.listen = backup.listen;
+    Ok(builder.with_embedded_vera(config))
+}
+
 pub(super) fn configure(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -343,8 +412,19 @@ pub(super) fn configure(
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
 ) -> defra_node::NodeBuilder {
+    builder.with_embedded_vera(configuration(data, port, deployment, transport, key, node))
+}
+
+fn configuration(
+    data: &Path,
+    port: Option<std::num::NonZeroU16>,
+    deployment: EmbeddedVeraDeployment,
+    transport: EmbeddedVeraTransport,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> EmbeddedVeraConfig {
     let root = super::vera_dir(data);
-    builder.with_embedded_vera(EmbeddedVeraConfig {
+    EmbeddedVeraConfig {
         transport,
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
@@ -360,5 +440,5 @@ pub(super) fn configure(
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
         tuning: vera::AcpTuning::default(),
-    })
+    }
 }

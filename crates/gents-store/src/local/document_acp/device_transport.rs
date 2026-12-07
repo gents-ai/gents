@@ -32,6 +32,8 @@ pub enum DeviceTransportError {
     Admission,
     #[error(transparent)]
     Keyring(#[from] keyring::Error),
+    #[error("the backup credential worker exited")]
+    Runtime(#[source] tokio::task::JoinError),
 }
 
 /// Public routing material authenticated by the account's pairing exchange.
@@ -67,11 +69,14 @@ impl DeviceTransportKeys {
         &self,
         context: &DeviceTransportEnrollmentContext,
     ) -> Result<DeviceTransportEnrollment, DeviceTransportError> {
-        self.identity(context)?;
-        let bytes = self.load_or_create(&key_name(context), || {
-            let seed = TransportSeed::generate().map_err(|_| DeviceTransportError::Entropy)?;
-            Ok(Zeroizing::new(seed.encode().as_ref().to_vec()))
-        })?;
+        self.identity(&context.genesis_id, &context.device)?;
+        let bytes = self.load_or_create(
+            &key_name(&context.genesis_id, &context.device, context.admission),
+            || {
+                let seed = TransportSeed::generate().map_err(|_| DeviceTransportError::Entropy)?;
+                Ok(Zeroizing::new(seed.encode().as_ref().to_vec()))
+            },
+        )?;
         let seed = decode_seed(&bytes)?;
         seed.device_enrollment(
             &context.genesis_id,
@@ -85,19 +90,27 @@ impl DeviceTransportKeys {
     /// Configure a backup from an independently verified device binding.
     pub fn certified_backup(
         &self,
-        context: &DeviceTransportEnrollmentContext,
+        anchor: DeviceTransportAnchor,
         evidence: &DeviceTransportEvidence,
-        minimum: u64,
         trust: &impl FinalityTrust,
         route: BackupRoute,
     ) -> Result<(HostDevice, HostTransport), DeviceTransportError> {
-        let device = self.identity(context)?;
+        let device = self.identity(&anchor.genesis_id, &anchor.device)?;
         let binding = evidence
-            .verify(&context.genesis_id, &context.device, minimum, trust)
+            .verify(
+                &anchor.genesis_id,
+                &anchor.device,
+                anchor.minimum_height,
+                trust,
+            )
             .map_err(|error| DeviceTransportError::Evidence(error.to_string()))?
-            .filter(|binding| binding.admission == context.admission)
+            .filter(|binding| binding.admission == anchor.admission)
             .ok_or(DeviceTransportError::Admission)?;
-        let seed = decode_seed(&self.0.get(&key_name(context))?)?;
+        let seed = decode_seed(&self.0.get(&key_name(
+            &anchor.genesis_id,
+            &anchor.device,
+            anchor.admission,
+        ))?)?;
         if binding.public_key != seed.public_key() {
             return Err(DeviceTransportError::Admission);
         }
@@ -111,10 +124,8 @@ impl DeviceTransportKeys {
                 device: Some(seed),
                 proof_rpc: Some(route.proof_rpc),
                 device_anchor: Some(DeviceTransportAnchor {
-                    genesis_id: context.genesis_id,
-                    device: context.device,
-                    admission: context.admission,
                     minimum_height: evidence.height(),
+                    ..anchor
                 }),
                 ..HostTransport::default()
             },
@@ -123,11 +134,12 @@ impl DeviceTransportKeys {
 
     fn identity(
         &self,
-        context: &DeviceTransportEnrollmentContext,
+        genesis: &[u8; 32],
+        device: &[u8; 32],
     ) -> Result<DeviceKey, DeviceTransportError> {
-        let bytes = self.0.get(&identity_name(&context.genesis_id))?;
+        let bytes = self.0.get(&identity_name(genesis))?;
         let key = DeviceKey::decode(&bytes)?;
-        if device_id(&key) != context.device {
+        if &device_id(&key) != device {
             return Err(DeviceTransportError::WrongDevice);
         }
         Ok(key)
@@ -172,11 +184,11 @@ fn identity_name(genesis: &[u8; 32]) -> String {
     format!("vera-device-identity-{}", hex::encode(genesis))
 }
 
-fn key_name(context: &DeviceTransportEnrollmentContext) -> String {
+fn key_name(genesis: &[u8; 32], device: &[u8; 32], admission: u64) -> String {
     let mut name = Sha256::new();
-    name.update(context.genesis_id);
-    name.update(context.device);
-    name.update(context.admission.to_be_bytes());
+    name.update(genesis);
+    name.update(device);
+    name.update(admission.to_be_bytes());
     format!("vera-device-transport-{}", hex::encode(name.finalize()))
 }
 

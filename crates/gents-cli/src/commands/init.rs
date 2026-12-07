@@ -790,6 +790,11 @@ enum PreparedVeraConnection {
         anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
         device_registration: Option<Value>,
     },
+    EmbeddedBackup {
+        anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
+        backup: Box<gents_store::local::document_acp::VeraBackup>,
+        device_registration: Value,
+    },
     ExternalHost {
         rpc_urls: Vec<String>,
         trust: gents_store::local::document_acp::VeraClusterTrust,
@@ -834,6 +839,15 @@ impl PreparedVeraConnection {
                 anchor,
                 device_registration,
             },
+            Self::EmbeddedBackup {
+                anchor,
+                backup,
+                device_registration,
+            } => VeraConnection::EmbeddedBackup {
+                anchor,
+                backup,
+                device_registration,
+            },
             Self::ExternalHost { rpc_urls, trust } => VeraConnection::ExternalHost {
                 rpc_urls,
                 account: identity::Did::new(client_did)?,
@@ -859,7 +873,7 @@ async fn prepare_vera_connection(
     requested_acp: gents_store::local::document_acp::DocumentAcp,
 ) -> Result<PreparedVeraConnection> {
     use gents_store::local::document_acp::{
-        normalize_rpc_urls, VeraClusterTrust, VeraDeploymentAnchor,
+        normalize_rpc_urls, VeraBackup, VeraClusterTrust, VeraDeploymentAnchor,
     };
 
     validate_vera_init_args_preflight(args, requested_acp)?;
@@ -877,17 +891,26 @@ async fn prepare_vera_connection(
             #[derive(serde::Deserialize)]
             struct Admission {
                 node_registration: Value,
+                embedded_backup: Option<VeraBackup>,
             }
             let bytes = tokio::fs::read(admission_path).await.with_context(|| {
                 format!("reading device admission at {}", admission_path.display())
             })?;
-            Some(
-                serde_json::from_slice::<Admission>(&bytes)
-                    .with_context(|| {
-                        format!("invalid device admission at {}", admission_path.display())
-                    })?
-                    .node_registration,
-            )
+            let admission: Admission = serde_json::from_slice(&bytes).with_context(|| {
+                format!("invalid device admission at {}", admission_path.display())
+            })?;
+            if let Some(backup) = admission.embedded_backup {
+                anyhow::ensure!(
+                    args.vera_rpc_urls.is_empty() && args.vera_rpc_port.is_none(),
+                    "an embedded Vera backup admission supplies its own peer and proof addresses"
+                );
+                return Ok(PreparedVeraConnection::EmbeddedBackup {
+                    anchor,
+                    backup: Box::new(backup),
+                    device_registration: admission.node_registration,
+                });
+            }
+            Some(admission.node_registration)
         } else {
             None
         };
@@ -3828,6 +3851,63 @@ mod tests {
         args.vera_rpc_port = None;
         args.vera_rpc_urls = vec!["http://cluster:9845".into()];
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
+    }
+
+    #[tokio::test]
+    async fn embedded_backup_admission_supplies_the_peer_and_proof_route() -> anyhow::Result<()> {
+        use gents_store::local::document_acp::{VeraConnection, CONSENSUS_KEY_BYTES};
+
+        let directory = tempfile::tempdir()?;
+        let anchor = directory.path().join("anchor.json");
+        let admission = directory.path().join("admission.json");
+        let account = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
+        std::fs::write(
+            &anchor,
+            serde_json::to_vec(&json!({
+                "host_node": account,
+                "group": "gents-device-home",
+                "account": account,
+                "deployment": 42,
+                "consensus_key": "11".repeat(CONSENSUS_KEY_BYTES),
+                "genesis_id": ([1_u8; 32]),
+            }))?,
+        )?;
+        let registration = json!({"signatures": []});
+        std::fs::write(
+            &admission,
+            serde_json::to_vec(&json!({
+                "node_registration": registration,
+                "embedded_backup": {
+                    "record": [123, 125],
+                    "active": "127.0.0.1:4421",
+                    "listen": "127.0.0.1:0",
+                    "peers": [],
+                    "proof_rpc": "http://127.0.0.1:4422",
+                    "device": ([2_u8; 32]),
+                    "admission": 3,
+                    "evidence": {},
+                },
+            }))?,
+        )?;
+        let mut args = init_args();
+        args.vera_anchor = Some(anchor);
+        args.vera_device_admission = Some(admission);
+        let connection = resolve_vera_connection(&args, account).await?;
+        assert!(connection.is_follower());
+        let VeraConnection::EmbeddedBackup {
+            backup,
+            device_registration,
+            ..
+        } = connection
+        else {
+            anyhow::bail!("expected the admission to select a local backup");
+        };
+        assert_eq!(backup.active, "127.0.0.1:4421".parse()?);
+        assert_eq!(backup.proof_rpc, "http://127.0.0.1:4422");
+        assert_eq!(device_registration, registration);
+        args.vera_rpc_port = std::num::NonZeroU16::new(1234);
+        assert!(resolve_vera_connection(&args, account).await.is_err());
+        Ok(())
     }
 
     #[tokio::test]

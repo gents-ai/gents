@@ -124,9 +124,13 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
         .await?;
     let prepare_backup = || {
         keys.certified_backup(
-            &context,
+            DeviceTransportAnchor {
+                genesis_id: context.genesis_id,
+                device: context.device,
+                admission: context.admission,
+                minimum_height: proof.height(),
+            },
             &proof,
-            proof.height(),
             &trusted,
             BackupRoute {
                 record: dealt.record().to_vec(),
@@ -147,9 +151,58 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
         .expect("an authenticated proof for another admission must be refused");
     assert!(format!("{refused:#}").contains("device transport proof has a different admission"));
 
-    for _ in 0..2 {
-        let (role, transport) = prepare_backup()?;
-        let backup = start(&backup_dir, deployment.clone(), role, transport, None).await?;
+    use super::super::{
+        check_started, configure, configure_fresh, created, record, DocumentAcp, VeraBackup,
+        VeraBackupPeer, VeraConnection, VeraDeploymentAnchor,
+    };
+    let data = backup_dir.join("data");
+    std::fs::create_dir(&data)?;
+    let joining: Arc<dyn crate::identity::NodeIdentity> = Arc::new(KeyIdentity::generate()?);
+    let connection = VeraConnection::EmbeddedBackup {
+        anchor: VeraDeploymentAnchor {
+            host_node: account.did().to_owned(),
+            group: "test-device-group".into(),
+            account: identity::Did::new(account.did())?,
+            deployment: hosted.chain_id(),
+            consensus_key: hosted.consensus_key().to_owned(),
+            genesis_id: hosted.genesis_id(),
+            finality_transition: None,
+            rpc_urls: Vec::new(),
+        },
+        backup: Box::new(VeraBackup {
+            record: dealt.record().to_vec(),
+            active: hosted.consensus_addr(),
+            listen,
+            peers: vec![VeraBackupPeer {
+                key: device_id(&active_key),
+                address: hosted.consensus_addr(),
+            }],
+            proof_rpc: format!("http://{}", hosted.rpc_addr().unwrap()),
+            device,
+            admission: context.admission,
+            evidence: serde_json::to_value(&proof)?,
+        }),
+        // Device-group registration is exercised by protected-home initialization.
+        device_registration: serde_json::Value::Null,
+    };
+    let connection: VeraConnection = serde_json::from_str(&serde_json::to_string(&connection)?)?;
+    let mut policy: Option<String> = None;
+    for fresh in [true, false] {
+        let builder = Node::builder();
+        let builder = if fresh {
+            configure_fresh(
+                builder,
+                &data,
+                &store_key,
+                DocumentAcp::Vera,
+                &joining,
+                &connection,
+            )
+            .await?
+        } else {
+            configure(builder, &data, &store_key, DocumentAcp::Vera, &joining).await?
+        };
+        let backup = builder.build().await?;
         let following = backup.embedded_vera().unwrap();
         assert_eq!(following.genesis_id(), hosted.genesis_id());
         assert_eq!(following.identity().await?, identity);
@@ -157,10 +210,30 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
             .device_transport_evidence(&device, proof.height(), &trusted)
             .await?;
         assert!(observed.height() >= proof.height());
+        let provider = backup.vera_acp().unwrap();
+        if policy.is_none() {
+            policy = Some(
+                provider
+                    .add_policy(joining.did(), BACKUP_POLICY, None)
+                    .await?,
+            );
+        }
+        assert!(provider
+            .get_policy(policy.as_ref().unwrap())
+            .await?
+            .is_some());
+        if fresh {
+            record(
+                &data,
+                &created(&backup, DocumentAcp::Vera, &connection)?.unwrap(),
+            )?;
+        }
+        check_started(&backup, &data, DocumentAcp::Vera)?;
         backup.shutdown().await?;
     }
-    assert!(!backup_dir.join("vera").join("transport.key").exists());
-    assert!(!backup_dir.join("vera").join("mldsa65-transport").exists());
+    let node_dir = super::super::node_dir(&data);
+    assert!(!node_dir.join("transport.key").exists());
+    assert!(!node_dir.join("mldsa65-transport").exists());
     let remove = hosted
         .device_request(DeviceChange::Remove(identity), expires)
         .await?;
@@ -172,6 +245,19 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
     active.shutdown().await?;
     Ok(())
 }
+
+const BACKUP_POLICY: &str = "\
+name: backup
+resources:
+  - name: document
+    permissions:
+      - name: read
+        expr: reader
+    relations:
+      - name: reader
+        types:
+          - actor
+";
 
 async fn approve(
     account: &KeyIdentity,

@@ -175,6 +175,11 @@ pub enum VeraConnection {
         anchor: VeraDeploymentAnchor,
         device_registration: Option<serde_json::Value>,
     },
+    EmbeddedBackup {
+        anchor: VeraDeploymentAnchor,
+        backup: Box<VeraBackup>,
+        device_registration: serde_json::Value,
+    },
     ExternalHost {
         #[serde(
             alias = "rpc_url",
@@ -196,6 +201,49 @@ pub enum VeraConnection {
         anchor: VeraDeploymentAnchor,
         device_registration: Option<serde_json::Value>,
     },
+}
+
+/// Public information returned by the shared home's pairing exchange.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraBackup {
+    pub record: Vec<u8>,
+    pub active: std::net::SocketAddr,
+    pub listen: std::net::SocketAddr,
+    pub peers: Vec<VeraBackupPeer>,
+    pub proof_rpc: String,
+    pub device: [u8; 32],
+    pub admission: u64,
+    pub evidence: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VeraBackupPeer {
+    pub key: [u8; 32],
+    pub address: std::net::SocketAddr,
+}
+
+impl VeraBackup {
+    fn validate(&self, anchor: &VeraDeploymentAnchor) -> Result<()> {
+        anchor.validate()?;
+        parse_rpc_url(&self.proof_rpc)?;
+        if anchor.finality_transition.is_some() {
+            return Err(DocumentAcpError::BackupFinalityTransition);
+        }
+        if self.record.is_empty()
+            || !self.evidence.is_object()
+            || self.active.port() == 0
+            || self.active.ip().is_unspecified()
+            || self
+                .peers
+                .iter()
+                .any(|peer| peer.address.port() == 0 || peer.address.ip().is_unspecified())
+        {
+            return Err(DocumentAcpError::BackupRecord);
+        }
+        Ok(())
+    }
 }
 
 impl Default for VeraConnection {
@@ -220,15 +268,18 @@ impl VeraConnection {
     }
 
     pub fn is_follower(&self) -> bool {
-        matches!(self, Self::Follower { .. } | Self::ExternalFollower { .. })
+        matches!(
+            self,
+            Self::Follower { .. } | Self::ExternalFollower { .. } | Self::EmbeddedBackup { .. }
+        )
     }
 
     pub fn shared_account(&self) -> Option<&identity::Did> {
         match self {
             Self::Host { account, .. } | Self::ExternalHost { account, .. } => Some(account),
-            Self::Follower { anchor, .. } | Self::ExternalFollower { anchor, .. } => {
-                Some(&anchor.account)
-            }
+            Self::Follower { anchor, .. }
+            | Self::ExternalFollower { anchor, .. }
+            | Self::EmbeddedBackup { anchor, .. } => Some(&anchor.account),
             Self::Solo { .. } => None,
         }
     }
@@ -238,7 +289,10 @@ impl VeraConnection {
             Self::ExternalHost { rpc_urls, .. } | Self::ExternalFollower { rpc_urls, .. } => {
                 Some(rpc_urls)
             }
-            Self::Solo { .. } | Self::Host { .. } | Self::Follower { .. } => None,
+            Self::Solo { .. }
+            | Self::Host { .. }
+            | Self::Follower { .. }
+            | Self::EmbeddedBackup { .. } => None,
         }
     }
 
@@ -246,6 +300,7 @@ impl VeraConnection {
         match self {
             Self::Solo { .. } | Self::Host { .. } => Ok(()),
             Self::Follower { anchor, .. } => anchor.validate(),
+            Self::EmbeddedBackup { anchor, backup, .. } => backup.validate(anchor),
             Self::ExternalHost {
                 rpc_urls,
                 deployment,
@@ -318,6 +373,13 @@ pub enum DocumentAcpError {
     SealedBulletinRequiresVera,
     #[error("hybrid transport requires a fresh embedded Vera home")]
     HybridTransportRequiresVera,
+    #[error("invalid Vera backup record or peer settings")]
+    BackupRecord,
+    #[error("embedded Vera backup cannot open a deployment with a finality transition")]
+    BackupFinalityTransition,
+    #[cfg(feature = "vera")]
+    #[error("opening the home device's Vera backup credentials")]
+    BackupCredentials(#[source] device_transport::DeviceTransportError),
     #[error("this version of Gents cannot open this home; update Gents on this device")]
     Unavailable,
     #[error(
@@ -385,6 +447,8 @@ impl DocumentAcpError {
 
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
+            #[cfg(feature = "vera")]
+            Self::BackupCredentials(_) => None,
             Self::DeploymentDiffers { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
@@ -392,6 +456,8 @@ impl DocumentAcpError {
             Self::ShareRequiresVera
             | Self::SealedBulletinRequiresVera
             | Self::HybridTransportRequiresVera
+            | Self::BackupRecord
+            | Self::BackupFinalityTransition
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }
@@ -757,6 +823,7 @@ pub(super) fn policy_ids_for_connection(
         Some(
             VeraConnection::Host { .. }
             | VeraConnection::Follower { .. }
+            | VeraConnection::EmbeddedBackup { .. }
             | VeraConnection::ExternalHost { .. }
             | VeraConnection::ExternalFollower { .. },
         ) => HomePolicyIds::embedded_vera_transport_v2(),
@@ -809,6 +876,16 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                 | VeraConnection::ExternalFollower { .. }
         );
         let (key, matches) = match connection {
+            VeraConnection::EmbeddedBackup { anchor, .. } => {
+                let trust = hosted?;
+                let hosted_node = node.embedded_vera()?;
+                (
+                    &anchor.consensus_key,
+                    hosted_node.genesis_id() == anchor.genesis_id
+                        && trust.chain_id == anchor.deployment
+                        && trust.consensus_key == anchor.consensus_key,
+                )
+            }
             VeraConnection::Follower { anchor, .. }
             | VeraConnection::ExternalFollower { anchor, .. } => {
                 use acp::RemotePolicies as _;
@@ -1068,6 +1145,13 @@ async fn apply(
                 }
             };
             connection.validate()?;
+            if let VeraConnection::EmbeddedBackup { anchor, backup, .. } = connection {
+                if !matches!(open, Open::Fresh(_)) {
+                    ensure_present(data)?;
+                }
+                return embedded_vera::configure_backup(builder, data, key, node, anchor, backup)
+                    .await;
+            }
             if let VeraConnection::Follower { anchor, port, .. } = connection {
                 return anchor.configure_follower(builder, *port, data, key, node);
             }
