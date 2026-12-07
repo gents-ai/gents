@@ -79,6 +79,12 @@ pub(crate) async fn run(args: VeraArgs) -> Result<()> {
                 "activation_epoch": activation_epoch,
             }))
         }
+        VeraCommand::ExportRetiredTransportProof { home } => {
+            let home = resolve_home_dir(home.as_deref());
+            let config = read_finished_init_config(&home)?.context("home is not initialized")?;
+            document_acp::ensure_home_opens(&config)?;
+            crate::print_json(&document_acp::export_retired_transport_proof(&home).await?)
+        }
         VeraCommand::InstallTransportPin {
             home,
             activation_epoch,

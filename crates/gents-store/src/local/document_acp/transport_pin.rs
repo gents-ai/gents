@@ -78,6 +78,24 @@ pub async fn install_transport_pin(
     .await?
 }
 
+/// Export a stopped original host's public transport proof in the install bundle format.
+pub async fn export_retired_transport_proof(home: &Path) -> anyhow::Result<serde_json::Value> {
+    let (claim, data) = claim_transport_home(home).await?;
+    let directory = node_dir(&data);
+    let host = InstalledPairingHost::read(&data)?;
+    let finality = finality_pin(host.anchor.finality_transition);
+    tokio::task::spawn_blocking(move || {
+        let _claim = claim;
+        let proof = vera_node::export_retired_solo_transport_proof(
+            &directory,
+            host.genesis.genesis_id.into(),
+            finality,
+        )?;
+        Ok(serde_json::json!({ "proofs": [proof] }))
+    })
+    .await?
+}
+
 async fn claim_transport_home(home: &Path) -> anyhow::Result<(home::StoreLock, PathBuf)> {
     let data = home::default_data_dir(home);
     let claim = home::acquire_store(home, &data, home::STORE_RELEASE_WAIT)
@@ -125,12 +143,15 @@ fn installed_transport_scope(
         hex::encode(installed.consensus_key.encode()) == recorded.consensus_key,
         "the installed Vera genesis differs from the recorded consensus key"
     );
-    let pin = finality.map(|pins: VeraFinalityCheckpoint| Mldsa65ActivationPin {
+    Ok((installed, finality_pin(finality)))
+}
+
+fn finality_pin(finality: Option<VeraFinalityCheckpoint>) -> Option<Mldsa65ActivationPin> {
+    finality.map(|pins| Mldsa65ActivationPin {
         epoch: pins.activation_epoch,
         commitment: pins.activation_commitment.into(),
         archive: None,
-    });
-    Ok((installed, pin))
+    })
 }
 
 fn read_bundle(

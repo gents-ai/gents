@@ -28,7 +28,9 @@ pub mod sealed_bulletin;
 #[cfg(feature = "vera")]
 mod transport_pin;
 #[cfg(feature = "vera")]
-pub use transport_pin::{install_transport_pin, prepare_transport_pin};
+pub use transport_pin::{
+    export_retired_transport_proof, install_transport_pin, prepare_transport_pin,
+};
 #[cfg(feature = "vera")]
 mod transport_staging;
 #[cfg(feature = "vera")]

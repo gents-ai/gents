@@ -64,6 +64,12 @@ pub(crate) enum VeraCommand {
         #[arg(long, value_parser = parse_transport_commitment)]
         commitment: [u8; 32],
     },
+    /// Print the stopped incumbent's exact public transport proof as an install bundle.
+    ExportRetiredTransportProof {
+        /// Stopped original Vera host home.
+        #[arg(long)]
+        home: Option<PathBuf>,
+    },
     /// Install a verified bundle of finalized validator transport proofs on a stopped Vera home.
     InstallTransportPin {
         /// Initialized hybrid Vera host or paired backup.
