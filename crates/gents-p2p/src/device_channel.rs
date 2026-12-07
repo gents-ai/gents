@@ -11,7 +11,9 @@
 //! names the letter it answers and is signed by the device asked.
 //!
 //! Devices ask each other where they stand, request term approval or a
-//! takeover, and announce updated addresses for this channel.
+//! takeover, and announce updated addresses for this channel; the answer to
+//! an announcement relays the addresses the device asked holds of the
+//! others.
 
 use std::time::Duration;
 

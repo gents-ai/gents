@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use gents_store::local::document_acp::{
-    sign_letter, ApprovalError, DocumentAcpError, Standing, TakeOverError,
+    sign_letter, ApprovalError, DocumentAcpError, RelayedAddress, Standing, TakeOverError,
 };
 use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
@@ -21,6 +21,7 @@ pub struct MemoryDesk {
     nonces_path: Option<std::path::PathBuf>,
     unconfirmed_takeover: std::sync::atomic::AtomicBool,
     pub refreshed_addresses: Mutex<Vec<(String, String, String, u64)>>,
+    held_addresses: Mutex<Vec<RelayedAddress>>,
     pub approvals: AtomicUsize,
     pub takeovers: AtomicUsize,
 }
@@ -34,6 +35,7 @@ impl MemoryDesk {
             nonces_path: None,
             unconfirmed_takeover: std::sync::atomic::AtomicBool::new(false),
             refreshed_addresses: Mutex::default(),
+            held_addresses: Mutex::default(),
             approvals: AtomicUsize::new(0),
             takeovers: AtomicUsize::new(0),
         }
@@ -52,6 +54,12 @@ impl MemoryDesk {
     /// List the device with transport key `key`.
     pub fn list(&self, key: &str) {
         self.listed.lock().expect("listed").push(key.to_owned());
+    }
+
+    /// Hold `address` of another device, to relay to a device that refreshes
+    /// its own.
+    pub fn hold_address(&self, address: RelayedAddress) {
+        self.held_addresses.lock().expect("held").push(address);
     }
 
     /// The seed of this device's transport key.
@@ -99,6 +107,16 @@ impl Desk for MemoryDesk {
             .expect("addresses")
             .push((key, peer, address, written));
         Ok(())
+    }
+
+    async fn relayable_addresses(&self, asker: &str) -> Vec<RelayedAddress> {
+        self.held_addresses
+            .lock()
+            .expect("held")
+            .iter()
+            .filter(|held| held.key != asker)
+            .cloned()
+            .collect()
     }
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {

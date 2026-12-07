@@ -1,0 +1,3 @@
+---- MODULE MCDeviceAddressBookNoRelay ----
+EXTENDS DeviceAddressBook
+====
