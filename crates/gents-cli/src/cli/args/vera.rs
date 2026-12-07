@@ -52,6 +52,18 @@ pub(crate) enum VeraCommand {
         #[arg(long)]
         request: PathBuf,
     },
+    /// Prepare the stopped original Vera host to capture the initial transport proof.
+    PrepareTransportPin {
+        /// Initialized original hybrid Vera host.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// Operator-pinned transport activation epoch.
+        #[arg(long)]
+        activation_epoch: NonZeroU64,
+        /// Operator-pinned transport activation commitment (32-byte hex).
+        #[arg(long, value_parser = parse_transport_commitment)]
+        commitment: [u8; 32],
+    },
     /// Install a verified bundle of finalized validator transport proofs on a stopped Vera home.
     InstallTransportPin {
         /// Initialized hybrid Vera host or paired backup.

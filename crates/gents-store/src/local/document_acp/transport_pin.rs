@@ -1,4 +1,8 @@
-use std::{io::Read as _, num::NonZeroU64, path::Path};
+use std::{
+    io::Read as _,
+    num::NonZeroU64,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{ensure, Context as _};
 use commonware_codec::Encode as _;
@@ -22,6 +26,28 @@ struct TransportProofBundle<'a> {
     proofs: Vec<&'a RawValue>,
 }
 
+/// Enable capture of the initial validator transport proof on the stopped original host.
+pub async fn prepare_transport_pin(
+    home: &Path,
+    activation_epoch: NonZeroU64,
+    commitment: [u8; 32],
+) -> anyhow::Result<[u8; 32]> {
+    let (claim, data) = claim_transport_home(home).await?;
+    let directory = node_dir(&data);
+    let genesis = InstalledPairingHost::read(&data)?.genesis.genesis_id;
+    tokio::task::spawn_blocking(move || {
+        let _claim = claim;
+        vera_node::prepare_solo_transport_pin(
+            &directory,
+            genesis.into(),
+            activation_epoch,
+            commitment.into(),
+        )?;
+        Ok(genesis)
+    })
+    .await?
+}
+
 /// Install exact transport proofs on an initialized, stopped hybrid Vera home.
 pub async fn install_transport_pin(
     home: &Path,
@@ -30,11 +56,7 @@ pub async fn install_transport_pin(
     through_epoch: NonZeroU64,
     bundle: &Path,
 ) -> anyhow::Result<[u8; 32]> {
-    let data = home::default_data_dir(home);
-    let claim = home::acquire_store(home, &data, home::STORE_RELEASE_WAIT)
-        .await
-        .context("claim the stopped Vera home")?;
-    ensure_present(&data)?;
+    let (claim, data) = claim_transport_home(home).await?;
     let directory = node_dir(&data);
     let (installed, finality) = installed_transport_scope(&data)?;
     let genesis = installed.genesis_id;
@@ -54,6 +76,15 @@ pub async fn install_transport_pin(
         Ok(genesis)
     })
     .await?
+}
+
+async fn claim_transport_home(home: &Path) -> anyhow::Result<(home::StoreLock, PathBuf)> {
+    let data = home::default_data_dir(home);
+    let claim = home::acquire_store(home, &data, home::STORE_RELEASE_WAIT)
+        .await
+        .context("claim the stopped Vera home")?;
+    ensure_present(&data)?;
+    Ok((claim, data))
 }
 
 fn installed_transport_scope(
