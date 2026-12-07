@@ -109,6 +109,7 @@ async fn discover(
     node: &defra_node::Node,
     peer: &str,
     device: &PairedDevice,
+    held: u64,
 ) -> anyhow::Result<HybridTermAuthorization> {
     let hosted = node
         .embedded_vera()
@@ -117,7 +118,6 @@ async fn discover(
         .hybrid_rpc()
         .ok_or_else(|| anyhow::anyhow!("no shared Vera RPC route"))?;
     let genesis = hosted.genesis_id();
-    let held = hosted.term().await?;
     let challenge = endpoint.challenge()?;
     let query = device.sign_query(held, challenge.0)?;
     let (mut send, mut recv) = node
@@ -161,26 +161,43 @@ pub async fn follow_new_terms(
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut connections = node.subscribe(&[defra_node::EventName::PeerConnection]);
     loop {
-        let peers = tokio::select! {
+        let connected = tokio::select! {
             biased;
             _ = stop(&mut shutdown) => return,
-            _ = cadence.tick() => {
-                let Ok(peers) = (tokio::select! {
-                    biased;
-                    _ = stop(&mut shutdown) => return,
-                    peers = p2p.connected_peers() => peers,
-                }) else {
-                    continue;
-                };
-                peers
-            }
+            _ = cadence.tick() => None,
             event = connections.recv() => {
                 let Some(event) = event else { return };
                 let Some(peer) = event.as_peer_connection().filter(|peer| peer.connected) else {
                     continue;
                 };
-                vec![peer.peer_id.clone()]
+                Some(peer.peer_id.clone())
             }
+        };
+        let held = tokio::select! {
+            biased;
+            _ = stop(&mut shutdown) => return,
+            held = hosted.term() => held,
+        };
+        let Ok(held) = held else {
+            if connected.is_none() {
+                match node.complete_embedded_vera_switch().await {
+                    Ok(()) => tracing::info!("completed interrupted Vera switch"),
+                    Err(error) => tracing::warn!(%error, "Vera switch recovery is still pending"),
+                }
+            }
+            continue;
+        };
+        let peers = if let Some(peer) = connected {
+            vec![peer]
+        } else {
+            let Ok(peers) = (tokio::select! {
+                biased;
+                _ = stop(&mut shutdown) => return,
+                peers = p2p.connected_peers() => peers,
+            }) else {
+                continue;
+            };
+            peers
         };
         for peer in peers {
             if hosted.is_active().await {
@@ -189,7 +206,7 @@ pub async fn follow_new_terms(
             let result = tokio::select! {
                 biased;
                 _ = stop(&mut shutdown) => return,
-                result = tokio::time::timeout(DISCOVERY.deadline, discover(&node, &peer, &device)) => result,
+                result = tokio::time::timeout(DISCOVERY.deadline, discover(&node, &peer, &device, held)) => result,
             };
             let Ok(Ok(authorization)) = result else {
                 continue;
