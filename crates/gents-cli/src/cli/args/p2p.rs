@@ -81,6 +81,12 @@ pub(crate) enum P2pNetworkCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum P2pEnrollmentCommand {
+    /// Export the running Vera host's deployment anchor for pairing.
+    #[cfg(feature = "vera")]
+    VeraAnchor {
+        #[arg(long)]
+        home: Option<PathBuf>,
+    },
     /// Stage a new home's local Vera keys and print a signed join request.
     #[cfg(feature = "vera")]
     StageVeraJoin(StageVeraJoinArgs),

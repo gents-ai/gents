@@ -346,7 +346,8 @@ pub(super) async fn prepare_backup(
     use commonware_codec::{Copying, DecodeExt as _};
     use vera_embedded::{
         BlockId, ConsensusPublicKey, Device, DeviceTransportAnchor, DeviceTransportEvidence,
-        Mldsa65EvidenceStore, Mldsa65ScheduleAnchor, PublicKey, VeraClient,
+        LightBlockError, Mldsa65EvidenceStore, Mldsa65LiveFinality, Mldsa65ScheduleAnchor,
+        PublicKey, VeraClient,
     };
 
     use super::device_transport::{BackupRoute, DeviceTransportError, DeviceTransportKeys};
@@ -388,7 +389,7 @@ pub(super) async fn prepare_backup(
                     backup_finality("required epoch exceeds the block height range".into())
                 })?;
             minimum_height = minimum_height.max(floor);
-            let archive = VeraClient::new(&route.proof_rpc);
+            let archive = Arc::new(VeraClient::new(&route.proof_rpc));
             let dir = tempfile::tempdir().map_err(|error| backup_finality(error.to_string()))?;
             let store = Mldsa65EvidenceStore::new(dir.path());
             let schedule_anchor = Mldsa65ScheduleAnchor {
@@ -397,23 +398,49 @@ pub(super) async fn prepare_backup(
                 historical_key: trust,
                 activation_commitment: pins.activation_commitment.into(),
             };
-            let schedule = tokio::time::timeout(
-                START_DEADLINE,
-                archive.restore_mldsa65_from_archive(
-                    &store,
-                    &schedule_anchor,
-                    pins.activation_epoch.get(),
-                    pins.required_through.get(),
-                ),
-            )
+            let (schedule, required_through) = tokio::time::timeout(START_DEADLINE, async {
+                let schedule = archive
+                    .restore_mldsa65_from_archive(
+                        &store,
+                        &schedule_anchor,
+                        pins.activation_epoch.get(),
+                        pins.required_through.get(),
+                    )
+                    .await
+                    .map_err(|error| backup_finality(error.to_string()))?;
+                let live = Mldsa65LiveFinality::new(schedule, archive, store);
+                let verify =
+                    || evidence.verify(&anchor.genesis_id, &backup.device, minimum_height, &live);
+                let mut required_through = pins.required_through;
+                if let Err(error) = verify() {
+                    let Some(LightBlockError::UntrustedFinalityEpoch(epoch)) =
+                        gents_protocol::error_chain::find_source(&error)
+                    else {
+                        return Err(backup_finality(error.to_string()));
+                    };
+                    if !live
+                        .refresh_through(*epoch)
+                        .await
+                        .map_err(|error| backup_finality(error.to_string()))?
+                    {
+                        return Err(backup_finality(
+                            "checkpoint proof exceeds the recovery window".into(),
+                        ));
+                    }
+                    verify().map_err(|error| backup_finality(error.to_string()))?;
+                    if let Some(epoch) = std::num::NonZeroU64::new(*epoch) {
+                        required_through = required_through.max(epoch);
+                    }
+                }
+                Ok::<_, super::DocumentAcpError>((live, required_through))
+            })
             .await
-            .map_err(|_| backup_finality("archive request timed out".into()))?
-            .map_err(|error| backup_finality(error.to_string()))?;
+            .map_err(|_| backup_finality("archive request timed out".into()))??;
             let finality = defra_node::Mldsa65FinalityConfig {
                 activation_commitment: pins.activation_commitment,
                 activation_epoch: pins.activation_epoch,
                 epoch_length: pins.epoch_length,
-                required_through: pins.required_through,
+                required_through,
                 evidence_dir: super::vera_dir(data).join("finality-evidence"),
             };
             (Some(schedule), Some(finality))

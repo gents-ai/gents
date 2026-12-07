@@ -32,6 +32,10 @@ pub(crate) async fn dispatch(command: P2pCommand) -> Result<()> {
         },
         P2pCommand::Enrollment { command } => match command {
             #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::VeraAnchor { home } => {
+                enrollment_admin::vera_anchor(home.as_deref()).await
+            }
+            #[cfg(feature = "vera")]
             P2pEnrollmentCommand::StageVeraJoin(args) => vera_join::stage(args).await,
             #[cfg(feature = "vera")]
             P2pEnrollmentCommand::ProveVeraJoin(args) => vera_join::prove(args).await,

@@ -112,24 +112,49 @@ pub(super) async fn device_membership(args: DeviceGroupMemberArgs, admit: bool) 
 }
 
 #[cfg(feature = "vera")]
+async fn vera_pairing_identities(
+    home: &std::path::Path,
+) -> Result<(
+    std::sync::Arc<dyn gents_store::identity::NodeIdentity>,
+    gents_store::config_client::ClientSigningCapability,
+)> {
+    use gents_service::home_state::{client_identity_for, load_initialized_home_identity};
+    use gents_store::config_client::ClientSigningCapability;
+    let stored = gents_store::local::home::read_init_config(home)?
+        .context("the Vera host home is not initialized")?;
+    let node = load_initialized_home_identity(home, &stored)?;
+    let account = client_identity_for(home).await?;
+    Ok((
+        node,
+        ClientSigningCapability::from_ed25519_key(account.private_key_bytes())?,
+    ))
+}
+
+#[cfg(feature = "vera")]
+pub(super) async fn vera_anchor(home: Option<&std::path::Path>) -> Result<()> {
+    use gents_store::local::document_acp::live_pairing::LivePairingHost;
+    let home = resolve_home_dir(home);
+    let (node, account) = vera_pairing_identities(&home).await?;
+    let host =
+        LivePairingHost::for_home(&crate::default_data_dir(&home), node.as_ref(), &account).await?;
+    print_json(&serde_json::to_value(host.anchor())?)
+}
+
+#[cfg(feature = "vera")]
 async fn vera_device_membership(
     args: &DeviceGroupMemberArgs,
     admit: bool,
     join: &std::path::Path,
 ) -> Result<()> {
-    use gents_service::home_state::{client_identity_for, load_initialized_home_identity};
-    use gents_store::config_client::{ClientSigningCapability, ConfigAccess};
+    use gents_store::config_client::ConfigAccess;
     use gents_store::local::document_acp::live_pairing::{
         DeviceTransportEnrollment, LivePairingHost, VeraJoinRequest, VeraJoinRoute,
     };
 
     let home = resolve_home_dir(args.home.as_deref());
-    let stored = gents_store::local::home::read_init_config(&home)?
-        .context("the Vera host home is not initialized")?;
-    let node = load_initialized_home_identity(&home, &stored)?;
-    let account = client_identity_for(&home).await?;
-    let account = ClientSigningCapability::from_ed25519_key(account.private_key_bytes())?;
-    let host = LivePairingHost::for_home(&crate::default_data_dir(&home), node.as_ref(), &account)?;
+    let (node, account) = vera_pairing_identities(&home).await?;
+    let host =
+        LivePairingHost::for_home(&crate::default_data_dir(&home), node.as_ref(), &account).await?;
     anyhow::ensure!(
         args.group == host.group(),
         "the requested group belongs to another home"

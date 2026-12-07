@@ -358,3 +358,75 @@ async fn start(
         .build()
         .await?)
 }
+
+#[tokio::test]
+#[ignore = "requires the local embedded Vera activation fixture on stdin"]
+async fn transitioned_backup_relays_writes_reads_and_reopens() -> anyhow::Result<()> {
+    use super::super::{
+        check_started, configure, configure_fresh, created, record, DocumentAcp, VeraBackup,
+        VeraConnection, VeraDeploymentAnchor,
+    };
+
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        anchor: VeraDeploymentAnchor,
+        backup: VeraBackup,
+        identity_seed: Vec<u8>,
+        transport_seed: Vec<u8>,
+    }
+
+    let fixture: Fixture = serde_json::from_reader(std::io::stdin().lock())?;
+    let home = tempfile::tempdir()?;
+    let data = home.path().join("data");
+    std::fs::create_dir(&data)?;
+    let key = StoreKey::from_host(&[20; 32])?;
+    let keys = DeviceTransportKeys::for_home(home.path(), &key);
+    keys.0.create(
+        &identity_name(&fixture.anchor.genesis_id),
+        &Zeroizing::new(fixture.identity_seed),
+    )?;
+    keys.0.create(
+        &key_name(
+            &fixture.anchor.genesis_id,
+            &fixture.backup.device,
+            fixture.backup.admission,
+        ),
+        &Zeroizing::new(fixture.transport_seed),
+    )?;
+    let identity: Arc<dyn crate::identity::NodeIdentity> = Arc::new(KeyIdentity::generate()?);
+    let connection = VeraConnection::EmbeddedBackup {
+        anchor: fixture.anchor,
+        backup: Box::new(fixture.backup),
+        device_registration: serde_json::Value::Null,
+    };
+    let builder = configure_fresh(
+        Node::builder(),
+        &data,
+        &key,
+        DocumentAcp::Vera,
+        &identity,
+        &connection,
+    )
+    .await?;
+    let backup = builder.build().await?;
+    record(
+        &data,
+        &created(&backup, DocumentAcp::Vera, &connection)?.unwrap(),
+    )?;
+    check_started(&backup, &data, DocumentAcp::Vera)?;
+    let provider = backup.vera_acp().unwrap();
+    let policy = provider
+        .add_policy(identity.did(), BACKUP_POLICY, None)
+        .await?;
+    assert!(provider.get_policy(&policy).await?.is_some());
+    backup.shutdown().await?;
+    drop(backup);
+
+    let builder = configure(Node::builder(), &data, &key, DocumentAcp::Vera, &identity).await?;
+    let restarted = builder.build().await?;
+    check_started(&restarted, &data, DocumentAcp::Vera)?;
+    let provider = restarted.vera_acp().unwrap();
+    assert!(provider.get_policy(&policy).await?.is_some());
+    restarted.shutdown().await?;
+    Ok(())
+}

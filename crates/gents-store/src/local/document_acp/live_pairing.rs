@@ -7,14 +7,16 @@ use commonware_codec::Encode as _;
 use serde::{Deserialize, Serialize};
 pub use vera_embedded::DeviceTransportEnrollment;
 use vera_embedded::{
-    external_approval, AdministrationState, AdministrativeCommand, AdministrativeRequest,
-    BlsSigner, DeviceTransportEnrollmentContext, SignedAdministrativeRequest, VeraClient,
+    external_approval, AdministrationState, AdministrativeCommand, AdministrativeRequest, Block,
+    BlockId, BlsSigner, ConsensusPublicKey, DeviceTransportEnrollmentContext, FinalityTrust,
+    LightBlock, LightBlockError, Mldsa65EvidenceStore, Mldsa65LiveFinality, Mldsa65ScheduleAnchor,
+    SignedAdministrativeRequest, VeraClient,
 };
-use vera_node::{read_solo_public_genesis, SoloPublicGenesis};
+use vera_node::{read_mldsa65_activation_pin, read_solo_public_genesis, SoloPublicGenesis};
 
 use super::{
     device_transport::DeviceTransportKeys, node_dir, parse_rpc_url, recorded_deployment,
-    VeraBackup, VeraConnection, VeraDeploymentAnchor,
+    VeraBackup, VeraConnection, VeraDeploymentAnchor, VeraFinalityCheckpoint,
 };
 use crate::identity::NodeIdentity;
 
@@ -74,13 +76,29 @@ pub struct LivePairingHost<'a> {
     genesis: SoloPublicGenesis,
     anchor: VeraDeploymentAnchor,
     client: VeraClient,
+    finality: PairingFinality,
+    proof_floor: u64,
     host: &'a dyn NodeIdentity,
     account: &'a dyn NodeIdentity,
 }
 
+enum PairingFinality {
+    Historical(ConsensusPublicKey),
+    Transition(Mldsa65LiveFinality),
+}
+
+impl FinalityTrust for PairingFinality {
+    fn finalized_block(&self, light: &LightBlock) -> Result<Block, LightBlockError> {
+        match self {
+            Self::Historical(key) => key.finalized_block(light),
+            Self::Transition(trust) => trust.finalized_block(light),
+        }
+    }
+}
+
 impl<'a> LivePairingHost<'a> {
     /// Bind issuance to this home's recorded account, installed genesis and local RPC.
-    pub fn for_home(
+    pub async fn for_home(
         data: &Path,
         host: &'a dyn NodeIdentity,
         account: &'a dyn NodeIdentity,
@@ -107,12 +125,57 @@ impl<'a> LivePairingHost<'a> {
             scope.host_node == scope.device_node,
             "the home is not the group host"
         );
-        let genesis = read_solo_public_genesis(&node_dir(data))?;
+        let directory = node_dir(data);
+        let genesis = read_solo_public_genesis(&directory)?;
         let consensus_key = hex::encode(genesis.consensus_key.encode());
         ensure!(
             deployment.consensus_key == consensus_key,
             "the installed Vera genesis differs from the recorded deployment"
         );
+        let client = VeraClient::new(format!("http://127.0.0.1:{port}"));
+        let (finality, finality_transition, proof_floor) =
+            match read_mldsa65_activation_pin(&directory)? {
+                Some(pin) => {
+                    let trust = Mldsa65LiveFinality::from_local_pin(
+                        Mldsa65ScheduleAnchor {
+                            genesis: BlockId(genesis.genesis_id.into()),
+                            epoch_length: genesis.blocks_per_epoch,
+                            historical_key: genesis.consensus_key,
+                            activation_commitment: pin.commitment,
+                        },
+                        pin.epoch,
+                        Mldsa65EvidenceStore::new(directory.join("committee-evidence")),
+                    );
+                    let height = client
+                        .node_status()
+                        .await?
+                        .finalized_height
+                        .context("the local Vera host has no finalized revision")?;
+                    let epoch = height / genesis.blocks_per_epoch.get();
+                    ensure!(
+                        epoch >= pin.epoch.get(),
+                        "wait for the pinned Vera activation before pairing"
+                    );
+                    ensure!(
+                        trust.refresh_through(epoch).await?,
+                        "the local Vera checkpoint schedule is incomplete"
+                    );
+                    let verified = client
+                        .read_finalized_revision_with_trust(height, &trust)
+                        .await?;
+                    (
+                        PairingFinality::Transition(trust),
+                        Some(VeraFinalityCheckpoint {
+                            activation_commitment: pin.commitment.0,
+                            activation_epoch: pin.epoch,
+                            epoch_length: genesis.blocks_per_epoch,
+                            required_through: pin.epoch,
+                        }),
+                        verified.height,
+                    )
+                }
+                None => (PairingFinality::Historical(genesis.consensus_key), None, 0),
+            };
         let anchor = VeraDeploymentAnchor {
             host_node: scope.host_node,
             group: scope.group,
@@ -120,16 +183,23 @@ impl<'a> LivePairingHost<'a> {
             deployment: genesis.chain_id,
             consensus_key,
             genesis_id: genesis.genesis_id,
-            finality_transition: None,
+            finality_transition,
             rpc_urls: Vec::new(),
         };
         Ok(Self {
             genesis,
             anchor,
-            client: VeraClient::new(format!("http://127.0.0.1:{port}")),
+            client,
+            finality,
+            proof_floor,
             host,
             account,
         })
+    }
+
+    /// Export the deployment trust and account scope for a joining device.
+    pub fn anchor(&self) -> &VeraDeploymentAnchor {
+        &self.anchor
     }
 
     pub fn group(&self) -> &str {
@@ -159,7 +229,7 @@ impl<'a> LivePairingHost<'a> {
         self.verify_request(request).await?;
         let list = self
             .client
-            .read_devices(0, &self.genesis.consensus_key)
+            .read_devices_with_trust(self.proof_floor, &self.finality)
             .await?;
         let mut minimum = list.revision;
         if list
@@ -208,7 +278,7 @@ impl<'a> LivePairingHost<'a> {
                 &self.genesis.genesis_id,
                 &request.device,
                 minimum,
-                &self.genesis.consensus_key,
+                &self.finality,
             )
             .await?;
         if already_enrolled.as_ref() != Some(&enrollment.key) {
@@ -229,7 +299,7 @@ impl<'a> LivePairingHost<'a> {
                 &self.genesis.genesis_id,
                 &request.device,
                 minimum,
-                &self.genesis.consensus_key,
+                &self.finality,
             )
             .await?;
         ensure!(
@@ -253,7 +323,7 @@ impl<'a> LivePairingHost<'a> {
         self.verify_request(request).await?;
         let list = self
             .client
-            .read_devices(0, &self.genesis.consensus_key)
+            .read_devices_with_trust(self.proof_floor, &self.finality)
             .await?;
         if list
             .devices
@@ -268,7 +338,7 @@ impl<'a> LivePairingHost<'a> {
                 .await?;
             let list = self
                 .client
-                .read_devices(minimum, &self.genesis.consensus_key)
+                .read_devices_with_trust(minimum.max(self.proof_floor), &self.finality)
                 .await?;
             ensure!(
                 list.devices
@@ -287,7 +357,7 @@ impl<'a> LivePairingHost<'a> {
     ) -> anyhow::Result<DeviceTransportEnrollmentContext> {
         let list = self
             .client
-            .read_devices(minimum, &self.genesis.consensus_key)
+            .read_devices_with_trust(minimum.max(self.proof_floor), &self.finality)
             .await?;
         let admission = list
             .devices
@@ -310,7 +380,7 @@ impl<'a> LivePairingHost<'a> {
     ) -> anyhow::Result<(u64, AdministrationState, u64)> {
         let recorded = self
             .client
-            .read_administration(minimum, &self.genesis.consensus_key)
+            .read_administration_with_trust(minimum.max(self.proof_floor), &self.finality)
             .await?;
         Ok((
             recorded.revision,
@@ -459,7 +529,8 @@ mod tests {
                 }),
             },
         )?;
-        let operator = LivePairingHost::for_home(&host_data, host_identity.as_ref(), &account)?;
+        let operator =
+            LivePairingHost::for_home(&host_data, host_identity.as_ref(), &account).await?;
         let keys = DeviceTransportKeys::for_home(&guest_home, &key);
         let request = VeraJoinRequest::stage(&keys, embedded.genesis_id(), &guest).await?;
         let mut replaced = request.clone();
