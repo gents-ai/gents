@@ -484,6 +484,68 @@ async fn install_then_remove_leaves_no_pack_documents_and_keeps_adopted_ones() {
     .is_err());
 }
 
+/// A pack ships its voice profile as an ordinary configuration document: the
+/// install stamps its origin tag and a removal takes it away.
+#[nuclei::test]
+async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
+    let access = access().await;
+    let mut config = config(&[("voice-tools", "Voice tools")]);
+    config.voice_profiles = vec![serde_json::from_value(json!({
+        "node_did": OWNER,
+        "voice_profile_id": "desk",
+        "language": "en",
+        "transcription": {"url": "http://127.0.0.1:8080/v1/audio/transcriptions", "model": "whisper-1"},
+        "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
+        "phrases": {
+            "say": {"approval": "{question}?", "approval_again": "{question}?", "approved": "Approved.",
+                "denied": "Denied.", "no_answer": "No answer."},
+            "yes": ["yes"], "no": ["no"]
+        }
+    }))
+    .unwrap()];
+
+    let report = install(&access, "1", &config, DriftPolicy::Refuse)
+        .await
+        .unwrap();
+    assert_eq!(
+        report.created,
+        vec!["Tools/voice-tools", "VoiceProfile/desk"]
+    );
+    let live = access
+        .execute("{ VoiceProfile { voice_profile_id language tags } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        live["data"]["VoiceProfile"],
+        json!([{
+            "voice_profile_id": "desk",
+            "language": "en",
+            "tags": ["gents:pack:acme/demo"]
+        }])
+    );
+
+    let removed = remove_pack(
+        &access,
+        OWNER,
+        "acme/demo",
+        DriftPolicy::Refuse,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        removed.documents.removed,
+        vec!["Tools/voice-tools", "VoiceProfile/desk"]
+    );
+    assert_eq!(
+        access
+            .execute("{ VoiceProfile { voice_profile_id } }")
+            .await
+            .unwrap()["data"]["VoiceProfile"],
+        json!([])
+    );
+}
+
 #[nuclei::test]
 async fn an_edited_document_stops_an_upgrade_by_name() {
     let access = access().await;

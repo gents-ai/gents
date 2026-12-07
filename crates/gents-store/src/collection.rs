@@ -30,15 +30,16 @@ pub enum Collection {
     RepositoryPlacement,
     EvalDefinition,
     Page,
+    VoiceProfile,
 }
 
 /// This enumeration provides no reference-safety guarantee; publication must
 /// validate the complete manifest and atomically commit it, including legal
 /// reference cycles.
-pub const DESIRED_STATE_APPLY_ORDER: [Collection; 26] = Collection::ALL;
+pub const DESIRED_STATE_APPLY_ORDER: [Collection; 27] = Collection::ALL;
 
 impl Collection {
-    pub const ALL: [Collection; 26] = [
+    pub const ALL: [Collection; 27] = [
         Self::Node,
         Self::DefaultAgentSelection,
         Self::Agent,
@@ -65,6 +66,7 @@ impl Collection {
         Self::RepositoryPlacement,
         Self::EvalDefinition,
         Self::Page,
+        Self::VoiceProfile,
     ];
 
     /// One document per Node, whose logical ID is its owner's `node_did`.
@@ -107,6 +109,7 @@ impl Collection {
             Self::RepositoryPlacement => Some("repository_placements"),
             Self::EvalDefinition => Some("eval_definitions"),
             Self::Page => Some("pages"),
+            Self::VoiceProfile => Some("voice_profiles"),
         }
     }
 
@@ -138,6 +141,7 @@ impl Collection {
             Self::RepositoryPlacement => "RepositoryPlacement",
             Self::EvalDefinition => "EvalDefinition",
             Self::Page => "Page",
+            Self::VoiceProfile => "VoiceProfile",
         }
     }
 
@@ -170,6 +174,7 @@ impl Collection {
             Self::RepositoryPlacement => "repository_id",
             Self::EvalDefinition => "definition_id",
             Self::Page => "page_id",
+            Self::VoiceProfile => "voice_profile_id",
         }
     }
 }

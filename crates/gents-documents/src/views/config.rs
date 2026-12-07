@@ -234,6 +234,26 @@ configuration_view!(
         TAGS,
     ]
 );
+configuration_view!(
+    VoiceProfileList,
+    crate::VoiceProfile,
+    voice_profile,
+    VOICE_PROFILE_ID,
+    [
+        VOICE_PROFILE_ID,
+        NODE_DID,
+        DISPLAY_NAME,
+        DESCRIPTION,
+        AGENT_DID,
+        LANGUAGE,
+        TRANSCRIPTION,
+        SPEECH,
+        TURN,
+        PHRASES,
+        CREATED_AT,
+        TAGS,
+    ]
+);
 
 #[derive(Debug, Clone, Default)]
 pub struct VisibleNodes {
