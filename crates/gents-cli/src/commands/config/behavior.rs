@@ -61,6 +61,9 @@ pub(super) async fn agent_set(args: AgentUpsertArgs) -> Result<()> {
             if !args.tags.is_empty() {
                 agent.tags = args.tags.clone();
             }
+            if args.request_workers.is_some() {
+                agent.request_workers = args.request_workers;
+            }
             (agent, None)
         }
         None => {
@@ -77,6 +80,7 @@ pub(super) async fn agent_set(args: AgentUpsertArgs) -> Result<()> {
                 inference_profile_id: args.inference_profile_id.clone(),
                 enabled: args.enabled,
                 tags: args.tags.clone(),
+                request_workers: args.request_workers,
                 created_at: Some(chrono::Utc::now().to_rfc3339()),
             };
             (agent, Some(binding))

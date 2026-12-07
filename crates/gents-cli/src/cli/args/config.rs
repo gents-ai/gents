@@ -444,6 +444,11 @@ pub(crate) struct AgentUpsertArgs {
     pub(crate) inference_profile_id: String,
     #[arg(long = "tag", help = "Optional UI/discovery label (repeatable)")]
     pub(crate) tags: Vec<String>,
+    #[arg(
+        long,
+        help = "Requests this agent works on at once per level (default 16)"
+    )]
+    pub(crate) request_workers: Option<i64>,
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub(crate) enabled: bool,
 }

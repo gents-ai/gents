@@ -487,3 +487,36 @@ fn init_rejects_invalid_or_conflicting_external_vera_flags() {
         );
     }
 }
+
+#[test]
+fn agent_set_takes_request_workers() {
+    let parse = |extra: &[&str]| {
+        let mut argv = vec![
+            "gents",
+            "config",
+            "agent",
+            "set",
+            "--graphql",
+            "http://127.0.0.1:1",
+            "--node-did",
+            "did:key:node",
+            "--inference-profile-id",
+            "profile",
+        ];
+        argv.extend_from_slice(extra);
+        match Cli::try_parse_from(argv)
+            .expect("agent set should parse")
+            .command
+        {
+            Some(Command::Config {
+                command:
+                    ConfigCommand::Agent {
+                        command: AgentCommand::Set(args),
+                    },
+            }) => args.request_workers,
+            _ => panic!("expected `config agent set`"),
+        }
+    };
+    assert_eq!(parse(&[]), None);
+    assert_eq!(parse(&["--request-workers", "24"]), Some(24));
+}
