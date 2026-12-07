@@ -5,8 +5,9 @@ use crate::runtime::agent::runtime::router::{RouterInputs, RuntimeAdmissionGate}
 use crate::test_support::readiness::{
     GatedRouterGenerationDefraWriter, RejectRouterGenerationWriter,
 };
-use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+use crate::test_support::running_runtime::AgentRuntimeHome;
 use crate::test_support::runtime::ScriptedWatcher;
+use gents_automation::triggers::request_queue::{request_queue, RequestQueue, RequestReceiver};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
 use gents_store::test_support::snapshot_reader::SnapshotReader as _;
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
@@ -15,7 +16,7 @@ use rapidhash::{HashMapExt, RapidHashMap};
 fn routed_snapshot(
     generation: u64,
     agent_did: &str,
-    dispatcher: mpsc::Sender<AgentRequest>,
+    dispatcher: RequestQueue,
 ) -> Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot> {
     Arc::new(
         gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot {
@@ -40,7 +41,6 @@ fn routed_snapshot(
                 gents_automation::triggers::runtime_snapshot::AgentDispatcher::single(dispatcher),
             )]),
             agent_executor_capacities: RapidHashMap::new(),
-            agent_executor_queue_capacities: RapidHashMap::new(),
         },
     )
 }
@@ -121,7 +121,7 @@ async fn invalid_execution_origin_route_rejection_terminalizes_without_stopping_
 pub(super) fn routed_snapshot_with_agent(
     generation: u64,
     agent: Arc<gents_inference::resolved::ResolvedAgent>,
-    dispatcher: mpsc::Sender<AgentRequest>,
+    dispatcher: RequestQueue,
 ) -> Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot> {
     let agent_did = agent.agent_did.clone();
     let Ok(mut snapshot) = Arc::try_unwrap(routed_snapshot(generation, &agent_did, dispatcher))
@@ -162,7 +162,7 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
             .build_with_identity_arc_for_test(root.clone()),
     );
 
-    let (dispatcher, mut executor_rx) = mpsc::channel(1);
+    let (dispatcher, mut executor_rx) = request_queue();
     let snapshot = routed_snapshot_with_agent(1, resolved.agent.clone(), dispatcher);
     let (_active_tx, active_rx) = watch::channel(snapshot.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -254,7 +254,7 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         "failure reason must name the session: {reason}"
     );
     assert!(
-        executor_rx.try_recv().is_err(),
+        executor_rx.try_recv().is_none(),
         "an unresolvable request must not dispatch"
     );
 
@@ -267,94 +267,6 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
     status_owner.close().await.unwrap();
     node.shutdown().await.expect("node shutdown");
 }
-
-#[tokio::test]
-async fn closing_admission_cancels_a_send_to_a_full_executor_queue() {
-    let signed_home = gents_documents::test_support::SignedHome::enroll(
-        crate::support::trial_store("runtime-router").await,
-        "runtime-router",
-    )
-    .await;
-    let binding = gents_inference::test_support::default_agent(&signed_home).await;
-    let (db, _user, _user_access) = signed_home.into_parts();
-    let node = db.node.clone();
-    let node_did = db.node_identity.did().to_owned();
-    let agent_did = binding.agent_did;
-    let (dispatcher, mut executor_rx) = mpsc::channel(1);
-    dispatcher
-        .send(request(Some(&agent_did), "already-queued"))
-        .await
-        .unwrap();
-    let snapshot = routed_snapshot(1, &agent_did, dispatcher);
-    let (_active_tx, active_rx) = watch::channel(snapshot.clone());
-    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (request_tx, request_rx) = mpsc::channel(1);
-    let (status_owner, status) =
-        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
-    status.initialize_startup(&agent_did).await.unwrap();
-    status
-        .readiness()
-        .register_slot(&agent_did, 1)
-        .await
-        .unwrap();
-    status
-        .readiness()
-        .publish_snapshot(snapshot.as_ref())
-        .await
-        .unwrap();
-    status
-        .set_process_state_durable(crate::runtime::agent::ProcessLifecycleState::Ready)
-        .await
-        .unwrap();
-    let gate = RuntimeAdmissionGate::closed();
-    gate.open().await;
-
-    let mut routed = request(Some(&agent_did), "blocked-dispatch");
-    routed.node_did = node_did.to_string();
-    request_tx.send(Ok(routed)).await.unwrap();
-    let gate_for_router = gate.clone();
-    let router_node = node.clone();
-    let router_node_did = node_did.clone();
-    let router = tokio::spawn(async move {
-        super::super::router::run_router_with_watcher(RouterInputs {
-            node: router_node,
-            node_did: router_node_did,
-            watcher: ScriptedWatcher::new(request_rx),
-            active_snapshot_rx: active_rx,
-            shutdown: shutdown_rx,
-            admission_gate: gate_for_router,
-            runtime_status: status,
-            runtime_snapshot_observer: None,
-            unresolved_session_bound: UNRESOLVED_SESSION_ATTEMPT_BOUND,
-        })
-        .await
-    });
-
-    tokio::time::timeout(Duration::from_secs(1), gate.wait_for_entry_for_test())
-        .await
-        .expect("router must hold an admission lease before the close race");
-    tokio::time::timeout(Duration::from_secs(1), gate.close())
-        .await
-        .expect("gate close must cancel the blocked executor send");
-    tokio::time::timeout(Duration::from_secs(1), router)
-        .await
-        .expect("router must leave the blocked send after admission closes")
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        executor_rx.recv().await.unwrap().session_id,
-        "already-queued"
-    );
-    assert!(
-        executor_rx.try_recv().is_err(),
-        "closed admission leaked work"
-    );
-    status_owner.close().await.unwrap();
-    node.shutdown().await.expect("node shutdown");
-}
-
-const BLOCKED_LEVEL_WORKERS: usize = 8;
-const BLOCKED_QUEUE_CAPACITY: usize = 32;
 
 async fn read_request_state_and_generation(
     access: &gents_store::config_client::ConfigAccess,
@@ -373,238 +285,101 @@ async fn read_request_state_and_generation(
     )
 }
 
-async fn recv_next_dispatch(
-    dispatch_rx: &mut mpsc::UnboundedReceiver<String>,
-    what: &str,
-) -> String {
-    tokio::time::timeout(STALL_CEILING, dispatch_rx.recv())
-        .await
-        .unwrap_or_else(|_| panic!("{what}: timed out waiting for router dispatch"))
-        .unwrap_or_else(|| panic!("{what}: router dispatch probe closed"))
-}
+const FILLED_AGENT_REQUESTS: usize = 45;
 
-async fn fill_generation_one_queue_and_block_target(
-    home: &AgentRuntimeHome,
-    held: &gents_inference::test_support::scripted_backend::HeldCall<'_>,
-    dispatch_rx: &mut mpsc::UnboundedReceiver<String>,
-    target_request_id: &str,
-) {
-    let agent_did = home.agent.did().to_owned();
-    let hold_request_id = "blocked-a-00".to_owned();
-    home.submit_request(
-        &agent_did,
-        &hold_request_id,
-        "blocked-session-a-00",
-        "blocked-hold-0",
-    )
-    .await;
-    // Hold the backend's single max_concurrent=1 permit before submitting the
-    // remaining worker requests so none of them can race ahead and complete.
-    held.entered().await;
-
-    let mut worker_ids = Vec::with_capacity(BLOCKED_LEVEL_WORKERS);
-    worker_ids.push(hold_request_id);
-    let rest_worker_specs: Vec<(String, String)> = (1..BLOCKED_LEVEL_WORKERS)
-        .map(|index| {
-            (
-                format!("blocked-a-{index:02}"),
-                format!("blocked-session-a-{index:02}"),
-            )
-        })
-        .collect();
-    futures::future::join_all(rest_worker_specs.iter().map(|(req_id, session_id)| {
-        home.submit_request(&agent_did, req_id, session_id, "blocked-worker")
-    }))
-    .await;
-    worker_ids.extend(rest_worker_specs.into_iter().map(|(req_id, _)| req_id));
-
-    let user_access = home.home.user_access.clone();
-    read_when_changed(
-        &user_access,
-        "AgentRequest",
-        "all level-0 workers occupy their requests",
-        async || {
-            let data = user_access
-                .read_data(r#"{ AgentRequest { request_id lifecycle_state } }"#)
-                .await;
-            let processing = data["AgentRequest"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|row| {
-                    row["request_id"]
-                        .as_str()
-                        .is_some_and(|id| worker_ids.iter().any(|wanted| wanted == id))
-                        && row["lifecycle_state"].as_str() == Some("processing")
-                })
-                .count();
-            if processing == BLOCKED_LEVEL_WORKERS {
-                Ok(())
-            } else {
-                Err(format!("processing {processing}/{BLOCKED_LEVEL_WORKERS}"))
-            }
-        },
-    )
-    .await;
-
-    let mut seen_workers = rapidhash::RapidHashSet::default();
-    let mut channel_entries = 0usize;
-    while seen_workers.len() < BLOCKED_LEVEL_WORKERS {
-        let dispatched = recv_next_dispatch(dispatch_rx, "worker requests").await;
-        if worker_ids.iter().any(|wanted| wanted == &dispatched) && seen_workers.insert(dispatched)
-        {
-            continue;
-        }
-        channel_entries += 1;
-    }
-
-    let queue_needed = BLOCKED_QUEUE_CAPACITY.saturating_sub(channel_entries);
-    let queue_specs: Vec<(String, String)> = (0..queue_needed)
-        .map(|index| {
-            (
-                format!("blocked-b-{index:02}"),
-                format!("blocked-session-b-{index:02}"),
-            )
-        })
-        .collect();
-    for chunk in queue_specs.chunks(BLOCKED_LEVEL_WORKERS) {
-        futures::future::join_all(chunk.iter().map(|(req_id, session_id)| {
-            home.submit_request(&agent_did, req_id, session_id, "blocked-queue")
-        }))
-        .await;
-    }
-    while channel_entries < BLOCKED_QUEUE_CAPACITY {
-        let _dispatched = recv_next_dispatch(dispatch_rx, "queue fill requests").await;
-        channel_entries += 1;
-    }
-
-    home.submit_request(
-        &agent_did,
-        target_request_id,
-        "blocked-session-z-target",
-        "blocked-target",
-    )
-    .await;
-    let blocked = recv_next_dispatch(dispatch_rx, "blocked target request").await;
-    assert_eq!(
-        blocked, target_request_id,
-        "router blocked on {blocked} instead of target {target_request_id}"
-    );
-}
-
-/// Fills generation 1's real level-0 workers and bounded queue on a booted
-/// runtime so the target request blocks on `dispatcher.reserve()`. Replays
-/// each modeled wait event (`nothing`, `snapshot_changed`, `admission_closed`)
-/// and observes which real executor generation claims the target request and
-/// whether the router stops.
 #[tokio::test]
-async fn blocked_dispatch_follows_the_lean_model() {
-    for case in
-        gents_lean_vocab::families::router_dispatch_blocked_dispatch::cases::<String, String>()
-    {
-        let backend = ScriptedBackend::builder("default")
-            .unscripted(Unscripted::Reply)
-            .start()
-            .unwrap();
-        let held = backend.hold("blocked-hold-0");
-        let home = AgentRuntimeHome::start(
-            &format!("blocked-dispatch-{}", case.input.event),
-            None,
-            backend.endpoint(),
-            1,
-            gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
-        )
-        .await;
-        let (dispatch_tx, mut dispatch_rx) = mpsc::unbounded_channel();
-        let (router_stopped_tx, router_stopped_rx) = watch::channel(false);
-        let runtime = BootedRuntime::boot(
-            &home,
-            crate::runtime::agent::DocumentRuntimeOptions {
-                tool_ceiling: ToolCeiling::meta_only(),
-                router_dispatch_probe: Some(dispatch_tx),
-                router_stopped_probe: Some(router_stopped_tx),
-                ..Default::default()
-            },
-        )
-        .await;
-        let initial_generation = runtime
-            .readiness()
-            .await
-            .expect("booted runtime readiness")
-            .active_generation;
-        assert_eq!(initial_generation, 1);
+async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
+    let signed_home = gents_documents::test_support::SignedHome::enroll(
+        crate::support::trial_store("runtime-router").await,
+        "runtime-router",
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let (db, _user, _user_access) = signed_home.into_parts();
+    let node = db.node.clone();
+    let node_did = db.node_identity.did().to_owned();
+    let busy_did = binding.agent_did;
+    let idle_did = "did:key:idle-agent".to_owned();
+    let (busy_queue, mut busy_rx) = request_queue();
+    let (idle_queue, mut idle_rx) = request_queue();
+    let Ok(mut snapshot) = Arc::try_unwrap(routed_snapshot(1, &busy_did, busy_queue)) else {
+        panic!("the snapshot has a sole reference");
+    };
+    snapshot.dispatchers.insert(
+        idle_did.clone(),
+        gents_automation::triggers::runtime_snapshot::AgentDispatcher::single(idle_queue),
+    );
+    let snapshot = Arc::new(snapshot);
+    let (_active_tx, active_rx) = watch::channel(snapshot.clone());
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (request_tx, request_rx) = mpsc::channel(FILLED_AGENT_REQUESTS + 1);
+    let (status_owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    status.initialize_startup(&busy_did).await.unwrap();
+    status
+        .readiness()
+        .register_slot(&busy_did, 1)
+        .await
+        .unwrap();
+    status
+        .readiness()
+        .publish_snapshot(snapshot.as_ref())
+        .await
+        .unwrap();
+    status
+        .set_process_state_durable(crate::runtime::agent::ProcessLifecycleState::Ready)
+        .await
+        .unwrap();
+    let gate = RuntimeAdmissionGate::closed();
+    gate.open().await;
 
-        let target_id = "blocked-z-target";
-        fill_generation_one_queue_and_block_target(&home, &held, &mut dispatch_rx, target_id).await;
-
-        let user_access = home.home.user_access.clone();
-        let (destination, router_stopped) = match case.input.event.as_str() {
-            "snapshot_changed" => {
-                home.bind_backend(backend.endpoint(), 2).await;
-                let executed_generation = read_when_changed(
-                    &user_access,
-                    "AgentRequest",
-                    "rerouted target request completes on generation 2",
-                    async || {
-                        let (state, generation) =
-                            read_request_state_and_generation(&user_access, target_id).await;
-                        if state.as_deref() == Some("completed") {
-                            Ok(generation)
-                        } else {
-                            Err(format!("state={state:?} generation={generation:?}"))
-                        }
-                    },
-                )
-                .await;
-                let router_stopped = *router_stopped_rx.borrow();
-                held.release();
-                runtime.shutdown().await.expect("the runtime stops cleanly");
-                let destination = match executed_generation {
-                    Some(1) => "routed_executor",
-                    Some(generation) if generation > 1 => "newest_executor",
-                    _ => "undispatched",
-                };
-                (destination, router_stopped)
-            }
-            "admission_closed" => {
-                runtime
-                    .shutdown()
-                    .await
-                    .expect("shutdown closes admission and stops the blocked router");
-                let router_stopped = *router_stopped_rx.borrow();
-                let (state, generation) =
-                    read_request_state_and_generation(&user_access, target_id).await;
-                let destination = match (state.as_deref(), generation) {
-                    (Some("pending"), None) => "undispatched",
-                    (_, Some(1)) => "routed_executor",
-                    (_, Some(gen)) if gen > 1 => "newest_executor",
-                    other => panic!("unexpected target state after shutdown: {other:?}"),
-                };
-                (destination, router_stopped)
-            }
-            "nothing" => {
-                let (state, generation) =
-                    read_request_state_and_generation(&user_access, target_id).await;
-                let router_stopped = *router_stopped_rx.borrow();
-                held.release();
-                runtime.shutdown().await.expect("the runtime stops cleanly");
-                let destination = match (state.as_deref(), generation) {
-                    (Some("pending"), None) => "undispatched",
-                    (_, Some(1)) => "routed_executor",
-                    (_, Some(gen)) if gen > 1 => "newest_executor",
-                    other => panic!("unexpected target state while blocked: {other:?}"),
-                };
-                (destination, router_stopped)
-            }
-            other => panic!("unmodeled blocked dispatch event {other}"),
-        };
-        case.check(
-            gents_lean_vocab::families::router_dispatch_blocked_dispatch::BlockedDispatch {
-                destination: destination.to_owned(),
-                router_stopped,
-            },
-        );
+    for index in 0..FILLED_AGENT_REQUESTS {
+        let mut routed = request(Some(&busy_did), &format!("busy-session-{index}"));
+        routed.request_id = format!("busy-request-{index}");
+        routed.node_did = node_did.clone();
+        request_tx.send(Ok(routed)).await.unwrap();
     }
+    let mut routed = request(Some(&idle_did), "idle-session");
+    routed.request_id = "idle-request".to_owned();
+    routed.node_did = node_did.clone();
+    request_tx.send(Ok(routed)).await.unwrap();
+
+    let router_node = node.clone();
+    let router_node_did = node_did.clone();
+    let router = tokio::spawn(async move {
+        super::super::router::run_router_with_watcher(RouterInputs {
+            node: router_node,
+            node_did: router_node_did,
+            watcher: ScriptedWatcher::new(request_rx),
+            active_snapshot_rx: active_rx,
+            shutdown: shutdown_rx,
+            admission_gate: gate,
+            runtime_status: status,
+            runtime_snapshot_observer: None,
+            unresolved_session_bound: UNRESOLVED_SESSION_ATTEMPT_BOUND,
+        })
+        .await
+    });
+
+    let dispatched = tokio::time::timeout(STALL_CEILING, idle_rx.recv())
+        .await
+        .expect("the router stopped behind the busy agent's backlog")
+        .expect("the idle agent's queue closed");
+    assert_eq!(dispatched.request_id, "idle-request");
+    let mut backlog = 0;
+    while busy_rx.try_recv().is_some() {
+        backlog += 1;
+    }
+    assert_eq!(backlog, FILLED_AGENT_REQUESTS);
+
+    shutdown_tx.send(true).unwrap();
+    tokio::time::timeout(STALL_CEILING, router)
+        .await
+        .expect("router stops on shutdown")
+        .unwrap()
+        .unwrap();
+    status_owner.close().await.unwrap();
+    node.shutdown().await.expect("node shutdown");
 }
 
 #[tokio::test]
@@ -618,7 +393,7 @@ async fn router_generation_write_failure_closes_admission_before_dequeue_or_disp
     let node = db.node.clone();
     let node_did = db.node_identity.did().to_owned();
     let agent_did = binding.agent_did;
-    let (dispatcher, mut executor_rx) = mpsc::channel(1);
+    let (dispatcher, mut executor_rx) = request_queue();
     let snapshot = routed_snapshot(1, &agent_did, dispatcher);
     let (_active_tx, active_rx) = watch::channel(snapshot.clone());
     let (_shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -675,7 +450,7 @@ async fn router_generation_write_failure_closes_admission_before_dequeue_or_disp
         0,
         "router dequeued a request before its generation was durably acknowledged"
     );
-    assert!(executor_rx.try_recv().is_err(), "request reached executor");
+    assert!(executor_rx.try_recv().is_none(), "request reached executor");
     status_owner.close().await.unwrap();
     node.shutdown().await.expect("node shutdown");
 }
@@ -901,7 +676,7 @@ struct UnhealthyRouting {
     status_owner: crate::runtime::status::RuntimeStatusOwner,
     _active_tx:
         watch::Sender<Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>>,
-    executor_rx: mpsc::Receiver<AgentRequest>,
+    executor_rx: RequestReceiver,
 }
 
 async fn start_unhealthy_routing(tag: &str) -> UnhealthyRouting {
@@ -965,7 +740,7 @@ async fn start_routing_mode(tag: &str, mode: RoutingMode, supervised: bool) -> U
             .with_identity_binding_for_test(binding)
             .build_with_identity_arc_for_test(root.clone()),
     );
-    let (dispatcher, executor_rx) = mpsc::channel(1);
+    let (dispatcher, executor_rx) = request_queue();
     let mut snapshot = Arc::try_unwrap(routed_snapshot_with_agent(
         1,
         resolved.agent.clone(),
@@ -1476,7 +1251,7 @@ async fn run_router_marks_serving_only_once_the_gate_is_open() {
     let node_did = db.node_identity.did().to_owned();
     let (status_owner, runtime_status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(db.node.clone(), node_did.clone());
-    let (dispatcher, _executor_rx) = mpsc::channel(1);
+    let (dispatcher, _executor_rx) = request_queue();
     let (_active_tx, active_rx) =
         watch::channel(routed_snapshot(1, "did:key:serving-mark-agent", dispatcher));
     let gate = RuntimeAdmissionGate::closed();

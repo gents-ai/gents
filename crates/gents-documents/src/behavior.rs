@@ -45,6 +45,10 @@ pub struct Agent {
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
     #[schemars(transform = crate::accepts_null)]
     pub tags: Vec<String>,
+    /// Requests this Agent works on at once per level; unset takes the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub request_workers: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub created_at: Option<String>,
@@ -56,6 +60,15 @@ impl Agent {
             agent_did: self.agent_did.clone(),
             creation_nonce: self.creation_nonce.clone(),
         }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.request_workers.is_none_or(|workers| workers >= 1),
+            "Agent {} request_workers must be at least 1",
+            self.agent_did
+        );
+        Ok(())
     }
 
     pub fn reference_violations(&self, refs: &ConfigReferences) -> Vec<String> {
@@ -101,6 +114,7 @@ pub async fn load_agent_record(
             .field(fields::INFERENCE_PROFILE_ID)
             .field(fields::ENABLED)
             .field(fields::TAGS)
+            .field(fields::REQUEST_WORKERS)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::AGENT_DID, agent_did).and(Filter::eq(fields::NODE_DID, node_did)))
@@ -138,6 +152,7 @@ pub(crate) async fn list_agent_records(
             .field(fields::INFERENCE_PROFILE_ID)
             .field(fields::ENABLED)
             .field(fields::TAGS)
+            .field(fields::REQUEST_WORKERS)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::NODE_DID, node_did))

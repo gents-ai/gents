@@ -3,26 +3,22 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use futures::FutureExt;
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{watch, Mutex};
 use tokio::task::JoinSet;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::startup_readiness::{BuildOutcome, BuildStanding};
+use gents_automation::triggers::request_queue::{request_queue, RequestReceiver};
 use gents_automation::triggers::runtime_snapshot::{AgentDispatcher, ResolvedRuntimeSnapshot};
-use gents_protocol::row::AgentRequest;
 use gents_tools::surface::AgentWithTools;
 use gents_tools::surface::ToolSurface;
 
 use rapidhash::{HashMapExt, RapidHashMap};
 
-/// Bounds requests buffered for one worker level and applies backpressure to
-/// dispatch.
-const AGENT_EXECUTOR_QUEUE_CAPACITY: usize = 32;
-
 /// An Agent's worker levels and the most workers of each (Lean
-/// `WorkerLevels.levels`, `WorkerLevels.levelWorkers`), never sized from a
+/// `WorkerLevels.levels`, `WorkerLevels.resolveLevelWorkers`), never sized from a
 /// backend: model calls take their backend's admission permit per call. A
 /// level starts one worker and builds another while all of its workers run
 /// requests.
@@ -33,12 +29,19 @@ pub(super) struct WorkerLayout {
 }
 
 impl WorkerLayout {
-    pub(super) const AGENT: Self = Self {
-        levels: 3,
-        level_workers: 8,
-    };
+    pub(super) const DEFAULT_LEVEL_WORKERS: usize = 16;
 
-    fn workers(self) -> usize {
+    pub(super) fn for_agent(request_workers: Option<usize>) -> Self {
+        Self {
+            levels: 3,
+            level_workers: match request_workers {
+                Some(workers) if workers > 0 => workers,
+                _ => Self::DEFAULT_LEVEL_WORKERS,
+            },
+        }
+    }
+
+    pub(super) fn workers(self) -> usize {
         self.levels * self.level_workers
     }
 }
@@ -58,7 +61,6 @@ pub(super) struct AgentSlot {
     pub(super) executor_capacity: usize,
     #[cfg(test)]
     pub(super) worker_task_count: usize,
-    pub(super) queue_capacity: usize,
     pub(super) generation: u64,
     standing: Arc<std::sync::Mutex<BuildStanding>>,
 }
@@ -205,7 +207,7 @@ pub(super) struct SlotConfig {
 
 #[derive(Clone)]
 struct SlotRuntime {
-    request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+    request_rx: Arc<Mutex<RequestReceiver>>,
     capacity: Arc<WorkerCapacity>,
     shutdown: watch::Receiver<bool>,
     state_rx: watch::Receiver<AgentSlotState>,
@@ -224,7 +226,7 @@ where
     F: Fn(
             AgentWithTools,
             Arc<ToolSurface>,
-            Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+            Arc<Mutex<RequestReceiver>>,
             Arc<WorkerCapacity>,
             u64,
             watch::Receiver<bool>,
@@ -255,7 +257,7 @@ where
                     retry_policy: retry_policy.clone(),
                     failure_policy: failure_policy.clone(),
                 },
-                WorkerLayout::AGENT,
+                WorkerLayout::for_agent(agent_config.agent.request_workers),
                 runner.clone(),
                 shutdown.clone(),
             ),
@@ -276,7 +278,7 @@ where
     F: Fn(
             AgentWithTools,
             Arc<ToolSurface>,
-            Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+            Arc<Mutex<RequestReceiver>>,
             Arc<WorkerCapacity>,
             u64,
             watch::Receiver<bool>,
@@ -314,7 +316,7 @@ where
     F: Fn(
             AgentWithTools,
             Arc<ToolSurface>,
-            Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+            Arc<Mutex<RequestReceiver>>,
             Arc<WorkerCapacity>,
             u64,
             watch::Receiver<bool>,
@@ -332,14 +334,12 @@ where
         retry_policy,
         failure_policy,
     } = slot;
-    let (mut senders, receivers): (Vec<_>, Vec<_>) = (0..=layout.levels)
-        .map(|_| mpsc::channel(AGENT_EXECUTOR_QUEUE_CAPACITY))
-        .unzip();
+    let (mut senders, receivers): (Vec<_>, Vec<_>) =
+        (0..=layout.levels).map(|_| request_queue()).unzip();
     let auxiliary = senders
         .pop()
         .expect("the auxiliary lane follows the levels");
     let dispatcher = AgentDispatcher::new(senders, auxiliary);
-    let queue_capacity = dispatcher.max_capacity();
     let (state_tx, state_rx) = watch::channel(AgentSlotState::Active);
     let agent_fingerprint = agent_config.slot_fingerprint();
     let tool_surface_fingerprint = format!("{tool_surface:?}");
@@ -378,7 +378,6 @@ where
         #[cfg(test)]
         worker_task_count: layout.levels + 1,
         standing,
-        queue_capacity,
         generation,
     }
 }
@@ -404,7 +403,7 @@ where
     F: Fn(
             AgentWithTools,
             Arc<ToolSurface>,
-            Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+            Arc<Mutex<RequestReceiver>>,
             Arc<WorkerCapacity>,
             u64,
             watch::Receiver<bool>,
@@ -546,7 +545,7 @@ where
     F: Fn(
             AgentWithTools,
             Arc<ToolSurface>,
-            Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+            Arc<Mutex<RequestReceiver>>,
             Arc<WorkerCapacity>,
             u64,
             watch::Receiver<bool>,
@@ -562,7 +561,6 @@ where
         agent_did = %agent_did,
         levels = layout.levels,
         level_workers = layout.level_workers,
-        queue_capacity = AGENT_EXECUTOR_QUEUE_CAPACITY,
         "agent executor worker pool starting"
     );
     let mut workers = JoinSet::new();

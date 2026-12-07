@@ -31,8 +31,6 @@ pub(in crate::runtime::agent) struct RuntimeAdmissionGate {
     state: Arc<RwLock<bool>>,
     changed: watch::Sender<bool>,
     #[cfg(test)]
-    entered: Arc<tokio::sync::Notify>,
-    #[cfg(test)]
     dispatch_attempted: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 }
 
@@ -42,8 +40,6 @@ impl RuntimeAdmissionGate {
         Self {
             state: Arc::new(RwLock::new(false)),
             changed,
-            #[cfg(test)]
-            entered: Arc::new(tokio::sync::Notify::new()),
             #[cfg(test)]
             dispatch_attempted: None,
         }
@@ -64,8 +60,7 @@ impl RuntimeAdmissionGate {
     }
 
     pub(in crate::runtime::agent) async fn close(&self) {
-        // Announce closure before waiting for in-progress routing admissions;
-        // a blocked executor-queue send selects on this watch.
+        // Announce closure before waiting for in-progress routing admissions.
         self.changed.send_replace(false);
         *self.state.write().await = false;
     }
@@ -93,8 +88,6 @@ impl RuntimeAdmissionGate {
         if !*guard {
             return None;
         }
-        #[cfg(test)]
-        self.entered.notify_one();
         Some(guard)
     }
 
@@ -105,11 +98,6 @@ impl RuntimeAdmissionGate {
     #[cfg(test)]
     pub(super) async fn is_open(&self) -> bool {
         *self.state.read().await
-    }
-
-    #[cfg(test)]
-    pub(super) async fn wait_for_entry_for_test(&self) {
-        self.entered.notified().await;
     }
 }
 
@@ -375,42 +363,32 @@ where
                 if let Some(dispatch_attempted) = &admission_gate.dispatch_attempted {
                     let _ = dispatch_attempted.send(request.request_id.clone());
                 }
-                let permit = tokio::select! {
-                    biased;
-                    changed = admission_changed.changed() => {
-                        if changed.is_err() || !*admission_changed.borrow_and_update() {
-                            return Ok(());
-                        }
+                match admission_changed.has_changed() {
+                    Ok(false) => {}
+                    Ok(true) if *admission_changed.borrow_and_update() => {
                         pending_request = Some(request);
                         continue;
                     }
-                    changed = shutdown.changed() => {
-                        if changed.is_err() || *shutdown.borrow_and_update() {
-                            return Ok(());
-                        }
+                    _ => return Ok(()),
+                }
+                match shutdown.has_changed() {
+                    Ok(false) => {}
+                    Ok(true) if !*shutdown.borrow_and_update() => {
                         pending_request = Some(request);
                         continue;
                     }
-                    changed = active_snapshot_rx.changed() => {
-                        if changed.is_err() {
-                            return Ok(());
-                        }
-                        pending_request = Some(request);
-                        continue;
-                    }
-                    permit = dispatcher.for_request(&request).reserve() => permit,
-                };
-                let permit = permit.map_err(|_| {
-                    anyhow!(
-                        "executor queue for agent {} closed unexpectedly",
-                        resolution.agent_did
-                    )
-                })?;
-                if active_snapshot_rx.has_changed().unwrap_or(false) {
+                    _ => return Ok(()),
+                }
+                if active_snapshot_rx.has_changed().unwrap_or(true) {
                     pending_request = Some(request);
                     continue;
                 }
-                permit.send(request);
+                if dispatcher.for_request(&request).send(request).is_err() {
+                    return Err(anyhow!(
+                        "executor queue for agent {} closed unexpectedly",
+                        resolution.agent_did
+                    ));
+                }
             }
             EffectiveAgentAdmission::Unavailable {
                 public_reason,

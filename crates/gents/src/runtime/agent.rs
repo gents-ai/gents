@@ -686,6 +686,10 @@ pub(crate) fn agent_config_from_documents(
         max_invalid_tool_calls,
         repeated_tool_failure_limit,
         max_request_retries,
+        request_workers: agent_config
+            .request_workers
+            .map(usize::try_from)
+            .transpose()?,
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),

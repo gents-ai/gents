@@ -9,12 +9,12 @@ use tracing::Instrument;
 use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::status::RuntimeStatusHandle;
+use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot;
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use gents_inference::admission::AdmissionRegistry;
 use gents_protocol::node_readiness::ReconcilePhase;
-use gents_protocol::row::AgentRequest;
 use gents_tools::surface::AgentWithTools;
 use gents_tools::surface::ToolSurface;
 
@@ -140,7 +140,7 @@ where
     F: Fn(
             AgentWithTools,
             Arc<ToolSurface>,
-            Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+            Arc<Mutex<RequestReceiver>>,
             Arc<WorkerCapacity>,
             u64,
             watch::Receiver<bool>,
@@ -190,15 +190,10 @@ where
             .iter()
             .map(|(agent_did, slot)| (agent_did.clone(), slot.executor_capacity))
             .collect();
-        let executor_queue_capacities = active_slots
-            .iter()
-            .map(|(agent_did, slot)| (agent_did.clone(), slot.queue_capacity))
-            .collect();
         let current_snapshot = Arc::new(resolved_snapshot.activate_with_executor_metadata(
             1,
             dispatchers,
             executor_capacities,
-            executor_queue_capacities,
         ));
         let placement = Arc::new(PlacementFence::new(
             &current_snapshot.placement_basis,
@@ -443,7 +438,13 @@ where
                         retry_policy: self.retry_policy.clone(),
                         failure_policy: self.slot_failure_policy.clone(),
                     },
-                    WorkerLayout::AGENT,
+                    WorkerLayout::for_agent(
+                        resolved_snapshot
+                            .agent_with_tools(agent_did)
+                            .expect("validated runnable/tool-configuration keyset parity")
+                            .agent
+                            .request_workers,
+                    ),
                     self.runner.clone(),
                     shutdown.clone(),
                 ),
@@ -453,7 +454,6 @@ where
         let runnable_agent_dids = resolved_snapshot.agents.keys().cloned().collect::<Vec<_>>();
         let mut dispatchers = RapidHashMap::new();
         let mut executor_capacities = RapidHashMap::new();
-        let mut executor_queue_capacities = RapidHashMap::new();
         for agent_did in &runnable_agent_dids {
             let slot = staged
                 .get(agent_did)
@@ -461,13 +461,11 @@ where
                 .expect("validated recreation plan owns every runnable slot");
             dispatchers.insert(agent_did.clone(), slot.dispatcher.clone());
             executor_capacities.insert(agent_did.clone(), slot.executor_capacity);
-            executor_queue_capacities.insert(agent_did.clone(), slot.queue_capacity);
         }
         let next_snapshot = Arc::new(resolved_snapshot.activate_with_executor_metadata(
             generation,
             dispatchers,
             executor_capacities,
-            executor_queue_capacities,
         ));
         if active_snapshot_tx.is_closed() {
             drop(next_snapshot);
