@@ -19,7 +19,7 @@ end Pack.Operations
 
 namespace Pack.CorePacks
 
-deriving instance Lean.ToJson for CorePack, Origin, Wiring, Release, InterfaceAdmission,
+deriving instance Lean.ToJson for StarterProfile, Origin, Wiring, Release, InterfaceAdmission,
   UpdateDecision, ProfileState, SlotBinding, EnableRoute
 
 attribute [conformance_function] approvalRequired initWiring enabledWiring updateDecision

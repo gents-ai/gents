@@ -276,7 +276,7 @@ async fn install_core_packs(
     archives: gents::core_packs::Archives<'_>,
 ) -> Result<()> {
     use gents::core_packs::{apply, resolve, Consent, CorePackTarget};
-    use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, CorePack};
+    use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, StarterBundle};
     use gents_pack::pack::plugin_wire::{HeldUser, WireSigners};
 
     if spec.core_packs.is_empty() {
@@ -300,21 +300,29 @@ async fn install_core_packs(
         registry: None,
         enable_with: "the eval definition's subject core_packs".to_owned(),
     };
+    let bundle = StarterBundle::embedded();
     for coordinate in &spec.core_packs {
-        let pack = CorePack::of_coordinate(coordinate)
+        let pack = bundle
+            .by_coordinate(coordinate)
             .with_context(|| format!("{coordinate} is not a core pack"))?;
-        let source = resolve(home.path(), pack, archives, None).await?;
-        apply(&target, &source, init_wiring(pack), Consent::Init)
+        let source = resolve(home.path(), pack.coordinate, archives, None).await?;
+        apply(&target, &source, init_wiring(pack.profile), Consent::Init)
             .await
             .with_context(|| format!("installing core pack {coordinate} on the trial subject"))?;
     }
     for coordinate in &spec.enabled_core_packs {
-        let pack = CorePack::of_coordinate(coordinate)
+        let pack = bundle
+            .by_coordinate(coordinate)
             .with_context(|| format!("{coordinate} is not a core pack"))?;
-        let source = resolve(home.path(), pack, archives, None).await?;
-        apply(&target, &source, enabled_wiring(pack), Consent::Explicit)
-            .await
-            .with_context(|| format!("enabling core pack {coordinate} on the trial subject"))?;
+        let source = resolve(home.path(), pack.coordinate, archives, None).await?;
+        apply(
+            &target,
+            &source,
+            enabled_wiring(pack.profile),
+            Consent::Explicit,
+        )
+        .await
+        .with_context(|| format!("enabling core pack {coordinate} on the trial subject"))?;
     }
     Ok(())
 }

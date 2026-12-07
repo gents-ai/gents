@@ -8,3 +8,7 @@ description = "The core pack archives a Gents release carries"
 build = "build.rs"
 
 [dependencies]
+serde = { workspace = true }
+
+[build-dependencies]
+serde_json = { workspace = true }

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use gents_pack::pack::core_packs::{self, CorePack, Origin, Wiring};
+use gents_pack::pack::core_packs::{self, Origin, Wiring};
 use gents_pack::pack::plugin_wire::WireSigners;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
@@ -48,26 +48,23 @@ pub struct CorePackTarget<'a> {
     pub enable_with: String,
 }
 
-/// The archive of `pack` that `archives` carries.
-pub fn release_archive<'a>(archives: Archives<'a>, pack: CorePack) -> Option<&'a [u8]> {
+/// The archive of the pack `coordinate` that `archives` carries.
+pub fn release_archive<'a>(archives: Archives<'a>, coordinate: &str) -> Option<&'a [u8]> {
     archives
         .iter()
-        .find(|(coordinate, _)| *coordinate == pack.coordinate())
+        .find(|(carried, _)| *carried == coordinate)
         .map(|(_, bytes)| *bytes)
 }
 
-pub fn not_carried(pack: CorePack) -> String {
-    format!(
-        "this build carries no {} archive; a build made with `make core-packs` does",
-        pack.coordinate()
-    )
+pub fn not_carried(coordinate: &str) -> String {
+    format!("this build carries no {coordinate} archive; a build made with `make core-packs` does")
 }
 
 /// The archive one core pack is left from: the home's installed copy, or
 /// the release's, imported into the home's pack store. Resolved from the
 /// home's files alone, before the caller opens the node's store.
 pub struct CorePackSource {
-    pack: CorePack,
+    coordinate: String,
     installed: bool,
     origin: Origin,
     source: gents_pack::pack::resolved_pack::ResolvedPack,
@@ -76,17 +73,16 @@ pub struct CorePackSource {
 
 pub async fn resolve(
     home: &Path,
-    pack: CorePack,
+    coordinate: &str,
     archives: Archives<'_>,
     registry: Option<&str>,
 ) -> Result<CorePackSource> {
-    let coordinate = pack.coordinate();
     let installed = gents_pack::pack::read_home_install(home, coordinate)?;
     let (digest, origin) = match &installed {
         Some(record) => (record.digest.clone(), Origin::Other),
         None => {
-            let bytes = release_archive(archives, pack)
-                .with_context(|| not_carried(pack))?
+            let bytes = release_archive(archives, coordinate)
+                .with_context(|| not_carried(coordinate))?
                 .to_vec();
             let store = home.to_owned();
             let stored = tokio::task::spawn_blocking(move || {
@@ -105,7 +101,7 @@ pub async fn resolve(
         gents_pack::pack::resolved_pack::resolve_pack_source(&digest, registry, home).await?;
     let requested = gents_pack::pack::plugin_wire::requested_authority(source.manifest(), &[])?;
     Ok(CorePackSource {
-        pack,
+        coordinate: coordinate.to_owned(),
         installed: installed.is_some(),
         origin,
         source,
@@ -129,13 +125,13 @@ pub async fn apply(
         ..
     } = *target;
     let CorePackSource {
-        pack,
+        ref coordinate,
         installed,
         origin,
         ref source,
         ref requested,
     } = *resolved;
-    let coordinate = pack.coordinate();
+    let coordinate = coordinate.as_str();
     let root_agents = gents_pack::pack::listed_root_agents(source, owner)?;
     let grants =
         requested.as_array().is_some_and(|asks| !asks.is_empty()) || !root_agents.is_empty();

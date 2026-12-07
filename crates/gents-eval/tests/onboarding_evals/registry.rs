@@ -6,7 +6,7 @@ use gents_documents::{EvalCapture, EvalDefinition};
 use gents_eval::checks::CheckRegistry;
 use gents_eval::runner::subject_binding::SubjectAgent;
 use gents_eval::runner::{CaptureResult, ScriptedExecutor};
-use gents_pack::pack::core_packs::CorePack;
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_pack::pack::{load_pack_config, PackInstallOptions, PackManifest};
 use serde_json::Value;
 
@@ -175,10 +175,8 @@ fn every_registered_suite_validates_and_uses_shipped_checks() {
 /// suite may turn on one init leaves off, and nothing else.
 #[test]
 fn every_suite_installs_every_core_pack_init_installs() {
-    let expected: Vec<String> = CorePack::ALL
-        .iter()
-        .map(|pack| pack.coordinate().to_owned())
-        .collect();
+    let bundle = StarterBundle::embedded();
+    let expected = bundle.coordinates();
     let suites = suites();
     assert!(!suites.is_empty());
     for suite in suites {
@@ -189,13 +187,13 @@ fn every_suite_installs_every_core_pack_init_installs() {
             suite.id
         );
         for pack in &subject.enabled_core_packs {
-            let pack = CorePack::of_coordinate(pack).unwrap();
+            let pack = bundle.by_coordinate(pack).unwrap();
             assert_ne!(
-                gents_pack::pack::core_packs::init_wiring(pack),
-                gents_pack::pack::core_packs::enabled_wiring(pack),
+                gents_pack::pack::core_packs::init_wiring(pack.profile),
+                gents_pack::pack::core_packs::enabled_wiring(pack.profile),
                 "{}: {} is already on as init leaves it",
                 suite.id,
-                pack.coordinate()
+                pack.coordinate
             );
         }
     }

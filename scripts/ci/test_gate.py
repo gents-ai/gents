@@ -234,6 +234,20 @@ class Selection(unittest.TestCase):
         self.assertTrue(select("crates/gents-pack/src/lib.rs")["core_packs"])
         self.assertFalse(select("crates/gents-cli/src/lib.rs")["core_packs"])
 
+    def test_the_starter_bundle_manifest_selects_core_packs_its_crate_and_the_lockstep_check(self):
+        selection = select(gate.STARTER_BUNDLE)
+        self.assertTrue(selection["core_packs"])
+        self.assertFalse(selection["everything"])
+        self.assertEqual(selection["affected"], select("crates/gents-core-packs/build.rs")["affected"])
+        self.assertIn("gents-pack", selection["affected"])
+        self.assertEqual(
+            gate.classify(gate.STARTER_BUNDLE, MEMBERS), {"core-packs", "crate:gents-core-packs", "ts"}
+        )
+        self.assertIn("ts-packages", gate.plan([gate.STARTER_BUNDLE], MEMBERS)["jobs"])
+        self.assertTrue((gate.ROOT / gate.STARTER_BUNDLE).is_file())
+        workflow = (gate.ROOT / ".github/workflows/core-packs.yml").read_text()
+        self.assertIn(f'- "{gate.STARTER_BUNDLE}"', workflow)
+
     def test_a_workflow_only_change_runs_only_the_jobs_every_event_runs(self):
         selection = select(".github/workflows/core-packs.yml")
         self.assertEqual(selection["jobs"], [])

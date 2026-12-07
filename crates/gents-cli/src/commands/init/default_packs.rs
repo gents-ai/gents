@@ -2,48 +2,16 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use gents::core_packs::{not_carried, release_archive, Archives, Consent, CorePackTarget};
-use gents_pack::pack::core_packs::{self, CorePack, EnableRoute, Wiring};
+use gents_pack::pack::core_packs::{self, EnableRoute, StarterBundle, StarterPack, Wiring};
 use gents_store::local::home::SETUP_UNFINISHED_FILE_NAME;
 use serde_json::{json, Value};
 
 use crate::cli::ScopeArgs;
 use crate::commands::pack as command;
 
-/// What a core pack is for and what the Engineer lacks without it, as the
-/// init notice, `gents config pack starter` and the desktop's card say it.
-fn describe(pack: CorePack) -> (&'static str, &'static str) {
-    match pack {
-        CorePack::PackBuilder => (
-            "skills for building and sharing packs",
-            "Without it the Engineer has no guide for packaging what it builds.",
-        ),
-        CorePack::Web => (
-            "searching and reading the web",
-            "Without it the Engineer cannot search or read the web.",
-        ),
-        CorePack::DynamicWorkflows => (
-            "workflows that put several agents on one job",
-            "Without it the Engineer cannot run workflows.",
-        ),
-        CorePack::Charts => (
-            "charts on the pages it builds",
-            "Without it the Engineer's pages have no charts.",
-        ),
-        CorePack::DataTables => (
-            "data tables on the pages it builds",
-            "Without it the Engineer's pages have no data tables.",
-        ),
-        CorePack::Script => (
-            "short scripts over its own tools: waiting, trying logic, bulk changes",
-            "Without it the Engineer makes every tool call one at a time.",
-        ),
-    }
-}
-
-fn enable_command(home: &Path, pack: CorePack) -> String {
+fn enable_command(home: &Path, coordinate: &str) -> String {
     format!(
-        "gents config pack starter --enable {} --home {}",
-        pack.coordinate(),
+        "gents config pack starter --enable {coordinate} --home {}",
         home.display()
     )
 }
@@ -58,11 +26,11 @@ fn stop_the_node(home: &Path, then: &str) -> String {
 }
 
 /// The core pack `name` names, written `ns/name` or `name`.
-pub(crate) fn core_pack(home: &Path, name: &str) -> Result<CorePack> {
-    CorePack::of_coordinate(name).with_context(|| {
+pub(crate) fn core_pack(bundle: StarterBundle, home: &Path, name: &str) -> Result<StarterPack> {
+    bundle.by_coordinate(name).with_context(|| {
         format!(
             "{name} is not one of the Engineer's core packs ({}). Install any other pack with: gents config pack install {name} --home {}",
-            CorePack::ALL.map(CorePack::coordinate).join(", "),
+            bundle.coordinates().join(", "),
             home.display()
         )
     })
@@ -86,18 +54,20 @@ pub(crate) struct MissingCorePackArchives {
     remedy: &'static str,
 }
 
-/// Lean `Pack.CorePacks.refuseInit`, applied to the archives this build carries.
+/// Lean `Pack.CorePacks.refuseInit`, applied to the archives this build
+/// carries of `bundle`'s packs.
 pub(crate) fn admit_init(
+    bundle: StarterBundle,
     archives: Archives<'_>,
     entry: InitEntryPoint,
     fresh: bool,
     engineer: bool,
     defaults: bool,
 ) -> Result<(), MissingCorePackArchives> {
-    let missing: Vec<_> = CorePack::ALL
+    let missing: Vec<_> = bundle
+        .coordinates()
         .into_iter()
-        .filter(|&pack| release_archive(archives, pack).is_none())
-        .map(CorePack::coordinate)
+        .filter(|coordinate| release_archive(archives, coordinate).is_none())
         .collect();
     if !core_packs::refuse_init(fresh, engineer, defaults, missing.is_empty()) {
         return Ok(());
@@ -135,7 +105,7 @@ async fn release(access: gents_store::config_client::ConfigAccess) {
     }
 }
 
-/// Installs the core packs `archives` carries into the fresh home `home` for
+/// Installs `bundle`'s packs from `archives` into the fresh home `home` for
 /// its Engineer `engineer`, each left as Lean `initWiring` says. Installing
 /// Gents is the consent to what they request, so nothing is asked. A pack
 /// that cannot be installed is reported with the command that installs it
@@ -143,23 +113,21 @@ async fn release(access: gents_store::config_client::ConfigAccess) {
 pub(crate) async fn install(
     home: &Path,
     engineer: &str,
+    bundle: StarterBundle,
     archives: Archives<'_>,
     registry: Option<&str>,
 ) -> Value {
-    install_each(home, engineer, archives, &CorePack::ALL, registry).await
+    install_each(home, engineer, archives, bundle.packs(), registry).await
 }
 
 /// Records that `home`'s setup still has its core packs to install. Written
 /// before init finishes the home's settings and removed by
 /// [`record_installed`], so a setup stopped in between is found by
 /// `gents_store::local::home::unfinished_setup`.
-pub(crate) fn record_installing(home: &Path) -> Result<()> {
+pub(crate) fn record_installing(home: &Path, bundle: StarterBundle) -> Result<()> {
     let record = home.join(SETUP_UNFINISHED_FILE_NAME);
-    std::fs::write(
-        &record,
-        serde_json::to_vec(&CorePack::ALL.map(CorePack::coordinate))?,
-    )
-    .with_context(|| format!("recording setup progress in {}", record.display()))
+    std::fs::write(&record, serde_json::to_vec(&bundle.coordinates())?)
+        .with_context(|| format!("recording setup progress in {}", record.display()))
 }
 
 pub(crate) fn record_installed(home: &Path) -> Result<()> {
@@ -172,12 +140,12 @@ pub(crate) fn record_installed(home: &Path) -> Result<()> {
     }
 }
 
-/// The core packs `home` has no install record of.
-pub(crate) fn not_installed(home: &Path) -> Result<Vec<CorePack>> {
+/// The packs of `bundle` that `home` has no install record of.
+pub(crate) fn not_installed(home: &Path, bundle: StarterBundle) -> Result<Vec<StarterPack>> {
     let mut missing = Vec::new();
-    for pack in CorePack::ALL {
-        if gents_pack::pack::read_home_install(home, pack.coordinate())?.is_none() {
-            missing.push(pack);
+    for pack in bundle.packs() {
+        if gents_pack::pack::read_home_install(home, pack.coordinate)?.is_none() {
+            missing.push(*pack);
         }
     }
     Ok(missing)
@@ -188,10 +156,11 @@ pub(crate) fn not_installed(home: &Path) -> Result<Vec<CorePack>> {
 /// The home's own store is opened, so its node is stopped first.
 pub(crate) async fn install_missing(
     home: &Path,
+    bundle: StarterBundle,
     archives: Archives<'_>,
     registry: Option<&str>,
 ) -> Result<Value> {
-    let missing = not_installed(home)?;
+    let missing = not_installed(home, bundle)?;
     if missing.is_empty() {
         return Ok(json!({"installed": [], "not_installed": []}));
     }
@@ -213,21 +182,22 @@ async fn install_each(
     home: &Path,
     engineer: &str,
     archives: Archives<'_>,
-    packs: &[CorePack],
+    packs: &[StarterPack],
     registry: Option<&str>,
 ) -> Value {
     eprintln!("\nThe Engineer starts with the core packs this release carries:");
-    for &pack in packs {
-        eprintln!("  {}: {}", pack.coordinate(), describe(pack).0);
+    for pack in packs {
+        eprintln!("  {}: {}", pack.coordinate, pack.purpose);
     }
     let mut installed = Vec::new();
     let mut not_installed = Vec::new();
-    for &pack in packs {
-        let wiring = core_packs::init_wiring(pack);
+    for pack in packs {
+        let coordinate = pack.coordinate;
+        let wiring = core_packs::init_wiring(pack.profile);
         match apply(
             home,
             engineer,
-            pack,
+            coordinate,
             archives,
             wiring,
             Consent::Init,
@@ -235,27 +205,25 @@ async fn install_each(
         )
         .await
         {
-            Ok(mut report) if wiring != core_packs::enabled_wiring(pack) => {
-                let command = enable_command(home, pack);
+            Ok(mut report) if wiring != core_packs::enabled_wiring(pack.profile) => {
+                let command = enable_command(home, coordinate);
                 eprintln!(
-                    "  installed {}, not turned on for the Engineer. Turn it on with: {command}",
-                    pack.coordinate()
+                    "  installed {coordinate}, not turned on for the Engineer. Turn it on with: {command}"
                 );
                 report["enable_with"] = command.into();
                 installed.push(report);
             }
             Ok(report) => {
-                eprintln!("  installed {}", pack.coordinate());
+                eprintln!("  installed {coordinate}");
                 installed.push(report);
             }
             Err(error) => {
-                let command = enable_command(home, pack);
+                let command = enable_command(home, coordinate);
                 eprintln!(
-                    "  {} was not installed: {error:#}. Install it later with: {command}",
-                    pack.coordinate()
+                    "  {coordinate} was not installed: {error:#}. Install it later with: {command}"
                 );
                 not_installed.push(json!({
-                    "pack": pack.coordinate(),
+                    "pack": coordinate,
                     "reason": format!("{error:#}"),
                     "install_with": command,
                 }));
@@ -287,8 +255,8 @@ pub(crate) struct PackStatus {
 pub(crate) enum PackState {
     /// Installed and on the Engineer as Lean `enabledWiring` leaves it.
     Installed,
-    /// Installed and not on the Engineer as enabling leaves it: dynamic
-    /// workflows after init.
+    /// Installed and not on the Engineer as enabling leaves it: an
+    /// `opt_in_dynamic` pack after init.
     NotEnabled,
     /// Not installed, and this build carries its archive.
     Missing,
@@ -424,7 +392,10 @@ fn job_plugins(home: &Path, record: &gents_pack::pack::HomePackInstall) -> Resul
 /// it leaves on the Engineer, or `None` when it is not installed. Read
 /// through whatever serves the home. `None` for a home whose default agent is
 /// not the Engineer.
-async fn engineer_packs(home: &Path) -> Result<Option<Vec<(CorePack, Option<Installed>)>>> {
+async fn engineer_packs(
+    home: &Path,
+    bundle: StarterBundle,
+) -> Result<Option<Vec<(StarterPack, Option<Installed>)>>> {
     let (access, owner) = command::resolve_scope_owner(&scope(home)).await?;
     let read = async {
         let Some(engineer) = engineer_of(&access, &owner).await? else {
@@ -441,8 +412,8 @@ async fn engineer_packs(home: &Path) -> Result<Option<Vec<(CorePack, Option<Inst
         let context = context.context("the Engineer has no Context document")?;
         let tools = tools.context("the Engineer has no Tools document")?;
         let mut packs = Vec::new();
-        for pack in CorePack::ALL {
-            let installed = match gents_pack::pack::read_home_install(home, pack.coordinate())? {
+        for pack in bundle.packs() {
+            let installed = match gents_pack::pack::read_home_install(home, pack.coordinate)? {
                 Some(record) => {
                     let wiring = match job_plugins(home, &record) {
                         Ok(jobs) => Ok(observed_wiring(
@@ -455,7 +426,7 @@ async fn engineer_packs(home: &Path) -> Result<Option<Vec<(CorePack, Option<Inst
                 }
                 None => None,
             };
-            packs.push((pack, installed));
+            packs.push((*pack, installed));
         }
         Ok::<_, anyhow::Error>(Some(packs))
     }
@@ -464,15 +435,15 @@ async fn engineer_packs(home: &Path) -> Result<Option<Vec<(CorePack, Option<Inst
     read
 }
 
-/// Why the plugins of `pack`, installed as `record`, do not run on this
+/// Why the plugins of the pack `coordinate`, installed as `record`, do not run on this
 /// runtime: the first plugin record refused for the release its pack was
 /// built for.
 fn interface_refusal(
     home: &Path,
-    pack: CorePack,
+    coordinate: &str,
     record: &gents_pack::pack::HomePackInstall,
 ) -> Option<String> {
-    let (namespace, _) = gents_pack::pack::registry::split_pack_coordinate(pack.coordinate());
+    let (namespace, _) = gents_pack::pack::registry::split_pack_coordinate(coordinate);
     record.plugins.iter().find_map(|plugin| {
         gents_pack::plugin::store::read_record(home, namespace, &plugin.name)
             .ok()?
@@ -482,25 +453,29 @@ fn interface_refusal(
     })
 }
 
-/// Each core pack as `home` has it, with `archives` the release's. A home
-/// whose default agent is not the Engineer has none.
-pub(crate) async fn status(home: &Path, archives: Archives<'_>) -> Result<Vec<PackStatus>> {
-    let Some(packs) = engineer_packs(home).await? else {
+/// Each pack of `bundle` as `home` has it, with `archives` the release's. A
+/// home whose default agent is not the Engineer has none.
+pub(crate) async fn status(
+    home: &Path,
+    bundle: StarterBundle,
+    archives: Archives<'_>,
+) -> Result<Vec<PackStatus>> {
+    let Some(packs) = engineer_packs(home, bundle).await? else {
         return Ok(Vec::new());
     };
     Ok(packs
         .into_iter()
         .map(|(pack, installed)| {
+            let coordinate = pack.coordinate;
+            let enabled = core_packs::enabled_wiring(pack.profile);
             let (state, version, reason) = match installed {
                 Some((record, Ok(observed))) => {
-                    let reason = interface_refusal(home, pack, &record).or_else(|| {
-                        (!observed.agents_active && core_packs::enabled_wiring(pack).agents_active)
+                    let reason = interface_refusal(home, coordinate, &record).or_else(|| {
+                        (!observed.agents_active && enabled.agents_active)
                             .then(|| "an agent it ships is disabled".to_owned())
                     });
                     (
-                        if on_the_engineer(observed)
-                            == on_the_engineer(core_packs::enabled_wiring(pack))
-                        {
+                        if on_the_engineer(observed) == on_the_engineer(enabled) {
                             PackState::Installed
                         } else {
                             PackState::NotEnabled
@@ -512,7 +487,7 @@ pub(crate) async fn status(home: &Path, archives: Archives<'_>) -> Result<Vec<Pa
                 Some((record, Err(reason))) => {
                     (PackState::Unknown, Some(record.version), Some(reason))
                 }
-                None => match release_archive(archives, pack).map(|bytes| {
+                None => match release_archive(archives, coordinate).map(|bytes| {
                     gents_pack::pack::archive::peek_header(
                         bytes,
                         gents_pack::pack::archive::Bounds::default(),
@@ -520,19 +495,18 @@ pub(crate) async fn status(home: &Path, archives: Archives<'_>) -> Result<Vec<Pa
                 }) {
                     Some(Ok(header)) => (PackState::Missing, Some(header.version), None),
                     Some(Err(error)) => (PackState::Unavailable, None, Some(format!("{error:#}"))),
-                    None => (PackState::Unavailable, None, Some(not_carried(pack))),
+                    None => (PackState::Unavailable, None, Some(not_carried(coordinate))),
                 },
             };
-            let (purpose, without) = describe(pack);
             PackStatus {
-                pack: pack.coordinate(),
-                purpose,
-                without,
+                enable_with: matches!(state, PackState::Missing | PackState::NotEnabled)
+                    .then(|| enable_command(home, coordinate)),
+                pack: pack.coordinate,
+                purpose: pack.purpose,
+                without: pack.without,
                 state,
                 version,
                 reason,
-                enable_with: matches!(state, PackState::Missing | PackState::NotEnabled)
-                    .then(|| enable_command(home, pack)),
             }
         })
         .collect())
@@ -549,7 +523,7 @@ pub(crate) async fn status(home: &Path, archives: Archives<'_>) -> Result<Vec<Pa
 pub(crate) async fn enable(
     home: &Path,
     archives: Archives<'_>,
-    packs: &[CorePack],
+    packs: &[StarterPack],
     registry: Option<&str>,
 ) -> Result<Value> {
     let (access, owner) = command::resolve_scope_owner(&scope(home)).await?;
@@ -558,24 +532,24 @@ pub(crate) async fn enable(
     release(access).await;
     let engineer = engineer?
         .context("this home's default agent is not the Engineer, so it has no core packs")?;
-    for &pack in packs {
-        let installed = gents_pack::pack::read_home_install(home, pack.coordinate())?.is_some();
+    for pack in packs {
+        let installed = gents_pack::pack::read_home_install(home, pack.coordinate)?.is_some();
         if core_packs::enable_route(served, installed) == EnableRoute::StopFirst {
             anyhow::bail!(
                 "{} is not installed on this home, and it is installed as the Engineer through the home's own store, which the running node holds. Nothing was changed. {}",
-                pack.coordinate(),
-                stop_the_node(home, &enable_command(home, pack))
+                pack.coordinate,
+                stop_the_node(home, &enable_command(home, pack.coordinate))
             );
         }
     }
     let mut enabled = Vec::new();
     let mut failed = Vec::new();
-    for &pack in packs {
-        let wiring = core_packs::enabled_wiring(pack);
+    for pack in packs {
+        let wiring = core_packs::enabled_wiring(pack.profile);
         match apply(
             home,
             &engineer,
-            pack,
+            pack.coordinate,
             archives,
             wiring,
             Consent::Explicit,
@@ -587,9 +561,9 @@ pub(crate) async fn enable(
             // A pack that installed and then failed a later step is on the
             // node; enabling it again finishes it.
             Err(error) => failed.push(json!({
-                "pack": pack.coordinate(),
+                "pack": pack.coordinate,
                 "error": format!("{error:#}"),
-                "installed": gents_pack::pack::read_home_install(home, pack.coordinate())
+                "installed": gents_pack::pack::read_home_install(home, pack.coordinate)
                     .ok()
                     .flatten()
                     .is_some(),
@@ -599,7 +573,7 @@ pub(crate) async fn enable(
     Ok(json!({"enabled": enabled, "failed": failed}))
 }
 
-/// Leaves `pack` on `home`'s Engineer as `wiring` says through the core
+/// Leaves the pack `coordinate` on `home`'s Engineer as `wiring` says through the core
 /// pack owner. The archive is resolved from the home's files first, so a
 /// build without it opens no store; then one held access installs the pack,
 /// grants its agents, wires its plugins and attaches its skills, and its
@@ -607,17 +581,19 @@ pub(crate) async fn enable(
 async fn apply(
     home: &Path,
     engineer: &str,
-    pack: CorePack,
+    coordinate: &str,
     archives: Archives<'_>,
     wiring: Wiring,
     consent: Consent,
     registry: Option<&str>,
 ) -> Result<Value> {
-    let source = gents::core_packs::resolve(home, pack, archives, registry).await?;
+    let source = gents::core_packs::resolve(home, coordinate, archives, registry).await?;
     let (access, owner) = command::resolve_scope_owner(&scope(home)).await?;
     let runtime = runtime_identity(home);
     let applied = gents::core_packs::apply(
-        &target(&access, &owner, home, engineer, registry, pack, &runtime),
+        &target(
+            &access, &owner, home, engineer, registry, coordinate, &runtime,
+        ),
         &source,
         wiring,
         consent,
@@ -648,7 +624,7 @@ fn target<'a>(
     home: &'a Path,
     engineer: &'a str,
     registry: Option<&'a str>,
-    pack: CorePack,
+    coordinate: &str,
     runtime: gents::core_packs::RuntimeIdentity<'a>,
 ) -> CorePackTarget<'a> {
     CorePackTarget {
@@ -659,7 +635,7 @@ fn target<'a>(
         runtime,
         signers: gents_host::http::pack_wire_client::SIGNERS,
         registry,
-        enable_with: enable_command(home, pack),
+        enable_with: enable_command(home, coordinate),
     }
 }
 
@@ -668,16 +644,17 @@ fn target<'a>(
 /// missing and turned on for the Engineer.
 pub(crate) async fn starter(args: crate::cli::PackStarterArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
+    let bundle = StarterBundle::embedded();
     let archives = gents_core_packs::archives();
     if args.enable.is_empty() {
         return crate::print_json(&json!({
-            "packs": status(&home, archives).await?,
+            "packs": status(&home, bundle, archives).await?,
         }));
     }
     let packs = args
         .enable
         .iter()
-        .map(|name| core_pack(&home, name))
+        .map(|name| core_pack(bundle, &home, name))
         .collect::<Result<Vec<_>>>()?;
     let report = enable(&home, archives, &packs, args.registry.as_deref()).await?;
     crate::print_json(&report)?;
@@ -693,6 +670,34 @@ pub(crate) mod tests {
     use super::*;
     use clap::Parser as _;
     use gents_lean_vocab::families;
+    use gents_pack::pack::core_packs::StarterProfile;
+
+    const WEB: &str = "gents/web";
+
+    const OPT_IN: StarterPack = StarterPack {
+        coordinate: "gents/dynamic_workflows",
+        profile: StarterProfile::OptInDynamic,
+        purpose: "an opt-in fixture",
+        without: "Without it the fixture runs no workflows.",
+    };
+
+    /// A bundle with one pack of each `StarterProfile`, so these tests
+    /// replay every profile whichever packs a release ships.
+    pub(crate) const BUNDLE: StarterBundle = StarterBundle::new(&[
+        StarterPack {
+            coordinate: WEB,
+            profile: StarterProfile::Standard,
+            purpose: "a standard fixture",
+            without: "Without it the fixture reads no web.",
+        },
+        OPT_IN,
+        StarterPack {
+            coordinate: "gents/script",
+            profile: StarterProfile::ToolCaller,
+            purpose: "a tool-calling fixture",
+            without: "Without it the fixture runs no scripts.",
+        },
+    ]);
 
     fn write_pack(dir: &Path, manifest: Value, files: &[(&str, Vec<u8>)]) {
         std::fs::create_dir_all(dir.join("plugins")).unwrap();
@@ -731,12 +736,13 @@ pub(crate) mod tests {
         })
     }
 
-    /// Fixture core packs `gents/<name>`, each shipping one skill and what
-    /// makes the rest of its Lean `Wiring` observable: `gents/web` a plugin
-    /// hidden by default that requests a permission, `gents/script` a plugin its consent lets
-    /// call the Engineer's tools, and `gents/dynamic_workflows` a job plugin
-    /// whose pack Tools ship its block at `check`, with a worker agent whose
-    /// rootless host Tools take the Engineer's root.
+    /// A fixture archive for each pack of the bundle, each shipping one skill
+    /// and what makes the rest of its Lean `Wiring` observable: `gents/web` a
+    /// plugin hidden by default that requests a permission, the `tool_caller`
+    /// pack a plugin its consent lets call the Engineer's tools, and the
+    /// `opt_in_dynamic` pack a job plugin whose pack Tools ship its block at
+    /// `check`, with a worker agent whose rootless host Tools take the
+    /// Engineer's root.
     pub(crate) async fn fixture_archives() -> Vec<(String, Vec<u8>)> {
         let build = |name: &'static str| {
             tokio::task::spawn_blocking(move || {
@@ -750,11 +756,11 @@ pub(crate) mod tests {
             tokio::join!(build("browser_exec"), build("workflow"), build("script"));
         let (web, workflow, script) = (web.unwrap(), workflow.unwrap(), script.unwrap());
         let packs = tempfile::tempdir().unwrap();
-        CorePack::ALL
-            .into_iter()
+        BUNDLE
+            .packs()
+            .iter()
             .map(|pack| {
-                let (_, name) =
-                    gents_pack::pack::registry::split_pack_coordinate(pack.coordinate());
+                let (_, name) = gents_pack::pack::registry::split_pack_coordinate(pack.coordinate);
                 let mut manifest = json!({
                     "manifest_version": 1, "name": name, "namespace": "gents",
                     "version": "1.0.0", "description": "A core pack fixture",
@@ -768,18 +774,18 @@ pub(crate) mod tests {
                         "node_did": "${GENTS_PACK_NODE_DID}", "name": name,
                         "description": "A core skill.", "instructions": "Use it."}],
                 });
-                let shipped = match pack {
-                    CorePack::Web => Some((
+                let shipped = match pack.profile {
+                    StarterProfile::Standard if pack.coordinate == WEB => Some((
                         "browser_exec",
                         &web,
                         json!({"AllowList": ["CORE_FIXTURE"]}),
                         false,
                     )),
-                    CorePack::Script => Some(("script", &script, json!("None"), false)),
-                    CorePack::DynamicWorkflows => {
+                    StarterProfile::Standard => None,
+                    StarterProfile::ToolCaller => Some(("script", &script, json!("None"), false)),
+                    StarterProfile::OptInDynamic => {
                         Some(("workflow", &workflow, json!("None"), true))
                     }
-                    CorePack::PackBuilder | CorePack::Charts | CorePack::DataTables => None,
                 };
                 let mut files = Vec::new();
                 if let Some((plugin, afb, env, job)) = shipped {
@@ -790,8 +796,8 @@ pub(crate) mod tests {
                     manifest["plugins"] = json!([plugin_entry(plugin, env, job)]);
                     files.push((format!("plugins/{plugin}.afb"), afb.clone()));
                 }
-                match pack {
-                    CorePack::DynamicWorkflows => {
+                match pack.profile {
+                    StarterProfile::OptInDynamic => {
                         manifest["inference_slots"] = json!([{"name": "worker",
                             "description": "The worker.", "agents": ["wf-read-only"]}]);
                         config["agents"] = json!([{"agent_slot": "wf-read-only",
@@ -818,11 +824,7 @@ pub(crate) mod tests {
                             "target_node_did": "${GENTS_PACK_NODE_DID}",
                             "description": "A read-only worker."}]);
                     }
-                    CorePack::PackBuilder
-                    | CorePack::Web
-                    | CorePack::Charts
-                    | CorePack::DataTables
-                    | CorePack::Script => {}
+                    StarterProfile::Standard | StarterProfile::ToolCaller => {}
                 }
                 files.push((
                     "pack_config.json".to_owned(),
@@ -834,7 +836,7 @@ pub(crate) mod tests {
                     .map(|(path, bytes)| (path.as_str(), bytes.clone()))
                     .collect();
                 write_pack(&dir, manifest, &files);
-                (pack.coordinate().to_owned(), archive(&dir))
+                (pack.coordinate.to_owned(), archive(&dir))
             })
             .collect()
     }
@@ -864,22 +866,22 @@ pub(crate) mod tests {
     /// Each core pack as the Engineer of `home` has it, as a Lean `Wiring`.
     /// Its root readers are what the handler's report `reports` says each of
     /// its agents was granted: true when it ships none.
-    async fn observed(home: &Path, reports: &Value) -> Vec<(CorePack, Wiring)> {
-        engineer_packs(home)
+    async fn observed(home: &Path, reports: &Value) -> Vec<(StarterPack, Wiring)> {
+        engineer_packs(home, BUNDLE)
             .await
             .unwrap()
             .expect("the home's default agent is the Engineer")
             .into_iter()
             .map(|(pack, installed)| {
                 let (_, wiring) =
-                    installed.unwrap_or_else(|| panic!("{} is not installed", pack.coordinate()));
+                    installed.unwrap_or_else(|| panic!("{} is not installed", pack.coordinate));
                 let wiring = wiring.expect("every plugin record of an installed pack reads");
                 let report = reports
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .find(|report| report["pack"] == pack.coordinate())
-                    .unwrap_or_else(|| panic!("no report for {}: {reports}", pack.coordinate()));
+                    .find(|report| report["pack"] == pack.coordinate)
+                    .unwrap_or_else(|| panic!("no report for {}: {reports}", pack.coordinate));
                 let root_readers = report["host_tool_roots"]
                     .as_array()
                     .into_iter()
@@ -903,12 +905,28 @@ pub(crate) mod tests {
         serde_json::from_value(serde_json::to_value(wiring).unwrap()).unwrap()
     }
 
-    fn wiring_of(observed: &[(CorePack, Wiring)], pack: CorePack) -> Wiring {
-        observed
+    /// What every observed pack of `profile` shows, which is one value: a
+    /// profile the bundle has no pack of, or whose packs differ, fails.
+    fn of_profile<T>(observed: &[(StarterPack, T)], profile: StarterProfile) -> T
+    where
+        T: Copy + PartialEq + std::fmt::Debug,
+    {
+        let mut shown = observed
             .iter()
-            .find(|(observed, _)| *observed == pack)
-            .map(|(_, wiring)| *wiring)
-            .unwrap()
+            .filter(|(pack, _)| pack.profile == profile)
+            .map(|(pack, value)| (pack.coordinate, *value));
+        let (first, value) = shown
+            .next()
+            .unwrap_or_else(|| panic!("the bundle has no {} pack", profile.as_str()));
+        for (coordinate, other) in shown {
+            assert_eq!(
+                other,
+                value,
+                "{coordinate} and {first} are both {}",
+                profile.as_str()
+            );
+        }
+        value
     }
 
     pub(crate) async fn explained_engineer(
@@ -961,10 +979,10 @@ pub(crate) mod tests {
 
     /// Lean `Pack.CorePacks.initWiring` replayed against a home's core packs
     /// right after init, with or without inference.
-    fn replay_init_wiring(at_init: &[(CorePack, Wiring)]) {
+    fn replay_init_wiring(at_init: &[(StarterPack, Wiring)]) {
         for case in families::pack_core_packs_init_wiring::cases() {
-            let pack: CorePack = case.input.core_pack;
-            case.check(family_output(wiring_of(at_init, pack)));
+            let profile: StarterProfile = case.input.starter_profile;
+            case.check(family_output(of_profile(at_init, profile)));
         }
     }
 
@@ -973,19 +991,18 @@ pub(crate) mod tests {
         let home = tempfile::tempdir().unwrap();
         let error = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &[],
             InitEntryPoint::Cli,
         )
         .await
         .unwrap_err();
         let refusal = error.downcast_ref::<MissingCorePackArchives>().unwrap();
-        assert_eq!(
-            refusal.missing,
-            CorePack::ALL.map(CorePack::coordinate).join(", ")
-        );
+        let missing = BUNDLE.coordinates().join(", ");
+        assert_eq!(refusal.missing, missing);
         assert_eq!(
             refusal.to_string(),
-            "this build cannot initialize the Engineer: missing core pack archives: gents/pack_builder, gents/web, gents/dynamic_workflows, gents/charts, gents/data_tables, gents/script; run `make core-packs && make build-cli` and retry, or pass `--no-default-packs` to opt out, leaving the Engineer without skills"
+            format!("this build cannot initialize the Engineer: missing core pack archives: {missing}; run `make core-packs && make build-cli` and retry, or pass `--no-default-packs` to opt out, leaving the Engineer without skills")
         );
         assert!(!home
             .path()
@@ -993,6 +1010,7 @@ pub(crate) mod tests {
             .exists());
         let initialized = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &["--no-default-packs"]),
+            BUNDLE,
             &[],
             InitEntryPoint::Cli,
         )
@@ -1006,6 +1024,7 @@ pub(crate) mod tests {
         let home = tempfile::tempdir().unwrap();
         crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &["--no-default-packs"]),
+            BUNDLE,
             &[],
             InitEntryPoint::Cli,
         )
@@ -1013,6 +1032,7 @@ pub(crate) mod tests {
         .unwrap();
         let initialized = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &[],
             InitEntryPoint::Cli,
         )
@@ -1023,18 +1043,21 @@ pub(crate) mod tests {
 
     #[test]
     fn a_refusal_names_only_the_missing_archives_and_a_remedy_its_caller_can_take() {
-        let archives = [
-            ("gents/pack_builder", &b"pack"[..]),
-            ("gents/web", &b"pack"[..]),
-        ];
-        let refused = |entry| admit_init(&archives, entry, true, true, true).unwrap_err();
+        let (carried, missing) = BUNDLE.packs().split_first().unwrap();
+        let archives = [(carried.coordinate, &b"pack"[..])];
+        let missing = missing
+            .iter()
+            .map(|pack| pack.coordinate)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let refused = |entry| admit_init(BUNDLE, &archives, entry, true, true, true).unwrap_err();
         assert_eq!(
             refused(InitEntryPoint::Start).to_string(),
-            "this build cannot initialize the Engineer: missing core pack archives: gents/dynamic_workflows, gents/charts, gents/data_tables, gents/script; run `make core-packs && make build-cli` and retry"
+            format!("this build cannot initialize the Engineer: missing core pack archives: {missing}; run `make core-packs && make build-cli` and retry")
         );
         assert_eq!(
             refused(InitEntryPoint::Desktop).to_string(),
-            "this build cannot initialize the Engineer: missing core pack archives: gents/dynamic_workflows, gents/charts, gents/data_tables, gents/script; this desktop dev build is incomplete; run `make desktop-native-dev`"
+            format!("this build cannot initialize the Engineer: missing core pack archives: {missing}; this desktop dev build is incomplete; run `make desktop-native-dev`")
         );
     }
 
@@ -1048,15 +1071,15 @@ pub(crate) mod tests {
         let error = apply(
             home.path(),
             "did:key:zEngineer",
-            CorePack::Web,
+            WEB,
             &[],
-            core_packs::init_wiring(CorePack::Web),
+            core_packs::init_wiring(StarterProfile::Standard),
             Consent::Init,
             None,
         )
         .await
         .unwrap_err();
-        assert_eq!(format!("{error:#}"), not_carried(CorePack::Web));
+        assert_eq!(format!("{error:#}"), not_carried(WEB));
     }
 
     /// Only installing a pack loads the node's runtime key, so re-applying
@@ -1064,11 +1087,12 @@ pub(crate) mod tests {
     /// the key.
     #[tokio::test]
     async fn reapplying_an_installed_pack_never_loads_the_runtime_key() {
-        let archives = gents_pack::test_support::skill_only_core_pack_archives();
+        let archives = gents_pack::test_support::skill_only_core_pack_archives(BUNDLE);
         let archives = borrowed(&archives);
         let home = tempfile::tempdir().unwrap();
         let initialized = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &archives,
             InitEntryPoint::Cli,
         )
@@ -1078,7 +1102,7 @@ pub(crate) mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-        let source = gents::core_packs::resolve(home.path(), CorePack::Web, &archives, None)
+        let source = gents::core_packs::resolve(home.path(), WEB, &archives, None)
             .await
             .unwrap();
         let (access, owner) = command::resolve_scope_owner(&scope(home.path()))
@@ -1094,16 +1118,16 @@ pub(crate) mod tests {
                 home.path(),
                 &engineer,
                 None,
-                CorePack::Web,
+                WEB,
                 &unloadable,
             ),
             &source,
-            core_packs::enabled_wiring(CorePack::Web),
+            core_packs::enabled_wiring(StarterProfile::Standard),
             Consent::Explicit,
         )
         .await;
         release(access).await;
-        assert_eq!(applied.unwrap()["pack"], CorePack::Web.coordinate());
+        assert_eq!(applied.unwrap()["pack"], WEB);
     }
 
     /// The real `init --engineer` and `gents config pack starter --enable`
@@ -1112,11 +1136,12 @@ pub(crate) mod tests {
     /// enabling leaves each as `enabledWiring` says.
     #[tokio::test]
     async fn first_run_installs_packs_and_releases_the_home_for_its_service() {
-        let archives = gents_pack::test_support::skill_only_core_pack_archives();
+        let archives = gents_pack::test_support::skill_only_core_pack_archives(BUNDLE);
         let archives = borrowed(&archives);
         let home = tempfile::tempdir().unwrap();
         let initialized = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &archives,
             InitEntryPoint::Cli,
         )
@@ -1126,10 +1151,10 @@ pub(crate) mod tests {
         assert_eq!(report["not_installed"], json!([]), "{report}");
         assert_eq!(
             report["installed"].as_array().unwrap().len(),
-            CorePack::ALL.len()
+            BUNDLE.packs().len()
         );
-        let installed = status(home.path(), &archives).await.unwrap();
-        assert_eq!(installed.len(), CorePack::ALL.len());
+        let installed = status(home.path(), BUNDLE, &archives).await.unwrap();
+        assert_eq!(installed.len(), BUNDLE.packs().len());
         assert!(
             installed
                 .iter()
@@ -1149,6 +1174,7 @@ pub(crate) mod tests {
         let home = tempfile::tempdir().unwrap();
         let initialized = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &archives,
             InitEntryPoint::Cli,
         )
@@ -1250,9 +1276,9 @@ pub(crate) mod tests {
             explained.warnings
         );
 
-        let listed = status(home.path(), &archives).await.unwrap();
+        let listed = status(home.path(), BUNDLE, &archives).await.unwrap();
         for pack in &listed {
-            let expected = if pack.pack == CorePack::DynamicWorkflows.coordinate() {
+            let expected = if pack.pack == OPT_IN.coordinate {
                 PackState::NotEnabled
             } else {
                 PackState::Installed
@@ -1260,16 +1286,16 @@ pub(crate) mod tests {
             assert_eq!(pack.state, expected, "{listed:?}");
         }
 
-        let enabled = enable(home.path(), &archives, &CorePack::ALL, None)
+        let enabled = enable(home.path(), &archives, BUNDLE.packs(), None)
             .await
             .unwrap();
         assert_eq!(enabled["failed"], json!([]), "{enabled}");
         let after_enable = observed(home.path(), &enabled["enabled"]).await;
         for case in families::pack_core_packs_enabled_wiring::cases() {
-            let pack: CorePack = case.input.core_pack;
-            case.check(family_output(wiring_of(&after_enable, pack)));
+            let profile: StarterProfile = case.input.starter_profile;
+            case.check(family_output(of_profile(&after_enable, profile)));
         }
-        let listed = status(home.path(), &archives).await.unwrap();
+        let listed = status(home.path(), BUNDLE, &archives).await.unwrap();
         assert!(
             listed.iter().all(|pack| pack.state == PackState::Installed),
             "{listed:?}"
@@ -1283,7 +1309,7 @@ pub(crate) mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|report| report["pack"] == CorePack::DynamicWorkflows.coordinate())
+            .find(|report| report["pack"] == OPT_IN.coordinate)
             .unwrap();
         let receipts = workflows["dynamic_enabled"].as_array().unwrap();
         assert!(
@@ -1304,36 +1330,32 @@ pub(crate) mod tests {
         let home = tempfile::tempdir().unwrap();
         crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &archives,
             InitEntryPoint::Cli,
         )
         .await
         .unwrap();
-        enable(home.path(), &archives, &[CorePack::DynamicWorkflows], None)
+        enable(home.path(), &archives, &[OPT_IN], None)
             .await
             .unwrap();
-        let state_of = |listed: &[PackStatus], pack: CorePack| {
+        let state_of = |listed: &[PackStatus], coordinate: &str| {
             listed
                 .iter()
-                .find(|status| status.pack == pack.coordinate())
+                .find(|status| status.pack == coordinate)
                 .cloned()
                 .unwrap()
         };
         let (access, owner) = command::resolve_scope_owner(&scope(home.path()))
             .await
             .unwrap();
-        gents::core_packs::set_pack_agents_active(
-            &access,
-            &owner,
-            CorePack::DynamicWorkflows.coordinate(),
-            false,
-        )
-        .await
-        .unwrap();
+        gents::core_packs::set_pack_agents_active(&access, &owner, OPT_IN.coordinate, false)
+            .await
+            .unwrap();
         release(access).await;
         let workflows = state_of(
-            &status(home.path(), &archives).await.unwrap(),
-            CorePack::DynamicWorkflows,
+            &status(home.path(), BUNDLE, &archives).await.unwrap(),
+            OPT_IN.coordinate,
         );
         assert_eq!(workflows.state, PackState::NotEnabled, "{workflows:?}");
         assert_eq!(
@@ -1346,16 +1368,16 @@ pub(crate) mod tests {
             .join(gents_store::local::home::PLUGINS_DIR_NAME)
             .join("installed/gents/workflow.json");
         std::fs::write(&record, b"not a record").unwrap();
-        status(home.path(), &archives)
+        status(home.path(), BUNDLE, &archives)
             .await
             .expect_err("a plugin store that does not open fails status");
         std::fs::remove_file(&record).unwrap();
-        let listed = status(home.path(), &archives).await.unwrap();
-        let workflows = state_of(&listed, CorePack::DynamicWorkflows);
+        let listed = status(home.path(), BUNDLE, &archives).await.unwrap();
+        let workflows = state_of(&listed, OPT_IN.coordinate);
         assert_eq!(workflows.state, PackState::Unknown, "{workflows:?}");
         assert!(workflows.reason.is_some(), "{workflows:?}");
         assert_eq!(
-            state_of(&listed, CorePack::Web).state,
+            state_of(&listed, WEB).state,
             PackState::Installed,
             "{listed:?}"
         );
@@ -1384,17 +1406,21 @@ pub(crate) mod tests {
         let Some(crate::cli::Command::Init(args)) = cli.command else {
             panic!("expected init")
         };
-        let initialized =
-            crate::commands::init::init_home_with_core_packs(args, &archives, InitEntryPoint::Cli)
-                .await
-                .unwrap();
+        let initialized = crate::commands::init::init_home_with_core_packs(
+            args,
+            BUNDLE,
+            &archives,
+            InitEntryPoint::Cli,
+        )
+        .await
+        .unwrap();
         let report = &initialized["default_packs"];
         assert_eq!(report["not_installed"], json!([]), "{report}");
         let at_init = observed(home.path(), &report["installed"]).await;
         replay_init_wiring(&at_init);
-        let listed = status(home.path(), &archives).await.unwrap();
+        let listed = status(home.path(), BUNDLE, &archives).await.unwrap();
         for pack in &listed {
-            let expected = if pack.pack == CorePack::DynamicWorkflows.coordinate() {
+            let expected = if pack.pack == OPT_IN.coordinate {
                 PackState::NotEnabled
             } else {
                 PackState::Installed
@@ -1465,25 +1491,34 @@ pub(crate) mod tests {
         let archives = [("gents/web".to_owned(), archive(&crew))];
         let archives = borrowed(&archives);
 
-        let listed = status(home.path(), &archives).await.unwrap();
+        let listed = status(home.path(), BUNDLE, &archives).await.unwrap();
         assert_eq!(
             listed
                 .iter()
                 .map(|pack| (pack.pack, pack.state))
                 .collect::<Vec<_>>(),
-            CorePack::ALL.map(|pack| (
-                pack.coordinate(),
-                if pack == CorePack::Web {
-                    PackState::Missing
-                } else {
-                    PackState::Unavailable
-                }
-            )),
+            BUNDLE
+                .packs()
+                .iter()
+                .map(|pack| {
+                    let state = if pack.coordinate == WEB {
+                        PackState::Missing
+                    } else {
+                        PackState::Unavailable
+                    };
+                    (pack.coordinate, state)
+                })
+                .collect::<Vec<_>>(),
             "{listed:?}"
         );
-        let report = enable(home.path(), &archives, &[CorePack::Web], None)
-            .await
-            .unwrap();
+        let report = enable(
+            home.path(),
+            &archives,
+            &[core_pack(BUNDLE, home.path(), WEB).unwrap()],
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(report["failed"], json!([]), "{report}");
         let report = &report["enabled"];
         assert_eq!(report[0]["wired"][0]["plugin"], "gents/probe", "{report}");
@@ -1506,7 +1541,7 @@ pub(crate) mod tests {
             home.path(),
             &engineer,
             None,
-            CorePack::Web,
+            WEB,
             &runtime,
         ))
         .await
@@ -1705,11 +1740,11 @@ pub(crate) mod tests {
         .await
         .unwrap();
         let packs = tempfile::tempdir().unwrap();
-        CorePack::ALL
-            .into_iter()
+        BUNDLE
+            .packs()
+            .iter()
             .map(|pack| {
-                let (_, name) =
-                    gents_pack::pack::registry::split_pack_coordinate(pack.coordinate());
+                let (_, name) = gents_pack::pack::registry::split_pack_coordinate(pack.coordinate);
                 let slot = format!("{name}-worker");
                 let context_id = format!("{slot}-context");
                 let tools_id = format!("${{GENTS_PACK_NODE_DID}}-{slot}");
@@ -1738,7 +1773,7 @@ pub(crate) mod tests {
                 })];
                 let mut files: Vec<(String, Vec<u8>)> = Vec::new();
                 let mut agent_targets = Vec::new();
-                if pack == CorePack::DynamicWorkflows {
+                if pack.profile == StarterProfile::OptInDynamic {
                     manifest["assets"]
                         .as_array_mut()
                         .unwrap()
@@ -1801,16 +1836,16 @@ pub(crate) mod tests {
                     .map(|(path, bytes)| (path.as_str(), bytes.clone()))
                     .collect();
                 write_pack(&dir, manifest, &files);
-                (pack.coordinate().to_owned(), archive(&dir))
+                (pack.coordinate.to_owned(), archive(&dir))
             })
             .collect()
     }
 
     async fn observe_pack_agent_reasons(
         home: &Path,
-        workers: &[(CorePack, String)],
+        workers: &[(StarterPack, String)],
     ) -> Vec<(
-        CorePack,
+        StarterPack,
         Option<gents_protocol::node_readiness::AgentReadinessUnavailableReason>,
     )> {
         let data = gents_service::home_state::default_data_dir(home);
@@ -1884,7 +1919,7 @@ pub(crate) mod tests {
                             .iter()
                             .any(|agent| agent.agent.agent_did == *worker_did),
                         "{} worker {worker_did} was neither runnable nor unavailable",
-                        pack.coordinate()
+                        pack.coordinate
                     );
                 }
                 (*pack, reason)
@@ -1905,6 +1940,7 @@ pub(crate) mod tests {
         let home = tempfile::tempdir().unwrap();
         let initialized = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &archives,
             InitEntryPoint::Cli,
         )
@@ -1913,51 +1949,43 @@ pub(crate) mod tests {
         let installed = initialized["default_packs"]["installed"]
             .as_array()
             .expect("installed core packs");
-        assert_eq!(installed.len(), CorePack::ALL.len());
-        let workers: Vec<(CorePack, String)> = CorePack::ALL
-            .into_iter()
+        assert_eq!(installed.len(), BUNDLE.packs().len());
+        let workers: Vec<(StarterPack, String)> = BUNDLE
+            .packs()
+            .iter()
             .map(|pack| {
                 let entry = installed
                     .iter()
-                    .find(|entry| entry["pack"] == pack.coordinate())
-                    .unwrap_or_else(|| {
-                        panic!("{} not installed: {initialized}", pack.coordinate())
-                    });
+                    .find(|entry| entry["pack"] == pack.coordinate)
+                    .unwrap_or_else(|| panic!("{} not installed: {initialized}", pack.coordinate));
                 let worker_did = entry["agents"][0]["agent"]
                     .as_str()
                     .unwrap_or_else(|| {
-                        panic!("{} shipped no worker agent: {entry}", pack.coordinate())
+                        panic!("{} shipped no worker agent: {entry}", pack.coordinate)
                     })
                     .to_owned();
-                (pack, worker_did)
+                (*pack, worker_did)
             })
             .collect();
 
         let at_init = observe_pack_agent_reasons(home.path(), &workers).await;
         for case in
-            families::runtime_startup_degraded_init_agent_reason::cases::<CorePack, Reason>()
+            families::runtime_startup_degraded_init_agent_reason::cases::<Reason, StarterProfile>()
         {
-            let (_, reason) = at_init
-                .iter()
-                .find(|(pack, _)| *pack == case.input.core_pack)
-                .expect("observed core pack");
-            case.check(*reason);
+            case.check(of_profile(&at_init, case.input.profile));
         }
 
-        let enabled = enable(home.path(), &archives, &CorePack::ALL, None)
+        let enabled = enable(home.path(), &archives, BUNDLE.packs(), None)
             .await
             .unwrap();
         assert_eq!(enabled["failed"], json!([]), "{enabled}");
 
         let after_enable = observe_pack_agent_reasons(home.path(), &workers).await;
-        for case in
-            families::runtime_startup_degraded_enabled_agent_reason::cases::<CorePack, Reason>()
-        {
-            let (_, reason) = after_enable
-                .iter()
-                .find(|(pack, _)| *pack == case.input.core_pack)
-                .expect("observed core pack");
-            case.check(*reason);
+        for case in families::runtime_startup_degraded_enabled_agent_reason::cases::<
+            Reason,
+            StarterProfile,
+        >() {
+            case.check(of_profile(&after_enable, case.input.profile));
         }
     }
 
@@ -2018,6 +2046,7 @@ pub(crate) mod tests {
         let home = tempfile::tempdir().unwrap();
         let initialized = crate::commands::init::init_home_with_core_packs(
             init_args(home.path(), &[]),
+            BUNDLE,
             &archives,
             InitEntryPoint::Cli,
         )
@@ -2027,7 +2056,7 @@ pub(crate) mod tests {
         assert_eq!(report["not_installed"], json!([]), "{report}");
         assert_eq!(
             report["installed"].as_array().unwrap().len(),
-            CorePack::ALL.len(),
+            BUNDLE.packs().len(),
             "{report}"
         );
         let engineer = initialized["default_agent_did"]

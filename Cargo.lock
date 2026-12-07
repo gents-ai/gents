@@ -6065,6 +6065,10 @@ dependencies = [
 [[package]]
 name = "gents-core-packs"
 version = "1.0.0-rc4"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "gents-desktop"

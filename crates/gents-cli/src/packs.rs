@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_pack::pack::PackChangeError;
 use gents_protocol::operations::pack::EditedDocuments;
 use gents_store::config_client::ConfigAccess;
@@ -145,7 +146,7 @@ pub async fn core_packs(home: PathBuf) -> Result<Value> {
 /// bytes)`.
 pub async fn core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
     use crate::commands::init::default_packs as owner;
-    let packs = owner::status(&home, archives).await?;
+    let packs = owner::status(&home, StarterBundle::embedded(), archives).await?;
     Ok(serde_json::json!({ "packs": packs }))
 }
 
@@ -168,7 +169,7 @@ pub async fn enable_core_packs_from(
     use crate::commands::init::default_packs as owner;
     let packs = packs
         .iter()
-        .map(|pack| owner::core_pack(&home, pack))
+        .map(|pack| owner::core_pack(StarterBundle::embedded(), &home, pack))
         .collect::<Result<Vec<_>>>()?;
     owner::enable(&home, archives, &packs, None).await
 }
@@ -176,7 +177,13 @@ pub async fn enable_core_packs_from(
 /// Installs each core pack `home` lacks from `archives`, as `init
 /// --engineer` leaves it. Returns `{installed, not_installed}`.
 pub async fn install_core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
-    crate::commands::init::default_packs::install_missing(&home, archives, None).await
+    crate::commands::init::default_packs::install_missing(
+        &home,
+        StarterBundle::embedded(),
+        archives,
+        None,
+    )
+    .await
 }
 
 /// Wires the installed `plugin` into `agent`'s Tools and Context (or with

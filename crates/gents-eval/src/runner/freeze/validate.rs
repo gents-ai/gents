@@ -149,22 +149,21 @@ pub(crate) fn validate_core_packs(
     definition: &gents_documents::EvalDefinition,
     archives: gents::core_packs::Archives<'_>,
 ) -> Result<()> {
+    let bundle = gents_pack::pack::core_packs::StarterBundle::embedded();
     for coordinate in &definition.subject.core_packs {
-        let Some(pack) = gents_pack::pack::core_packs::CorePack::of_coordinate(coordinate) else {
+        let Some(pack) = bundle.by_coordinate(coordinate) else {
             return Err(refused(format!(
                 "eval definition {} names {coordinate:?} in subject core_packs, which is not a core pack ({})",
                 definition.definition_id,
-                gents_pack::pack::core_packs::CorePack::ALL
-                    .map(gents_pack::pack::core_packs::CorePack::coordinate)
-                    .join(", ")
+                bundle.coordinates().join(", ")
             )));
         };
-        if gents::core_packs::release_archive(archives, pack).is_none() {
+        if gents::core_packs::release_archive(archives, pack.coordinate).is_none() {
             return Err(refused(format!(
                 "eval definition {} installs {} on its subject, but {}",
                 definition.definition_id,
-                pack.coordinate(),
-                gents::core_packs::not_carried(pack)
+                pack.coordinate,
+                gents::core_packs::not_carried(pack.coordinate)
             )));
         }
     }

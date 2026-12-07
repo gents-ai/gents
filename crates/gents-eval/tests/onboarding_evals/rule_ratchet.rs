@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use gents_pack::pack::core_packs::CorePack;
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_pack::pack::AGENT_SLOT_REFERENCE_PREFIX;
 use gents_protocol::tool_names::{
     AGENT_TOOL_NAMES, META_TOOL_NAMES, NATIVE_TOOL_NAMES, PROCESS_TOOL_NAMES,
@@ -116,8 +116,8 @@ fn known_tools(suites: &[Suite]) -> BTreeSet<String> {
         .chain(&SELF_CONFIG_TOOL_NAMES)
         .map(|name| (*name).to_owned())
         .collect();
-    for pack in CorePack::ALL {
-        let (_, name) = pack.coordinate().split_once('/').unwrap();
+    for pack in StarterBundle::embedded().packs() {
+        let (_, name) = pack.coordinate.split_once('/').unwrap();
         let manifest = json(&repo().join("core-packs").join(name).join("manifest.json"));
         tools.extend(
             array(&manifest["plugins"])

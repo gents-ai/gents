@@ -4,7 +4,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use gents_documents::EvalDefinition;
-use gents_pack::pack::core_packs::CorePack;
+use gents_pack::pack::core_packs::StarterBundle;
 
 use super::files::write_json_atomically;
 
@@ -56,7 +56,8 @@ impl Divergence {
 }
 
 pub fn definition_divergences(definition: &EvalDefinition) -> Vec<Divergence> {
-    let init: Vec<&str> = CorePack::ALL.iter().map(|pack| pack.coordinate()).collect();
+    let bundle = StarterBundle::embedded();
+    let init = bundle.coordinates();
     let mut found = Vec::new();
     if definition
         .subject
