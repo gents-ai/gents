@@ -132,6 +132,7 @@
         "gents-desktop",
         "gents-cli",
         "gents-host",
+        "gents-voice",
         "apps/gents-desktop",
         "packages/gents-desktop-chat"
       ],

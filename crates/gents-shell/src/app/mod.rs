@@ -199,6 +199,8 @@ pub struct App {
     switching_node: bool,
     pub connection: Connection,
     pub branch: Option<String>,
+    /// The hands-free conversation's state, while one runs.
+    pub voice: Option<crate::source::VoiceState>,
     /// The node the shell is on, as the source last told it.
     pub node: Option<NodeRef>,
     /// The node before the last switch, for Switch to last node.
@@ -323,6 +325,7 @@ impl App {
             switching_node: false,
             connection: Connection::Sample,
             branch: None,
+            voice: None,
             node: None,
             last_node: None,
             stashed: RapidHashMap::new(),
@@ -482,6 +485,7 @@ impl App {
                 }
             }
             Update::Branch(branch) => self.branch = Some(branch),
+            Update::Voice(voice) => self.voice = voice,
             Update::Node(node) => self.switch_to(node),
             Update::Notice(notice) => self.notice = Some(notice),
             Update::Prompts { session, prompts } => {
@@ -1300,6 +1304,15 @@ impl App {
             }
             Effect::DismissPrompt => self.dismiss(),
             Effect::OpenItemSession => self.open_item_session(),
+            Effect::Voice => {
+                let tab = &self.tabs[self.active];
+                let intent = Intent::Voice {
+                    tab: tab.id,
+                    session: tab.session.clone(),
+                    agent: tab.agent_id.clone(),
+                };
+                self.emit(intent);
+            }
             Effect::Quit => self.quit = true,
         }
     }

@@ -2253,7 +2253,7 @@ fn next_and_prev_choose_what_runs() {
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(11));
+    assert_eq!(app.slash, Some(12));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -2396,7 +2396,7 @@ fn every_command_reachable_at_60_by_16() {
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 12);
+    assert_eq!(app.slash_matches().len(), 13);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -3377,7 +3377,7 @@ fn opening_the_list_reads_the_agents_skills() {
 fn skills_list_after_the_commands() {
     let (mut app, _intents) = connected();
     type_slash(&mut app, "/");
-    for _ in 0..12 {
+    for _ in 0..13 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
@@ -3393,7 +3393,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 13);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 

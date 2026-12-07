@@ -42,6 +42,7 @@ use tokio_util::task::TaskTracker;
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::work::{self, Work};
+use super::voice::{self, Following, ShellAgent, Speaking, VoiceCall};
 use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
@@ -96,6 +97,8 @@ pub(super) async fn run(
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
     let mut source = Source::new(updates, work, home, runtime.clone(), watching);
+    let (voice_calls, mut voice_called) = mpsc::unbounded_channel();
+    source.voice_calls = voice_calls;
     source.principal = node.did.clone();
     source.node = node;
     source.local = local;
@@ -163,6 +166,7 @@ pub(super) async fn run(
                 },
                 None => break None,
             },
+            Some(call) = voice_called.recv() => source.voice_call(call).await,
             Some(event) = watched.recv() => match event {
                 Watched::Ended(Feed::Chat(_), error) => {
                     lost = Some(closed(error));
@@ -175,6 +179,7 @@ pub(super) async fn run(
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
     drop(watched);
+    source.stop_voice();
     if let Some(waiting) = source.signing_in.take() {
         waiting.cancel();
     }
@@ -383,6 +388,8 @@ enum Watched {
     PackChanged,
     /// A setup, menu or form action ended that may change which agents can run.
     Configured,
+    /// The hands-free conversation may have ended on its own.
+    VoiceEnded,
     Agents(Box<AgentsRead>),
 }
 
@@ -829,6 +836,8 @@ struct Source {
     skills: RapidHashMap<String, Vec<String>>,
     /// The Engineer DID when opened with `gents --yolo`.
     unrestricted_agent: Option<String>,
+    speaking: Option<Speaking>,
+    voice_calls: mpsc::UnboundedSender<VoiceCall>,
 }
 
 impl Source {
@@ -891,6 +900,8 @@ impl Source {
             pack_changes: Arc::default(),
             skills: RapidHashMap::new(),
             unrestricted_agent: None,
+            speaking: None,
+            voice_calls: mpsc::unbounded_channel().0,
         }
     }
 
@@ -1067,7 +1078,9 @@ impl Source {
                 session,
                 agent,
                 text,
-            } => self.send(tab, session, &agent, text, Vec::new()).await,
+            } => {
+                self.send(tab, session, &agent, text, Vec::new()).await;
+            }
             Intent::ReadSkills { agent } => self.read_skills(agent).await,
             Intent::SendSkill {
                 tab,
@@ -1081,7 +1094,7 @@ impl Source {
                     let message = format!("unknown skill /{skill}");
                     return self.tell(Update::StartFailed { tab, message });
                 }
-                self.send(tab, session, &agent, text, vec![skill]).await
+                self.send(tab, session, &agent, text, vec![skill]).await;
             }
             Intent::SetGoal {
                 tab,
@@ -1097,6 +1110,7 @@ impl Source {
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
             Intent::SaveKeys(keys) => self.save_keys(keys),
+            Intent::Voice { tab, session, agent } => self.toggle_voice(tab, session, agent).await,
             Intent::Act {
                 act: MenuAct::Pack(act),
                 ..
@@ -1814,6 +1828,7 @@ impl Source {
                 self.reread_agents();
             }
             Watched::Changed(Feed::Readiness) | Watched::Configured => self.reread_agents(),
+            Watched::VoiceEnded => self.voice_ended(),
             Watched::Agents(read) => self.agents_read(*read),
             // The loop ends the source on it: the shell has no chat without its feed.
             Watched::Ended(Feed::Chat(collection), _) => {
@@ -2062,6 +2077,7 @@ impl Source {
         for session in read.sessions {
             self.chatted_session(session);
         }
+        self.voice_turn_ended();
         if let Some(stale) = self.chat_again.take() {
             self.reread_chat(stale);
         }
@@ -2137,6 +2153,11 @@ impl Source {
             }
             if let Some(turn) = chat.turn.take() {
                 let failed = failure(&self.store, &turn);
+                if let Some(following) = self.speaking.as_mut().and_then(|speaking| speaking.turn.as_mut()) {
+                    if following.request == turn {
+                        following.ended = Some(failed.clone());
+                    }
+                }
                 let session = session.clone();
                 told.push(Update::TurnEnded { session, turn });
                 told.extend(failed.map(Update::Notice));
@@ -2163,6 +2184,7 @@ impl Source {
             if chat.lines.get(&id) == Some(&line) {
                 continue;
             }
+            voice::tap(&mut self.speaking, session, &line);
             chat.lines.insert(id, line.clone());
             let session = session.to_string();
             told.push(Update::Item { session, line });
@@ -2181,6 +2203,7 @@ impl Source {
         let mut told = Vec::new();
         for line in lines {
             let id = line.item.clone().unwrap_or_default();
+            voice::tap(&mut self.speaking, session, &line);
             let shown = chat.lines.get(&id).filter(|shown| shown.tone == line.tone);
             let added = shown.and_then(|shown| line.text.strip_prefix(shown.text.as_str()));
             let session = session.to_string();
@@ -2435,14 +2458,18 @@ impl Source {
         agent: &str,
         text: String,
         skills: Vec<String>,
-    ) {
+    ) -> Option<(String, String)> {
         let work = match self.work.clone() {
             Ok(work) => work,
-            Err(message) => return self.tell(Update::StartFailed { tab, message }),
+            Err(message) => {
+                self.tell(Update::StartFailed { tab, message });
+                return None;
+            }
         };
         if !self.shown_agents.iter().any(|shown| shown == agent) {
             let message = not_connected(agent);
-            return self.tell(Update::StartFailed { tab, message });
+            self.tell(Update::StartFailed { tab, message });
+            return None;
         }
         let session = self.session_for(tab, session);
         let unrestricted_run = self.unrestricted_agent.as_deref() == Some(agent);
@@ -2465,13 +2492,159 @@ impl Source {
                 chat.requester = chat.requester.take().or(submitted.requester_did);
                 chat.turn = Some(submitted.request_id.clone());
                 let turn = submitted.request_id;
-                self.tell(Update::Turn { session, turn });
+                self.tell(Update::Turn {
+                    session: session.clone(),
+                    turn: turn.clone(),
+                });
+                Some((session, turn))
             }
-            Err(error) => self.tell(Update::StartFailed {
-                tab,
-                message: format!("{error:#}"),
-            }),
+            Err(error) => {
+                self.tell(Update::StartFailed {
+                    tab,
+                    message: format!("{error:#}"),
+                });
+                None
+            }
         }
+    }
+
+    /// Starts the hands-free conversation, or stops the one running.
+    async fn toggle_voice(&mut self, tab: u64, session: Option<String>, agent: String) {
+        if self.speaking.is_some() {
+            return self.stop_voice();
+        }
+        let work = match self.work.clone() {
+            Ok(work) => work,
+            Err(message) => return self.tell(Update::Notice(message)),
+        };
+        let Some(host) = voice::media_host() else {
+            let missing = "voice needs gents-media-host beside gents".to_owned();
+            return self.tell(Update::Notice(missing));
+        };
+        let view = gents_documents::views::config::VoiceProfileList::new(&self.principal);
+        let profiles = match work.access().read_view(&view).await {
+            Ok(rows) => rows.into_iter().map(|row| row.document).collect(),
+            Err(error) => {
+                tracing::warn!("voice profiles: {error}");
+                Vec::new()
+            }
+        };
+        let profile = voice::pick(profiles, &self.principal, &agent);
+        let calls = self.voice_calls.clone();
+        let voice = match gents_voice::start(ShellAgent { calls }, profile, &host).await {
+            Ok(voice) => voice,
+            Err(error) => return self.tell(Update::Notice(format!("voice: {error}"))),
+        };
+        let mut phase = voice.phase();
+        let updates = self.updates.clone();
+        let watching = self.watching.clone();
+        self.runtime.spawn(async move {
+            loop {
+                let state = voice::state(*phase.borrow_and_update());
+                let _ = updates.send(Input::Runtime(Update::Voice(Some(state))));
+                if phase.changed().await.is_err() {
+                    break;
+                }
+            }
+            let _ = watching.send(Watched::VoiceEnded);
+        });
+        self.speaking = Some(Speaking {
+            tab,
+            session,
+            agent,
+            voice,
+            turn: None,
+        });
+    }
+
+    fn stop_voice(&mut self) {
+        let Some(speaking) = self.speaking.take() else {
+            return;
+        };
+        self.tell(Update::Voice(None));
+        self.runtime.spawn(async move {
+            if let Err(error) = speaking.voice.stop().await {
+                tracing::warn!("voice: {error}");
+            }
+        });
+    }
+
+    /// A conversation whose device or speech service failed says why.
+    fn voice_ended(&mut self) {
+        if !self.speaking.as_ref().is_some_and(|speaking| speaking.voice.is_finished()) {
+            return;
+        }
+        let Some(speaking) = self.speaking.take() else {
+            return;
+        };
+        self.tell(Update::Voice(None));
+        let updates = self.updates.clone();
+        self.runtime.spawn(async move {
+            if let Err(error) = speaking.voice.stop().await {
+                let notice = Update::Notice(format!("voice stopped: {error}"));
+                let _ = updates.send(Input::Runtime(notice));
+            }
+        });
+    }
+
+    async fn voice_call(&mut self, call: VoiceCall) {
+        match call {
+            VoiceCall::Send { text, reply } => {
+                let Some(speaking) = &self.speaking else {
+                    return;
+                };
+                let (tab, session) = (speaking.tab, speaking.session.clone());
+                let agent = speaking.agent.clone();
+                let Some((session, request)) = self.send(tab, session, &agent, text, Vec::new()).await
+                else {
+                    let refused = gents_voice::VoiceError::Agent("The turn was not sent.".into());
+                    let _ = reply.send(Err(refused));
+                    return;
+                };
+                let (events, received) = mpsc::channel(256);
+                let empty = RapidHashMap::new();
+                let shown = self.chats.get(&session).map_or(&empty, |chat| &chat.lines);
+                let following = Following::new(request.clone(), events, shown);
+                if let Some(speaking) = &mut self.speaking {
+                    speaking.session = Some(session);
+                    speaking.turn = Some(following);
+                }
+                let turn = gents_voice::Turn {
+                    id: request,
+                    events: received,
+                };
+                let _ = reply.send(Ok(turn));
+            }
+            VoiceCall::Interrupt { turn } => {
+                let Some(speaking) = &mut self.speaking else {
+                    return;
+                };
+                if speaking.turn.as_ref().is_some_and(|following| following.request == turn) {
+                    speaking.turn = None;
+                }
+                if let Some(session) = speaking.session.clone() {
+                    self.interrupt(session, turn).await;
+                }
+            }
+        }
+    }
+
+    /// The followed turn ended once its last lines were passed on.
+    fn voice_turn_ended(&mut self) {
+        let Some(speaking) = &mut self.speaking else {
+            return;
+        };
+        let Some(ended) = speaking.turn.as_ref().and_then(|following| following.ended.clone()) else {
+            return;
+        };
+        let Some(following) = speaking.turn.take() else {
+            return;
+        };
+        let event = match ended {
+            Some(reason) => gents_voice::TurnEvent::Failed(reason),
+            None => gents_voice::TurnEvent::Done,
+        };
+        let _ = following.events.try_send(event);
     }
 
     /// The goal and its first request, whose content is the objective, commit together through

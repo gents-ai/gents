@@ -120,6 +120,10 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
     let hints_x = area.x + chip.len() as u16 + 1;
     let available = usize::from(area.right().saturating_sub(hints_x));
     let status = right(&app.connection, app.branch.as_deref(), area.width);
+    let status = match app.voice {
+        Some(voice) => format!("voice: {} · {status}", voice.label()),
+        None => status,
+    };
     let status_width = Span::raw(&status).width();
     let name_room = available.saturating_sub(status_width + 3);
     let name = app
