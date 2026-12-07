@@ -80,12 +80,12 @@ pub async fn install_transport_pin(
 
 /// Export a stopped original host's public transport proof in the install bundle format.
 pub async fn export_retired_transport_proof(home: &Path) -> anyhow::Result<serde_json::Value> {
-    let (claim, data) = claim_transport_home(home).await?;
-    let directory = node_dir(&data);
-    let host = InstalledPairingHost::read(&data)?;
-    let finality = finality_pin(host.anchor.finality_transition);
+    let data = home::default_data_dir(home);
     tokio::task::spawn_blocking(move || {
-        let _claim = claim;
+        ensure_present(&data)?;
+        let directory = node_dir(&data);
+        let host = InstalledPairingHost::read(&data)?;
+        let finality = finality_pin(host.anchor.finality_transition);
         let proof = vera_node::export_retired_solo_transport_proof(
             &directory,
             host.genesis.genesis_id.into(),
