@@ -32,7 +32,7 @@ async-trait = "0.1"
 base64.workspace = true
 blake3 = "1"
 chrono.workspace = true
-commonware-codec = { path = "/private/tmp/vera-commonware-live-upgrade.zx3pAJ/codec", optional = true }
+commonware-codec = { path = "../../../commonware/codec", optional = true }
 crypto.workspace = true
 cursor.workspace = true
 defra-core.workspace = true
