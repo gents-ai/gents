@@ -509,6 +509,16 @@ pub(super) fn spawn_node_tasks(
             .await,
         )
     });
+
+    if let Some(plugin_home) = agent.plugins().home().map(std::path::Path::to_path_buf) {
+        let actors_node = agent.node.clone();
+        let actors_cancel = cancel.child_token();
+        background_tasks.spawn(async move {
+            gents_pack::actor::run_pack_actor_supervisor(actors_node, plugin_home, actors_cancel)
+                .await;
+            BackgroundTaskResult::PackActors(Ok(()))
+        });
+    }
 }
 
 pub(super) fn spawn_request_tasks(

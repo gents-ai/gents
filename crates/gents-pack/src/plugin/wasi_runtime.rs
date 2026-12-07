@@ -19,7 +19,7 @@ use anyhow::{Context, Result};
 ///
 /// The caller is a dedicated blocking thread that runs one plugin call to its
 /// end; the guard stays on that thread.
-pub(super) fn enter() -> Result<nuclei::runtime::EnterGuard<'static>> {
+pub(crate) fn enter() -> Result<nuclei::runtime::EnterGuard<'static>> {
     static RUNTIME: OnceLock<Result<nuclei::Runtime, String>> = OnceLock::new();
     let runtime = RUNTIME
         .get_or_init(|| {

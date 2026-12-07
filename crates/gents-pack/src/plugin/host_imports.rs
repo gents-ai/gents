@@ -41,7 +41,7 @@ pub(super) const TOO_LARGE: i32 = -4;
 
 /// One call's import state: what the host may evaluate, under which bounds,
 /// and what the guest may read back.
-pub(super) struct ImportSession {
+pub(crate) struct ImportSession {
     pub script: Option<String>,
     pub plugin: String,
     pub budget: PluginBudget,
@@ -97,7 +97,7 @@ fn memory_of(caller: &mut wasmtime::Caller<'_, EmbedderState>) -> Option<wasmtim
 
 /// Runs `afb` as a WASI command with the `gents` imports defined: the shape
 /// of `afterburner::afb_run::run_wasm` (afb_run.rs:368-400) plus a `setup`.
-pub(super) fn run_with_imports(
+pub(crate) fn run_with_imports(
     afb: &afterburner_afb::Afb,
     request: AfbRunRequest,
     session: Arc<Mutex<ImportSession>>,

@@ -15,6 +15,7 @@ const OWNER_FILES: &[&str] = &[
     "crates/gents-store/src/config_client/txn/auto_commit.rs",
     "crates/gents-store/src/config_client/txn/execute.rs",
     "crates/gents-store/src/config_client/txn/transact_entry.rs",
+    "crates/gents-store/src/local/pack_kv.rs",
     "crates/gents-protocol/src/graphql/transport.rs",
 ];
 
