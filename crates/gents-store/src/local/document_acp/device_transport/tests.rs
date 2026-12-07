@@ -1,0 +1,220 @@
+use std::{path::Path, sync::Arc, time::Duration};
+
+use crate::identity::{KeyIdentity, NodeIdentity as _};
+use commonware_codec::{Copying, DecodeExt as _};
+use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, Node};
+use vera_embedded::{
+    AdministrativeRequest, ConsensusPublicKey, DeviceChange, OperatorApproval, PublicKey,
+    SignedAdministrativeRequest,
+};
+
+use super::*;
+
+#[test]
+fn retry_recovers_the_staged_key_and_readmission_gets_a_new_key() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let store_key = StoreKey::from_host(&[19; 32])?;
+    let genesis_id = [1; 32];
+    let keys = DeviceTransportKeys::for_home(directory.path(), &store_key);
+    let device = keys.stage_identity(&genesis_id)?;
+    let mut context = DeviceTransportEnrollmentContext {
+        genesis_id,
+        device,
+        admission: 5,
+        sequence: 7,
+    };
+    let initial = keys.stage(&context)?;
+    let keys = DeviceTransportKeys::for_home(directory.path(), &store_key);
+    assert_eq!(keys.stage_identity(&genesis_id)?, device);
+    context.sequence += 1;
+    let retry = keys.stage(&context)?;
+    assert_eq!(retry.key, initial.key);
+    assert!(initial.verify_possession(context.sequence).is_err());
+    retry.verify_possession(context.sequence)?;
+    context.admission += 1;
+    assert_ne!(keys.stage(&context)?.key.public_key, retry.key.public_key);
+    context.device = [3; 32];
+    assert!(matches!(
+        keys.stage(&context),
+        Err(DeviceTransportError::WrongDevice)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let active_dir = home.path().join("active");
+    let backup_dir = home.path().join("backup");
+    let listen = "127.0.0.1:0".parse()?;
+    let account = KeyIdentity::generate()?;
+    let deployment = EmbeddedVeraDeployment {
+        sealed_bulletin: false,
+        chain_id: 9371,
+        threshold: 1,
+        operator_keys: vec![account.did().to_owned()],
+        created: chrono::Utc::now().timestamp().try_into()?,
+        policies: Vec::new(),
+        devices: Vec::new(),
+    };
+    let seed = TransportSeed::generate()?;
+    let active_key = DeviceKey::generate()?;
+    let dealt = deployment.deal_with_transport(listen, Some(&seed))?;
+    let active = start(
+        &active_dir,
+        deployment.clone(),
+        HostDevice::Active {
+            deployment: Box::new(dealt.clone()),
+            switching: Some(Switching::new(active_key.clone(), Vec::new())),
+        },
+        HostTransport {
+            validator: Some(seed),
+            ..Default::default()
+        },
+        Some(listen),
+    )
+    .await?;
+    let hosted = active.embedded_vera().unwrap();
+    let expires = crate::test_support::unreached_deadline_at()
+        .timestamp()
+        .try_into()?;
+    let store_key = StoreKey::from_host(&[19; 32])?;
+    let keys = DeviceTransportKeys::for_home(&backup_dir, &store_key);
+    let device = keys.stage_identity(&hosted.genesis_id())?;
+    let identity = PublicKey::decode(Copying(device.as_slice()))?;
+    let request = hosted
+        .device_request(DeviceChange::Add(identity.clone()), expires)
+        .await?;
+    hosted
+        .administer(&approve(&account, request).await?)
+        .await?;
+    let first = hosted.device_transport_context(device).await?;
+    let enrollment = keys.stage(&first)?;
+    let competing = hosted
+        .device_request(
+            DeviceChange::Add(DeviceKey::generate()?.public_key()),
+            expires,
+        )
+        .await?;
+    hosted
+        .administer(&approve(&account, competing).await?)
+        .await?;
+    assert!(hosted
+        .device_transport_request(&enrollment, expires)
+        .await
+        .is_err());
+
+    let keys = DeviceTransportKeys::for_home(&backup_dir, &store_key);
+    let context = hosted.device_transport_context(device).await?;
+    let retry = keys.stage(&context)?;
+    assert_eq!(retry.key, enrollment.key);
+    let request = hosted
+        .device_transport_request(
+            &DeviceTransportEnrollment::decode(&retry.encode())?,
+            expires,
+        )
+        .await?;
+    hosted
+        .administer(&approve(&account, request).await?)
+        .await?;
+    let trusted =
+        ConsensusPublicKey::decode(Copying(hex::decode(hosted.consensus_key())?.as_slice()))?;
+    let proof = hosted
+        .device_transport_evidence(&device, 0, &trusted)
+        .await?;
+    let prepare_backup = || {
+        keys.certified_backup(
+            &context,
+            &proof,
+            proof.height(),
+            &trusted,
+            BackupRoute {
+                record: dealt.record().to_vec(),
+                active: hosted.consensus_addr(),
+                peers: vec![Device {
+                    key: active_key.public_key(),
+                    address: hosted.consensus_addr(),
+                }],
+                proof_rpc: format!("http://{}", hosted.rpc_addr().unwrap()),
+            },
+        )
+    };
+    let (role, mut transport) = prepare_backup()?;
+    transport.device_anchor.as_mut().unwrap().admission += 1;
+    let refused = start(&backup_dir, deployment.clone(), role, transport, None)
+        .await
+        .err()
+        .expect("an authenticated proof for another admission must be refused");
+    assert!(format!("{refused:#}").contains("device transport proof has a different admission"));
+
+    for _ in 0..2 {
+        let (role, transport) = prepare_backup()?;
+        let backup = start(&backup_dir, deployment.clone(), role, transport, None).await?;
+        let following = backup.embedded_vera().unwrap();
+        assert_eq!(following.genesis_id(), hosted.genesis_id());
+        assert_eq!(following.identity().await?, identity);
+        let observed = following
+            .device_transport_evidence(&device, proof.height(), &trusted)
+            .await?;
+        assert!(observed.height() >= proof.height());
+        backup.shutdown().await?;
+    }
+    assert!(!backup_dir.join("vera").join("transport.key").exists());
+    assert!(!backup_dir.join("vera").join("mldsa65-transport").exists());
+    let remove = hosted
+        .device_request(DeviceChange::Remove(identity), expires)
+        .await?;
+    hosted.administer(&approve(&account, remove).await?).await?;
+    assert!(hosted
+        .device_transport_evidence(&device, proof.height(), &trusted)
+        .await
+        .is_err());
+    active.shutdown().await?;
+    Ok(())
+}
+
+async fn approve(
+    account: &KeyIdentity,
+    request: AdministrativeRequest,
+) -> anyhow::Result<SignedAdministrativeRequest> {
+    let signature = account.sign(&request.signing_digest()?).await?;
+    Ok(SignedAdministrativeRequest {
+        request,
+        approvals: vec![OperatorApproval {
+            signer: 0,
+            signature: hex::encode(signature),
+            webauthn: None,
+        }],
+    })
+}
+
+async fn start(
+    directory: &Path,
+    deployment: EmbeddedVeraDeployment,
+    device: HostDevice,
+    transport: HostTransport,
+    rpc_listen: Option<SocketAddr>,
+) -> anyhow::Result<Node> {
+    let keyring = Arc::new(WorkerKeyring::for_home(
+        directory,
+        &StoreKey::from_host(&[19; 32])?,
+    ));
+    Ok(Node::builder()
+        .with_embedded_vera(EmbeddedVeraConfig {
+            transport: defra_node::EmbeddedVeraTransport::Provided(transport),
+            data_dir: directory.join("vera"),
+            deployment,
+            device,
+            listen: "127.0.0.1:0".parse()?,
+            dialable: None,
+            start_deadline: Duration::from_secs(30),
+            stop_deadline: Duration::from_secs(20),
+            actor: EmbeddedVeraActor::Secp256k1Key(vec![5; 32]),
+            rpc_listen,
+            worker_dir: directory.join("worker"),
+            keyring,
+            tuning: Default::default(),
+        })
+        .build()
+        .await?)
+}
