@@ -20,6 +20,7 @@ export type Draft = {
   compactionId: string;
   skillIds: string[];
   inferenceProfileId: string;
+  requestWorkers: string;
 };
 
 export type SaveIntent = { copy?: boolean };
@@ -69,6 +70,8 @@ export function problems(deployment: NodeView, next: Draft, draft = false) {
     !deployment.inferenceProfiles.some((p) => p.profile_id === next.inferenceProfileId)
   )
     out.inferenceProfileId = "That profile no longer exists. Choose another.";
+  if (next.requestWorkers.trim() && !/^[1-9]\d{0,8}$/.test(next.requestWorkers.trim()))
+    out.requestWorkers = "Enter a whole number of 1 or more.";
   if (next.contextChoice && !out.contextChoice) {
     if (next.toolsId && !deployment.tools.some((t) => t.tools_id === next.toolsId))
       out.toolsId = "That Tools document no longer exists.";
@@ -94,6 +97,7 @@ export const FIELD_ORDER: [keyof Draft, string][] = [
   ["skillIds", "skills"],
   ["compactionId", "compact"],
   ["inferenceProfileId", "profile"],
+  ["requestWorkers", "workers"],
 ];
 
 export function newAgentView(deployment: NodeView): AgentView {
@@ -111,6 +115,7 @@ export function newAgentView(deployment: NodeView): AgentView {
     enabled: false,
     isDefault: false,
     tags: [],
+    requestWorkers: null,
     createdAt: null,
   };
 }
