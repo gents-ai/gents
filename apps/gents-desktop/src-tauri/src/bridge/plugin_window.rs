@@ -459,26 +459,43 @@ mod tests {
 
     #[test]
     fn views_may_read_and_set_telemetry_while_only_main_reports_app_opened() {
-        let grants = |file: &str| -> Vec<String> {
+        let capability = |file: &str| -> (Vec<String>, Vec<String>) {
             let path = format!("{}/capabilities/{file}.json", env!("CARGO_MANIFEST_DIR"));
-            let capability: serde_json::Value =
+            let json: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-            capability["permissions"]
+            let windows = json["windows"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter_map(|permission| permission.as_str())
+                .filter_map(|window| window.as_str())
                 .map(str::to_owned)
-                .collect()
+                .collect();
+            let permissions = json["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|permission| {
+                    permission
+                        .as_str()
+                        .or_else(|| permission.get("identifier").and_then(|id| id.as_str()))
+                })
+                .map(str::to_owned)
+                .collect();
+            (windows, permissions)
         };
 
-        let default = grants("default");
-        assert!(default.contains(&"product-telemetry".to_owned()));
-        assert!(!default.contains(&"product-telemetry-app-opened".to_owned()));
-        assert_eq!(
-            grants("product-telemetry"),
-            vec!["product-telemetry-app-opened"]
-        );
+        let (default_windows, default_permissions) = capability("default");
+        assert_eq!(default_windows, vec!["main", "gents-view-*"]);
+        assert!(default_permissions.contains(&"product-telemetry".to_owned()));
+        assert!(!default_permissions.contains(&"product-telemetry-app-opened".to_owned()));
+
+        let (telemetry_windows, telemetry_permissions) = capability("product-telemetry");
+        assert_eq!(telemetry_windows, vec!["main"]);
+        assert_eq!(telemetry_permissions, vec!["product-telemetry-app-opened"]);
+
+        let (_, plugin_permissions) = capability("plugin-window");
+        assert!(!plugin_permissions.contains(&"product-telemetry".to_owned()));
+        assert!(!plugin_permissions.contains(&"product-telemetry-app-opened".to_owned()));
 
         let permission = include_str!("../../permissions/product-telemetry.toml");
         let preference = permission

@@ -1371,51 +1371,38 @@ async fn a_responses_reasoning_backend_runs_a_second_request_in_the_session() {
         .map(|body| body["input"].as_array().unwrap().clone())
         .collect::<Vec<_>>();
     assert_eq!(inputs.len(), 4, "two stages of two turns each: {inputs:#?}");
-    let provider_items = |request: &[Value]| {
-        request
-            .iter()
-            .filter(|item| item["role"] != "system" && item["role"] != "user")
-            .map(|item| {
-                let mut item = item.clone();
-                if item["type"] == "function_call_output" {
-                    item["output"].take();
-                }
-                item
-            })
-            .collect::<Vec<_>>()
-    };
-    let previous_items = provider_items(&inputs[1]);
     let second_request = &inputs[2];
-    let second_items = provider_items(second_request);
+    let provider_items = second_request
+        .iter()
+        .filter(|item| item["role"] != "system" && item["role"] != "user")
+        .map(|item| {
+            let mut item = item.clone();
+            if item["type"] == "function_call_output" {
+                item["output"].take();
+            }
+            item
+        })
+        .collect::<Vec<_>>();
+    let first_call = inputs[1]
+        .iter()
+        .find(|item| item["type"] == "function_call")
+        .unwrap();
     assert_eq!(
-        second_items[..previous_items.len()],
-        previous_items[..],
-        "the second request carries every provider item from the previous request"
-    );
-    let response_items = &second_items[previous_items.len()..];
-    assert_eq!(
-        response_items.len(),
-        2,
-        "the previous request's response adds one reasoning item and one message"
-    );
-    let reasoning = &response_items[0];
-    let message = &response_items[1];
-    assert_eq!(
-        reasoning["type"], "reasoning",
-        "the previous response starts with its reasoning item"
-    );
-    let ordinal = reasoning["id"]
-        .as_str()
-        .and_then(|id| id.strip_prefix("rs_"))
-        .expect("the reasoning item names its provider request");
-    assert_eq!(reasoning["encrypted_content"], format!("sealed-{ordinal}"));
-    assert_eq!(
-        message,
-        &json!({"type": "message", "id": format!("msg_{ordinal}"), "role": "assistant",
-            "status": "completed",
-            "content": [{"type": "output_text", "text": "mock response",
-                "annotations": []}]}),
-        "the previous response ends with its assistant message"
+        provider_items,
+        vec![
+            json!({"type": "reasoning", "id": "rs_4", "summary": [],
+                "encrypted_content": "sealed-4"}),
+            first_call.clone(),
+            json!({"type": "function_call_output", "call_id": "call_4", "output": null,
+                "status": "completed"}),
+            json!({"type": "reasoning", "id": "rs_5", "summary": [],
+                "encrypted_content": "sealed-5"}),
+            json!({"type": "message", "id": "msg_5", "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "mock response",
+                    "annotations": []}]}),
+        ],
+        "the second request returns every item the first request's responses produced"
     );
     assert_eq!(second_request.last().unwrap()["role"], "user");
     assert_eq!(inputs[3][..second_request.len()], second_request[..]);

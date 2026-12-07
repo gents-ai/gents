@@ -12,6 +12,16 @@ pub fn validate_manifest(name: &str, manifest: &PackManifest) -> Result<()> {
     validate_pack_manifest(manifest)
 }
 
+pub fn is_valid_pack_link(link: &str) -> bool {
+    !link.chars().any(char::is_control)
+        && reqwest::Url::parse(link).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+}
+
 pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
     anyhow::ensure!(
         manifest.manifest_version == 1,
@@ -55,8 +65,7 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
     ] {
         if let Some(link) = link {
             anyhow::ensure!(
-                reqwest::Url::parse(link)
-                    .is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some()),
+                is_valid_pack_link(link),
                 "pack {field} must be an absolute https URL: {link}"
             );
         }
@@ -299,6 +308,8 @@ mod tests {
                 "git@github.com:acme/demo_pack.git",
                 "javascript:alert(1)",
                 "/acme/demo_pack",
+                "https://github.com@evil.example/demo_pack",
+                "https://acme.example/demo_pack\n",
             ] {
                 manifest.metadata.repository = None;
                 manifest.metadata.homepage = None;

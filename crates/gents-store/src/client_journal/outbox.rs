@@ -212,6 +212,23 @@ async fn allocate(txn: &ConfigApplyTxn<'_>, client: &str, node: &str) -> Result<
     }
 }
 
+/// Canonical JSON encoding and BLAKE3 digest of an authored submission, used
+/// both when reserving an outbox record and when validating an ordinary replay
+/// against a retained (including already-acknowledged) reservation.
+pub fn canonical_payload_and_digest(
+    authored: &AuthoredSubmission,
+) -> Result<(String, String), OutboxError> {
+    let mut value = serde_json::to_value(authored)?;
+    value.sort_all_objects();
+    let payload = serde_json::to_string(&value)?;
+    let digest = blake3::hash(payload.as_bytes()).to_hex().to_string();
+    Ok((payload, digest))
+}
+
+pub fn canonical_digest(authored: &AuthoredSubmission) -> Result<String, OutboxError> {
+    canonical_payload_and_digest(authored).map(|(_, digest)| digest)
+}
+
 pub async fn reserve(
     node: &Arc<defra_node::Node>,
     client: &str,
@@ -227,10 +244,7 @@ pub async fn reserve(
             .session_id()
             .is_some_and(|session| !session.is_empty());
     let local_signer = node.node_identity_did() == Some(client) && !client.is_empty();
-    let mut value = serde_json::to_value(authored)?;
-    value.sort_all_objects();
-    let payload = serde_json::to_string(&value)?;
-    let digest = blake3::hash(payload.as_bytes()).to_hex().to_string();
+    let (payload, digest) = canonical_payload_and_digest(authored)?;
     ConfigAccess::transact_local_idempotent(
         node,
         Some(client.parse()?),

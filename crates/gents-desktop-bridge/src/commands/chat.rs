@@ -95,30 +95,35 @@ pub async fn send_chat_message(
         session_id: request.session_id.clone(),
         request_id: request.request_id.clone(),
     };
-    let binding = core.chat_replay_binding(&route).await?;
-    let checked = match (request.answer.is_none(), binding) {
-        (true, Some(binding)) => {
-            let body = chat_body(core, &request, &node_did).await?;
-            let input = MessageSendInput {
-                node_did,
-                session_id: request.session_id.clone(),
-                request_id: request.request_id.clone(),
-                agent_did: body.agent_did.clone(),
-                content: body.content.clone(),
-                input: body.input.clone(),
-                delivery: body.delivery,
-                valid_until: body.valid_until,
-                mailbox_item_id: body.mailbox_item_id.clone(),
-            };
-            ClientRuntime::validate_chat_replay_binding(&binding, &input)?;
-            core.send_message_with(route, std::future::ready(Ok(body)))
-                .await
-        }
-        _ => {
-            core.send_message_with(route, chat_body(core, &request, &node_did))
-                .await
-        }
-    };
+    let ordinary_replay = request.answer.is_none().then(|| MessageSendInput {
+        node_did: node_did.clone(),
+        session_id: request.session_id.clone(),
+        request_id: request.request_id.clone(),
+        agent_did: request.agent_did.clone(),
+        content: request.content.trim().to_string(),
+        input: gents_protocol::request_input::RequestInput {
+            question_reply: None,
+            cwd: request
+                .cwd
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned),
+            captured_context: request.captured_context.clone().unwrap_or_default(),
+            attachments: request.attachments.clone().unwrap_or_default(),
+            ..Default::default()
+        },
+        delivery: request.delivery.into(),
+        valid_until: None,
+        mailbox_item_id: request.caused_by_source_doc_id.clone(),
+    });
+    let checked = core
+        .send_message_with_replay_binding(
+            route,
+            ordinary_replay,
+            chat_body(core, &request, &node_did),
+        )
+        .await;
     match checked {
         Ok(submitted) => Ok(submitted.into()),
         Err(error) => {

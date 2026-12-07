@@ -57,11 +57,13 @@ pub(crate) async fn outdated_packs_on(
                 .and_then(|package| package[field].as_str())
                 .map(str::to_owned)
         };
+        let valid_link =
+            |field: &str| said(field).filter(|link| gents_pack::pack::is_valid_pack_link(link));
         let (description, owner, repository, homepage) = (
             said("description"),
             said("owner"),
-            said("repository"),
-            said("homepage"),
+            valid_link("repository"),
+            valid_link("homepage"),
         );
         let (latest, outdated, mut error) = match page {
             Err(error) => (None, None, Some(format!("{error:#}"))),

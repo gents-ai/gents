@@ -31,6 +31,7 @@ pub mod job_admission;
 mod loader;
 pub mod local;
 mod manifest_validation;
+pub use manifest_validation::is_valid_pack_link;
 pub mod materialize;
 pub mod node_packs;
 mod plugin;

@@ -34,6 +34,10 @@ impl ClientRuntime {
         completed_stage: Option<watch::Sender<&'static str>>,
     ) -> Result<Self> {
         use gents_store::identity::NodeIdentity as _;
+        let inference_activity_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| anyhow::anyhow!("build inference activity client: {error}"))?;
         let journal = ClientJournal::open(
             paths.clone(),
             JournalOptions {
@@ -69,10 +73,6 @@ impl ClientRuntime {
         if let Some(stages) = completed_stage {
             stages.send_replace("runtime_observation_ready");
         }
-        let inference_activity_client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| anyhow::anyhow!("build inference activity client: {error}"))?;
         Ok(Self {
             owed: Default::default(),
             delivery_started: Default::default(),
