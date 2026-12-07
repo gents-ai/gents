@@ -293,16 +293,24 @@ mod tests {
         manifest.metadata.homepage = Some("https://acme.example/demo_pack".into());
         validate_pack_manifest(&manifest).unwrap();
 
-        for bad in [
-            "http://acme.example/demo_pack",
-            "git@github.com:acme/demo_pack.git",
-            "javascript:alert(1)",
-            "/acme/demo_pack",
-        ] {
-            manifest.metadata.repository = Some(bad.into());
-            let error = validate_pack_manifest(&manifest).unwrap_err().to_string();
-            assert!(error.contains("repository"), "{bad}: {error}");
-            assert!(error.contains("https"), "{bad}: {error}");
+        for field in ["repository", "homepage"] {
+            for bad in [
+                "http://acme.example/demo_pack",
+                "git@github.com:acme/demo_pack.git",
+                "javascript:alert(1)",
+                "/acme/demo_pack",
+            ] {
+                manifest.metadata.repository = None;
+                manifest.metadata.homepage = None;
+                match field {
+                    "repository" => manifest.metadata.repository = Some(bad.into()),
+                    "homepage" => manifest.metadata.homepage = Some(bad.into()),
+                    _ => unreachable!(),
+                }
+                let error = validate_pack_manifest(&manifest).unwrap_err().to_string();
+                assert!(error.contains(field), "{field} {bad}: {error}");
+                assert!(error.contains("https"), "{field} {bad}: {error}");
+            }
         }
     }
 }
