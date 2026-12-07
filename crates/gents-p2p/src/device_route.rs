@@ -180,6 +180,17 @@ async fn discover(
     Ok(authorization)
 }
 
+async fn wait_for_retirement(hosted: &HostedNode) {
+    if let Some(watch) = hosted.retirement_watch() {
+        if watch.wait().await.is_some() {
+            return;
+        }
+    }
+    // A replacement or stop closes the old watch. The next sweep uses
+    // the watch from the slot that is now linked.
+    std::future::pending().await
+}
+
 /// Recheck connected peers while the local device can follow a certified holder.
 pub async fn follow_new_terms(
     node: Arc<defra_node::Node>,
@@ -200,10 +211,12 @@ pub async fn follow_new_terms(
     let mut cadence = tokio::time::interval(cadence);
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut connections = node.subscribe(&[defra_node::EventName::PeerConnection]);
+    let mut retired = false;
     loop {
         let connected = tokio::select! {
             biased;
             _ = stop(&mut shutdown) => return,
+            () = wait_for_retirement(hosted), if !retired => None,
             _ = cadence.tick() => None,
             event = connections.recv() => {
                 let Some(event) = event else { return };
@@ -218,6 +231,7 @@ pub async fn follow_new_terms(
             _ = stop(&mut shutdown) => return,
             state = follow_state(hosted) => state,
         };
+        retired = matches!(&state, FollowState::Discover(fence) if fence.retirement_cut.is_some());
         let fence = match state {
             FollowState::Discover(fence) => fence,
             FollowState::Stopped => {
@@ -258,6 +272,7 @@ pub async fn follow_new_terms(
             // Once the switch starts, let it settle before shutting down the node.
             match node.follow_hybrid_embedded_vera(authorization).await {
                 Ok(discarded) => {
+                    retired = false;
                     tracing::info!(
                         term,
                         discarded = discarded.len(),
