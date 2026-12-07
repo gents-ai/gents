@@ -1,13 +1,14 @@
 import Proofs.Runtime.CanonicalOutput.Execution.WorkerCapacity
 import Proofs.Automation.Triggers.Queue
+import Proofs.ToolCalls.Background.Budget
 
 /-!
 An Agent's request workers: one `WorkerCapacity` pool per causal level. A
-worker is held for a whole request, its tool calls and waits included, while a
-model call also takes its backend's admission permit for as long as its stream
-runs. The workers are sized here and never from a backend's `max_concurrent`,
-so the backend's limit bounds what its server runs at once however many
-requests are live.
+worker is held while a request works and given back while it waits on a tool
+call (`WorkerCapacity.wait`), while a model call also takes its backend's
+admission permit for as long as its stream runs. The workers are sized per
+Agent here and never from a backend's `max_concurrent`, so the backend's limit
+bounds what its server runs at once however many requests are live.
 -/
 namespace CanonicalOutput.Execution.WorkerLevels
 
@@ -47,6 +48,11 @@ theorem resolveLevelWorkers_le_max (requested : Option Nat) :
   unfold resolveLevelWorkers requestWorkersValid defaultLevelWorkers maxLevelWorkers
   split <;> (try split) <;> simp_all
 
+/-- The default starts a whole turn's fan-out of background tools at once on
+the next level. -/
+theorem default_starts_a_whole_fanout :
+    Background.maxBackgroundedPerParent ≤ defaultLevelWorkers := by decide
+
 def level (hop : Nat) : Nat := min hop (levels - 1)
 
 /-- The most requests one Agent runs at once. -/
@@ -69,7 +75,8 @@ theorem auxiliary_requests_wait_for_no_worker (hop : Nat) : lane true hop = .aux
 
 abbrev Pools := List State
 
-def initial (levelWorkers : Nat) : Pools := List.replicate levels (WorkerCapacity.initial levelWorkers)
+def initial (levelWorkers : Nat) : Pools :=
+  List.replicate levels (WorkerCapacity.initial levelWorkers)
 
 def admit (pools : Pools) (hop : Nat) (ticket : Ticket) : Option Pools :=
   (pools[level hop]?.bind (acquire · ticket)).map (pools.set (level hop))
@@ -79,6 +86,23 @@ def release (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
   | some pool => pools.set (level hop) (WorkerCapacity.release pool ticket)
   | none => pools
 
+/-- The request of `ticket` at `hop` waits on a tool call. -/
+def wait (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
+  match pools[level hop]? with
+  | some pool => pools.set (level hop) (WorkerCapacity.wait pool ticket)
+  | none => pools
+
+/-- The request of `ticket` at `hop` has work again. -/
+def wake (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
+  match pools[level hop]? with
+  | some pool => pools.set (level hop) (WorkerCapacity.wake pool ticket)
+  | none => pools
+
+/-- Every level takes the Agent's new worker count. -/
+def resize (pools : Pools) (levelWorkers : Nat) : Pools :=
+  pools.map (WorkerCapacity.resize · levelWorkers)
+
+/-- Requests holding a worker; a request waiting on a tool call is not one. -/
 def live (pools : Pools) : Nat := (pools.map fun pool => pool.active.card).sum
 
 def Safe (levelWorkers : Nat) (pools : Pools) : Prop :=
@@ -154,7 +178,38 @@ theorem release_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p)
   | none => exact hs
   | some pool =>
     have hpool := hs.2 pool (List.mem_of_getElem? hget)
-    exact safe_set levelWorkers p (level hop) _ hs ⟨WorkerCapacity.release_safe hpool.1 ticket, hpool.2⟩
+    refine safe_set levelWorkers p (level hop) _ hs
+      ⟨WorkerCapacity.release_safe hpool.1 ticket, ?_⟩
+    rw [WorkerCapacity.release_activeLimit]; exact hpool.2
+
+theorem wait_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (hop : Nat)
+    (ticket : Ticket) : Safe levelWorkers (wait p hop ticket) := by
+  unfold wait
+  cases hget : p[level hop]? with
+  | none => exact hs
+  | some pool =>
+    have hpool := hs.2 pool (List.mem_of_getElem? hget)
+    refine safe_set levelWorkers p (level hop) _ hs
+      ⟨WorkerCapacity.wait_safe hpool.1 ticket, ?_⟩
+    rw [WorkerCapacity.wait_activeLimit]; exact hpool.2
+
+theorem wake_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (hop : Nat)
+    (ticket : Ticket) : Safe levelWorkers (wake p hop ticket) := by
+  unfold wake
+  cases hget : p[level hop]? with
+  | none => exact hs
+  | some pool =>
+    have hpool := hs.2 pool (List.mem_of_getElem? hget)
+    refine safe_set levelWorkers p (level hop) _ hs
+      ⟨WorkerCapacity.wake_safe hpool.1 ticket, ?_⟩
+    rw [WorkerCapacity.wake_activeLimit]; exact hpool.2
+
+/-- A resize preempts no running request on any level. -/
+theorem resize_never_preempts (p : Pools) (levelWorkers : Nat) (index : Nat) (pool : State)
+    (ticket : Ticket) (hget : p[index]? = some pool) (h : ticket ∈ pool.active) :
+    ∃ resized, (resize p levelWorkers)[index]? = some resized ∧ ticket ∈ resized.active := by
+  refine ⟨WorkerCapacity.resize pool levelWorkers, ?_, WorkerCapacity.resize_never_preempts _ _ _ h⟩
+  simp [resize, hget]
 
 private theorem sum_bounded (levelWorkers : Nat) (pools : Pools)
     (h : ∀ pool ∈ pools, pool.active.card ≤ levelWorkers) :
@@ -168,7 +223,8 @@ private theorem sum_bounded (levelWorkers : Nat) (pools : Pools)
     rw [Nat.succ_mul]
     omega
 
-/-- An Agent never runs more than `workers levelWorkers` requests at once. -/
+/-- An Agent never runs more than `workers levelWorkers` requests at once, and
+a waiting request is not one of them. -/
 theorem live_bounded {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) :
     live p ≤ workers levelWorkers := by
   unfold live workers
