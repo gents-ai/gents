@@ -25,14 +25,26 @@ pub struct ScopedWatcherFixture {
     pub agent: Arc<dyn gents_store::identity::NodeIdentity>,
     pub access: gents_store::config_client::ConfigAccess,
     pub client_access: gents_store::config_client::ConfigAccess,
+    /// Every provisioned Agent in Agent-DID order, the order
+    /// `Watcher::set_agent_identities` holds. `agent` and `access` are its
+    /// first element.
+    pub agents: Vec<Arc<dyn gents_store::identity::NodeIdentity>>,
+    pub accesses: Vec<gents_store::config_client::ConfigAccess>,
     pub _home: gents_store::test_support::TestStore,
 }
 
 impl ScopedWatcherFixture {
     pub async fn new() -> Self {
+        Self::with_agent_count(1).await
+    }
+
+    /// A home serving `count` enabled managed Agents, each with its own
+    /// resolved signing identity, so one scan fans out over several actors.
+    pub async fn with_agent_count(count: usize) -> Self {
         use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
         use gents_store::identity::NodeIdentity;
 
+        assert!(count > 0, "a watcher fixture serves at least one agent");
         let db = gents_store::test_support::TestStore::start(
             "scoped-watcher",
             crate::test_support::no_lifecycle_plugins(),
@@ -44,56 +56,64 @@ impl ScopedWatcherFixture {
                 .into_parts();
         let node = home.node.clone();
         let runtime = home.node_identity.clone();
-        let binding = gents_store::identity::provision_agent_identity_authorized(
-            &node,
-            runtime.as_ref(),
-            &identity::Did::new(user.did()).unwrap(),
-        )
-        .await
-        .unwrap();
-        let profile_id = format!("{}:inference", binding.agent_did);
-        let backend_id = format!("{}:backend", binding.agent_did);
+        let mut bindings = Vec::with_capacity(count);
+        for _ in 0..count {
+            bindings.push(
+                gents_store::identity::provision_agent_identity_authorized(
+                    &node,
+                    runtime.as_ref(),
+                    &identity::Did::new(user.did()).unwrap(),
+                )
+                .await
+                .unwrap(),
+            );
+        }
+        let profile_id = format!("{}:inference", bindings[0].agent_did);
+        let backend_id = format!("{}:backend", bindings[0].agent_did);
+        let mut documents = vec![
+            (
+                gents_store::collection::Collection::InferenceBackend,
+                serde_json::json!({
+                    "node_did": runtime.did(),
+                    "backend_id": backend_id,
+                    "name": "Scoped watcher inference",
+                    "provider_kind": "OpenAiCompatible",
+                    "endpoint": "http://127.0.0.1:1/v1",
+                    "auth": {"kind": "unauthenticated"},
+                }),
+            ),
+            (
+                gents_store::collection::Collection::InferenceProfile,
+                serde_json::json!({
+                    "node_did": runtime.did(),
+                    "profile_id": profile_id,
+                    "backend_id": backend_id,
+                    "model_name": "test-model",
+                }),
+            ),
+        ];
+        for binding in &bindings {
+            documents.push((
+                gents_store::collection::Collection::Agent,
+                serde_json::json!({
+                    "node_did": runtime.did(),
+                    "agent_did": binding.agent_did,
+                    "creation_nonce": binding.creation_nonce,
+                    "display_name": "Scoped watcher agent",
+                    "inference_profile_id": profile_id,
+                    "enabled": true,
+                }),
+            ));
+        }
         let plan = DesiredStateApplyPlan::new(
-            [
-                (
-                    gents_store::collection::Collection::InferenceBackend,
-                    serde_json::json!({
-                        "node_did": runtime.did(),
-                        "backend_id": backend_id,
-                        "name": "Scoped watcher inference",
-                        "provider_kind": "OpenAiCompatible",
-                        "endpoint": "http://127.0.0.1:1/v1",
-                        "auth": {"kind": "unauthenticated"},
-                    }),
-                ),
-                (
-                    gents_store::collection::Collection::InferenceProfile,
-                    serde_json::json!({
-                        "node_did": runtime.did(),
-                        "profile_id": profile_id,
-                        "backend_id": backend_id,
-                        "model_name": "test-model",
-                    }),
-                ),
-                (
-                    gents_store::collection::Collection::Agent,
-                    serde_json::json!({
-                        "node_did": runtime.did(),
-                        "agent_did": binding.agent_did,
-                        "creation_nonce": binding.creation_nonce,
-                        "display_name": "Scoped watcher agent",
-                        "inference_profile_id": profile_id,
-                        "enabled": true,
-                    }),
-                ),
-            ]
-            .into_iter()
-            .map(|(collection, value)| DesiredStateApplyDocument {
-                collection,
-                add: value.clone(),
-                update: value,
-            })
-            .collect(),
+            documents
+                .into_iter()
+                .map(|(collection, value)| DesiredStateApplyDocument {
+                    collection,
+                    add: value.clone(),
+                    update: value,
+                })
+                .collect(),
         )
         .unwrap();
         client_access
@@ -117,24 +137,40 @@ impl ScopedWatcherFixture {
             node.clone(),
             identity::Did::new(runtime.did()).unwrap(),
         );
-        gents_store::identity::GrantSet::AgentBaseline
-            .grant(&admin, &identity::Did::new(&binding.agent_did).unwrap())
-            .await
-            .unwrap();
-        let agent =
-            gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding).unwrap();
-        let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-            node.clone(),
-            agent.did().parse().unwrap(),
-            agent.as_ref(),
-        )
-        .unwrap();
+        let mut agents = Vec::with_capacity(count);
+        for binding in &bindings {
+            gents_store::identity::GrantSet::AgentBaseline
+                .grant(&admin, &identity::Did::new(&binding.agent_did).unwrap())
+                .await
+                .unwrap();
+            agents.push(
+                gents_store::identity::resolve_agent_identity(runtime.as_ref(), binding).unwrap(),
+            );
+        }
+        // `Watcher::set_agent_identities` sorts by DID; the fixture exposes the
+        // same order so one index names one Agent under both.
+        agents.sort_by(|a, b| a.did().cmp(b.did()));
+        let accesses = agents
+            .iter()
+            .map(|agent| {
+                gents_store::config_client::ConfigAccess::local_managed_agent(
+                    node.clone(),
+                    agent.did().parse().unwrap(),
+                    agent.as_ref(),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let agent = agents[0].clone();
+        let access = accesses[0].clone();
         Self {
             node,
             node_did: runtime.did().to_owned(),
             agent,
             access,
             client_access,
+            agents,
+            accesses,
             _home: home,
         }
     }
@@ -144,11 +180,37 @@ impl ScopedWatcherFixture {
             .expect("selected-agent request watcher")
     }
 
+    /// A watcher holding every provisioned Agent, as a node with several
+    /// enabled Agents builds one.
+    pub fn watcher_for_all(&self) -> DefraWatcher {
+        DefraWatcher::for_agents(self.node.clone(), &self.node_did, self.agents.clone())
+            .expect("multi-agent request watcher")
+    }
+
     /// Creates the request as its requesting User through the signed client
     /// path, then grants the selected Agent `working_agent`. An Agent holds
     /// no create right on `delivered_requests`, so it cannot create its own rows.
     pub async fn create_request(&self, input: serde_json::Value) -> String {
-        let agent = identity::Did::new(self.agent.did()).unwrap();
+        self.create_request_for(&self.agent, input).await
+    }
+
+    /// [`Self::create_request`] selecting the Agent at `index` in
+    /// [`Self::agents`].
+    pub async fn create_request_for_index(
+        &self,
+        index: usize,
+        mut input: serde_json::Value,
+    ) -> String {
+        input["agent_did"] = serde_json::json!(self.agents[index].did());
+        self.create_request_for(&self.agents[index], input).await
+    }
+
+    async fn create_request_for(
+        &self,
+        selected: &Arc<dyn gents_store::identity::NodeIdentity>,
+        input: serde_json::Value,
+    ) -> String {
+        let agent = identity::Did::new(selected.did()).unwrap();
         self.client_access
             .transact_write("test.watcher.request", |txn| {
                 let input = &input;
@@ -199,6 +261,22 @@ impl ScopedWatcherFixture {
         self.create_request(input).await
     }
 
+    /// [`Self::insert_request`] selecting the Agent at `index` in [`Self::agents`].
+    pub async fn insert_request_for_index(
+        &self,
+        index: usize,
+        request_id: &str,
+        session_id: &str,
+        lifecycle_state: &str,
+        created_at: &str,
+    ) -> String {
+        let mut input = self.request_input(request_id, session_id);
+        input["agent_did"] = serde_json::json!(self.agents[index].did());
+        input["lifecycle_state"] = serde_json::json!(lifecycle_state);
+        input["created_at"] = serde_json::json!(created_at);
+        self.create_request_for(&self.agents[index], input).await
+    }
+
     pub async fn insert_incoherent_request(&self, request_id: &str, session_id: &str) -> String {
         let mut input = self.request_input(request_id, session_id);
         input["request_hop"] = serde_json::json!(1);
@@ -229,15 +307,21 @@ impl ScopedWatcherFixture {
     }
 
     pub async fn request_row(&self, doc_id: &str) -> serde_json::Value {
+        self.request_row_for_index(0, doc_id).await
+    }
+
+    /// [`Self::request_row`] reading through the Agent at `index` in
+    /// [`Self::agents`], which is the only identity that may see that Agent's rows.
+    pub async fn request_row_for_index(&self, index: usize, doc_id: &str) -> serde_json::Value {
         let doc = gents_store::graphql::escape_graphql_string(doc_id);
-        let response = self.access.execute(&format!(
+        let response = self.accesses[index].execute(&format!(
             r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }} }}, limit: 2) {{ lifecycle_state failure_reason claimed_at terminalized_at terminal_redrive_attempts }} }}"#
         )).await.unwrap();
         let rows = response["data"]["AgentRequest"]
             .as_array()
             .unwrap_or_else(|| panic!("selected agent must read request: {response}"));
         let [row] = rows.as_slice() else {
-            panic!("selected agent must see one request: {response}");
+            panic!("the selected agent must see exactly one request: {response}");
         };
         row.clone()
     }
