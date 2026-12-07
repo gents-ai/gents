@@ -181,18 +181,24 @@
       "native_owner_paths": [
         "crates/gents-store/src/config_client/txn.rs",
         "crates/gents-tools/src/builtin/defra_write/mod.rs",
-        "crates/gents-session/src/request/lifecycle/execution_lease.rs"
+        "crates/gents-session/src/request/lifecycle/execution_lease.rs",
+        "crates/gents-session/src/request/lifecycle/canonical_recovery.rs",
+        "crates/gents-session/src/request/lifecycle/terminal_tools.rs",
+        "crates/gents-toolcalls/src/call/lifecycle/recovery.rs"
       ],
       "consumer_paths": [
         "crates/gents-store/src/config_client/txn_owner_tests.rs",
         "crates/gents-tools/src/builtin/defra_write/tests.rs",
-        "crates/gents-session/src/request/streaming/canonical_tests.rs"
+        "crates/gents-session/src/request/streaming/canonical_tests.rs",
+        "crates/gents-toolcalls/src/call/lifecycle/pushdown_tests_toolcalls_19.rs",
+        "crates/gents-toolcalls/src/call/lifecycle/recovery_atomicity_tests.rs",
+        "crates/gents/src/runtime/agent/loop_stream/tests/tool_execution.rs"
       ],
       "native_status": "pending",
       "required_cases": [
-        "inject failure at every write in closure, header, tool-intent and recovery generation-swap/accounting batches and observe all-or-none facts",
-        "lose commit acknowledgement and replay exact identities without duplicate dispatch, continuation, token charge or terminal effects",
-        "Native publication and partial-text recovery tests inject a task-local failure after every successful ConfigApplyTxn mutation and compare persisted facts; successful second-fixture mutation counts pin complete fault coverage. Recovery includes the session observation. Exact-identity caller replay after an acknowledged commit performs zero transactional mutations; this does not simulate acknowledgement loss within the transaction owner or count arbitrary auto-commit writes. Running-tool recovery accounting and downstream dispatch/continuation/token-charge replay effects remain separate obligations."
+        "Native publication and partial-text recovery tests inject a task-local failure after every successful ConfigApplyTxn mutation and compare persisted facts. The running-tool recovery test uses a canonically admitted and dispatched background tool. Each injected mutation must roll back the tool's recovery marker, the request's generation and terminal selection, and the session observation together.",
+        "The transaction owner loses the commit receipt for publication and parent recovery. Exact replay preserves the same physical output and terminal selection. Tool publication replay also exercises one dispatch owner. For running-tool parent recovery, the downstream sweep produces one tool terminal, completion notice and wake, preserves one existing inference accounting row, and repeated recovery and sweep preserve those facts.",
+        "Coverage is scoped to mutations observed by ConfigApplyTxn and the exercised native paths. Receipt loss inside the separate tool-close and continuation owners, arbitrary auto-commit writes, and provider or Goal charge creation and replay remain pending."
       ],
       "retired_bindings": []
     },
