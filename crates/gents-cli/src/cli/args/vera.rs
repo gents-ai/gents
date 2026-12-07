@@ -43,6 +43,15 @@ pub(crate) enum VeraCommand {
         #[arg(long)]
         home: Option<PathBuf>,
     },
+    /// Approve the nominated successor at the original host's certified retired cut.
+    ApproveRetiredTerm {
+        /// Stopped original Vera host home.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// JSON file with change (TermChange) and evidence (HybridTermEvidence).
+        #[arg(long)]
+        request: PathBuf,
+    },
 }
 
 fn parse_key_id(text: &str) -> Result<[u8; 32], String> {

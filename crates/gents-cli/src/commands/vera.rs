@@ -51,6 +51,19 @@ pub(crate) async fn run(args: VeraArgs) -> Result<()> {
                 "enrollment": staging.enrollment.encode(),
             }))
         }
+        VeraCommand::ApproveRetiredTerm { home, request } => {
+            let home = resolve_home_dir(home.as_deref());
+            let config = read_finished_init_config(&home)?.context("home is not initialized")?;
+            document_acp::ensure_home_opens(&config)?;
+            let host = load_initialized_home_identity(&home, &config)?;
+            let approval = document_acp::host_switching::approve_stopped_retired_term(
+                &home,
+                host.as_ref(),
+                &request,
+            )
+            .await?;
+            crate::print_json(&serde_json::to_value(approval)?)
+        }
     }
 }
 

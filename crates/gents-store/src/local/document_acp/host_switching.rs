@@ -15,6 +15,7 @@ use super::{embedded_vera::WorkerKeyring, live_pairing::AuthenticatedHostAdmissi
 use crate::local::store_key::StoreKey;
 
 mod mode;
+pub use mode::approve_stopped_retired_term;
 pub(super) use mode::{has_host_mode, prepare_host_mode, prepare_recorded_host};
 
 /// An operator-selected consensus route for a device whose admission was independently

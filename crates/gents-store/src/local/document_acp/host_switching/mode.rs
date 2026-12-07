@@ -226,3 +226,84 @@ fn read_record<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
     );
     Ok(Some(serde_json::from_slice(&bytes)?))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetiredTermRequest {
+    change: vera_embedded::TermChange,
+    evidence: vera_embedded::HybridTermEvidence,
+}
+
+/// Approve the nominated successor at the stopped original host's retired cut.
+pub async fn approve_stopped_retired_term(
+    home: &Path,
+    host: &dyn NodeIdentity,
+    request: &Path,
+) -> anyhow::Result<vera_embedded::HybridDeviceApproval> {
+    use crate::local::{home as home_store, store_key};
+
+    let request = read_record::<RetiredTermRequest>(request)
+        .context("read the proposed retired Vera term")?
+        .context("the retired Vera term request does not exist")?;
+    let data = home_store::default_data_dir(home);
+    let claim = home_store::acquire_store(home, &data, home_store::STORE_RELEASE_WAIT)
+        .await
+        .context("claim the stopped original Vera host")?;
+    let mode = read_record::<HostMode>(&data.join(MODE))?
+        .context("the original Vera host has no signed switching mode")?;
+    let installed = InstalledPairingHost::read(&data)?;
+    ensure!(
+        request.change.genesis_id.0 == installed.genesis.genesis_id
+            && request.change.holder.0 == mode.device,
+        "the requested term must name this deployment and its nominated replacement"
+    );
+    let directory = node_dir(&data);
+    ensure!(
+        vera_node::has_migrated_legacy_solo_custody(
+            &directory,
+            installed.genesis.genesis_id.into()
+        )?,
+        "the original Vera host's custody migration is incomplete"
+    );
+    let init = home_store::read_init_config::<serde_json::Value, serde_json::Value>(home)?
+        .context("the original Vera host is not initialized")?;
+    let key = init
+        .store_encryption
+        .context("the original Vera host has no recorded store key custody")?
+        .load(&store_key::home_key_file(home), &data)?;
+    let (own, peer, finality) = mode.authenticate(&data, &key, host, &installed).await?;
+    let (switching, transport) = own.into_transport(vec![peer.device], Default::default());
+    let mut config = vera_node::EmbeddedConfig::new(
+        directory,
+        installed.genesis.identity()?,
+        SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+    );
+    config.switching = Some(switching);
+    config.transport = transport;
+    config.finality_pin = Some(vera_node::Mldsa65ActivationPin {
+        epoch: finality.activation_epoch,
+        commitment: finality.activation_commitment.into(),
+        archive: None,
+    });
+    Ok(tokio::task::spawn_blocking(move || {
+        let _claim = claim;
+        config.approve_stopped_retired_hybrid_term(&request.change, request.evidence)
+    })
+    .await??)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_approval_rejects_oversized_requests() -> anyhow::Result<()> {
+        let request = tempfile::NamedTempFile::new()?;
+        request.as_file().set_len(MAX_BYTES + 1)?;
+        let error = read_record::<RetiredTermRequest>(request.path())
+            .err()
+            .context("an oversized request must fail before JSON decoding")?;
+        assert!(error.to_string().contains("too large"));
+        Ok(())
+    }
+}
