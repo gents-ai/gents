@@ -38,7 +38,7 @@ pub use transport_staging::{stage_backup_validator_transport_key, StagedValidato
 #[cfg(feature = "vera")]
 mod voter_staging;
 #[cfg(feature = "vera")]
-pub use voter_staging::stage_backup_voter_key;
+pub use voter_staging::{install_backup_device_proof, stage_backup_voter_key};
 #[cfg(test)]
 mod tests;
 

@@ -37,6 +37,18 @@ pub(crate) enum VeraCommand {
         #[arg(long, value_parser = parse_key_id)]
         key_id: Option<[u8; 32]>,
     },
+    /// Cache the holder's certified device proof at the stopped backup's exact takeover cut.
+    InstallBackupDeviceProof {
+        /// Initialized Vera backup home, with its runtime stopped.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// JSON TermChange returned for this backup's proposed takeover.
+        #[arg(long)]
+        change: PathBuf,
+        /// JSON HybridTermEvidence with only the proposed holder's device proof.
+        #[arg(long)]
+        evidence: PathBuf,
+    },
     /// Stage the backup's validator transport key and print its public enrollment.
     StageValidatorTransportKey {
         /// Initialized Vera backup home to open locally.
