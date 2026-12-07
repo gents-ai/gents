@@ -26,9 +26,14 @@ async function openSidebarLink(page: Page, name: string) {
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const narrow = await menu.isVisible();
   if (narrow) await menu.click();
-  await (narrow ? page.getByRole("dialog", { name: "Sidebar", exact: true }) : page)
-    .getByRole("link", { name, exact: true })
-    .click();
+  const scope = narrow
+    ? page.getByRole("dialog", { name: "Sidebar", exact: true })
+    : page;
+  await (
+    narrow
+      ? scope.getByRole("link", { name, exact: true })
+      : scope.locator("a").filter({ hasText: name })
+  ).click();
   if (!narrow) await page.mouse.move(page.viewportSize()!.width - 30, 50);
 }
 
