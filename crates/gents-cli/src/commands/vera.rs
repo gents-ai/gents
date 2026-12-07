@@ -7,7 +7,22 @@ use gents_store::local::document_acp;
 use crate::cli::{VeraArgs, VeraCommand};
 
 pub(crate) async fn run(args: VeraArgs) -> Result<()> {
-    let VeraCommand::StageVoterKey { home, key_id } = args.command;
+    match args.command {
+        VeraCommand::EnrollHost { home } => {
+            let home = resolve_home_dir(home.as_deref());
+            let config = read_finished_init_config(&home)?.context("home is not initialized")?;
+            document_acp::ensure_home_opens(&config)?;
+            let (node, account) =
+                super::p2p::enrollment_admin::vera_pairing_identities(&home).await?;
+            let record =
+                document_acp::live_pairing::enroll_host(&home, node.as_ref(), &account).await?;
+            crate::print_json(&serde_json::to_value(record)?)
+        }
+        VeraCommand::StageVoterKey { home, key_id } => stage_voter_key(home, key_id).await,
+    }
+}
+
+async fn stage_voter_key(home: Option<std::path::PathBuf>, key_id: Option<[u8; 32]>) -> Result<()> {
     let home = resolve_home_dir(home.as_deref());
     let config = read_finished_init_config(&home)?.context("home is not initialized")?;
     document_acp::ensure_home_opens(&config)?;

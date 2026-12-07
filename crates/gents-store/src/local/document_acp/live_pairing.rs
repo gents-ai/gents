@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 pub use vera_embedded::DeviceTransportEnrollment;
 use vera_embedded::{
     external_approval, AdministrationState, AdministrativeCommand, AdministrativeRequest, Block,
-    BlockId, BlsSigner, ConsensusPublicKey, DeviceTransportEnrollmentContext, FinalityTrust,
-    LightBlock, LightBlockError, Mldsa65EvidenceStore, Mldsa65LiveFinality, Mldsa65ScheduleAnchor,
-    SignedAdministrativeRequest, VeraClient,
+    BlockId, BlsSigner, ConsensusPublicKey, DeviceTransportEnrollmentContext,
+    DeviceTransportEvidence, FinalityTrust, LightBlock, LightBlockError, Mldsa65EvidenceStore,
+    Mldsa65LiveFinality, Mldsa65ScheduleAnchor, SignedAdministrativeRequest, VeraClient,
 };
 use vera_modules::vera::command_keys::CommandKeyChange;
 use vera_node::{read_mldsa65_activation_pin, read_solo_public_genesis, SoloPublicGenesis};
@@ -22,6 +22,9 @@ use super::{
 use crate::identity::NodeIdentity;
 
 const REQUEST_DOMAIN: &str = "gents-vera-device-join-v1";
+
+mod incumbent;
+pub use incumbent::{enroll_host, recorded_host_admission, VeraHostAdmission};
 
 /// A joining Node's authorization to admit its locally held Vera transport key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +265,24 @@ impl<'a> LivePairingHost<'a> {
             !route.active.ip().is_unspecified() && route.active.port() != 0,
             "the active Vera peer needs a reachable address"
         );
+        let (admission, proof) = self.certify_enrollment(request, enrollment).await?;
+        Ok(VeraBackup {
+            record: self.genesis.record.clone(),
+            active: route.active,
+            listen: route.listen,
+            peers: Vec::new(),
+            proof_rpc: active_rpc,
+            device: request.device,
+            admission,
+            evidence: serde_json::to_value(proof)?,
+        })
+    }
+
+    async fn certify_enrollment(
+        &self,
+        request: &VeraJoinRequest,
+        enrollment: &DeviceTransportEnrollment,
+    ) -> anyhow::Result<(u64, DeviceTransportEvidence)> {
         ensure!(
             enrollment.device == request.device,
             "proof belongs to another device"
@@ -307,16 +328,7 @@ impl<'a> LivePairingHost<'a> {
             binding.as_ref() == Some(&enrollment.key),
             "enrollment was not certified"
         );
-        Ok(VeraBackup {
-            record: self.genesis.record.clone(),
-            active: route.active,
-            listen: route.listen,
-            peers: Vec::new(),
-            proof_rpc: active_rpc,
-            device: context.device,
-            admission: context.admission,
-            evidence: serde_json::to_value(proof)?,
-        })
+        Ok((context.admission, proof))
     }
 
     /// Withdraw both current and pending transport credentials for this device.
@@ -567,6 +579,29 @@ mod tests {
         )?;
         let operator =
             LivePairingHost::for_home(&host_data, host_identity.as_ref(), &account).await?;
+        let host_keys = DeviceTransportKeys::for_home(&directory.path().join("host"), &key);
+        let incumbent = operator.enroll_incumbent(&host_data, &host_keys).await?;
+        assert_eq!(incumbent.anchor.genesis_id, embedded.genesis_id());
+        assert_eq!(incumbent.request.node.as_str(), host_identity.did());
+        let (_, after_enrollment, _) = operator.administration(0).await?;
+        std::fs::remove_file(host_data.join(incumbent::ADMISSION_RECORD))?;
+        let recovered = operator.enroll_incumbent(&host_data, &host_keys).await?;
+        let (_, after_recovery, _) = operator.administration(0).await?;
+        assert_eq!(after_recovery.sequence, after_enrollment.sequence);
+        assert_eq!(incumbent.admission, recovered.admission);
+        assert_eq!(incumbent.request.device, recovered.request.device);
+        let saved = recorded_host_admission(&host_data)?.expect("public host admission");
+        operator.verify_request(&saved.request).await?;
+        let binding = saved
+            .evidence
+            .verify(
+                &saved.anchor.genesis_id,
+                &saved.request.device,
+                0,
+                &operator.finality,
+            )?
+            .expect("certified incumbent device binding");
+        assert_eq!(binding.admission, incumbent.admission);
         let keys = DeviceTransportKeys::for_home(&guest_home, &key);
         let request = VeraJoinRequest::stage(&keys, embedded.genesis_id(), &guest).await?;
         let mut replaced = request.clone();

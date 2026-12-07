@@ -10,6 +10,12 @@ pub(crate) struct VeraArgs {
 
 #[derive(Subcommand)]
 pub(crate) enum VeraCommand {
+    /// Certify the running shared host's local device using the host and account operators.
+    EnrollHost {
+        /// Initialized hybrid Vera host home. Saves public provenance in data/vera-host-admission.json.
+        #[arg(long)]
+        home: Option<PathBuf>,
+    },
     /// Stage a local finality key on an initialized Vera backup and print public enrollment.
     StageVoterKey {
         /// Vera backup home to open locally.
