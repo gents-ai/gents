@@ -12,8 +12,8 @@ use commonware_codec::{Copying, DecodeExt as _};
 use defra_node::keyring::{self, Keyring};
 use rand::{rngs::OsRng, TryRngCore as _};
 use sha2::{Digest as _, Sha256};
-pub use vera::vera_rs::SealedPost;
 use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError};
+pub use vera::vera_rs::{SealedBulletinPublication, SealedPost};
 use vera_embedded::{DeviceChange, OperatorApproval, PublicKey, SignedAdministrativeRequest};
 use vera_modules::bulletin::{keys, MAX_NAMESPACE_ID_BYTES};
 pub use vera_modules::bulletin::{sealed::MAX_RECIPIENTS, MAX_POST_PAYLOAD_BYTES};
@@ -190,6 +190,14 @@ impl<'a> SealedBulletinKeys<'a> {
         Ok(self.acp.publish_sealed_bulletin_post(post).await?)
     }
 
+    /// Publish and return the verified revision for another reader to wait for.
+    pub async fn publish_with_revision(
+        &self,
+        post: &SealedPost,
+    ) -> Result<SealedBulletinPublication, BulletinKeyError> {
+        Ok(self.acp.publish_sealed_bulletin_with_revision(post).await?)
+    }
+
     async fn submit(&self, command: SealedBulletinCommand<'_>) -> Result<(), BulletinKeyError> {
         let receipt = self.acp.submit_sealed_bulletin(command).await?;
         if receipt.success() {
@@ -211,11 +219,24 @@ impl<'a> SealedBulletinKeys<'a> {
         device: &[u8; 32],
         version: NonZeroU64,
     ) -> Result<Option<Vec<u8>>, BulletinKeyError> {
+        self.open_post_at_least(namespace, post_id, device, version, 0)
+            .await
+    }
+
+    /// Open at or above a publication revision supplied by the publisher.
+    pub async fn open_post_at_least(
+        &self,
+        namespace: &str,
+        post_id: &str,
+        device: &[u8; 32],
+        version: NonZeroU64,
+        minimum_revision: u64,
+    ) -> Result<Option<Vec<u8>>, BulletinKeyError> {
         let name = key_name(self.genesis, namespace, device, version)?;
         let key = encryption_key(&self.keyring.get(&name)?)?;
         Ok(self
             .acp
-            .open_sealed_bulletin_post(namespace, post_id, device, &key)
+            .open_sealed_bulletin_at_least(namespace, post_id, device, &key, minimum_revision)
             .await?)
     }
 }

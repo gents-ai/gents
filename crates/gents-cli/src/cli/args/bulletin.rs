@@ -66,13 +66,21 @@ pub(crate) enum BulletinCommand {
         output: PathBuf,
     },
     /// Publish an envelope or recover its certified post ID.
-    Publish { envelope: PathBuf },
+    Publish {
+        envelope: PathBuf,
+        /// Print the post ID and certified revision as JSON.
+        #[arg(long)]
+        details: bool,
+    },
     /// Verify and decrypt a post into a new private file.
     Open {
         namespace: String,
         post_id: String,
         #[command(flatten)]
         reader: LocalReader,
+        /// Wait until this confirmed revision is available locally.
+        #[arg(long)]
+        minimum_revision: Option<NonZeroU64>,
         #[arg(long)]
         output: PathBuf,
     },
@@ -175,7 +183,7 @@ mod tests {
         .unwrap();
         assert_eq!(args.bulletin.home, Some(PathBuf::from("local-home")));
         assert!(
-            matches!(args.bulletin.command, BulletinCommand::Publish { envelope } if envelope == PathBuf::from("saved.vsb"))
+            matches!(args.bulletin.command, BulletinCommand::Publish { envelope, details: false } if envelope == PathBuf::from("saved.vsb"))
         );
     }
 }

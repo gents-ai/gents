@@ -89,19 +89,30 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
                 .await?;
             write_private_file(output, Zeroizing::new(post.encode()?)).await?;
         }
-        BulletinCommand::Publish { envelope } => {
+        BulletinCommand::Publish { envelope, details } => {
             let post = SealedPost::decode(&read_input(&envelope).await?)?;
-            let id = bulletin.publish_post(&post).await?;
-            writeln!(std::io::stdout().lock(), "{id}")?;
+            if details {
+                crate::print_json(&bulletin.publish_with_revision(&post).await?)?;
+            } else {
+                let id = bulletin.publish_post(&post).await?;
+                writeln!(std::io::stdout().lock(), "{id}")?;
+            }
         }
         BulletinCommand::Open {
             namespace,
             post_id,
             reader,
+            minimum_revision,
             output,
         } => {
             let plaintext = bulletin
-                .open_post(&namespace, &post_id, &reader.device, reader.version)
+                .open_post_at_least(
+                    &namespace,
+                    &post_id,
+                    &reader.device,
+                    reader.version,
+                    minimum_revision.map_or(0, std::num::NonZeroU64::get),
+                )
                 .await?
                 .with_context(|| format!("no certified bulletin post {post_id}"))?;
             write_private_file(output, Zeroizing::new(plaintext)).await?;
