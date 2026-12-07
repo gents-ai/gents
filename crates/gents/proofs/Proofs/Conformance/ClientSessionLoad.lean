@@ -382,20 +382,21 @@ def walk (seed : Nat) : Nat → State → List Act
         | some d' => a :: walk next n d'
 
 /-- A scripted trace with the burst window passed wherever its next act waits
-on it. -/
-def paced (acts : List Act) : List Act :=
-  let rec go (d : State) : List Act → List Act
-    | [] => []
+on it; `none` when an act is not enabled even then, so no script is replayed
+cut short (`unpacedScripts`). -/
+def paced (acts : List Act) : Option (List Act) :=
+  let rec go (d : State) : List Act → Option (List Act)
+    | [] => some []
     | a :: rest =>
         match apply d a with
-        | some d' => a :: go d' rest
+        | some d' => (go d' rest).map (a :: ·)
         | none =>
             match apply d .elapse with
-            | none => []
+            | none => none
             | some e =>
                 match apply e a with
-                | some d' => .elapse :: a :: go d' rest
-                | none => []
+                | some d' => (go d' rest).map (.elapse :: a :: ·)
+                | none => none
   go start acts
 
 def waitingStreak (r : Reply) : List Act :=
@@ -411,10 +412,10 @@ another read runs, settled without confirmation, and stopped; the drain
 loop's passes: requests made inside one window read by one pass, and a store
 notice made while a pass runs read by the next pass, which starts as that pass
 ends; and the newest rows of a cold read: drawn and then replaced by each
-outcome of the read, failed or refused, answered after the read settled, after
-the selection moved and after it moved back, dropped by a stop, kept through a
-notice's read, and never asked for by a waiting phase's re-read, a recent
-read's read or a refresh. -/
+outcome of the read, failed or refused, answered after the read settled or
+after the selection moved, drawn after it moved away and back, dropped by a
+move and by a stop, drawn with a notice's read owed, and never asked for by a
+waiting phase's re-read, a recent read's read or a refresh. -/
 def scriptedActs : List (List Act) :=
   [.pending].map waitingStreak ++
   [ [.complete .pending, .fire, .complete .pending, .notice, .complete .pending, .fire,
@@ -435,7 +436,7 @@ def scriptedActs : List (List Act) :=
     [.complete .found, .select false, .complete .found, .select false, .complete .found,
       .select true, .complete .refused, .select false, .select false, .complete .found],
     [.complete .found, .select false, .complete .found, .notice, .select false,
-      .complete .found, .complete .found],
+      .complete .found],
     [.complete .found, .select false, .complete .found, .select false, .complete .pending,
       .select false, .complete .failed, .select false, .complete .mismatch],
     [.complete .found, .select false, .complete .found, .select false, .stop, .restart,
@@ -443,29 +444,33 @@ def scriptedActs : List (List Act) :=
     [.complete .found, .select false, .complete .found, .select false, .complete .missing,
       .select false, .select false, .complete .found],
     [.complete .found, .select false, .complete .found, .notice, .select false,
-      .complete .refused, .complete .found, .select false],
+      .complete .refused, .select false, .complete .found],
     [.complete .found, .notice, .notice, .select false, .elapse, .complete .found, .notice,
       .elapse, .complete .found],
     [.notice, .complete .pending, .complete .pending, .notice, .elapse, .notice,
       .complete .pending, .complete .found] ] ++
-  replies.map (fun r => [.preview .rows, .complete r, .preview .rows]) ++
+  replies.flatMap (fun r => [[.preview .rows, .complete r], [.complete r, .preview .rows]]) ++
   [ [.preview .failed, .complete .found],
     [.preview .refused, .complete .failed, .retry, .preview .rows, .complete .found],
     [.complete .found, .preview .rows, .notice, .complete .found],
     [.select false, .preview .rows, .complete .found, .preview .rows, .complete .found],
-    [.preview .rows, .select false, .select false, .complete .found, .preview .rows,
-      .complete .found],
-    [.preview .rows, .select false, .preview .rows, .complete .found, .complete .found],
-    [.preview .rows, .notice, .complete .found, .preview .rows, .complete .found],
-    [.notice, .preview .rows, .elapse, .complete .found, .complete .found],
+    [.select false, .select false, .preview .rows, .complete .found, .complete .found],
+    [.preview .rows, .select false, .complete .found, .preview .rows, .complete .found],
+    [.preview .rows, .notice, .complete .found, .complete .found],
+    [.notice, .preview .rows, .complete .found, .complete .found],
     [.preview .rows, .stop, .restart, .preview .rows, .complete .pending, .fire,
       .complete .found],
     [.complete .pending, .preview .rows, .fire, .complete .found],
-    [.complete .found, .select false, .preview .rows, .complete .found, .select false,
-      .complete .found],
+    [.complete .found, .select false, .elapse, .preview .rows, .complete .found,
+      .select false, .elapse, .complete .found],
     [.preview .rows, .drop, .complete .failed, .retry, .preview .rows, .complete .found] ]
 
-def scripted : List (List Act) := scriptedActs.map paced
+def scripted : List (List Act) := scriptedActs.filterMap paced
+
+/-- The scripts with an act that is never enabled, by position; the generator
+refuses to run while any remain. -/
+def unpacedScripts : List Nat :=
+  (List.range scriptedActs.length).filter fun i => (paced scriptedActs[i]!).isNone
 
 def traceRows : List String :=
   (exhaustive 3 start).map traceJson ++
@@ -482,4 +487,7 @@ def casesJson : String :=
 
 end Conformance.ClientSessionLoad
 
-def main : IO Unit := IO.println Conformance.ClientSessionLoad.casesJson
+def main : IO Unit := do
+  match Conformance.ClientSessionLoad.unpacedScripts with
+  | [] => IO.println Conformance.ClientSessionLoad.casesJson
+  | cut => throw (IO.userError s!"scripted traces with an act never enabled: {cut}")

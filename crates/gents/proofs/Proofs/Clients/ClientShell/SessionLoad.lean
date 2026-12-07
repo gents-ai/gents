@@ -1221,10 +1221,11 @@ theorem late_preview_dropped (s : State) (t : Nat) (ok : Bool) :
       rcases read_resolves s o with h | h | h <;> rw [hl] at h <;> simp [Phase.isWaiting] at h
     simp [hl]
 
-/-- While rows are drawn the session is not shown, so nothing that needs it
-(sending, stopping, the queue, the Goal) is offered: the projection shows the
-preview status, which offers no action, whatever the operational owner says. -/
-theorem preview_admits_no_send {s : State} (hs : Reachable s) (hp : s.phase = .preview)
+/-- While rows are drawn the session is not the one shown, and the projection
+is the preview status, which offers no action, whatever the operational owner
+says. That the screen offers no send, stop, queue or Goal beside the rows is
+the desktop's (`session-preview.test.tsx`). -/
+theorem preview_offers_no_action {s : State} (hs : Reachable s) (hp : s.phase = .preview)
     (blocker : Option Blocker) :
     (input s blocker).sessionMatches = false ∧ project (input s blocker) = some previewStatus := by
   obtain ⟨_, _, _, _, _, hr, hrows⟩ := reachable_invariant hs

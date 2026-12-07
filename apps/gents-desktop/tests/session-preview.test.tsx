@@ -1,7 +1,10 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
-import type { SessionRowsView } from "@source-inc/gents-desktop-client";
+import type {
+  RenderedToolCallView,
+  SessionRowsView,
+} from "@source-inc/gents-desktop-client";
 import { sessionGoalReadOf } from "@source-inc/gents-desktop-client";
 
 import {
@@ -36,9 +39,34 @@ afterEach(cleanup);
 const NODE = node().nodeDid;
 const SESSION = "session-cold";
 
+const edited = {
+  itemKey: "tool-2",
+  toolName: "edit",
+  statusKind: "success",
+  requestId: "request-1",
+  toolCallDocId: "call-2",
+  reconstruction: { state: "ready" },
+  presentation: {
+    kind: "fileEdit",
+    operation: "edit",
+    path: "/work/plan.md",
+    applied: true,
+    created: false,
+    replacementsApplied: 1,
+    diff: [{ kind: "added", text: "+ next" }],
+    fallbackOutput: null,
+  },
+} as unknown as RenderedToolCallView;
+
 const rows = [
   userMessage({ itemKey: "user-1", sequence: 1, content: "Where were we?" }),
-  assistantMessage({ itemKey: "assistant-2", sequence: 2, content: "On the plan." }),
+  {
+    kind: "toolGroup" as const,
+    itemKey: "group-2",
+    messageSequence: 2,
+    tools: [edited],
+  },
+  assistantMessage({ itemKey: "assistant-3", sequence: 3, content: "On the plan." }),
 ];
 
 const preview: SessionRowsView = {
@@ -101,6 +129,9 @@ describe("a cold session open", () => {
     expect(screen.queryByRole("button", { name: /stop/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /goal/i })).toBeNull();
     expect(screen.queryByText(/queued/i)).toBeNull();
+    /* the rows may end mid-turn and begin mid-session, so no reply is drawn
+       as a turn's end */
+    expect(screen.queryByTestId("turn-changes")).toBeNull();
   });
 
   it("gives way to the session once its read lands", () => {
@@ -113,7 +144,7 @@ describe("a cold session open", () => {
       context: sessionContext(),
       timelineItems: [
         ...rows,
-        userMessage({ itemKey: "user-3", sequence: 3, content: "And next?" }),
+        userMessage({ itemKey: "user-4", sequence: 4, content: "And next?" }),
       ],
     });
     act(() => {
@@ -126,6 +157,7 @@ describe("a cold session open", () => {
     });
     expect(app.stores.session.getState().preview).toBeNull();
     expect(screen.getByText("And next?")).toBeInTheDocument();
+    expect(screen.getByTestId("turn-changes")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Message" })).toBeInTheDocument();
   });
 });

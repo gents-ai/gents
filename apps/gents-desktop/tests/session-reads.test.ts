@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   DesktopApiAdapter,
@@ -12,6 +12,9 @@ import { setTimingForTests } from "../src/hooks/timing";
 import { createSessionReads } from "../src/hooks/sessionReads";
 import { createSelectionStore } from "../src/hooks/selectionStore";
 import { createSessionStore, readSession } from "../src/hooks/sessionStore";
+import { deferred } from "./deferred";
+
+type Deferred<T> = ReturnType<typeof deferred<T>>;
 
 function session(
   keys: string[],
@@ -600,8 +603,14 @@ describe("the drawn rows of a cold read", () => {
     ...rowsRead(sessionId),
     rows: session(["k1"], page).timelineItems,
   });
-  /* the reads take an answer one turn of the microtask queue after it settles */
-  const taken = () => Promise.resolve();
+  /* every answered request is taken before the clock's next turn */
+  const taken = () => vi.advanceTimersByTimeAsync(0);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const refused = () =>
     new BridgeInvokeError({
       code: "permissionDenied",
@@ -612,10 +621,10 @@ describe("the drawn rows of a cold read", () => {
 
   /* each read and each rows request waits for the test to answer it */
   function coldOpen({ follow = true } = {}) {
-    const snapshots: PromiseWithResolvers<DesktopSessionSnapshot | null>[] = [];
-    const rows: PromiseWithResolvers<SessionRowsView | null>[] = [];
+    const snapshots: Deferred<DesktopSessionSnapshot | null>[] = [];
+    const rows: Deferred<SessionRowsView | null>[] = [];
     const fetchSessionRows = vi.fn(() => {
-      const next = Promise.withResolvers<SessionRowsView | null>();
+      const next = deferred<SessionRowsView | null>();
       rows.push(next);
       return next.promise;
     });
@@ -626,7 +635,7 @@ describe("the drawn rows of a cold read", () => {
     const reads = readsFor(
       {
         fetchSessionSnapshot: vi.fn(() => {
-          const next = Promise.withResolvers<DesktopSessionSnapshot | null>();
+          const next = deferred<DesktopSessionSnapshot | null>();
           snapshots.push(next);
           return next.promise;
         }),
@@ -656,9 +665,8 @@ describe("the drawn rows of a cold read", () => {
       limit: 40,
     });
     rows[0]!.resolve(firstRows());
-    await vi.waitFor(() =>
-      expect(reads.sessionStore.getState().preview).not.toBeNull(),
-    );
+    await taken();
+    expect(reads.sessionStore.getState().preview).not.toBeNull();
     expect(readSession(reads.sessionStore)).toBeNull();
     expect(reads.sessionStore.getState().load.phase).toBe("preview");
     expect(status()).toMatchObject({ title: "Loading session", action: null });
@@ -673,27 +681,21 @@ describe("the drawn rows of a cold read", () => {
   });
 
   it.each([
-    [
-      "missing",
-      (read: PromiseWithResolvers<DesktopSessionSnapshot | null>) => read.resolve(null),
-    ],
+    ["missing", (read: Deferred<DesktopSessionSnapshot | null>) => read.resolve(null)],
     [
       "refused",
-      (read: PromiseWithResolvers<DesktopSessionSnapshot | null>) =>
-        read.reject(refused()),
+      (read: Deferred<DesktopSessionSnapshot | null>) => read.reject(refused()),
     ],
     [
       "failed",
-      (read: PromiseWithResolvers<DesktopSessionSnapshot | null>) =>
-        read.reject(new Error("down")),
+      (read: Deferred<DesktopSessionSnapshot | null>) => read.reject(new Error("down")),
     ],
   ])("clears the drawn rows when the read finds the session %s", async (_, answer) => {
     const { reads, snapshots, rows } = coldOpen();
     const read = reads.refreshSession("session-1");
     rows[0]!.resolve(firstRows());
-    await vi.waitFor(() =>
-      expect(reads.sessionStore.getState().preview).not.toBeNull(),
-    );
+    await taken();
+    expect(reads.sessionStore.getState().preview).not.toBeNull();
     answer(snapshots[0]!);
     await read;
     expect(reads.sessionStore.getState().preview).toBeNull();
@@ -719,9 +721,8 @@ describe("the drawn rows of a cold read", () => {
     const { reads, store, rows } = coldOpen();
     void reads.refreshSession("session-1");
     rows[0]!.resolve(firstRows());
-    await vi.waitFor(() =>
-      expect(reads.sessionStore.getState().preview).not.toBeNull(),
-    );
+    await taken();
+    expect(reads.sessionStore.getState().preview).not.toBeNull();
     store.setState({ sessionId: "session-2" });
     reads.selectionMoved();
     expect(reads.sessionStore.getState().preview).toBeNull();
