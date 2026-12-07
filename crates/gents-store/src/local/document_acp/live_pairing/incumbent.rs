@@ -153,7 +153,7 @@ pub async fn migrate_host_custody(
         .load(&store_key::home_key_file(home), &data)?;
     let worker_keys =
         WorkerKeyring::for_home(&super::super::vera_dir(&data), &key).open_existing()?;
-    defra_node::check_embedded_validator_transport_key(&worker_keys)?;
+    let validator_transport = defra_node::read_embedded_validator_transport_key(&worker_keys)?;
     let mode = prepare_host_mode(
         &data,
         &key,
@@ -180,6 +180,7 @@ pub async fn migrate_host_custody(
             &super::node_dir(&data),
             genesis_id.into(),
             pin,
+            &validator_transport,
             |observed, legacy| {
                 ensure!(
                     observed.0 == genesis_id,
