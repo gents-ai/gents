@@ -155,7 +155,8 @@ tools find it by name:
   that program, and `load_contract_snapshot_for`, `load_contract_json_for` and
   `load_contract_stdout_for_project` build and read it under the same locks and
   caches as Gents's own. `proofs_dir()` finds `<repo>/proofs` from any crate in
-  the repository.
+  the repository; `gents_proofs_dir()` and `ContractProject::gents()` find
+  Gents's own `crates/gents/proofs` whatever `proofs/` surrounds it.
 - `gents_lean_vocab::tla::render_modules_from_snapshots(&[..], tla)` renders
   the table of every owner the specs in `tla` name from disjoint snapshots
   (e.g. Gents's snapshot plus the downstream contract's); a key held by more
@@ -166,10 +167,12 @@ tools find it by name:
   pinned `tla/generated` here, `--schema` and `--proofs-dir` (repeatable) for
   the family schemas and Lean roots the headers are checked against, and
   `--no-workspace-crates` for a repository without a Cargo workspace.
-  `run-tlc.sh` reads `TLA_DIR` and `TLA_LIBRARY_DIRS`. A module name that is in
-  both the downstream directory and a library is refused, every named owner
-  must be defined in its resolved table, and a recorded outcome is keyed by
-  every library module the configuration reads.
+  `run-tlc.sh` reads `TLA_DIR` and `TLA_LIBRARY_DIRS`. A module name that two
+  searched directories hold is refused, by `check-headers` and by `run` before
+  it reads a recorded outcome; every named owner must be defined in its
+  resolved table; a recorded outcome is keyed by every module the
+  configuration reads and every Java operator override beside one; and a
+  path a flag names must exist.
 
 ## TLA+
 

@@ -9,7 +9,8 @@
 `run`, `select` and `check-headers` check this repository's specs unless told
 otherwise: `--tla-dir` names another spec directory and `--repo-root` its
 repository (default: the checkout holding it), `--library-dir` adds a module
-directory TLC searches after `<tla-dir>/generated`, `--schema` names the
+directory TLC searches after `<tla-dir>/generated` (a module name two searched
+directories hold is refused), `--schema` names the
 family schemas whose keys a `lean:` owner may be, `--proofs-dir` the Lean
 source roots a `models:` declaration may be in, and `--no-workspace-crates`
 checks a repository without a Cargo workspace, where every spec names
@@ -122,9 +123,29 @@ class HeaderError(Exception):
 
 # ---- headers and the spec graph ----
 
+CODE_TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\(\*|\\\*[^\n]*')
+COMMENT_TOKEN = re.compile(r"\(\*|\*\)")
+
+
 def strip_comments(text):
-    text = re.sub(r"\(\*.*?\*\)", " ", text, flags=re.S)
-    return re.sub(r"\\\*[^\n]*", "", text)
+    """`text` without its comments: `\\*` to the end of its line and `(* *)`,
+    which nests. Neither starts inside a string literal."""
+    kept, position, depth = [], 0, 0
+    while True:
+        token = (COMMENT_TOKEN if depth else CODE_TOKEN).search(text, position)
+        if token is None:
+            break
+        if depth:
+            depth += 1 if token.group() == "(*" else -1
+        else:
+            kept.append(text[position:token.start()])
+            if token.group() == "(*":
+                depth = 1
+                kept.append(" ")
+            elif token.group().startswith('"'):
+                kept.append(token.group())
+        position = token.end()
+    return "".join(kept) + ("" if depth else text[position:])
 
 
 def cfg_sections(text):
@@ -271,8 +292,8 @@ def wire_key(owner):
 
 
 def definitions(module_file):
-    """Operator names a module defines at its top level."""
-    text = strip_comments(module_file.read_text())
+    """Operator names a module defines at its top level, up to its closing `====`."""
+    text = re.split(r"^={4,}\s*$", strip_comments(module_file.read_text()), maxsplit=1, flags=re.M)[0]
     return set(re.findall(rf"^({IDENT})\s*(?:\([^)]*\)|\[[^\]]*\])?\s*==", text, re.M))
 
 
@@ -289,13 +310,13 @@ def search_path(tla=TLA, library_dirs=()):
 
 
 def shadowed_modules(tla=TLA, library_dirs=()):
-    """A problem per library module TLC would never read, or would read in
-    place of a later one, because an earlier directory holds its name."""
+    """A problem per module TLC would never read because an earlier directory
+    of its search path holds its name."""
     problems, first = [], {}
-    for label, directory in search_path(tla, library_dirs):
+    for _, directory in search_path(tla, library_dirs):
         for path in sorted(directory.glob("*.tla")):
             holder = first.setdefault(path.name, path)
-            if holder != path and label.startswith("lib/"):
+            if holder != path:
                 problems.append(f"{path.name}: {holder} shadows {path}")
     return problems
 
@@ -305,13 +326,13 @@ def structure_problems(functions, members, tla=TLA, sources=None, library_dirs=(
     `members` the workspace packages, `sources` the Lean sources by path,
     `library_dirs` the module directories TLC searches after generated/ and
     `root` the repository a `paths:` entry is relative to."""
+    problems = shadowed_modules(tla, library_dirs)
     try:
         nodes = graph(tla)
     except HeaderError as error:
-        return [str(error)]
+        return problems + [str(error)]
     sources = lean_sources() if sources is None else sources
-    tables = (tla / "generated", *library_dirs)
-    problems = shadowed_modules(tla, library_dirs)
+    tables = [directory for _, directory in search_path(tla, library_dirs)]
     for name, node in sorted(nodes.items()):
         for owner in node["lean"]:
             if wire_key(owner) not in functions:
@@ -364,12 +385,14 @@ def structure_problems(functions, members, tla=TLA, sources=None, library_dirs=(
 def crate_of(path, root=ROOT):
     """The Cargo package that owns a repository path, if any."""
     directory = (root / path).parent
-    while directory != root and root in directory.parents:
+    while directory == root or root in directory.parents:
         manifest = directory / "Cargo.toml"
         if manifest.exists():
             match = re.search(r'^\[package\][^\[]*?^name\s*=\s*"([^"]+)"', manifest.read_text(), re.M | re.S)
             if match:
                 return match.group(1)
+        if directory == root:
+            break
         directory = directory.parent
     return None
 
@@ -401,10 +424,24 @@ def within(path, modeled):
     return path == modeled or path.startswith(modeled + "/")
 
 
-def select(files, nodes=None, crate_for=crate_of, tla=TLA, root=ROOT, proofs=(PROOFS_LEAN,)):
+def select(files, nodes=None, crate_for=crate_of, tla=TLA, root=ROOT, proofs=(PROOFS_LEAN,), library_dirs=()):
     """The specs a change to `files` selects, as a sorted list of names. Lean
-    sources outside `root` are another repository's: its pin selects, not its paths."""
+    sources outside `root` are another repository's: its pin selects, not its
+    paths. A module in a library directory selects the specs a configuration
+    of which names it, and a Java class in a searched directory every spec."""
     nodes = graph(tla) if nodes is None else nodes
+    searched = [directory for _, directory in search_path(tla, library_dirs)]
+    named = {}
+
+    def readers(module):
+        chosen = set()
+        for name, node in nodes.items():
+            for cfg in node["configs"]:
+                if cfg not in named:
+                    named[cfg] = named_modules(cfg, searched[0], library_dirs)
+                if module in named[cfg]:
+                    chosen.add(name)
+        return chosen
     tla = tla.relative_to(root).as_posix() + "/"
     lean = tuple(directory.relative_to(root).as_posix() + "/" for directory in proofs
                  if directory.is_relative_to(root))
@@ -420,7 +457,12 @@ def select(files, nodes=None, crate_for=crate_of, tla=TLA, root=ROOT, proofs=(PR
             return sorted(nodes)
         chosen |= {name for name, node in nodes.items()
                    if any(within(path, modeled) for modeled in node.get("paths", []))}
-        if path.startswith(tla + "generated/traces/") and path.endswith(".json"):
+        changed = root / path
+        if changed.suffix == ".class" and changed.parent in searched:
+            return sorted(nodes)
+        if changed.suffix == ".tla" and changed.parent in library_dirs:
+            chosen |= readers(changed.stem)
+        elif path.startswith(tla + "generated/traces/") and path.endswith(".json"):
             config = re.sub(r"\.sample-[1-9][0-9]*$", "", Path(path).stem)
             chosen |= by_file.get(config + ".cfg", set(nodes))
         elif path.startswith(tla + "generated/"):
@@ -642,25 +684,39 @@ class Tlc:
 RESULT_FORMAT = "1"
 
 
-def resolved_modules(cfg, tla=TLA, library_dirs=()):
-    """Label -> file of each module TLC reads to check `cfg`: the module named
-    after it and, transitively, every module it extends or instantiates that
-    resolves beside it, under generated/ or in a library directory, TLC's
-    search order. A label names the directory by its place in that order, not
-    its path. Other names are standard modules inside tla2tools.jar, which the
-    key covers by the jar's digest."""
-    files, seen, pending = {}, set(), [cfg.stem]
+def named_modules(cfg, tla=TLA, library_dirs=()):
+    """Name -> (label, file) of the module named after `cfg` and, transitively,
+    of every module it extends or instantiates, resolved beside it, under
+    generated/ or in a library directory, TLC's search order. A label names
+    the directory by its place in that order, not its path. A name that
+    resolves nowhere maps to None."""
+    found, pending = {}, [cfg.stem]
     while pending:
         name = pending.pop()
-        if name in seen:
+        if name in found:
             continue
-        seen.add(name)
-        found = next(((label, directory / f"{name}.tla") for label, directory in search_path(tla, library_dirs)
-                      if (directory / f"{name}.tla").exists()), None)
-        if found is not None:
-            files[f"{found[0]}/{name}.tla"] = found[1]
-            pending += extends(found[1])
-    return dict(sorted(files.items()))
+        found[name] = next(((label, directory / f"{name}.tla") for label, directory in search_path(tla, library_dirs)
+                            if (directory / f"{name}.tla").exists()), None)
+        if found[name] is not None:
+            pending += extends(found[name][1])
+    return found
+
+
+def resolved_modules(cfg, tla=TLA, library_dirs=()):
+    """Label -> file of each module TLC reads to check `cfg`. A name that
+    resolves nowhere is a standard module inside tla2tools.jar, which the key
+    covers by the jar's digest."""
+    return dict(sorted((f"{place[0]}/{name}.tla", place[1])
+                       for name, place in named_modules(cfg, tla, library_dirs).items() if place is not None))
+
+
+def operator_overrides(tla=TLA, library_dirs=()):
+    """Label -> file of each Java class in a directory TLC resolves modules in.
+
+    External premise: TLC replaces a module's operators with the methods of a
+    `<Module>.class` it finds through the same search path as the module."""
+    return {f"{label}/{path.name}": path for label, directory in search_path(tla, library_dirs)
+            for path in sorted(directory.glob("*.class"))}
 
 
 def module_files(cfg, tla=TLA, library_dirs=()):
@@ -671,8 +727,8 @@ def module_files(cfg, tla=TLA, library_dirs=()):
 def result_key(cfg, tla=TLA, library_dirs=()):
     """SHA-256 of everything TLC's outcome for `cfg` depends on: the pinned
     tools and JVM options, this script (which runs and parses TLC), the number
-    of library directories, the config and every module file it reads, each
-    under its search-order label."""
+    of library directories, the config, every module file it reads and every
+    Java operator override TLC can load, each under its search-order label."""
     digest = hashlib.sha256()
 
     def feed(label, data):
@@ -683,7 +739,8 @@ def result_key(cfg, tla=TLA, library_dirs=()):
     feed("tools", f"{TLA_TOOLS['sha256']} {JDK_RELEASE} {' '.join(JVM_OPTIONS)}".encode())
     feed("checker", Path(__file__).read_bytes())
     feed("libraries", str(len(library_dirs)).encode())
-    for label, path in [(f"local/{cfg.name}", cfg), *resolved_modules(cfg, tla, library_dirs).items()]:
+    for label, path in [(f"local/{cfg.name}", cfg), *resolved_modules(cfg, tla, library_dirs).items(),
+                        *operator_overrides(tla, library_dirs).items()]:
         feed(label, path.read_bytes())
     return digest.hexdigest()
 
@@ -745,25 +802,37 @@ def repository_of(tla):
 
 
 def layout(arguments):
-    """The command line's layout; with no flag, this repository's."""
-    def absolute(paths):
-        return tuple(Path(path).resolve() for path in paths)
-    tla = Path(arguments.tla_dir).resolve() if arguments.tla_dir else TLA
+    """The command line's layout; with no flag, this repository's. A path a
+    flag names must exist."""
+    def existing(flag, paths, kind="directory"):
+        resolved = tuple(Path(path).resolve() for path in paths)
+        for path in resolved:
+            if not (path.is_file() if kind == "file" else path.is_dir()):
+                raise SystemExit(f"tla: {flag} {path} is not a {kind}")
+        return resolved
+    tla = existing("--tla-dir", [arguments.tla_dir])[0] if arguments.tla_dir else TLA
     root = ROOT if tla == TLA else repository_of(tla)
     if arguments.repo_root:
-        root = Path(arguments.repo_root).resolve()
-    return Layout(tla, root, absolute(arguments.library_dir), absolute(arguments.schema) or (SCHEMA,),
-                  absolute(arguments.proofs_dir) or (PROOFS_LEAN,), not arguments.no_workspace_crates)
+        root = existing("--repo-root", [arguments.repo_root])[0]
+    return Layout(tla, root, existing("--library-dir", arguments.library_dir),
+                  existing("--schema", arguments.schema, "file") or (SCHEMA,),
+                  existing("--proofs-dir", arguments.proofs_dir) or (PROOFS_LEAN,),
+                  not arguments.no_workspace_crates)
 
 
 def select_in(checked, files, nodes=None):
     return select(files, nodes, lambda path: crate_of(path, checked.root), checked.tla, checked.root,
-                  checked.proofs)
+                  checked.proofs, checked.library_dirs)
 
 
 def run(arguments):
     checked = layout(arguments)
     tla, library_dirs = checked.tla, checked.library_dirs
+    shadowed = shadowed_modules(tla, library_dirs)
+    for problem in shadowed:
+        print(f"tla: {problem}", file=sys.stderr)
+    if shadowed:
+        return 1
     nodes = graph(tla)
     chosen = set()
     if arguments.all:
@@ -786,6 +855,8 @@ def run(arguments):
         if by_name[stem][1] not in targets:
             targets.append(by_name[stem][1])
     if not targets:
+        if arguments.all:
+            raise SystemExit(f"tla: --all found no configuration in {tla}")
         print("tla: no configuration selected")
         return 0
     keys = {cfg: result_key(cfg, tla, library_dirs) for cfg in targets}
