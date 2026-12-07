@@ -290,21 +290,47 @@ const FILLED_AGENT_REQUESTS: usize = 45;
 #[tokio::test]
 async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
-        crate::support::trial_store("runtime-router").await,
-        "runtime-router",
+        crate::support::trial_store("runtime-router-backlog").await,
+        "runtime-router-backlog",
     )
     .await;
-    let binding = gents_inference::test_support::default_agent(&signed_home).await;
-    let (db, _user, _user_access) = signed_home.into_parts();
+    let (db, user, user_access) = signed_home.into_parts();
     let node = db.node.clone();
-    let node_did = db.node_identity.did().to_owned();
-    let busy_did = binding.agent_did;
-    let idle_did = "did:key:idle-agent".to_owned();
+    let root = db.node_identity.clone();
+    let node_did = root.did().to_owned();
+    let user_did = gents_store::identity::NodeIdentity::did(&user).to_owned();
+    let mut agents = Vec::new();
+    for name in ["busy", "idle"] {
+        let binding = gents_store::identity::provision_agent_identity(root.as_ref()).unwrap();
+        let identity =
+            gents_store::identity::resolve_agent_identity(root.as_ref(), &binding).unwrap();
+        grant_held_agent_operations(&node, root.as_ref(), identity.as_ref()).await;
+        create_user_agent_session(
+            &user_access,
+            &node_did,
+            Some(&user_did),
+            &format!("{name}-session"),
+            identity.did(),
+            Some(identity.did()),
+        )
+        .await;
+        let resolved = Arc::new(
+            crate::runtime::agent::PendingAgent::new(name)
+                .with_identity_binding_for_test(binding)
+                .build_with_identity_arc_for_test(root.clone()),
+        );
+        agents.push(resolved.agent.clone());
+    }
     let (busy_queue, mut busy_rx) = request_queue();
     let (idle_queue, mut idle_rx) = request_queue();
-    let Ok(mut snapshot) = Arc::try_unwrap(routed_snapshot(1, &busy_did, busy_queue)) else {
+    let busy_did = agents[0].agent_did.clone();
+    let idle_did = agents[1].agent_did.clone();
+    let Ok(mut snapshot) =
+        Arc::try_unwrap(routed_snapshot_with_agent(1, agents[0].clone(), busy_queue))
+    else {
         panic!("the snapshot has a sole reference");
     };
+    snapshot.agents.insert(idle_did.clone(), agents[1].clone());
     snapshot.dispatchers.insert(
         idle_did.clone(),
         gents_automation::triggers::runtime_snapshot::AgentDispatcher::single(idle_queue),
@@ -316,11 +342,13 @@ async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
     let (status_owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     status.initialize_startup(&busy_did).await.unwrap();
-    status
-        .readiness()
-        .register_slot(&busy_did, 1)
-        .await
-        .unwrap();
+    for agent_did in [&busy_did, &idle_did] {
+        status
+            .readiness()
+            .register_slot(agent_did, 1)
+            .await
+            .unwrap();
+    }
     status
         .readiness()
         .publish_snapshot(snapshot.as_ref())
@@ -333,16 +361,31 @@ async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
     let gate = RuntimeAdmissionGate::closed();
     gate.open().await;
 
-    for index in 0..FILLED_AGENT_REQUESTS {
-        let mut routed = request(Some(&busy_did), &format!("busy-session-{index}"));
-        routed.request_id = format!("busy-request-{index}");
+    let routed = |agent_did: &str, session: &str, request_id: String| {
+        let mut routed = request(Some(agent_did), session);
+        routed.request_id = request_id;
         routed.node_did = node_did.clone();
-        request_tx.send(Ok(routed)).await.unwrap();
+        routed.requester_did = Some(user_did.clone());
+        routed
+    };
+    for index in 0..FILLED_AGENT_REQUESTS {
+        request_tx
+            .send(Ok(routed(
+                &busy_did,
+                "busy-session",
+                format!("busy-request-{index}"),
+            )))
+            .await
+            .unwrap();
     }
-    let mut routed = request(Some(&idle_did), "idle-session");
-    routed.request_id = "idle-request".to_owned();
-    routed.node_did = node_did.clone();
-    request_tx.send(Ok(routed)).await.unwrap();
+    request_tx
+        .send(Ok(routed(
+            &idle_did,
+            "idle-session",
+            "idle-request".to_owned(),
+        )))
+        .await
+        .unwrap();
 
     let router_node = node.clone();
     let router_node_did = node_did.clone();
