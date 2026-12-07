@@ -29,11 +29,7 @@ async function openSidebarLink(page: Page, name: string) {
   const scope = narrow
     ? page.getByRole("dialog", { name: "Sidebar", exact: true })
     : page;
-  await (
-    narrow
-      ? scope.getByRole("link", { name, exact: true })
-      : scope.locator("a").filter({ hasText: name })
-  ).click();
+  await scope.getByRole("link", { name, exact: true }).first().click();
   if (!narrow) await page.mouse.move(page.viewportSize()!.width - 30, 50);
 }
 
