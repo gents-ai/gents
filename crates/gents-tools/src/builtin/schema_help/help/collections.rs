@@ -1,13 +1,13 @@
 pub(super) fn page(path: &[&str]) -> Option<&'static str> {
     Some(match path {
-        ["collections"] => "An SDL type defines a document collection. Fields describe values; collection directives affect authorization, identity and history. Read help collections TOPIC: policy, branchable, governed, downsample. Query-backed collections: help views. Ordinary collections must be materialized. Publish with collection create; use view create when a source query is required. Commands: help collection (list, get, create, update, materialize, empty, remove); schema changes: help evolution.",
+        ["collections"] => "An SDL type defines a document collection. Fields describe values; collection directives affect authorization, identity and history. Read help collections TOPIC: policy, branchable, governed, downsample. Query-backed collections: help views. Ordinary collections must be materialized. Publish with collection create; use view create when a source query is required. Design notes: key external records with a unique index for idempotent writes; prefer an append-only log when multiple writers update a non-CRDT field; store timestamps as UTC DateTime; include any trigger routing field on the firing document (filters see only that document). Commands: help collection (list, get, create, update, materialize, empty, remove); schema changes: help evolution.",
         ["collections", "policy"] => r#"Collection-level @policy binds a document access policy and one of its resources to a new collection.
 ```graphql
 type Report @policy(id: "POLICY_ID", resource: "report") {
   title: String
 }
 ```
-config policy create registers a policy; its receipt gives this line. Each document then belongs to its creator; others reach it only by relations granted per document with config policy grant. A binding is fixed at creation. Field-level @policy is not implemented; materialized views cannot carry an ACP policy. Next: config ["help","policy"], then collection create --help."#,
+config policy create registers a policy; its receipt gives this line. Each document then belongs to its creator; others reach it only by relations granted per document with config policy grant. Tools gate collection access while @policy enforces per-document access across every tool; check `db` help `p2p scope` before promising node-sharing limits and verify restrictions with both an allowed and a denied identity. A binding is fixed at creation. Field-level @policy is not implemented; materialized views cannot carry an ACP policy. Next: config ["help","policy"], then collection create --help."#,
         ["collections", "branchable"] => r#"@branchable tracks collection history as one verifiable entity, adding collection-level commits for document changes.
 ```graphql
 type Event @branchable {

@@ -82,5 +82,5 @@ fn matched(skill: &Skill, path: &[&str]) -> Option<Vec<String>> {
 }
 
 fn line(skill: &Skill) -> String {
-    format!("First load `{}` if not loaded.", skill_label(skill))
+    format!("Skill `{}` (load_skill).", skill_label(skill))
 }
