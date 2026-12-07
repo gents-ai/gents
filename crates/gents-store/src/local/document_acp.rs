@@ -232,9 +232,6 @@ impl VeraBackup {
     fn validate(&self, anchor: &VeraDeploymentAnchor) -> Result<()> {
         anchor.validate()?;
         parse_rpc_url(&self.proof_rpc)?;
-        if anchor.finality_transition.is_some() {
-            return Err(DocumentAcpError::BackupFinalityTransition);
-        }
         if self.record.is_empty()
             || !self.evidence.is_object()
             || self.active.port() == 0
@@ -379,8 +376,9 @@ pub enum DocumentAcpError {
     HybridTransportRequiresVera,
     #[error("invalid Vera backup record or peer settings")]
     BackupRecord,
-    #[error("embedded Vera backup cannot open a deployment with a finality transition")]
-    BackupFinalityTransition,
+    #[cfg(feature = "vera")]
+    #[error("could not verify the Vera backup's finality checkpoint: {reason}")]
+    BackupFinality { reason: String },
     #[cfg(feature = "vera")]
     #[error("opening the home device's Vera backup credentials")]
     BackupCredentials(#[source] device_transport::DeviceTransportError),
@@ -455,7 +453,9 @@ impl DocumentAcpError {
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
             #[cfg(feature = "vera")]
-            Self::BackupCredentials(_) | Self::BackupRegistration(_) => None,
+            Self::BackupCredentials(_)
+            | Self::BackupRegistration(_)
+            | Self::BackupFinality { .. } => None,
             Self::DeploymentDiffers { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
@@ -464,7 +464,6 @@ impl DocumentAcpError {
             | Self::SealedBulletinRequiresVera
             | Self::HybridTransportRequiresVera
             | Self::BackupRecord
-            | Self::BackupFinalityTransition
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }

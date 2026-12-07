@@ -345,7 +345,8 @@ pub(super) async fn prepare_backup(
 ) -> super::Result<EmbeddedVeraConfig> {
     use commonware_codec::{Copying, DecodeExt as _};
     use vera_embedded::{
-        ConsensusPublicKey, Device, DeviceTransportAnchor, DeviceTransportEvidence, PublicKey,
+        BlockId, ConsensusPublicKey, Device, DeviceTransportAnchor, DeviceTransportEvidence,
+        Mldsa65EvidenceStore, Mldsa65ScheduleAnchor, PublicKey, VeraClient,
     };
 
     use super::device_transport::{BackupRoute, DeviceTransportError, DeviceTransportKeys};
@@ -369,25 +370,71 @@ pub(super) async fn prepare_backup(
         .collect::<super::Result<Vec<_>>>()?;
     let home = data.parent().ok_or(super::DocumentAcpError::BackupRecord)?;
     let keys = DeviceTransportKeys::for_home(home, key);
-    let pin = DeviceTransportAnchor {
-        genesis_id: anchor.genesis_id,
-        device: backup.device,
-        admission: backup.admission,
-        minimum_height: evidence.height(),
-    };
     let route = BackupRoute {
         record: backup.record.clone(),
         active: backup.active,
         peers,
         proof_rpc: super::parse_rpc_url(&backup.proof_rpc)?,
     };
-    let (role, transport) =
-        tokio::task::spawn_blocking(move || keys.certified_backup(pin, &evidence, &trust, route))
+    let backup_finality = |reason| super::DocumentAcpError::BackupFinality { reason };
+    let mut minimum_height = evidence.height();
+    let (schedule, finality) = match &anchor.finality_transition {
+        Some(pins) => {
+            let floor = pins
+                .required_through
+                .get()
+                .checked_mul(pins.epoch_length.get())
+                .ok_or_else(|| {
+                    backup_finality("required epoch exceeds the block height range".into())
+                })?;
+            minimum_height = minimum_height.max(floor);
+            let archive = VeraClient::new(&route.proof_rpc);
+            let dir = tempfile::tempdir().map_err(|error| backup_finality(error.to_string()))?;
+            let store = Mldsa65EvidenceStore::new(dir.path());
+            let schedule_anchor = Mldsa65ScheduleAnchor {
+                genesis: BlockId(anchor.genesis_id.into()),
+                epoch_length: pins.epoch_length,
+                historical_key: trust,
+                activation_commitment: pins.activation_commitment.into(),
+            };
+            let schedule = tokio::time::timeout(
+                START_DEADLINE,
+                archive.restore_mldsa65_from_archive(
+                    &store,
+                    &schedule_anchor,
+                    pins.activation_epoch.get(),
+                    pins.required_through.get(),
+                ),
+            )
             .await
-            .map_err(|error| {
-                super::DocumentAcpError::BackupCredentials(DeviceTransportError::Runtime(error))
-            })?
-            .map_err(super::DocumentAcpError::BackupCredentials)?;
+            .map_err(|_| backup_finality("archive request timed out".into()))?
+            .map_err(|error| backup_finality(error.to_string()))?;
+            let finality = defra_node::Mldsa65FinalityConfig {
+                activation_commitment: pins.activation_commitment,
+                activation_epoch: pins.activation_epoch,
+                epoch_length: pins.epoch_length,
+                required_through: pins.required_through,
+                evidence_dir: super::vera_dir(data).join("finality-evidence"),
+            };
+            (Some(schedule), Some(finality))
+        }
+        None => (None, None),
+    };
+    let pin = DeviceTransportAnchor {
+        genesis_id: anchor.genesis_id,
+        device: backup.device,
+        admission: backup.admission,
+        minimum_height,
+    };
+    let (role, transport) = tokio::task::spawn_blocking(move || match schedule {
+        Some(schedule) => keys.certified_backup(pin, &evidence, &schedule, route),
+        None => keys.certified_backup(pin, &evidence, &trust, route),
+    })
+    .await
+    .map_err(|error| {
+        super::DocumentAcpError::BackupCredentials(DeviceTransportError::Runtime(error))
+    })?
+    .map_err(super::DocumentAcpError::BackupCredentials)?;
     let deployment = deployment(node.did(), Some(&anchor.account), false);
     let mut config = configuration(
         data,
@@ -395,7 +442,7 @@ pub(super) async fn prepare_backup(
         deployment,
         EmbeddedVeraTransport::PairedBackup {
             transport,
-            finality: None,
+            finality,
         },
         key,
         node,

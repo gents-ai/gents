@@ -189,6 +189,33 @@ async fn joining_device_follows_using_its_own_certified_transport_keys() -> anyh
     let VeraConnection::EmbeddedBackup { anchor, backup, .. } = &connection else {
         anyhow::bail!("expected a paired backup");
     };
+    let mut transitioned = anchor.clone();
+    transitioned.finality_transition = Some(super::super::VeraFinalityCheckpoint {
+        activation_commitment: [0x87; 32],
+        activation_epoch: std::num::NonZeroU64::new(3).unwrap(),
+        epoch_length: std::num::NonZeroU64::new(8).unwrap(),
+        required_through: std::num::NonZeroU64::new(3).unwrap(),
+    });
+    let Err(error) = super::super::embedded_vera::prepare_backup(
+        &data,
+        &store_key,
+        &joining,
+        &transitioned,
+        backup,
+    )
+    .await
+    else {
+        anyhow::bail!("a transitioning admission must verify its archive");
+    };
+    assert!(matches!(
+        error,
+        super::super::DocumentAcpError::BackupFinality { .. }
+    ));
+    assert!(error
+        .to_string()
+        .contains("ML-DSA archive has no proof for epoch 3"));
+    assert!(std::fs::read_dir(&data)?.next().is_none());
+
     let mut unverified =
         super::super::embedded_vera::prepare_backup(&data, &store_key, &joining, anchor, backup)
             .await?;

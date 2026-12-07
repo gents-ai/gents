@@ -53,7 +53,7 @@ async fn stage_home(
     custody: StoreKeyCustodyChoice,
 ) -> Result<VeraJoinRequest> {
     ensure!(
-        anchor.finality_transition.is_none() && anchor.rpc_urls.is_empty(),
+        anchor.rpc_urls.is_empty(),
         "this pairing flow requires an embedded Vera host"
     );
     let data = default_data_dir(home);
