@@ -64,6 +64,15 @@ pub(crate) enum VeraCommand {
         #[arg(long)]
         request: PathBuf,
     },
+    /// Record the certified successor on the stopped original home.
+    RecoverRetiredFollow {
+        /// Stopped original Vera host home.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// Direct Vera RPC URL of the running successor.
+        #[arg(long)]
+        successor_rpc: String,
+    },
     /// Prepare the stopped original Vera host to capture the initial transport proof.
     PrepareTransportPin {
         /// Initialized original hybrid Vera host.

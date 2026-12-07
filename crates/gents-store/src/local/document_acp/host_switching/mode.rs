@@ -3,21 +3,25 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::num::NonZeroU64;
 use std::path::Path;
 
-use anyhow::{ensure, Context as _};
-use defra_node::{EmbeddedVeraConfig, Mldsa65FinalityConfig};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use anyhow::{Context as _, ensure};
+use defra_node::{
+    EmbeddedVeraConfig, EmbeddedVeraDevice, EmbeddedVeraTransport, Mldsa65FinalityConfig,
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use vera_embedded::DeviceTransportEvidence;
 
-use super::{configure_switchable_host, load_stable_deployment, AuthenticatedHostPeer};
+use super::{AuthenticatedHostPeer, authenticated_switching, load_stable_deployment};
 use crate::identity::NodeIdentity;
 use crate::local::document_acp::{
+    VeraBackup,
     device_transport::DeviceTransportKeys,
     live_pairing::{
-        recorded_host_admission, AuthenticatedHostAdmission, InstalledPairingHost, PairingFinality,
+        AuthenticatedHostAdmission, InstalledPairingHost, PairingFinality, recorded_host_admission,
     },
-    node_dir, VeraBackup,
+    node_dir,
 };
 use crate::local::store_key::StoreKey;
+use vera_node::{DeviceRole, EmbeddedConfig, Mldsa65ActivationPin};
 
 const MODE: &str = "vera-host-switching.json";
 const MAX_BYTES: u64 = vera_node::HybridTermAuthorization::RPC_RESPONSE_BYTES as u64;
@@ -205,11 +209,53 @@ pub(in crate::local::document_acp) async fn prepare_recorded_host(
         "complete the Vera host custody migration before starting this home"
     );
     let (own, peer, finality) = mode.authenticate(data, key, host, &installed).await?;
-    let deployment = load_stable_deployment(data, key, &installed.genesis)?;
     if config.rpc_listen.is_none() {
         config.rpc_listen = Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)));
     }
-    configure_switchable_host(config, &installed.genesis, deployment, own, peer, finality)
+    let (switching, transport) =
+        authenticated_switching(&config, &installed.genesis, own, peer, &finality)?;
+    let mut public = EmbeddedConfig::new(
+        config.data_dir.clone(),
+        installed.genesis.identity()?,
+        config.listen,
+    );
+    public.switching = Some(switching);
+    public.transport = transport;
+    public.finality_pin = Some(Mldsa65ActivationPin {
+        epoch: finality.activation_epoch,
+        commitment: finality.activation_commitment.into(),
+        archive: None,
+    });
+    let (public, recovered) = tokio::task::spawn_blocking(move || {
+        let recovered = public.recover_retired_backup()?;
+        Ok::<_, vera_node::EmbedError>((public, recovered))
+    })
+    .await??;
+    if let Some(recovered) = recovered {
+        let DeviceRole::Backup(backup) = recovered.role else {
+            anyhow::bail!("retired Vera recovery did not select a backup");
+        };
+        config.device = EmbeddedVeraDevice::Backup {
+            record: backup.record,
+            active: backup.active,
+            switching: recovered.switching,
+        };
+        config.transport = EmbeddedVeraTransport::PairedBackup {
+            transport: recovered.transport,
+            finality: Some(finality),
+        };
+    } else {
+        let deployment = load_stable_deployment(data, key, &installed.genesis)?;
+        config.device = EmbeddedVeraDevice::Active {
+            deployment: Box::new(deployment),
+            switching: public.switching,
+        };
+        config.transport = EmbeddedVeraTransport::PairedActive {
+            transport: public.transport,
+            finality,
+        };
+    }
+    Ok(config)
 }
 
 fn read_record<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
@@ -240,11 +286,51 @@ pub async fn approve_stopped_retired_term(
     host: &dyn NodeIdentity,
     request: &Path,
 ) -> anyhow::Result<vera_embedded::HybridDeviceApproval> {
-    use crate::local::{home as home_store, store_key};
-
     let request = read_record::<RetiredTermRequest>(request)
         .context("read the proposed retired Vera term")?
         .context("the retired Vera term request does not exist")?;
+    let (claim, config) = stopped_original(home, host).await?;
+    Ok(tokio::task::spawn_blocking(move || {
+        let _claim = claim;
+        config.approve_stopped_retired_hybrid_term(&request.change, request.evidence)
+    })
+    .await??)
+}
+
+/// Authenticate the running successor and record Follow on a stopped original home.
+pub async fn recover_stopped_retired_follow(
+    home: &Path,
+    host: &dyn NodeIdentity,
+    successor_rpc: String,
+) -> anyhow::Result<vera_embedded::TermChange> {
+    let successor_rpc = super::super::external_vera::parse_rpc_url(&successor_rpc)?;
+    let (claim, mut config) = stopped_original(home, host).await?;
+    config.transport.proof_rpc = Some(successor_rpc.clone());
+    tokio::spawn(async move {
+        let (claim, config, query) = tokio::task::spawn_blocking(move || {
+            let query = config.prepare_stopped_retired_hybrid_follow()?;
+            Ok::<_, vera_node::EmbedError>((claim, config, query))
+        })
+        .await??;
+        let _claim = claim;
+        let reply = vera_embedded::VeraClient::new_direct(successor_rpc)?
+            .answer_hybrid_term_query(&query)
+            .await
+            .context("ask the successor to authenticate its Vera route")?;
+        let authorization = serde_json::from_value(reply)?;
+        Ok(config
+            .accept_stopped_retired_hybrid_follow(authorization)
+            .await?)
+    })
+    .await?
+}
+
+async fn stopped_original(
+    home: &Path,
+    host: &dyn NodeIdentity,
+) -> anyhow::Result<(crate::local::home::StoreLock, EmbeddedConfig)> {
+    use crate::local::{home as home_store, store_key};
+
     let data = home_store::default_data_dir(home);
     let claim = home_store::acquire_store(home, &data, home_store::STORE_RELEASE_WAIT)
         .await
@@ -252,11 +338,6 @@ pub async fn approve_stopped_retired_term(
     let mode = read_record::<HostMode>(&data.join(MODE))?
         .context("the original Vera host has no signed switching mode")?;
     let installed = InstalledPairingHost::read(&data)?;
-    ensure!(
-        request.change.genesis_id.0 == installed.genesis.genesis_id
-            && request.change.holder.0 == mode.device,
-        "the requested term must name this deployment and its nominated replacement"
-    );
     let directory = node_dir(&data);
     ensure!(
         vera_node::has_migrated_legacy_solo_custody(
@@ -285,11 +366,7 @@ pub async fn approve_stopped_retired_term(
         commitment: finality.activation_commitment.into(),
         archive: None,
     });
-    Ok(tokio::task::spawn_blocking(move || {
-        let _claim = claim;
-        config.approve_stopped_retired_hybrid_term(&request.change, request.evidence)
-    })
-    .await??)
+    Ok((claim, config))
 }
 
 #[cfg(test)]

@@ -1,13 +1,15 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
-use anyhow::{ensure, Context as _};
+use anyhow::{Context as _, ensure};
 use commonware_codec::{Copying, DecodeExt as _};
 use defra_node::keyring::{self, Keyring as _};
 use defra_node::{
     EmbeddedVeraConfig, EmbeddedVeraDevice, EmbeddedVeraTransport, Mldsa65FinalityConfig,
 };
-use vera_embedded::{Device, DeviceTransportEvidence, FinalityTrust, HostTransport, PublicKey};
+use vera_embedded::{
+    Device, DeviceTransportEvidence, FinalityTrust, HostTransport, PublicKey, Switching,
+};
 use vera_node::{SoloDeployment, SoloKeys, SoloPublicGenesis};
 use zeroize::Zeroizing;
 
@@ -15,7 +17,7 @@ use super::{embedded_vera::WorkerKeyring, live_pairing::AuthenticatedHostAdmissi
 use crate::local::store_key::StoreKey;
 
 mod mode;
-pub use mode::approve_stopped_retired_term;
+pub use mode::{approve_stopped_retired_term, recover_stopped_retired_follow};
 pub(super) use mode::{has_host_mode, prepare_host_mode, prepare_recorded_host};
 
 /// An operator-selected consensus route for a device whose admission was independently
@@ -135,8 +137,32 @@ pub fn configure_switchable_host(
     finality: Mldsa65FinalityConfig,
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     ensure!(
-        deployment.record() == installed.record.as_slice() && peer.genesis == installed.genesis_id,
+        deployment.record() == installed.record.as_slice(),
         "the switchable role does not match the installed Vera genesis"
+    );
+    let (switching, transport) =
+        authenticated_switching(&config, installed, host, peer, &finality)?;
+    config.device = EmbeddedVeraDevice::Active {
+        deployment: Box::new(deployment),
+        switching: Some(switching),
+    };
+    config.transport = EmbeddedVeraTransport::PairedActive {
+        transport,
+        finality,
+    };
+    Ok(config)
+}
+
+fn authenticated_switching(
+    config: &EmbeddedVeraConfig,
+    installed: &SoloPublicGenesis,
+    host: AuthenticatedHostAdmission,
+    peer: AuthenticatedHostPeer,
+    finality: &Mldsa65FinalityConfig,
+) -> anyhow::Result<(Switching, HostTransport)> {
+    ensure!(
+        peer.genesis == installed.genesis_id,
+        "the successor does not match the installed Vera genesis"
     );
     ensure!(
         config.rpc_listen.is_some(),
@@ -171,13 +197,5 @@ pub fn configure_switchable_host(
             && switching.device_key.public_key() != peer_key,
         "the switchable host needs distinct devices from the installed deployment"
     );
-    config.device = EmbeddedVeraDevice::Active {
-        deployment: Box::new(deployment),
-        switching: Some(switching),
-    };
-    config.transport = EmbeddedVeraTransport::PairedActive {
-        transport,
-        finality,
-    };
-    Ok(config)
+    Ok((switching, transport))
 }
