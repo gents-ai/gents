@@ -3,10 +3,12 @@
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
+use tokio::sync::watch;
+
 use defra_node::defra_pinc::{InboundStream, Priority, StreamHandler, StreamProtocol};
 use gents_store::local::document_acp::device_transport::{
     DeviceTransportKeys, DiscardedSubmission, HybridFollowRoute, HybridRpcRequest, HybridRpcRoute,
-    HybridTermAuthorization, HybridTermQuery,
+    HybridTermAuthorization, HybridTermQuery, PairedDevice,
 };
 
 const MAX_MESSAGE: usize = 16 * 1024;
@@ -103,14 +105,11 @@ impl StreamHandler for DeviceTermDiscovery {
     }
 }
 
-/// Ask a connected peer for a newer certified term, then verify and follow it.
-pub async fn discover_and_follow(
+async fn discover(
     node: &defra_node::Node,
     peer: &str,
-    keys: &DeviceTransportKeys,
-    device: [u8; 32],
-    admission: u64,
-) -> anyhow::Result<Vec<DiscardedSubmission>> {
+    device: &PairedDevice,
+) -> anyhow::Result<HybridTermAuthorization> {
     let hosted = node
         .embedded_vera()
         .ok_or_else(|| anyhow::anyhow!("no embedded Vera node"))?;
@@ -120,7 +119,7 @@ pub async fn discover_and_follow(
     let genesis = hosted.genesis_id();
     let held = hosted.term().await?;
     let challenge = endpoint.challenge()?;
-    let query = keys.sign_term_query(genesis, device, admission, held, challenge.0)?;
+    let query = device.sign_query(held, challenge.0)?;
     let (mut send, mut recv) = node
         .open_p2p_stream(peer, &DISCOVERY, serde_json::to_vec(&query)?)
         .await?;
@@ -138,7 +137,80 @@ pub async fn discover_and_follow(
                 .is_some_and(|rpc| rpc.challenge == challenge),
         "device answered a different Vera term discovery request"
     );
-    Ok(node.follow_hybrid_embedded_vera(authorization).await?)
+    Ok(authorization)
+}
+
+/// Recheck connected peers while the paired backup is running.
+pub async fn follow_new_terms(
+    node: Arc<defra_node::Node>,
+    device: PairedDevice,
+    cadence: Duration,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    async fn stop(shutdown: &mut watch::Receiver<bool>) {
+        let _ = shutdown.wait_for(|stopped| *stopped).await;
+    }
+
+    let (Some(p2p), Some(hosted)) = (node.p2p_arc(), node.embedded_vera()) else {
+        return;
+    };
+    if hosted.hybrid_rpc().is_none() {
+        return;
+    }
+    let mut cadence = tokio::time::interval(cadence);
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut connections = node.subscribe(&[defra_node::EventName::PeerConnection]);
+    loop {
+        let peers = tokio::select! {
+            biased;
+            _ = stop(&mut shutdown) => return,
+            _ = cadence.tick() => {
+                let Ok(peers) = (tokio::select! {
+                    biased;
+                    _ = stop(&mut shutdown) => return,
+                    peers = p2p.connected_peers() => peers,
+                }) else {
+                    continue;
+                };
+                peers
+            }
+            event = connections.recv() => {
+                let Some(event) = event else { return };
+                let Some(peer) = event.as_peer_connection().filter(|peer| peer.connected) else {
+                    continue;
+                };
+                vec![peer.peer_id.clone()]
+            }
+        };
+        for peer in peers {
+            if hosted.is_active().await {
+                break;
+            }
+            let result = tokio::select! {
+                biased;
+                _ = stop(&mut shutdown) => return,
+                result = tokio::time::timeout(DISCOVERY.deadline, discover(&node, &peer, &device)) => result,
+            };
+            let Ok(Ok(authorization)) = result else {
+                continue;
+            };
+            let term = authorization.certificate.change.term;
+            // Once the switch starts, let it settle before shutting down the node.
+            match node.follow_hybrid_embedded_vera(authorization).await {
+                Ok(discarded) => {
+                    tracing::info!(
+                        term,
+                        discarded = discarded.len(),
+                        "followed certified Vera holder"
+                    );
+                    break;
+                }
+                Err(error) => {
+                    tracing::debug!(term, %error, "refused Vera holder update");
+                }
+            }
+        }
+    }
 }
 
 /// Ask the nominated holder for its route and follow it with the verified authorization.

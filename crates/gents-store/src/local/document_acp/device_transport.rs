@@ -54,6 +54,47 @@ pub use vera_embedded::{
     HybridTermAuthorization, HybridTermQuery,
 };
 
+/// Durable identity and admission used to discover a replacement holder.
+pub struct PairedDevice {
+    keys: DeviceTransportKeys,
+    genesis: [u8; 32],
+    device: [u8; 32],
+    admission: u64,
+}
+
+impl PairedDevice {
+    /// Load the existing backup's admission from the same home the node opened.
+    pub fn recorded(data: &Path, store_key: &StoreKey) -> super::Result<Option<Self>> {
+        let Some(super::VeraConnection::EmbeddedBackup { anchor, backup, .. }) =
+            super::recorded_connection(data)?
+        else {
+            return Ok(None);
+        };
+        let home = data.parent().ok_or(super::DocumentAcpError::BackupRecord)?;
+        Ok(Some(Self {
+            keys: DeviceTransportKeys::for_home(home, store_key),
+            genesis: anchor.genesis_id,
+            device: backup.device,
+            admission: backup.admission,
+        }))
+    }
+
+    /// Sign a discovery request with the keys for the recorded admission.
+    pub fn sign_query(
+        &self,
+        after_term: u64,
+        challenge: [u8; 32],
+    ) -> Result<HybridTermQuery, DeviceTransportError> {
+        self.keys.sign_term_query(
+            self.genesis,
+            self.device,
+            self.admission,
+            after_term,
+            challenge,
+        )
+    }
+}
+
 impl DeviceTransportKeys {
     /// Keep staged credentials beside the home data so pairing can precede store creation.
     pub fn for_home(home: &Path, store_key: &StoreKey) -> Self {

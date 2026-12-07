@@ -854,6 +854,20 @@ async fn serve_foreground(
     };
     *store_lifetime = Some(store_access.clone());
     let mut runtime = runtime.retain_shutdown_owner(node.clone(), store_access.clone());
+    #[cfg(feature = "vera")]
+    if let Some(device) =
+        gents_store::local::document_acp::device_transport::PairedDevice::recorded(
+            &data_dir,
+            &backend_store_key,
+        )?
+    {
+        runtime.vera_discovery = Some(tokio::spawn(gents_p2p::device_route::follow_new_terms(
+            node.clone(),
+            device,
+            p2p_intervals(&args).pairing_sweep,
+            runtime.shutdown_tx.subscribe(),
+        )));
+    }
     let _metrics_listener = metrics_listener.map(|listener| {
         tracing::info!(
             addr = %listener.addr(),
@@ -1279,6 +1293,8 @@ struct ServeRuntime {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<tokio::task::JoinHandle<Result<()>>>,
+    #[cfg(feature = "vera")]
+    vera_discovery: Option<tokio::task::JoinHandle<()>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
         gents_store::config_client::ConfigAccess,
@@ -1293,6 +1309,8 @@ impl ServeRuntime {
             shutdown_tx,
             shutdown_rx: Some(shutdown_rx),
             handle: None,
+            #[cfg(feature = "vera")]
+            vera_discovery: None,
             shutdown_owner: None,
         }
     }
@@ -1319,6 +1337,11 @@ impl ServeRuntime {
     }
 
     async fn shutdown_node(&mut self) {
+        #[cfg(feature = "vera")]
+        if let Some(discovery) = self.vera_discovery.as_mut() {
+            join_vera_discovery(discovery).await;
+            self.vera_discovery = None;
+        }
         if let Some((node, access)) = self.shutdown_owner.take() {
             shutdown_claimed_node(node, access).await;
         }
@@ -1350,6 +1373,8 @@ impl Drop for ServeRuntime {
     fn drop(&mut self) {
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
+        #[cfg(feature = "vera")]
+        let discovery = self.vera_discovery.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let _cleanup = self.executor.spawn(async move {
                 if let Some(handle) = handle {
@@ -1360,9 +1385,20 @@ impl Drop for ServeRuntime {
                         );
                     }
                 }
+                #[cfg(feature = "vera")]
+                if let Some(mut discovery) = discovery {
+                    join_vera_discovery(&mut discovery).await;
+                }
                 shutdown_claimed_node(node, access).await;
             });
         }
+    }
+}
+
+#[cfg(feature = "vera")]
+async fn join_vera_discovery(discovery: &mut tokio::task::JoinHandle<()>) {
+    if let Err(error) = discovery.await {
+        tracing::warn!(%error, "Vera discovery task failed to join");
     }
 }
 
