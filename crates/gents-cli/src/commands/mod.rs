@@ -49,6 +49,8 @@ pub(crate) mod task;
 pub(crate) mod tools;
 pub(crate) mod trace;
 pub(crate) mod ux;
+#[cfg(feature = "vera")]
+pub(crate) mod vera;
 
 pub(crate) mod write;
 

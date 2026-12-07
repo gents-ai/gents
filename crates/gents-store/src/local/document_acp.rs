@@ -21,6 +21,10 @@ mod http_edge;
 pub mod live_pairing;
 #[cfg(feature = "vera")]
 pub mod sealed_bulletin;
+#[cfg(feature = "vera")]
+mod voter_staging;
+#[cfg(feature = "vera")]
+pub use voter_staging::stage_backup_voter_key;
 #[cfg(test)]
 mod tests;
 

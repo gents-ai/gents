@@ -518,6 +518,8 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
             },
             #[cfg(feature = "vera")]
             UtilsCommand::Bulletin(args) => commands::bulletin::run(args).await,
+            #[cfg(feature = "vera")]
+            UtilsCommand::Vera(args) => commands::vera::run(args).await,
             UtilsCommand::Eval { command } => commands::eval::dispatch(command, runtime).await,
             UtilsCommand::Optimization { command } => {
                 commands::optimization::dispatch(command, runtime).await

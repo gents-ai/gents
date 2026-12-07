@@ -1,0 +1,29 @@
+use std::path::PathBuf;
+
+use clap::{Args, Subcommand};
+
+#[derive(Args)]
+pub(crate) struct VeraArgs {
+    #[command(subcommand)]
+    pub(crate) command: VeraCommand,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum VeraCommand {
+    /// Stage a local finality key on an initialized Vera backup and print public enrollment.
+    StageVoterKey {
+        /// Vera backup home to open locally.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// Reissue public enrollment for this existing local voter key.
+        #[arg(long, value_parser = parse_key_id)]
+        key_id: Option<[u8; 32]>,
+    },
+}
+
+fn parse_key_id(text: &str) -> Result<[u8; 32], String> {
+    let mut id = [0; 32];
+    hex::decode_to_slice(text.strip_prefix("0x").unwrap_or(text), &mut id)
+        .map_err(|error| format!("expected a 32-byte hexadecimal voter key ID: {error}"))?;
+    Ok(id)
+}
