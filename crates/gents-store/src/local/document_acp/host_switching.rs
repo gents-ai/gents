@@ -99,7 +99,15 @@ pub fn load_stable_deployment(
     key: &StoreKey,
     installed: &SoloPublicGenesis,
 ) -> anyhow::Result<SoloDeployment> {
-    let keyring = WorkerKeyring::for_home(&super::vera_dir(data), key).open_existing()?;
+    let keyring = WorkerKeyring::for_home(&super::vera_dir(data), key);
+    load_stable_deployment_with(&keyring, installed)
+}
+
+pub(super) fn load_stable_deployment_with(
+    keyring: &WorkerKeyring,
+    installed: &SoloPublicGenesis,
+) -> anyhow::Result<SoloDeployment> {
+    let keyring = keyring.open_existing()?;
     let credentials = keyring.get(&stable_key_name(installed))?;
     let (validator, share) = credentials
         .split_at_checked(32)

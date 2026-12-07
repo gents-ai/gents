@@ -228,6 +228,21 @@ impl DeviceTransportKeys {
         self.certified_credentials(anchor, evidence, trust, &self.0.open_existing()?)
     }
 
+    /// Load the paired key candidates for Vera's independent durable-term verification.
+    pub(super) fn promoted_role_credentials(
+        &self,
+        anchor: DeviceTransportAnchor,
+    ) -> Result<(DeviceKey, TransportSeed), DeviceTransportError> {
+        let keys = self.0.open_existing()?;
+        let identity = Self::read_identity(&keys, &anchor.genesis_id, &anchor.device)?;
+        let seed = decode_seed(&keys.get(&key_name(
+            &anchor.genesis_id,
+            &anchor.device,
+            anchor.admission,
+        ))?)?;
+        Ok((identity, seed))
+    }
+
     fn certified_credentials(
         &self,
         anchor: DeviceTransportAnchor,
