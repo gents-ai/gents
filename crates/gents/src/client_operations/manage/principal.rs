@@ -235,6 +235,16 @@ pub(crate) fn agent_edit_from_patch(
                         .context("tags must be a list of text")?,
                 })
             }
+            "request_workers" => {
+                edit.request_workers = Some(match value {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(value) => Some(
+                        value
+                            .as_i64()
+                            .context("request_workers must be a whole number")?,
+                    ),
+                })
+            }
             other => {
                 return Err(agent_failure(AgentOperationError::UnsupportedEditField(
                     other.to_owned(),
@@ -274,7 +284,9 @@ pub(crate) async fn patch_config_components_in_txn(
             identities.insert((*target, id)),
             "duplicate component patch identity"
         );
-        ensure_admissible(*target, patch)?;
+        if *target != SelfConfigTarget::Agent {
+            ensure_admissible(*target, patch)?;
+        }
     }
     read_desired_state_record_in_txn(txn, Collection::Node, node_did, node_did)
         .await?
@@ -345,6 +357,7 @@ pub(crate) async fn patch_config_components_in_txn(
 mod tests {
     use super::*;
     use crate::client_test_support::ServedRuntimeHome;
+    use gents_documents::patch::SelfConfigTarget;
     use gents_documents::read_desired_state_record_in_txn;
     use serde_json::json;
 
@@ -616,6 +629,70 @@ mod tests {
                 })
             })
             .await?;
+        runtime.shutdown().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn operator_patch_sets_agent_request_workers_with_a_context_edit() -> Result<()> {
+        let runtime = ServedRuntimeHome::start_unpublished().await;
+        let access = runtime.user_access();
+        let owner = runtime.node_did();
+        runtime.publish_node(json!({})).await;
+        let agent = runtime.provision_agent().await;
+        let seed: gents_documents::PackConfig = serde_json::from_value(json!({
+            "node":{"node_did":owner},
+            "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
+            "inference_profiles":[{"node_did":owner,"profile_id":"profile","backend_id":"backend","model_name":"model"}],
+            "agents":[{"node_did":owner,"agent_did":agent.agent_did,"creation_nonce":agent.creation_nonce,"context_id":"context","inference_profile_id":"profile"}],
+            "contexts":[{"node_did":owner,"context_id":"context","system_prompt":"initial"}]
+        }))?;
+        apply_config_components(&access, &seed).await?;
+        let patches = |workers: Option<serde_json::Value>| {
+            vec![
+                (
+                    SelfConfigTarget::AgentContext,
+                    "context".to_owned(),
+                    vec![("system_prompt".to_owned(), Some(json!("edited")))],
+                ),
+                (
+                    SelfConfigTarget::Agent,
+                    agent.agent_did.clone(),
+                    vec![("request_workers".to_owned(), workers)],
+                ),
+            ]
+        };
+        let stored = |access: &ConfigAccess| {
+            let did = agent.agent_did.clone();
+            let access = access.clone();
+            async move {
+                access
+                    .transact_readonly("test.agent.workers", |txn| {
+                        let did = did.clone();
+                        Box::pin(async move {
+                            let (_, document) = read_desired_state_record_in_txn(
+                                txn,
+                                Collection::Agent,
+                                owner,
+                                &did,
+                            )
+                            .await?
+                            .unwrap();
+                            Ok::<_, anyhow::Error>(document["request_workers"].clone())
+                        })
+                    })
+                    .await
+            }
+        };
+        patch_config_components_on(&access, owner, &patches(Some(json!(8)))).await?;
+        assert_eq!(stored(&access).await?, json!(8));
+        patch_config_components_on(&access, owner, &patches(None)).await?;
+        assert!(stored(&access).await?.is_null());
+        assert!(
+            patch_config_components_on(&access, owner, &patches(Some(json!(0))))
+                .await
+                .is_err()
+        );
         runtime.shutdown().await;
         Ok(())
     }

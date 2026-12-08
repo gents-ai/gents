@@ -1770,6 +1770,7 @@ async fn initialize_runtime_home(
         inference_profile_id: inference_profile_id.clone(),
         enabled: true,
         tags,
+        request_workers: None,
         created_at: Some(chrono::Utc::now().to_rfc3339()),
     };
     if let Some(error) = tools

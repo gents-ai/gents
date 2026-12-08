@@ -109,6 +109,8 @@ pub struct ResolvedAgent {
     pub repeated_tool_failure_limit: usize,
     /// The successor budget this Agent's requests pin at their first claim.
     pub max_request_retries: u64,
+    /// The Agent's own count of requests it works on at once per level.
+    pub request_workers: Option<usize>,
     pub stream_batch_ms: u64,
     pub stream_liveness_timeout: Duration,
     pub provider_idle_timeout: Duration,
@@ -432,6 +434,7 @@ impl std::fmt::Debug for ResolvedAgent {
                 &self.repeated_tool_failure_limit,
             )
             .field("max_request_retries", &self.max_request_retries)
+            .field("request_workers", &self.request_workers)
             .field("stream_batch_ms", &self.stream_batch_ms)
             .field("stream_liveness_timeout", &self.stream_liveness_timeout)
             .field("provider_idle_timeout", &self.provider_idle_timeout)

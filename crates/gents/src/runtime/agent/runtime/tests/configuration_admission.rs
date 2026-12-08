@@ -4,6 +4,7 @@ use super::super::router::configuration_admission::{
 };
 use super::support::request;
 use crate::runtime::agent::{resolve_document_runtime_snapshot, DocumentResolveContext};
+use gents_automation::triggers::request_queue::request_queue;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_inference::resolved::visibility::ConfigurationVisibilityError;
 use gents_inference::resolved::{ResolvedConfiguration, SelectedConfiguration};
@@ -320,7 +321,7 @@ async fn assert_current_router_dispatch(
         Some(&old.agent_did),
     )
     .await;
-    let (old_tx, mut old_rx) = mpsc::channel(1);
+    let (old_tx, mut old_rx) = request_queue();
     let old_snapshot = super::router::routed_snapshot_with_agent(1, old.clone(), old_tx);
     let (active_tx, active_rx) = watch::channel(old_snapshot.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -373,10 +374,10 @@ async fn assert_current_router_dispatch(
             .unwrap();
     }
     assert!(
-        old_rx.try_recv().is_err(),
+        old_rx.try_recv().is_none(),
         "superseded settings must not receive the request"
     );
-    let (current_tx, mut current_rx) = mpsc::channel(1);
+    let (current_tx, mut current_rx) = request_queue();
     let snapshot = super::router::routed_snapshot_with_agent(2, current, current_tx);
     status
         .readiness()
@@ -389,8 +390,8 @@ async fn assert_current_router_dispatch(
         .unwrap()
         .unwrap();
     assert_eq!(dispatched.request_id, expected_request);
-    assert!(old_rx.try_recv().is_err());
-    assert!(current_rx.try_recv().is_err());
+    assert!(old_rx.try_recv().is_none());
+    assert!(current_rx.try_recv().is_none());
     shutdown_tx.send(true).unwrap();
     router.await.unwrap().unwrap();
     status_owner.close().await.unwrap();

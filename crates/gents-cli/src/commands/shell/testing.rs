@@ -61,6 +61,7 @@ pub(super) fn agent(id: &str, name: &str, enabled: bool, is_default: bool) -> Ag
         enabled,
         is_default,
         tags: Vec::new(),
+        request_workers: None,
         created_at: None,
     }
 }

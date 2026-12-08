@@ -697,6 +697,7 @@ mod agent_environment_tests {
             enabled: true,
             is_default: true,
             tags: Vec::new(),
+            request_workers: None,
             created_at: None,
         }
     }

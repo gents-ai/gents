@@ -19,6 +19,8 @@ pub(in crate::runtime::agent) mod configuration_admission;
 use configuration_admission::{
     routed_configuration_admission, ConfigurationAdmission, DeferredRequests,
 };
+pub(in crate::runtime::agent) mod send_action;
+use send_action::{send_action, SendAction, SendObservation};
 pub(in crate::runtime::agent) mod session_selection;
 pub(in crate::runtime::agent) mod supervision;
 use session_selection::{
@@ -31,8 +33,6 @@ pub(in crate::runtime::agent) struct RuntimeAdmissionGate {
     state: Arc<RwLock<bool>>,
     changed: watch::Sender<bool>,
     #[cfg(test)]
-    entered: Arc<tokio::sync::Notify>,
-    #[cfg(test)]
     dispatch_attempted: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 }
 
@@ -42,8 +42,6 @@ impl RuntimeAdmissionGate {
         Self {
             state: Arc::new(RwLock::new(false)),
             changed,
-            #[cfg(test)]
-            entered: Arc::new(tokio::sync::Notify::new()),
             #[cfg(test)]
             dispatch_attempted: None,
         }
@@ -64,8 +62,7 @@ impl RuntimeAdmissionGate {
     }
 
     pub(in crate::runtime::agent) async fn close(&self) {
-        // Announce closure before waiting for in-progress routing admissions;
-        // a blocked executor-queue send selects on this watch.
+        // Announce closure before waiting for in-progress routing admissions.
         self.changed.send_replace(false);
         *self.state.write().await = false;
     }
@@ -93,8 +90,6 @@ impl RuntimeAdmissionGate {
         if !*guard {
             return None;
         }
-        #[cfg(test)]
-        self.entered.notify_one();
         Some(guard)
     }
 
@@ -105,11 +100,6 @@ impl RuntimeAdmissionGate {
     #[cfg(test)]
     pub(super) async fn is_open(&self) -> bool {
         *self.state.read().await
-    }
-
-    #[cfg(test)]
-    pub(super) async fn wait_for_entry_for_test(&self) {
-        self.entered.notified().await;
     }
 }
 
@@ -375,42 +365,40 @@ where
                 if let Some(dispatch_attempted) = &admission_gate.dispatch_attempted {
                     let _ = dispatch_attempted.send(request.request_id.clone());
                 }
-                let permit = tokio::select! {
-                    biased;
-                    changed = admission_changed.changed() => {
-                        if changed.is_err() || !*admission_changed.borrow_and_update() {
-                            return Ok(());
-                        }
-                        pending_request = Some(request);
-                        continue;
-                    }
-                    changed = shutdown.changed() => {
-                        if changed.is_err() || *shutdown.borrow_and_update() {
-                            return Ok(());
-                        }
-                        pending_request = Some(request);
-                        continue;
-                    }
-                    changed = active_snapshot_rx.changed() => {
-                        if changed.is_err() {
-                            return Ok(());
-                        }
-                        pending_request = Some(request);
-                        continue;
-                    }
-                    permit = dispatcher.for_request(&request).reserve() => permit,
-                };
-                let permit = permit.map_err(|_| {
-                    anyhow!(
-                        "executor queue for agent {} closed unexpectedly",
-                        resolution.agent_did
-                    )
-                })?;
-                if active_snapshot_rx.has_changed().unwrap_or(false) {
-                    pending_request = Some(request);
-                    continue;
+                let queue = dispatcher.for_request(&request);
+                let mut observed = observe_send(
+                    &mut admission_changed,
+                    &mut shutdown,
+                    &mut active_snapshot_rx,
+                    queue.is_closed(),
+                );
+                let mut action = send_action(observed);
+                if action == SendAction::Send && queue.send(request.clone()).is_err() {
+                    observed.queue_closed = true;
+                    action = send_action(observed);
                 }
-                permit.send(request);
+                match action {
+                    SendAction::Send => {}
+                    SendAction::Stop => return Ok(()),
+                    SendAction::Reroute => pending_request = Some(request),
+                    SendAction::WaitForSnapshot => {
+                        tracing::warn!(
+                            request_id = %request.request_id,
+                            agent_did = %resolution.agent_did,
+                            "executor queue closed; waiting for a newer snapshot"
+                        );
+                        if !wait_for_snapshot_change(
+                            &mut active_snapshot_rx,
+                            &mut admission_changed,
+                            &mut shutdown,
+                        )
+                        .await
+                        {
+                            return Ok(());
+                        }
+                        pending_request = Some(request);
+                    }
+                }
             }
             EffectiveAgentAdmission::Unavailable {
                 public_reason,
@@ -460,6 +448,67 @@ where
                 )?;
             }
         }
+    }
+}
+
+fn observe_send(
+    admission_changed: &mut watch::Receiver<bool>,
+    shutdown: &mut watch::Receiver<bool>,
+    active_snapshot_rx: &mut watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
+    queue_closed: bool,
+) -> SendObservation {
+    let mut route_changed = false;
+    let admission_closed = match admission_changed.has_changed() {
+        Ok(false) => false,
+        Ok(true) => {
+            let open = *admission_changed.borrow_and_update();
+            route_changed |= open;
+            !open
+        }
+        Err(_) => true,
+    };
+    let shutdown = match shutdown.has_changed() {
+        Ok(false) => false,
+        Ok(true) => {
+            let stopping = *shutdown.borrow_and_update();
+            route_changed |= !stopping;
+            stopping
+        }
+        Err(_) => true,
+    };
+    match active_snapshot_rx.has_changed() {
+        Ok(changed) => route_changed |= changed,
+        Err(_) => {
+            return SendObservation {
+                admission_closed: true,
+                shutdown,
+                route_changed,
+                queue_closed,
+            }
+        }
+    }
+    SendObservation {
+        admission_closed,
+        shutdown,
+        route_changed,
+        queue_closed,
+    }
+}
+
+/// False when the router must stop instead of re-routing.
+async fn wait_for_snapshot_change(
+    active_snapshot_rx: &mut watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
+    admission_changed: &mut watch::Receiver<bool>,
+    shutdown: &mut watch::Receiver<bool>,
+) -> bool {
+    tokio::select! {
+        biased;
+
+        changed = shutdown.changed() => changed.is_ok() && !*shutdown.borrow_and_update(),
+        changed = admission_changed.changed() => {
+            changed.is_ok() && *admission_changed.borrow_and_update()
+        }
+        changed = active_snapshot_rx.changed() => changed.is_ok(),
     }
 }
 

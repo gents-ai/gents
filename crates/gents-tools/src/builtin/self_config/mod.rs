@@ -164,6 +164,10 @@ pub struct ConfigureAgentParams {
     /// of its changed writable fields when it exists, else a create.
     #[serde(skip)]
     pub put: Option<Box<gents_documents::Agent>>,
+    /// Set only by an operator write; an Agent's own tool input cannot carry
+    /// it, so an Agent never changes its own worker count. `Some(None)` clears.
+    #[serde(skip)]
+    pub request_workers: Option<Option<i64>>,
 }
 
 pub fn build_self_config_tools(

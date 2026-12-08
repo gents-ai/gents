@@ -1933,7 +1933,6 @@ mod tests {
             active_tasks: Default::default(),
             dispatchers: Default::default(),
             agent_executor_capacities: Default::default(),
-            agent_executor_queue_capacities: Default::default(),
         };
 
         let scanned = GoalSource::scan_agents(&snapshot).unwrap();
@@ -2032,7 +2031,6 @@ mod tests {
             active_tasks: Default::default(),
             dispatchers: Default::default(),
             agent_executor_capacities: Default::default(),
-            agent_executor_queue_capacities: Default::default(),
         };
         let source = GoalSource::new(
             watch::channel(Arc::new(snapshot)).1,
@@ -2256,7 +2254,6 @@ mod tests {
             active_tasks: Default::default(),
             dispatchers: Default::default(),
             agent_executor_capacities: Default::default(),
-            agent_executor_queue_capacities: Default::default(),
         };
         let source = GoalSource::new(
             watch::channel(Arc::new(snapshot)).1,
@@ -2443,7 +2440,6 @@ mod tests {
             active_tasks: Default::default(),
             dispatchers: Default::default(),
             agent_executor_capacities: Default::default(),
-            agent_executor_queue_capacities: Default::default(),
         };
         let source = GoalSource::new(
             watch::channel(Arc::new(snapshot)).1,
