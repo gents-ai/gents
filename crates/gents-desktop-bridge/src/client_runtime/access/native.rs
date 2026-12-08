@@ -1,5 +1,5 @@
 use super::ClientRuntime;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use gents_store::client_journal::paths::DesktopPaths;
 use std::sync::Arc;
 
@@ -141,6 +141,111 @@ async fn expired_unretained_access_recovers_after_restart_without_restoring_gran
     assert_eq!(renewed.state, "pending");
     assert_ne!(pending.request_id, renewed.request_id);
     assert!(core.node().p2p().is_none());
+    core.shutdown().await?;
+    runtime.shutdown().await;
+    Ok(())
+}
+
+/// A denial reaches the waiting client by itself: it is refused before and
+/// after the node declines it, so nothing about its connection changes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Result<()> {
+    use gents_observe::client_projection::observe::RuntimeConnectionStatus;
+    use gents_protocol::client_access::{
+        ClientAccessDecision, ClientAccessState, DecideClientAccess,
+    };
+
+    let directory = tempfile::tempdir()?;
+    let core = Arc::new(
+        ClientRuntime::start_with_paths_and_options(
+            DesktopPaths::from_root(directory.path()),
+            crate::client_test_support::file_journal_options(),
+        )
+        .await?,
+    );
+    let runtime = gents::client_test_support::ServedRuntimeHome::start().await;
+    core.start_authored_delivery();
+    let ask = || {
+        crate::commands::request_runtime_access(
+            &core,
+            crate::types::RuntimeAccessConnectRequest {
+                server_address: runtime.graphql().into(),
+            },
+        )
+    };
+    let saved_state = || {
+        core.runtime_connections()
+            .into_iter()
+            .find(|connection| connection.node_did == runtime.node_did())
+            .and_then(|connection| connection.access_state)
+    };
+    let first = ask().await?;
+    assert_eq!(first.state, "pending");
+    let mut updates = core.store_updates();
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while core.stores().runtime_connection(runtime.node_did())
+            != Some(RuntimeConnectionStatus::Refused)
+        {
+            updates.changed().await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    let decision = DecideClientAccess {
+        node_did: runtime.node_did().into(),
+        request_id: first.request_id.clone(),
+        decision: ClientAccessDecision::Reject,
+    };
+    assert_eq!(
+        runtime
+            .user_endpoint()
+            .decide_runtime_access(&decision)
+            .await?
+            .state,
+        ClientAccessState::Rejected
+    );
+    let mut saved = core.runtime_connection_updates();
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while saved_state() != Some(ClientAccessState::Rejected) {
+            saved.changed().await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .context("the declined request was not saved without asking")??;
+    assert_eq!(
+        core.stores().runtime_connection(runtime.node_did()),
+        Some(RuntimeConnectionStatus::Refused)
+    );
+
+    let again = ask().await?;
+    assert_eq!(again.state, "pending");
+    assert_ne!(again.request_id, first.request_id);
+    assert_eq!(saved_state(), Some(ClientAccessState::Pending));
+    runtime
+        .user_endpoint()
+        .decide_runtime_access(&DecideClientAccess {
+            request_id: again.request_id.clone(),
+            decision: ClientAccessDecision::Approve,
+            ..decision
+        })
+        .await?;
+    // Well under the reconnect backoff cap (30 s): the approval reconnects the
+    // refused source at once rather than on its backoff.
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while saved_state() != Some(ClientAccessState::Approved)
+            || core.stores().runtime_connection(runtime.node_did())
+                != Some(RuntimeConnectionStatus::Connected)
+        {
+            tokio::select! {
+                result = saved.changed() => result?,
+                result = updates.changed() => result?,
+            }
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .context("the approved request did not connect")??;
     core.shutdown().await?;
     runtime.shutdown().await;
     Ok(())

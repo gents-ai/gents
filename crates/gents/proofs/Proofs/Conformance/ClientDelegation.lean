@@ -67,6 +67,57 @@ def accessDecision : Family AccessDecisionInput String where
       ClientRuntimeAccess.settleRequest before decision i.nativeAuthority i.effectsComplete
 
 
+/-- A saved answer token, as the client journal writes it. -/
+def savedAnswer : Option String → Option ClientRuntimeAccess.AccessRequestState
+  | some "pending" => some .pending | some "approved" => some .approved
+  | some "rejected" => some .rejected | some "revoked" => some .revoked
+  | _ => none
+
+/-- A connection status token, as the observer names it. -/
+def connectionStatus : Option String → Option RuntimeConnectionObservation.Status
+  | some "connecting" => some .connecting | some "connected" => some .connected
+  | some "disconnected" => some .disconnected | some "refused" => some .refused
+  | some "noEndpoint" => some .noEndpoint
+  | _ => none
+
+def savedAnswers : List (Option String) :=
+  [none, some "pending", some "approved", some "rejected", some "revoked"]
+
+def connectionStatuses : List (Option String) :=
+  [none, some "connecting", some "connected", some "disconnected", some "refused",
+    some "noEndpoint"]
+
+structure AccessRecheckInput where
+  hasRequest : Bool
+  saved : Option String
+  status : Option String
+  deriving ToJson
+
+@[conformance_family]
+def accessRecheck : Family AccessRecheckInput Bool where
+  inputs := [false, true].flatMap fun hasRequest =>
+    savedAnswers.flatMap fun saved =>
+      connectionStatuses.map fun status => { hasRequest, saved, status }
+  model := fun i =>
+    ClientRuntimeAccess.recheckDue i.hasRequest (savedAnswer i.saved) (connectionStatus i.status)
+
+def standingToken : ClientRuntimeAccess.Standing → String
+  | .waiting => "waiting" | .approved => "approved" | .connected => "connected"
+  | .declined => "declined" | .revoked => "revoked" | .refused => "refused"
+
+structure AccessStandingInput where
+  saved : Option String
+  status : Option String
+  deriving ToJson
+
+@[conformance_family]
+def accessStanding : Family AccessStandingInput String where
+  inputs := savedAnswers.flatMap fun saved =>
+    connectionStatuses.map fun status => { saved, status }
+  model := fun i => standingToken <|
+    ClientRuntimeAccess.standing (savedAnswer i.saved) (connectionStatus i.status)
+
+
 structure OutboxReservationInput where
   localSigner : Bool
   bindingValid : Bool

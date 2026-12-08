@@ -30,37 +30,84 @@ impl ClientRuntime {
         }
         let owner = Arc::downgrade(self);
         let mut updates = self.store_updates();
-        let mut connections = self.runtime_connection_updates();
+        let mut directory = self.runtime_connection_updates();
         let cancel = self.delivery_cancel.clone();
         tokio::spawn(async move {
             let mut observed: rapidhash::RapidHashMap<
                 String,
                 Option<(RuntimeConnectionStatus, u64)>,
             > = Default::default();
+            // The last ask about each node whose recheck is due.
+            let mut asked: rapidhash::RapidHashMap<String, super::access::Recheck> =
+                Default::default();
             loop {
                 let Some(core) = owner.upgrade() else {
                     break;
                 };
-                for connection in core.runtime_connections() {
+                let mut next_recheck: Option<tokio::time::Instant> = None;
+                let connections = core.runtime_connections();
+                asked.retain(|node_did, _| {
+                    connections
+                        .iter()
+                        .any(|connection| &connection.node_did == node_did)
+                });
+                for connection in connections {
                     let observation = core
                         .stores()
                         .runtime_connection_observation(&connection.node_did);
                     let status = observation.map(|(status, _)| status);
                     let changed = observed.insert(connection.node_did.clone(), observation)
                         != Some(observation);
-                    if changed
-                        && matches!(
-                            status,
-                            Some(
-                                RuntimeConnectionStatus::Connected
-                                    | RuntimeConnectionStatus::Refused
+                    // Level-triggered: a waiting client stays refused when the node
+                    // declines it, so the request is asked about again on a cadence
+                    // until the saved answer accounts for the connection.
+                    let saved = connection.access_state;
+                    if super::access::recheck_due(
+                        connection.access_request.is_some(),
+                        saved,
+                        status,
+                    ) {
+                        let now = tokio::time::Instant::now();
+                        let previous = asked
+                            .get(&connection.node_did)
+                            .filter(|last| last.covers(changed, saved))
+                            .copied();
+                        if previous.is_none_or(|last| last.due_at() <= now) {
+                            let answer = match tokio::time::timeout(
+                                super::access::ACCESS_STATUS_BOUND,
+                                core.runtime_access_status(&connection.node_did),
                             )
-                        )
-                        && connection.access_request.is_some()
-                    {
-                        if let Err(error) = core.runtime_access_status(&connection.node_did).await {
-                            tracing::debug!(node_did = %connection.node_did, error = %format!("{error:#}"), "client access status is unavailable");
+                            .await
+                            {
+                                Ok(Ok(receipt)) => Some(receipt.state),
+                                Ok(Err(error)) => {
+                                    tracing::debug!(node_did = %connection.node_did, error = %format!("{error:#}"), "client access status is unavailable");
+                                    None
+                                }
+                                Err(_) => {
+                                    tracing::debug!(node_did = %connection.node_did, "client access status timed out");
+                                    None
+                                }
+                            };
+                            asked.insert(
+                                connection.node_did.clone(),
+                                super::access::next_recheck(
+                                    previous.map(|last| last.interval),
+                                    status,
+                                    saved,
+                                    answer,
+                                    now,
+                                ),
+                            );
                         }
+                        if let Some(due_at) =
+                            asked.get(&connection.node_did).map(|last| last.due_at())
+                        {
+                            next_recheck =
+                                Some(next_recheck.map_or(due_at, |next| next.min(due_at)));
+                        }
+                    } else {
+                        asked.remove(&connection.node_did);
                     }
                     if changed && status == Some(RuntimeConnectionStatus::Connected) {
                         if let Some(endpoint) =
@@ -75,10 +122,17 @@ impl ClientRuntime {
                     }
                 }
                 drop(core);
+                let recheck = async {
+                    match next_recheck {
+                        Some(deadline) => tokio::time::sleep_until(deadline).await,
+                        None => std::future::pending().await,
+                    }
+                };
                 tokio::select! {
                     () = cancel.cancelled() => break,
                     result = updates.changed() => if result.is_err() { break; },
-                    result = connections.changed() => if result.is_err() { break; },
+                    result = directory.changed() => if result.is_err() { break; },
+                    () = recheck => {}
                 }
             }
         });
