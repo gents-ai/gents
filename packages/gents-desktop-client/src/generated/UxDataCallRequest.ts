@@ -3,8 +3,8 @@ import type { JsonValue } from "./serde_json/JsonValue.js";
 
 export type UxDataCallRequest = {
 /**
- * The runtime listing of the calling ux plugin (`<ns>/<pack>/<name>`);
- * its manifest's `data` is what the call is checked against.
+ * The runtime listing of the calling page (`page/<page_id>`); its `data`
+ * grants are what the call is checked against.
  */
 ux: string,
 /**

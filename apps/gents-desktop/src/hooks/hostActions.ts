@@ -7,7 +7,6 @@ import type {
   PackWireRequest,
   PluginApprovalDecision,
   WorkflowPromoteRequest,
-  PackPluginCallRequest,
   UxDataCallRequest,
   UxDataSurfacesRequest,
 } from "@source-inc/gents-desktop-client";
@@ -52,7 +51,6 @@ export function createHostActions({ api }: { api: DesktopApiAdapter }) {
     listUxPlugins: (nodeDid?: string | null) => api.listUxPlugins(nodeDid),
     readUxPluginSource: (id: string, nodeDid?: string | null) =>
       api.readUxPluginSource(id, nodeDid),
-    callPackPlugin: (request: PackPluginCallRequest) => api.callPackPlugin(request),
     callUxData: (request: UxDataCallRequest) => api.callUxData(request),
     watchUxData: (
       request: UxDataCallRequest,

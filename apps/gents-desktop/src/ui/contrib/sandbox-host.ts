@@ -649,8 +649,6 @@ export class SandboxHost {
     if (!isRpcVerb(verb)) return refuse(new Error(`unknown verb "${verb}"`));
     try {
       switch (verb) {
-        case "plugin":
-          return reply(await ctx.plugin(String(args[0]), args[1]));
         case "send":
           await ctx.send(String(args[0]));
           return reply(undefined);

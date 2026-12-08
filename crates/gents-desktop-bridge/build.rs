@@ -36,7 +36,6 @@ const COMMANDS: &[&str] = &[
     "desktop_pack_plugin_bind",
     "desktop_ux_plugins_list",
     "desktop_ux_plugin_source",
-    "desktop_plugin_call",
     "desktop_ux_data_call",
     "desktop_ux_data_surfaces",
     "desktop_ux_data_watch",

@@ -23,7 +23,7 @@ A pack bundles collections, agents, tools, surfaces, tasks, triggers, pages, and
 | Collections | `schemas/*.graphql` | `assets` |
 | Agents, tools, surfaces, tasks, triggers | `pack_config.json` | `config` |
 | Prompts and skills | Markdown named by `pack_config.json` | `assets` |
-| Page | `ux/<name>/plugin.js` and `plugin.css` | `ux` and `assets` |
+| Page | `pages/<name>/page.js` (referenced from `pack_config.json`) | `config` and `assets` |
 | Compiled code | `plugins/` | `plugins` and `assets` |
 
-Only files listed in `manifest.json` travel with the pack. Declare page surfaces/tools under `ux[].data` and plugin collections in the pack's schemas.
+Only files listed in `manifest.json` travel with the pack. Declare page surfaces/tools under each page's `data` field in `pack_config.json` and plugin collections in the pack's schemas.

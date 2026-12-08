@@ -28,92 +28,48 @@ theorem staged_plugin_read_is_deferred :
     deferPublishedPluginRead true = true ∧ deferPublishedPluginRead false = false :=
   ⟨rfl, rfl⟩
 
-/-- The pack kinds that write an install record. -/
-inductive PackKind | documents | assets | plugins
-  deriving DecidableEq, Repr
-
 /-- The native record is `HomePackInstall.installed_via`, written by every
-install path (CLI, desktop, self-configuration) for every kind above. `legacy`
-is a record written before that field existed. -/
+install path (CLI, desktop, self-configuration). -/
 inductive Record
   | absent
-  | legacy
   | written (via : InstallProvenance)
   deriving DecidableEq, Repr
 
-/-- A document pack with desktop UX needs a local home record, because the
-desktop loads a page from that record. Who installed the pack does not matter.
+/-- A `Page` document is read from the node's documents through the reader's
+own access, with no home record. `enabled` is its only state: no versions,
+drafts, or manifest-level UX entries. -/
+def pageLoadable (enabled : Bool) : Bool :=
+  enabled
 
-Maintainer decision (2026-11-09): the Engineer can install any pack by default,
-especially ones it wrote. Reason: an Engineer that authors a pack has to be able
-to finish it on its own node, and a separate operator step stopped it at the
-last call. A self-configuration install therefore authorizes a page as an
-operator install does, and the page follows its manifest's `default_enabled`. -/
-def documentUxAllowed (hasUx hasLocalHome : Bool) : Bool :=
-  !hasUx || hasLocalHome
+/-- A page document may run a datastore tool only when its own declaration
+names that `(surface, tool)` pair and the page is enabled. Disabling it
+withdraws its data access at once; the node's surface checks and document ACP
+apply after this and are not widened by it. -/
+def pageDataCallAllowed (declared enabled : Bool) : Bool :=
+  declared && enabled
 
-theorem document_ux_requires_home (hasHome : Bool)
-    (h : documentUxAllowed true hasHome = true) : hasHome = true := by
-  simpa [documentUxAllowed] using h
-
-/-- Where the desktop reads a page from. A pack's `ux[]` entry is read from
-the home record its install wrote; a `Page` document is read from the node's
-documents and has no home record.
-
-Maintainer direction (2026-11-09): the native way to build an application is
-live on the node, so a page must have a home outside a pack. The document is
-that home. `enabled` is its only state: no versions, drafts or publication. -/
-inductive PageDoor | packRecord | document
-  deriving DecidableEq, Repr
-
-/-- A pack page loads from its home record (`documentUxAllowed`); a page
-document loads from any node the reader may read it on, while it is enabled. -/
-def pageLoadable : PageDoor → (hasLocalHome enabled : Bool) → Bool
-  | .packRecord, hasLocalHome, _ => hasLocalHome
-  | .document, _, enabled => enabled
-
-/-- A page may run a datastore tool only when its own declaration names that
-(surface, tool) pair, whichever door it came through. A page document is also
-refused while disabled, so disabling it withdraws its data access at once. The
-node's surface checks and document ACP apply after this and are not widened by
-it. -/
-def pageDataCallAllowed (door : PageDoor) (declared enabled : Bool) : Bool :=
-  declared && (door != .document || enabled)
-
-theorem page_document_needs_no_home (enabled : Bool) :
-    pageLoadable .document false enabled = enabled := rfl
-
-theorem undeclared_page_tool_is_refused (door : PageDoor) (enabled : Bool) :
-    pageDataCallAllowed door false enabled = false := by
+theorem undeclared_page_tool_is_refused (enabled : Bool) :
+    pageDataCallAllowed false enabled = false := by
   simp [pageDataCallAllowed]
 
 theorem disabled_page_document_has_no_data (declared : Bool) :
-    pageDataCallAllowed .document declared false = false := by
+    pageDataCallAllowed declared false = false := by
   simp [pageDataCallAllowed]
 
-theorem pack_page_data_follows_its_declaration (declared enabled : Bool) :
-    pageDataCallAllowed .packRecord declared enabled = declared := by
-  simp [pageDataCallAllowed]
-
-/-- A written record reads as written. A legacy record reads as `operator` for
-assets and plugins, because the CLI was their only writer, and as `selfConfig`
-for documents, which never had such a record. A missing record reads as
-`selfConfig`, so it fails closed. -/
-def provenanceOf : PackKind → Record → InstallProvenance
-  | _, .written v => v
-  | .assets, .legacy => .operator
-  | .plugins, .legacy => .operator
-  | .documents, .legacy => .selfConfig
-  | _, .absent => .selfConfig
+/-- A written record reads as written; a missing record fails closed to
+`selfConfig`. -/
+def provenanceOf : Record → InstallProvenance
+  | .written v => v
+  | .absent => .selfConfig
 
 /-- An explicit install of the pack itself writes its installer's provenance.
 A dependency install never lowers an existing `operator` provenance; otherwise
 it writes its installer's. There is one record per coordinate per node, so the
 last explicit installer decides; this fails only in the safe direction. -/
-def recordAfterInstall (prior : Record) (kind : PackKind) (explicit : Bool)
+def recordAfterInstall (prior : Record) (explicit : Bool)
     (via : InstallProvenance) : Record :=
   if explicit then .written via
-  else if provenanceOf kind prior = .operator then .written .operator
+  else if provenanceOf prior = .operator then .written .operator
   else .written via
 
 /-- The provenance an install records. An installer that holds pack authority
@@ -138,9 +94,9 @@ theorem install_without_authority_records_installer (via : InstallProvenance) :
 
 /-- An explicit install under pack authority reads `operator` whatever was
 recorded before, so its engine is not refused by `self_config_engine_refused`. -/
-theorem authority_install_reads_operator (prior : Record) (k : PackKind)
+theorem authority_install_reads_operator (prior : Record)
     (via : InstallProvenance) :
-    provenanceOf k (recordAfterInstall prior k true (installerProvenance via true)) =
+    provenanceOf (recordAfterInstall prior true (installerProvenance via true)) =
       .operator := by
   simp [recordAfterInstall, provenanceOf, installerProvenance]
 
@@ -151,35 +107,30 @@ other call runs the operator-installed artifact the engine guard and
 def callOrigin (c : CallArgs) : Origin :=
   if c.carriesScript then .dynamic else .installed
 
-/-- A missing record, and a legacy documents record, read as `selfConfig`. -/
-theorem missing_record_is_self_config (k : PackKind) :
-    provenanceOf k .absent = .selfConfig ∧ provenanceOf .documents .legacy = .selfConfig := by
-  cases k <;> exact ⟨rfl, rfl⟩
+/-- A missing record reads as `selfConfig`. -/
+theorem missing_record_is_self_config :
+    provenanceOf .absent = .selfConfig := rfl
 
-theorem legacy_record_is_operator :
-    provenanceOf .assets .legacy = .operator ∧ provenanceOf .plugins .legacy = .operator :=
-  ⟨rfl, rfl⟩
-
-theorem dependency_never_lowers_provenance (k : PackKind) (prior : Record)
-    (v : InstallProvenance) (h : provenanceOf k prior = .operator) :
-    provenanceOf k (recordAfterInstall prior k false v) = .operator := by
-  have hw : recordAfterInstall prior k false v = .written .operator := by
+theorem dependency_never_lowers_provenance (prior : Record)
+    (v : InstallProvenance) (h : provenanceOf prior = .operator) :
+    provenanceOf (recordAfterInstall prior false v) = .operator := by
+  have hw : recordAfterInstall prior false v = .written .operator := by
     simp [recordAfterInstall, h]
   rw [hw]
-  cases k <;> rfl
+  rfl
 
 /-- An explicit install of the pack itself writes its installer's provenance,
 so an explicit self-configuration install may lower an operator record. -/
-theorem explicit_install_decides (prior : Record) (k : PackKind) (v : InstallProvenance) :
-    recordAfterInstall prior k true v = .written v ∧
-      provenanceOf k (recordAfterInstall prior k true v) = v := by
+theorem explicit_install_decides (prior : Record) (v : InstallProvenance) :
+    recordAfterInstall prior true v = .written v ∧
+      provenanceOf (recordAfterInstall prior true v) = v := by
   simp [recordAfterInstall, provenanceOf]
 
 /-- An engine pack whose provenance is not `operator` refuses every step of a
 running row with `plugin_job_not_available`. -/
-theorem self_config_engine_refused (ctx : StepContext) (k : PackKind) (r : Record)
-    (hctx : ctx.engineProvenanceOperator = decide (provenanceOf k r = .operator))
-    (hp : provenanceOf k r ≠ .operator) (job : Job) (out : StepOutput)
+theorem self_config_engine_refused (ctx : StepContext) (r : Record)
+    (hctx : ctx.engineProvenanceOperator = decide (provenanceOf r = .operator))
+    (hp : provenanceOf r ≠ .operator) (job : Job) (out : StepOutput)
     (hr : job.state = .running) :
     admitStep ctx job out = .error .notAvailable := by
   have he : ctx.engineProvenanceOperator = false := by simp [hctx, hp]

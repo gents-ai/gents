@@ -14,7 +14,6 @@
   "config": "pack_config.json",
   "dependencies": [],
   "description": "Runs SQL over CSV, TSV, JSON, NDJSON, Parquet, XLSX and ODS files, a folder of them, or rows sent inline, with exact types, and saves a result as CSV or Parquet.",
-  "kind": "documents",
   "manifest_version": 1,
   "name": "data_tables",
   "namespace": "gents",

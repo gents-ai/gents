@@ -170,28 +170,6 @@ fn other_renders_as_its_anyhow_error() {
     assert_eq!(ErrorChain(other.as_ref()).to_string(), rendered);
 }
 
-#[test]
-fn document_ux_install_admission_matches_lean() {
-    let raw = gents_lean_contract::run_prepared_generator(
-        &gents_lean_contract::proofs_dir().unwrap(),
-        "Proofs.Conformance.DocumentPackUx:olean",
-        "Proofs/Conformance/DocumentPackUx.lean",
-    )
-    .unwrap();
-    let cases: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
-    assert_eq!(cases.len(), 4);
-    for case in cases {
-        assert_eq!(
-            documents::document_ux_install_allowed(
-                case["hasUx"].as_bool().unwrap(),
-                case["home"].as_bool().unwrap(),
-            ),
-            case["allowed"].as_bool().unwrap(),
-            "{case}"
-        );
-    }
-}
-
 async fn access() -> ConfigAccess {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -234,8 +212,7 @@ fn config(tools: &[(&str, &str)]) -> PackConfig {
 
 fn config_owned(owner: &str, tools: &[(&str, &str)]) -> PackConfig {
     serde_json::from_value(json!({
-        "node": {"node_did": owner},
-        "tools": tools
+"tools": tools
             .iter()
             .map(|(id, name)| json!({"tools_id": id, "display_name": name, "node_did": owner, "tags": ["gents:pack:acme/demo"]}))
             .collect::<Vec<_>>(),
@@ -313,7 +290,7 @@ async fn installed_dependency_snapshot_retains_values_and_detects_concurrent_edi
         .await
         .unwrap()
         .unwrap();
-    let restored = snapshot.config(OWNER).unwrap();
+    let restored = snapshot.config().unwrap();
     assert_eq!(restored.tools.len(), 1);
     assert_eq!(restored.tools[0].display_name.as_deref(), Some("original"));
 
@@ -1320,8 +1297,7 @@ async fn dependency_claims_conform_to_the_model() {
                         explicit: step.explicit,
                     };
                     let config: PackConfig = serde_json::from_value(json!({
-                        "node": {"node_did": owner},
-                        "tools": [{
+                    "tools": [{
                             "tools_id": step.pack, "display_name": step.pack, "node_did": owner,
                             "tags": [format!("gents:pack:{}", pack.coordinate)]
                         }],
@@ -1556,13 +1532,12 @@ async fn installing_a_pack_keeps_the_users_default_behavior() {
 
     let manifest: crate::pack::PackManifest = serde_json::from_value(json!({
         "manifest_version":1,"name":"demo","version":"1","description":"Demo",
-        "kind":"documents","authors":["Demo"],
+    "authors":["Demo"],
         "assets":["README.md","pack_config.json"],"config":"pack_config.json",
     }))
     .unwrap();
     let authored = json!({
-        "node": {},
-        "tools": [{"tools_id":"pack-tools","display_name":"Pack tools"}],
+    "tools": [{"tools_id":"pack-tools","display_name":"Pack tools"}],
     });
     let pack = crate::pack::load_pack_config(
         &manifest,
@@ -1601,12 +1576,11 @@ async fn a_delayed_plugin_notification_projects_the_current_home_pin() {
             coordinate: current.coordinate.clone(),
             version: current.version.clone(),
             digest: current.digest.clone(),
-            kind: super::super::PackKind::Plugins,
+            has_documents: false,
             assets: "packs/.materialized/acme/demo/current".into(),
             dependency_assets: Vec::new(),
             plugins: current.plugins.clone(),
             installed_at: "2026-01-01T00:00:00Z".into(),
-            ux: Vec::new(),
             installed_via: None,
             source: None,
             source_history: Vec::new(),
@@ -1849,11 +1823,10 @@ fn operator_record(archive: &crate::pack::archive::PackArchive) -> crate::pack::
         ),
         version: "0.9.0".into(),
         digest: format!("sha256:{}", "0".repeat(64)),
-        kind: archive.manifest().metadata.kind.clone(),
+        has_documents: archive.manifest().has_documents(),
         assets: String::new(),
         dependency_assets: Vec::new(),
         plugins: Vec::new(),
-        ux: Vec::new(),
         installed_at: "2026-01-01T00:00:00Z".into(),
         installed_via: Some(crate::pack::InstalledVia::Operator),
         source: None,
@@ -1906,21 +1879,8 @@ fn documents_archive_shipping(files: &[(&str, &str)]) -> crate::pack::archive::P
 }
 
 #[tokio::test]
-async fn operator_installs_document_pack_ux_with_its_data_plugin() {
+async fn operator_installs_document_pack_with_its_data_plugin() {
     let (_guard, root) = crate::test_support::fixture_pack_copy("job_plugin_fixture", &json!({}));
-    let path = root.join("manifest.json");
-    let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    std::fs::create_dir_all(root.join("ux/board")).unwrap();
-    std::fs::write(root.join("ux/board/plugin.js"), "export default {};").unwrap();
-    manifest["assets"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!("ux/board/plugin.js"));
-    manifest["ux"] = json!([{
-        "name": "board", "description": "A board page", "entry": "ux/board/plugin.js",
-        "contributes": { "areas": ["nav"], "directives": [] }
-    }]);
-    std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     let (bytes, _) = crate::pack::archive::pack_dir(&root).unwrap();
     let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -1946,32 +1906,13 @@ async fn operator_installs_document_pack_ux_with_its_data_plugin() {
     .unwrap();
 
     let record = recorded(home.path(), &archive);
-    assert_eq!(record.kind, crate::pack::PackKind::Documents);
+    assert!(record.has_documents);
     assert!(record
         .plugins
         .iter()
         .any(|plugin| plugin.name == "job_fixture"));
-    let listing = crate::plugin::ux::find(home.path(), "fixture/job_plugin_fixture/board").unwrap();
-    assert_eq!(listing.pack.as_deref(), Some("fixture/job_plugin_fixture"));
-    assert!(std::path::Path::new(&listing.file).is_file());
     let plugin = crate::plugin::store::read_record(home.path(), "fixture", "job_fixture").unwrap();
     assert!(plugin.data_collection_fields.contains_key("FixtureNote"));
-    assert!(
-        documents::require_installed_dependency_ux(archive.manifest(), archive.digest(), None)
-            .is_err()
-    );
-    assert!(documents::require_installed_dependency_ux(
-        archive.manifest(),
-        "other-digest",
-        Some(home.path())
-    )
-    .is_err());
-    documents::require_installed_dependency_ux(
-        archive.manifest(),
-        archive.digest(),
-        Some(home.path()),
-    )
-    .unwrap();
 }
 
 fn recorded(
@@ -2107,8 +2048,7 @@ fn job_tools(job: serde_json::Value) -> gents_documents::Tools {
 
 fn shipping(targets: &[&str]) -> PackConfig {
     serde_json::from_value(json!({
-        "node": {"node_did": OWNER},
-        "agent_targets": targets
+    "agent_targets": targets
             .iter()
             .map(|id| json!({
                 "target_id": id, "node_did": OWNER, "target_node_did": OWNER,
@@ -2159,7 +2099,6 @@ async fn a_prepared_graph_refuses_privileged_tools_without_consent() {
     let archive = documents_archive();
     let mut prepared = prepared();
     prepared.config = serde_json::from_value(json!({
-        "node": {"node_did": OWNER},
         "tools": [{
             "tools_id": "privileged", "node_did": OWNER,
             "built_ins": {"enable_schema_tool": true},
@@ -2206,7 +2145,7 @@ fn operator_refusal(job: serde_json::Value) {
 async fn prepare_returns_the_slot_it_cannot_pick_a_model_for() {
     let manifest: crate::pack::PackManifest = serde_json::from_value(json!({
         "manifest_version": 1, "name": "web", "version": "1", "description": "Web",
-        "kind": "documents", "authors": ["Demo"],
+"authors": ["Demo"],
         "assets": ["README.md", "pack_config.json"], "config": "pack_config.json",
         "inference_slots": [{"name": "web_researcher", "description": "researches", "agents": ["web"]}],
     }))
@@ -2850,7 +2789,7 @@ async fn installed_dependency_inference_uses_recorded_agent_profile() {
         documents::installed_dependency_bindings(
             dependee.manifest(),
             &snapshot.record.agent_bindings,
-            &snapshot.config(runtime.did()).unwrap(),
+            &snapshot.config().unwrap(),
             None,
             runtime.did(),
         )
@@ -3016,7 +2955,6 @@ const DEPENDENCY_NEXT_STEP: &str = "install it with `gents config pack install` 
 #[tokio::test]
 async fn an_assets_dependency_is_refused_with_a_next_step() {
     let error = refused_dependency(false, &|manifest| {
-        manifest["kind"] = json!("assets");
         manifest.as_object_mut().unwrap().remove("config");
         manifest["inference_slots"] = json!([]);
     })
@@ -3027,7 +2965,6 @@ async fn an_assets_dependency_is_refused_with_a_next_step() {
 #[tokio::test]
 async fn a_plugins_dependency_is_refused_with_a_next_step() {
     let error = refused_dependency(true, &|manifest| {
-        manifest["kind"] = json!("plugins");
         manifest.as_object_mut().unwrap().remove("config");
         manifest["inference_slots"] = json!([]);
     })
@@ -3056,7 +2993,7 @@ async fn a_documents_dependency_with_its_own_dependencies_is_refused() {
 fn plugin_pack_manifest(name: &str, kind: &str, plugins: &[&str]) -> crate::pack::PackManifest {
     let mut manifest: crate::pack::PackManifest = serde_json::from_value(json!({
         "manifest_version": 1, "name": name, "version": "1.0.0", "namespace": "acme",
-        "description": "d", "authors": ["tests"], "kind": kind,
+        "description": "d", "authors": ["tests"],
         "assets": std::iter::once("README.md".to_owned())
             .chain(plugins.iter().map(|plugin| format!("plugins/{plugin}.afb")))
             .collect::<Vec<_>>(),
@@ -3075,8 +3012,7 @@ fn plugin_pack_manifest(name: &str, kind: &str, plugins: &[&str]) -> crate::pack
 
 fn config_naming_plugin(plugin: &str) -> PackConfig {
     serde_json::from_value(json!({
-        "node": {"node_did": OWNER},
-        "tools": [{"tools_id": "web_persona:tools", "node_did": OWNER,
+    "tools": [{"tools_id": "web_persona:tools", "node_did": OWNER,
             "integrations": {"plugins": [{"plugin": plugin}]}}],
     }))
     .unwrap()
@@ -3157,8 +3093,7 @@ async fn remote_install_refuses_unverifiable_plugin_before_writes_and_installs_p
     let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
     let config = |plugin: Option<&str>| -> PackConfig {
         serde_json::from_value(json!({
-            "node": {"node_did": identity.did()},
-            "tools": [{"tools_id": "remote-tools", "node_did": identity.did(),
+        "tools": [{"tools_id": "remote-tools", "node_did": identity.did(),
                 "integrations": {"plugins": plugin.map(|name| vec![json!({"plugin": name})])}}],
         }))
         .unwrap()
@@ -3271,8 +3206,7 @@ fn acme_names(plugins: &[String]) -> Vec<&str> {
 
 fn reference_config(references: &[String]) -> PackConfig {
     serde_json::from_value(json!({
-        "node": {"node_did": OWNER},
-        "tools": [{"tools_id": "reference-tools", "node_did": OWNER,
+    "tools": [{"tools_id": "reference-tools", "node_did": OWNER,
             "integrations": {"plugins": references.iter()
                 .map(|plugin| json!({"plugin": plugin})).collect::<Vec<_>>()}}],
     }))
@@ -3325,8 +3259,7 @@ async fn plugin_reference_removal_follows_the_lean_model() {
             .map(|_| gents_store::identity::provision_agent_identity(&runtime).unwrap())
             .collect::<Vec<_>>();
         let config: PackConfig = serde_json::from_value(json!({
-            "node": {"node_did": owner},
-            "agents": bindings.iter().enumerate().map(|(index, binding)| json!({
+"agents": bindings.iter().enumerate().map(|(index, binding)| json!({
                 "agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "node_did": owner,
                 "context_id": format!("context-{index}"), "inference_profile_id": "profile"
             })).collect::<Vec<_>>(),
@@ -3544,7 +3477,7 @@ async fn pinned_plugin_references_match_executable_model_before_install_or_updat
         });
         let (node, access) = dependency_fixture().await;
         let previous: PackConfig = serde_json::from_value(json!({
-            "node": {"node_did": OWNER}, "tools": [{"tools_id": "existing", "node_did": OWNER}]
+        "tools": [{"tools_id": "existing", "node_did": OWNER}]
         }))
         .unwrap();
         let identity = PackIdentity::new(archive.manifest(), archive.digest(), Vec::new());
@@ -3615,7 +3548,7 @@ async fn failed_transaction_begin_restores_the_previous_plugin_record() {
     let new = crate::plugin::test_fixtures::build_plugin_afb(
         &crate::plugin::test_fixtures::constant_output_wat(br#"{"version":2}"#),
     );
-    let config: PackConfig = serde_json::from_value(json!({"node": {"node_did": OWNER}})).unwrap();
+    let config: PackConfig = serde_json::from_value(json!({})).unwrap();
     let bindings = crate::pack::PackInferenceBindings::new();
     let assets = |bytes| BTreeMap::from([("plugins/web_search.afb".to_owned(), bytes)]);
     super::documents::install_documents_with_plugins(
@@ -3685,7 +3618,7 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
         "sha256:{}",
         crate::plugin::store::content_digest_hex(&new_bytes)
     );
-    let empty: PackConfig = serde_json::from_value(json!({"node": {"node_did": owner}})).unwrap();
+    let empty: PackConfig = serde_json::from_value(json!({})).unwrap();
     let assets = |bytes: Vec<u8>| BTreeMap::from([("plugins/web_search.afb".to_owned(), bytes)]);
     let bindings = crate::pack::PackInferenceBindings::new();
     let initial = super::documents::install_documents_with_plugins(
@@ -3707,8 +3640,7 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
     .unwrap();
     assert_eq!(initial.1[0].digest, old_digest);
     let external: PackConfig = serde_json::from_value(json!({
-        "node": {"node_did": owner},
-        "agents": [{"agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "node_did": owner, "context_id": "survivor-context", "inference_profile_id": "profile"}],
+"agents": [{"agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "node_did": owner, "context_id": "survivor-context", "inference_profile_id": "profile"}],
         "contexts": [{"context_id": "survivor-context", "node_did": owner, "tools_id": "survivor-tools"}],
         "tools": [{"tools_id": "survivor-tools", "node_did": owner,
             "integrations": {"plugins": [{"plugin": "acme/web_search", "digest": old_digest}]}}],
@@ -3750,8 +3682,7 @@ async fn plugin_update_rolls_back_files_when_surviving_pin_rejects_and_accepts_u
     );
     assert_eq!(access.execute("{Agent {agent_did} Tools {tools_id integrations} PackInstallation {coordinate digest}}").await.unwrap(), before_docs);
     let updated: PackConfig = serde_json::from_value(json!({
-        "node": {"node_did": owner},
-        "tools": [{"tools_id": "survivor-tools", "node_did": owner,
+    "tools": [{"tools_id": "survivor-tools", "node_did": owner,
             "integrations": {"plugins": [{"plugin": "acme/web_search", "digest": new_digest}]}}],
     }))
     .unwrap();
@@ -3794,7 +3725,7 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
         "sha256:{}",
         crate::plugin::store::content_digest_hex(&bytes)
     );
-    let config: PackConfig = serde_json::from_value(json!({"node": {"node_did": OWNER}})).unwrap();
+    let config: PackConfig = serde_json::from_value(json!({})).unwrap();
     let reached = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
     let completed = Arc::new(tokio::sync::Notify::new());
@@ -3872,11 +3803,10 @@ async fn dependency_and_root_pin_update_commit_as_one_graph() {
         "sha256:{}",
         crate::plugin::store::content_digest_hex(&new_bytes)
     );
-    let empty: PackConfig = serde_json::from_value(json!({"node": {"node_did": owner}})).unwrap();
+    let empty: PackConfig = serde_json::from_value(json!({})).unwrap();
     let root_config = |pin: &str| {
         let config = serde_json::from_value::<PackConfig>(json!({
-        "node": {"node_did": owner},
-        "agents": [{"agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "node_did":owner,"context_id":"graph-context","inference_profile_id":"profile"}],
+"agents": [{"agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "node_did":owner,"context_id":"graph-context","inference_profile_id":"profile"}],
         "contexts": [{"context_id":"graph-context", "node_did":owner,"tools_id":"graph-tools"}],
         "tools": [{"tools_id":"graph-tools", "node_did":owner,"integrations":{"plugins":[{"plugin":"acme/web_search","digest":pin}]}}]
     })).unwrap();
@@ -4043,8 +3973,7 @@ async fn installed_plugin_pin_is_rechecked_at_graph_commit() {
             }
         });
         let config: PackConfig = serde_json::from_value(json!({
-            "node": {"node_did":OWNER},
-            "tools": [{"tools_id":"stale-pin", "node_did":OWNER,"integrations":{"plugins":[{"plugin":"fixture/native_echo","digest":pin}]}}]
+"tools": [{"tools_id":"stale-pin", "node_did":OWNER,"integrations":{"plugins":[{"plugin":"fixture/native_echo","digest":pin}]}}]
         })).unwrap();
         let manifest = plugin_pack_manifest("stale_pin", "documents", &[]);
         let result = super::documents::install_documents_with_plugins(
@@ -4105,8 +4034,7 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
     let old = crate::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap();
     let manifest = plugin_pack_manifest("installed_pin", "documents", &[]);
     let config: PackConfig = serde_json::from_value(json!({
-        "node": {"node_did": owner},
-        "agents": [{"agent_did":binding.agent_did, "creation_nonce":binding.creation_nonce, "node_did":owner,"context_id":"pin-context","inference_profile_id":"profile"}],
+"agents": [{"agent_did":binding.agent_did, "creation_nonce":binding.creation_nonce, "node_did":owner,"context_id":"pin-context","inference_profile_id":"profile"}],
         "contexts": [{"context_id":"pin-context", "node_did":owner,"tools_id":"pin-tools"}],
         "tools": [{"tools_id":"pin-tools", "node_did":owner,"integrations":{"plugins":[{"plugin":"fixture/native_echo","digest":old.digest}]}}]
     })).unwrap();
@@ -4250,8 +4178,7 @@ async fn standalone_plugin_update_restores_store_and_home_on_pin_conflict() {
     .unwrap();
     let old = crate::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap();
     let external: PackConfig = serde_json::from_value(json!({
-        "node": {"node_did": owner},
-        "agents": [{"agent_did":binding.agent_did, "creation_nonce":binding.creation_nonce, "node_did": owner, "context_id":"standalone-context", "inference_profile_id":"profile"}],
+"agents": [{"agent_did":binding.agent_did, "creation_nonce":binding.creation_nonce, "node_did": owner, "context_id":"standalone-context", "inference_profile_id":"profile"}],
         "contexts": [{"context_id":"standalone-context", "node_did":owner,"tools_id":"standalone-tools"}],
         "tools": [{"tools_id":"standalone-tools", "node_did":owner, "integrations":{"plugins":[{"plugin":"fixture/native_echo","digest":old.digest}]}}]
     })).unwrap();
@@ -4398,8 +4325,7 @@ async fn definitive_document_drift_rejection_restores_previously_pinned_plugin()
         crate::plugin::store::content_digest_hex(&old_bytes)
     );
     let config: PackConfig = serde_json::from_value(json!({
-        "node": {"node_did": owner},
-        "agents": [{"agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "node_did":owner,"context_id":"drift-context","inference_profile_id":"profile"}],
+"agents": [{"agent_did": binding.agent_did, "creation_nonce": binding.creation_nonce, "node_did":owner,"context_id":"drift-context","inference_profile_id":"profile"}],
         "contexts": [{"context_id":"drift-context", "node_did":owner,"tools_id":"drift-tools"}],
         "tools": [{"tools_id":"drift-tools", "node_did":owner,"display_name":"original",
             "integrations":{"plugins":[{"plugin":"acme/web_search","digest":pin}]}}]
@@ -4848,7 +4774,7 @@ async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_sam
     let source = tempfile::tempdir().unwrap();
     std::fs::create_dir(source.path().join("plugins")).unwrap();
     std::fs::write(source.path().join("README.md"), "# Browser port pack").unwrap();
-    std::fs::write(source.path().join("pack_config.json"), r#"{"node":{}}"#).unwrap();
+    std::fs::write(source.path().join("pack_config.json"), r#"{}"#).unwrap();
     let afb =
         crate::plugin::test_fixtures::build_plugin_afb(crate::plugin::test_fixtures::ECHO_WAT);
     std::fs::write(source.path().join("plugins/browser_exec.afb"), &afb).unwrap();
@@ -4878,7 +4804,6 @@ async fn plugin_port_variable_installs_retains_on_reinstall_and_reconfigures_sam
         "description": "Documents pack with configurable plugin port",
         "authors": ["gents"],
         "tags": [],
-        "kind": "documents",
         "config": "pack_config.json",
         "assets": ["README.md", "pack_config.json", "plugins/browser_exec.afb"],
         "plugins": [declaration]

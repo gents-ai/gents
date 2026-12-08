@@ -136,7 +136,6 @@ export function createBridgeHttpAdapter(
     decidePluginApproval: unsupported("decidePluginApproval"),
     listUxPlugins: () => client.getJson("/desktop/ux/plugins"),
     readUxPluginSource: (id) => client.postJson("/desktop/ux/source", { id }),
-    callPackPlugin: (request) => client.postJson("/desktop/ux/plugin-call", request),
     callUxData: (request) =>
       client.postJson("/desktop/ux/data", { ...request, args: request.args ?? {} }),
     listUxDataSurfaces: (request) => client.postJson("/desktop/ux/surfaces", request),

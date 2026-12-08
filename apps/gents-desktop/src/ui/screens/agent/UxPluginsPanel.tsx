@@ -27,7 +27,6 @@ const DOOR_LABEL: Record<UxPluginRecord["door"], string> = {
 function describe(record: UxPluginRecord): string {
   const parts = [DOOR_LABEL[record.door]];
   if (record.pack) parts.push(record.pack);
-  if (record.producer === "afb") parts.push("produced by .afb");
   if (record.description) parts.push(record.description);
   return parts.join(" · ");
 }

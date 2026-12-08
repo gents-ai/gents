@@ -46,7 +46,7 @@ async fn publication_replays_the_model_with_the_signed_tools_owner() -> anyhow::
             })
             .collect()
     };
-    let config = serde_json::from_value(serde_json::json!({"node": {"node_did": owner}}))?;
+    let config = serde_json::from_value(serde_json::json!({}))?;
     let old = PackIdentity {
         installation_doc_id: None,
         agent_bindings: Default::default(),

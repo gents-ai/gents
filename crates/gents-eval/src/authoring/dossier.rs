@@ -508,7 +508,6 @@ mod tests {
             "version": "0.1.0",
             "description": "A dossier fixture.",
             "authors": ["gents-ai contributors"],
-            "kind": "documents",
             "assets": paths,
             "config": "pack_config.json",
             "inference_slots": slots,
@@ -571,7 +570,6 @@ mod tests {
     fn a_pack_with_two_behaviors_needs_a_choice_and_refuses_an_unknown_one() {
         let dir = tempfile::tempdir().unwrap();
         let config = json!({
-            "node": {},
             "agents": [agent("a"), agent("b")],
             "contexts": [context("a", "Prompt A."), context("b", "Prompt B.")],
             "tools": [
@@ -600,7 +598,6 @@ mod tests {
     fn surfaces_tasks_and_schemas_are_rendered_and_give_collections() {
         let dir = tempfile::tempdir().unwrap();
         let config = json!({
-            "node": {},
             "agents": [agent("a")],
             "contexts": [context("a", "Prompt A.")],
             "tools": [{
@@ -663,7 +660,6 @@ mod tests {
     fn placeholders_stay_markers_and_the_size_limit_is_enforced() {
         let dir = tempfile::tempdir().unwrap();
         let config = json!({
-            "node": {},
             "agents": [agent("a")],
             "contexts": [context("a", "Prompt A.")],
             "tools": [{
@@ -684,7 +680,6 @@ mod tests {
 
         let big = tempfile::tempdir().unwrap();
         let config = json!({
-            "node": {},
             "agents": [agent("a")],
             "contexts": [context("a", "./prompts/a.md")],
             "tools": [{"tools_id": "a-tools"}],

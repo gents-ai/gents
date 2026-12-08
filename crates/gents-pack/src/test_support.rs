@@ -153,13 +153,11 @@ pub fn skill_only_core_pack_archives(
             let manifest = serde_json::json!({
                 "manifest_version": 1, "name": name, "namespace": "gents",
                 "version": "1.0.0", "description": "Core pack fixture",
-                "authors": ["tests"], "tags": [], "kind": "documents",
-                "assets": ["README.md", "pack_config.json"], "dependencies": [],
+                "authors": ["tests"], "tags": [],                "assets": ["README.md", "pack_config.json"], "dependencies": [],
                 "config": "pack_config.json",
             });
             let config = serde_json::json!({
-                "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
-                "skills": [{"skill_id": format!("core-{name}"),
+"skills": [{"skill_id": format!("core-{name}"),
                     "node_did": "${GENTS_PACK_NODE_DID}", "name": name,
                     "description": "Core pack fixture", "instructions": "Use it."}],
             });

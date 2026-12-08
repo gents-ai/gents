@@ -1,5 +1,4 @@
 use super::*;
-use crate::ux_watch::WatchScope;
 
 fn state() -> (tempfile::TempDir, DesktopAppState) {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -30,16 +29,13 @@ fn a_selection_change_cancels_watches_while_the_old_node_is_selected() {
     let (_temp, state) = state();
     state.register_window("main");
     select(&state, "main", Some("did:a"));
-    let watch = state
-        .ux_watches
-        .insert("main", "watch", WatchScope::Selection)
-        .unwrap();
+    let watch = state.ux_watches.insert("main", "watch").unwrap();
     let mut bridge = state.bridge.lock().unwrap();
     let mut old_node_selected = None;
     assert!(
         bridge.select_window_node("main", Some("did:b".into()), |bridge| {
             old_node_selected = Some(bridge.window_selects_node("main", "did:a"));
-            state.ux_watches.cancel_selected("main");
+            state.ux_watches.cancel_window("main");
         })
     );
     assert_eq!(old_node_selected, Some(true));
@@ -47,13 +43,10 @@ fn a_selection_change_cancels_watches_while_the_old_node_is_selected() {
     assert!(!state.ux_watches.deliver("main", "watch", || true));
     assert!(bridge.window_selects_node("main", "did:b"));
 
-    let kept = state
-        .ux_watches
-        .insert("main", "kept", WatchScope::Selection)
-        .unwrap();
+    let kept = state.ux_watches.insert("main", "kept").unwrap();
     assert!(
         !bridge.select_window_node("main", Some("did:b".into()), |_| {
-            state.ux_watches.cancel_selected("main");
+            state.ux_watches.cancel_window("main");
         })
     );
     assert!(!kept.is_cancelled());
@@ -64,14 +57,8 @@ fn destroying_a_window_cancels_only_its_pack_observations() {
     let (_temp, state) = state();
     state.register_window("main");
     state.register_window("second");
-    let main = state
-        .ux_watches
-        .insert("main", "same", WatchScope::Selection)
-        .unwrap();
-    let other = state
-        .ux_watches
-        .insert("second", "same", WatchScope::Selection)
-        .unwrap();
+    let main = state.ux_watches.insert("main", "same").unwrap();
+    let other = state.ux_watches.insert("second", "same").unwrap();
     state.window_event("main", &tauri::WindowEvent::Destroyed);
     assert!(main.is_cancelled());
     assert!(!other.is_cancelled());
@@ -307,23 +294,8 @@ fn two_windows_on_two_nodes_resolve_through_their_own_selection() {
         "a named node wins: {named}"
     );
 
-    // Both windows hold selection-bound and local pack observations.
-    let main_watch = state
-        .ux_watches
-        .insert("main", "pack-a", WatchScope::Selection)
-        .unwrap();
-    let second_watch = state
-        .ux_watches
-        .insert("second", "pack-b", WatchScope::Selection)
-        .unwrap();
-    let main_local = state
-        .ux_watches
-        .insert("main", "local", WatchScope::InstallingNode)
-        .unwrap();
-    let second_local = state
-        .ux_watches
-        .insert("second", "local", WatchScope::InstallingNode)
-        .unwrap();
+    let main_watch = state.ux_watches.insert("main", "pack-a").unwrap();
+    let second_watch = state.ux_watches.insert("second", "pack-b").unwrap();
     invoke(
         &main,
         "desktop_set_selected_node",
@@ -340,15 +312,11 @@ fn two_windows_on_two_nodes_resolve_through_their_own_selection() {
     );
     assert!(!state.ux_watches.deliver("main", "pack-a", || true));
     assert!(state.ux_watches.deliver("second", "pack-b", || true));
-    assert!(state.ux_watches.deliver("main", "local", || true));
-    assert!(state.ux_watches.deliver("second", "local", || true));
     assert_eq!(acted_on(&main), [Some("did:b"); 2]);
     assert_eq!(acted_on(&second), [Some("did:b"); 2]);
 
     state.window_event("second", &tauri::WindowEvent::Destroyed);
     assert!(second_watch.is_cancelled());
-    assert!(second_local.is_cancelled());
-    assert!(!main_local.is_cancelled());
     invoke(
         &second,
         "desktop_set_selected_node",

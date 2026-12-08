@@ -239,22 +239,13 @@ export function versionsOf(info: PackInfo | undefined): PackVersion[] {
     .reverse();
 }
 
-/** A pack's UI plugins, and the pages they draw. */
+/** The pages a pack installed, as this window lists them. */
 export function pluginsOf(
   records: Readonly<Record<string, UxPluginRecord>>,
   pack: string,
 ): UxPluginRecord[] {
   return Object.values(records)
-    .filter((r) => r.door === "pack" && r.pack === pack)
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** plugins loaded from the home folder rather than from a pack */
-export function localPlugins(
-  records: Readonly<Record<string, UxPluginRecord>>,
-): UxPluginRecord[] {
-  return Object.values(records)
-    .filter((r) => r.door === "dev")
+    .filter((r) => r.pack === pack)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

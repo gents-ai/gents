@@ -36,9 +36,7 @@ use gents_desktop_bridge::tauri_commands::inference_setup::{
 };
 use gents_desktop_bridge::tauri_commands::operations::list_backends_with_health_for_core;
 use gents_desktop_bridge::tauri_commands::packs::PackInstallRequest;
-use gents_desktop_bridge::tauri_commands::ux_plugins::{
-    PluginCallRequest, UxDataCallRequest, UxDataSurfacesRequest,
-};
+use gents_desktop_bridge::tauri_commands::ux_plugins::{UxDataCallRequest, UxDataSurfacesRequest};
 use gents_desktop_bridge::types::{
     AgentSaveRequest, BackendRotationSetRequest, BackendSaveRequest, ChatSendRequest,
     ClientAccessRequestView, DefaultAgentSetRequest, DesktopInterruptRequest,
@@ -193,13 +191,16 @@ pub(super) async fn handle_request(
             )
         }
         ("GET", "/desktop/ux/plugins") => {
-            json(serde_json::json!({ "plugins": packs::ux_list(fixture.node_home())? }))
+            let node_did = packs::local_home_node_did(fixture.node_home())?;
+            let access = fixture.desktop_core().operator_access(&node_did)?;
+            json(serde_json::json!({ "plugins": packs::ux_pages(access, node_did).await? }))
         }
         ("POST", "/desktop/ux/source") => {
             let request = decode::<UxSourceRequest>(&request.body, "decoding ux source")?;
-            let home = fixture.node_home().to_path_buf();
+            let node_did = packs::local_home_node_did(fixture.node_home())?;
+            let access = fixture.desktop_core().operator_access(&node_did)?;
             json(serde_json::to_value(
-                run_pack(runtime, move || packs::ux_module(home, request.id)).await?,
+                packs::ux_page_module(access, node_did, request.id).await?,
             )?)
         }
         ("POST", "/desktop/ux/data") => {
@@ -207,7 +208,6 @@ pub(super) async fn handle_request(
             let access = fixture.desktop_core().operator_access(&request.node_did)?;
             json(
                 packs::ux_data_call(
-                    fixture.node_home().to_path_buf(),
                     access,
                     gents_tools::ux_data::UxDataCall {
                         ux: request.ux,
@@ -223,35 +223,7 @@ pub(super) async fn handle_request(
         ("POST", "/desktop/ux/surfaces") => {
             let request = decode::<UxDataSurfacesRequest>(&request.body, "decoding ux surfaces")?;
             let access = fixture.desktop_core().operator_access(&request.node_did)?;
-            json(
-                packs::ux_data_surfaces(
-                    fixture.node_home().to_path_buf(),
-                    access,
-                    request.ux,
-                    request.node_did,
-                )
-                .await?,
-            )
-        }
-        ("POST", "/desktop/ux/plugin-call") => {
-            let request = decode::<PluginCallRequest>(&request.body, "decoding plugin call")?;
-            let home = fixture.node_home().to_path_buf();
-            let operator = if packs::plugin_call_uses_data(&home, &request.ux, &request.name)? {
-                let node_did = packs::ux_installing_node(&home)?;
-                let access = gents_store::config_client::ConfigAccess::Graphql(
-                    fixture
-                        .desktop_core()
-                        .local_home_operator_endpoint(&node_did, &home)?,
-                );
-                Some((access, node_did))
-            } else {
-                None
-            };
-            let output = run_pack(runtime, move || {
-                packs::plugin_call(home, request.ux, request.name, request.input, operator)
-            })
-            .await?;
-            json(serde_json::json!({ "output": output }))
+            json(packs::ux_data_surfaces(access, request.ux, request.node_did).await?)
         }
 
         ("OPTIONS", _) => Ok(HttpResponse::empty("204 No Content")),

@@ -379,11 +379,10 @@ impl Gents {
     /// the authenticated caller DID (`ConfigAccess::local_as`).
     pub async fn watch_ux_data(
         &self,
-        home: &std::path::Path,
         access: gents_store::config_client::ConfigAccess,
         request: gents_tools::ux_data::UxDataCall,
     ) -> anyhow::Result<gents_tools::ux_data::UxDataWatch> {
-        gents_tools::ux_data::watch_local(home, self.node.clone(), access, request).await
+        gents_tools::ux_data::watch_local(self.node.clone(), access, request).await
     }
 
     pub fn inference_observations(

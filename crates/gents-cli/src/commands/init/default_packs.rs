@@ -764,12 +764,11 @@ pub(crate) mod tests {
                 let mut manifest = json!({
                     "manifest_version": 1, "name": name, "namespace": "gents",
                     "version": "1.0.0", "description": "A core pack fixture",
-                    "authors": ["tests"], "tags": [], "kind": "documents",
+                    "authors": ["tests"], "tags": [],
                     "assets": ["README.md", "pack_config.json"], "dependencies": [],
                     "config": "pack_config.json",
                 });
                 let mut config = json!({
-                    "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
                     "skills": [{"skill_id": format!("core-{name}"),
                         "node_did": "${GENTS_PACK_NODE_DID}", "name": name,
                         "description": "A core skill.", "instructions": "Use it."}],
@@ -1459,7 +1458,7 @@ pub(crate) mod tests {
             json!({
                 "manifest_version": 1, "name": "web", "namespace": "gents",
                 "version": "1.0.0", "description": "An agent, its target and a plugin",
-                "authors": ["tests"], "tags": [], "kind": "documents",
+                "authors": ["tests"], "tags": [],
                 "assets": ["README.md", "pack_config.json", "plugins/probe.afb"],
                 "dependencies": [], "config": "pack_config.json",
                 "inference_slots": [{"name": "worker", "description": "The worker.",
@@ -1471,7 +1470,6 @@ pub(crate) mod tests {
                 (
                     "pack_config.json",
                     serde_json::to_vec(&json!({
-                        "node": {},
                         "agents": [{"agent_slot": "crew-worker", "context_id": "crew-context",
                             "display_name": "Crew worker", "description": "Does one task.",
                             "inference_profile_id": "gents:inference-slot:worker"}],
@@ -1756,7 +1754,6 @@ pub(crate) mod tests {
                     "description": "A core pack fixture with a worker agent",
                     "authors": ["tests"],
                     "tags": [],
-                    "kind": "documents",
                     "assets": ["README.md", "pack_config.json"],
                     "dependencies": [],
                     "config": "pack_config.json",
@@ -1801,7 +1798,6 @@ pub(crate) mod tests {
                     }));
                 }
                 let mut config = json!({
-                    "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
                     "skills": [{
                         "skill_id": format!("core-{name}"),
                         "node_did": "${GENTS_PACK_NODE_DID}",

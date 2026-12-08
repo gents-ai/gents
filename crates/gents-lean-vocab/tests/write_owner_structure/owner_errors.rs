@@ -5,7 +5,6 @@ use syn::visit::{self, Visit};
 /// which failure occurred. They return module-owned `thiserror` enums and
 /// classifiers match those enums; application code may use `anyhow`.
 pub(crate) const OWNER_MODULES: &[&str] = &[
-    "crates/gents-tools/src/ux_data/create_schema.rs",
     "crates/gents-claude/src",
     "crates/gents-protocol/src",
     "crates/gents-loop/src",

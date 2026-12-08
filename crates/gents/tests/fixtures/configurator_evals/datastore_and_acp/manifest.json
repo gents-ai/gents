@@ -9,7 +9,6 @@
   "tags": [
     "eval"
   ],
-  "kind": "documents",
   "assets": [
     "README.md",
     "cases/admiral_report_search.json",

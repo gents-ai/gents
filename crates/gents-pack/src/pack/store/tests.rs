@@ -319,7 +319,7 @@ async fn pack_removal_releases_the_archives_the_model_releases() {
                 "coordinate": format!("gents/referencing_{ordinal}"),
                 "version": pack.version.text,
                 "digest": header.digest,
-                "kind": "assets",
+                "has_documents": false,
                 "assets": "",
                 "plugins": [],
                 "installed_at": "2026-01-01T00:00:00Z",

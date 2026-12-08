@@ -1886,10 +1886,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     let archive =tokio::task::spawn_blocking(|| -> Result<gents_pack::pack::archive::PackArchive> {
         let directory = tempfile::tempdir()?;
         let manifest = json!({"manifest_version":1,"name":"native_child","namespace":"fixture","version":"1.0.0",
-            "description":"Agent provisioning fixture","kind":"documents","authors":["Fixture"],
+            "description":"Agent provisioning fixture","authors":["Fixture"],
             "assets":["README.md","config.json"],"config":"config.json",
             "inference_slots":[{"name":"model","description":"Model","agents":["worker"]}]});
-        let config = json!({"node":{},"agents":[{"agent_slot":"worker","display_name":"Pack child",
+        let config = json!({"agents":[{"agent_slot":"worker","display_name":"Pack child",
             "inference_profile_id":"gents:inference-slot:model"}]});
         std::fs::write(directory.path().join("manifest.json"), serde_json::to_vec(&manifest)?)?;
         std::fs::write(directory.path().join("config.json"), serde_json::to_vec(&config)?)?;

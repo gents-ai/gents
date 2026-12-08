@@ -6,15 +6,14 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::names::Names;
-use super::template::{Kind, Template};
+use super::template::Template;
 
 #[derive(Clone, Debug)]
 pub struct ScaffoldInput {
     pub namespace: String,
     pub template: Option<Template>,
-    pub kind: Option<Kind>,
     pub language: Option<String>,
-    /// also scaffold a UX plugin (`ux/<name>/plugin.js`) and declare it under `ux`
+    /// also scaffold a desktop Page document (`pages/<name>/page.js`) in `pack_config.json`
     pub ux: bool,
 }
 
@@ -22,7 +21,6 @@ pub struct ScaffoldInput {
 pub struct ScaffoldReport {
     pub pack: String,
     pub namespace: String,
-    pub kind: &'static str,
     pub template: &'static str,
     pub dir: PathBuf,
     /// The pack directory as written, held for the next step.
@@ -61,9 +59,7 @@ pub fn scaffold(
     let requested = name;
     let name = &super::pack_name(requested);
     let names = Names::new(name, &input.namespace)?;
-    let template = input
-        .template
-        .unwrap_or_else(|| Template::for_kind(input.kind));
+    let template = input.template.unwrap_or_default();
     let dir = &located
         .create_dir()
         .with_context(|| format!("creating {}", located.path().display()))?;
@@ -71,7 +67,10 @@ pub fn scaffold(
     // Every generated path resolves beneath the pack before anything is written.
     let mut output_paths = vec!["README.md".to_owned(), "manifest.json".to_owned()];
     if input.ux {
-        output_paths.push(format!("ux/{}/plugin.js", names.name));
+        output_paths.push(format!("pages/{}/page.js", names.name));
+        if matches!(template, Template::Assets | Template::PluginTool) {
+            output_paths.push("pack_config.json".to_owned());
+        }
     }
     match template {
         Template::Assets => {}
@@ -134,10 +133,10 @@ pub fn scaffold(
         "namespace": names.namespace,
         "dependencies": [],
     });
+    let mut pack_config: Option<Value> = None;
     match template {
-        Template::Assets => manifest["kind"] = json!(template.manifest_kind()),
+        Template::Assets => {}
         Template::Minimal | Template::Automation => {
-            manifest["kind"] = json!(template.manifest_kind());
             manifest["config"] = json!("pack_config.json");
             manifest["inference_slots"] = json!([{
                 "name": "worker",
@@ -166,13 +165,9 @@ pub fn scaffold(
                 ));
                 manifest["schemas"] = json!([format!("schemas/{}_job.graphql", names.name)]);
             }
-            files.push((
-                "pack_config.json".into(),
-                serde_json::to_string_pretty(&config)? + "\n",
-            ));
+            pack_config = Some(config);
         }
         Template::PluginTool => {
-            manifest["kind"] = json!(template.manifest_kind());
             let language = scaffold_plugin(dir, &names, input.language.as_deref())?;
             let (instructions, markdown) = tool_markdown(&names.name);
             manifest["plugins"] = json!([{
@@ -188,7 +183,6 @@ pub fn scaffold(
         }
         Template::Workflow => {
             let language = workflow_language(input.language.as_deref())?;
-            manifest["kind"] = json!(template.manifest_kind());
             manifest["config"] = json!("pack_config.json");
             manifest["inference_slots"] = json!([{
                 "name": "worker",
@@ -224,18 +218,24 @@ pub fn scaffold(
                     names.title
                 ),
             ));
-            files.push((
-                "pack_config.json".into(),
-                serde_json::to_string_pretty(&workflow_config(&names))? + "\n",
-            ));
+            pack_config = Some(workflow_config(&names));
             files.extend(workflow_plugin_files(&names, language));
         }
     }
 
     if input.ux {
-        let (path, source, entry) = ux_plugin(&names);
-        manifest["ux"] = json!([entry]);
+        let (path, source, entry) = page_document(&names);
+        manifest["config"] = json!("pack_config.json");
+        let cfg = pack_config.get_or_insert_with(|| json!({}));
+        cfg["pages"] = json!([entry]);
         files.push((path, source));
+    }
+
+    if let Some(cfg) = pack_config {
+        files.push((
+            "pack_config.json".into(),
+            serde_json::to_string_pretty(&cfg)? + "\n",
+        ));
     }
 
     for (path, contents) in &files {
@@ -260,7 +260,6 @@ pub fn scaffold(
     Ok(ScaffoldReport {
         pack: names.name,
         namespace: names.namespace,
-        kind: template.manifest_kind(),
         template: template.as_slug(),
         dir: dir.path().to_path_buf(),
         root: dir.clone(),
@@ -279,53 +278,42 @@ fn list_files(dir: &RootDir, out: &mut Vec<String>) -> Result<()> {
     .with_context(|| format!("reading {}", dir.path().display()))
 }
 
-/// A UX plugin's pack-relative entry path, source and `ux[]` manifest row.
-pub(super) fn ux_plugin(names: &Names) -> (String, String, Value) {
-    let (path, source) = ux_plugin_source(names);
-    let directive = names.name.replace('_', "-");
+/// A Page document's pack-relative module path, source and `pages[]` config row.
+pub(super) fn page_document(names: &Names) -> (String, String, Value) {
+    let (path, source) = page_source(names);
     let entry = json!({
-        "name": names.name,
-        "description": format!("{} page, nav row and ::{directive} directive.", names.title),
-        "entry": path,
-        "contributes": {
-            "areas": ["nav", "plugin.pages", "transcript.directives"],
-            "directives": [directive],
-        },
+        "page_id": names.name,
+        "display_name": names.title,
+        "description": format!("{} page and nav row.", names.title),
+        "module": format!("./{path}"),
     });
     (path, source, entry)
 }
 
-/// The scaffolded UX plugin: a plain ESM file (no build) that lands a nav
-/// row, the plugin's own page and a transcript directive, each in the
-/// smallest shape that works: the row and the chip are data the shell
-/// draws, the page renders in the plugin's frame. Returns its
-/// pack-relative path and source.
-fn ux_plugin_source(names: &Names) -> (String, String) {
-    let path = format!("ux/{}/plugin.js", names.name);
-    let directive = names.name.replace('_', "-");
+/// The scaffolded Page document: a plain ESM file (no build) that lands a nav
+/// row and the page's own pane. Returns its pack-relative path and source.
+fn page_source(names: &Names) -> (String, String) {
+    let path = format!("pages/{}/page.js", names.name);
     let source = format!(
-        r#"// {title}: a UX plugin the desktop loads from this pack into a frame of
-// its own. Plain ESM, no build step; only `@gents/ux-sdk`, `react` and
+        r#"// {title}: a Page document the desktop loads into its own frame.
+// Plain ESM, no build step; only `@gents/ux-sdk`, `react` and
 // `react/jsx-runtime` may be imported. Everything it does goes through
-// `ctx`, so disabling the plugin undoes all of it. Run `gents config pack check`
-// to lint, `gents config pack ux module` to see what the desktop receives. To read and
-// write the node's documents, declare a surface under `ux[].data` in the
-// manifest and use `useQuery` / `useWrite` from the SDK.
-import {{ NAV_AREA, PLUGIN_PAGE_AREA, TRANSCRIPT_DIRECTIVE_AREA, Group, Row }} from '@gents/ux-sdk'
+// `ctx`, so disabling the page undoes all of it. Run `gents config pack check`
+// to lint. To read and write the node's documents, declare `data` on the
+// Page document and use `useQuery` / `useWrite` from the SDK.
+import {{ NAV_AREA, PLUGIN_PAGE_AREA, Group, Row }} from '@gents/ux-sdk'
 import {{ jsx }} from 'react/jsx-runtime'
 
-/* the plugin's own page, where its nav row goes; a configuration page
-   would be an AGENT_SECTIONS_AREA contribution instead */
 function Page() {{
   return jsx(Group, {{ title: '{title}', children:
-    jsx(Row, {{ label: 'Page', description: 'the plugin\'s own page', children:
+    jsx(Row, {{ label: 'Page', description: 'the page\'s own pane', children:
       jsx('code', {{ className: 'font-mono text-xs', children: '/plugins/{name}' }}) }}) }})
 }}
 
 export default {{
   id: '{name}',
   name: '{title}',
-  description: '{title} page, nav row and ::{directive} directive.',
+  description: '{title} page and nav row.',
   register(ctx) {{
     ctx.registerMany([
       {{ id: 'nav', area: NAV_AREA, order: 80, data: {{
@@ -333,18 +321,12 @@ export default {{
         to: {{ name: 'plugin', pluginId: '{name}' }},
         placement: 'footer', order: 80 }} }},
       {{ id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Page, {{}}) }},
-      /* the ::{directive}{{id="..."}} chip the model can write; the shell draws
-         the label from the attributes, the click lands here */
-      {{ id: 'directive', area: TRANSCRIPT_DIRECTIVE_AREA, data: {{
-        name: '{directive}', label: '{title}: {{id}}',
-        onClick: () => ctx.shell.navigate({{ name: 'plugin', pluginId: '{name}' }}) }} }},
     ])
   }},
 }}
 "#,
         title = names.title,
         name = names.name,
-        directive = directive,
     );
     (path, source)
 }
@@ -439,7 +421,6 @@ fn config(names: &Names, template: Template) -> Value {
     let kebab = &names.kebab;
     let agent = format!("{kebab}-worker");
     let mut config = json!({
-        "node": {},
         "agents": [{
             "agent_slot": agent,
             "display_name": format!("{} worker", names.title),
@@ -491,7 +472,6 @@ fn workflow_config(names: &Names) -> Value {
     let kebab = &names.kebab;
     let worker = format!("{kebab}-worker");
     json!({
-        "node": {},
         "agents": [{
             "agent_slot": worker,
             "display_name": format!("{} worker", names.title),
@@ -702,7 +682,6 @@ mod tests {
 
     fn input(template: Template) -> ScaffoldInput {
         ScaffoldInput {
-            kind: None,
             namespace: "acme".into(),
             template: Some(template),
             language: None,
@@ -726,10 +705,9 @@ mod tests {
     }
 
     /// `pack new --ux` on a plugins template leaves the .afb unbuilt; the
-    /// first `pack check` must still lint the UX module, and the manifest
-    /// must name the directive the module actually claims.
+    /// first `pack check` must still lint the Page module.
     #[tokio::test]
-    async fn a_ux_scaffold_is_linted_before_its_plugin_is_built_and_names_its_directive() {
+    async fn a_ux_scaffold_is_linted_before_its_plugin_is_built() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
         let args = ScaffoldInput {
@@ -737,20 +715,21 @@ mod tests {
             ..input(Template::PluginTool)
         };
         scaffold(&dir, "review_toolkit", &args).unwrap();
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
-        let description = manifest["ux"][0]["description"].as_str().unwrap();
-        assert!(description.contains("::review-toolkit"), "{description}");
-        assert_eq!(
-            manifest["ux"][0]["contributes"]["directives"][0],
-            "review-toolkit"
-        );
+        let cfg: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("pack_config.json")).unwrap()).unwrap();
+        assert_eq!(cfg["pages"][0]["page_id"], "review_toolkit");
+        assert_eq!(cfg["pages"][0]["module"], "./pages/review_toolkit/page.js");
 
         let check = super::super::check::check_dir(&dir).await;
-        assert!(check.problems.is_empty(), "{:#?}", check.problems);
+        assert_eq!(
+            check.problems,
+            ["build the plugins (review_toolkit) with pack build before checking its configuration"],
+            "{:#?}",
+            check.problems
+        );
         assert_eq!(check.digest, None, "the plugin is not built yet");
 
-        let entry = dir.join(manifest["ux"][0]["entry"].as_str().unwrap());
+        let entry = dir.join("pages/review_toolkit/page.js");
         std::fs::write(
             &entry,
             "export default { id: 'review_toolkit', register() { eval('1') } }\n",
@@ -767,8 +746,8 @@ mod tests {
         );
     }
 
-    /// `pack build` refuses a file-produced UX module the webview would
-    /// refuse, so a built archive is lint-clean by construction.
+    /// `pack build` refuses a Page module the webview would refuse, so a built
+    /// archive is lint-clean by construction.
     #[tokio::test]
     async fn build_refuses_a_ux_module_the_lint_refuses() {
         use crate::test_support::NoPlugins;
@@ -784,9 +763,7 @@ mod tests {
         let built = super::super::build::build_pack(&dir, &NoPlugins, None).unwrap();
         assert_eq!(Some(built.digest), check.digest);
 
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
-        let entry = dir.join(manifest["ux"][0]["entry"].as_str().unwrap());
+        let entry = dir.join("pages/review_toolkit/page.js");
         std::fs::write(&entry, "import x from 'https://evil/s.js'\nexport default { id: 'review_toolkit', register() {} }\n").unwrap();
         let error = super::super::build::build_pack(&dir, &NoPlugins, None).unwrap_err();
         assert!(
@@ -807,7 +784,7 @@ mod tests {
         let manifest: crate::pack::PackManifest =
             serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
         crate::pack::validate_manifest("demo_flow", &manifest).unwrap();
-        assert_eq!(manifest.metadata.kind, crate::pack::PackKind::Documents);
+        assert!(manifest.has_documents());
         let plugin = &manifest.metadata.plugins[0];
         assert!(plugin.job.0, "the workflow plugin runs jobs");
         for path in [
@@ -912,7 +889,6 @@ mod tests {
             &ScaffoldInput {
                 namespace: "acme".into(),
                 template: Some(Template::PluginTool),
-                kind: None,
                 language: None,
                 ux: false,
             },

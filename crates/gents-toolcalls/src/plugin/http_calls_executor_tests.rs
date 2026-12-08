@@ -200,7 +200,6 @@ async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_orig
         "description": "Shared archive with per-installation worker port",
         "authors": ["gents"],
         "tags": [],
-        "kind": "plugins",
         "assets": ["README.md", "plugins/browser_exec.afb"],
         "plugins": [declaration]
     });

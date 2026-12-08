@@ -383,15 +383,6 @@ pub(super) fn validate_pack_inference_authoring(
     manifest: &PackManifest,
     config: &PackConfig,
 ) -> Result<()> {
-    anyhow::ensure!(
-        config.inference_backends.is_empty()
-            && config.inference_profiles.is_empty()
-            && config.inference_sampling.is_empty()
-            && config.inference_execution.is_empty()
-            && config.inference_retry_policies.is_empty(),
-        "pack {} must bind existing inference profiles and cannot author inference configuration",
-        manifest.name
-    );
     let declared = manifest
         .metadata
         .inference_slots
@@ -436,7 +427,6 @@ mod tests {
             "version": "1.0.0",
             "description": "test pack",
             "authors": ["tests"],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json"],
             "dependencies": [],
             "config": "pack_config.json",

@@ -7,7 +7,7 @@ use gents_documents::{
     BackendAuth, ConfigReferences, InferenceBackend, InferenceProfile, InferenceSampling,
 };
 use gents_inference::backends::provider::BackendProviderKind;
-use gents_pack::pack::{decode_pack_config, PackInstallOptions};
+use gents_pack::pack::{decode_node_export_config, PackInstallOptions};
 
 pub const EVAL_TARGET_VARIABLE: &str = "GENTS_EVAL_TARGET";
 
@@ -45,7 +45,7 @@ impl InferenceTarget {
     }
 
     pub fn decode(name: String, value: serde_json::Value) -> Result<Self> {
-        let config = decode_pack_config(
+        let config = decode_node_export_config(
             value,
             Some(&PackInstallOptions {
                 node_did: TARGET_VALIDATION_OWNER.to_owned(),
@@ -72,7 +72,7 @@ impl InferenceTarget {
                 .is_some_and(|node| node.len() == 1),
             "an inference target's node must be empty; the test binds its node"
         );
-        let plan = DesiredStateApplyPlan::from_pack_config(&config)?;
+        let plan = DesiredStateApplyPlan::from_node_export_config(&config)?;
         ConfigReferences::from_documents(
             TARGET_VALIDATION_OWNER,
             plan.documents()

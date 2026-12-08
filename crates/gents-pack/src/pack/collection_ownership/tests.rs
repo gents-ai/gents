@@ -83,8 +83,7 @@ fn build_pack_archive(
         }
     }
     let config = json!({
-        "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
-        "tools": [{
+    "tools": [{
             "tools_id": tools_id,
             "node_did": "${GENTS_PACK_NODE_DID}",
             "display_name": tools_display_name,
@@ -101,7 +100,6 @@ fn build_pack_archive(
         "namespace": namespace,
         "version": "1.0.0",
         "description": "Collection ownership test pack",
-        "kind": "documents",
         "authors": ["Test"],
         "assets": assets,
         "dependencies": dependencies,
@@ -691,8 +689,7 @@ fn build_pack_archive_with_patches(
         assets.push(rel);
     }
     let config = json!({
-        "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
-        "tools": [{
+    "tools": [{
             "tools_id": tools_id,
             "node_did": "${GENTS_PACK_NODE_DID}",
             "display_name": tools_display_name,
@@ -709,7 +706,6 @@ fn build_pack_archive_with_patches(
         "namespace": namespace,
         "version": "1.0.0",
         "description": "Collection ownership patch test pack",
-        "kind": "documents",
         "authors": ["Test"],
         "assets": assets,
         "dependencies": dependencies,
@@ -982,8 +978,7 @@ fn build_pack_archive_with_policies(
         }
     }
     let config = json!({
-        "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
-        "tools": [{
+    "tools": [{
             "tools_id": tools_id,
             "node_did": "${GENTS_PACK_NODE_DID}",
             "display_name": tools_display_name,
@@ -1000,7 +995,6 @@ fn build_pack_archive_with_policies(
         "namespace": namespace,
         "version": "1.0.0",
         "description": "Collection policy test pack",
-        "kind": "documents",
         "authors": ["Test"],
         "assets": assets,
         "dependencies": dependencies,

@@ -28,7 +28,6 @@
       "name": "worker"
     }
   ],
-  "kind": "documents",
   "manifest_version": 1,
   "name": "dynamic_workflows",
   "namespace": "gents",

@@ -667,19 +667,18 @@ async fn run_inner(
         received.root.manifest().metadata.namespace,
         received.root.manifest().name
     );
-    let applied_schemas =
-        if received.root.manifest().metadata.kind == gents_pack::pack::PackKind::Documents {
-            gents_pack::pack::apply_pack_graph_schemas_for_prepared(
-                &runtime_access,
-                &state.node_did,
-                received.root.archive(),
-                &prepared,
-            )
-            .await
-            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
-        } else {
-            Default::default()
-        };
+    let applied_schemas = if received.root.manifest().has_documents() {
+        gents_pack::pack::apply_pack_graph_schemas_for_prepared(
+            &runtime_access,
+            &state.node_did,
+            received.root.archive(),
+            &prepared,
+        )
+        .await
+        .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
+    } else {
+        Default::default()
+    };
     let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
     let schemas = applied_schemas.phase.clone();
     let policy = gents_pack::operations::pack::drift_policy(
@@ -704,7 +703,7 @@ async fn run_inner(
             coordinate: coordinate.clone(),
             version: received.root.manifest().version.clone(),
             digest: received.root.digest().to_owned(),
-            kind: received.root.manifest().metadata.kind.clone(),
+            has_documents: received.root.manifest().has_documents(),
             assets: materialized.0,
             dependency_assets: materialized.1,
             plugins: installed_plugins
@@ -717,7 +716,6 @@ async fn run_inner(
                     digest: plugin.digest.clone(),
                 })
                 .collect(),
-            ux: received.root.manifest().metadata.ux.clone(),
             installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: Some(received.root.provenance()),
@@ -790,7 +788,7 @@ async fn preview(
         .await
         .map_err(SessionFailure::not_installed(Class::InvalidRequest))?
         .map_err(SessionFailure::not_installed(Class::InvalidRequest))?;
-    if received.root.manifest().metadata.kind != gents_pack::pack::PackKind::Documents {
+    if !received.root.manifest().has_documents() {
         return Err(SessionFailure::not_installed(Class::InvalidRequest)(
             anyhow::anyhow!("a hosted preview takes a documents pack"),
         ));

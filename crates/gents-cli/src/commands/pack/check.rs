@@ -75,7 +75,7 @@ pub(crate) async fn check_dir(dir: &Path) -> CheckReport {
             return report;
         }
     };
-    if manifest.metadata.kind == gents_pack::pack::PackKind::Documents {
+    if manifest.has_documents() {
         match gents_pack::pack::authoring::load_config(&archive) {
             Ok(config) => {
                 report.warnings =

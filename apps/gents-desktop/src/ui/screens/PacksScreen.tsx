@@ -33,7 +33,6 @@ import { SEARCH_FIELD } from "@/lib/textAssist";
 import { useHomeDid, useSelectedNode } from "@/hooks/useClient";
 import { inNativeShell, listenFileDrop, pickPackFile } from "../../lib/nativeShell";
 import { errorText } from "../../lib/errorText";
-import { UxPluginSwitch } from "./agent/UxPluginsPanel";
 import { usePackActions } from "./agent/usePackActions";
 import { StarterPacksSection } from "./packs/DefaultPacksReview";
 import { PackInstallReview } from "./packs/PackInstallReview";
@@ -57,12 +56,10 @@ import {
   PackMenu,
   PackMeta,
   PackRowsLoading,
-  Section,
 } from "./packs/PackCard";
 import {
   byAttention,
   elsewhere,
-  localPlugins,
   keepRegistryPage,
   matches,
   packsListView,
@@ -84,8 +81,8 @@ import {
   useRegistryAccount,
 } from "./packs/model";
 
-/** The active node's packs: what it has installed and what each adds, the
-    plugins loaded from this device's folder, and the registry to find more;
+/** The active node's packs: what it has installed and what each adds, and
+    the registry to find more;
     one pack's page (`item`, or `review` for one from a file or a link), and
     one document it would add (`doc`). A review set aside opens again on
     arriving back at the page it was open on. */
@@ -365,7 +362,6 @@ function PacksHome({
   const mine = node ? (packs ?? []) : [];
   const shown = mine.filter((p) => matches(p.pack, query)).sort(byAttention);
   const outdated = local ? mine.filter((p) => p.outdated && p.latest) : [];
-  const plugins = localPlugins(records);
   const blocked = elsewhere(local, name);
 
   useEffect(() => {
@@ -659,27 +655,6 @@ function PacksHome({
           </>
         )}
       </PacksList>
-
-      {local && plugins.length > 0 && view === "installed" && query.trim() === "" && (
-        <Section title="Local plugins">
-          <ul className="divide-y divide-border/60">
-            {plugins.map((plugin) => (
-              <li key={plugin.id} className="flex items-center gap-3 py-2.5">
-                <span className="grid min-w-0 flex-1">
-                  <span className="truncate text-sm">{plugin.name}</span>
-                  {plugin.status === "error" && plugin.error && (
-                    <span className="truncate text-xs text-warning">
-                      {plugin.error}
-                    </span>
-                  )}
-                </span>
-                <span className="text-xs text-muted-foreground">On this device</span>
-                <UxPluginSwitch record={plugin} />
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
     </Tabs>
   );
 }

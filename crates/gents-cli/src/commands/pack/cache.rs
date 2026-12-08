@@ -2,7 +2,6 @@ use anyhow::{Context, Result};
 use serde_json::json;
 
 use gents_pack::pack::materialize::{lock_exclusive, prune_stale_asset_cache};
-use gents_pack::pack::PackKind;
 
 use crate::cli::PackPruneArgs;
 
@@ -15,7 +14,7 @@ pub(super) async fn prune(args: PackPruneArgs) -> Result<()> {
     )
     .await?;
     anyhow::ensure!(
-        pack.manifest().metadata.kind == PackKind::Assets
+        !pack.manifest().has_documents()
             || pack
                 .manifest()
                 .metadata

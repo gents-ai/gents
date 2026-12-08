@@ -48,7 +48,7 @@ pub fn suggest_snake_case_name(name: &str) -> Option<String> {
 
 /// One `DatastoreToolSurface` a page may call into, by the surface's id on
 /// the agent's node, narrowed to the named tools. A pack page declares these
-/// under `ux[].data`; a page document under `data`.
+/// under `pages[].data` in its `pack_config.json`; a page document under `data`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UxDataSurface {

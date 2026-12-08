@@ -1360,31 +1360,25 @@ def controlStepFailure : Family StepFailureInput StepFailureOutput where
     { rowState := rowStateSpelling row.state, consecutiveFailures := row.consecutiveFailures
       kill := killEntries kill, code := refusal.bind Refusal.code }
 
-private def allKinds : List PackKind := [.documents, .assets, .plugins]
-
 private def allRecords : List PluginJob.Record :=
-  [.absent, .legacy, .written .operator, .written .selfConfig]
+  [.absent, .written .operator, .written .selfConfig]
 
-/-- Every record read for every pack kind. -/
-def provenanceCases : List (PackKind × PluginJob.Record) :=
-  allKinds.flatMap fun k => allRecords.map fun r => (k, r)
+/-- Every record read. -/
+def provenanceCases : List PluginJob.Record :=
+  allRecords
 
 structure InstallCase where
   name : String
   prior : PluginJob.Record
-  kind : PackKind
   explicit : Bool
   via : InstallProvenance
 
 def installCases : List InstallCase :=
-  [ ⟨"dependency_self_config_keeps_operator", .written .operator, .plugins, false, .selfConfig⟩
-  , ⟨"dependency_self_config_keeps_legacy_operator", .legacy, .assets, false, .selfConfig⟩
-  , ⟨"dependency_self_config_on_absent_writes_self_config", .absent, .plugins, false,
-      .selfConfig⟩
-  , ⟨"dependency_operator_raises_self_config", .written .selfConfig, .documents, false,
-      .operator⟩
-  , ⟨"explicit_self_config_lowers_operator", .written .operator, .plugins, true, .selfConfig⟩
-  , ⟨"explicit_operator_raises_self_config", .written .selfConfig, .assets, true, .operator⟩ ]
+  [ ⟨"dependency_self_config_keeps_operator", .written .operator, false, .selfConfig⟩
+  , ⟨"dependency_self_config_on_absent_writes_self_config", .absent, false, .selfConfig⟩
+  , ⟨"dependency_operator_raises_self_config", .written .selfConfig, false, .operator⟩
+  , ⟨"explicit_self_config_lowers_operator", .written .operator, true, .selfConfig⟩
+  , ⟨"explicit_operator_raises_self_config", .written .selfConfig, true, .operator⟩ ]
 
 /-- Every installer with and without pack authority. -/
 def installerCases : List (InstallProvenance × Bool) :=
@@ -1466,12 +1460,10 @@ private def wireVerdict (c : WireCase) : List String × List Target × List Targ
   (p.trustedPacks, job, caller)
 
 theorem authority_regressions :
-    provenanceCases.map (fun (k, r) => provenanceOf k r) =
-      [ .selfConfig, .selfConfig, .operator, .selfConfig
-      , .selfConfig, .operator, .operator, .selfConfig
-      , .selfConfig, .operator, .operator, .selfConfig ] ∧
-    installCases.map (fun c => recordAfterInstall c.prior c.kind c.explicit c.via) =
-      [ .written .operator, .written .operator, .written .selfConfig, .written .operator
+    provenanceCases.map provenanceOf =
+      [.selfConfig, .operator, .selfConfig] ∧
+    installCases.map (fun c => recordAfterInstall c.prior c.explicit c.via) =
+      [ .written .operator, .written .selfConfig, .written .operator
       , .written .selfConfig, .written .operator ] ∧
     installerCases.map (fun c => installerProvenance c.1 c.2) =
       [.operator, .operator, .selfConfig, .operator] ∧
@@ -1491,12 +1483,12 @@ deriving instance ToJson for InstallProvenance
 end ToolPolicy
 
 namespace PluginJob
-deriving instance ToJson for PackKind, Origin, JobState
+deriving instance ToJson for Origin, JobState
 end PluginJob
 
 namespace Conformance.PluginJob
 
-inductive RecordKind | absent | legacy | written
+inductive RecordKind | absent | written
   deriving ToJson
 
 structure RecordWire where
@@ -1506,29 +1498,20 @@ structure RecordWire where
 
 private def RecordWire.ofModel : PluginJob.Record → RecordWire
   | .absent => ⟨.absent, none⟩
-  | .legacy => ⟨.legacy, none⟩
   | .written v => ⟨.written, some v⟩
 
 private def RecordWire.toModel (r : RecordWire) : PluginJob.Record :=
   match r.kind, r.via with
   | .written, some v => .written v
-  | .legacy, _ => .legacy
   | _, _ => .absent
-
-private def kindName : PackKind → String
-  | .documents => "documents"
-  | .assets => "assets"
-  | .plugins => "plugins"
 
 private def recordName : PluginJob.Record → String
   | .absent => "absent"
-  | .legacy => "legacy"
   | .written .operator => "written_operator"
   | .written .selfConfig => "written_self_config"
 
 structure ProvenanceInput where
   name : String
-  packKind : PackKind
   record : RecordWire
   deriving ToJson
 
@@ -1538,14 +1521,13 @@ structure ProvenanceOutput where
 
 @[conformance_family]
 def provenanceRead : Family ProvenanceInput ProvenanceOutput where
-  inputs := provenanceCases.map fun (k, r) =>
-    { name := kindName k ++ "_" ++ recordName r, packKind := k, record := RecordWire.ofModel r }
-  model := fun i => { provenance := provenanceOf i.packKind i.record.toModel }
+  inputs := provenanceCases.map fun r =>
+    { name := recordName r, record := RecordWire.ofModel r }
+  model := fun i => { provenance := provenanceOf i.record.toModel }
 
 structure InstallInput where
   name : String
   prior : RecordWire
-  packKind : PackKind
   explicit : Bool
   via : InstallProvenance
   deriving ToJson
@@ -1558,11 +1540,11 @@ structure InstallOutput where
 @[conformance_family]
 def installRecord : Family InstallInput InstallOutput where
   inputs := installCases.map fun c =>
-    { name := c.name, prior := RecordWire.ofModel c.prior, packKind := c.kind
+    { name := c.name, prior := RecordWire.ofModel c.prior
       explicit := c.explicit, via := c.via }
   model := fun i =>
-    let r := recordAfterInstall i.prior.toModel i.packKind i.explicit i.via
-    { record := RecordWire.ofModel r, provenance := provenanceOf i.packKind r }
+    let r := recordAfterInstall i.prior.toModel i.explicit i.via
+    { record := RecordWire.ofModel r, provenance := provenanceOf r }
 
 structure InstallerInput where
   name : String

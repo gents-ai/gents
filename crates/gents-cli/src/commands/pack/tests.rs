@@ -5,7 +5,7 @@ use super::*;
 use anyhow::Context;
 use gents_pack::pack::install_flow::check_wire_target;
 use gents_pack::pack::resolved_pack::{materialize_cached_pack, resolve_pack_source, ResolvedPack};
-use gents_pack::pack::{PackChangeError, PackKind, PackManifest};
+use gents_pack::pack::{PackChangeError, PackManifest};
 use gents_pack::plugin::authority::GrantError;
 use gents_protocol::operations::pack::EditedDocuments;
 use std::collections::BTreeMap;
@@ -87,7 +87,7 @@ async fn resolution_prefers_the_home_store_without_the_registry() {
 async fn plugin_slot_bindings_need_a_declared_slot_and_open_no_store_without_one() {
     let manifest: PackManifest = serde_json::from_value(json!({
         "manifest_version": 1, "name": "ocr", "version": "1.0.0", "description": "d",
-        "authors": ["t"], "kind": "plugins", "assets": ["README.md"],
+        "authors": ["t"], "assets": ["README.md"],
         "inference_slots": [{"name": "remote_ocr", "description": "d", "optional": true}],
     }))
     .unwrap();
@@ -116,7 +116,7 @@ pub(super) fn plugin_manifest(
 ) -> PackManifest {
     serde_json::from_value(json!({
             "manifest_version": 1, "name": pack_name, "namespace": namespace, "version": version,
-            "description": "test plugin pack", "authors": [namespace], "tags": [], "kind": "plugins",
+            "description": "test plugin pack", "authors": [namespace], "tags": [],
             "assets": ["README.md", format!("plugins/{plugin_name}.afb")],
             "plugins": [{
                 "name": plugin_name, "description": "test", "artifact": format!("plugins/{plugin_name}.afb"),
@@ -133,7 +133,7 @@ fn documents_pack_dir(version: &str) -> tempfile::TempDir {
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "demo_pack", "version": version,
             "description": "A minimal document pack", "authors": ["tests"], "tags": [],
-            "kind": "documents", "assets": ["README.md", "pack_config.json"],
+            "assets": ["README.md", "pack_config.json"],
             "dependencies": [], "config": "pack_config.json",
         }))
         .unwrap(),
@@ -143,7 +143,6 @@ fn documents_pack_dir(version: &str) -> tempfile::TempDir {
     std::fs::write(
         dir.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
             "tools": [{ "tools_id": "demo-tools", "display_name": "No tools" }],
         }))
         .unwrap(),
@@ -172,15 +171,6 @@ fn document_pack_preview_shows_the_install_variable_and_its_target() {
     )
     .unwrap();
     assert_eq!(preview["kind"], "install_literal");
-    assert_eq!(preview["uses"][0]["path"], "/node/node_did");
-    assert_eq!(
-        preview["uses"][0]["document"],
-        json!({"collection": "Node", "id": "did:key:node"})
-    );
-    assert_eq!(
-        preview["uses"][0]["variables"],
-        json!([{"name": "GENTS_PACK_NODE_DID", "source": "runtime", "present": true}])
-    );
     let task = preview["uses"]
         .as_array()
         .unwrap()
@@ -356,7 +346,7 @@ async fn documents_install_writes_an_operator_home_record() {
     let record = gents_pack::pack::read_home_install(home.path(), "gents/demo_pack")
         .unwrap()
         .expect("a documents install records itself in the home");
-    assert_eq!(record.kind, PackKind::Documents);
+    assert!(record.has_documents);
     assert_eq!(
         record.installed_via,
         Some(gents_pack::pack::InstalledVia::Operator)
@@ -479,7 +469,7 @@ async fn a_plugins_pack_asking_for_authority_is_a_typed_refusal() {
         pack.path().join("manifest.json"),
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "widget", "namespace": "acme", "version": "1.0.0",
-            "description": "test plugin pack", "authors": ["acme"], "tags": [], "kind": "plugins",
+            "description": "test plugin pack", "authors": ["acme"], "tags": [],
             "assets": ["README.md", "plugins/echo.afb"],
             "plugins": [{
                 "name": "echo", "description": "test", "artifact": "plugins/echo.afb",
@@ -609,10 +599,7 @@ async fn dependency_install_keeps_an_existing_operator_record() {
         .unwrap();
     let record: gents_pack::pack::HomePackInstall =
         serde_json::from_value(installed["record"].clone()).unwrap();
-    let via = gents_pack::pack::home_install::recorded_provenance(
-        record.kind,
-        Some(record.installed_via),
-    );
+    let via = gents_pack::pack::home_install::recorded_provenance(record.installed_via);
     assert_eq!(via, gents_pack::pack::InstalledVia::Operator);
 }
 
@@ -712,7 +699,7 @@ fn host_tools_pack_dir(name: &str, host: serde_json::Value) -> tempfile::TempDir
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": name, "namespace": "fixture", "version": "1.0.0",
             "description": "An agent with host tools", "authors": ["tests"], "tags": [],
-            "kind": "documents", "assets": ["README.md", "pack_config.json"],
+            "assets": ["README.md", "pack_config.json"],
             "dependencies": [], "config": "pack_config.json",
             "inference_slots": [{"name": "worker", "description": "The worker.",
                 "agents": [format!("{name}-worker")]}],
@@ -724,7 +711,6 @@ fn host_tools_pack_dir(name: &str, host: serde_json::Value) -> tempfile::TempDir
     std::fs::write(
         dir.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [{"agent_slot": format!("{name}-worker"),
                 "context_id": format!("{name}-context"),
                 "display_name": format!("{name} worker"), "description": "Does one task.",
@@ -909,7 +895,7 @@ async fn a_new_dependencys_agents_take_the_installers_root_and_its_grant() {
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "dependent", "namespace": "fixture",
             "version": "1.0.0", "description": "Depends on a pack with an agent",
-            "authors": ["tests"], "tags": [], "kind": "documents",
+            "authors": ["tests"], "tags": [],
             "assets": ["README.md", "pack_config.json"],
             "dependencies": ["fixture/depworker"], "config": "pack_config.json",
         }))
@@ -920,7 +906,6 @@ async fn a_new_dependencys_agents_take_the_installers_root_and_its_grant() {
     std::fs::write(
         dependent.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
             "tools": [{ "tools_id": "dependent-tools", "display_name": "No tools" }],
         }))
         .unwrap(),
@@ -966,7 +951,7 @@ async fn a_repeated_install_grants_the_dependency_agents_a_failed_grant_missed()
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "retrydependent", "namespace": "fixture",
             "version": "1.0.0", "description": "Depends on a pack with an agent",
-            "authors": ["tests"], "tags": [], "kind": "documents",
+            "authors": ["tests"], "tags": [],
             "assets": ["README.md", "pack_config.json"],
             "dependencies": ["fixture/retryworker"], "config": "pack_config.json",
         }))
@@ -977,7 +962,6 @@ async fn a_repeated_install_grants_the_dependency_agents_a_failed_grant_missed()
     std::fs::write(
         dependent.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
             "tools": [{ "tools_id": "retrydependent-tools", "display_name": "No tools" }],
         }))
         .unwrap(),
@@ -1033,7 +1017,7 @@ async fn a_root_a_pack_names_itself_is_not_granted_even_when_it_equals_the_insta
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "mixed", "namespace": "fixture", "version": "1.0.0",
             "description": "Two agents with host tools", "authors": ["tests"], "tags": [],
-            "kind": "documents", "assets": ["README.md", "pack_config.json"],
+            "assets": ["README.md", "pack_config.json"],
             "dependencies": [], "config": "pack_config.json",
             "inference_slots": [{"name": "worker", "description": "The workers.",
                 "agents": ["mixed-inherits", "mixed-names"]}],
@@ -1054,7 +1038,6 @@ async fn a_root_a_pack_names_itself_is_not_granted_even_when_it_equals_the_insta
     std::fs::write(
         dir.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [agent("inherits"), agent("names")],
             "contexts": [context("inherits"), context("names")],
             "tools": [
@@ -1130,7 +1113,7 @@ async fn the_reviewed_tools_are_the_installed_ones_when_their_id_names_the_node(
             serde_json::to_vec(&json!({
                 "manifest_version": 1, "name": name, "namespace": "fixture", "version": "1.0.0",
                 "description": "An agent with host tools", "authors": ["tests"], "tags": [],
-                "kind": "documents", "assets": ["README.md", "pack_config.json"],
+                "assets": ["README.md", "pack_config.json"],
                 "dependencies": dependencies, "config": "pack_config.json",
                 "inference_slots": [{"name": "worker", "description": "The worker.",
                     "agents": [format!("{name}-worker")]}],
@@ -1142,7 +1125,6 @@ async fn the_reviewed_tools_are_the_installed_ones_when_their_id_names_the_node(
         std::fs::write(
             dir.path().join("pack_config.json"),
             serde_json::to_vec(&json!({
-                "node": {},
                 "agents": [{"agent_slot": format!("{name}-worker"),
                     "context_id": format!("{name}-context"),
                     "display_name": format!("{name} worker"), "description": "Does one task.",
@@ -1236,7 +1218,7 @@ fn agents_pack_dir(
     let mut manifest = json!({
         "manifest_version": 1, "name": name, "namespace": "fixture", "version": "1.0.0",
         "description": "Agents with host tools", "authors": ["tests"], "tags": [],
-        "kind": "documents", "assets": ["README.md", "pack_config.json"],
+        "assets": ["README.md", "pack_config.json"],
         "dependencies": dependencies, "config": "pack_config.json",
     });
     if !slots.is_empty() {
@@ -1268,7 +1250,7 @@ fn agents_pack_dir(
     std::fs::write(
         dir.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {}, "agents": authored_agents, "contexts": contexts, "tools": tools,
+            "agents": authored_agents, "contexts": contexts, "tools": tools,
         }))
         .unwrap(),
     )

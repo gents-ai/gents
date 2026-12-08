@@ -331,7 +331,7 @@ mod tests {
                 "provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1",
                 "auth":{"kind":"api_key","key":"private-test-credential"}}]
         }))?;
-        let plan = DesiredStateApplyPlan::from_pack_config(&config)?;
+        let plan = DesiredStateApplyPlan::from_node_export_config(&config)?;
         let access = runtime.user_access();
         access
             .transact_write("test.editor.seed", |txn| {

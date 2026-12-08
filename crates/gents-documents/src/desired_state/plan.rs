@@ -69,7 +69,14 @@ pub struct DesiredStateApplyPlan {
 }
 impl DesiredStateApplyPlan {
     pub fn from_pack_config(config: &crate::PackConfig) -> Result<Self> {
-        let bundle = serde_json::to_value(config)?;
+        Self::from_bundle_value(&serde_json::to_value(config)?, false)
+    }
+
+    pub fn from_node_export_config(config: &crate::NodeExportConfig) -> Result<Self> {
+        Self::from_bundle_value(&serde_json::to_value(config)?, true)
+    }
+
+    fn from_bundle_value(bundle: &Value, require_node: bool) -> Result<Self> {
         let mut documents = Vec::new();
         for collection in Collection::ALL {
             let values: Vec<Value> = match collection.dir_name() {
@@ -79,7 +86,14 @@ impl DesiredStateApplyPlan {
                     .cloned()
                     .unwrap_or_default(),
                 None if collection == Collection::Node => {
-                    vec![bundle.get("node").context("pack requires node")?.clone()]
+                    if require_node {
+                        vec![bundle
+                            .get("node")
+                            .context("node export requires node")?
+                            .clone()]
+                    } else {
+                        Vec::new()
+                    }
                 }
                 None => bundle
                     .get(collection.to_string())

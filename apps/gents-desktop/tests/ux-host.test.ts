@@ -125,39 +125,6 @@ describe("buildUxHost: ctx.send", () => {
 });
 
 describe("buildUxHost: bridge verbs", () => {
-  it("calls a pack's .afb plugin under the caller's listing, fields under `request`", async () => {
-    call.mockReset();
-    const host = buildUxHost(
-      appOver(() => ({ output: { tasks: [{ id: "1" }] } })),
-      route,
-    );
-    const output = await host.plugin!("examples/board_pack/board", "board_store", {
-      action: "list",
-    });
-    expect(call).toHaveBeenCalledTimes(1);
-    expect(call).toHaveBeenCalledWith("desktop_plugin_call", {
-      request: {
-        ux: "examples/board_pack/board",
-        name: "board_store",
-        input: { action: "list" },
-      },
-    });
-    expect(output).toEqual({ tasks: [{ id: "1" }] });
-  });
-
-  it("rejects a plugin call the bridge refused", async () => {
-    call.mockReset();
-    const host = buildUxHost(
-      appOver(() => {
-        throw new Error("pack examples/board_pack is not installed");
-      }),
-      route,
-    );
-    await expect(
-      host.plugin!("examples/board_pack/board", "board_store", {}),
-    ).rejects.toThrow("not installed");
-  });
-
   it("opens an external url by `url` and reports a refusal as false", async () => {
     call.mockReset();
     let refuse = false;
@@ -217,7 +184,6 @@ describe("buildUxHost: bridge verbs", () => {
       "notify",
       "onShellChange",
       "os",
-      "plugin",
       "shell",
     ]);
   });

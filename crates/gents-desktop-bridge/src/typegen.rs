@@ -374,7 +374,6 @@ fn export_all(dir: &Path) -> Result<(), String> {
         crate::tauri_commands::e2e::NativeE2eConfig,
         crate::tauri_commands::e2e::NativeE2eStatus,
         crate::tauri_commands::packs::PackInstallRequest,
-        crate::tauri_commands::ux_plugins::PluginCallRequest,
         crate::tauri_commands::ux_plugins::UxDataCallRequest,
         crate::tauri_commands::ux_plugins::UxDataCallKind,
         crate::tauri_commands::ux_plugins::UxDataCallResult,

@@ -116,8 +116,8 @@ permissions = [
 
 [[set]]
 identifier = "ux-plugins-call"
-description = "A ux plugin calling one of its own pack's .afb plugins, or a datastore tool its manifest declares"
-permissions = ["allow-desktop-plugin-call", "allow-desktop-ux-data-call"]
+description = "A page calling a datastore tool its data grants declare"
+permissions = ["allow-desktop-ux-data-call"]
 
 [[set]]
 identifier = "packs-admin"

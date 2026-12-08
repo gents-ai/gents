@@ -28,7 +28,7 @@ use self::browser::{Browser, Cdp, Event};
 use self::report::{Audit, ConsoleEntry, DoorCall, PageStatus, ThemeReport, UxPreviewReport};
 use super::ux_data::{self, UxDataCall};
 use gents_fs_runner::beneath::{Intent, Located};
-use gents_pack::plugin::ux::{self, UxDoor, UxListing, UxModule};
+use gents_pack::plugin::ux::{self, UxListing, UxModule};
 use gents_store::config_client::ConfigAccess;
 
 const AUDIT_JS: &str = include_str!("ux_preview/audit.js");
@@ -75,7 +75,6 @@ impl FromStr for Viewport {
 
 /// What a preview renders against: its node and where its files land.
 pub struct PreviewRequest {
-    pub home: PathBuf,
     pub access: ConfigAccess,
     pub node_did: String,
     pub out: PathBuf,
@@ -85,19 +84,13 @@ pub struct PreviewRequest {
     pub assets: Option<PathBuf>,
 }
 
-/// A plugin ready to preview: an installed listing, or a draft file that
-/// borrows the grants of the installed plugin its module's `id` names.
+/// A page ready to preview: a `Page` document on the node, or a draft `.js`
+/// file that borrows the grants of the `Page` document its module's `id` names.
 pub struct PreviewTarget {
     pub label: String,
     listing: Option<UxListing>,
     file: String,
     module: UxModule,
-}
-
-/// A pack page and a page document declare what they may register and call,
-/// so the frame is told its listing; a dev plugin declares nothing.
-fn carries_grants(listing: &UxListing) -> bool {
-    matches!(listing.door, UxDoor::Pack | UxDoor::Document)
 }
 
 impl PreviewTarget {
@@ -117,34 +110,46 @@ fn declared_plugin_id(listing: &UxListing) -> &str {
     listing.id.rsplit('/').next().unwrap_or(&listing.id)
 }
 
-pub(crate) fn listing_named(home: &Path, id: &str) -> Result<Option<UxListing>> {
-    Ok(ux::list(home)?
-        .into_iter()
-        .find(|listing| listing.id == id || declared_plugin_id(listing) == id))
+fn normalize_page_listing_id(id: &str) -> Option<String> {
+    if ux::page::page_id(id).is_some() {
+        Some(id.to_owned())
+    } else if gents_documents::is_snake_case_name(id) {
+        Some(ux::page::listing_id(id))
+    } else {
+        None
+    }
 }
 
-/// Resolves `target` (a listing id, a plugin's bare name or a `plugin.js`
-/// path) and produces its module; `run_afb` runs a pack's `.afb` producer as
-/// in [`ux::resolve_module`].
-pub async fn resolve_target<F, Fut>(home: &Path, target: &str, run_afb: F) -> Result<PreviewTarget>
-where
-    F: FnOnce(String, String) -> Fut,
-    Fut: std::future::Future<Output = Result<Value>>,
-{
-    if let Some(listing) = listing_named(home, target)? {
-        let module = ux::resolve_module(home, &listing, run_afb).await?;
-        return Ok(PreviewTarget {
-            label: listing.id.clone(),
-            file: listing.file.clone(),
-            listing: Some(listing),
-            module,
-        });
+async fn page_listing_named(
+    access: &ConfigAccess,
+    node_did: &str,
+    id: &str,
+) -> Result<Option<UxListing>> {
+    let Some(listing_id) = normalize_page_listing_id(id) else {
+        return Ok(None);
+    };
+    ux::page::find_optional(access, node_did, &listing_id)
+        .await?
+        .map(|page| ux::page::listing(&page))
+        .transpose()
+}
+
+/// Resolves `target` (a `page/<id>` listing id, a page's snake_case id, or a
+/// local `.js` path) into a [`PreviewTarget`].
+pub async fn resolve_target(
+    access: &ConfigAccess,
+    node_did: &str,
+    target: &str,
+) -> Result<PreviewTarget> {
+    if let Some(listing_id) = normalize_page_listing_id(target) {
+        if let Some(page) = ux::page::find_optional(access, node_did, &listing_id).await? {
+            return PreviewTarget::page(&page);
+        }
     }
     let path = Path::new(target);
     anyhow::ensure!(
         path.is_file(),
-        "no ux plugin {target:?} under {} and no such file; `ux list` names the installed plugins, or pass the path to a plugin.js",
-        home.display()
+        "no page {target:?} on node {node_did} and no such file; pass `page/<id>` or the path to a page.js"
     );
     draft_target(&Located::at(path, Intent::Existing)?)
 }
@@ -184,7 +189,6 @@ fn assets_dir(assets: Option<&Path>) -> Result<PathBuf> {
 
 /// Everything the page asks of the runtime, for one preview.
 struct Door {
-    home: PathBuf,
     access: ConfigAccess,
     node_did: String,
     target: PreviewTarget,
@@ -208,11 +212,6 @@ struct BindRequest {
     id: String,
 }
 
-#[derive(Deserialize)]
-struct PluginRequest {
-    name: String,
-}
-
 fn parse<'a, T>(body: &'a str, verb: &str) -> Result<T>
 where
     T: Deserialize<'a>,
@@ -223,10 +222,7 @@ where
 impl Door {
     fn binding(listing: Option<&UxListing>) -> (Option<String>, Value) {
         match listing {
-            Some(listing) => (
-                carries_grants(listing).then(|| listing.id.clone()),
-                json!(listing.contributes),
-            ),
+            Some(listing) => (Some(listing.id.clone()), json!(listing.contributes)),
             None => (None, Value::Null),
         }
     }
@@ -273,14 +269,14 @@ impl Door {
     }
 
     fn pinned_ux(&self) -> Result<String> {
-        if let Some(listing) = self.target.listing.as_ref().filter(|l| carries_grants(l)) {
+        if let Some(listing) = self.target.listing.as_ref() {
             return Ok(listing.id.clone());
         }
         self.bound
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-            .context("preview has no bound UX listing")
+            .context("preview has no bound Page listing")
     }
 
     fn verify_pinned(&self, ux: &str, node_did: &str) -> Result<()> {
@@ -301,16 +297,14 @@ impl Door {
         self.verify_pinned(&call.ux, &call.node_did)?;
         let surfaces = self
             .surfaces
-            .get_or_try_init(|| {
-                ux_data::surfaces(&self.home, &self.access, &call.ux, &call.node_did)
-            })
+            .get_or_try_init(|| ux_data::surfaces(&self.access, &call.ux, &call.node_did))
             .await?;
         anyhow::ensure!(
             is_allowed_preview_tool(surfaces, &call.surface, &call.tool),
             "non-query tool {:?} does not run in preview",
             call.tool
         );
-        ux_data::call_query(&self.home, &self.access, call).await
+        ux_data::call_query(&self.access, call).await
     }
 
     async fn dispatch(&self, verb: &str, body: &str) -> Result<Value> {
@@ -318,7 +312,7 @@ impl Door {
             "target" => Ok(self.target()),
             "bind" => {
                 let request: BindRequest = parse(body, verb)?;
-                if let Some(pinned) = self.target.listing.as_ref().filter(|l| carries_grants(l)) {
+                if let Some(pinned) = self.target.listing.as_ref() {
                     anyhow::ensure!(
                         request.id == pinned.id,
                         "preview UX mismatch: cannot bind {:?} when target is {:?}",
@@ -326,7 +320,7 @@ impl Door {
                         pinned.id
                     );
                 }
-                let listing = listing_named(&self.home, &request.id)?;
+                let listing = page_listing_named(&self.access, &self.node_did, &request.id).await?;
                 let (listing, declared) = Self::binding(listing.as_ref());
                 let mut bound = self.bound.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(existing) = bound.as_deref() {
@@ -350,13 +344,7 @@ impl Door {
             "data/surfaces" => {
                 let request: SurfacesRequest = parse(body, verb)?;
                 self.verify_pinned(&request.ux, &request.node_did)?;
-                ux_data::surfaces(&self.home, &self.access, &request.ux, &request.node_did).await
-            }
-            "plugin" => {
-                let request: PluginRequest = parse(body, verb)?;
-                let refusal = Err(anyhow!("ctx.plugin does not run in preview"));
-                self.record("<plugin>", &request.name, Value::Null, &refusal);
-                refusal
+                ux_data::surfaces(&self.access, &request.ux, &request.node_did).await
             }
             other => bail!("unknown preview door {other:?}"),
         }
@@ -764,13 +752,8 @@ async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxP
         .with_context(|| format!("creating {}", request.out.display()))?;
     let label = target.label.clone();
     let file = target.file.clone();
-    let listing = target
-        .listing
-        .as_ref()
-        .filter(|l| carries_grants(l))
-        .map(|l| l.id.clone());
+    let listing = target.listing.as_ref().map(|l| l.id.clone());
     let door = Arc::new(Door {
-        home: request.home.clone(),
         access: request.access.clone(),
         node_did: request.node_did.clone(),
         target,
@@ -832,44 +815,13 @@ mod tests {
         (home, file)
     }
 
-    async fn no_afb(_: String, _: String) -> Result<Value> {
-        bail!("no afb here")
-    }
-
-    #[tokio::test]
-    async fn a_path_previews_as_a_draft_with_its_stylesheet() {
-        let (home, file) = draft_home();
-        let target = resolve_target(home.path(), file.to_str().unwrap(), no_afb)
-            .await
-            .unwrap();
+    #[test]
+    fn a_path_previews_as_a_draft_with_its_stylesheet() {
+        let (_home, file) = draft_home();
+        let target = draft_target(&Located::at(&file, Intent::Existing).unwrap()).unwrap();
         assert!(target.listing.is_none());
         assert_eq!(target.module.css.as_deref(), Some(".a {}"));
         assert_eq!(target.file, file.canonicalize().unwrap().to_string_lossy());
-    }
-
-    #[tokio::test]
-    async fn an_unknown_target_names_both_forms() {
-        let (home, _) = draft_home();
-        let error = resolve_target(home.path(), "nope", no_afb)
-            .await
-            .err()
-            .unwrap()
-            .to_string();
-        assert!(error.contains("no ux plugin \"nope\""), "{error}");
-        assert!(error.contains("plugin.js"), "{error}");
-    }
-
-    #[tokio::test]
-    async fn a_dev_plugin_resolves_by_its_listing_name() {
-        let home = tempfile::tempdir().unwrap();
-        let dev = home
-            .path()
-            .join(gents_store::local::home::UX_PLUGINS_DIR_NAME)
-            .join("hello");
-        std::fs::create_dir_all(&dev).unwrap();
-        std::fs::write(dev.join(ux::DEV_ENTRY), "export default {}").unwrap();
-        let target = resolve_target(home.path(), "hello", no_afb).await.unwrap();
-        assert_eq!(target.label, "hello");
     }
 
     #[test]

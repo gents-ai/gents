@@ -10,7 +10,6 @@
   "tags": [
     "fixture"
   ],
-  "kind": "documents",
   "assets": [
     "README.md",
     "agents/fixture_dependent/system_prompt.md",

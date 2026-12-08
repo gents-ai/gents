@@ -4,6 +4,7 @@ import type {
   PackInstallReport,
   PackReviewDocument,
 } from "@source-inc/gents-desktop-client";
+import type { UxPluginRecord } from "@/contrib/plugins-store";
 import type { NodeView } from "../../../hooks/fleetStore";
 import { packOrigin } from "../agent/ListDetail";
 import { nodeDocuments, PACK_KINDS, type PackItem } from "../agent/packContents";
@@ -30,9 +31,11 @@ const itemOf = (d: PackReviewDocument): PackItem => ({
   ...(d.tools?.length ? { detail: toolsOf(d.tools) } : {}),
 });
 
-const kinds = new Set<string>(
-  [...PACK_KINDS, ...REVIEW_KINDS].map((k) => k.collection),
-);
+/* a page is counted with the plugins a pack installs (`previewPlugins`) */
+const kinds = new Set<string>([
+  ...[...PACK_KINDS, ...REVIEW_KINDS].map((k) => k.collection),
+  "Page",
+]);
 
 /** What a pack would add, by the kinds people look for, from the documents
     its preview reports: the kinds its page shows, then the kinds only a
@@ -62,6 +65,18 @@ export type PackOverlap = {
   owner: string | null;
 };
 
+/** The node's page documents, from this window's listing of that node: the
+    node's own view carries none. */
+function pageDocuments(
+  node: NodeView,
+  records: Readonly<Record<string, UxPluginRecord>>,
+) {
+  const items = Object.values(records)
+    .filter((r) => r.door === "document" && r.scope === `${node.nodeDid}/page/${r.id}`)
+    .map((r) => ({ id: r.id, name: r.name, origin: r.pack ?? null }));
+  return { collection: "Page", one: "page", items };
+}
+
 /** The documents a preview would write that the node already has under the
     same id, other than ones this pack installed: one someone made is taken
     over and replaced, and one another pack installed refuses the install.
@@ -71,20 +86,30 @@ export function overlapsOf(
   documents: readonly PackReviewDocument[],
   node: NodeView,
   pack: string,
+  records: Readonly<Record<string, UxPluginRecord>>,
 ): PackOverlap[] {
-  const existing = nodeDocuments(node);
+  const existing = [
+    ...nodeDocuments(node).map(({ collection, one, items }) => ({
+      collection,
+      one,
+      items: items.map(({ id, name, tags }) => ({
+        id,
+        name,
+        origin: packOrigin(tags),
+      })),
+    })),
+    pageDocuments(node, records),
+  ];
   return documents.flatMap((d) => {
     const kind = existing.find((k) => k.collection === d.collection);
     const doc = kind?.items.find((item) => item.id === d.id);
-    if (!kind || !doc) return [];
-    const origin = packOrigin(doc.tags);
-    if (origin === pack) return [];
+    if (!kind || !doc || doc.origin === pack) return [];
     return [
       {
         key: `${d.collection}:${doc.id}`,
         kind: kind.one,
         name: doc.name,
-        owner: origin,
+        owner: doc.origin,
       },
     ];
   });
@@ -103,7 +128,10 @@ export function previewPlugins(report: PackInstallReport): {
           )
           .filter((n): n is string => typeof n === "string")
       : [];
-  return { plugins: names(report.installed_plugins), pages: names(report.ux_plugins) };
+  const pages = (report.documents ?? [])
+    .filter((d) => d.collection === "Page")
+    .map((d) => d.name ?? d.id ?? "Page");
+  return { plugins: names(report.installed_plugins), pages };
 }
 
 /** The folder on this node a pack's agents would work in, from its preview.

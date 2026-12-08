@@ -2,15 +2,16 @@ use super::super::DesiredStateManifest;
 use super::{automation, projection, tooling};
 
 pub(crate) fn validate_manifest(manifest: &DesiredStateManifest, errors: &mut Vec<String>) {
-    let plan =
-        gents_documents::DesiredStateApplyPlan::from_pack_config(manifest).and_then(|plan| {
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(manifest).and_then(
+        |plan| {
             gents_documents::ConfigReferences::from_documents(
                 &manifest.node.node_did,
                 plan.documents()
                     .iter()
                     .map(|doc| (doc.collection, doc.add.clone())),
             )
-        });
+        },
+    );
     if let Err(error) = plan {
         errors.push(format!("{error:#}"));
         return;

@@ -73,7 +73,6 @@ pub fn command_inventory() -> Vec<CommandContract> {
         ("desktop_plugin_approval_decide", "allowed-dirs-admin"),
         ("desktop_ux_plugins_list", "ux-plugins-read"),
         ("desktop_ux_plugin_source", "ux-plugins-read"),
-        ("desktop_plugin_call", "ux-plugins-call"),
         ("desktop_ux_data_surfaces", "ux-plugins-read"),
         ("desktop_ux_data_watch", "ux-plugins-read"),
         ("desktop_ux_data_unwatch", "ux-plugins-read"),
@@ -497,7 +496,6 @@ mod tests {
             // nothing of the operator's, so it reads
             ("desktop_ux_plugins_list", "read"),
             ("desktop_ux_plugin_source", "read"),
-            ("desktop_plugin_call", "mutate"),
             ("desktop_ux_data_surfaces", "read"),
             ("desktop_ux_data_watch", "read"),
             ("desktop_ux_data_unwatch", "read"),

@@ -546,7 +546,7 @@ fn write_files(
     }
     interpolate::escape_values(&mut entry);
     entry["cases"] = json!(references);
-    let config = json!({"node": {}, "eval_definitions": [entry]});
+    let config = json!({"eval_definitions": [entry]});
     let mut bytes = serde_json::to_vec_pretty(&config)?;
     bytes.push(b'\n');
     files.insert(CONFIG.to_owned(), bytes);
@@ -565,7 +565,6 @@ fn write_files(
         ),
         "authors": [GENERATED_BY],
         "tags": ["eval"],
-        "kind": "documents",
         "assets": files.keys().collect::<Vec<_>>(),
         "config": CONFIG,
     });
@@ -672,11 +671,25 @@ async fn admit_caller(home: &mut EmbeddedHome, host: &dyn WriteHost) -> Result<C
 }
 
 async fn install_and_read_back(access: &ConfigAccess, owner: &str, loaded: &Loaded) -> Result<()> {
+    let node_record: gents_documents::Node = serde_json::from_value(json!({ "node_did": owner }))?;
+    let node_value = serde_json::to_value(&node_record)?;
+    let node_plan = DesiredStateApplyPlan::new(vec![gents_documents::DesiredStateApplyDocument {
+        collection: Collection::Node,
+        add: node_value.clone(),
+        update: node_value,
+    }])?;
     let plan = DesiredStateApplyPlan::from_pack_config(&loaded.config)?;
     access
         .transact_write("eval.init.round_trip", |txn| {
+            let node_plan = &node_plan;
             let plan = &plan;
             Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    node_plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await?;
                 apply_desired_state_plan(
                     txn,
                     plan,

@@ -363,7 +363,7 @@ pub fn inspect_documents_release_locked(
     let mut non_documents = Vec::new();
     for node in spec.nodes() {
         if let Some(record) = super::read_home_install(home, &node.pack)? {
-            if record.kind != super::PackKind::Documents {
+            if !record.has_documents {
                 non_documents.push(record.coordinate);
             } else {
                 let (namespace, _) = super::registry::split_pack_coordinate(&node.pack);
@@ -547,10 +547,7 @@ fn release_documents_node_locked(
 ) -> Result<Vec<InstalledPackPlugin>> {
     digests.extend(node.digests.iter().cloned());
     let released = match super::read_home_install(home, &node.pack)? {
-        Some(record)
-            if record.kind == super::PackKind::Documents
-                && node.digests.contains(&record.digest) =>
-        {
+        Some(record) if record.has_documents && node.digests.contains(&record.digest) => {
             let mut to_release = node.plugins.clone();
             for plugin in &record.plugins {
                 if !to_release.iter().any(|existing| {

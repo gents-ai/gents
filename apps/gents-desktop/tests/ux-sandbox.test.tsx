@@ -46,10 +46,6 @@ const host: UxHost = {
     selectedSessionId: () => "s1",
     send: async (content) => void calls.push({ verb: "send", args: [content] }),
   },
-  plugin: async (listing, name, input) => {
-    calls.push({ verb: "plugin", args: [listing, name, input] });
-    return { echoed: input };
-  },
   data: {
     call: async (listing, nodeDid, surface, tool, args) => {
       calls.push({ verb: "data.call", args: [listing, nodeDid, surface, tool, args] });
@@ -78,7 +74,6 @@ function Page({ ctx }) {
   return jsxs('div', { children: [
     jsx('input', { 'data-testid': 'draft', value: draft, onChange: (e) => setDraft(e.target.value) }),
     jsx('button', { 'data-testid': 'load', onClick: () => ctx.data.call('board', 'list_tasks', { limit: 5 }).then((r) => setRows(r.output.rows)) }),
-    jsx('button', { 'data-testid': 'call', onClick: () => ctx.plugin('store', { action: 'list' }) }),
     jsx('button', { 'data-testid': 'toast', onClick: () => toast.success('saved') }),
     jsx('button', { 'data-testid': 'remember', onClick: () => ctx.storage.set('seen', 3) }),
     jsx('p', { 'data-testid': 'rows', children: rows ? rows.map((r) => r.title).join(',') : 'none' }),
@@ -437,14 +432,6 @@ export default { id: 'board', register(ctx) { ctx.register({ id: 'page', area: P
       args: ["acme/kit/board", "did:key:a", "board", "list_tasks", { limit: 5 }],
     });
     expect(mount.querySelector("[data-testid=rows]")).toHaveTextContent("a task");
-
-    /* the pack verb: the listing is the host's, never the message's */
-    fireEvent.click(mount.querySelector("[data-testid=call]")!);
-    await settle();
-    expect(calls).toContainEqual({
-      verb: "plugin",
-      args: ["acme/kit/board", "store", { action: "list" }],
-    });
 
     /* storage writes land in the shell's storage under the plugin's namespace */
     fireEvent.click(mount.querySelector("[data-testid=remember]")!);

@@ -840,7 +840,7 @@ wait"#
             });
             let manifest = serde_json::json!({
                 "manifest_version":1,"namespace":"test","name":"capacity","version":"1.0.0",
-                "description":"test","authors":["test"],"tags":[],"kind":"plugins",
+                "description":"test","authors":["test"],"tags":[],
                 "assets":["README.md","plugins/plugin.afb"],"plugins":[declaration]
             });
             std::fs::write(
@@ -947,7 +947,6 @@ wait"#
             "description": "test",
             "authors": ["test"],
             "tags": [],
-            "kind": "plugins",
             "assets": ["README.md", "plugins/plugin.afb"],
             "plugins": [declaration]
         });
@@ -1091,7 +1090,6 @@ wait"#
                 "description": "test",
                 "authors": ["test"],
                 "tags": [],
-                "kind": "plugins",
                 "assets": ["README.md", "plugins/plugin.afb"],
                 "plugins": [declaration]
             });

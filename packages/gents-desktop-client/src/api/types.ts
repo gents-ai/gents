@@ -140,7 +140,6 @@ import type {
   PluginApprovalRequest,
 } from "../types/hostAccess.js";
 import type {
-  PackPluginCallRequest,
   UxDataCallRequest,
   UxDataCallResult,
   UxDataSurfacesRequest,
@@ -540,9 +539,6 @@ export type DesktopApiAdapter = {
     id: string,
     nodeDid?: string | null,
   ) => Promise<UxPluginSource>;
-  callPackPlugin: (
-    request: PackPluginCallRequest,
-  ) => Promise<{ output: unknown }>;
   callUxData: (request: UxDataCallRequest) => Promise<UxDataCallResult>;
   watchUxData?: (
     request: UxDataCallRequest,
@@ -591,7 +587,6 @@ export type HostAccessCommand =
 export type UxPluginCommand =
   | "listUxPlugins"
   | "readUxPluginSource"
-  | "callPackPlugin"
   | "callUxData"
   | "listUxDataSurfaces";
 

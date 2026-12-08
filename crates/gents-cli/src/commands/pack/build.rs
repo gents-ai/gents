@@ -71,7 +71,6 @@ mod tests {
             "description": "A pack that is nothing but capabilities",
             "authors": ["gents-ai contributors"],
             "tags": ["plugins"],
-            "kind": "plugins",
             "assets": ["README.md", plugin["artifact"]],
             "plugins": [plugin],
         });
@@ -90,7 +89,6 @@ mod tests {
             &dir,
             "format_check",
             &crate::cli::PackScaffoldArgs {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(crate::cli::PackTemplate::PluginTool),
                 language: None,
