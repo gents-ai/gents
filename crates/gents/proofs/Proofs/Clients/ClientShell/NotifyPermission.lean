@@ -30,9 +30,10 @@ inductive Due where
 /-- `supported`: the platform can show system notifications at all (not on
 phones or tablets). `offered`: this device already offered to turn them on.
 
-External premise: off macOS the desktop shell reads a system denial as not
-yet asked, so `offered` is what keeps a denied device from being offered
-again. -/
+External premise: Not now leaves the system unasked, and a browser whose own
+prompt was dismissed still reports `default`, so the permission alone cannot
+tell an offer the person turned down from one never made; `offered` is what
+keeps either from being offered again. -/
 def notifyDue (supported : Bool) (permission : Permission) (offered : Bool) : Due :=
   if !supported then .drop
   else match permission with

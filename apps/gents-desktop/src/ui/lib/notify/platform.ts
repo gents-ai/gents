@@ -8,12 +8,12 @@ import {
   postNotification,
   requestNotifications,
 } from "../../../lib/nativeShell";
-import { isMobileTauriShell } from "../../../lib/shellPlatform";
+import { isMacTauriShell, isMobileTauriShell } from "../../../lib/shellPlatform";
 import { IN_DESKTOP, IS_MAC } from "@/screens/shortcutKeys";
 
 export type NotifyPermission = "granted" | "denied" | "default";
 
-export const SYSTEM_BLOCKED = IS_MAC
+export const SYSTEM_BLOCKED = isMacTauriShell()
   ? "Notifications are turned off for Gents. To allow them, open System Settings, choose Notifications, then Gents, and turn on Allow notifications."
   : "Notifications are turned off for Gents. To allow them, turn them on for Gents in your system's notification settings.";
 

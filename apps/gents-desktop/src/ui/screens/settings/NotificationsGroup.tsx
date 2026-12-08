@@ -6,9 +6,9 @@ import {
   type NotifyPermission,
 } from "@/lib/notify/platform";
 import type { NotifyKind } from "@/lib/notify/events";
-import { turnOn } from "@/lib/notify/permission";
-import { IS_MAC } from "@/screens/shortcutKeys";
+import { showNotificationsOn, turnOn } from "@/lib/notify/permission";
 import { openNotificationSettings } from "../../../lib/nativeShell";
+import { isMacTauriShell } from "../../../lib/shellPlatform";
 import { errorText } from "../../../lib/errorText";
 import { notifierKey } from "@/contrib/activate";
 import { useUxPluginRecords, type UxPluginRecord } from "@/contrib/plugins-store";
@@ -41,7 +41,7 @@ const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
   },
 ];
 
-const TEST_SENT = IS_MAC
+const TEST_SENT = isMacTauriShell()
   ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
   : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
 
@@ -157,15 +157,10 @@ function AppNotifications({
   const [test, setTest] = useState<{ sent: true } | { failed: string } | null>(null);
   const sendTest = () => {
     setTest(null);
-    notifyPlatform
-      .show({
-        title: "Notifications are on",
-        body: "The app tells you here when a session finishes or needs you.",
-      })
-      .then(
-        () => setTest({ sent: true }),
-        (error: unknown) => setTest({ failed: errorText(error) }),
-      );
+    showNotificationsOn(notifyPlatform).then(
+      () => setTest({ sent: true }),
+      (error: unknown) => setTest({ failed: errorText(error) }),
+    );
   };
   return (
     <Group title="Notifications">
@@ -184,7 +179,7 @@ function AppNotifications({
             Turn on
           </Button>
         )}
-        {permission === "denied" && IS_MAC && (
+        {permission === "denied" && isMacTauriShell() && (
           <Button
             variant="outline"
             size="sm"

@@ -26,6 +26,14 @@ export function asksSystem(
   return supported && permission === "default" && turnOn;
 }
 
+/** The notice that says the app's notifications reach this device: Settings'
+    test, and the answer to Turn on once the system allows them. */
+export const showNotificationsOn = (platform: Pick<NotifyPlatform, "show">) =>
+  platform.show({
+    title: "Notifications are on",
+    body: "The app tells you here when a session finishes or needs you.",
+  });
+
 /** The person pressed Turn on: asks the system where it hasn't answered yet,
     and settles with its answer. */
 export async function turnOn(

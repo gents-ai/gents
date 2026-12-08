@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { flag, notifyKinds, notifyOffered, preferences } from "@/preferences";
 import { navigate, type Route } from "../router";
 import { changesBetween, type NotifyEvent, type NotifyKind } from "./events";
-import { notifyDue, turnOn } from "./permission";
+import { errorText } from "../../../lib/errorText";
+import { notifyDue, showNotificationsOn, turnOn } from "./permission";
 import { notifyPlatform, type Notice, type NotifyPlatform } from "./platform";
 
 /* what arrives together is told together: a quiet gap closes a burst, and
@@ -39,6 +40,8 @@ export type NotifyDeps = {
   /** offers in the app to turn the system's notifications on, saying what
       was missed; only `turnOn` asks the system */
   askOffer: (missed: Notice, turnOn: () => void) => void;
+  /** says in the app that something the person asked for failed */
+  failed: (message: string) => void;
 };
 
 const defaults = (): NotifyDeps => ({
@@ -59,13 +62,14 @@ const defaults = (): NotifyDeps => ({
   offered: notifyOffered,
   markOffered: () => preferences.markNotifyOffered(),
   askOffer: (missed, turnOn) =>
-    void toast("Get notified when a session finishes?", {
+    void toast("Get notified when a session finishes or needs you?", {
       id: "notify-permission-offer",
       description: missed.title,
       duration: Infinity,
       action: { label: "Turn on", onClick: turnOn },
       cancel: { label: "Not now", onClick: () => {} },
     }),
+  failed: (message) => void toast.error(message),
 });
 
 const COUNTED: Record<NotifyKind, (n: number) => string> = {
@@ -138,19 +142,26 @@ export function watchNotifications(
       .then((permission) =>
         notifyDue(deps.platform.supported, permission, deps.offered()),
       );
+  const pressedTurnOn = () =>
+    void turnOn(deps.platform).then(
+      (now) => {
+        if (now !== "granted") return;
+        void showNotificationsOn(deps.platform).catch((error: unknown) =>
+          deps.failed(`Couldn't show a notification: ${errorText(error)}`),
+        );
+      },
+      (error: unknown) =>
+        deps.failed(`Couldn't turn on notifications: ${errorText(error)}`),
+    );
+  const offer = (notice: Notice) => {
+    deps.markOffered();
+    deps.askOffer(notice, pressedTurnOn);
+  };
   const stopOffering = deps.onFocus(() => {
     const notice = missed;
     missed = null;
     if (!notice) return;
-    void due().then((now) => {
-      if (now !== "offer") return;
-      deps.markOffered();
-      deps.askOffer(notice, () =>
-        turnOn(deps.platform).catch((error: unknown) =>
-          console.warn("notifications not turned on", error),
-        ),
-      );
-    }, notShown);
+    void due().then((now) => now === "offer" && offer(notice), notShown);
   });
 
   const onScreen = (e: NotifyEvent) => {
@@ -167,7 +178,9 @@ export function watchNotifications(
     const notices = noticesFor(events);
     if (notices.length === 0) return;
     void due().then((now) => {
-      if (now === "offer") missed = notices[0]!;
+      /* the person may have come back while the permission was read */
+      if (now === "offer" && deps.focused()) offer(notices[0]!);
+      else if (now === "offer") missed = notices[0]!;
       if (now !== "tell") return;
       for (const notice of notices) void teller.tell(notice).catch(notShown);
     }, notShown);
