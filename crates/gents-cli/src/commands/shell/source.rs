@@ -7,6 +7,7 @@ use chrono::{DateTime, Local, Utc};
 use gents_observe::client_file_review::tool_file_changes_on;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView};
 use gents_observe::client_projection::canonical_output::CanonicalLiveText;
+use gents_observe::client_projection::observe::{ObservedStore, ObservedStores};
 use gents_observe::client_projection::query::{
     load_node_snapshot_on, load_session_compaction_entries_on, load_session_live_text_on,
     load_session_transcript_window_on, TranscriptWindow,
@@ -97,6 +98,7 @@ pub(super) async fn run(
     let (watching, mut watched) = mpsc::unbounded_channel();
     let mut source = Source::new(updates, work, home, runtime.clone(), watching);
     source.principal = node.did.clone();
+    source.store = ObservedStores::new().ensure(&source.principal);
     source.node = node;
     source.local = local;
     source.tree = tree;
@@ -146,10 +148,12 @@ pub(super) async fn run(
         source.tell(Update::Notice(chat_not_live(&error)));
     }
     match load_node_snapshot_on(&work.access(), &source.principal).await {
-        Ok(store) => source.store = Arc::new(store),
+        Ok(store) => {
+            source.store.replace_snapshot(store);
+        }
         Err(error) => source.tell(Update::Notice(format!("{error:#}"))),
     }
-    source.listed = items::sessions(&source.store, &source.principal, today());
+    source.listed = items::sessions(&source.store.snapshot(), &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
@@ -761,7 +765,7 @@ struct Source {
     reading_agents: bool,
     agents_again: bool,
     /// The node's sessions and requests as last read, which the running turns are found in.
-    store: Arc<ClientStore>,
+    store: Arc<ObservedStore>,
     /// The sessions list last told.
     listed: Vec<Session>,
     /// The chat collections whose subscription is open.
@@ -851,7 +855,7 @@ impl Source {
             readiness_live: false,
             reading_agents: false,
             agents_again: false,
-            store: Arc::default(),
+            store: ObservedStores::new().ensure(""),
             listed: Vec::new(),
             chat_live: RapidHashSet::new(),
             chatting: false,
@@ -2030,7 +2034,7 @@ impl Source {
             next: chat.next,
         });
         let asking = asking.collect();
-        let (node, observed) = (self.principal.clone(), self.store.clone());
+        let (node, observed) = (self.principal.clone(), self.store.snapshot());
         let (edits, done) = (self.edits.clone(), self.watching.clone());
         self.spawn(async move {
             let read = read_chat(work, node, stale, subscribe, observed, asking, edits).await;
@@ -2051,7 +2055,7 @@ impl Source {
         }
         match read.store {
             Some(Ok(store)) => {
-                self.store = Arc::new(store);
+                self.store.replace_snapshot(store);
                 self.tell_sessions();
                 self.tell_mailbox();
                 self.tell_turns();
@@ -2111,7 +2115,7 @@ impl Source {
 
     /// The sessions list, when it changed.
     fn tell_sessions(&mut self) {
-        let listed = items::sessions(&self.store, &self.principal, today());
+        let listed = items::sessions(&self.store.snapshot(), &self.principal, today());
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
@@ -2120,7 +2124,12 @@ impl Source {
 
     /// The mailbox list, when it differs from what the shell was last told.
     fn tell_mailbox(&mut self) {
-        let list = work::mailbox(&self.mailbox, &self.principal, &self.store, today());
+        let list = work::mailbox(
+            &self.mailbox,
+            &self.principal,
+            &self.store.snapshot(),
+            today(),
+        );
         if self.told_mailbox.as_ref() != Some(&list) {
             self.told_mailbox = Some(list.clone());
             self.tell(Update::Mailbox(list));
@@ -2130,13 +2139,14 @@ impl Source {
     /// Each open session's turn that ended, with why when it failed, then any that started.
     fn tell_turns(&mut self) {
         let mut told = Vec::new();
+        let store = self.store.snapshot();
         for (session, chat) in &mut self.chats {
-            let now = turn_of(&self.store, &self.principal, &self.interrupted, session);
+            let now = turn_of(&store, &self.principal, &self.interrupted, session);
             if chat.turn == now {
                 continue;
             }
             if let Some(turn) = chat.turn.take() {
-                let failed = failure(&self.store, &turn);
+                let failed = failure(&store, &turn);
                 let session = session.clone();
                 told.push(Update::TurnEnded { session, turn });
                 told.extend(failed.map(Update::Notice));
@@ -2234,10 +2244,13 @@ impl Source {
         };
         let access = work.access();
         match load_node_snapshot_on(&access, &self.principal).await {
-            Ok(store) => self.store = Arc::new(store),
+            Ok(store) => {
+                self.store.replace_snapshot(store);
+            }
             Err(error) => return self.tell(Update::Notice(format!("{error:#}"))),
         }
-        let listed = self.store.sessions.iter();
+        let observed = self.store.snapshot();
+        let listed = observed.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
         let found = listed.find(|row| row.session_id == session);
         let kept = self
@@ -2257,7 +2270,7 @@ impl Source {
             transcripts: true,
         };
         let node = &self.principal;
-        let read = read_session(&access, node, &self.store, asked, every, &self.edits).await;
+        let read = read_session(&access, node, &observed, asked, every, &self.edits).await;
         let transcript = match read.transcript {
             Some(Ok(transcript)) => transcript,
             Some(Err(error)) => return self.tell(Update::Notice(error)),
@@ -2267,7 +2280,7 @@ impl Source {
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
-        let turn = turn_of(&self.store, &self.principal, &self.interrupted, &session);
+        let turn = turn_of(&observed, &self.principal, &self.interrupted, &session);
         let chat = self.chats.entry(session.clone()).or_default();
         chat.opened += 1;
         chat.requester = requester;
