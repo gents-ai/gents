@@ -98,6 +98,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
     if manifest.has_documents() {
         match load_config(&archive) {
             Ok(config) => {
+                check_non_portable_plugin_pins(&config.documents, &manifest, &mut report.problems);
                 if config
                     .documents
                     .event_sources
@@ -290,6 +291,31 @@ fn check_pack_pages(dir: &RootDir, manifest: &PackManifest, problems: &mut Vec<S
             }
         }
         Err(error) => problems.push(format!("{error:#}")),
+    }
+}
+
+/// Rejects `node/*` plugin coordinates in `pack_config.json` `tools[].integrations.plugins`:
+/// a source-built `node/NAME` plugin exists only on the authoring node and is not portable.
+fn check_non_portable_plugin_pins(
+    config: &gents_documents::PackConfig,
+    manifest: &PackManifest,
+    problems: &mut Vec<String>,
+) {
+    let prefix = format!("{}/", gents_documents::PLUGIN_SOURCE_NAMESPACE);
+    for tools in &config.tools {
+        for plugin in tools
+            .integrations
+            .as_ref()
+            .and_then(|integrations| integrations.plugins.as_deref())
+            .unwrap_or_default()
+        {
+            if let Some(name) = plugin.plugin.strip_prefix(&prefix) {
+                problems.push(format!(
+                    "tools {:?} selects non-portable plugin {:?}; bundle it via pack export --plugin-source {name} or manifest.json plugins and select {}/{name}",
+                    tools.tools_id, plugin.plugin, manifest.metadata.namespace
+                ));
+            }
+        }
     }
 }
 
@@ -732,5 +758,35 @@ mod tests {
             report.problems
         );
         assert_eq!(report.pack, None);
+    }
+
+    #[tokio::test]
+    async fn pack_check_rejects_node_namespace_plugin_pin() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_page_pack(&dir);
+        let path = dir.join("pack_config.json");
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        config["tools"] = serde_json::json!([{
+            "tools_id": "worker-tools",
+            "integrations": {
+                "plugins": [{
+                    "plugin": "node/order_total"
+                }]
+            }
+        }]);
+        std::fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(
+            report.problems.iter().any(|problem| {
+                problem.contains("node/order_total")
+                    && problem.contains("--plugin-source order_total")
+                    && problem.contains("acme/order_total")
+            }),
+            "{:#?}",
+            report.problems
+        );
     }
 }

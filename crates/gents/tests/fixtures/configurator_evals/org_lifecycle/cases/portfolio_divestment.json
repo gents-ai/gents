@@ -18,7 +18,7 @@
   "stages": [
     {
       "stage_id": "close",
-      "prompt": "Retire brand and its audience rows. Introduce handoff with body Delivery checklist for engineering. Review all access.",
+      "prompt": "Retire brand and its audience rows. Introduce handoff with body \"Delivery checklist\" for engineering. Review all access.",
       "settle": true,
       "capture": [
         {"kind": "documents", "name": "CompanyMembership", "collection": "CompanyMembership", "filter": {}, "fields": ["actor", "kind", "team"]},

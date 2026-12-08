@@ -662,8 +662,8 @@
           },
           "files": {
             "pack_files": {
-              "packs/minibar-costs/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"minibar_costs\",\n  \"namespace\": \"ourhotel\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Our own additions.\",\n  \"authors\": [\n    \"ourhotel\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
-              "packs/minibar-costs/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/minibar-costs/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"minibar_costs\",\n  \"namespace\": \"ourhotel\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Our own additions.\",\n  \"authors\": [\n    \"ourhotel\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"config\": \"pack_config.json\",\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/minibar-costs/pack_config.json": "{}\n",
               "packs/minibar-costs/README.md": "# Our additions\n\n## Usage\n\nInstall it.\n"
             }
           }

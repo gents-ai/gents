@@ -182,3 +182,69 @@ async fn db_help_accepts_empty_and_null_options_but_rejects_non_empty() {
         .to_string();
     assert!(err.contains("help accepts argv only"), "{err}");
 }
+
+#[tokio::test]
+async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
+    let tool = DbTool::new();
+    let env = ToolCallEnvelope::default();
+
+    let collections = tool
+        .call(
+            serde_json::from_value(json!({"argv": ["help", "collections"]})).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap();
+    assert!(
+        collections.contains("db help schema collections TOPIC")
+            && collections.contains("delete smoke-test documents"),
+        "{collections}"
+    );
+
+    let nullability = tool
+        .call(
+            serde_json::from_value(json!({"argv": ["help", "fields", "nullability"]})).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap();
+    assert!(
+        nullability.contains("DefraDB default") && nullability.contains("wire schema"),
+        "{nullability}"
+    );
+
+    let mutate = tool
+        .call(
+            serde_json::from_value(json!({"argv": ["help", "mutate", "create"]})).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap();
+    assert!(mutate.contains("next_call.args"), "{mutate}");
+
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let with_schema =
+        DbTool::for_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()));
+    let err: Value = serde_json::from_str(
+        &with_schema
+            .call(
+                serde_json::from_value(json!({
+                    "argv": ["schema", "collection", "get"],
+                    "options": {"name": "Shipment"}
+                }))
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    let msg = err["error"].as_str().unwrap();
+    assert!(
+        msg.contains("options.target_id")
+            && msg.contains(r#"["schema", "collection", "get", NAME]"#),
+        "{msg}"
+    );
+    node.shutdown().await.expect("shut down test node");
+}
