@@ -206,6 +206,106 @@ impl<'a> DeviceList<'a> {
     }
 }
 
+/// An address a device holds of another device of the home, with the time
+/// that device wrote it, as one device relays it to another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayedAddress {
+    /// The transport key of the device the address reaches.
+    pub key: String,
+    /// The device's peer address, as its own refresh named it.
+    pub address: String,
+    /// Where the device's consensus listener is reached.
+    pub vera_address: SocketAddr,
+    /// When the device wrote the refresh that named the address.
+    pub written: u64,
+}
+
+#[cfg(feature = "vera")]
+impl DeviceList<'_> {
+    /// The addresses the list holds of devices other than `asker` and the one
+    /// whose Node is `own_node`, each with the time its device wrote it.
+    pub(super) fn relayable(&self, asker: &str, own_node: &str) -> Result<Vec<RelayedAddress>> {
+        Ok(self
+            .read()?
+            .into_iter()
+            .filter(|device| device.key != asker && device.node != own_node)
+            .filter_map(|device| {
+                Some(RelayedAddress {
+                    written: device.peer_address_written?,
+                    address: device.peer_address?,
+                    key: device.key,
+                    vera_address: device.address,
+                })
+            })
+            .collect())
+    }
+
+    /// Keep each of `relayed` that `DeviceList.acceptsRelayedAddress`
+    /// accepts: for a key `listed` says the state lists, not this device's
+    /// own (`own_node`), naming the transport peer `same_peer` finds in the
+    /// address held, and written later than the address held. Says whether
+    /// the list changed.
+    pub(super) fn take_relayed(
+        &self,
+        own_node: &str,
+        relayed: &[RelayedAddress],
+        listed: impl Fn(&str) -> bool,
+        same_peer: impl Fn(&str, &str) -> bool,
+    ) -> Result<bool> {
+        Ok(self
+            .change_with(|devices| {
+                let mut changed = false;
+                for entry in relayed {
+                    let held = devices.iter().position(|device| device.key == entry.key);
+                    let (peer, previous) = held.map_or((true, None), |index| {
+                        let device = &devices[index];
+                        (
+                            device
+                                .peer_address
+                                .as_deref()
+                                .is_none_or(|held| same_peer(held, &entry.address)),
+                            device.peer_address_written,
+                        )
+                    });
+                    let own = held.is_some_and(|index| devices[index].node == own_node);
+                    let newer = previous.is_none_or(|previous| previous < entry.written);
+                    if own || !accepts_relayed_address(listed(&entry.key), peer, newer) {
+                        continue;
+                    }
+                    match held {
+                        Some(index) => {
+                            let device = &mut devices[index];
+                            device.peer_address = Some(entry.address.clone());
+                            device.peer_address_written = Some(entry.written);
+                            device.address = entry.vera_address;
+                        }
+                        None => devices.push(HomeDevice {
+                            key: entry.key.clone(),
+                            address: entry.vera_address,
+                            peer_address: Some(entry.address.clone()),
+                            peer_address_written: Some(entry.written),
+                            node: String::new(),
+                            node_document: None,
+                            part: DevicePart::Backup,
+                            hub: None,
+                            replaced: Vec::new(),
+                        }),
+                    }
+                    changed = true;
+                }
+                Ok(changed.then_some(()))
+            })?
+            .is_some())
+    }
+}
+
+/// `DeviceList.acceptsRelayedAddress`.
+#[cfg(feature = "vera")]
+fn accepts_relayed_address(listed: bool, same_peer: bool, newer: bool) -> bool {
+    listed && same_peer && newer
+}
+
 #[cfg(feature = "vera")]
 fn accepts_peer_address(listed: bool, bound: bool, written: u64, previous: Option<u64>) -> bool {
     listed && bound && previous.is_none_or(|previous| previous < written)

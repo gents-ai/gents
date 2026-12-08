@@ -511,6 +511,7 @@
   "device_channel_remembered": {"input":{"fields":[["first","nat"],["now","nat"]],"struct":"TimesInput"},"output":"bool"},
   "device_channel_takes_answer": {"input":{"fields":[["signed_by_asked","bool"],["addressed","bool"],["answers_nonce","bool"]],"struct":"Input"},"output":"bool"},
   "device_list_accepts_peer_address": {"input":{"fields":[["listed","bool"],["bound","bool"],["written","nat"],["previous",{"option":"nat"}]],"struct":"AddressInput"},"output":"bool"},
+  "device_list_accepts_relayed_address": {"input":{"fields":[["listed","bool"],["same_peer","bool"],["newer","bool"]],"struct":"Input"},"output":"bool"},
   "device_list_after_administer": {"input":{"fields":[["administer_outcome",{"enum":"AdministerOutcome","values":["applied","unanswered","refused","stopped"]}],["expired","bool"]],"struct":"Input"},"output":{"enum":"AdministerNext","values":["settled","resend","withdraw","leave"]}},
   "device_list_after_set": {"input":{"fields":[["set_outcome",{"enum":"SetOutcome","values":["taken","elapsed","refused","stopped"]}]],"struct":"Input"},"output":{"enum":"Next","values":["settled","again","withdraw"]}},
   "device_list_can_admit_device": {"input":{"fields":[["current_count","nat"],["already_listed","bool"]],"struct":"AdmitInput"},"output":"bool"},

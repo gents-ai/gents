@@ -88,10 +88,18 @@ impl DeviceChannelHandler {
                 vera_address,
             } => match self
                 .desk
-                .refresh_peer_address(from, peer.to_owned(), address, vera_address, written)
+                .refresh_peer_address(
+                    from.clone(),
+                    peer.to_owned(),
+                    address,
+                    vera_address,
+                    written,
+                )
                 .await
             {
-                Ok(()) => Answer::RefreshedAddress,
+                Ok(()) => Answer::RefreshedAddress {
+                    book: self.desk.relayable_addresses(&from).await,
+                },
                 Err(error) => Answer::Declined {
                     reason: error.to_string(),
                 },
