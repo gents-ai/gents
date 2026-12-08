@@ -45,6 +45,10 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
             erasure,
             crate::identity::client_access::ClientAccessError::Access(access),
         ),
+        "account_recovery_error_configuration" => classify_erased(
+            erasure,
+            crate::config_client::account_recovery::AccountRecoveryError::Configuration(access),
+        ),
         "runtime_access_error_configuration" => classify_erased(
             erasure,
             crate::config_client::runtime_access::RuntimeAccessError::Configuration(access),

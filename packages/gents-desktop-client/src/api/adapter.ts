@@ -63,6 +63,10 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_runtime_access_list", { nodeDid }),
     decideRuntimeAccess: (request) =>
       invokeDesktop("desktop_runtime_access_decide", { request }),
+    recoverHome: (nodeDid) =>
+      invokeDesktop("desktop_home_recover", { request: { nodeDid } }),
+    homeRecoveryAvailable: (nodeDid) =>
+      invokeDesktop("desktop_home_recovery_available", { nodeDid }),
     listWorkspace: (subpath) =>
       invokeDesktop("desktop_workspace_list", {
         subpath: subpath ?? null,
