@@ -233,6 +233,8 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       if (s) s.dataset.following = String(next.kind === "follow");
     };
     let lastWrite = -1;
+    /* the value last asked of the browser, before the browser's clamp */
+    let lastAsked = Number.NaN;
     /* the last position accounted for, the owner's own or the reader's */
     let seenTop = -1;
     /* a correction the reader's fling would drop, carried as an offset of
@@ -330,10 +332,14 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     const write = (top: number) => {
       const s = el();
       if (!s) return;
-      lastWrite = Math.round(top);
-      s.scrollTop = lastWrite;
-      seenTop = s.scrollTop;
-      framedTop = s.scrollTop;
+      lastAsked = Math.round(top);
+      s.scrollTop = lastAsked;
+      /* what the browser kept, read once: it is the owner's own position, so
+         it is not taken as the reader's motion */
+      const kept = s.scrollTop;
+      lastWrite = kept;
+      seenTop = kept;
+      framedTop = kept;
       drawWritten();
     };
     const listTop = () => {
@@ -488,14 +494,24 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       if (target !== null) {
         const max = s.scrollHeight - s.clientHeight;
         const next = Math.round(Math.max(0, Math.min(max, target)));
-        if (Math.abs(next - s.scrollTop) >= 1) {
+        const top = s.scrollTop;
+        /* the foot the browser already refused: the same value was just asked,
+           nothing has moved the view since, and it kept up to 1 px less. Only
+           then is the write skipped; a growth or any other move is written */
+        const refused =
+          next === max &&
+          next === lastAsked &&
+          top === lastWrite &&
+          top < next &&
+          next - top <= 1;
+        if (!refused && Math.abs(next - top) >= 1) {
           if (!DEFERS_WRITES || resting() || landingFrames >= 0 || glide) {
             write(next);
             quiet = 0;
           } else {
             /* the reader is still moving: the list carries the difference
                until the view rests */
-            setHidden(hidden + (next - s.scrollTop));
+            setHidden(hidden + (next - top));
             scheduleRest();
           }
         } else {

@@ -789,6 +789,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   const sentHere = useView((view) => view.sentTurns);
   const knownInputs = useRef(new Map<string, string>());
   const liveReplies = useRef(new Map<string, string>());
+  const liveReasonings = useRef(new Map<string, string>());
   const settleRef = useRef(new Map<string, number>());
   const [settleTick, setSettleTick] = useState(0);
   const settled = useMemo(
@@ -801,6 +802,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
             liveReplies.current,
             undefined,
             standIns,
+            liveReasonings.current,
           ),
           settleRef.current,
           Date.now(),
