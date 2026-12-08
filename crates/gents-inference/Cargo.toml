@@ -57,7 +57,6 @@ tracing-opentelemetry.workspace = true
 uuid.workspace = true
 rig-core.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
-reqwest-provider = { package = "reqwest", version = "0.13", default-features = false }
 tokio-util = "0.7"
 tempfile = "3"
 flate2 = "1"
