@@ -32,11 +32,16 @@ pub(crate) enum BulletinCommand {
     Register { namespace: String },
     /// Enable encrypted posts in a registered namespace.
     Enable { namespace: String },
-    /// Stage a local reader key and print the public key for the namespace owner.
+    /// Stage a local reader key and print it, with the device's signed
+    /// acceptance, for the namespace owner.
     StageReader {
         namespace: String,
-        #[command(flatten)]
-        reader: LocalReader,
+        /// File holding the admitted device's Ed25519 key seed in hexadecimal.
+        #[arg(long)]
+        device_key: PathBuf,
+        /// Local key version to stage.
+        #[arg(long)]
+        version: NonZeroU64,
     },
     /// Grant or rotate the encrypted reader key for an admitted device.
     SetReader {
@@ -44,9 +49,10 @@ pub(crate) enum BulletinCommand {
         /// Admitted Vera transport public key in hexadecimal.
         #[arg(long, value_parser = parse_hex::<32>)]
         device: [u8; 32],
-        /// Staged reader public key in hexadecimal.
-        #[arg(long, value_parser = parse_public_key)]
-        public_key: Box<[u8; 1216]>,
+        /// What stage-reader printed: the reader public key followed by the
+        /// device's signed acceptance, in hexadecimal.
+        #[arg(long, value_parser = parse_possession)]
+        possession: Box<[u8; POSSESSION_BYTES]>,
         /// Print the certified reader-policy revision and branch fence as JSON.
         #[arg(long)]
         details: bool,
@@ -123,7 +129,10 @@ fn parse_hex<const N: usize>(value: &str) -> Result<[u8; N], String> {
     Ok(bytes)
 }
 
-fn parse_public_key(value: &str) -> Result<Box<[u8; 1216]>, String> {
+/// A reader public key followed by the device's signature accepting it.
+pub(crate) const POSSESSION_BYTES: usize = 1216 + 64;
+
+fn parse_possession(value: &str) -> Result<Box<[u8; POSSESSION_BYTES]>, String> {
     parse_hex(value).map(Box::new)
 }
 
@@ -142,31 +151,29 @@ mod tests {
     #[test]
     fn bulletin_reader_keys_and_envelope_commands_parse() {
         let device = "ab".repeat(32);
-        let public_key = "cd".repeat(1216);
+        let possession = "cd".repeat(POSSESSION_BYTES);
         let args = CommandLine::try_parse_from([
             "bulletin",
             "set-reader",
             "inbox",
             "--device",
             &device,
-            "--public-key",
-            &public_key,
+            "--possession",
+            &possession,
         ])
         .unwrap();
         let BulletinCommand::SetReader {
-            device, public_key, ..
+            device, possession, ..
         } = args.bulletin.command
         else {
             panic!("expected set-reader");
         };
         assert_eq!(device, [0xab; 32]);
-        assert_eq!(*public_key, [0xcd; 1216]);
+        assert_eq!(*possession, [0xcd; POSSESSION_BYTES]);
         assert!(CommandLine::try_parse_from([
             "bulletin",
             "stage-reader",
             "inbox",
-            "--device",
-            "1234",
             "--version",
             "1",
         ])
@@ -175,8 +182,8 @@ mod tests {
             "bulletin",
             "stage-reader",
             "inbox",
-            "--device",
-            &"01".repeat(32),
+            "--device-key",
+            "device.key",
             "--version",
             "0",
         ])

@@ -124,7 +124,7 @@ pub fn seal_pairing(pairing: Pairing, request: &EnrollmentRequestRecord) -> Resu
     let header = Header {
         responder: Software.x25519_public(&responder),
         kem_ciphertext: Software.kem_ciphertext_bytes(&kem_ciphertext),
-        genesis: Sha256::digest(pairing.deployment.record()).into(),
+        genesis: Sha256::digest(&pairing.record).into(),
         account: pairing.account.as_str().to_owned(),
         consensus_key: pairing.consensus_key.clone(),
     };
@@ -207,7 +207,7 @@ pub async fn open_pairing(
     let pairing = encoding::decode(&plaintext)?;
     if pairing.account.as_str() != header.account
         || pairing.consensus_key != header.consensus_key
-        || <[u8; 32]>::from(Sha256::digest(pairing.deployment.record())) != header.genesis
+        || <[u8; 32]>::from(Sha256::digest(&pairing.record)) != header.genesis
     {
         return Err(DocumentAcpError::PairingDamaged);
     }

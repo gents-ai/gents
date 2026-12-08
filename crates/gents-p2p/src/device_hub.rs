@@ -83,12 +83,12 @@ pub async fn run_device_hub(
         .spawn(async move { load_or_generate_seed(Some(&key_file)).await })
         .await
         .map_err(DeviceHubError::Runtime)?
-        .map_err(|source| DeviceHubError::Start(Box::new(source)))?;
+        .map_err(DeviceHubError::Start)?;
     let mut config = PincHubConfig::new(seed, bind);
     config.relay = true;
     let (ticket, task) = spawn_pinc_hub(config, edge)
         .await
-        .map_err(|source| DeviceHubError::Start(Box::new(source)))?;
+        .map_err(DeviceHubError::Start)?;
     Ok(DeviceHub {
         ticket,
         scope,

@@ -81,7 +81,7 @@ impl HomeDesk {
         }
         let expected_change = certificate.change;
         let node = self.node()?;
-        switch::take_over(&self.data, &node, &self.key, certificate).await?;
+        switch::take_over(&self.data, &node, certificate).await?;
         self.set_active(true);
         let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
         let active = hosted.is_active().await;

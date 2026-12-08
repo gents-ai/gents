@@ -25,7 +25,14 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
             "fixture",
         ],
     )?;
-    let device = hex::encode(DeviceKey::generate()?.public_key().as_ref());
+    let device_key = DeviceKey::generate()?;
+    let device = hex::encode(device_key.public_key().as_ref());
+    let device_key_path = temp.path().join("device.key");
+    fs::write(
+        &device_key_path,
+        hex::encode(device_key.encode().as_slice()),
+    )?;
+    let device_key_path = device_key_path.to_str().context("device key path")?;
     let call = |args: &[&str]| {
         let mut command = vec!["utils", "bulletin", "--home", home_arg];
         command.extend_from_slice(args);
@@ -33,11 +40,11 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
     };
     call(&["admit-device", "--device", &device])?;
     call(&["enroll-signing-key"])?;
-    let public = call(&[
+    let possession = call(&[
         "stage-reader",
         "inbox",
-        "--device",
-        &device,
+        "--device-key",
+        device_key_path,
         "--version",
         "1",
     ])?;
@@ -48,8 +55,8 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
         "inbox",
         "--device",
         &device,
-        "--public-key",
-        public.trim(),
+        "--possession",
+        possession.trim(),
         "--details",
     ])?;
     let grant: serde_json::Value = serde_json::from_str(&grant)?;

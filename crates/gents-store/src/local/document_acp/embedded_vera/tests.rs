@@ -41,6 +41,7 @@ fn deployment(consensus_key: &str) -> Deployment {
     Deployment {
         consensus_key: consensus_key.into(),
         keys: Some(crate::local::document_acp::HeldKeys::Sealed),
+        joined: false,
         connection: Default::default(),
         transport: None,
         listen: None,

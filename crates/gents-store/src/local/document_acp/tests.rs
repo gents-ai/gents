@@ -74,6 +74,7 @@ fn admission_matches_the_lean_model() {
                     &Deployment {
                         consensus_key: "recorded".into(),
                         keys: Some(super::HeldKeys::Sealed),
+                        joined: false,
                         connection: Default::default(),
                         transport: None,
                         listen: None,
@@ -166,6 +167,7 @@ fn embedded_vera_deployment_records_preserve_sealed_bulletin_opt_in() {
     let deployment = Deployment {
         consensus_key: "recorded".into(),
         keys: Some(super::HeldKeys::Sealed),
+        joined: false,
         connection: serde_json::from_value(sealed.clone()).unwrap(),
         transport: None,
         listen: None,
@@ -534,6 +536,7 @@ fn record_compatibility_matches_the_lean_model() {
             RecordLayout::Current => serde_json::to_vec(&Deployment {
                 consensus_key: "recorded".into(),
                 keys: Some(super::HeldKeys::Sealed),
+                joined: false,
                 connection: Default::default(),
                 transport: None,
                 listen: None,
@@ -653,6 +656,7 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
         &Deployment {
             consensus_key: "recorded".into(),
             keys: Some(super::HeldKeys::Sealed),
+            joined: false,
             connection: super::VeraConnection::Shared {
                 account,
                 device: super::SharedDevice::Active,

@@ -45,6 +45,7 @@ fn shared(
     Deployment {
         consensus_key: "recorded".into(),
         keys: Some(HeldKeys::Sealed),
+        joined: false,
         connection: VeraConnection::Shared {
             account: identity::Did::new("did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76")
                 .unwrap(),

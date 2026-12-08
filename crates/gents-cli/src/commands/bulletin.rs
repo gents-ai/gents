@@ -3,7 +3,8 @@ use std::{io::Write, path::Path};
 use anyhow::{anyhow, ensure, Context as _, Result};
 use gents_store::local::document_acp::{
     sealed_bulletin::{
-        SealedBulletinKeys, SealedPost, SoloBulletinSetup, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS,
+        ReaderPossession, SealedBulletinKeys, SealedPost, SoloBulletinSetup,
+        MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS,
     },
     stage_node_hybrid_worker,
 };
@@ -57,18 +58,39 @@ async fn apply(bulletin: &SealedBulletinKeys<'_>, command: BulletinCommand) -> R
         }
         BulletinCommand::Register { namespace } => bulletin.register_namespace(&namespace).await?,
         BulletinCommand::Enable { namespace } => bulletin.enable_namespace(&namespace).await?,
-        BulletinCommand::StageReader { namespace, reader } => {
-            let key = bulletin.stage_reader(&namespace, &reader.device, reader.version)?;
-            writeln!(std::io::stdout().lock(), "{}", hex::encode(key))?;
+        BulletinCommand::StageReader {
+            namespace,
+            device_key,
+            version,
+        } => {
+            let mut seed = Zeroizing::new([0; 32]);
+            let encoded = Zeroizing::new(
+                std::fs::read_to_string(&device_key)
+                    .with_context(|| format!("read {}", device_key.display()))?,
+            );
+            hex::decode_to_slice(encoded.trim(), seed.as_mut())
+                .context("the device key file holds no 32-byte hexadecimal seed")?;
+            let staged = bulletin.stage_reader(&namespace, &seed, version).await?;
+            writeln!(
+                std::io::stdout().lock(),
+                "{}{}",
+                hex::encode(staged.public_key),
+                hex::encode(staged.proof)
+            )?;
         }
         BulletinCommand::SetReader {
             namespace,
             device,
-            public_key,
+            possession,
             details,
         } => {
+            let (public_key, proof) = possession.split_at(1216);
+            let reader = ReaderPossession {
+                public_key: public_key.try_into().context("reader public key")?,
+                proof: proof.try_into().context("reader acceptance")?,
+            };
             let fence = bulletin
-                .set_reader_with_fence(&namespace, device, Some(public_key.as_ref()))
+                .set_reader_with_fence(&namespace, device, Some(&reader))
                 .await?;
             if details {
                 crate::print_json(

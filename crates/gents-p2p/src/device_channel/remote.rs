@@ -80,13 +80,11 @@ impl RemoteDevice {
             .open_p2p_stream(&self.peer, &PROTOCOL, sealed)
             .await
             .map_err(ChannelError::Transport)?;
-        send.finish()
-            .await
-            .map_err(|source| ChannelError::Stream(Box::new(source)))?;
+        send.finish().await.map_err(ChannelError::Stream)?;
         let bytes = recv
             .read_to_end(MAX_LETTER)
             .await
-            .map_err(|source| ChannelError::Stream(Box::new(source)))?;
+            .map_err(ChannelError::Stream)?;
         let (answer, signed) = Sealed::parse(&bytes)
             .and_then(|sealed| sealed.open::<Answer>())
             .map_err(ChannelError::Malformed)?;
@@ -148,6 +146,25 @@ impl DevicePeer for RemoteDevice {
                 Err(ApprovalError::AnsweredRefused(format!("{verdict:?}")))
             }
             Err(ChannelError::Declined(reason)) => Err(ApprovalError::AnsweredRefused(reason)),
+            Err(error) => Err(ApprovalError::Unreached(Box::new(error))),
+        }
+    }
+
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<vera_embedded::AdministrativeRequest, ApprovalError> {
+        let answer =
+            tokio::time::timeout(RPC_TIMEOUT, self.ask(Ask::VoterEnrollment { expires_at }))
+                .await
+                .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        match answer {
+            Ok(Answer::VoterEnrollment { request }) => Ok(*request),
+            Ok(_) => Err(ApprovalError::Unreached(Box::new(ChannelError::Unexpected))),
+            Err(ChannelError::Declined(reason)) => Err(ApprovalError::Refused(reason)),
+            Err(ChannelError::Refused(verdict)) => {
+                Err(ApprovalError::AnsweredRefused(format!("{verdict:?}")))
+            }
             Err(error) => Err(ApprovalError::Unreached(Box::new(error))),
         }
     }

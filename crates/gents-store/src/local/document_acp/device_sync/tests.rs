@@ -102,8 +102,6 @@ async fn admits(
     let record = node
         .embedded_vera()
         .expect("the home runs its node")
-        .export()
-        .await?
         .record()
         .to_vec();
     let active_key = recorded_devices(&home.data)?

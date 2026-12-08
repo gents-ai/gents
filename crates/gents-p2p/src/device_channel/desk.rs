@@ -35,6 +35,10 @@ pub trait Desk: Send + Sync {
     /// `asker`, which an answer to `asker`'s refresh relays.
     async fn relayable_addresses(&self, asker: &str) -> Vec<RelayedAddress>;
     async fn standing(&self) -> Result<Standing, ApprovalError>;
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<vera_embedded::AdministrativeRequest, ApprovalError>;
     async fn approve_term(
         &self,
         sender: &str,
@@ -95,6 +99,15 @@ impl Desk for HomeDesk {
         HomeDesk::standing(self)
             .await
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))
+    }
+
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<vera_embedded::AdministrativeRequest, ApprovalError> {
+        HomeDesk::voter_enrollment(self, expires_at)
+            .await
+            .map_err(|error| ApprovalError::Refused(error.to_string()))
     }
 
     async fn approve_term(

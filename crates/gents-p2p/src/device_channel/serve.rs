@@ -110,6 +110,16 @@ impl DeviceChannelHandler {
                     reason: error.to_string(),
                 },
             },
+            Ask::VoterEnrollment { expires_at } => {
+                match self.desk.voter_enrollment(expires_at).await {
+                    Ok(request) => Answer::VoterEnrollment {
+                        request: Box::new(request),
+                    },
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
+                }
+            }
             Ask::ApproveTerm { change } => match self.desk.approve_term(&from, &change).await {
                 Ok(approval) => Answer::Approved { approval },
                 Err(ApprovalError::ApprovedOther(change)) => {

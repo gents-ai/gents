@@ -616,7 +616,7 @@ impl<'a> FreshBackendStore<'a> {
                                 .as_mut()
                                 .ok_or(BackendProtectionError::InvalidProvenance)?
                                 .membership =
-                                Some(document_acp::membership_of(&node, registration).await?);
+                                Some(document_acp::membership_of(&node, registration)?);
                         }
                         #[cfg(not(feature = "vera"))]
                         let _ = (account_signer, device);

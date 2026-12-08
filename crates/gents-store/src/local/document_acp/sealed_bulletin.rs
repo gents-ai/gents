@@ -13,7 +13,9 @@ use defra_node::keyring::{self, Keyring};
 use rand::{rngs::OsRng, TryRngCore as _};
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError};
-pub use vera::vera_rs::{SealedBulletinFence, SealedBulletinPublication, SealedPost};
+pub use vera::vera_rs::{
+    ReaderPossession, SealedBulletinFence, SealedBulletinPublication, SealedPost,
+};
 use vera_embedded::{DeviceChange, OperatorApproval, PublicKey, SignedAdministrativeRequest};
 use vera_modules::bulletin::{keys, MAX_NAMESPACE_ID_BYTES};
 pub use vera_modules::bulletin::{sealed::MAX_RECIPIENTS, MAX_POST_PAYLOAD_BYTES};
@@ -130,17 +132,28 @@ impl<'a> SealedBulletinKeys<'a> {
         })
     }
 
-    /// Stage a key for the namespace owner to register for this device.
-    /// Repeating a staging request for the same local version retrieves its
-    /// existing public key.
-    pub fn stage_reader(
+    /// Stage a key for the namespace owner to register for the device whose
+    /// Ed25519 key has the seed `device`, and sign the device's acceptance
+    /// of it under its current admission. Repeating a staging request for
+    /// the same local version proves the existing key.
+    pub async fn stage_reader(
         &self,
         namespace: &str,
         device: &[u8; 32],
         version: NonZeroU64,
-    ) -> Result<[u8; 1216], BulletinKeyError> {
-        let name = key_name(self.genesis, namespace, device, version)?;
-        Ok(load_or_stage(&self.keyring, &name)?.public_key())
+    ) -> Result<ReaderPossession, BulletinKeyError> {
+        let device = ed25519_dalek::SigningKey::from_bytes(device);
+        let name = key_name(
+            self.genesis,
+            namespace,
+            &device.verifying_key().to_bytes(),
+            version,
+        )?;
+        let key = load_or_stage(&self.keyring, &name)?;
+        Ok(self
+            .acp
+            .prove_sealed_bulletin_reader(namespace, &device, &key)
+            .await?)
     }
 
     /// Register a namespace owned by this home's native worker.
@@ -156,14 +169,15 @@ impl<'a> SealedBulletinKeys<'a> {
     }
 
     /// Register or withdraw a reader in a namespace this worker owns. The
-    /// reader keeps the seed locally and sends only the staged public key.
+    /// reader keeps the seed locally and sends only the staged public key
+    /// with its proof that it accepted the key.
     pub async fn set_reader(
         &self,
         namespace: &str,
         device: [u8; 32],
-        public_key: Option<&[u8; 1216]>,
+        reader: Option<&ReaderPossession>,
     ) -> Result<(), BulletinKeyError> {
-        self.set_reader_with_revision(namespace, device, public_key)
+        self.set_reader_with_revision(namespace, device, reader)
             .await
             .map(drop)
     }
@@ -173,9 +187,9 @@ impl<'a> SealedBulletinKeys<'a> {
         &self,
         namespace: &str,
         device: [u8; 32],
-        public_key: Option<&[u8; 1216]>,
+        reader: Option<&ReaderPossession>,
     ) -> Result<u64, BulletinKeyError> {
-        self.set_reader_with_fence(namespace, device, public_key)
+        self.set_reader_with_fence(namespace, device, reader)
             .await
             .map(|fence| fence.revision)
     }
@@ -185,12 +199,12 @@ impl<'a> SealedBulletinKeys<'a> {
         &self,
         namespace: &str,
         device: [u8; 32],
-        public_key: Option<&[u8; 1216]>,
+        reader: Option<&ReaderPossession>,
     ) -> Result<SealedBulletinFence, BulletinKeyError> {
         self.submit_with_fence(SealedBulletinCommand::SetReader {
             namespace,
             device,
-            public_key,
+            reader,
         })
         .await
     }

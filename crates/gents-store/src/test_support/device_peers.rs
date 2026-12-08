@@ -1,7 +1,7 @@
 //! The account's other devices as a switch asks them, reached in process:
 //! a running home's own desk, or a device that answers nothing.
 
-use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
+use vera_embedded::{AdministrativeRequest, DeviceApproval, TermCertificate, TermChange};
 
 use crate::local::document_acp::{
     ApprovalError, DevicePeer, HomeDesk, Standing, TakeOverError, TermApprover,
@@ -42,6 +42,16 @@ impl DevicePeer for HomePeer {
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))
     }
 
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<AdministrativeRequest, ApprovalError> {
+        self.desk
+            .voter_enrollment(expires_at)
+            .await
+            .map_err(|error| ApprovalError::Unreached(Box::new(error)))
+    }
+
     async fn take_over(&self, certificate: &TermCertificate) -> Result<(), TakeOverError> {
         self.desk.take_over(certificate.clone()).await
     }
@@ -68,6 +78,10 @@ impl DevicePeer for GonePeer {
     }
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {
+        Err(ApprovalError::Unreached(Box::new(Gone)))
+    }
+
+    async fn voter_enrollment(&self, _: u64) -> Result<AdministrativeRequest, ApprovalError> {
         Err(ApprovalError::Unreached(Box::new(Gone)))
     }
 
@@ -108,6 +122,13 @@ impl DevicePeer for UnconfirmedTakeoverPeer {
         self.inner.standing().await
     }
 
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<AdministrativeRequest, ApprovalError> {
+        self.inner.voter_enrollment(expires_at).await
+    }
+
     async fn take_over(&self, _: &TermCertificate) -> Result<(), TakeOverError> {
         Err(TakeOverError::Unconfirmed(Box::new(Gone)))
     }
@@ -131,6 +152,10 @@ impl DevicePeer for SignedRefusalPeer {
     }
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {
+        Err(ApprovalError::AnsweredRefused("Stale".to_owned()))
+    }
+
+    async fn voter_enrollment(&self, _: u64) -> Result<AdministrativeRequest, ApprovalError> {
         Err(ApprovalError::AnsweredRefused("Stale".to_owned()))
     }
 

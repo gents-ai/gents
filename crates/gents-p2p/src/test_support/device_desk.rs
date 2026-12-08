@@ -126,6 +126,18 @@ impl Desk for MemoryDesk {
         })
     }
 
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<vera_embedded::AdministrativeRequest, ApprovalError> {
+        Ok(vera_embedded::AdministrativeRequest {
+            genesis_id: [0; 32],
+            sequence: 0,
+            expires_at,
+            command: vera_embedded::AdministrativeCommand::EnrollDeviceVoterKey(Vec::new()),
+        })
+    }
+
     async fn approve_term(
         &self,
         _sender: &str,
