@@ -247,7 +247,11 @@ pub fn doc_id_from_create(response: &Value, field: &str) -> Result<String> {
     let alternate = field
         .strip_prefix("add_")
         .map(|col| format!("create_{col}"))
-        .or_else(|| field.strip_prefix("create_").map(|col| format!("add_{col}")));
+        .or_else(|| {
+            field
+                .strip_prefix("create_")
+                .map(|col| format!("add_{col}"))
+        });
     response
         .pointer(&format!("/data/{field}/0/_docID"))
         .or_else(|| {

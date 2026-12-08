@@ -253,7 +253,7 @@ mod tests {
         let access = runtime.user_access();
         let owner = runtime.node_did();
         let binding = runtime.provision_agent().await;
-        let seed: gents_documents::PackConfig = serde_json::from_value(json!({
+        let seed: gents_documents::NodeExportConfig = serde_json::from_value(json!({
             "node":{"node_did":owner},
             "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
             "inference_profiles":[{"node_did":owner,"profile_id":"profile","backend_id":"backend","model_name":"model"}],
