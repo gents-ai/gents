@@ -335,51 +335,41 @@ impl ActorContext {
         let sleep = tokio::time::sleep(Duration::from_millis(wait_ms));
         tokio::pin!(sleep);
 
-        let event = tokio::select! {
-            () = self.cancel.cancelled() => {
-                self.stop.stopped.store(true, Ordering::Release);
-                ActorEvent::Shutdown
-            }
-            Some(frame) = async {
-                match self.stream_rx.as_mut() {
-                    Some(rx) => rx.recv().await,
-                    None => std::future::pending().await,
+        let event = loop {
+            tokio::select! {
+                () = self.cancel.cancelled() => {
+                    self.stop.stopped.store(true, Ordering::Release);
+                    break ActorEvent::Shutdown;
                 }
-            } => ActorEvent::P2p {
-                protocol: frame.protocol,
-                peer_id: frame.peer_id,
-                from_did: frame.verified_did,
-                payload_b64: B64.encode(&frame.payload),
-            },
-            Some(collection) = async {
-                match self.collection_rx.as_mut() {
-                    Some(rx) => rx.recv().await,
-                    None => std::future::pending().await,
-                }
-            } => ActorEvent::CollectionChanged { collection },
-            Some(inbound) = async {
-                match self.call_rx.as_mut() {
-                    Some(rx) => rx.recv().await,
-                    None => std::future::pending().await,
-                }
-            } => {
-                self.pending_calls.retain(|_, tx| !tx.is_closed());
-                if self.pending_calls.len() >= MAX_PENDING_ACTOR_CALLS {
-                    let _ = inbound
-                        .reply
-                        .send(Err("actor has too many in-flight calls".to_owned()));
-                    ActorEvent::Tick { now_ms: now_ms() }
-                } else {
-                    let call_id = inbound.call_id;
-                    self.pending_calls.insert(call_id.clone(), inbound.reply);
-                    ActorEvent::Call {
-                        call_id,
-                        caller_did: inbound.caller_did,
-                        payload_b64: B64.encode(&inbound.payload),
+                Some(frame) = async {
+                    match self.stream_rx.as_mut() {
+                        Some(rx) => rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => break ActorEvent::P2p {
+                    protocol: frame.protocol,
+                    peer_id: frame.peer_id,
+                    from_did: frame.verified_did,
+                    payload_b64: B64.encode(&frame.payload),
+                },
+                Some(collection) = async {
+                    match self.collection_rx.as_mut() {
+                        Some(rx) => rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => break ActorEvent::CollectionChanged { collection },
+                Some(inbound) = async {
+                    match self.call_rx.as_mut() {
+                        Some(rx) => rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some(event) = accept_inbound_call(&mut self.pending_calls, inbound) {
+                        break event;
                     }
                 }
+                () = &mut sleep => break ActorEvent::Tick { now_ms: now_ms() },
             }
-            () = &mut sleep => ActorEvent::Tick { now_ms: now_ms() },
         };
         ok_json(json!({ "ok": true, "event": event }))
     }
@@ -1009,4 +999,66 @@ pub async fn run_actor(
         }
     }
     Ok(())
+}
+
+fn accept_inbound_call(
+    pending_calls: &mut RapidHashMap<String, tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>>,
+    inbound: InboundActorCall,
+) -> Option<ActorEvent> {
+    if inbound.reply.is_closed() {
+        return None;
+    }
+    pending_calls.retain(|_, tx| !tx.is_closed());
+    if pending_calls.len() >= MAX_PENDING_ACTOR_CALLS {
+        let _ = inbound
+            .reply
+            .send(Err("actor has too many in-flight calls".to_owned()));
+        return Some(ActorEvent::Tick { now_ms: now_ms() });
+    }
+    let call_id = inbound.call_id;
+    pending_calls.insert(call_id.clone(), inbound.reply);
+    Some(ActorEvent::Call {
+        call_id,
+        caller_did: inbound.caller_did,
+        payload_b64: B64.encode(&inbound.payload),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timed_out_inbound_call_is_dropped_without_delivering_to_guest() {
+        let mut pending = RapidHashMap::new();
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        drop(reply_rx);
+        let dropped = accept_inbound_call(
+            &mut pending,
+            InboundActorCall {
+                call_id: "call-1".to_owned(),
+                caller_did: "did:key:caller".to_owned(),
+                payload: b"ping".to_vec(),
+                reply: reply_tx,
+            },
+        );
+        assert!(dropped.is_none());
+        assert!(pending.is_empty());
+
+        let (live_tx, _live_rx) = tokio::sync::oneshot::channel();
+        let delivered = accept_inbound_call(
+            &mut pending,
+            InboundActorCall {
+                call_id: "call-2".to_owned(),
+                caller_did: "did:key:caller".to_owned(),
+                payload: b"hello".to_vec(),
+                reply: live_tx,
+            },
+        );
+        assert!(matches!(
+            delivered,
+            Some(ActorEvent::Call { ref call_id, .. }) if call_id == "call-2"
+        ));
+        assert!(pending.contains_key("call-2"));
+    }
 }
