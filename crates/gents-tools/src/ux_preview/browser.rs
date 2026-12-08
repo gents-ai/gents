@@ -290,7 +290,7 @@ impl Browser {
                     return Err(std::io::Error::last_os_error()).context("creating DevTools pipe");
                 }
                 // SAFETY: `pipe2` succeeded and returned two newly opened file descriptors.
-                return Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) });
+                Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
             }
             #[cfg(not(target_os = "linux"))]
             {
