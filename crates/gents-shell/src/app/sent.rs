@@ -9,6 +9,11 @@ use crate::source::Intent;
 /// `CHAT_SEND_DEADLINE_MS`.
 pub const SEND_DEADLINE: Duration = Duration::from_secs(30);
 
+/// How an own line says its message was not sent, and the keys that act on it.
+pub(super) const UNSENT: &str = "not sent   /retry   /discard";
+
+const NOTHING_UNSENT: &str = "no unsent message in this tab";
+
 /// Lean `ClientOptimisticSend.Status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -172,6 +177,63 @@ impl App {
         }
     }
 
+    /// Whether a message waits on its reply, so the deadline needs a clock.
+    pub fn waiting(&self) -> bool {
+        self.sent.iter().any(|sent| sent.status == Status::Pending)
+    }
+
+    /// Lean `timeout` of each pending message past its deadline.
+    pub(super) fn send_deadlines(&mut self, now: Instant) {
+        self.sent.iter_mut().for_each(|sent| sent.tick(now));
+        self.settle();
+    }
+
+    /// The active tab's newest message whose own line offers `offered`.
+    fn unsent(&self, offered: fn(View) -> bool) -> Option<usize> {
+        let tab = self.tabs[self.active].id;
+        let unsent = |sent: &Sent| sent.tab == tab && offered(view(sent.status));
+        self.sent.iter().rposition(unsent)
+    }
+
+    /// Lean `retry`: the active tab's newest unsent message again, under its identity.
+    pub(super) fn retry_send(&mut self) {
+        let Some(at) = self.unsent(|view| view.retry) else {
+            self.notice = Some(NOTHING_UNSENT.to_string());
+            return;
+        };
+        let tab = &mut self.tabs[self.active];
+        if tab.starting {
+            self.notice = Some(super::STARTING.to_string());
+            return;
+        }
+        let now = Instant::now();
+        let sent = &mut self.sent[at];
+        sent.retry(now);
+        tab.following = true;
+        tab.since = Some(now);
+        tab.starting = tab.session.is_none();
+        let intent = Intent::Send {
+            tab: tab.id,
+            session: tab.session.clone(),
+            agent: sent.agent.clone(),
+            text: sent.text.clone(),
+            request: sent.request.clone(),
+        };
+        self.settle();
+        self.emit(intent);
+    }
+
+    /// Lean `discard`: the active tab's newest unsent message.
+    pub(super) fn discard_send(&mut self) {
+        match self.unsent(|view| view.discard) {
+            Some(at) => {
+                self.sent[at].discard();
+                self.settle();
+            }
+            None => self.notice = Some(NOTHING_UNSENT.to_string()),
+        }
+    }
+
     /// Lean `receive`.
     pub(super) fn replied(&mut self, request: &str, ok: bool) {
         let sent = self.sent.iter_mut().find(|sent| sent.request == request);
@@ -202,6 +264,7 @@ impl App {
                 return false;
             };
             match own_line(sent.status, false) {
+                Some(Shown::Failed) => tab.lines[at].text = format!("{}\n{UNSENT}", sent.text),
                 Some(_) => tab.lines[at].text = sent.text.clone(),
                 None => {
                     tab.lines.drain(at..(at + 2).min(tab.lines.len()));

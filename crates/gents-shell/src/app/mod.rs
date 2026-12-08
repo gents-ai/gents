@@ -37,7 +37,7 @@ use crate::sample::{
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
-    Session, SessionState, Skill, Update,
+    Session, SessionState, Skill, Update, NOT_SENT,
 };
 use fields::Field;
 use form::FormState;
@@ -407,7 +407,7 @@ impl App {
     pub fn apply(&mut self, update: Update) {
         match update {
             Update::DraftReturned { tab, draft } => {
-                self.start_failed(tab, "Submission was not sent.".into());
+                self.start_failed(tab, NOT_SENT.into());
                 if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
                     if tab.input.is_empty() {
                         tab.input.set(&draft);
@@ -429,7 +429,16 @@ impl App {
                 }
             }
             Update::Started { tab, session } => self.started(tab, session),
-            Update::StartFailed { tab, message } => self.start_failed(tab, message),
+            Update::StartFailed {
+                tab,
+                message,
+                request,
+            } => {
+                self.start_failed(tab, message);
+                if let Some(request) = request {
+                    self.replied(&request, false);
+                }
+            }
             Update::Item { session, line } => {
                 let file = self.selected_file();
                 self.observe(std::slice::from_ref(&line));
@@ -1304,6 +1313,8 @@ impl App {
                 self.slash = Some(0);
             }
             Effect::DismissPrompt => self.dismiss(),
+            Effect::RetrySend => self.retry_send(),
+            Effect::DiscardSend => self.discard_send(),
             Effect::OpenItemSession => self.open_item_session(),
             Effect::Quit => self.quit = true,
         }

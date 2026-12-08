@@ -1083,7 +1083,11 @@ impl Source {
                 let listed = self.skills.get(&agent).into_iter().flatten();
                 if !listed.into_iter().any(|listed| *listed == skill) {
                     let message = format!("unknown skill /{skill}");
-                    return self.tell(Update::StartFailed { tab, message });
+                    return self.tell(Update::StartFailed {
+                        tab,
+                        message,
+                        request: None,
+                    });
                 }
                 self.send(tab, session, &agent, text, vec![skill], None)
                     .await
@@ -2444,11 +2448,21 @@ impl Source {
     ) {
         let work = match self.work.clone() {
             Ok(work) => work,
-            Err(message) => return self.tell(Update::StartFailed { tab, message }),
+            Err(message) => {
+                return self.tell(Update::StartFailed {
+                    tab,
+                    message,
+                    request,
+                })
+            }
         };
         if !self.shown_agents.iter().any(|shown| shown == agent) {
             let message = not_connected(agent);
-            return self.tell(Update::StartFailed { tab, message });
+            return self.tell(Update::StartFailed {
+                tab,
+                message,
+                request,
+            });
         }
         let session = self.session_for(tab, session);
         let input = MessageSendInput {
@@ -2456,7 +2470,7 @@ impl Source {
             session_id: Some(session.clone()),
             agent_did: Some(agent.to_owned()),
             content: text,
-            request_id: request,
+            request_id: request.clone(),
             input: RequestInput {
                 selected_skill_ids: skills,
                 unrestricted_run: self.unrestricted_agent.as_deref() == Some(agent),
@@ -2479,6 +2493,7 @@ impl Source {
             Err(error) => self.tell(Update::StartFailed {
                 tab,
                 message: format!("{error:#}"),
+                request,
             }),
         }
     }
@@ -2488,11 +2503,21 @@ impl Source {
     async fn goal(&mut self, tab: u64, session: Option<String>, agent: &str, objective: String) {
         let work = match self.work.clone() {
             Ok(work) => work,
-            Err(message) => return self.tell(Update::StartFailed { tab, message }),
+            Err(message) => {
+                return self.tell(Update::StartFailed {
+                    tab,
+                    message,
+                    request: None,
+                })
+            }
         };
         if !self.shown_agents.iter().any(|shown| shown == agent) {
             let message = not_connected(agent);
-            return self.tell(Update::StartFailed { tab, message });
+            return self.tell(Update::StartFailed {
+                tab,
+                message,
+                request: None,
+            });
         }
         let session = self.session_for(tab, session);
         let principal = &self.principal;
@@ -2519,6 +2544,7 @@ impl Source {
             Err(error) => self.tell(Update::StartFailed {
                 tab,
                 message: format!("Couldn’t set the goal: {error:#}"),
+                request: None,
             }),
         }
     }

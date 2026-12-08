@@ -289,6 +289,7 @@ impl App {
     /// The time the next draw shows.
     pub fn tick(&mut self, now: Instant) {
         self.now = Some(now);
+        self.send_deadlines(now);
     }
 
     /// Whether the screen changes with time alone: a turn the active tab follows counts up
@@ -571,6 +572,7 @@ mod tests {
         app.apply(Update::StartFailed {
             tab,
             message: "turn/start: the session is busy".to_string(),
+            request: None,
         });
         assert_eq!(last_row(&app), lines_end(&app));
     }

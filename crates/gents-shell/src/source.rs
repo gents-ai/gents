@@ -122,10 +122,21 @@ pub enum Intent {
     },
 }
 
+/// What the shell says of a submission the source never took.
+pub const NOT_SENT: &str = "Submission was not sent.";
+
 impl Intent {
+    /// What the shell is told of a submission the source never took: a message stays as its
+    /// own line, not sent; other drafts return to their box.
     pub fn unsent_submission(self) -> Option<Update> {
         let (tab, draft) = match self {
-            Self::Send { tab, text, .. } => (tab, text),
+            Self::Send { tab, request, .. } => {
+                return Some(Update::StartFailed {
+                    tab,
+                    message: NOT_SENT.to_string(),
+                    request: Some(request),
+                });
+            }
             Self::SendSkill {
                 tab, skill, text, ..
             } => (tab, format!("/{skill} {text}")),
@@ -200,6 +211,8 @@ pub enum Update {
     StartFailed {
         tab: u64,
         message: String,
+        /// The message that was not sent, under the identity the app picked.
+        request: Option<String>,
     },
     Item {
         session: String,

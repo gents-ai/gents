@@ -1,3 +1,4 @@
+use super::sent::{SEND_DEADLINE, UNSENT};
 use super::transcript::{blank, own_item, sample_chat, wrap};
 use super::*;
 use crate::draw;
@@ -2256,7 +2257,7 @@ fn next_and_prev_choose_what_runs() {
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(11));
+    assert_eq!(app.slash, Some(13));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -2399,7 +2400,7 @@ fn every_command_reachable_at_60_by_16() {
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 12);
+    assert_eq!(app.slash_matches().len(), 14);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -2727,6 +2728,105 @@ fn two_sends_of_equal_text_keep_two_lines_each_replaced_by_its_own_row() {
             blank()
         ]
     );
+}
+
+/// The tab's own line for `request`, marked not sent with its keys.
+fn unsent(text: &str, request: &str) -> ChatLine {
+    ChatLine {
+        text: format!("{text}\n{UNSENT}"),
+        ..own(text, request)
+    }
+}
+
+/// A tab on session `s1` that sent "hi", and the identity it sent it under.
+fn sent_hi() -> (App, std::sync::mpsc::Receiver<Intent>, String) {
+    let (mut app, intents) = connected();
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "hi");
+    press(&mut app, "enter");
+    let request = request_of(&sent(&intents));
+    (app, intents, request)
+}
+
+/// `sent_hi`, refused.
+fn refused_hi() -> (App, std::sync::mpsc::Receiver<Intent>, String) {
+    let (mut app, intents, request) = sent_hi();
+    app.apply(Update::StartFailed {
+        tab: app.tabs[0].id,
+        message: "refused".to_string(),
+        request: Some(request.clone()),
+    });
+    (app, intents, request)
+}
+
+#[test]
+fn a_refused_send_leaves_your_line_marked_not_sent() {
+    let (app, _intents, request) = refused_hi();
+    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+}
+
+#[test]
+fn a_send_with_no_reply_by_the_deadline_is_marked_not_sent() {
+    let (mut app, _intents, request) = sent_hi();
+    let now = Instant::now();
+    assert!(app.waiting(), "the deadline needs a clock");
+    app.tick(now);
+    assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
+    app.tick(now + SEND_DEADLINE);
+    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert!(!app.waiting());
+}
+
+#[test]
+fn a_message_the_source_cannot_take_is_marked_not_sent() {
+    let (mut app, _intents) = connected();
+    app.tabs[0].session = Some("s1".to_string());
+    let (gone, receiver) = std::sync::mpsc::channel();
+    drop(receiver);
+    app.intents = Some(gone);
+    type_text(&mut app, "hi");
+    press(&mut app, "enter");
+    let request = app.sent[0].request.clone();
+    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    assert!(app.tabs[0].input.is_empty(), "the line holds the message");
+}
+
+#[test]
+fn retry_sends_the_same_message_under_the_same_identity() {
+    let (mut app, intents, request) = refused_hi();
+    type_text(&mut app, "/retry");
+    press(&mut app, "enter");
+    let again = Intent::Send {
+        tab: app.tabs[0].id,
+        session: Some("s1".to_string()),
+        agent: app.tabs[0].agent_id.clone(),
+        text: "hi".to_string(),
+        request: request.clone(),
+    };
+    assert_eq!(sent(&intents), [again]);
+    assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
+}
+
+#[test]
+fn discard_releases_an_unsent_line_and_sends_nothing() {
+    let (mut app, intents, _request) = refused_hi();
+    type_text(&mut app, "/discard");
+    press(&mut app, "enter");
+    assert!(app.tabs[0].lines.is_empty());
+    assert!(sent(&intents).is_empty());
+    type_text(&mut app, "/retry");
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty(), "nothing left to retry");
+}
+
+#[test]
+fn an_unsent_line_whose_row_lands_is_sent() {
+    let (mut app, intents, request) = refused_hi();
+    app.apply(item("s1", row_of("hi", "m0", &request)));
+    assert_eq!(app.tabs[0].lines, [row_of("hi", "m0", &request), blank()]);
+    type_text(&mut app, "/retry");
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty(), "the session holds it");
 }
 
 #[test]
@@ -3296,6 +3396,7 @@ fn a_failed_start_frees_the_tab_to_send_again() {
     app.apply(Update::StartFailed {
         tab: 99,
         message: "elsewhere".to_string(),
+        request: None,
     });
     assert!(app.tabs[0].starting, "another tab's failure");
     assert_eq!(app.notice, None);
@@ -3304,6 +3405,7 @@ fn a_failed_start_frees_the_tab_to_send_again() {
     app.apply(Update::StartFailed {
         tab,
         message: "the runtime refused the thread".to_string(),
+        request: None,
     });
     assert!(!app.tabs[0].starting);
     let refused = "the runtime refused the thread";
@@ -3450,7 +3552,7 @@ fn opening_the_list_reads_the_agents_skills() {
 fn skills_list_after_the_commands() {
     let (mut app, _intents) = connected();
     type_slash(&mut app, "/");
-    for _ in 0..12 {
+    for _ in 0..14 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
@@ -3466,7 +3568,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 14);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 

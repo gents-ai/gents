@@ -2157,11 +2157,18 @@ async fn a_refused_send_becomes_a_start_failure_in_the_owners_words() {
     ))
     .await;
 
-    shell.intend(send(3, Some("s1"), &did("a"), "hi"));
+    let refused_send = send(3, Some("s1"), &did("a"), "hi");
+    let Intent::Send { request, .. } = &refused_send else {
+        unreachable!()
+    };
+    let request = Some(request.clone());
+    shell.intend(refused_send);
 
-    // A failure the tab is told of, so it stops showing the turn as running.
+    // A failure the tab is told of, naming the message, so it stops showing the turn as
+    // running and marks the message not sent.
     let refused = Update::StartFailed {
         tab: 3,
+        request,
         message: format!(
             "agent {} is not one enabled Agent of node {OWNER}\nNext: gents config agent list",
             did("a")
@@ -2171,10 +2178,16 @@ async fn a_refused_send_becomes_a_start_failure_in_the_owners_words() {
         .until(|update| matches!(update, Update::StartFailed { .. }))
         .await;
     assert_eq!(read.last(), Some(&refused));
-    shell.intend(send(4, Some("s1"), "did:key:z:nobody", "hi"));
+    let unknown_send = send(4, Some("s1"), "did:key:z:nobody", "hi");
+    let Intent::Send { request, .. } = &unknown_send else {
+        unreachable!()
+    };
+    let request = Some(request.clone());
+    shell.intend(unknown_send);
     let unknown = Update::StartFailed {
         tab: 4,
         message: "agent did:key:z:nobody is not open in this shell".to_string(),
+        request,
     };
     let read = shell
         .until(|update| matches!(update, Update::StartFailed { .. }))
@@ -2298,6 +2311,7 @@ async fn a_skill_turn_sends_the_listed_skill() {
     let unknown = Update::StartFailed {
         tab: 7,
         message: "unknown skill /nope".to_string(),
+        request: None,
     };
     assert_eq!(missed.last(), Some(&unknown));
     let access = on.work.access();
@@ -2420,6 +2434,7 @@ async fn a_failed_skills_read_leaves_no_rows_to_show_or_send() {
     let unknown = Update::StartFailed {
         tab: 7,
         message: "unknown skill /review".to_string(),
+        request: None,
     };
     assert_eq!(missed.last(), Some(&unknown));
 }
@@ -2525,7 +2540,10 @@ async fn a_refused_goal_shows_the_owners_reason() {
         .intend(set_goal(&did("a"), Some("s1"), "ship more"));
     let told = on.shell.until(is_goal_answer).await;
 
-    let Some(Update::StartFailed { tab: 7, message }) = told.last() else {
+    let Some(Update::StartFailed {
+        tab: 7, message, ..
+    }) = told.last()
+    else {
         panic!("{told:?}");
     };
     let agent = did("a");
