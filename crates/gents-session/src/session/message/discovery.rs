@@ -454,6 +454,16 @@ pub async fn agent_session_list(
                         && target.agent_did == session.agent_did
                 })
                 .map_or(session.agent_did.as_str(), |target| target.name.as_str());
+            // The newest request of any state, queued or finished included,
+            // under the same ordering and purpose filter as `agent read`'s
+            // default view. `request_id` above stays the active request only.
+            let latest = crate::session::load_latest_request(
+                &access,
+                &scope.node_did,
+                &scope.session_id,
+                Some(scope.requester_did.as_deref()),
+            )
+            .await?;
             result.push(json!({
                 "session_id": session.session_id, "node_did": session.node_did,
                 "agent": agent, "agent_did": session.agent_did,
@@ -462,6 +472,8 @@ pub async fn agent_session_list(
                 "stopped_at": session.stopped_at,
                 "request_id": active.as_ref().map(|request| &request.request_id),
                 "lifecycle_state": active.as_ref().and_then(|request| request.lifecycle_state),
+                "latest_request_id": latest.as_ref().map(|fact| &fact.observed.request_id),
+                "latest_request_state": latest.as_ref().map(|fact| fact.observed.lifecycle_state),
                 "last_activity_at": last_activity(session),
                 "can_message": listed.can_message, "can_interrupt": listed.can_interrupt
             }));
