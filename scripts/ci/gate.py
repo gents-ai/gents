@@ -1681,12 +1681,9 @@ def run_native(entry, packages):
         if os.environ.get("GITHUB_ACTIONS") and os.environ.get("CARGO_TARGET_DIR"):
             sh(["python3", ".github/scripts/ensure-rust-build-space.py", os.environ["CARGO_TARGET_DIR"]])
         if sh([".github/scripts/desktop-runtime-journey.sh", "build"]):
-            # The folded `runtime` suite; the CLI's integration binary is built
-            # too, and its cli_runtime:: suite also matches `runtime::`.
             cargo_test("native client runtime journey", [
-                "-p", "gents-cli", "-p", "gents-client-host", "-p", "gents-media-host",
-                "--features", "gents-client-host/runtime-e2e", "--test", "integration"],
-                harness=("runtime::", "--skip", "cli_runtime::", "--test-threads=1"))
+                "-p", "gents-client-host", "--features", "runtime-e2e", "--test", "integration"],
+                harness=("runtime::", "--test-threads=1"))
 
 
 SUMMARY = re.compile(r"^\s*Summary \[\s*([\d.]+)s\] (\d+) tests? run: (.*)$")
