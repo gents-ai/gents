@@ -5,6 +5,7 @@
       "Skill/gents::automation",
       "Skill/gents::data",
       "Skill/gents::delegation",
+      "Skill/gents::node_admin",
       "Skill/gents::packs",
       "Skill/gents::pages",
       "Skill/gents::plugins",

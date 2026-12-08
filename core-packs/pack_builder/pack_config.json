@@ -19,7 +19,7 @@
         "db schema migration",
         "db schema version"
       ],
-      "description": "Design DefraDB collections and repeatable imports: stable keys, unique indexes, nullable scalar defaults, reader-oriented shapes, and cleaning up smoke-test documents.",
+      "description": "Design DefraDB collections and repeatable imports: stable keys, unique indexes, nullable scalar defaults, reader-oriented shapes, and proportional verification.",
       "instructions": "./skills/data/SKILL.md",
       "name": "gents::data",
       "skill_id": "gents::data"
@@ -29,7 +29,7 @@
         "config policy",
         "db schema collections policy"
       ],
-      "description": "Plan and verify data access control: permission tables, least-privilege query/write collection grants, and per-document ACP @policy rules.",
+      "description": "Plan and verify data access control: least-privilege query/write collection grants and per-document ACP @policy rules.",
       "instructions": "./skills/access/SKILL.md",
       "name": "gents::access",
       "skill_id": "gents::access"
@@ -38,7 +38,7 @@
       "covers": [
         "config page"
       ],
-      "description": "Author desktop UI pages on this node with @gents/ux-sdk: blocks, theme tokens, live queries, layout, and preview.",
+      "description": "Author desktop UI pages on this node with @gents/ux-sdk: sandbox rules, theme tokens, live queries, and preview.",
       "instructions": "./skills/pages/SKILL.md",
       "name": "gents::pages",
       "skill_id": "gents::pages"
@@ -61,7 +61,7 @@
         "config task",
         "config trigger"
       ],
-      "description": "Design and debug Gents event sources, schedules, triggers, and tasks: scoped agents, routing, loop prevention, sessions, and concurrency.",
+      "description": "Design Gents event sources, schedules, triggers, and tasks: scoped agents, routing, loop prevention, sessions, and concurrency.",
       "instructions": "./skills/automation/SKILL.md",
       "name": "gents::automation",
       "skill_id": "gents::automation"
@@ -72,7 +72,7 @@
         "config agent clone",
         "config agent-target"
       ],
-      "description": "Inspect existing agents, wire AgentTarget + Tools.agents delegation, and brief helper agents for standalone or parallel work.",
+      "description": "Decide when to delegate, wire AgentTarget + Tools.agents, and brief helper agents.",
       "instructions": "./skills/delegation/SKILL.md",
       "name": "gents::delegation",
       "skill_id": "gents::delegation"
@@ -81,10 +81,17 @@
       "covers": [
         "config trigger explain"
       ],
-      "description": "Diagnose failures using live runtime evidence first (sessions, trigger fire history, trigger explain, resolved Tools) before editing configuration.",
+      "description": "Diagnose failures using live runtime evidence first (trigger explain, sessions, resolved Tools) before editing configuration.",
       "instructions": "./skills/troubleshoot/SKILL.md",
       "name": "gents::troubleshoot",
       "skill_id": "gents::troubleshoot"
+    },
+    {
+      "covers": [],
+      "description": "Operate this node and P2P peers: managed service updates (update-status), CLI --home usage, and P2P enrollment/pairings.",
+      "instructions": "./skills/node_admin/SKILL.md",
+      "name": "gents::node_admin",
+      "skill_id": "gents::node_admin"
     },
     {
       "covers": [
