@@ -105,14 +105,31 @@ fn generated_live_cursor_contract() {
     });
 }
 
-/// The empty-base decision is the Lean owner `ClientLiveDelta.startsFromEmpty`:
-/// a follower with no prior live text adopts the first cursor while the request
-/// is live, and needs the bounded read once it is finished.
+/// The empty-base decision is the Lean owner `ClientLiveDelta.isEmptyBase` +
+/// `ClientLiveDelta.startsFromEmpty`: only a base with no cursor, content, or
+/// reasoning adopts the first cursor while the request is live.
 #[test]
 fn generated_empty_base_contract() {
+    let empty_hash = live_text_hash("");
+    let non_empty_hash = live_text_hash("x");
     gents_lean_vocab::families::client_live_delta_contracts_empty_base::replay(|i| {
+        let base = LiveDeltaBase {
+            cursor: if i.has_cursor { "cursor" } else { "" },
+            content_byte_len: usize::from(i.has_content),
+            content_hash: if i.has_content {
+                &non_empty_hash
+            } else {
+                &empty_hash
+            },
+            reasoning_byte_len: usize::from(i.has_reasoning),
+            reasoning_hash: if i.has_reasoning {
+                &non_empty_hash
+            } else {
+                &empty_hash
+            },
+        };
         let current = i.current.map(|v| v.to_string());
-        starts_from_empty(true, current.as_deref(), i.terminal)
+        starts_from_empty(is_empty_live_base(&base), current.as_deref(), i.terminal)
     });
 }
 
@@ -620,81 +637,4 @@ fn a_foreign_cursor_still_requires_a_snapshot() {
         foreign,
     );
     assert_eq!(result.outcome, "snapshotRequired");
-}
-
-/// Profile: the first live text for a follower that does not know the session,
-/// as a full session snapshot (before) versus a delta from an empty base
-/// (after). Run with `--ignored --nocapture`.
-#[test]
-#[ignore = "profile: reports measurements rather than asserting them"]
-fn first_live_text_profile() {
-    let mut rows = rows();
-    // A session with history, so a snapshot does real work.
-    for index in 0..200 {
-        rows.output_segments.push(segment(index + 1, " history"));
-    }
-    let store = ClientStore::from_rows(rows);
-    let empty_hash = live_text_hash("");
-    let empty = || LiveDeltaBase {
-        cursor: "",
-        content_byte_len: 0,
-        content_hash: &empty_hash,
-        reasoning_byte_len: 0,
-        reasoning_hash: &empty_hash,
-    };
-    let mut snapshot = Vec::new();
-    let mut delta = Vec::new();
-    for _ in 0..30 {
-        let started = std::time::Instant::now();
-        let _ = super::super::build_session_snapshot_from_store(&store, "session", Some("logical"));
-        snapshot.push(started.elapsed());
-        let started = std::time::Instant::now();
-        let _ = build_session_live_delta_from_store(
-            LiveDeltaStores {
-                request: &store,
-                store: &store,
-                revision: StoreProjectionRevision {
-                    store_version: 900,
-                    provenance_version: 1,
-                    request_event_version: 1,
-                },
-            },
-            "session",
-            Some("node"),
-            "logical",
-            empty(),
-        );
-        delta.push(started.elapsed());
-    }
-    snapshot.sort();
-    delta.sort();
-    let snapshot_json =
-        super::super::build_session_snapshot_from_store(&store, "session", Some("logical"))
-            .unwrap();
-    let snapshot_bytes = serde_json::to_vec(&snapshot_json).unwrap().len();
-    let delta_json = build_session_live_delta_from_store(
-        LiveDeltaStores {
-            request: &store,
-            store: &store,
-            revision: StoreProjectionRevision {
-                store_version: 900,
-                provenance_version: 1,
-                request_event_version: 1,
-            },
-        },
-        "session",
-        Some("node"),
-        "logical",
-        empty(),
-    );
-    let delta_bytes = serde_json::to_vec(&delta_json).unwrap().len();
-    println!(
-        "first_live_text snapshot p50={:?} p90={:?} delta p50={:?} p90={:?} \
-         snapshot_json={snapshot_bytes}B delta_json={delta_bytes}B segments={}",
-        snapshot[15],
-        snapshot[27],
-        delta[15],
-        delta[27],
-        store.output_segments.len()
-    );
 }

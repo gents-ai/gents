@@ -874,6 +874,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       open(place: ReaderPlace | "awaiting" | null) {
         takeOver();
         glide = null;
+        lastAsked = Number.NaN;
         setHidden(0);
         roomKey = null;
         setRoom(0);

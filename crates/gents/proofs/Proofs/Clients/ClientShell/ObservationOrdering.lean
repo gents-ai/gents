@@ -904,6 +904,10 @@ request requires that read immediately. No delta claims history coverage. -/
 def accepts (base current : Option Nat) (terminal : Bool) : Bool :=
   !terminal && base.isSome && decide (base = current)
 
+/-- Whether a follower's delta base carries no prior live cursor or live text. -/
+def isEmptyBase (hasCursor hasContent hasReasoning : Bool) : Bool :=
+  !hasCursor && !hasContent && !hasReasoning
+
 /-- A follower that has never read the request has no cursor, no text and no
 row of its own: an empty base names no prior live source. When the request is
 live, such a follower adopts the first cursor it is shown, and the text comes

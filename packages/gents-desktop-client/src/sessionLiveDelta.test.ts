@@ -138,6 +138,28 @@ it("starts from an empty base before the client knows the session's live cursor"
   });
 });
 
+it("does not build an empty-base live delta request for a finished or non-empty session", () => {
+  const finished = {
+    ...session(),
+    turnState: "completed",
+    liveCursor: null,
+    timelineItems: [],
+  };
+  expect(sessionLiveDeltaRequest(finished, "request")).toBeNull();
+  const idle = {
+    ...session(),
+    turnState: null,
+    liveCursor: null,
+    timelineItems: [],
+  };
+  expect(sessionLiveDeltaRequest(idle, "request")).toBeNull();
+  const textWithoutCursor = {
+    ...session(),
+    liveCursor: null,
+  };
+  expect(sessionLiveDeltaRequest(textWithoutCursor, "request")).toBeNull();
+});
+
 it("adopts the first live cursor and inserts the live text when the client has no row", () => {
   const current = { ...session(), liveCursor: null, timelineItems: [] };
   const next = applySessionLiveDelta(current, {

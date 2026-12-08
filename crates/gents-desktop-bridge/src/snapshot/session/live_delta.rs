@@ -102,6 +102,7 @@ pub async fn build_session_live_delta(
         )
         .await?;
     }
+    let empty_base = is_empty_live_base(&base);
     let mut delta = build_session_live_delta_from_store(
         LiveDeltaStores {
             request: &observed,
@@ -151,7 +152,7 @@ pub async fn build_session_live_delta(
                 } else {
                     delta.outcome = "snapshotRequired".into();
                 }
-            } else {
+            } else if !empty_base || !matching.is_empty() {
                 delta.outcome = "snapshotRequired".into();
             }
         } else {

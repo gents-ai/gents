@@ -23,6 +23,16 @@ export function sessionLiveDeltaRequest(
   );
   const content = live?.content ?? "";
   const reasoning = live?.reasoning ?? "";
+  if (!session.liveCursor) {
+    if (
+      !session.turnState ||
+      isTerminalTurnState(session.turnState) ||
+      content !== "" ||
+      reasoning !== ""
+    ) {
+      return null;
+    }
+  }
   // A session the client follows but has no live cursor for yet starts from
   // an empty base: the runtime answers with the live text and the cursor the
   // client adopts, so the first token costs no snapshot.
@@ -66,29 +76,30 @@ export function acceptsLiveCursor(
   current: string | null | undefined,
   terminal: boolean,
 ): boolean {
-  if (terminal) return false;
-  // No cursor means no claim about the live source: the client adopts whatever
-  // cursor the runtime names, including none, which leaves it waiting.
-  if (base == null) return true;
-  return base === current;
+  return !terminal && base != null && base === current;
 }
 
 export function applySessionLiveDelta(
   current: DesktopSessionSnapshot,
   delta: SessionLiveDeltaView,
 ): DesktopSessionSnapshot | null {
+  const terminal =
+    (!!delta.turnState && isTerminalTurnState(delta.turnState)) ||
+    (!!current.turnState && isTerminalTurnState(current.turnState));
+  const cursorAccepted =
+    current.liveCursor == null
+      ? !terminal &&
+        (delta.outcome === "unchanged"
+          ? delta.liveCursor == null
+          : delta.liveCursor != null)
+      : acceptsLiveCursor(current.liveCursor, delta.liveCursor, terminal);
   if (
     delta.outcome === "snapshotRequired" ||
     delta.requestId !== current.latestRequestId ||
     !current.projectionRevision ||
     delta.revision.provenanceVersion !==
       current.projectionRevision.provenanceVersion ||
-    !acceptsLiveCursor(
-      current.liveCursor,
-      delta.liveCursor,
-      (!!delta.turnState && isTerminalTurnState(delta.turnState)) ||
-        (!!current.turnState && isTerminalTurnState(current.turnState)),
-    ) ||
+    !cursorAccepted ||
     delta.revision.storeVersion < current.projectionRevision.storeVersion
   ) {
     return null;

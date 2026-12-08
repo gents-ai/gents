@@ -77,12 +77,12 @@ describe("following the client while it runs", () => {
         api.fetchSessionSnapshot.mockResolvedValue(session);
         api.fetchSessionLiveDelta.mockResolvedValue({
           outcome: "unchanged",
-          liveCursor: "source",
+          liveCursor: hasLive ? "source" : null,
           requestId: "r-1",
           revision: { storeVersion: 1, provenanceVersion: 1 },
           turnState: "running",
           status: null,
-          content: { mode: "unchanged", value: "", byteLen: 5, hash: "4f9f2cab" },
+          content: { mode: "unchanged", value: "", byteLen: hasLive ? 5 : 0, hash: hasLive ? "4f9f2cab" : "811c9dc5" },
           reasoning: { mode: "unchanged", value: "", byteLen: 0, hash: "811c9dc5" },
         });
         const app = testApp({ api, snapshot: running, session });
@@ -108,8 +108,8 @@ describe("following the client while it runs", () => {
 
         void update?.({ reason: "store" });
         await vi.advanceTimersByTimeAsync(BURST);
-        expect(api.fetchSessionLiveDelta).toHaveBeenCalledTimes(hasLive ? 1 : 0);
-        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(hasLive ? 2 : 3);
+        expect(api.fetchSessionLiveDelta).toHaveBeenCalledTimes(1);
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(2);
         /* the live read stood in for the update; the full read it owes
            follows once the read gap ends */
         await vi.advanceTimersByTimeAsync(1_500);
