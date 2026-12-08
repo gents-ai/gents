@@ -379,9 +379,13 @@ where
                     }
                     _ => return Ok(()),
                 }
-                if active_snapshot_rx.has_changed().unwrap_or(true) {
-                    pending_request = Some(request);
-                    continue;
+                match active_snapshot_rx.has_changed() {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        pending_request = Some(request);
+                        continue;
+                    }
+                    Err(_) => return Ok(()),
                 }
                 if dispatcher.for_request(&request).send(request).is_err() {
                     return Err(anyhow!(
