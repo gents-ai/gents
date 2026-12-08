@@ -1,0 +1,276 @@
+{
+  "5-analyser-unit": {
+    "passed": true,
+    "detail": "vitest tests/jitter-harness/analyze.test.ts"
+  },
+  "1-control-P1-rm-off": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "ownerWriteNoInput": 0,
+      "hiddenChanges": 0,
+      "inputsInWindow": 0
+    }
+  },
+  "1-control-P1-rm-on": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "ownerWriteNoInput": 0,
+      "hiddenChanges": 0,
+      "inputsInWindow": 0
+    }
+  },
+  "1-control-P2-rm-off": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "ownerWriteNoInput": 0,
+      "hiddenChanges": 0,
+      "inputsInWindow": 0
+    }
+  },
+  "1-control-P2-rm-on": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "ownerWriteNoInput": 0,
+      "hiddenChanges": 0,
+      "inputsInWindow": 0
+    }
+  },
+  "1-control-P3-rm-off": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "ownerWriteNoInput": 0,
+      "hiddenChanges": 0,
+      "inputsInWindow": 0
+    }
+  },
+  "1-control-P3-rm-on": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "ownerWriteNoInput": 0,
+      "hiddenChanges": 0,
+      "inputsInWindow": 0
+    }
+  },
+  "1b-prose-P1-rm-off": {
+    "passed": true,
+    "detail": {
+      "bounces200": 1,
+      "bounces1000": 1,
+      "liveShrinks": 1,
+      "liveFramesInView": 304,
+      "vacuous": false,
+      "shrinks": [
+        {
+          "t": 7352,
+          "px": 37.8,
+          "shrinkAt": "before tail: \" size, and the cadence of bursts and pauses is unchanged.\\nTh\" | after tail: \" in size, and the cadence of bursts and pauses is unchanged.\" (len 632 -> 629)"
+        }
+      ],
+      "finding": "reveal retraction: the live row shrinks while the reveal retracts a half-typed word",
+      "gate": false
+    }
+  },
+  "1b-prose-P1-rm-on": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "liveShrinks": 0,
+      "liveFramesInView": 306,
+      "vacuous": false,
+      "shrinks": []
+    }
+  },
+  "1b-prose-P2-rm-off": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "liveShrinks": 0,
+      "liveFramesInView": 305,
+      "vacuous": false,
+      "shrinks": [],
+      "finding": "no retraction in this run",
+      "gate": false
+    }
+  },
+  "1b-prose-P2-rm-on": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "liveShrinks": 0,
+      "liveFramesInView": 306,
+      "vacuous": false,
+      "shrinks": []
+    }
+  },
+  "1b-prose-P3-rm-off": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "liveShrinks": 0,
+      "liveFramesInView": 0,
+      "vacuous": true,
+      "shrinks": [],
+      "finding": "no retraction in this run",
+      "gate": false
+    }
+  },
+  "1b-prose-P3-rm-on": {
+    "passed": true,
+    "detail": {
+      "bounces200": 0,
+      "bounces1000": 0,
+      "liveShrinks": 0,
+      "liveFramesInView": 0,
+      "vacuous": true,
+      "shrinks": []
+    }
+  },
+  "2-seeded-hold-rm-off": {
+    "passed": true,
+    "detail": {
+      "report": [
+        {
+          "cut": "setext",
+          "drawn": true,
+          "shrinkPx": -14.7,
+          "shrank": false
+        },
+        {
+          "cut": "link",
+          "drawn": true,
+          "shrinkPx": 0,
+          "shrank": false
+        },
+        {
+          "cut": "table",
+          "drawn": true,
+          "shrinkPx": 0,
+          "shrank": false
+        }
+      ],
+      "anyShrank": false
+    }
+  },
+  "2-seeded-hold-rm-on": {
+    "passed": true,
+    "detail": {
+      "report": [
+        {
+          "cut": "setext",
+          "drawn": true,
+          "shrinkPx": 0,
+          "shrank": false
+        },
+        {
+          "cut": "link",
+          "drawn": true,
+          "shrinkPx": -60.89,
+          "shrank": false
+        },
+        {
+          "cut": "table",
+          "drawn": true,
+          "shrinkPx": -162.09,
+          "shrank": false
+        }
+      ],
+      "anyShrank": false
+    }
+  },
+  "3-reduced-motion-off": {
+    "passed": true,
+    "detail": {
+      "mediaMatched": false,
+      "growthFrames": 118,
+      "deliveryDriven": 30,
+      "revealDriven": 88,
+      "maxSettleFrames": 33,
+      "settledDeliveries": 132
+    }
+  },
+  "3-reduced-motion-on": {
+    "passed": true,
+    "detail": {
+      "mediaMatched": true,
+      "growthFrames": 16,
+      "deliveryDriven": 16,
+      "revealDriven": 0,
+      "maxSettleFrames": 2,
+      "settledDeliveries": 133
+    }
+  },
+  "4-real-read-path": {
+    "passed": true,
+    "detail": {
+      "appendDeltas": 33,
+      "fullReadsInWindow": 4,
+      "unforcedFullReads": 0,
+      "minGapMs": null,
+      "gapRuleExercised": false
+    }
+  },
+  "6-overhead-P1-rects": {
+    "passed": true,
+    "detail": {
+      "longFrames": 1,
+      "frames": 728,
+      "medianDtMs": 17
+    }
+  },
+  "6-overhead-P1-norects": {
+    "passed": true,
+    "detail": {
+      "longFrames": 0,
+      "frames": 734,
+      "medianDtMs": 17
+    }
+  },
+  "6-overhead-P2-rects": {
+    "passed": true,
+    "detail": {
+      "longFrames": 2,
+      "frames": 753,
+      "medianDtMs": 17
+    }
+  },
+  "6-overhead-P2-norects": {
+    "passed": true,
+    "detail": {
+      "longFrames": 2,
+      "frames": 746,
+      "medianDtMs": 17
+    }
+  },
+  "6-overhead-P3-rects": {
+    "passed": true,
+    "detail": {
+      "longFrames": 2,
+      "frames": 991,
+      "medianDtMs": 17
+    }
+  },
+  "6-overhead-P3-norects": {
+    "passed": true,
+    "detail": {
+      "longFrames": 1,
+      "frames": 990,
+      "medianDtMs": 17
+    }
+  }
+}

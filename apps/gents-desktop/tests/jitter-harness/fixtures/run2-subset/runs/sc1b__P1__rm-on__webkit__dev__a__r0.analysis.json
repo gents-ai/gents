@@ -1,0 +1,296 @@
+{
+  "name": "sc1b__P1__rm-on__webkit__dev__a__r0",
+  "meta": {
+    "type": "meta",
+    "browser": "webkit",
+    "project": "webkit-desktop",
+    "label": "sc1b",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Safari/605.1.15",
+    "rmMatches": true,
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    },
+    "devicePixelRatio": 2,
+    "build": "dev",
+    "seed": 7,
+    "scriptId": "prose-v1",
+    "variant": "a",
+    "position": "P1",
+    "reducedMotion": true,
+    "park": false,
+    "rects": true,
+    "repeat": 0,
+    "gitCommit": "73b3d1154f",
+    "heldKey": null,
+    "thresholds": {
+      "N_PX": 2,
+      "BOUNCE_WINDOWS_MS": [
+        200,
+        1000
+      ],
+      "RETURN_FRACTION": 0.5,
+      "QUIET_MS": 300,
+      "TREND_MS": 300,
+      "SIGNAL_LOOKBACK_MS": 150,
+      "OWNER_WRITE_LIVE_MS": 150,
+      "LONG_FRAME_MIN_MS": 40,
+      "LONG_FRAME_MEDIAN_FACTOR": 2.5,
+      "REST_QUIET_FRAMES": 30,
+      "REST_MS": 150,
+      "NOTCH_PX": 120,
+      "NOTCH_FRAME_GAP": 3,
+      "BURST_MS": 120,
+      "HOLD_MS": 200,
+      "SWAP_WINDOW_MS": 4000,
+      "READ_LINE_PX": 72,
+      "P2_LIVE_TOP_RATIO": 0.3,
+      "DRAWN_CAP_MS": 5000,
+      "LIVE_VIEW_MIN_FRAMES": 100,
+      "WINDOW_MS": 6000,
+      "GAP_MS": {
+        "min": 20,
+        "max": 80
+      },
+      "PAUSE_MS": {
+        "min": 300,
+        "max": 800
+      },
+      "PAUSE_CHANCE": 0.2,
+      "BURST_TOKENS": {
+        "min": 1,
+        "max": 8
+      },
+      "TOKEN_CHARS": {
+        "min": 1,
+        "max": 12
+      }
+    },
+    "sends": 104
+  },
+  "analysis": {
+    "frames": 579,
+    "durationMs": 9746,
+    "medianDtMs": 17,
+    "longFrames": 0,
+    "anchorRepicks": 2,
+    "moves": 536,
+    "bounces": {
+      "200": [],
+      "1000": []
+    },
+    "reversals": [
+      {
+        "t": 7057,
+        "i": 348,
+        "px": 8,
+        "trendPx": -24
+      }
+    ],
+    "liveBounces": {
+      "200": [],
+      "1000": []
+    },
+    "liveBottomBounces": {
+      "200": [
+        {
+          "window": 200,
+          "startT": 2615,
+          "endT": 2632,
+          "startI": 82,
+          "endI": 83,
+          "firstPx": 35.98,
+          "returnPx": -36,
+          "sizePx": -36,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 200,
+          "startT": 3752,
+          "endT": 3765,
+          "startI": 150,
+          "endI": 151,
+          "firstPx": 37.8,
+          "returnPx": -38,
+          "sizePx": -38,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 200,
+          "startT": 4136,
+          "endT": 4149,
+          "startI": 173,
+          "endI": 174,
+          "firstPx": 23.8,
+          "returnPx": -23,
+          "sizePx": 23.8,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 200,
+          "startT": 4295,
+          "endT": 4308,
+          "startI": 182,
+          "endI": 183,
+          "firstPx": 37.8,
+          "returnPx": -38,
+          "sizePx": -38,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 200,
+          "startT": 5608,
+          "endT": 5617,
+          "startI": 261,
+          "endI": 262,
+          "firstPx": 61.59,
+          "returnPx": -62,
+          "sizePx": -62,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 200,
+          "startT": 6001,
+          "endT": 6015,
+          "startI": 285,
+          "endI": 286,
+          "firstPx": 61.59,
+          "returnPx": -61,
+          "sizePx": 61.59,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 200,
+          "startT": 6886,
+          "endT": 6899,
+          "startI": 338,
+          "endI": 339,
+          "firstPx": 23.8,
+          "returnPx": -24,
+          "sizePx": -24,
+          "frames": 2,
+          "signals": []
+        }
+      ],
+      "1000": [
+        {
+          "window": 1000,
+          "startT": 2615,
+          "endT": 2632,
+          "startI": 82,
+          "endI": 83,
+          "firstPx": 35.98,
+          "returnPx": -36,
+          "sizePx": -36,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 1000,
+          "startT": 3752,
+          "endT": 3765,
+          "startI": 150,
+          "endI": 151,
+          "firstPx": 37.8,
+          "returnPx": -38,
+          "sizePx": -38,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 1000,
+          "startT": 4136,
+          "endT": 4149,
+          "startI": 173,
+          "endI": 174,
+          "firstPx": 23.8,
+          "returnPx": -23,
+          "sizePx": 23.8,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 1000,
+          "startT": 4295,
+          "endT": 4308,
+          "startI": 182,
+          "endI": 183,
+          "firstPx": 37.8,
+          "returnPx": -38,
+          "sizePx": -38,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 1000,
+          "startT": 5608,
+          "endT": 5617,
+          "startI": 261,
+          "endI": 262,
+          "firstPx": 61.59,
+          "returnPx": -62,
+          "sizePx": -62,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 1000,
+          "startT": 6001,
+          "endT": 6015,
+          "startI": 285,
+          "endI": 286,
+          "firstPx": 61.59,
+          "returnPx": -61,
+          "sizePx": 61.59,
+          "frames": 2,
+          "signals": []
+        },
+        {
+          "window": 1000,
+          "startT": 6886,
+          "endT": 6899,
+          "startI": 338,
+          "endI": 339,
+          "firstPx": 23.8,
+          "returnPx": -24,
+          "sizePx": -24,
+          "frames": 2,
+          "signals": []
+        }
+      ]
+    },
+    "liveShrinks": [],
+    "ownerWriteNoInput": 0,
+    "browserWrite": 0,
+    "inputsInWindow": 0,
+    "layoutMoves": 16,
+    "endSwap": {
+      "bounces": 0,
+      "rowExceeds": false,
+      "dupHeads": 0,
+      "expectedRows": 11
+    },
+    "longFrameRate": {
+      "inBounceWindows": 0,
+      "overall": 0
+    },
+    "tokensMerged": 90,
+    "deltaAppend": 14,
+    "inferred": [
+      "mode (follow/read) beyond data-following",
+      "held row",
+      "exact revealed length outside plain prose",
+      "component render counts"
+    ],
+    "build": "dev",
+    "rects": true,
+    "unexplained": 0,
+    "failures": []
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "name": "P2__rm-on__webkit__dev__a__r0",
+  "meta": {
+    "type": "meta",
+    "browser": "webkit",
+    "project": "webkit-desktop",
+    "label": "matrix",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Safari/605.1.15",
+    "rmMatches": true,
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    },
+    "devicePixelRatio": 2,
+    "build": "dev",
+    "seed": 1,
+    "scriptId": "mixed-v1",
+    "variant": "a",
+    "position": "P2",
+    "reducedMotion": true,
+    "park": false,
+    "rects": true,
+    "repeat": 0,
+    "gitCommit": "73b3d1154f",
+    "heldKey": "mixed-assistant-595",
+    "thresholds": {
+      "N_PX": 2,
+      "BOUNCE_WINDOWS_MS": [
+        200,
+        1000
+      ],
+      "RETURN_FRACTION": 0.5,
+      "QUIET_MS": 300,
+      "TREND_MS": 300,
+      "SIGNAL_LOOKBACK_MS": 150,
+      "OWNER_WRITE_LIVE_MS": 150,
+      "LONG_FRAME_MIN_MS": 40,
+      "LONG_FRAME_MEDIAN_FACTOR": 2.5,
+      "REST_QUIET_FRAMES": 30,
+      "REST_MS": 150,
+      "NOTCH_PX": 120,
+      "NOTCH_FRAME_GAP": 3,
+      "BURST_MS": 120,
+      "HOLD_MS": 200,
+      "SWAP_WINDOW_MS": 4000,
+      "READ_LINE_PX": 72,
+      "P2_LIVE_TOP_RATIO": 0.3,
+      "DRAWN_CAP_MS": 5000,
+      "LIVE_VIEW_MIN_FRAMES": 100,
+      "WINDOW_MS": 6000,
+      "GAP_MS": {
+        "min": 20,
+        "max": 80
+      },
+      "PAUSE_MS": {
+        "min": 300,
+        "max": 800
+      },
+      "PAUSE_CHANCE": 0.2,
+      "BURST_TOKENS": {
+        "min": 1,
+        "max": 8
+      },
+      "TOKEN_CHARS": {
+        "min": 1,
+        "max": 12
+      }
+    },
+    "sends": 257
+  },
+  "analysis": {
+    "frames": 1033,
+    "durationMs": 17583,
+    "medianDtMs": 17,
+    "longFrames": 18,
+    "anchorRepicks": 0,
+    "moves": 978,
+    "bounces": {
+      "200": [],
+      "1000": []
+    },
+    "reversals": [],
+    "liveBounces": {
+      "200": [],
+      "1000": []
+    },
+    "liveBottomBounces": {
+      "200": [],
+      "1000": []
+    },
+    "liveShrinks": [
+      {
+        "t": 6632,
+        "px": 23.8,
+        "shrinkAt": "before tail: \"keeps/going/through/many/segments/of/the/reply/and/wraps/whi\" | after tail: \"l plain text, see the design notes for the background on the\" (len 592 -> 513)"
+      }
+    ],
+    "ownerWriteNoInput": 0,
+    "browserWrite": 0,
+    "inputsInWindow": 0,
+    "layoutMoves": 0,
+    "endSwap": {
+      "bounces": 0,
+      "rowExceeds": false,
+      "dupHeads": 0,
+      "expectedRows": 13
+    },
+    "longFrameRate": {
+      "inBounceWindows": 0,
+      "overall": 1.02
+    },
+    "tokensMerged": 221,
+    "deltaAppend": 36,
+    "inferred": [
+      "mode (follow/read) beyond data-following",
+      "held row",
+      "exact revealed length outside plain prose",
+      "component render counts"
+    ],
+    "build": "dev",
+    "rects": true,
+    "unexplained": 0,
+    "failures": []
+  }
+}
