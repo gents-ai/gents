@@ -31,6 +31,10 @@ const ACTOR_SLICE_DURATION: Duration = Duration::from_secs(30);
 const ACTOR_INBOX_CAPACITY: usize = 256;
 const MAX_NEXT_EVENT_MS: u64 = 60_000;
 const DEFAULT_DOC_QUERY_LIMIT: u32 = 256;
+const PEER_OUTBOX_CAPACITY: usize = 64;
+const MAX_PEER_SENDERS: usize = 256;
+const P2P_SEND_TIMEOUT: Duration = Duration::from_secs(2);
+const PEER_SENDER_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ActorError {
@@ -130,6 +134,12 @@ enum ActorEvent {
     Shutdown,
 }
 
+struct OutboundPeerFrame {
+    protocol: String,
+    payload: Vec<u8>,
+    bulk: bool,
+}
+
 struct ActorContext {
     pack_id: String,
     node: Arc<defra_node::Node>,
@@ -140,6 +150,7 @@ struct ActorContext {
     kv: Option<PackKvStore>,
     stream_rx: Option<mpsc::Receiver<VerifiedPackFrame>>,
     collection_rx: Option<mpsc::Receiver<String>>,
+    peer_senders: RapidHashMap<String, mpsc::Sender<OutboundPeerFrame>>,
     cancel: CancellationToken,
     stop: Arc<Stop>,
 }
@@ -418,7 +429,7 @@ impl ActorContext {
     }
 
     async fn handle_p2p_send(
-        &self,
+        &mut self,
         peer_addr: &str,
         protocol: &str,
         payload_b64: &str,
@@ -433,18 +444,36 @@ impl ActorContext {
             Ok(p) => p,
             Err(e) => return err_json(e),
         };
-        match send_frame(
-            &self.node,
-            peer_addr,
-            &self.pack_id,
-            protocol,
-            &payload,
+        if let Err(err) = crate::actor::stream::encode_frame(&self.pack_id, protocol, &payload) {
+            return err_json(err.to_string());
+        }
+        let needs_spawn = self
+            .peer_senders
+            .get(peer_addr)
+            .is_none_or(mpsc::Sender::is_closed);
+        if needs_spawn {
+            self.peer_senders.retain(|_, tx| !tx.is_closed());
+            if self.peer_senders.len() >= MAX_PEER_SENDERS {
+                return err_json("peer outbound sender limit reached");
+            }
+            let tx = spawn_peer_sender(
+                Arc::clone(&self.node),
+                peer_addr.to_owned(),
+                self.pack_id.clone(),
+                self.cancel.child_token(),
+            );
+            self.peer_senders.insert(peer_addr.to_owned(), tx);
+        }
+        let Some(tx) = self.peer_senders.get(peer_addr) else {
+            return err_json("peer outbound queue unavailable");
+        };
+        match tx.try_send(OutboundPeerFrame {
+            protocol: protocol.to_owned(),
+            payload,
             bulk,
-        )
-        .await
-        {
+        }) {
             Ok(()) => ok_json(json!({ "ok": true })),
-            Err(err) => err_json(err.to_string()),
+            Err(_) => err_json("peer outbound queue full"),
         }
     }
 
@@ -550,6 +579,49 @@ impl ActorContext {
             Err(err) => err_json(err.to_string()),
         }
     }
+}
+
+fn spawn_peer_sender(
+    node: Arc<defra_node::Node>,
+    peer_addr: String,
+    pack_id: String,
+    cancel: CancellationToken,
+) -> mpsc::Sender<OutboundPeerFrame> {
+    let (tx, mut rx) = mpsc::channel::<OutboundPeerFrame>(PEER_OUTBOX_CAPACITY);
+    tokio::spawn(async move {
+        loop {
+            let next = tokio::select! {
+                biased;
+                () = cancel.cancelled() => None,
+                item = tokio::time::timeout(PEER_SENDER_IDLE_TIMEOUT, rx.recv()) => {
+                    item.ok().flatten()
+                }
+            };
+            let Some(frame) = next else { break };
+            match tokio::time::timeout(
+                P2P_SEND_TIMEOUT,
+                send_frame(
+                    &node,
+                    &peer_addr,
+                    &pack_id,
+                    &frame.protocol,
+                    &frame.payload,
+                    frame.bulk,
+                ),
+            )
+            .await
+            {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    debug!(actor = %pack_id, peer_addr = %peer_addr, %err, "pack actor outbound p2p send failed");
+                }
+                Err(_) => {
+                    debug!(actor = %pack_id, peer_addr = %peer_addr, "pack actor outbound p2p send timed out");
+                }
+            }
+        }
+    });
+    tx
 }
 
 fn spawn_collection_bridge(
@@ -699,6 +771,7 @@ pub async fn run_actor(
         kv,
         stream_rx,
         collection_rx,
+        peer_senders: RapidHashMap::new(),
         cancel: cancel.clone(),
         stop: Arc::clone(&stop),
     };
