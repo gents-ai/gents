@@ -18,11 +18,16 @@ type QueuedKeys = Arc<Mutex<RapidHashSet<RequestKey>>>;
 type RequestKey = (String, Option<String>);
 
 fn key(request: &AgentRequest) -> RequestKey {
-    (request.request_id.clone(), request.execution_generation.clone())
+    (
+        request.request_id.clone(),
+        request.execution_generation.clone(),
+    )
 }
 
 fn lock(queued: &QueuedKeys) -> MutexGuard<'_, RapidHashSet<RequestKey>> {
-    queued.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    queued
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[derive(Debug, thiserror::Error)]

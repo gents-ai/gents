@@ -387,11 +387,26 @@ where
                     }
                     Err(_) => return Ok(()),
                 }
-                if dispatcher.for_request(&request).send(request).is_err() {
-                    return Err(anyhow!(
-                        "executor queue for agent {} closed unexpectedly",
-                        resolution.agent_did
-                    ));
+                if dispatcher
+                    .for_request(&request)
+                    .send(request.clone())
+                    .is_err()
+                {
+                    tracing::warn!(
+                        request_id = %request.request_id,
+                        agent_did = %resolution.agent_did,
+                        "executor queue closed; waiting for a newer snapshot"
+                    );
+                    if !wait_for_snapshot_change(
+                        &mut active_snapshot_rx,
+                        &mut admission_changed,
+                        &mut shutdown,
+                    )
+                    .await
+                    {
+                        return Ok(());
+                    }
+                    pending_request = Some(request);
                 }
             }
             EffectiveAgentAdmission::Unavailable {
@@ -442,6 +457,23 @@ where
                 )?;
             }
         }
+    }
+}
+
+/// False when the router must stop instead of re-routing.
+async fn wait_for_snapshot_change(
+    active_snapshot_rx: &mut watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
+    admission_changed: &mut watch::Receiver<bool>,
+    shutdown: &mut watch::Receiver<bool>,
+) -> bool {
+    tokio::select! {
+        biased;
+
+        changed = shutdown.changed() => changed.is_ok() && !*shutdown.borrow_and_update(),
+        changed = admission_changed.changed() => {
+            changed.is_ok() && *admission_changed.borrow_and_update()
+        }
+        changed = active_snapshot_rx.changed() => changed.is_ok(),
     }
 }
 

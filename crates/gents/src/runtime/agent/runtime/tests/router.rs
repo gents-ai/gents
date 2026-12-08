@@ -426,6 +426,126 @@ async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
 }
 
 #[tokio::test]
+async fn a_closed_executor_queue_reroutes_on_the_next_snapshot() {
+    let signed_home = gents_documents::test_support::SignedHome::enroll(
+        crate::support::trial_store("runtime-router-closed-queue").await,
+        "runtime-router-closed-queue",
+    )
+    .await;
+    let (db, user, user_access) = signed_home.into_parts();
+    let node = db.node.clone();
+    let root = db.node_identity.clone();
+    let node_did = root.did().to_owned();
+    let user_did = gents_store::identity::NodeIdentity::did(&user).to_owned();
+    let binding = gents_store::identity::provision_agent_identity(root.as_ref()).unwrap();
+    let identity = gents_store::identity::resolve_agent_identity(root.as_ref(), &binding).unwrap();
+    grant_held_agent_operations(&node, root.as_ref(), identity.as_ref()).await;
+    create_user_agent_session(
+        &user_access,
+        &node_did,
+        Some(&user_did),
+        "closed-queue-session",
+        identity.did(),
+        Some(identity.did()),
+    )
+    .await;
+    let resolved = Arc::new(
+        crate::runtime::agent::PendingAgent::new("closed-queue")
+            .with_identity_binding_for_test(binding)
+            .build_with_identity_arc_for_test(root.clone()),
+    );
+    let agent_did = resolved.agent.agent_did.clone();
+
+    let (retired_queue, retired_rx) = request_queue();
+    drop(retired_rx);
+    let first = routed_snapshot_with_agent(1, resolved.agent.clone(), retired_queue);
+    let (live_queue, mut live_rx) = request_queue();
+    let second = routed_snapshot_with_agent(2, resolved.agent.clone(), live_queue);
+    let (active_tx, active_rx) = watch::channel(first.clone());
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (request_tx, request_rx) = mpsc::channel(1);
+    let (status_owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    status.initialize_startup(&agent_did).await.unwrap();
+    status
+        .readiness()
+        .register_slot(&agent_did, 1)
+        .await
+        .unwrap();
+    status
+        .readiness()
+        .publish_snapshot(first.as_ref())
+        .await
+        .unwrap();
+    status
+        .set_process_state_durable(crate::runtime::agent::ProcessLifecycleState::Ready)
+        .await
+        .unwrap();
+    let (attempted_tx, mut attempted_rx) = mpsc::unbounded_channel();
+    let gate = RuntimeAdmissionGate::closed_with_dispatch_probe(Some(attempted_tx));
+    gate.open().await;
+
+    let mut routed = request(Some(&agent_did), "closed-queue-session");
+    routed.request_id = "closed-queue-request".to_owned();
+    routed.node_did = node_did.clone();
+    routed.requester_did = Some(user_did.clone());
+    request_tx.send(Ok(routed)).await.unwrap();
+
+    let router_status = status.clone();
+    let router_node = node.clone();
+    let router_node_did = node_did.clone();
+    let router = tokio::spawn(async move {
+        super::super::router::run_router_with_watcher(RouterInputs {
+            node: router_node,
+            node_did: router_node_did,
+            watcher: ScriptedWatcher::new(request_rx),
+            active_snapshot_rx: active_rx,
+            shutdown: shutdown_rx,
+            admission_gate: gate,
+            runtime_status: router_status,
+            runtime_snapshot_observer: None,
+            unresolved_session_bound: UNRESOLVED_SESSION_ATTEMPT_BOUND,
+        })
+        .await
+    });
+
+    tokio::time::timeout(STALL_CEILING, attempted_rx.recv())
+        .await
+        .expect("the router never tried the closed queue")
+        .expect("dispatch probe closed");
+    assert!(
+        !router.is_finished(),
+        "a closed queue must not end the router"
+    );
+    status
+        .readiness()
+        .register_slot(&agent_did, 2)
+        .await
+        .unwrap();
+    status
+        .readiness()
+        .publish_snapshot(second.as_ref())
+        .await
+        .unwrap();
+    active_tx.send(second).unwrap();
+
+    let dispatched = tokio::time::timeout(STALL_CEILING, live_rx.recv())
+        .await
+        .expect("the request was not re-routed to the new queue")
+        .expect("the new queue closed");
+    assert_eq!(dispatched.request_id, "closed-queue-request");
+
+    shutdown_tx.send(true).unwrap();
+    tokio::time::timeout(STALL_CEILING, router)
+        .await
+        .expect("router stops on shutdown")
+        .unwrap()
+        .unwrap();
+    status_owner.close().await.unwrap();
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
 async fn router_generation_write_failure_closes_admission_before_dequeue_or_dispatch() {
     let db = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("runtime-router").await,
