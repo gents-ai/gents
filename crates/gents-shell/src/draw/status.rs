@@ -26,8 +26,8 @@ fn right(connection: &Connection, branch: Option<&str>, width: u16) -> String {
 
 fn layer_hints(kind: LayerKind, set: KeySet) -> &'static str {
     match (kind, set) {
-        (LayerKind::Jump, _) => "type to filter tabs, sessions, agents, menus and commands",
-        (LayerKind::Picker, _) => "each tab keeps its own agent, side by side",
+        (LayerKind::Jump, _) => "type to filter sessions, agents, menus and commands",
+        (LayerKind::Picker, _) => "each session keeps its own agent, side by side",
         (LayerKind::Setup, _) => "a provider, its connection and a model make one backend",
         (LayerKind::Form, _) => "shift-tab back a field · enter on an action runs it",
         (LayerKind::Menu(_), KeySet::Regular) => "esc back one layer · alt-o cycles layers",

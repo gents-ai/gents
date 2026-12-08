@@ -516,10 +516,6 @@ impl App {
             return;
         };
         match item.target {
-            Target::Tab(index) => {
-                self.layers.clear();
-                self.activate_tab(index);
-            }
             Target::Session(row) => self.open_session(row),
             Target::Agent(agent) => self.open_tab_with_agent(agent),
             Target::Menu(id) => self.push_layer(LayerKind::Menu(id)),
@@ -1533,13 +1529,13 @@ mod tests {
                 Vim,
                 LayerKind::Picker,
                 "MENU",
-                "each tab keeps its own agent, side by side",
+                "each session keeps its own agent, side by side",
             ),
             (
                 Emacs,
                 LayerKind::Picker,
                 "MENU",
-                "each tab keeps its own agent, side by side",
+                "each session keeps its own agent, side by side",
             ),
             (Vim, LayerKind::Keys, "HELP", "j/k scroll · esc close"),
             (

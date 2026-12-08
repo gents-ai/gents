@@ -175,7 +175,13 @@ fn vim_flow() {
     s.wait_for_all(&["Group the sign-in commands", "NORMAL"]);
 
     s.send(":rev");
-    s.wait_for_all(&["Jump to", ": rev", "TABS", "2 flaky · Reviewer", "JUMP"]);
+    s.wait_for_all(&[
+        "Jump to",
+        ": rev",
+        "SESSIONS",
+        "flaky recovery test",
+        "JUMP",
+    ]);
     s.wait_until("cursor after rev", cursor_at(6, 37));
     s.send("\x1b");
     s.wait_gone("Jump to");
@@ -262,7 +268,7 @@ fn emacs_flow() {
     s.send("\x1bx");
     s.wait_for_all(&["Jump to"]);
     s.send("rev");
-    s.wait_for_all(&["Jump to", ": rev", "TABS", "JUMP"]);
+    s.wait_for_all(&["Jump to", ": rev", "SESSIONS", "JUMP"]);
     s.send("\x07");
     s.wait_gone("Jump to");
 
