@@ -727,41 +727,47 @@ struct StubFacts {
     request_id: Option<String>,
 }
 
-/// Peels the rightmost `label` field off `body`. The label and everything
-/// after it are removed; the value is kept only if it is a valid ID.
-fn peel_id<'a>(body: &'a str, label: &str) -> (&'a str, Option<String>) {
-    match body.rsplit_once(label) {
-        Some((head, value)) => (head, valid_receipt_id(value).then(|| value.to_owned())),
-        None => (body, None),
-    }
-}
-
-/// The IDs of a stub, read only from the fields between the result's own
-/// `call_id` field and the byte count. `head` is the stub text before the
-/// byte count; `call_id` is the result's call id, taken from the result and
-/// not from the text. A label inside the tool name, a tool argument such as
-/// a path, or the call id itself therefore yields nothing. Each value is
-/// validated on the way in, so stub-shaped text a tool wrote can carry no
-/// more than a valid ID that was already visible in that text. Stubs written
-/// before IDs were kept have neither field and parse as before.
+/// The IDs of a stub, read only from the fields directly after the result's
+/// own `call_id` field. `head` is the stub text before the byte count;
+/// `call_id` is the result's call id, taken from the result and not from the
+/// text.
+///
+/// The anchor is the field `, call_id: {call_id}` (the rightmost one, since
+/// an ID holds no space and so cannot contain it). What follows it must be,
+/// in order and nothing else: an optional `, session_id: ` field, then an
+/// optional `, request_id: ` field, then the end of `head`. Anything else
+/// after the anchor (a longer call id such as `yz` for `y`, or other text)
+/// yields no IDs, so a label inside the tool name, a tool argument such as a
+/// path, or the call id itself yields nothing. Each value is validated on
+/// the way in, so stub-shaped text a tool wrote can carry no more than a
+/// valid ID that was already visible in that text. A `request_id` that fails
+/// validation is dropped without losing the `session_id` before it. Stubs
+/// written before IDs were kept have neither field and parse as before.
 fn stub_ids_after_call_id(head: &str, call_id: &str) -> (Option<String>, Option<String>) {
-    match head.rsplit_once(&format!("call_id: {call_id}")) {
-        Some((_, fields)) => stub_ids(fields),
-        None => (None, None),
-    }
-}
-
-/// The IDs in the fields after a stub's `call_id`. A `request_id` that fails
-/// validation is dropped without losing the `session_id` before it.
-fn stub_ids(body: &str) -> (Option<String>, Option<String>) {
-    let (before_request, request_id) = peel_id(body, STUB_REQUEST_ID);
-    let session_id = peel_id(before_request, STUB_SESSION_ID).1.or_else(|| {
-        request_id
-            .is_none()
-            .then(|| peel_id(body, STUB_SESSION_ID).1)
-            .flatten()
-    });
-    (session_id, request_id)
+    let Some((_, fields)) = head.rsplit_once(&format!(", call_id: {call_id}")) else {
+        return (None, None);
+    };
+    let (session_value, rest) = match fields.strip_prefix(STUB_SESSION_ID) {
+        // A valid ID holds no `,`, so the session value ends at the first one.
+        Some(after) => match after.split_once(',') {
+            Some((value, _)) => (Some(value), &after[value.len()..]),
+            None => (Some(after), ""),
+        },
+        None => (None, fields),
+    };
+    let request_value = if rest.is_empty() {
+        None
+    } else if let Some(value) = rest.strip_prefix(STUB_REQUEST_ID) {
+        Some(value)
+    } else {
+        return (None, None);
+    };
+    let checked = |value: Option<&str>| {
+        value
+            .filter(|value| valid_receipt_id(value))
+            .map(str::to_owned)
+    };
+    (checked(session_value), checked(request_value))
 }
 
 fn parse_stub(tool_result: &ToolResult) -> Option<StubFacts> {
