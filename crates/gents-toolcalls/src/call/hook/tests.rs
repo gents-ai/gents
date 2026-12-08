@@ -33,6 +33,9 @@ mod retained_record_warnings;
 #[path = "tests/session_message_commit.rs"]
 mod session_message_commit;
 
+#[path = "tests/agent_read_by_request_id.rs"]
+mod agent_read_by_request_id;
+
 #[path = "tests/plugin_job_dispatch.rs"]
 mod plugin_job_dispatch;
 

@@ -111,7 +111,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 "new": "argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background.",
                 "message": "argv=[\"message\", \"<session_id>\"] options={message|prompt|task, delivery?} — send a message to a reachable session.",
                 "sessions": "argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions.",
-                "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status).",
+                "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status); or argv=[\"read\"] options={request_id, view?} to read a request by its id alone.",
                 "interrupt": "argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal.",
                 "stop": "argv=[\"stop\", \"<session_id>\"] — stop a same-node session, drain queued requests, and pause its Goal.",
                 "resume": "argv=[\"resume\", \"<session_id>\"] — clear the stop latch and resume a paused same-node session."
@@ -176,13 +176,13 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "read",
             "usage": { "argv": ["read", "<session_id>"], "options": { "view": "last" } },
-            "description": "Inspect a reachable session. last returns the latest assistant message and request state; recent pages backward through bounded text/tool summaries; status shows work in flight, queued steering, and Goal.",
+            "description": "Inspect a reachable session. last returns the latest assistant message and request state; recent pages backward through bounded text/tool summaries; status shows work in flight, queued steering, and Goal. With options.request_id and no session_id, reads the one same-node session that owns a request you made (last or status only).",
             "options": {
-                "session_id": "Target session_id (may also be passed positionally as argv[1]).",
-                "view": "last (default) | recent | status.",
+                "session_id": "Target session_id (may also be passed positionally as argv[1]). Optional when request_id is given.",
+                "view": "last (default) | recent | status. recent needs session_id.",
                 "limit": "integer 1..=6 (default 6, for recent).",
-                "cursor": "next_cursor from a previous recent page for this session.",
-                "request_id": "Optional request_id to inspect a specific request and its messages even after newer requests exist."
+                "cursor": "next_cursor from a previous recent page for this session (needs session_id).",
+                "request_id": "Optional request_id to inspect a specific request and its messages even after newer requests exist. Alone, it finds its own session; with session_id, a request of another session gives request: null."
             }
         }),
         Some("interrupt") => json!({
@@ -322,10 +322,10 @@ impl Tool for AgentTool {
         let description = if self.config.agent_new_enabled() {
             let targets = self.allowed_target_names().join(", ");
             format!(
-                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, new <agent> (targets: {targets}), message <session_id>, sessions, read <session_id>, interrupt|stop|resume <session_id>, help [verb]. new/message run in background; end turn for answer."
+                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, new <agent> (targets: {targets}), message <session_id>, sessions, read <session_id> | read options.request_id, interrupt|stop|resume <session_id>, help [verb]. new/message run in background; end turn for answer."
             )
         } else {
-            "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, message <session_id>, sessions, read <session_id>, interrupt|stop|resume <session_id>, help [verb]. message runs in background; end turn for answer."
+            "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, message <session_id>, sessions, read <session_id> | read options.request_id, interrupt|stop|resume <session_id>, help [verb]. message runs in background; end turn for answer."
                 .to_owned()
         };
         ToolDefinition {

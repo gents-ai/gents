@@ -65,7 +65,7 @@ async fn agreed_row(
         caller,
         tools,
         &AgentSessionReadArgs {
-            session_id: child.session_id.clone(),
+            session_id: Some(child.session_id.clone()),
             ..Default::default()
         },
     )
