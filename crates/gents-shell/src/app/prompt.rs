@@ -597,12 +597,13 @@ mod tests {
 
     #[test]
     fn a_refused_send_stops_working() {
-        let (mut app, _intended) = sent_hello();
+        let (mut app, intended) = sent_hello();
+        let request = crate::testing::request_of(&crate::testing::sent(&intended));
         let tab = app.tabs[0].id;
         app.apply(Update::StartFailed {
             tab,
             message: "turn/start: the session is busy".to_string(),
-            request: None,
+            request: Some(request),
         });
         assert_eq!(last_row(&app), lines_end(&app));
     }

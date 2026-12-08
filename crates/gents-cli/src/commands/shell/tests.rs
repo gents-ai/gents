@@ -2059,10 +2059,8 @@ async fn a_send_is_held_once_under_the_identity_it_carries() {
     let shell = open_shell(node.work());
     shell.ready().await;
     let message = send(1, Some("s1"), &did("a"), "hello");
-    let Intent::Send { request, .. } = &message else {
-        unreachable!()
-    };
-    let held = turn("s1", request);
+    let request = request_of(&message);
+    let held = turn("s1", &request);
     let is_turn = |update: &Update| matches!(update, Update::Turn { .. });
 
     shell.intend(message.clone());
@@ -2070,7 +2068,7 @@ async fn a_send_is_held_once_under_the_identity_it_carries() {
     shell.intend(message.clone());
     assert_eq!(shell.until(is_turn).await.last(), Some(&held));
 
-    assert_eq!(&sent_in(&node, "s1").await.request_id, request);
+    assert_eq!(sent_in(&node, "s1").await.request_id, request);
 }
 
 #[tokio::test]
@@ -2217,10 +2215,7 @@ async fn a_refused_send_becomes_a_start_failure_in_the_owners_words() {
     .await;
 
     let refused_send = send(3, Some("s1"), &did("a"), "hi");
-    let Intent::Send { request, .. } = &refused_send else {
-        unreachable!()
-    };
-    let request = Some(request.clone());
+    let request = Some(request_of(&refused_send));
     shell.intend(refused_send);
 
     // A failure the tab is told of, naming the message, so it stops showing the turn as
@@ -2238,10 +2233,7 @@ async fn a_refused_send_becomes_a_start_failure_in_the_owners_words() {
         .await;
     assert_eq!(read.last(), Some(&refused));
     let unknown_send = send(4, Some("s1"), "did:key:z:nobody", "hi");
-    let Intent::Send { request, .. } = &unknown_send else {
-        unreachable!()
-    };
-    let request = Some(request.clone());
+    let request = Some(request_of(&unknown_send));
     shell.intend(unknown_send);
     let unknown = Update::StartFailed {
         tab: 4,

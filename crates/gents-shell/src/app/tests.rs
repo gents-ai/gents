@@ -2729,6 +2729,16 @@ fn two_sends_of_equal_text_keep_two_lines_each_replaced_by_its_own_row() {
             blank()
         ]
     );
+    app.apply(item("s1", row_of("hi", "m2", &first)));
+    assert_eq!(
+        app.tabs[0].lines,
+        [
+            row_of("hi", "m2", &first),
+            blank(),
+            row_of("hi", "m1", &second),
+            blank()
+        ]
+    );
 }
 
 #[test]
