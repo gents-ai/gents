@@ -6,7 +6,6 @@ pub enum Effect {
     OpenKeys,
     OpenMenu(MenuId),
     ClearTab,
-    CloseTab,
     ShowSidebar(View),
     ShowDiff(Scope),
     Goal,
@@ -61,11 +60,9 @@ const SIDEBAR_VIEW: &str = "right sidebar view";
 /// The one list both `/` and the quick-jump bar read.
 #[rustfmt::skip]
 pub const COMMANDS: &[Command] = &[
-    slash_only("agent", "/agent", "open an agent in a new tab", Effect::OpenPicker),
-    command(Some("new"), "New tab", &["tabnew", "new"], "open a new tab", Effect::OpenPicker),
-    command(None, "Close tab", &["close", "tabclose", "tabc"], "close this tab", Effect::CloseTab),
+    command(Some("new"), "New session", &["tabnew"], "pick an agent for a new session", Effect::OpenPicker),
     slash_only("goal", "/goal", "set a goal the agent works toward until it's met", Effect::Goal),
-    slash_only("clear", "/clear", "start a new session with this agent", Effect::ClearTab),
+    slash_only("clear", "/clear", "new session with this agent", Effect::ClearTab),
     slash_only("jobs", "/jobs", "show background jobs", Effect::ShowSidebar(View::Agents)),
     slash_only("usage", "/usage", "show your providers' usage limits", Effect::OpenMenu(MenuId::Usage)),
     command(Some("help"), "/help", &[], "show the keys", Effect::OpenKeys),

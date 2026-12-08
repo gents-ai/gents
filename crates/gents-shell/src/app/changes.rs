@@ -854,8 +854,7 @@ mod tests {
         app.view_sel[View::Diff as usize] = 2;
         assert_eq!(selected_action(&app), RowAction::OpenDiff(2));
 
-        press(&mut app, "g t");
-        assert_eq!(app.active, second);
+        app.activate_tab(second);
         assert_ne!(view(&app), first);
         assert!(matches!(selected_action(&app), RowAction::OpenDiff(_)));
 

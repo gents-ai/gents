@@ -40,7 +40,7 @@ fn clicks_reach_the_app() {
     s.wait_for_all(&[
         "Subagent: Triage",
         "Done: 4 for the CLI",
-        "1 packs · Engineer",
+        "packs  with Engineer",
     ]);
     s.send("\x1b");
     s.wait_gone("Subagent: Triage");
@@ -156,20 +156,22 @@ fn vim_flow() {
     s.send("\x17h");
     wait_sessions_focused(&s);
     s.send("j\r");
-    s.wait_for_all(&["2 flaky · Reviewer", "Group the sign-in commands"]);
+    s.wait_for_all(&["flaky  with Reviewer", "Group the sign-in commands"]);
     s.send("gT");
-    s.wait_for_all(&["sample reply"]);
+    s.wait_for_all(&["cli ux  with Engineer"]);
     s.send("gt");
     s.wait_for_all(&["Group the sign-in commands"]);
 
     s.send(":tabnew\r");
-    s.wait_for_all(&["New tab: pick an agent", "Researcher"]);
+    s.wait_for_all(&["New session · pick an agent", "Researcher"]);
     s.send("\r");
-    s.wait_for_all(&["3 new session · Engineer", "INPUT", "g e n t s"]);
+    s.wait_for_all(&["New session  with Engineer", "INPUT", "g e n t s"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
-    s.send("\x17q");
-    s.wait_gone("3 new session");
+    s.send("\x17h");
+    wait_sessions_focused(&s);
+    s.send("\r");
+    s.wait_gone("New session  with Engineer");
     s.wait_for_all(&["Group the sign-in commands", "NORMAL"]);
 
     s.send(":rev");
@@ -197,9 +199,9 @@ fn vim_flow() {
     s.wait_for_all(&["NORMAL"]);
 
     s.send("i/");
-    s.wait_for_all(&["Commands", "/agent", "/quit"]);
+    s.wait_for_all(&["Commands", "/new", "/quit"]);
     s.send("cl");
-    s.wait_gone("/agent");
+    s.wait_gone("/new");
     s.wait_for_all(&["/clear"]);
     s.send("\t");
     s.wait_for_all(&["> /clear"]);
@@ -242,18 +244,20 @@ fn emacs_flow() {
     s.send("\x18o");
     wait_sessions_focused(&s);
     s.send("\x0e\r");
-    s.wait_for_all(&["2 flaky · Reviewer", "Group the sign-in commands"]);
+    s.wait_for_all(&["flaky  with Reviewer", "Group the sign-in commands"]);
     s.send("\x18p");
-    s.wait_for_all(&["sample reply"]);
+    s.wait_for_all(&["cli ux  with Engineer"]);
     s.send("\x18n");
     s.wait_for_all(&["Group the sign-in commands"]);
 
     s.send("\x18t");
-    s.wait_for_all(&["New tab: pick an agent"]);
+    s.wait_for_all(&["New session · pick an agent"]);
     s.send("\r");
-    s.wait_for_all(&["3 new session · Engineer", "g e n t s"]);
-    s.send("\x180");
-    s.wait_gone("3 new session");
+    s.wait_for_all(&["New session  with Engineer", "g e n t s"]);
+    s.send("\x18o");
+    wait_sessions_focused(&s);
+    s.send("\r");
+    s.wait_gone("New session  with Engineer");
 
     s.send("\x1bx");
     s.wait_for_all(&["Jump to"]);
@@ -283,7 +287,7 @@ fn emacs_flow() {
     s.wait_gone("search: sign");
 
     s.send("/");
-    s.wait_for_all(&["Commands", "/agent"]);
+    s.wait_for_all(&["Commands", "/new"]);
     s.send("cl\t\r");
     s.wait_gone("Group the sign-in commands");
 
@@ -309,7 +313,7 @@ fn vim_editing_chords_and_esc_sequences() {
     s.send("hello there");
     s.wait_for_all(&["> hello there"]);
     s.send("\x17q");
-    s.wait_for_all(&["> hello q", "1 new session"]);
+    s.wait_for_all(&["> hello q", "New session"]);
 
     s.send("\x1b:");
     s.wait_for_all(&["Jump to", "JUMP"]);
@@ -376,20 +380,17 @@ fn capture_screens_for_review() {
     s.send("\x17h");
     wait_sessions_focused(&s);
     s.send("\r");
-    s.wait_for_all(&["1 cli ux · Engineer"]);
+    s.wait_for_all(&["cli ux  with Engineer"]);
     s.send("\x17h");
     wait_sessions_focused(&s);
     s.send("j\r");
-    s.wait_for_all(&["2 flaky · Reviewer"]);
+    s.wait_for_all(&["flaky  with Reviewer"]);
     s.send("\x17h");
     wait_sessions_focused(&s);
     s.send("j\r");
-    s.wait_for_all(&["3 packs · Engineer"]);
-    s.send("gt");
-    s.wait_until(
-        "the first tab in front",
-        text_on_background("1 cli ux · Engineer", "#2d2d2d"),
-    );
+    s.wait_for_all(&["packs  with Engineer"]);
+    s.send("gTgT");
+    s.wait_for_all(&["cli ux  with Engineer"]);
     shot(&s, "02-working");
 
     s.send("j");
@@ -422,10 +423,10 @@ fn capture_screens_for_review() {
     s.wait_for_all(&["NORMAL"]);
 
     s.send(":tabnew\r");
-    s.wait_for_all(&["New tab: pick an agent", "Researcher"]);
+    s.wait_for_all(&["New session · pick an agent", "Researcher"]);
     shot(&s, "04-agents");
     s.send("\x1b");
-    s.wait_gone("New tab: pick an agent");
+    s.wait_gone("New session · pick an agent");
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
@@ -442,7 +443,7 @@ fn capture_screens_for_review() {
     s.wait_for_all(&["NORMAL"]);
 
     s.send("i/");
-    s.wait_for_all(&["Commands", "/agent"]);
+    s.wait_for_all(&["Commands", "/new"]);
     shot(&s, "14-slash");
     s.send("\x7f");
     s.wait_gone("Commands");

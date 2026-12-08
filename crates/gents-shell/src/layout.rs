@@ -122,13 +122,13 @@ pub fn left_boxes(pane: Rect, lines: usize) -> (Rect, Rect) {
 pub fn conversation_area(pane: Rect) -> Rect {
     Rect::new(
         pane.x + 2,
-        pane.y + 4,
+        pane.y + 3,
         pane.width - 4,
-        pane.height.saturating_sub(8),
+        pane.height.saturating_sub(7),
     )
 }
 
-/// Above the message box, and below the tab chips' rule however many rows there are.
+/// Above the message box, and below the header however many rows there are.
 pub fn running_area(pane: Rect, rows: u16) -> Rect {
     let bottom = pane.y + pane.height - 4;
     let top = bottom.saturating_sub(rows).max(pane.y + 3);

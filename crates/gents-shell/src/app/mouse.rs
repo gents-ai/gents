@@ -5,9 +5,7 @@ use ratatui::text::Span;
 use super::layers::LayerKind;
 use super::selection::Selection;
 use super::{App, Pane};
-use crate::draw::agent::{
-    chip_at, first_line, message_box_area, slash_area, slash_items, slash_rows, ChipHit,
-};
+use crate::draw::agent::{first_line, message_box_area, slash_area, slash_items, slash_rows};
 use crate::draw::layers::{jump_rows, list_area};
 use crate::draw::list::{self, row_at};
 use crate::draw::sessions::mailbox_lines;
@@ -181,10 +179,6 @@ impl App {
     }
 
     fn click_agent(&mut self, pane: Rect, at: Position) {
-        if at.y == pane.y + 1 {
-            self.click_chip(pane, at);
-            return;
-        }
         let message_rows = self.message_rows(pane);
         let slash = slash_area(pane, message_rows);
         if self.slash.is_some() && slash.contains(at) {
@@ -282,15 +276,6 @@ impl App {
         if let Some(index) = row_at(&slash_items(self), list, Some(selected), at.y) {
             self.slash = Some(index);
             self.run_slash();
-        }
-    }
-
-    fn click_chip(&mut self, pane: Rect, at: Position) {
-        match chip_at(self, pane, at.x) {
-            Some(ChipHit::Tab(index)) if index != self.active => self.activate_tab(index),
-            Some(ChipHit::Tab(_)) => self.focus_pane(Pane::Agent),
-            Some(ChipHit::New) => self.push_layer(LayerKind::Picker),
-            None => {}
         }
     }
 
@@ -431,27 +416,11 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_tab_chip_switches_to_it() {
-        let mut app = session_app(132, 36);
-        click_text(&mut app, "flaky recovery");
-        assert_eq!((app.tabs.len(), app.active), (2, 1));
-        click_text(&mut app, "1 packs");
-        assert_eq!(app.active, 0);
-    }
-
-    #[test]
     fn a_click_on_plus_opens_the_picker() {
         let mut app = App::new(Vim, 132, 36);
         let (row, column) = find(&screen(&app), " + ").expect("the new tab chip");
         click(&mut app, column + 1, row);
         assert_eq!(top(&app), Some(LayerKind::Picker));
-    }
-
-    #[test]
-    fn a_click_on_the_active_chip_of_a_plain_tab_keeps_it() {
-        let mut app = session_app(132, 36);
-        click_text(&mut app, "1 packs");
-        assert_eq!(app.tabs[0].name, "packs");
     }
 
     #[test]

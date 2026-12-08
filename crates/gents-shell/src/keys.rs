@@ -74,9 +74,9 @@ pub enum Action {
     SwitchSession,
     /// The Mailbox list takes the keys, as the jump bar's Mailbox entry gives them.
     OpenMailbox,
-    NextTab,
-    PrevTab,
-    NewTab,
+    NextSession,
+    PrevSession,
+    NewSession,
     ClosePane,
     ToggleSessions,
     ToggleSidebar,
@@ -235,8 +235,8 @@ impl Keymap {
         }
         match prefix {
             Prefix::G => match c {
-                't' => Action::NextTab,
-                'T' => Action::PrevTab,
+                't' => Action::NextSession,
+                'T' => Action::PrevSession,
                 'g' => Action::Top,
                 's' => Action::SwitchSession,
                 'm' => Action::OpenMailbox,
@@ -257,9 +257,9 @@ impl Keymap {
                 'o' => Action::NextPane,
                 'b' => Action::SwitchSession,
                 'm' => Action::OpenMailbox,
-                'n' => Action::NextTab,
-                'p' => Action::PrevTab,
-                't' => Action::NewTab,
+                'n' => Action::NextSession,
+                'p' => Action::PrevSession,
+                't' => Action::NewSession,
                 '0' => Action::ClosePane,
                 '[' => Action::ToggleSessions,
                 ']' => Action::ToggleSidebar,
@@ -276,8 +276,8 @@ impl Keymap {
         let line = in_line(ctx);
         let c = match code {
             KeyCode::Char(c) => c,
-            KeyCode::PageDown if regular => return Action::NextTab,
-            KeyCode::PageUp if regular => return Action::PrevTab,
+            KeyCode::PageDown if regular => return Action::NextSession,
+            KeyCode::PageUp if regular => return Action::PrevSession,
             KeyCode::Enter if ctx == KeyCtx::Input => return Action::NewLine,
             KeyCode::Left if line => return Action::WordLeft,
             KeyCode::Right if line => return Action::WordRight,
@@ -309,7 +309,7 @@ impl Keymap {
             'f' if regular && ctx == KeyCtx::Input => Action::OpenSearch,
             'o' if regular => Action::SwitchSession,
             'y' if regular => Action::OpenMailbox,
-            't' if regular => Action::NewTab,
+            't' if regular => Action::NewSession,
             'b' if regular => Action::ToggleSessions,
             'r' if regular => Action::ToggleSidebar,
             'q' if regular => Action::Quit,
@@ -403,7 +403,7 @@ mod tests {
     #[rustfmt::skip]
     const VIM: &[(KeyCtx, &str, Action)] = &[
         (Normal, "i", A::EnterInput), (Normal, "ctrl-w h", A::MoveFocus(Dir::Left)), (Normal, "ctrl-w j", A::MoveFocus(Dir::Down)),
-        (Normal, "ctrl-w k", A::MoveFocus(Dir::Up)), (Normal, "ctrl-w l", A::MoveFocus(Dir::Right)), (Normal, "g t", A::NextTab), (Normal, "g T", A::PrevTab),
+        (Normal, "ctrl-w k", A::MoveFocus(Dir::Up)), (Normal, "ctrl-w l", A::MoveFocus(Dir::Right)), (Normal, "g t", A::NextSession), (Normal, "g T", A::PrevSession),
         (Normal, "ctrl-w q", A::ClosePane), (Normal, "ctrl-w [", A::ToggleSessions), (Normal, "ctrl-w ]", A::ToggleSidebar),
         (Normal, ":", A::OpenBar), (Normal, "/", A::OpenSearch), (Normal, "?", A::OpenKeys),
         (Normal, "j", A::Next), (Normal, "k", A::Prev), (Normal, "ctrl-n", A::Next), (Normal, "ctrl-p", A::Palette), (Normal, "down", A::Next), (Normal, "up", A::Prev),
@@ -458,8 +458,8 @@ mod tests {
 
     #[rustfmt::skip]
     const EMACS: &[(KeyCtx, &str, Action)] = &[
-        (Input, "x", A::Insert('x')), (Input, "y", A::Insert('y')), (Input, "/", A::Insert('/')), (Input, "ctrl-x o", A::NextPane), (Input, "ctrl-x n", A::NextTab), (Input, "ctrl-x p", A::PrevTab),
-        (Input, "ctrl-x t", A::NewTab), (Input, "ctrl-x 0", A::ClosePane), (Input, "ctrl-x [", A::ToggleSessions), (Input, "ctrl-x ]", A::ToggleSidebar),
+        (Input, "x", A::Insert('x')), (Input, "y", A::Insert('y')), (Input, "/", A::Insert('/')), (Input, "ctrl-x o", A::NextPane), (Input, "ctrl-x n", A::NextSession), (Input, "ctrl-x p", A::PrevSession),
+        (Input, "ctrl-x t", A::NewSession), (Input, "ctrl-x 0", A::ClosePane), (Input, "ctrl-x [", A::ToggleSessions), (Input, "ctrl-x ]", A::ToggleSidebar),
         (Input, "alt-x", A::OpenBar), (Input, "ctrl-x x", A::OpenBar), (Input, "ctrl-s", A::OpenSearch), (Input, "ctrl-x ?", A::OpenKeys), (Input, "ctrl-g", A::Back), (Input, "esc", A::Back),
         (Input, "ctrl-n", A::Next), (Input, "ctrl-p", A::Prev), (Input, "enter", A::Submit), (Input, "ctrl-x ctrl-c", A::Quit), (Input, "ctrl-c", A::Interrupt), (Input, "tab", A::Complete),
         (Menu, "ctrl-n", A::Next), (Menu, "alt-x", A::OpenBar), (Menu, "ctrl-x x", A::OpenBar), (Menu, "ctrl-x o", A::NextPane), (Menu, "d", A::SecondAct), (Menu, ".", A::More), (Menu, "ctrl-g", A::Back),
@@ -485,7 +485,7 @@ mod tests {
         (Input, "ctrl-o", A::SwitchSession), (Menu, "ctrl-o", A::SwitchSession), (Filter, "ctrl-o", A::SwitchSession),
         (Input, "ctrl-y", A::OpenMailbox), (Menu, "ctrl-y", A::OpenMailbox), (Filter, "ctrl-y", A::OpenMailbox),
         (Input, "alt-o", A::NextPane), (Menu, "alt-o", A::NextPane), (Filter, "alt-o", A::NextPane),
-        (Input, "ctrl-t", A::NewTab), (Input, "ctrl-pgdn", A::NextTab), (Input, "ctrl-pgup", A::PrevTab), (Menu, "ctrl-pgdn", A::NextTab),
+        (Input, "ctrl-t", A::NewSession), (Input, "ctrl-pgdn", A::NextSession), (Input, "ctrl-pgup", A::PrevSession), (Menu, "ctrl-pgdn", A::NextSession),
         (Input, "ctrl-b", A::ToggleSessions), (Input, "ctrl-r", A::ToggleSidebar), (Menu, "ctrl-b", A::ToggleSessions), (Menu, "ctrl-r", A::ToggleSidebar),
         (Input, "ctrl-q", A::Quit), (Menu, "ctrl-q", A::Quit), (Filter, "ctrl-q", A::Quit),
         (Input, "up", A::Prev), (Input, "down", A::Next), (Input, "pgup", A::PageUp), (Input, "pgdn", A::PageDown), (Menu, "pgup", A::PageUp),

@@ -326,7 +326,7 @@ mod tests {
     use crate::jump::Target;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone, View};
-    use crate::source::{Answer, Context, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
+    use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
     use crate::testing::{
         click_text, drain, entry, find, kinds, press, right_pane, screen, sent, session_row,
         type_text, with_mailbox,
@@ -725,8 +725,8 @@ mod tests {
         press(&mut app, "enter");
         let mut other = Tab::new_session();
         other.sidebar = true;
-        app.push_tab(other);
-        press(&mut app, "g t");
+        let other = app.push_tab(other);
+        app.activate_tab(other);
         assert!(find(&right_pane(&app), "! i1 title").is_some());
     }
 
@@ -1003,49 +1003,6 @@ mod tests {
             [reply("2")],
             "a typed character starts the answer"
         );
-    }
-
-    /// Answering a question whose title outruns the box, with an amber context told.
-    #[test]
-    fn an_answering_title_stops_short_of_the_context() {
-        for (size, shown_label) in [
-            (None, "~118k / 200k · compacts at 150k"),
-            (Some((40, 16)), "~118k / 200k ─╮"),
-        ] {
-            let long = MailboxEntry {
-                prompt: Prompt {
-                    title: "a question whose title runs on well past the box's edge".to_string(),
-                    ..asking("q1").prompt
-                },
-                ..asking("q1")
-            };
-            let (mut app, _) = shown(Vim, vec![long]);
-            press(&mut app, "i");
-            type_text(&mut app, "yes");
-            app.tabs[0].context = Some(Context {
-                used: 118_402,
-                window: 200_000,
-                threshold: 150_000,
-            });
-            if let Some((width, height)) = size {
-                app.handle(Event::Resize(width, height));
-            }
-            let s = screen(&app);
-            let (y, label) = find(&s, shown_label).expect("the label");
-            let row: Vec<char> = s[usize::from(y)].chars().collect();
-            let start =
-                find(&s[usize::from(y)..=usize::from(y)], "answering \"").expect("the title");
-            assert!(start.1 < label);
-            let title: String = row[usize::from(start.1)..usize::from(label)]
-                .iter()
-                .collect();
-            assert!(title.contains('…'), "{title}");
-            let end = title.trim_end().chars().count() as u16 + start.1 - 1;
-            assert!(
-                end + 2 < label,
-                "{title:?} ends a cell before the label's space"
-            );
-        }
     }
 
     #[test]

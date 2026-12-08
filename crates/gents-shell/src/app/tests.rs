@@ -95,10 +95,10 @@ fn enter_sends_and_appends_a_sample_reply() {
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         let s = screen(&app);
-        assert_eq!(find(&s, "hi "), Some((4, 92)));
-        assert_eq!(find(&s, "Engineer"), Some((1, 46)));
+        assert_eq!(find(&s, "hi "), Some((3, 92)));
+        assert_eq!(find(&s, "Engineer"), Some((1, 48)));
         let reply = "sample reply: nothing is wired to an agent yet.";
-        assert_eq!(find(&s, reply), Some((6, 31)));
+        assert_eq!(find(&s, reply), Some((5, 31)));
         assert!(app.tabs[0].input.is_empty());
         assert!(buffer(&app)
             .content()
@@ -422,7 +422,7 @@ fn in_the_smallest_window_the_box_grows_only_while_the_conversation_keeps_a_row(
         let s = screen(&app);
         assert!(find(&s, "message 79").is_some(), "{width}: {s:#?}");
         let shown = (1..=8).filter(|n| find(&s, &format!("line {n}")).is_some());
-        assert_eq!(shown.count(), 7 - rows - 1, "{width}: {s:#?}");
+        assert_eq!(shown.count(), 8 - rows - 1, "{width}: {s:#?}");
     }
 }
 
@@ -628,13 +628,13 @@ fn scroll_never_runs_past_the_content() {
         press(&mut app, "k");
     }
     let s = screen(&app);
-    assert_eq!(find(&s, "message 0 "), Some((4, 30)));
+    assert_eq!(find(&s, "message 0 "), Some((3, 30)));
     let top = app.tabs[0].scroll;
-    assert_eq!(top, 40 - 27);
+    assert_eq!(top, 40 - 28);
 
     press(&mut app, "j");
     assert_eq!(app.tabs[0].scroll, top - 1);
-    assert_eq!(find(&screen(&app), "message 1 "), Some((4, 30)));
+    assert_eq!(find(&screen(&app), "message 1 "), Some((3, 30)));
 
     press(&mut app, "i");
     type_text(&mut app, "hi");
@@ -648,8 +648,8 @@ fn gg_and_shift_g_or_alt_angles_go_to_the_top_and_bottom() {
         let mut app = App::new(set, 132, 36);
         app.tabs[0].lines = numbered(40);
         press(&mut app, top);
-        assert_eq!(app.tabs[0].scroll, 40 - 27, "{set:?}");
-        assert_eq!(find(&screen(&app), "message 0 "), Some((4, 30)), "{set:?}");
+        assert_eq!(app.tabs[0].scroll, 40 - 28, "{set:?}");
+        assert_eq!(find(&screen(&app), "message 0 "), Some((3, 30)), "{set:?}");
         press(&mut app, bottom);
         assert_eq!(app.tabs[0].scroll, 0, "{set:?}");
     }
@@ -675,7 +675,7 @@ fn scroll_comes_back_at_once_after_the_window_grows() {
     }
     app.handle(Event::Resize(132, 36));
     press(&mut app, "j");
-    assert_eq!(app.tabs[0].scroll, 40 - 27 - 1);
+    assert_eq!(app.tabs[0].scroll, 40 - 28 - 1);
 }
 
 #[test]
@@ -902,7 +902,7 @@ fn enter_on_a_subagent_shows_it_in_the_sidebar() {
         assert!(find(&pane, text).is_some(), "{text}: {pane:#?}");
     }
     let s = screen(&app);
-    for text in ["1 packs · Engineer", "Moving them", "Message Engineer"] {
+    for text in ["packs  with Engineer", "Moving them", "Message Engineer"] {
         assert!(find(&s, text).is_some(), "{text}");
     }
 
@@ -1142,15 +1142,6 @@ fn esc_closes_the_docked_subagent_view() {
         let shown = (app.view, app.focus, app.subagent.as_ref());
         assert_eq!(shown, (View::Workflows, Pane::Agent, None), "{set:?}");
     }
-}
-
-#[test]
-fn closing_the_parent_tab_drops_its_subagent() {
-    let (mut app, _intents) = with_subagents();
-    press(&mut app, "up up enter ctrl-w h ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_eq!(app.tabs[0].session, None, "a new tab in its place");
-    assert_eq!((app.view, app.subagent.as_ref()), (View::Diff, None));
 }
 
 /// From the bottom, as the tab scrolls its conversation, docked or as a layer.
@@ -1540,10 +1531,9 @@ fn each_tab_remembers_its_right_pane() {
     enter_on_session(&mut app, "flaky");
     assert_eq!(app.active, 1);
     assert!(!right_is_shown(&app), "a new tab starts closed");
-    press(&mut app, "g T");
-    assert_eq!(app.active, 0);
+    app.activate_tab(0);
     assert!(right_is_shown(&app), "the first tab kept it open");
-    press(&mut app, "g t");
+    app.activate_tab(1);
     assert!(!right_is_shown(&app), "the second tab kept it closed");
 }
 
@@ -1552,11 +1542,12 @@ fn switching_tabs_closes_a_diff_and_moves_focus_from_the_pane() {
     let mut app = App::new(Vim, 132, 36);
     enter_on_session(&mut app, "pack registry");
     enter_on_session(&mut app, "flaky");
-    press(&mut app, "g T ] l");
+    app.activate_tab(0);
+    press(&mut app, "] l");
     assert_eq!(app.focus, Pane::Sidebar);
     press(&mut app, "enter");
     assert!(app.diff.is_some());
-    press(&mut app, "g t");
+    app.activate_tab(1);
     assert_eq!(app.diff, None);
     assert_eq!(app.focus, Pane::Agent);
 }
@@ -1769,12 +1760,12 @@ fn page_keys_scroll_the_conversation_past_the_rows() {
         app.tabs[0].lines = numbered(100);
         app.tabs[0].prompts.clear();
         press(&mut app, "pgup");
-        assert_eq!(app.tabs[0].scroll, 23, "{set:?}");
+        assert_eq!(app.tabs[0].scroll, 24, "{set:?}");
         assert_eq!(app.tabs[0].running_sel, None);
         press(&mut app, "pgup pgup pgup pgup pgup");
-        assert_eq!(app.tabs[0].scroll, 77, "stops at the top");
+        assert_eq!(app.tabs[0].scroll, 76, "stops at the top");
         press(&mut app, "pgdn");
-        assert_eq!(app.tabs[0].scroll, 54);
+        assert_eq!(app.tabs[0].scroll, 52);
     }
 }
 
@@ -1993,68 +1984,47 @@ fn a_tab_with_messages_is_not_reused() {
 }
 
 #[test]
-fn tabs_cycle_and_apply_the_mode_rule() {
-    let mut app = App::new(Vim, 132, 36);
-    enter_on_session(&mut app, "flaky");
-    app.tabs.push(Tab::new_session());
-    press(&mut app, "g t");
-    assert_eq!(app.active, 1);
-    assert_eq!(app.mode, Mode::Input);
-    press(&mut app, "esc g t");
-    assert_eq!(app.active, 0);
-    assert_eq!(app.mode, Mode::Normal);
-    press(&mut app, "g T");
-    assert_eq!(app.active, 1);
-    assert_eq!(app.mode, Mode::Input);
-    press(&mut app, "esc g T");
-    assert_eq!(app.active, 0);
-    assert_eq!(app.mode, Mode::Normal);
-
-    let mut app = App::new(Emacs, 132, 36);
-    app.tabs.push(Tab::new_session());
-    press(&mut app, "ctrl-x n");
-    assert_eq!(app.active, 1);
-    press(&mut app, "ctrl-x n");
-    assert_eq!(app.active, 0);
-    press(&mut app, "ctrl-x p");
-    assert_eq!(app.active, 1);
+fn tab_keys_step_through_sessions_in_sidebar_order() {
+    for (set, next, prev) in [
+        (Regular, "ctrl-pgdn", "ctrl-pgup"),
+        (Vim, "g t", "g T"),
+        (Emacs, "ctrl-x n", "ctrl-x p"),
+    ] {
+        let mut app = App::new(set, 132, 36);
+        let rows: Vec<usize> = app
+            .session_rows()
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row.action, RowAction::OpenSession(_)))
+            .map(|(at, _)| at)
+            .collect();
+        let id = |row: usize| match app.session_rows()[row].action {
+            RowAction::OpenSession(index) => Some(app.sessions[index].id.clone()),
+            _ => None,
+        };
+        let (first, second, last) = (id(rows[0]), id(rows[1]), id(*rows.last().unwrap()));
+        app.open_session(rows[0]);
+        assert_eq!(app.tabs[app.active].session, first, "{set:?}");
+        press(&mut app, next);
+        assert_eq!(app.tabs[app.active].session, second, "{set:?}");
+        press(&mut app, prev);
+        assert_eq!(app.tabs[app.active].session, first, "{set:?}");
+        press(&mut app, prev);
+        assert_eq!(app.tabs[app.active].session, last, "{set:?}");
+        press(&mut app, next);
+        assert_eq!(app.tabs[app.active].session, first, "{set:?}");
+    }
 }
 
 #[test]
-fn switching_tabs_from_a_sidebar_moves_focus_to_the_agent_pane() {
+fn stepping_sessions_from_a_sidebar_moves_focus_to_the_agent_pane() {
     let mut app = App::new(Vim, 132, 36);
-    app.tabs.push(Tab::new_session());
     press(&mut app, "esc ctrl-w h g t");
     assert_eq!(app.focus, Pane::Agent);
-    assert_eq!(app.mode, Mode::Input);
 }
 
 #[test]
 fn closing() {
-    let mut app = App::new(Vim, 132, 36);
-    enter_on_session(&mut app, "flaky");
-    enter_on_session(&mut app, "cli ux");
-    enter_on_session(&mut app, "pack registry");
-    app.activate_tab(1);
-    press(&mut app, "ctrl-w q");
-    assert_eq!(app.tabs.len(), 2);
-    assert_eq!(app.active, 0);
-    assert_eq!(app.tabs[0].name, "flaky");
-    assert_eq!(app.tabs[1].name, "packs");
-    assert_eq!(app.mode, Mode::Normal);
-
-    press(&mut app, "ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_eq!(app.active, 0);
-    assert_eq!(app.tabs[0].name, "packs");
-
-    press(&mut app, "ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_eq!(app.tabs[0].name, "new session");
-    assert_eq!(app.tabs[0].agent, "Engineer");
-    assert!(app.tabs[0].lines.is_empty());
-    assert_eq!(app.mode, Mode::Input);
-
     let mut app = App::new(Vim, 132, 36);
     press(&mut app, "esc ctrl-w h ctrl-w q");
     assert!(!app.wanted().sessions);
@@ -2204,7 +2174,7 @@ fn slash_opens_only_as_the_first_character() {
     let s = screen(&app);
     assert_eq!(find(&s, " Commands "), Some((18, 32)));
     assert_eq!(
-        find(&s, " /agent     open an agent in a new tab"),
+        find(&s, " /new       pick an agent for a new session"),
         Some((19, 31))
     );
     assert!(find(&s, "/quit").is_some());
@@ -2230,7 +2200,7 @@ fn filters_completes_and_runs() {
     type_text(&mut app, "/cl");
     let s = screen(&app);
     assert!(find(&s, "/clear").is_some());
-    assert_eq!(find(&s, "/agent"), None);
+    assert_eq!(find(&s, "/new"), None);
     press(&mut app, "tab");
     assert_eq!(app.tabs[0].input.text(), "/clear");
     assert_eq!(app.slash, Some(0));
@@ -2249,14 +2219,14 @@ fn next_and_prev_choose_what_runs() {
     press(&mut app, "ctrl-p");
     assert_eq!(app.slash, Some(1));
     press(&mut app, "tab");
-    assert_eq!(app.tabs[0].input.text(), "/new");
+    assert_eq!(app.tabs[0].input.text(), "/goal");
 
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(11));
+    assert_eq!(app.slash, Some(10));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -2345,7 +2315,6 @@ fn each_command_does_what_the_table_says() {
     };
     let top = |app: &App| app.layers.last().map(|layer| layer.kind);
 
-    assert_eq!(top(&run(132, 36, "/agent")), Some(LayerKind::Picker));
     assert_eq!(top(&run(132, 36, "/new")), Some(LayerKind::Picker));
     assert!(run(132, 36, "/clear").tabs[0].lines.is_empty());
 
@@ -2382,7 +2351,7 @@ fn every_command_reachable_at_60_by_16() {
     let s = screen(&app);
     assert_eq!(find(&s, " Commands "), Some((3, 4)));
     assert_eq!(find(&s, "/quit"), None);
-    for _ in 0..7 {
+    for _ in 0..6 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
@@ -2399,7 +2368,7 @@ fn every_command_reachable_at_60_by_16() {
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 12);
+    assert_eq!(app.slash_matches().len(), 11);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -2477,20 +2446,6 @@ fn esc_and_a_named_key_in_one_read_act_as_two_keys() {
 }
 
 #[test]
-fn a_lone_tab_does_not_switch_to_itself() {
-    let mut app = App::new(Vim, 132, 36);
-    press(&mut app, "esc g t");
-    assert_eq!(app.mode, Mode::Normal);
-    press(&mut app, "g T");
-    assert_eq!(app.mode, Mode::Normal);
-
-    let mut app = App::new(Emacs, 132, 36);
-    app.focus = Pane::Sidebar;
-    press(&mut app, "ctrl-x n");
-    assert_eq!(app.focus, Pane::Sidebar);
-}
-
-#[test]
 fn only_inserting_text_moves_focus_to_the_box() {
     let mut app = App::new(Emacs, 132, 36);
     type_text(&mut app, "hi");
@@ -2513,7 +2468,7 @@ fn a_second_ctrl_c_quits_from_any_layer() {
         &|app| app.push_layer(LayerKind::Menu(crate::sample::MenuId::Accounts)),
         &|app| press(app, "esc /"),
         &|app| {
-            type_text(app, "/agent");
+            type_text(app, "/new");
             press(app, "enter");
         },
     ];
@@ -2995,18 +2950,6 @@ fn s_in_normal_mode_stops_the_running_turn_and_keeps_the_draft() {
 }
 
 #[test]
-fn close_from_the_jump_bar_closes_the_tab() {
-    let (mut app, _intents) = connected();
-    app.push_tab(Tab::new_session());
-    assert_eq!(app.tabs.len(), 2);
-    press(&mut app, "esc");
-    press(&mut app, ":");
-    type_text(&mut app, "close");
-    press(&mut app, "enter");
-    assert_eq!(app.tabs.len(), 1);
-}
-
-#[test]
 fn wrapped_rows_follow_a_changed_line_and_width() {
     let mut tab = Tab::new_session();
     tab.lines = vec![ChatLine {
@@ -3124,25 +3067,6 @@ fn a_starter_tab_already_sent_from_keeps_its_agent_and_sends_no_prompt() {
 
     assert_eq!(agent_of(&app.tabs[0]), ("default", "local:default"));
     assert!(intents.try_recv().is_err());
-}
-
-#[test]
-fn closing_the_last_tab_takes_the_default_agent() {
-    let (mut app, _receiver) = crate::testing::connected(Vim, 132, 36);
-    press(&mut app, "esc ctrl-w q");
-    let waiting = agent_of(&app.tabs[0]);
-    assert_eq!(
-        waiting,
-        ("Engineer", "Engineer"),
-        "before the agents arrive"
-    );
-
-    let (mut app, _intents) = with_runtime_agents();
-    let closed = app.tabs[0].id;
-    press(&mut app, "esc ctrl-w q");
-    assert_eq!(app.tabs.len(), 1);
-    assert_ne!(app.tabs[0].id, closed);
-    assert_eq!(agent_of(&app.tabs[0]), ("default", "local:default"));
 }
 
 #[test]
@@ -3406,7 +3330,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 11);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 

@@ -261,7 +261,7 @@ mod tests {
     fn new_opens_the_picker_and_agent_the_agents_menu() {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc :");
-        type_text(&mut app, "new");
+        type_text(&mut app, "tabnew");
         press(&mut app, "enter");
         assert_eq!(kinds(&app), [LayerKind::Jump, LayerKind::Picker]);
         assert_eq!(app.tabs.len(), 1);
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn the_bar_leaves_conversation_commands_to_slash() {
         let app = with_tabs(Vim, 132, 36);
-        for query in ["/agent", "/goal", "/clear", "/jobs", "/dismiss"] {
+        for query in ["/goal", "/clear", "/jobs", "/dismiss"] {
             assert!(
                 items(&app, None, query)
                     .iter()
@@ -351,7 +351,7 @@ mod tests {
                 "{query}"
             );
         }
-        assert_eq!(items(&app, None, "new tab")[0].label, "New tab");
+        assert_eq!(items(&app, None, "new session")[0].label, "New session");
         assert_eq!(items(&app, None, "/help")[0].label, "/help");
     }
 
@@ -472,7 +472,7 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc :");
         type_text(&mut app, "tabnew");
-        assert_eq!(items(&app, None, "tabnew")[0].label, "New tab");
+        assert_eq!(items(&app, None, "tabnew")[0].label, "New session");
         press(&mut app, "enter");
         assert_eq!(kinds(&app), [LayerKind::Jump, LayerKind::Picker]);
         press(&mut app, "esc");

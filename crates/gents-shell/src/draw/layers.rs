@@ -89,7 +89,7 @@ pub fn cursor(filter: &LineInput, rect: Rect) -> Position {
 }
 
 fn draw_picker(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buffer) {
-    pane_box(buf, rect, "New tab: pick an agent", focused);
+    pane_box(buf, rect, "New session · pick an agent", focused);
     let area = inner(rect);
     draw_prompt(area, " > ", &layer.filter, Tone::Plain, buf);
 

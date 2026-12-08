@@ -456,7 +456,7 @@ impl App {
                 self.toggle_sidebar();
             }
             Action::OpenBar if self.ctx() == KeyCtx::Menu => self.push_layer(LayerKind::Jump),
-            Action::NewTab => self.push_layer(LayerKind::Picker),
+            Action::NewSession => self.push_layer(LayerKind::Picker),
             Action::OpenKeys => self.push_layer(LayerKind::Keys),
             // Each can clear every layer, and with it what an open form holds.
             Action::SwitchSession | Action::OpenMailbox if editing => {}
@@ -1573,7 +1573,7 @@ mod tests {
     fn picker_opens_a_tab_and_back_cancels() {
         let mut app = App::new(Emacs, 132, 36);
         press(&mut app, "ctrl-x t");
-        assert!(find(&screen(&app), "New tab: pick an agent").is_some());
+        assert!(find(&screen(&app), "New session · pick an agent").is_some());
         type_text(&mut app, "rev");
         press(&mut app, "enter");
         assert_eq!(app.tabs.len(), 2);
@@ -1607,7 +1607,7 @@ mod tests {
         let s = screen(&app);
         assert!(find(&s, "Engineer     default").is_some());
         assert!(find(&s, "Triage       signed out").is_some());
-        assert!(find(&s, "enter open in a new tab · esc back").is_some());
+        assert!(find(&s, "enter open · esc back").is_some());
         assert_eq!(find(&s, " > "), Some((8, 33)));
 
         type_text(&mut app, "rev");

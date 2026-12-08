@@ -1150,7 +1150,7 @@ fn sample_sharing() -> Vec<MenuRow> {
     ]
 }
 
-pub const PICKER_FOOTER: &str = " enter open in a new tab · esc back";
+pub const PICKER_FOOTER: &str = " enter open · esc back";
 
 pub const MENUS: [MenuId; 5] = [
     MenuId::Accounts,
@@ -1312,9 +1312,8 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Move between panes", "alt-o"),
     ("Switch session", "ctrl-o"),
     ("Mailbox", "ctrl-y"),
-    ("Open a tab", "ctrl-t"),
-    ("Next or previous tab", "ctrl-pgdn / ctrl-pgup"),
-    ("Close the tab", "ctrl-p, then Close tab"),
+    ("New session", "ctrl-t"),
+    ("Next or previous session", "ctrl-pgdn / ctrl-pgup"),
     ("Switch node", "ctrl-p, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-b"),
     ("Toggle the right sidebar", "ctrl-r"),
@@ -1329,9 +1328,9 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Move between panes", "h / l, ctrl-w h/j/k/l · ctrl-w w"),
     ("Switch session", "g s"),
     ("Mailbox", "g m"),
-    ("Next or previous tab", "gt / gT"),
-    ("Open a tab", ":tabnew"),
-    ("Close the pane or tab", "ctrl-w q · :close"),
+    ("Next or previous session", "gt / gT"),
+    ("New session", ":tabnew"),
+    ("Close the pane", "ctrl-w q"),
     ("Switch node", ": then Nodes"),
     ("Toggle the sessions sidebar", "[ or ctrl-w ["),
     ("Toggle the right sidebar", "] or ctrl-w ]"),
@@ -1356,9 +1355,9 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ("Move between panes", "ctrl-x o"),
     ("Switch session", "ctrl-x b"),
     ("Mailbox", "ctrl-x m"),
-    ("Next or previous tab", "ctrl-x n / ctrl-x p"),
-    ("Open a tab", "ctrl-x t"),
-    ("Close the pane or tab", "ctrl-x 0"),
+    ("Next or previous session", "ctrl-x n / ctrl-x p"),
+    ("New session", "ctrl-x t"),
+    ("Close the pane", "ctrl-x 0"),
     ("Switch node", "alt-x, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-x ["),
     ("Toggle the right sidebar", "ctrl-x ]"),

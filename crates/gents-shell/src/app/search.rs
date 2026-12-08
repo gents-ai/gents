@@ -304,11 +304,11 @@ mod tests {
             let (_, column) = find(&screen(app)[row..], "args").expect("a match");
             buffer(app)[(column, row as u16)].modifier
         };
-        let (first, second) = (modifier(&app, 9), modifier(&app, 10));
+        let (first, second) = (modifier(&app, 8), modifier(&app, 9));
         assert_ne!(first, second);
         press(&mut app, "n");
-        assert_eq!(modifier(&app, 9), second);
-        assert_eq!(modifier(&app, 10), first);
+        assert_eq!(modifier(&app, 8), second);
+        assert_eq!(modifier(&app, 9), first);
     }
 
     #[test]
@@ -320,7 +320,7 @@ mod tests {
         type_text(&mut app, "message 3");
         assert!(app.tabs[0].input.is_empty());
         let first = app.tabs[0].scroll;
-        assert_eq!(first, 14);
+        assert_eq!(first, 13);
         press(&mut app, "ctrl-s");
         assert_eq!(app.search.as_ref().unwrap().current, 1);
         let second = app.tabs[0].scroll;
@@ -413,7 +413,7 @@ mod tests {
         press(&mut app, "ctrl-w h /");
         type_text(&mut app, "flaky");
         assert_eq!(cell_bg(&app, "○ flaky", 2), theme::MARKER);
-        assert_ne!(cell_bg(&app, "1 flaky", 2), theme::MARKER);
+        assert_ne!(buffer(&app)[(30, 1)].bg, theme::MARKER);
 
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc ctrl-w h /");

@@ -480,7 +480,8 @@ mod tests {
         );
         assert_eq!(selected_text(&app), " ● c job: fix login");
 
-        press(&mut app, "esc g t");
+        press(&mut app, "esc");
+        app.activate_tab(1);
 
         assert_eq!(app.active, 1);
         let rows = app.view_rows(View::Workflows);
@@ -597,7 +598,8 @@ mod tests {
             row("     pending", Tone::Label),
         ];
         assert_eq!(shown(&app), s1);
-        press(&mut app, "esc g t");
+        press(&mut app, "esc");
+        app.activate_tab(1);
         let s2 = [
             row(" 1 background", Tone::Label),
             row("", Tone::Plain),

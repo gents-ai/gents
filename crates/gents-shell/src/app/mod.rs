@@ -1099,7 +1099,7 @@ impl App {
             Action::EnterInput => self.enter_input(),
             Action::MoveFocus(dir) => self.move_focus(dir),
             Action::NextPane => self.next_pane(),
-            Action::NewTab => self.push_layer(LayerKind::Picker),
+            Action::NewSession => self.push_layer(LayerKind::Picker),
             Action::OpenKeys => self.push_layer(LayerKind::Keys),
             Action::OpenBar if self.ctx() != KeyCtx::SearchLine => {
                 self.push_layer(LayerKind::Jump);
@@ -1115,8 +1115,8 @@ impl App {
             Action::Accept if self.shown_prompt().is_some() => self.accept(),
             Action::SecondAct if self.item_has_keys() => self.dismiss(),
             Action::OpenSession if self.item_has_keys() => self.open_item_session(),
-            Action::NextTab => self.step_tab(1),
-            Action::PrevTab => self.step_tab(self.tabs.len() - 1),
+            Action::NextSession => self.cycle_session(true),
+            Action::PrevSession => self.cycle_session(false),
             Action::ClosePane => self.close_pane(),
             Action::Bracket(forward) if self.item_has_keys() => self.step_item(forward),
             Action::ToggleSessions | Action::Bracket(false) => self.toggle_sessions(),
@@ -1287,10 +1287,6 @@ impl App {
                     }
                     self.activate_tab(self.active);
                 }
-            }
-            Effect::CloseTab => {
-                self.close_tab();
-                self.recheck_focus();
             }
             Effect::ShowSidebar(view) => {
                 self.set_view(view);
@@ -1616,9 +1612,25 @@ impl App {
         }
     }
 
-    fn step_tab(&mut self, by: usize) {
-        if self.tabs.len() > 1 {
-            self.activate_tab((self.active + by) % self.tabs.len());
+    fn cycle_session(&mut self, forward: bool) {
+        let rows = self.session_rows();
+        let listed: Vec<(usize, usize)> = (rows.iter().enumerate())
+            .filter_map(|(row, shown)| match shown.action {
+                RowAction::OpenSession(index) => Some((row, index)),
+                _ => None,
+            })
+            .collect();
+        let active = self.tabs[self.active].session.as_ref();
+        let at = listed
+            .iter()
+            .position(|&(_, index)| Some(&self.sessions[index].id) == active);
+        let next = match (at, forward) {
+            (None, _) => 0,
+            (Some(at), true) => (at + 1) % listed.len(),
+            (Some(at), false) => (at + listed.len() - 1) % listed.len(),
+        };
+        if let Some(&(row, _)) = listed.get(next) {
+            self.open_session(row);
         }
     }
 
@@ -1656,18 +1668,9 @@ impl App {
         self.activate_tab(index);
     }
 
-    pub fn close_tab(&mut self) {
-        self.diff = None;
-        self.tabs.remove(self.active);
-        if self.tabs.is_empty() {
-            self.push_tab(Tab::new_session());
-        }
-        self.activate_tab(self.active.saturating_sub(1));
-    }
-
     fn close_pane(&mut self) {
         match self.focus {
-            Pane::Agent => self.close_tab(),
+            Pane::Agent => {}
             Pane::Sessions => self.sessions_wanted = false,
             Pane::Sidebar => self.tabs[self.active].sidebar = false,
         }

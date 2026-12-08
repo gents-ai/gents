@@ -28,11 +28,12 @@ const RUNNING_HINT_MIN_W: u16 = 64;
 
 pub fn draw(app: &App, area: Rect, sessions_docked: bool, buf: &mut Buffer) {
     let focused = app.focus == Pane::Agent;
-    let (x, y, w) = (area.x, area.y, area.width);
     pane_box(buf, area, "", focused);
-    tab_chips(app, Rect::new(x + 1, y + 1, w - 2, 1), buf);
-    let rule = "─".repeat((w - 2) as usize);
-    buf.set_string(x + 1, y + 2, rule, theme::edge(false));
+    header(
+        app,
+        Rect::new(area.x + 2, area.y + 1, area.width - 4, 1),
+        buf,
+    );
 
     let tab = &app.tabs[app.active];
     let message = message_box_area(area, app.message_rows(area));
@@ -77,62 +78,35 @@ pub fn cursor(app: &App, pane: Rect) -> Position {
     Position::new(area.x + TEXT_X + column, area.y + 1 + row as u16)
 }
 
-/// Each tab chip's label and width, and the first chip that keeps the active one in `room`.
-fn chips_in(app: &App, room: u16) -> (Vec<String>, Vec<usize>, usize) {
-    let chips: Vec<String> = app
-        .tabs
-        .iter()
-        .enumerate()
-        .map(|(index, tab)| format!(" {} {} · {} ", index + 1, tab.name, tab.agent))
-        .collect();
-    let widths: Vec<usize> = chips
-        .iter()
-        .map(|chip| Span::raw(chip.as_str()).width())
-        .collect();
-    let mut first = 0;
-    while first < app.active && chips_width(&widths[first..=app.active]) > room as usize {
-        first += 1;
-    }
-    (chips, widths, first)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChipHit {
-    Tab(usize),
-    New,
-}
-
-pub fn chip_at(app: &App, pane: Rect, x: u16) -> Option<ChipHit> {
-    let (_, widths, first) = chips_in(app, pane.width - 2);
-    let mut left = pane.x + 1;
-    for (index, width) in widths.iter().enumerate().skip(first) {
-        let right = left + *width as u16;
-        if (left..right).contains(&x) {
-            return Some(ChipHit::Tab(index));
+fn header(app: &App, area: Rect, buf: &mut Buffer) {
+    let tab = &app.tabs[app.active];
+    let name = if tab.session.is_some() {
+        tab.name.as_str()
+    } else {
+        "New session"
+    };
+    let (mut right, mut style) = (String::new(), Style::new().fg(theme::SUBTLE));
+    if let Some(context) = tab.context.filter(|context| context.window > 0) {
+        let Context {
+            used,
+            window,
+            threshold,
+        } = context;
+        right = format!("{} · {}%", short(used), used * 100 / window);
+        if threshold != 0 && used * 100 >= threshold * 95 {
+            style = Style::new().fg(theme::DEL);
+        } else if threshold != 0 && used * 100 >= threshold * 75 {
+            style = Style::new().fg(theme::WARN);
         }
-        left = right + 1;
     }
-    (left..left + 3).contains(&x).then_some(ChipHit::New)
-}
-
-fn tab_chips(app: &App, area: Rect, buf: &mut Buffer) {
-    let (chips, _, first) = chips_in(app, area.width);
-    let mut x = area.x;
-    for (index, chip) in chips.iter().enumerate().skip(first) {
-        let style = if index == app.active {
-            theme::SELECTED
-        } else {
-            theme::TAB_OFF
-        };
-        let room = area.right().saturating_sub(x) as usize;
-        x = buf.set_stringn(x, area.y, chip, room, style).0 + 1;
-    }
-    let room = area.right().saturating_sub(x) as usize;
-    buf.set_stringn(x, area.y, " + ", room, theme::TAB_OFF);
-}
-
-fn chips_width(widths: &[usize]) -> usize {
-    widths.iter().sum::<usize>() + widths.len() - 1
+    let room = usize::from(area.width).saturating_sub(Span::raw(&right).width() + 1);
+    let heading = Style::new().fg(theme::HEADING).add_modifier(Modifier::BOLD);
+    let (x, _) = buf.set_stringn(area.x, area.y, name, room, heading);
+    let room = room.saturating_sub(usize::from(x - area.x));
+    let with = format!("  with {}", tab.agent);
+    buf.set_stringn(x, area.y, with, room, Style::new().fg(theme::SUBTLE));
+    let x = area.right() - Span::raw(&right).width() as u16;
+    buf.set_string(x, area.y, &right, style);
 }
 
 /// A grown message box, whose top is `box_top`, can take the hint's row but none higher.
@@ -321,17 +295,6 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         .border_type(BorderType::Rounded)
         .border_style(theme::edge(focused))
         .render(area, buf);
-    let context = tab
-        .context
-        .and_then(|context| context_label(context, area.width.saturating_sub(4)));
-    // The label's cells and the one before it, which the answering title leaves free.
-    let edge = context
-        .as_ref()
-        .map_or(0, |(text, _)| Span::raw(text).width() + 1);
-    if let Some((text, tone)) = &context {
-        let x = area.right().saturating_sub(1 + edge as u16);
-        buf.set_string(x, area.y, text, theme::tone(*tone));
-    }
     let y = area.y + 1;
     let label = theme::tone(Tone::Label);
     buf.set_string(area.x + 2, y, "> ", theme::tone(Tone::Accent));
@@ -350,7 +313,7 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 }
             }
         }
-        let room = usize::from(area.width.saturating_sub(3)).saturating_sub(edge);
+        let room = usize::from(area.width.saturating_sub(3));
         if let Some(answering) = app.answering(room.saturating_sub(2)) {
             let style = theme::tone(Tone::Warn);
             buf.set_stringn(area.x + 2, area.y, format!(" {answering} "), room, style);
@@ -370,32 +333,6 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     if area.width > 40 {
         buf.set_string(area.right() - 12, y, "enter send", label);
     }
-}
-
-/// The longest of ` ~{used} / {window} · compacts at {threshold} `, ` ~{used} / {window} ` and
-/// ` ~{used} ` that fits in `room` cells, toned by how near `used` is to compaction; it names
-/// compaction only from amber on.
-fn context_label(context: Context, room: u16) -> Option<(String, Tone)> {
-    let Context {
-        used,
-        window,
-        threshold,
-    } = context;
-    let tone = if threshold == 0 || used * 100 < threshold * 75 {
-        Tone::Label
-    } else if used * 100 < threshold * 95 {
-        Tone::Warn
-    } else {
-        Tone::Del
-    };
-    let (used, window) = (short(used), short(window));
-    let compacts = (tone != Tone::Label)
-        .then(|| format!(" ~{used} / {window} · compacts at {} ", short(threshold)));
-    compacts
-        .into_iter()
-        .chain([format!(" ~{used} / {window} "), format!(" ~{used} ")])
-        .find(|text| Span::raw(text).width() <= usize::from(room))
-        .map(|text| (text, tone))
 }
 
 /// Writes a count with the desktop's `compactTokens` cut-offs, rounding decimal ties half up
@@ -528,7 +465,7 @@ mod tests {
     #[test]
     fn startup_pane() {
         let s = screen(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(find(&s, "1 new session · Engineer"), Some((1, 30)));
+        assert_eq!(find(&s, "New session  with Engineer"), Some((1, 30)));
         assert_eq!(find(&s, "g e n t s"), Some((25, 58)));
         let hint = "Pick a session on the left, or just start typing";
         assert_eq!(find(&s, hint), Some((27, 39)));
@@ -772,7 +709,7 @@ mod tests {
         app.tabs[0].lines = sample_chat();
         let s = screen(&app);
         assert_eq!(find(&s, "g e n t s"), None);
-        assert_eq!(find(&s, "Group the sign-in").map(|at| at.0), Some(4));
+        assert_eq!(find(&s, "Group the sign-in").map(|at| at.0), Some(3));
         assert!(no_logo(&app));
         assert_eq!(find(&s, "Message Engineer"), Some((32, 34)));
     }
@@ -783,7 +720,7 @@ mod tests {
         app.tabs[0].agent = "Reviewer".to_string();
         app.tabs[0].lines = sample_chat();
         let s = screen(&app);
-        assert_eq!(find(&s, "Reviewer"), Some((1, 46)));
+        assert_eq!(find(&s, "Reviewer"), Some((1, 48)));
         assert_eq!(find(&s, "Engineer"), None);
     }
 
@@ -798,39 +735,29 @@ mod tests {
     }
 
     #[test]
-    fn active_tab_chip_stays_visible() {
-        let mut app = App::new(Vim, 70, 24);
-        app.tabs = (0..12).map(|_| Tab::new_session()).collect();
-        app.active = 11;
-        assert!(find(&screen(&app), "12 new session").is_some());
-        app.active = 5;
-        assert!(find(&screen(&app), "6 new session").is_some());
-        app.active = 0;
-        assert_eq!(find(&screen(&app), "1 new session"), Some((1, 2)));
+    fn the_header_replaces_the_tab_bar() {
+        let app = with_sample_session(App::new(Vim, 132, 36));
+        let s = screen(&app);
+        let name = app.tabs[app.active].name.clone();
+        let (row, column) = find(&s, &name).expect("the header");
+        let line = &s[usize::from(row)..=usize::from(row)];
+        assert!(shows_words(line, &format!("{name} with Engineer")));
+        let buf = buffer(&app);
+        assert_eq!(row, 1);
+        assert_eq!(buf[(column, row)].fg, theme::HEADING);
+        assert!(buf[(column, row)].modifier.contains(Modifier::BOLD));
+        let with = find(&s, "with Engineer").expect("the agent").1;
+        assert_eq!(buf[(with, row)].fg, theme::SUBTLE);
+        assert!(s[1..3].iter().all(|line| !line.contains('─')));
     }
 
     #[test]
-    fn chips_stay_inside_the_pane() {
-        let mut app = App::new(Vim, 70, 24);
-        app.tabs = (0..12).map(|_| Tab::new_session()).collect();
-        app.active = 11;
-        assert_eq!(buffer(&app)[(69, 1)].symbol(), "│");
-    }
-
-    #[test]
-    fn chips_use_their_colours_then_the_new_tab_chip() {
-        let mut app = App::new(Vim, 132, 36);
-        let buf = buffer(&app);
-        assert_eq!(buf[(30, 1)].bg, theme::FIELD);
-        assert_eq!(buf[(30, 1)].fg, theme::HEADING);
-        assert_eq!(buf[(57, 1)].symbol(), "+");
-        assert_eq!(buf[(57, 1)].bg, theme::PANEL);
-
-        app.tabs.push(Tab::new_session());
-        let buf = buffer(&app);
-        assert_eq!(buf[(57, 1)].symbol(), "2");
-        assert_eq!(buf[(57, 1)].bg, theme::PANEL);
-        assert_eq!(buf[(57, 1)].fg, theme::SUBTLE);
+    fn a_session_not_yet_named_reads_new_session() {
+        let app = App::new(Vim, 132, 36);
+        assert!(shows_words(
+            &screen(&app)[1..2],
+            "New session with Engineer"
+        ));
     }
 
     #[test]
@@ -862,81 +789,45 @@ mod tests {
     }
 
     #[test]
-    fn the_context_shows_on_the_box_edge_once_told() {
+    fn the_header_shows_context_as_tokens_and_percent() {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
-        assert_eq!(find(&screen(&app), " / 200k"), None);
-        told(&mut app, 84_000, 150_000);
+        assert_eq!(find(&screen(&app), " · 12%"), None);
+        told(&mut app, 24_000, 150_000);
         let s = screen(&app);
-        assert_eq!(find(&s, "~84k / 200k ─╮"), Some((31, 82)));
-        assert_eq!(buffer(&app)[(82, 31)].fg, theme::SUBTLE);
+        let (row, column) = find(&s, "24k · 12%").expect("the context");
+        assert_eq!(row, 1);
+        assert_eq!(buffer(&app)[(column, row)].fg, theme::SUBTLE);
         assert_eq!(find(&s, "compacts at"), None);
-        assert_eq!(find(&s, "enter send"), Some((32, 84)));
     }
 
     #[test]
     fn the_context_turns_amber_then_red_near_compaction() {
-        for (used, threshold, colour, suffix) in [
-            (112_499, 150_000, theme::SUBTLE, false),
-            (112_500, 150_000, theme::WARN, true),
-            (142_499, 150_000, theme::WARN, true),
-            (142_500, 150_000, theme::DEL, true),
-            (5_000, 0, theme::SUBTLE, false),
+        for (used, threshold, colour) in [
+            (112_499, 150_000, theme::SUBTLE),
+            (112_500, 150_000, theme::WARN),
+            (142_499, 150_000, theme::WARN),
+            (142_500, 150_000, theme::DEL),
+            (5_000, 0, theme::SUBTLE),
         ] {
             let mut app = with_right_pane(App::new(Vim, 132, 36));
             told(&mut app, used, threshold);
-            let s = screen(&app);
-            let label = format!("~{} / 200k", short(used));
-            let (y, x) = find(&s, &label).expect("the label");
+            let label = format!("{} · {}%", short(used), used / 2_000);
+            let (y, x) = find(&screen(&app), &label).expect("the label");
             assert_eq!(buffer(&app)[(x, y)].fg, colour, "{used} of {threshold}");
-            let shown = find(&s, "compacts at").is_some();
-            assert_eq!(shown, suffix, "{used} of {threshold}");
-        }
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        told(&mut app, 118_402, 150_000);
-        let s = screen(&app);
-        let label = "~118k / 200k · compacts at 150k ─╮";
-        assert_eq!(find(&s, label), Some((31, 62)));
-    }
-
-    #[test]
-    fn the_longest_context_fits_the_narrowest_box() {
-        for mut app in [
-            App::new(Vim, 45, 21),
-            App::new(Vim, 60, 16),
-            with_right_pane(App::new(Vim, 90, 24)),
-        ] {
-            app.tabs[0].session = Some("s1".to_string());
-            app.tabs[0].context = Some(Context {
-                used: 99_900,
-                window: 98_304,
-                threshold: 73_728,
-            });
-            let label = "~99.9k / 98.3k · compacts at 73.7k ─╮";
-            assert!(find(&screen(&app), label).is_some(), "{:?}", app.size);
         }
     }
 
     #[test]
-    fn the_context_shortens_at_the_narrowest_width() {
-        let shown = |width| {
-            let mut app = App::new(Vim, width, 16);
-            app.tabs[0].session = Some("s1".to_string());
-            app.tabs[0].context = Some(Context {
-                used: 99_900,
-                window: 98_304,
-                threshold: 73_728,
-            });
-            screen(&app)
-        };
-        let whole = "╭─ ~99.9k / 98.3k · compacts at 73.7k ─╮";
-        assert!(find(&shown(44), whole).is_some());
-        for width in [43, 40] {
-            let s = shown(width);
-            let (y, _) = find(&s, "~99.9k / 98.3k ─╮").expect("the short label");
-            assert_eq!(find(&s, "compacts at"), None, "{width}");
-            let row = &s[usize::from(y)];
-            assert!(row.starts_with("│ ╭"), "{row:?}");
-        }
+    fn a_long_name_gives_way_to_the_context() {
+        let mut app = App::new(Vim, 45, 21);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "a very long session name that overflows".to_string();
+        app.tabs[0].context = Some(Context {
+            used: 99_900,
+            window: 98_304,
+            threshold: 73_728,
+        });
+        assert!(find(&screen(&app), "99.9k · 101%").is_some());
     }
 
     #[test]
@@ -949,35 +840,6 @@ mod tests {
         for text in ["! Allow Engineer", "3 files changed", "Message Engineer"] {
             assert!(find(&s, text).is_some(), "{text}: {s:#?}");
         }
-    }
-
-    #[test]
-    fn the_context_label_shortens_to_its_room() {
-        let red = Context {
-            used: 99_900,
-            window: 98_304,
-            threshold: 73_728,
-        };
-        let amber = Context {
-            used: 118_402,
-            window: 200_000,
-            threshold: 150_000,
-        };
-        let calm = Context {
-            used: 84_000,
-            window: 200_000,
-            threshold: 150_000,
-        };
-        let form = |text: &str, tone| Some((text.to_string(), tone));
-        assert_eq!(
-            context_label(red, 36),
-            form(" ~99.9k / 98.3k · compacts at 73.7k ", Tone::Del)
-        );
-        assert_eq!(context_label(red, 35), form(" ~99.9k / 98.3k ", Tone::Del));
-        assert_eq!(context_label(red, 15), form(" ~99.9k ", Tone::Del));
-        assert_eq!(context_label(red, 7), None);
-        assert_eq!(context_label(amber, 20), form(" ~118k / 200k ", Tone::Warn));
-        assert_eq!(context_label(calm, 100), form(" ~84k / 200k ", Tone::Label));
     }
 
     #[test]
@@ -1007,8 +869,8 @@ mod tests {
         app.tabs[0] = tab_of(&texts);
         let s = screen(&app);
         assert_eq!(find(&s, "line 19"), Some((10, 2)));
-        assert_eq!(find(&s, "line 13"), Some((4, 2)));
-        assert_eq!(find(&s, "line 12"), None);
+        assert_eq!(find(&s, "line 12"), Some((3, 2)));
+        assert_eq!(find(&s, "line 11"), None);
 
         app.tabs[0].scroll = 2;
         let s = screen(&app);
@@ -1016,7 +878,7 @@ mod tests {
         assert_eq!(find(&s, "line 18"), None);
 
         app.tabs[0].scroll = 500;
-        assert_eq!(find(&screen(&app), "line 0"), Some((4, 2)));
+        assert_eq!(find(&screen(&app), "line 0"), Some((3, 2)));
     }
 
     #[test]
@@ -1263,7 +1125,7 @@ mod tests {
         press(&mut app, "ctrl-c");
         let s = screen(&app);
         assert!(find(&s, "Message default").is_some());
-        assert!(find(&s, "1 new session · default").is_some());
+        assert!(find(&s, "New session  with default").is_some());
 
         app.push_layer(crate::app::layers::LayerKind::Picker);
         let s = screen(&app);
