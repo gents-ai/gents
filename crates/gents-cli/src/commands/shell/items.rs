@@ -355,7 +355,7 @@ pub(super) fn transcript(
             }
             MessageRole::User if shown.has_visible_body() => {
                 // A voice turn's cut-off note is for the agent only.
-                let said = gents_voice::without_note(&body);
+                let said = gents_protocol::voice_note::without_note(&body);
                 if !said.trim().is_empty() {
                     lines.push(shown_line(said.to_owned(), Tone::You, id));
                 }

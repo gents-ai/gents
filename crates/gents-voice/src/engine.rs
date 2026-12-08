@@ -13,7 +13,7 @@ use tokio::time::Instant;
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
 use crate::listen::{speech_span, Listener, RATE};
 use crate::media::{Heard, Media};
-use crate::note;
+use gents_protocol::voice_note as note;
 use crate::sentences::Sentences;
 use crate::speaker::{Said, Speaker};
 use crate::speech::Services;
