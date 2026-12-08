@@ -114,7 +114,7 @@ impl StagedSlots {
         let mut registered = self.registered;
         for (agent_did, slot) in self.slots {
             let generation = slot.generation;
-            let _ = slot.state_tx.send(AgentSlotState::Retiring);
+            slot.retire();
             drop(slot.dispatcher);
             if let Err(error) = slot_join_result(
                 slot.handle.await,
@@ -540,7 +540,7 @@ where
         self.current_snapshot = next_snapshot.clone();
         self.active_slots = next_slots;
         for (agent_did, slot) in retired_slots {
-            let _ = slot.state_tx.send(AgentSlotState::Retiring);
+            slot.retire();
             drop(slot.dispatcher);
             let generation = slot.generation;
             let observer = self.observer.clone();
@@ -579,7 +579,7 @@ where
         let mut first_error = self.retired_slot_error.take();
         for (agent_did, slot) in self.active_slots {
             let generation = slot.generation;
-            let _ = slot.state_tx.send(AgentSlotState::Retiring);
+            slot.retire();
             drop(slot.dispatcher);
             if let Err(error) =
                 slot_join_result(slot.handle.await, "agent slot failed during shutdown")

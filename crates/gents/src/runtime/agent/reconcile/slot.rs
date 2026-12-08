@@ -5,6 +5,7 @@ use anyhow::Result;
 use futures::FutureExt;
 use tokio::sync::{watch, Mutex};
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::runtime::agent::retry::RetryPolicy;
@@ -54,7 +55,8 @@ pub(super) enum AgentSlotState {
 
 pub(super) struct AgentSlot {
     pub(super) dispatcher: AgentDispatcher,
-    pub(super) state_tx: watch::Sender<AgentSlotState>,
+    state_tx: watch::Sender<AgentSlotState>,
+    retired: CancellationToken,
     pub(super) handle: AbortOnDropHandle<Result<()>>,
     pub(super) agent_fingerprint: String,
     pub(super) tool_surface_fingerprint: String,
@@ -66,6 +68,12 @@ pub(super) struct AgentSlot {
 }
 
 impl AgentSlot {
+    /// Daemons finish the request they hold and take no more from the queue.
+    pub(super) fn retire(&self) {
+        let _ = self.state_tx.send(AgentSlotState::Retiring);
+        self.retired.cancel();
+    }
+
     /// Whether the slot exhausted its build budget and runs nothing.
     pub(super) fn parked(&self) -> bool {
         match self.standing.lock() {
@@ -341,6 +349,7 @@ where
         .expect("the auxiliary lane follows the levels");
     let dispatcher = AgentDispatcher::new(senders, auxiliary);
     let (state_tx, state_rx) = watch::channel(AgentSlotState::Active);
+    let retired = CancellationToken::new();
     let agent_fingerprint = agent_config.slot_fingerprint();
     let tool_surface_fingerprint = format!("{tool_surface:?}");
 
@@ -348,7 +357,7 @@ where
     let lanes = receivers
         .into_iter()
         .map(|request_rx| SlotRuntime {
-            request_rx: Arc::new(Mutex::new(request_rx)),
+            request_rx: Arc::new(Mutex::new(request_rx.stopped_by(retired.clone()))),
             capacity: WorkerCapacity::new(layout.level_workers),
             shutdown: shutdown.clone(),
             state_rx: state_rx.clone(),
@@ -371,6 +380,7 @@ where
     AgentSlot {
         dispatcher,
         state_tx,
+        retired,
         handle,
         agent_fingerprint,
         tool_surface_fingerprint,
@@ -384,7 +394,7 @@ where
 
 #[cfg(test)]
 pub(super) fn retire_slot(slot: AgentSlot) {
-    let _ = slot.state_tx.send(AgentSlotState::Retiring);
+    slot.retire();
     drop(slot.dispatcher);
     tokio::spawn(async move {
         match slot.handle.await {

@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rapidhash::{HashSetExt, RapidHashSet};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use gents_protocol::row::AgentRequest;
 
@@ -38,6 +39,7 @@ pub struct RequestQueueClosed;
 pub struct RequestReceiver {
     receiver: mpsc::UnboundedReceiver<AgentRequest>,
     queued: QueuedKeys,
+    stop: Option<CancellationToken>,
 }
 
 pub fn request_queue() -> (RequestQueue, RequestReceiver) {
@@ -48,7 +50,11 @@ pub fn request_queue() -> (RequestQueue, RequestReceiver) {
             sender,
             queued: queued.clone(),
         },
-        RequestReceiver { receiver, queued },
+        RequestReceiver {
+            receiver,
+            queued,
+            stop: None,
+        },
     )
 }
 
@@ -75,8 +81,21 @@ impl RequestQueue {
 }
 
 impl RequestReceiver {
+    /// After `stop` is cancelled `recv` yields nothing, even with requests queued.
+    pub fn stopped_by(mut self, stop: CancellationToken) -> Self {
+        self.stop = Some(stop);
+        self
+    }
+
     pub async fn recv(&mut self) -> Option<AgentRequest> {
-        let request = self.receiver.recv().await?;
+        let request = match &self.stop {
+            Some(stop) => tokio::select! {
+                biased;
+                _ = stop.cancelled() => return None,
+                request = self.receiver.recv() => request?,
+            },
+            None => self.receiver.recv().await?,
+        };
         lock(&self.queued).remove(&key(&request));
         Some(request)
     }
@@ -156,6 +175,16 @@ mod tests {
         assert_eq!(queue.queued(), 0);
         queue.send(request("a", None)).unwrap();
         assert_eq!(queue.queued(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_receiver_yields_nothing_though_requests_wait() {
+        let (queue, receiver) = request_queue();
+        let stop = CancellationToken::new();
+        let mut receiver = receiver.stopped_by(stop.clone());
+        queue.send(request("a", None)).unwrap();
+        stop.cancel();
+        assert!(receiver.recv().await.is_none());
     }
 
     #[test]
