@@ -21,7 +21,7 @@ pub(crate) mod snapshot;
 pub(crate) mod validate;
 
 use self::documents::{definition_ref, inference_binding, load_definition, read_document};
-use self::pack::{load_pack, materialize_pack, refuse_host_bash, validate_cell};
+use self::pack::{admit_plugins, load_pack, materialize_pack, refuse_host_bash, validate_cell};
 use self::snapshot::{
     read_frozen_definition, read_sidecar, sidecar_path, write_frozen_definition, write_sidecar,
 };
@@ -280,6 +280,12 @@ pub(crate) async fn thaw(
                 spec.cell_id
             )));
         }
+        let pack = admit_plugins(pack, isolation).await.map_err(|error| {
+            refused(format!(
+                "cell {:?} materialized pack: {error:#}",
+                spec.cell_id
+            ))
+        })?;
         validate_core_pack_installer(
             &definition,
             &spec.cell_id,

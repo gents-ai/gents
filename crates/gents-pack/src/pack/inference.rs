@@ -356,6 +356,60 @@ pub async fn install_pack_documents(
     .await
 }
 
+/// What a pack ships for its plugins: its manifest and the bytes of the assets
+/// it declares, keyed by pack path.
+pub struct ShippedPlugins<'a> {
+    pub manifest: &'a PackManifest,
+    pub assets: BTreeMap<String, Vec<u8>>,
+    /// The profile each declared slot is bound to; a plugin's model slot
+    /// found here is bound on its record.
+    pub bindings: &'a PackInferenceBindings,
+    /// The values of the install variables the plugins' grants name.
+    pub variables: BTreeMap<String, Option<String>>,
+    /// Allow the files, network, environment and limits the plugins ask for.
+    pub consent: bool,
+    /// The User whose held key approves the install in a transaction of the
+    /// node's own store, which a data plugin that deletes requires; absent,
+    /// the install is signed through the target's access.
+    pub held_user: Option<super::plugin_wire::HeldUser>,
+}
+
+/// [`install_pack_documents`] on a node whose home is `plugin_home`, for a
+/// pack that ships plugins: the plugins are staged into the home's plugin
+/// store, where the node's tool surface reads them, the pack's installation
+/// record lists them, and a rejected install restores the store. Returns the
+/// plugin records as published, model bindings included.
+pub async fn install_pack_documents_with_plugins(
+    target: &super::InstallTarget<'_>,
+    pack: &super::PackIdentity,
+    config: &PackConfig,
+    shipped: ShippedPlugins<'_>,
+    policy: super::DocumentGraphPolicy,
+) -> Result<
+    (
+        super::InstallReport,
+        Vec<crate::plugin::store::InstalledPlugin>,
+    ),
+    super::PackChangeError,
+> {
+    super::provenance::apply_pack_documents_with_plugins(
+        target,
+        pack,
+        config,
+        crate::plugin::install::PluginStageInput {
+            manifest: shipped.manifest.clone(),
+            digest: pack.digest.clone(),
+            assets: shipped.assets,
+            bindings: shipped.bindings.clone(),
+            variables: shipped.variables,
+        },
+        shipped.consent,
+        policy,
+        shipped.held_user,
+    )
+    .await
+}
+
 /// Keep preconditions in the installation transaction; a separate preflight
 /// can become stale before write admission.
 pub async fn install_pack_documents_with_expectations(

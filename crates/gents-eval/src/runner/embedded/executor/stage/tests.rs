@@ -8,6 +8,7 @@ use crate::runner::embedded::executor::tests::{
 use crate::runner::embedded::executor::EventSourcesReady;
 use crate::runner::embedded::home::boot_runtime;
 use crate::runner::embedded::observe::classify_request_outcome;
+use crate::runner::executor::Isolation;
 use crate::runner::executor::{CaptureResult, FixtureDocument};
 use gents::DocumentRuntimeOptions;
 use gents_session::request::lifecycle::{
@@ -127,7 +128,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         bind_test_evaluator(&mut spec, &mut home);
         let workspace = dir.path().join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
-        let agent_did = Box::pin(install(&spec, &home, &workspace, &[]))
+        let agent_did = Box::pin(install(&spec, &home, &workspace, &[], Isolation::Embedded))
             .await
             .unwrap();
         let (runtime, _agent) = Box::pin(boot_runtime(
@@ -411,7 +412,9 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
     )
     .await
     .unwrap();
-    let agent_did = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
     let (event_sources_ready, ready) = watch::channel(None);
     let options = DocumentRuntimeOptions {
         runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),

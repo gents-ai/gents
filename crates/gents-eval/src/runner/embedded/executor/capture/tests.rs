@@ -1,6 +1,7 @@
 use super::*;
 use crate::runner::embedded::executor::install::{apply, desired};
 use crate::runner::embedded::home::EmbeddedHome;
+use crate::runner::executor::Isolation;
 use crate::runner::executor::{FileText, FILE_TEXT_LIMIT_BYTES};
 use crate::OutcomeKind;
 use gents_documents::DesiredStateApplyPlan;
@@ -983,9 +984,15 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
         evaluator_did: evaluator_did.clone(),
         ..TrialSpec::empty_for_tests("backend-capture")
     };
-    install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let access = home.client_access(&evaluator_did).unwrap();
     let fields = vec!["backend_id".into(), "endpoint".into(), "enabled".into()];
     let filter = json!({"_and": [
