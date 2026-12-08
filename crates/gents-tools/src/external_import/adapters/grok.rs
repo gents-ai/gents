@@ -15,8 +15,10 @@ use super::{
 };
 use crate::external_import::filter::{classify_session_path, is_secret_path};
 use crate::external_import::types::{
-    DiscoveredBundle, DiscoveredSession, ExternalSource, ImportOptions, ImportRoots, SkippedItem,
+    DiscoveredBundle, DiscoveredInferenceCall, DiscoveredSession, ExternalSource, ImportOptions,
+    ImportRoots, SkippedItem,
 };
+use crate::external_import::usage::GrokUsageAccumulator;
 use crate::external_import::watermark::StoredCursor;
 
 pub(crate) struct GrokAdapter;
@@ -106,6 +108,8 @@ struct GrokSessionCandidate {
     session_dir: PathBuf,
     chat_path: PathBuf,
     summary_path: PathBuf,
+    updates_path: PathBuf,
+    usage_path: PathBuf,
 }
 
 fn discover_sessions(
@@ -148,6 +152,8 @@ fn discover_sessions(
             candidates.push(GrokSessionCandidate {
                 project_dir_encoded: encoded_name.clone(),
                 summary_path: bounded_session.join("summary.json"),
+                updates_path: bounded_session.join("updates.jsonl"),
+                usage_path: bounded_session.join("usage.json"),
                 session_dir: bounded_session,
                 chat_path,
             });
@@ -418,6 +424,13 @@ fn parse_grok_session(
     let path_class = classify_session_path(rel_path, project_path.as_deref(), false);
     let repo_name = project_path.as_deref().and_then(repo_name_from_path);
 
+    let default_model = summary
+        .as_ref()
+        .and_then(|s| s.get("current_model_id").and_then(Value::as_str))
+        .filter(|s| !s.is_empty())
+        .or_else(|| models.iter().next().map(String::as_str));
+    let inference_calls = parse_grok_usage(grok_dir, candidate, default_model, &started_at);
+
     Some(DiscoveredSession {
         source: ExternalSource::Grok,
         native_id,
@@ -445,7 +458,88 @@ fn parse_grok_session(
         started_at,
         ended_at,
         turns,
+        inference_calls,
     })
+}
+
+fn parse_grok_usage(
+    grok_dir: &Path,
+    candidate: &GrokSessionCandidate,
+    default_model: Option<&str>,
+    fallback_ts: &str,
+) -> Vec<DiscoveredInferenceCall> {
+    let mut acc = GrokUsageAccumulator::default();
+    if candidate.updates_path.is_file() && !is_symlink(&candidate.updates_path) {
+        let _ = stream_safe_lines(
+            Some(grok_dir),
+            &candidate.updates_path,
+            None,
+            |line_idx, line| {
+                if !line.contains("\"turn_completed\"") {
+                    return true;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                    return true;
+                };
+                let Some(update) = value.pointer("/params/update").and_then(Value::as_object)
+                else {
+                    return true;
+                };
+                if update.get("sessionUpdate").and_then(Value::as_str) != Some("turn_completed") {
+                    return true;
+                }
+                let Some(usage_obj) = update.get("usage").and_then(Value::as_object) else {
+                    return true;
+                };
+                let prompt_id = update
+                    .get("prompt_id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("turn-{line_idx}"));
+                let ts = normalize_rfc3339(value.get("timestamp").and_then(Value::as_str))
+                    .unwrap_or_default();
+                let model = update
+                    .get("model_id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .or(default_model);
+                acc.record_usage_object(prompt_id, model, &ts, usage_obj);
+                true
+            },
+        );
+    }
+    if acc.is_empty() && candidate.usage_path.is_file() && !is_symlink(&candidate.usage_path) {
+        if let Some(raw) = read_config_text(Some(grok_dir), &candidate.usage_path) {
+            if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
+                let ts = normalize_rfc3339(parsed.get("updatedAt").and_then(Value::as_str))
+                    .unwrap_or_default();
+                if let Some(session_obj) = parsed.get("session").and_then(Value::as_object) {
+                    if let Some(by_model) = session_obj.get("modelUsage").and_then(Value::as_object)
+                    {
+                        for (model_id, usage_val) in by_model {
+                            if let Some(usage_obj) = usage_val.as_object() {
+                                acc.record_usage_object(
+                                    format!("summary-{model_id}"),
+                                    Some(model_id.as_str()),
+                                    &ts,
+                                    usage_obj,
+                                );
+                            }
+                        }
+                    }
+                    if acc.is_empty() {
+                        let model = session_obj
+                            .get("primaryModelId")
+                            .and_then(Value::as_str)
+                            .or(default_model);
+                        acc.record_usage_object("summary".to_owned(), model, &ts, session_obj);
+                    }
+                }
+            }
+        }
+    }
+    acc.finish(fallback_ts)
 }
 
 fn extract_grok_content(value: Option<&Value>) -> String {
