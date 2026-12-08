@@ -152,13 +152,13 @@ pub enum PackEvidenceError {
     #[error("pack mutation evidence does not match its operation or actor")]
     Mismatch,
     #[error("building or verifying client create evidence")]
-    Create(#[source] Box<db::Error>),
+    Create(#[from] db::block::builder::ClientCreateError),
     #[error("building client update evidence")]
-    Update(#[source] Box<db::Error>),
+    Update(#[from] db::block::builder::ClientUpdateError),
     #[error("building client deletion evidence")]
-    Delete(#[source] Box<db::Error>),
+    Delete(#[from] db::block::builder::ClientDeleteError),
     #[error("verifying client mutation evidence")]
-    Verify(#[source] Box<db::Error>),
+    Verify(#[from] db::block::builder::VerifiedMutationError),
     #[error("joining client evidence work")]
     Join(#[from] tokio::task::JoinError),
     #[error("encoding the approved pack relationship")]
@@ -267,7 +267,7 @@ async fn snapshot(
     txn: &ConfigApplyTxn<'_>,
     doc_id: &str,
 ) -> Result<ClientUpdateSnapshot, ConfigClientError> {
-    let request = db::stream::signing::update::history_request(doc_id);
+    let request = defra_http::client_signed_update::history_request(doc_id);
     let value = txn
         .execute_with_variables(
             &request.query,
@@ -276,8 +276,8 @@ async fn snapshot(
         .await?;
     let response: query::QueryResponse =
         serde_json::from_value(value).map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-    db::stream::signing::update::snapshot_from_response(doc_id, &response)
-        .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))
+    defra_http::client_signed_update::snapshot_from_response(doc_id, &response)
+        .map_err(ConfigClientError::ClientConfigurationGraph)
 }
 
 fn collection(mutation: &PackMutation) -> &str {
@@ -363,9 +363,8 @@ pub async fn prepare_pack_evidence_from_history(
                 tokio::task::spawn_blocking(move || {
                     let response: query::QueryResponse = serde_json::from_value(history)
                         .map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-                    db::stream::signing::update::snapshot_from_response(&doc_id, &response).map_err(
-                        |source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)),
-                    )
+                    defra_http::client_signed_update::snapshot_from_response(&doc_id, &response)
+                        .map_err(ConfigClientError::ClientConfigurationGraph)
                 })
                 .await??,
             )
@@ -390,8 +389,7 @@ async fn prepare_pack_evidence_observed(
             let crdts = storage::Crdts::default();
             match requested {
                 PackMutation::Create { input, .. } => Ok(PackGraphEvidence::Create(
-                    ClientCreateSignatures::from_input(&crdts, &schema, &input, &signing)
-                        .map_err(|source| PackEvidenceError::Create(Box::new(source)))?
+                    ClientCreateSignatures::from_input(&crdts, &schema, &input, &signing)?
                         .evidence(),
                 )),
                 PackMutation::Update { doc_id, input, .. } => Ok(PackGraphEvidence::Update(
@@ -402,8 +400,7 @@ async fn prepare_pack_evidence_observed(
                         &input,
                         observed.as_ref().ok_or(PackEvidenceError::Mismatch)?,
                         &signing,
-                    )
-                    .map_err(|source| PackEvidenceError::Update(Box::new(source)))?
+                    )?
                     .evidence(),
                 )),
                 PackMutation::Delete { doc_id, .. } => Ok(PackGraphEvidence::Delete(
@@ -412,8 +409,7 @@ async fn prepare_pack_evidence_observed(
                         &doc_id,
                         observed.as_ref().ok_or(PackEvidenceError::Mismatch)?,
                         &signing,
-                    )
-                    .map_err(|source| PackEvidenceError::Delete(Box::new(source)))?
+                    )?
                     .evidence(),
                 )),
             }
@@ -481,8 +477,7 @@ pub(super) async fn verify_pack_evidence(
         let crdts = storage::Crdts::default();
         match (mutation, evidence.graph) {
             (PackMutation::Create { input, .. }, PackGraphEvidence::Create(evidence)) => {
-                let graph = VerifiedClientCreate::verify(&crdts, &schema, &input, evidence)
-                    .map_err(|source| PackEvidenceError::Create(Box::new(source)))?;
+                let graph = VerifiedClientCreate::verify(&crdts, &schema, &input, evidence)?;
                 if graph.signer_did() != actor {
                     return Err(PackEvidenceError::Mismatch);
                 }
@@ -496,8 +491,7 @@ pub(super) async fn verify_pack_evidence(
                     &input,
                     observed.as_ref().ok_or(PackEvidenceError::Mismatch)?,
                     evidence,
-                )
-                .map_err(|source| PackEvidenceError::Verify(Box::new(source)))?;
+                )?;
                 if graph.signer_did() != actor {
                     return Err(PackEvidenceError::Mismatch);
                 }
@@ -509,8 +503,7 @@ pub(super) async fn verify_pack_evidence(
                     &doc_id,
                     observed.as_ref().ok_or(PackEvidenceError::Mismatch)?,
                     evidence,
-                )
-                .map_err(|source| PackEvidenceError::Verify(Box::new(source)))?;
+                )?;
                 if graph.signer_did() != actor {
                     return Err(PackEvidenceError::Mismatch);
                 }
@@ -555,20 +548,18 @@ impl ConfigApplyTxn<'_> {
         let requested = mutation.clone();
         let graph = tokio::task::spawn_blocking(move || match (requested, evidence.graph) {
             (PackMutation::Update { doc_id, input, .. }, PackGraphEvidence::Update(evidence)) => {
-                VerifiedClientMutation::verify_update(
+                Ok(VerifiedClientMutation::verify_update(
                     &storage::Crdts::default(),
                     &schema,
                     &doc_id,
                     &input,
                     &observed,
                     evidence,
-                )
-                .map_err(|source| PackEvidenceError::Verify(Box::new(source)))
+                )?)
             }
-            (PackMutation::Delete { doc_id, .. }, PackGraphEvidence::Delete(evidence)) => {
-                VerifiedClientMutation::verify_delete(&schema, &doc_id, &observed, evidence)
-                    .map_err(|source| PackEvidenceError::Verify(Box::new(source)))
-            }
+            (PackMutation::Delete { doc_id, .. }, PackGraphEvidence::Delete(evidence)) => Ok(
+                VerifiedClientMutation::verify_delete(&schema, &doc_id, &observed, evidence)?,
+            ),
             _ => Err(PackEvidenceError::Mismatch),
         })
         .await??;

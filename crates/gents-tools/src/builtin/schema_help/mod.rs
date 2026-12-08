@@ -576,10 +576,7 @@ impl SchemaTool {
             ["migration", "set"] => {
                 let config: defra_node::LensConfig =
                     serde_json::from_value(option("config")?.clone())?;
-                ensure!(
-                    config.lenses.iter().all(|lens| lens.path.is_none()),
-                    "config.Lenses must use inline WASM modules, not file paths"
-                );
+                config.validate_for_http()?;
                 ensure!(
                     !config.lenses.is_empty(),
                     "config.Lenses must contain inline WASM modules"

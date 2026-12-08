@@ -163,17 +163,15 @@ impl ConfigApplyTxn<'_> {
         let response = match &self.backend {
             TxnBackend::Http { endpoint, id, .. } if endpoint.client_signed_agent_creates => {
                 super::super::client_signed_agent::client_signer(endpoint)?;
-                let history = db::stream::signing::update::history_request(doc_id);
+                let history = defra_http::client_signed_update::history_request(doc_id);
                 let variables = history.variables.unwrap_or_else(|| json!({}));
                 let observed = self
                     .execute_with_variables(&history.query, &variables)
                     .await?;
                 let observed: query::QueryResponse = serde_json::from_value(observed)?;
                 let snapshot =
-                    db::stream::signing::update::snapshot_from_response(doc_id, &observed)
-                        .map_err(|source| {
-                            ConfigClientError::ClientSignedSnapshotHistory(Box::new(source))
-                        })?;
+                    defra_http::client_signed_update::snapshot_from_response(doc_id, &observed)
+                        .map_err(ConfigClientError::ClientConfigurationGraph)?;
                 self.client_signed_write_dispatched
                     .store(true, Ordering::Release);
                 let result = super::super::client_signed_agent::execute_delete(
@@ -420,14 +418,14 @@ impl ConfigApplyTxn<'_> {
         let collection = schemas[0].name.clone();
         let doc_id =
             super::super::client_signed_agent::update_target(document, variables, &collection)?;
-        let history = db::stream::signing::update::history_request(&doc_id);
+        let history = defra_http::client_signed_update::history_request(&doc_id);
         let history_variables = history.variables.unwrap_or_else(|| json!({}));
         let observed = self
             .execute_with_variables(&history.query, &history_variables)
             .await?;
         let observed: query::QueryResponse = serde_json::from_value(observed)?;
-        let snapshot = db::stream::signing::update::snapshot_from_response(&doc_id, &observed)
-            .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))?;
+        let snapshot = defra_http::client_signed_update::snapshot_from_response(&doc_id, &observed)
+            .map_err(ConfigClientError::ClientConfigurationGraph)?;
         self.client_signed_write_dispatched
             .store(true, Ordering::Release);
         let response = super::super::client_signed_agent::execute_update(
@@ -1048,7 +1046,7 @@ impl ConfigApplyTxn<'_> {
             self.operation,
         )
         .await?
-        .map_err(|source| ConfigClientError::NativeAdminObservation(Box::new(source)))?;
+        .map_err(ConfigClientError::NativeAdminObservation)?;
         Ok(super::super::DestructiveAuthority {
             nac_enabled,
             admin,
@@ -1091,7 +1089,7 @@ impl ConfigApplyTxn<'_> {
             self.operation,
         )
         .await?
-        .map_err(|source| ConfigClientError::NativePermissionObservation(Box::new(source)))
+        .map_err(ConfigClientError::NativePermissionObservation)
     }
 
     /// Execute exactly once inside this snapshot; conflict replay is the outer `transact` owner's job.
@@ -1612,18 +1610,10 @@ fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
     ))
 }
 
-fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
+fn native_observation_error(error: query::error::QueryError) -> ConfigClientError {
     match error {
-        defra_node::Error::TransactionConflict(_)
-        | defra_node::Error::Query(query::error::QueryError::TransactionConflict(_)) => {
+        query::error::QueryError::TransactionConflict(_) => {
             retry::transaction_conflict(ConflictSource::TypedError)
-        }
-        defra_node::Error::Db(error) if error.is_txn_conflict() => {
-            retry::transaction_conflict(ConflictSource::TypedError)
-        }
-        defra_node::Error::Query(error)
-        | defra_node::Error::Db(db::Error::QueryBoundary(error) | db::Error::Transaction(error)) => {
-            retry::transaction_storage_failure(error.into())
         }
         error => retry::transaction_storage_failure(error.into()),
     }

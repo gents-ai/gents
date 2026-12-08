@@ -349,9 +349,9 @@ impl ApplicationPolicy {
 #[derive(Debug, thiserror::Error)]
 pub enum PolicyIdError {
     #[error("invalid application policy YAML: {0}")]
-    ParseYaml(#[source] acp::Error),
+    ParseYaml(String),
     #[error("invalid application policy expression: {0}")]
-    ValidateExpression(#[source] acp::Error),
+    ValidateExpression(String),
     #[error("predicting Vera policy ID requires the home node's DID")]
     VeraCreatorRequired,
     #[error("Vera policy ID prediction failed: {0}")]

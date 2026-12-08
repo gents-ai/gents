@@ -29,12 +29,9 @@ enum Refusal {
 }
 
 fn vera_refuses_another_identity() -> defra_node::Error {
-    defra_node::Error::EmbeddedVera(
-        vera_embedded::HostError::Start(vera_node::EmbedError::Deployment(
-            vera_node::SoloError::Mismatch("seeded policies"),
-        ))
-        .into(),
-    )
+    defra_node::Error::EmbeddedVera(vera_embedded::HostError::Start(
+        vera_node::EmbedError::Deployment(vera_node::SoloError::Mismatch("seeded policies")),
+    ))
 }
 
 fn deployment(consensus_key: &str) -> Deployment {

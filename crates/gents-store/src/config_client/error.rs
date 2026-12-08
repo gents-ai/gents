@@ -72,21 +72,19 @@ pub enum ConfigClientError {
         id: String,
     },
     #[error("building the client-signed configuration update graph")]
-    ClientConfigurationGraph(#[source] Box<db::Error>),
-    #[error("validating the client-signed mutation history response")]
-    ClientSignedSnapshotHistory(#[source] Box<db::Error>),
+    ClientConfigurationGraph(#[source] db::block::builder::ClientUpdateError),
     #[error("decoding the client-signed mutation history response")]
     ClientSignedSnapshotDecode(#[source] serde_json::Error),
     #[error("building the client-signed configuration delete graph")]
-    ClientConfigurationDeleteGraph(#[source] Box<db::Error>),
+    ClientConfigurationDeleteGraph(#[source] db::block::builder::ClientDeleteError),
     #[error("verifying the client-signed configuration mutation graph")]
-    ClientVerifiedMutationGraph(#[source] Box<db::Error>),
+    ClientVerifiedMutationGraph(#[source] db::block::builder::VerifiedMutationError),
     #[error("building the client-signed Agent graph")]
-    ClientAgentGraph(#[source] Box<db::Error>),
+    ClientAgentGraph(#[source] db::block::builder::ClientCreateError),
     #[error("joining client-signed Agent graph preparation")]
     ClientAgentGraphJoin(#[source] tokio::task::JoinError),
     #[error("client-signed Agent conversation failed")]
-    ClientAgentSigning(#[source] Box<defra_http::HttpError>),
+    ClientAgentSigning(#[source] defra_http::client_signed_create::ClientSignedCreateError),
     #[error("client-signed Agent connection failed")]
     ClientAgentConnection(#[source] Box<tokio_tungstenite::tungstenite::Error>),
     #[error("client-signed Agent conversation timed out")]
@@ -208,7 +206,7 @@ pub enum ConfigClientError {
     #[error("invalid node operation identity")]
     NodePermissionIdentity(#[source] identity::Error),
     #[error("native admin status could not be observed")]
-    NativeAdminObservation(#[source] Box<db::Error>),
+    NativeAdminObservation(#[source] db::nac::Error),
     /// `Identity.Configuration.repairUsersetSelection`: the explicit repair
     /// is a destructive admin decision, refused for `refusal`.
     #[error("selected {selection} is unavailable, and its dangling selection repair is refused: {refusal}")]
@@ -217,7 +215,7 @@ pub enum ConfigClientError {
         refusal: super::DestructiveRefusal,
     },
     #[error("native node permission could not be observed")]
-    NativePermissionObservation(#[source] Box<db::Error>),
+    NativePermissionObservation(#[source] db::nac::Error),
     #[error("node permission grant failed ({status}): {body}")]
     NodePermissionStatus {
         status: reqwest::StatusCode,
@@ -592,9 +590,6 @@ impl ConfigClientError {
             Self::RelationshipNotManaged(_) | Self::SubscriptionRevoked => true,
             Self::EmbeddedGraphqlErrors { errors } => errors.iter().any(|error| {
                 error.code() == Some(gents_protocol::database_error::PERMISSION_DENIED_CODE)
-                    || gents_protocol::database_error::is_nac_permission_denied_message(
-                        &error.message,
-                    )
             }),
             Self::NodePermissionStatus { status, .. }
             | Self::HttpOperationStatus { status, .. }

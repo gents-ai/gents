@@ -166,9 +166,7 @@ async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Res
     assert!(
         matches!(
             refused,
-            defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(
-                DeviceRefusal::NotSwitching
-            )))
+            defra_node::Error::EmbeddedVera(HostError::Devices(DeviceRefusal::NotSwitching))
         ),
         "{refused}"
     );

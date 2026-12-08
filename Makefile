@@ -316,7 +316,7 @@ core-packs-test:
 
 .PHONY: release-cli fast-dev-cli dist-cli dist-docs measure-build-graph measure-release-cli measure-build-attribution
 release-cli:
-	GENTS_REQUIRE_CORE_PACKS="$${GENTS_REQUIRE_CORE_PACKS:-1}" CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(GENTS_CARGO) build -p gents-cli --release --locked --features vera $(CARGO_TARGET_FLAG)
+	GENTS_REQUIRE_CORE_PACKS="$${GENTS_REQUIRE_CORE_PACKS:-1}" CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(GENTS_CARGO) build -p gents-cli --release --locked $(CARGO_TARGET_FLAG)
 
 fast-dev-cli:
 	$(GENTS_CARGO) build -p gents-cli --profile fast-dev --locked $(CARGO_TARGET_FLAG)

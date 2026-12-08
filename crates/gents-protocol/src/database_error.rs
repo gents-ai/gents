@@ -8,14 +8,6 @@ pub const STORAGE_FULL_CODE: &str = "STORAGE_FULL";
 pub const TXN_CONFLICT_CODE: &str = "TXN_CONFLICT";
 /// DefraDB reports explicit ACP refusal with this structured GraphQL code.
 pub const PERMISSION_DENIED_CODE: &str = "PERMISSION_DENIED";
-/// DefraDB's node-level NAC refusal prefix when no `extensions.code` is attached.
-pub const NAC_PERMISSION_DENIED_PREFIX: &str = "not authorized to perform operation. Permission: ";
-
-/// External premise: DefraDB's node-level NAC check returns GraphQL errors
-/// with this message prefix without setting `extensions.code`.
-pub fn is_nac_permission_denied_message(message: &str) -> bool {
-    message.starts_with(NAC_PERMISSION_DENIED_PREFIX)
-}
 
 /// Why a strict read returned no rows (`DecisionRead.AccessCheck`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -127,10 +119,6 @@ impl GraphqlFailure {
         self.errors.as_array().into_iter().flatten().any(|error| {
             error.pointer("/extensions/code").and_then(Value::as_str)
                 == Some(PERMISSION_DENIED_CODE)
-                || error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .is_some_and(is_nac_permission_denied_message)
         })
     }
 
@@ -203,13 +191,6 @@ mod tests {
         );
         assert!(denied.is_permission_denied());
         assert!(!denied.is_retryable_conflict());
-        let nac_denied = GraphqlFailure::new(
-            "read",
-            serde_json::json!([
-                {"message": "not authorized to perform operation. Permission: get-collection"}
-            ]),
-        );
-        assert!(nac_denied.is_permission_denied());
         let hidden = GraphqlFailure::new(
             "read",
             serde_json::json!([{"message":"not found or unavailable"}]),

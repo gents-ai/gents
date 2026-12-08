@@ -74,7 +74,7 @@ pub enum BackendProtectionError {
     )]
     NodeReadsPastDocumentAcp,
     #[error("node access control could not be read")]
-    NodeAcpRead(#[source] db::Error),
+    NodeAcpRead(#[source] db::nac::Error),
     #[error("node access control must be owned by the home's User, not its Node")]
     NodeOwnedNodeAcp,
     #[error("the requested transport account differs from the shared home’s account")]
@@ -340,7 +340,7 @@ where
         let stopped = tokio::task::spawn_blocking(move || {
             default_pool
                 .shutdown_blocking()
-                .map_err(defra_node::Error::WorkerPoolCall)
+                .map_err(defra_node::Error::WorkerPoolStart)
         })
         .await
         .map_err(join_error)?;

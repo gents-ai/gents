@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 #[cfg(target_os = "macos")]
-use defra_core::signing::{RemoteSigner, SignFailure};
+use defra_core::signing::RemoteSigner;
 #[cfg(target_os = "macos")]
 use defra_core::signing::{SigningConfig, SigningKeyType};
 #[cfg(target_os = "macos")]
@@ -248,18 +248,17 @@ impl RemoteSigner for MacosSecureEnclaveSigner {
         &self,
         data: &[u8],
         _authorization: Option<&defra_core::signing::SigningAuthorization>,
-    ) -> defra_core::Result<Vec<u8>> {
+    ) -> std::result::Result<Vec<u8>, String> {
         self.key
             .create_signature(
                 security_framework::key::Algorithm::ECDSASignatureMessageX962SHA256,
                 data,
             )
             .map_err(|error| {
-                SignFailure::refused(format!(
+                format!(
                     "Secure Enclave signing failed for label {}: {error}",
                     self.label
-                ))
-                .into()
+                )
             })
     }
 }

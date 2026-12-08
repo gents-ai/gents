@@ -43,17 +43,14 @@ fn a_nodes_answer_is_read_as_what_the_request_may_have_done() {
     for (answer, outcome) in [
         (Ok(()), AdministerOutcome::Applied),
         (
-            Err(HostError::AdministrationRefused("sequence".into()).into()),
+            Err(HostError::AdministrationRefused("sequence".into())),
             AdministerOutcome::Refused,
         ),
         (
-            Err(HostError::Administration("no receipt".into()).into()),
+            Err(HostError::Administration("no receipt".into())),
             AdministerOutcome::Unanswered,
         ),
-        (
-            Err(HostError::NotRunning.into()),
-            AdministerOutcome::Stopped,
-        ),
+        (Err(HostError::NotRunning), AdministerOutcome::Stopped),
     ] {
         assert_eq!(administer_outcome(&answer), outcome);
     }

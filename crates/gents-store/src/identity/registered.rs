@@ -59,9 +59,9 @@ impl NodeIdentity for RegisteredIdentity {
             })
             .await
             .map_err(IdentityError::JoinRemoteSigning)?
-            .map_err(|source| IdentityError::RemoteSignFailed {
+            .map_err(|error| IdentityError::RemoteSignFailed {
                 did: self.did.clone(),
-                source,
+                error,
             })?;
             return Ok(signed);
         }
