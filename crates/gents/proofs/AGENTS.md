@@ -138,6 +138,42 @@ consumed family whose test evidences it.
    `#[cfg(test)]` bypass).
 4. Run the scan.
 
+## Downstream repositories
+
+A repository that builds on Gents (a pack, the Engineer) keeps its models in
+`<repo>/proofs`, a Lake package with its own package name (e.g.
+`engineer_proofs`, `packs_proofs`) that requires this one from its Gents pin
+(`require proofs from git "<gents url>" @ "<rev>" / "crates/gents/proofs"`)
+and imports the seam models it extends (`Proofs.Pack.*`,
+`Proofs.Conformance.Family`, etc. — not `Proofs.Conformance.Contracts.*`, so
+it emits only its own conformance families). Its module root is prefixed with
+the repository's name, and its contract program is
+`<Repo>.Conformance.Contracts`, built as the `contracts` executable, so the
+tools find it by name:
+
+- `gents_lean_contract::ContractProject::for_root(proofs_dir, "<Repo>")` names
+  that program, and `load_contract_snapshot_for`, `load_contract_json_for` and
+  `load_contract_stdout_for_project` build and read it under the same locks and
+  caches as Gents's own. `proofs_dir()` finds `<repo>/proofs` from any crate in
+  the repository; `gents_proofs_dir()` and `ContractProject::gents()` find
+  Gents's own `crates/gents/proofs` whatever `proofs/` surrounds it.
+- `gents_lean_vocab::tla::render_modules_from_snapshots(&[..], tla)` renders
+  the table of every owner the specs in `tla` name from disjoint snapshots
+  (e.g. Gents's snapshot plus the downstream contract's); a key held by more
+  than one snapshot is refused.
+- `tla_check.py run`, `select` and `check-headers` take `--tla-dir` and
+  `--repo-root` for the downstream specs, `--library-dir` (repeatable) for a
+  module directory TLC searches after `<tla-dir>/generated`, such as the
+  pinned `tla/generated` here, `--schema` and `--proofs-dir` (repeatable) for
+  the family schemas and Lean roots the headers are checked against, and
+  `--no-workspace-crates` for a repository without a Cargo workspace.
+  `run-tlc.sh` reads `TLA_DIR` and `TLA_LIBRARY_DIRS`. A module name that two
+  searched directories hold is refused, by `check-headers` and by `run` before
+  it reads a recorded outcome; every named owner must be defined in its
+  resolved table; a recorded outcome is keyed by every module the
+  configuration reads and every Java operator override beside one; and a
+  path a flag names must exist.
+
 ## TLA+
 
 Specs live in `tla/`; [tla/AGENTS.md](tla/AGENTS.md) gives the header grammar,

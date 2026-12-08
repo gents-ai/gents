@@ -1455,6 +1455,8 @@ def run_contract(selection):
                 sh(["python3", str(TLA_CHECK), "check-headers"])
                 sh(["python3", str(TLA_CHECK.with_name("test_tlc_trace.py"))])
                 sh(["python3", str(TLA_CHECK), "traces", "--check"])
+                # After `traces --check` installed the JDK and tla2tools.jar, so its live TLC test runs.
+                sh(["python3", str(TLA_CHECK.with_name("test_tla_check.py"))])
                 selected = ["--all"] if tla == ["*"] else [flag for spec in tla for flag in ("--spec", spec)]
                 sh(["python3", str(TLA_CHECK), "run", *selected])
             if selection["contract"]["ts_lean"]:

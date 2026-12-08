@@ -21,6 +21,7 @@ use serde_json::Value;
 pub const MODULE_PREFIX: &str = "LeanDecision_";
 
 /// One family of the conformance snapshot.
+#[derive(Clone)]
 pub struct FamilyView<'a> {
     pub input: &'a Value,
     pub output: &'a Value,
@@ -273,22 +274,66 @@ pub fn render_modules_from_snapshot(
     snapshot: &Value,
     tla: &Path,
 ) -> Result<BTreeMap<String, String>, String> {
-    let families = snapshot
-        .get("families")
-        .and_then(Value::as_object)
-        .ok_or("snapshot has no families object")?;
-    render_modules(&named_owners(tla)?, |key| {
-        let family = families.get(key)?;
-        Some(FamilyView {
-            input: family.get("input")?,
-            output: family.get("output")?,
-            cases: family
-                .get("cases")?
-                .as_array()?
-                .iter()
-                .map(|case| Some((case.get("input")?, case.get("expected")?)))
-                .collect::<Option<_>>()?,
+    render_modules_from_snapshots(&[snapshot], tla)
+}
+
+/// The modules for the owners the specs in `tla` name, each found in the one
+/// snapshot that holds its family; a key two snapshots hold is an error.
+pub fn render_modules_from_snapshots(
+    snapshots: &[&Value],
+    tla: &Path,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut families: BTreeMap<&str, &Value> = BTreeMap::new();
+    for snapshot in snapshots {
+        let object = snapshot
+            .get("families")
+            .and_then(Value::as_object)
+            .ok_or("snapshot has no families object")?;
+        for (key, family) in object {
+            if families.insert(key, family).is_some() {
+                return Err(format!(
+                    "conformance family {key} is in more than one snapshot"
+                ));
+            }
+        }
+    }
+    let owners = named_owners(tla)?;
+    let mut views = BTreeMap::new();
+    for key in owners.iter().map(|owner| wire_key(owner)) {
+        if let Some(family) = families.get(key.as_str()) {
+            let view = family_view(&key, family)?;
+            views.insert(key, view);
+        }
+    }
+    render_modules(&owners, |key| views.get(key).cloned())
+}
+
+/// The view of a snapshot's family object; a family without the fields a
+/// table is rendered from is malformed, which is not the same as absent.
+fn family_view<'a>(key: &str, family: &'a Value) -> Result<FamilyView<'a>, String> {
+    let field = |name: &str| {
+        family
+            .get(name)
+            .ok_or_else(|| format!("conformance family {key} is malformed: it has no `{name}`"))
+    };
+    let cases = field("cases")?
+        .as_array()
+        .ok_or_else(|| format!("conformance family {key} is malformed: `cases` is not an array"))?
+        .iter()
+        .enumerate()
+        .map(|(index, case)| {
+            let field = |name: &str| {
+                case.get(name).ok_or_else(|| {
+                    format!("conformance family {key} is malformed: case {index} has no `{name}`")
+                })
+            };
+            Ok((field("input")?, field("expected")?))
         })
+        .collect::<Result<_, String>>()?;
+    Ok(FamilyView {
+        input: field("input")?,
+        output: field("output")?,
+        cases,
     })
 }
 
@@ -510,6 +555,92 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("Ns.decide"), "{error}");
         assert!(error.contains("models:"), "{error}");
+    }
+
+    fn snapshot(key: &str, mode: &str) -> Value {
+        serde_json::json!({"families": {key: {
+            "input": {"struct": "Input", "fields": [["flag", "bool"]]},
+            "output": {"enum": "Out", "values": ["idle", mode]},
+            "cases": [
+                {"input": {"flag": false}, "expected": "idle"},
+                {"input": {"flag": true}, "expected": mode},
+            ],
+        }}})
+    }
+
+    #[test]
+    fn owners_resolve_across_snapshots_and_a_shared_key_is_an_error() {
+        let tla = tempfile::tempdir().unwrap();
+        fs::write(
+            tla.path().join("Downstream.tla"),
+            "---- MODULE Downstream ----\n\\* lean: Replay.decide, Packs.Install.decide\n\\* crates: none\n====\n",
+        )
+        .unwrap();
+        let gents = snapshot("replay_decide", "retry");
+        let downstream = snapshot("packs_install_decide", "install");
+
+        let modules = render_modules_from_snapshots(&[&gents, &downstream], tla.path()).unwrap();
+        assert_eq!(
+            modules.keys().collect::<Vec<_>>(),
+            ["LeanDecision_Packs_Install.tla", "LeanDecision_Replay.tla"]
+        );
+        assert!(modules["LeanDecision_Replay.tla"].contains("<<TRUE>> :> \"retry\""));
+        assert!(modules["LeanDecision_Packs_Install.tla"].contains("<<TRUE>> :> \"install\""));
+
+        let alone = render_modules_from_snapshot(&gents, tla.path()).unwrap_err();
+        assert!(alone.contains("Packs.Install.decide"), "{alone}");
+
+        let shadowed = snapshot("replay_decide", "abort");
+        let duplicate =
+            render_modules_from_snapshots(&[&gents, &downstream, &shadowed], tla.path())
+                .unwrap_err();
+        assert!(duplicate.contains("replay_decide"), "{duplicate}");
+        assert!(duplicate.contains("more than one snapshot"), "{duplicate}");
+    }
+
+    #[test]
+    fn a_malformed_family_is_named_with_its_missing_field() {
+        let tla = tempfile::tempdir().unwrap();
+        fs::write(
+            tla.path().join("Downstream.tla"),
+            "---- MODULE Downstream ----\n\\* lean: Replay.decide\n\\* crates: none\n====\n",
+        )
+        .unwrap();
+        let render = |edit: &dyn Fn(&mut Value)| {
+            let mut snapshot = snapshot("replay_decide", "retry");
+            edit(&mut snapshot["families"]["replay_decide"]);
+            render_modules_from_snapshot(&snapshot, tla.path())
+        };
+        assert!(render(&|_| {}).is_ok());
+        for name in ["input", "output", "cases"] {
+            let error = render(&|family| {
+                family.as_object_mut().unwrap().remove(name);
+            })
+            .unwrap_err();
+            assert_eq!(
+                error,
+                format!("conformance family replay_decide is malformed: it has no `{name}`")
+            );
+        }
+        for name in ["input", "expected"] {
+            let error = render(&|family| {
+                family["cases"][1].as_object_mut().unwrap().remove(name);
+            })
+            .unwrap_err();
+            assert_eq!(
+                error,
+                format!("conformance family replay_decide is malformed: case 1 has no `{name}`")
+            );
+        }
+        let error = render(&|family| family["cases"] = Value::Null).unwrap_err();
+        assert!(error.contains("`cases` is not an array"), "{error}");
+
+        let absent =
+            render_modules_from_snapshot(&snapshot("other", "retry"), tla.path()).unwrap_err();
+        assert_eq!(
+            absent,
+            "Lean owner Replay.decide has no conformance family replay_decide"
+        );
     }
 
     #[test]

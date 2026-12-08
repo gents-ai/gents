@@ -1,0 +1,4 @@
+#!/bin/sh
+echo '---BEGIN GENTS LEAN CONTRACT JSON---'
+echo '{"source":"stale"}'
+echo '---END GENTS LEAN CONTRACT JSON---'
