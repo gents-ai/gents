@@ -1,22 +1,22 @@
 use std::sync::Arc;
 
 use futures::StreamExt;
+use gents_loop::openai_responses_wire::ResponsesDialect;
+use gents_loop::provider::completion::CompletionRequest;
+use gents_loop::provider::http::{HeaderMap, HeaderValue};
+use gents_loop::provider::{ProviderClient, ProviderModel};
 use gents_loop::provider_call::admission::AdmissionCallContext;
-use gents_loop::provider_call::{ForCall, ProviderCall};
+use gents_loop::provider_call::ProviderCall;
 use gents_loop::provider_input::routing_affinity::RoutingAffinity;
-use rig::client::CompletionClient;
-use rig::completion::CompletionModel;
 
-use crate::llm::rig_compat::http::{HeaderMap, HeaderValue};
 use crate::test_support::doubles::RecordingTransport;
 
-/// Sends one streaming request through `model` and drains its stream.
-async fn stream_once<M>(model: M)
+/// Sends one streaming request through `model` for `call` and drains its stream.
+async fn stream_once<M>(model: &M, call: &ProviderCall)
 where
-    M: CompletionModel,
+    M: ProviderModel,
 {
-    let request = model.completion_request("hi").build();
-    if let Ok(mut stream) = model.stream(request).await {
+    if let Ok(mut stream) = model.stream(&CompletionRequest::prompt("hi"), call).await {
         while stream.next().await.is_some() {}
     }
 }
@@ -31,25 +31,25 @@ fn header(headers: &HeaderMap, name: &str) -> Option<String> {
 #[tokio::test]
 async fn a_calls_admission_session_tags_the_chat_completions_request() {
     let recorder = RecordingTransport::default();
-    let client = super::providers::build_openai_chat_completions_client(
+    let model = crate::clients::openai_chat::OpenAiChatClient::new(
         "key",
         "http://provider.invalid/v1",
         crate::clients::inference_http::SessionTaggingHttpClient::new(recorder.clone()),
     )
-    .unwrap();
-    let model = client.completion_model("model");
+    .unwrap()
+    .completion_model("model");
     let admission = AdmissionCallContext::for_request(
         &crate::test_support::agent_request("req-tagged"),
         "agent",
         "backend",
     );
 
-    stream_once(model.for_call(&ProviderCall {
+    let admitted = ProviderCall {
         admission: Some(admission.clone()),
         ..Default::default()
-    }))
-    .await;
-    stream_once(model.for_call(&ProviderCall::default())).await;
+    };
+    stream_once(&model, &admitted).await;
+    stream_once(&model, &ProviderCall::default()).await;
 
     let sent = recorder.sent();
     assert_eq!(sent.len(), 2);
@@ -71,12 +71,13 @@ async fn codex_calls_sharing_an_affinity_carry_its_session_and_retained_turn_sta
         )),
         recorder.clone(),
     )
-    .with_policy(crate::clients::chatgpt_codex::ChatGptCodexPolicy::default());
-    let client = super::providers::build_openai_responses_client(
+    .with_policy(crate::clients::chatgpt_codex::ChatGptCodexPolicy);
+    let client = crate::clients::openai_responses::OpenAiResponsesClient::new(
         "chatgpt-oauth-managed",
         crate::clients::chatgpt_codex::default_backend_endpoint(),
         http,
         crate::clients::chatgpt_codex::build_chatgpt_codex_headers(None, false, None).unwrap(),
+        ResponsesDialect::ChatGptCodex,
     )
     .unwrap();
     let model = client.completion_model("gpt-5-codex");
@@ -87,8 +88,8 @@ async fn codex_calls_sharing_an_affinity_carry_its_session_and_retained_turn_sta
         ..Default::default()
     };
 
-    stream_once(model.for_call(&call)).await;
-    stream_once(model.for_call(&call)).await;
+    stream_once(&model, &call).await;
+    stream_once(&model, &call).await;
 
     let sent = recorder.sent();
     assert_eq!(sent.len(), 2);

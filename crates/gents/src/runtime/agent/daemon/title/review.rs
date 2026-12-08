@@ -50,7 +50,7 @@ fn visible_context(message: &gents_inference::llm::message::Message) -> Option<S
 
 impl<M> AgentDaemon<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     pub(in crate::runtime::agent::daemon) fn workspace_reviewer(
         &self,
@@ -71,7 +71,7 @@ where
 
 impl<M> AuxiliaryTask<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     pub(super) fn workspace_reviewer(
         self,
@@ -287,7 +287,7 @@ impl Drop for ReviewBudgetGuard {
 
 impl<M> AuxiliaryTask<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     pub(super) async fn execute_review(
         &self,

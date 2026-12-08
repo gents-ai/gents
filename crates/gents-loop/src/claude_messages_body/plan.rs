@@ -23,7 +23,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::{to_raw_value, RawValue};
 use serde_json::Value;
 
-use super::history_params::{attach_raw_arguments, previous_request_id};
 use super::messages::{system_rows, wire_messages};
 use super::{
     CompletionRequest, MessagesBodyError, ADVERTISED_REASONING_EFFORTS_PARAM,
@@ -263,17 +262,12 @@ fn plan_for_target(
     context: &ClaudeRequestContext,
     ids: &ClaudeRequestIds,
 ) -> Result<ClaudeRequestPlan, MessagesBodyError> {
-    let mut history: Vec<Message> = request
-        .chat_history
-        .iter()
-        .map(crate::rig_compat::from_rig_message)
-        .collect();
-    attach_raw_arguments(&mut history, request.additional_params.as_ref());
+    let history = request.chat_history.as_slice();
     let origin = context.origin;
     let mode = origin.wire_mode();
     let resolved = ResolvedModel::of(model, target.provider);
     let params = request.additional_params.as_ref();
-    let previous_message_id = previous_message_id(&history);
+    let previous_message_id = previous_message_id(history);
 
     let mut fields = body::Request {
         thinking: match origin.kind {
@@ -326,26 +320,26 @@ fn plan_for_target(
         .and_then(|params| params.get(CACHE_PREFIX_BREAKPOINT_PARAM))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let mut messages = wire_messages(&history)?;
+    let mut messages = wire_messages(history)?;
     cache::place(&mut messages, caching, skip_write, &marker);
     if let Some(effort) = decision.per_turn_effort {
         body::insert_per_turn_row(&mut messages, effort);
     }
 
     let position =
-        origin.turn_position(prompt_rows(&history), history.iter().any(is_checkpoint_row));
+        origin.turn_position(prompt_rows(history), history.iter().any(is_checkpoint_row));
     let stamped = matches!(origin.kind, Kind::Turn | Kind::Compaction);
     let header = attribution::header(&Fields {
         version: profile::VERSION.to_owned(),
-        fingerprint: attribution::fingerprint(first_user_text(&history), profile::VERSION),
+        fingerprint: attribution::fingerprint(first_user_text(history), profile::VERSION),
         entrypoint: mode.entrypoint.to_owned(),
         provider: AttributionProvider::from(target.provider),
         first_party_base_url: true,
         workload: mode.workload.map(str::to_owned),
         subagent: mode.subagent,
-        previous_request_id: previous_request_id(params)
-            .map(str::to_owned)
-            .filter(|_| stamped),
+        previous_request_id: previous_request_id(history)
+            .filter(|_| stamped && carries_context(params))
+            .map(str::to_owned),
         prompt_id: Some(ids.prompt.clone()),
         turn_origin: origin.turn_origin().map(str::to_owned),
         prompt_index: position.map(|(prompt, _)| prompt),
@@ -353,19 +347,13 @@ fn plan_for_target(
         gateway: target.gateway_mark.map(str::to_owned),
         project: None,
     });
-    let preamble = request
-        .preamble
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty());
     let system = system::system_blocks(
         [
             header.as_str(),
             system::identity_for(target.provider == Provider::Vertex, mode.session),
         ]
         .into_iter()
-        .chain(preamble)
-        .chain(system_rows(&history)),
+        .chain(system_rows(history)),
         caching.then(|| marker.clone()),
     );
 
@@ -516,13 +504,12 @@ fn selected_effort(params: &Value) -> Option<&str> {
 
 /// A request that asks for structured output must carry it; one that cannot is an
 /// error, never a silently unguided request.
-fn output_format(schema: &schemars::Schema) -> Result<Box<RawValue>, MessagesBodyError> {
+fn output_format(schema: &Value) -> Result<Box<RawValue>, MessagesBodyError> {
     let unsendable = |reason: String| MessagesBodyError::UnsendableOutputSchema(reason);
-    let value = serde_json::to_value(schema).map_err(|error| unsendable(error.to_string()))?;
-    if !value.is_object() {
+    if !schema.is_object() {
         return Err(unsendable("the schema is not a JSON object".to_string()));
     }
-    let raw = to_raw_value(&value).map_err(|error| unsendable(error.to_string()))?;
+    let raw = to_raw_value(schema).map_err(|error| unsendable(error.to_string()))?;
     Ok(OutputConfig::json_schema_format(&raw)?)
 }
 
@@ -530,6 +517,22 @@ fn output_format(schema: &schemars::Schema) -> Result<Box<RawValue>, MessagesBod
 fn previous_message_id(history: &[Message]) -> Option<String> {
     history.iter().rev().find_map(|message| match message {
         Message::Assistant { id: Some(id), .. } if id.starts_with("msg_") => Some(id.clone()),
+        _ => None,
+    })
+}
+
+/// Whether the request carries its Claude context rather than leaving it to be derived.
+fn carries_context(params: Option<&Value>) -> bool {
+    params.is_some_and(|params| params.get(CLAUDE_REQUEST_PARAM).is_some())
+}
+
+/// The request id of the last assistant message that has one (Claude Code's `cc_prev_req`).
+fn previous_request_id(history: &[Message]) -> Option<&str> {
+    history.iter().rev().find_map(|message| match message {
+        Message::Assistant {
+            request_id: Some(request_id),
+            ..
+        } => Some(request_id.as_str()),
         _ => None,
     })
 }

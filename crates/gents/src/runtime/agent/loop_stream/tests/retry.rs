@@ -26,7 +26,7 @@ async fn owned_hook_observes_retry_and_clears_after_execution() {
         Reply::Fail(transient_provider_error("reset")),
         Reply::turn(vec![
             RawStreamingChoice::Message("recovered".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]),
     ]);
     { settings.provider_call.capture = Some(scope); async {

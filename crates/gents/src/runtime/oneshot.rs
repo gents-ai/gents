@@ -3,9 +3,9 @@ use std::sync::Arc;
 use anyhow::{anyhow, Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::message::Message;
-use gents_inference::llm::rig_compat::{ProviderClient, ProviderModel};
 use gents_loop::loop_stream::TaggedMessage;
 use gents_loop::output_obligation::OutputObligationCheck;
+use gents_loop::provider::{ProviderClient, ProviderModel};
 use gents_loop::tool::ToolDyn;
 
 use crate::runtime::agent::stream_processor::{StreamAction, StreamProcessor};

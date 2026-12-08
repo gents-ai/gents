@@ -336,7 +336,7 @@ async fn run_claude_fixture_turns(
         install_messages_sse_fixtures, lock_fixtures_for_test, sse_fixture_final_text,
     };
     use gents_inference::clients::claude_subscription::{ClaudeSubscriptionClient, StaticBearer};
-    use rig::client::CompletionClient;
+    use gents_loop::provider::ProviderClient;
 
     let _guard = lock_fixtures_for_test().await;
     install_messages_sse_fixtures(vec![first_turn, sse_fixture_final_text("done")]);
@@ -345,7 +345,6 @@ async fn run_claude_fixture_turns(
 
     let model =
         ClaudeSubscriptionClient::with_bearer(Arc::new(StaticBearer::failing("no credential")))
-            .lifted()
             .completion_model("claude-sonnet-5");
     let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![echo_tool()]);
     let mut config = owned_config_for(4, &lifecycle);
@@ -421,7 +420,7 @@ fn anthropic_api_key_client_runs_a_messages_turn_on_fixtures() {
         blocking_lock_fixtures_for_test, install_messages_sse_fixtures, sse_fixture_final_text,
     };
     use gents_inference::llm::backend_client::{build_backend_client, BackendClient};
-    use rig::client::CompletionClient;
+    use gents_loop::provider::ProviderClient;
 
     let _guard = blocking_lock_fixtures_for_test();
     tokio::runtime::Builder::new_current_thread()

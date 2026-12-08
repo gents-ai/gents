@@ -70,7 +70,7 @@ pub(crate) async fn process_owned_request_with_model_for_test<M>(
     request: gents_protocol::row::AgentRequest,
 ) -> anyhow::Result<()>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     let allowed_targets =
         gents_tools::surface::resolve_agent_target_descriptions(tool_surface.as_ref());

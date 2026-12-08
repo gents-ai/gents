@@ -1,12 +1,12 @@
-use crate::llm::rig_compat::classify_completion_error;
 use gents_loop::completion_retry::{failure_class, FailureClass};
+use gents_loop::provider::error::classify_completion_error;
 
-fn provider_stream_malformed(after_preview: bool) -> rig::completion::CompletionError {
+fn provider_stream_malformed(after_preview: bool) -> gents_loop::provider::error::CompletionError {
     use crate::clients::claude_messages::{parse_messages_sse, MessagesSseState};
     if !after_preview {
         let sse = "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n";
         return parse_messages_sse(sse, &Default::default())
-            .expect_err("provider truncation must reach the Rig boundary");
+            .expect_err("provider truncation must reach the model boundary");
     }
     let mut parser = MessagesSseState::new(Default::default());
     let preview_sse = "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"partial\"}}\n\n";
@@ -15,7 +15,7 @@ fn provider_stream_malformed(after_preview: bool) -> rig::completion::Completion
         for event in parser.push_line(line).expect("provider preview") {
             saw_preview |= matches!(
                 event,
-                rig::streaming::RawStreamingChoice::ReasoningDelta { .. }
+                gents_loop::provider::streaming::RawStreamingChoice::ReasoningDelta { .. }
             );
         }
     }
@@ -28,16 +28,18 @@ fn provider_stream_malformed(after_preview: bool) -> rig::completion::Completion
         .expect_err("provider truncated after preview")
 }
 
-fn origin_error(origin: &str, after_preview: bool) -> rig::agent::StreamingError {
+fn origin_error(origin: &str, after_preview: bool) -> gents_loop::provider::error::StreamingError {
     let completion = match origin {
-        "local_request_build" => rig::completion::CompletionError::RequestError(Box::new(
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "malformed local request"),
-        )),
+        "local_request_build" => {
+            gents_loop::provider::error::CompletionError::RequestError(Box::new(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "malformed local request"),
+            ))
+        }
         "retryable_transport" => {
-            rig::completion::CompletionError::ProviderError("connection reset".into())
+            gents_loop::provider::error::CompletionError::ProviderError("connection reset".into())
         }
         "provider_stream_malformed" => provider_stream_malformed(after_preview),
-        "provider_account_limited" => rig::completion::CompletionError::ProviderError(
+        "provider_account_limited" => gents_loop::provider::error::CompletionError::ProviderError(
             gents_loop::provider_limit::ProviderLimitHeaders {
                 usage_exhausted: true,
                 account_rotated: true,
@@ -45,14 +47,16 @@ fn origin_error(origin: &str, after_preview: bool) -> rig::agent::StreamingError
             }
             .annotate("Claude Messages HTTP 429 Too Many Requests (request-id -) body=usage limit"),
         ),
-        "provider_reasoning_rejected" => rig::completion::CompletionError::ProviderError(
-            "400 invalid_request_error: messages.5.content.0: Invalid `signature` in \
+        "provider_reasoning_rejected" => {
+            gents_loop::provider::error::CompletionError::ProviderError(
+                "400 invalid_request_error: messages.5.content.0: Invalid `signature` in \
              `thinking` block. The block is bound to a different conversation."
-                .into(),
-        ),
+                    .into(),
+            )
+        }
         other => panic!("unknown modeled failure origin {other}"),
     };
-    rig::agent::StreamingError::Completion(completion)
+    gents_loop::provider::error::StreamingError::Completion(completion)
 }
 
 fn class_name(class: FailureClass) -> &'static str {

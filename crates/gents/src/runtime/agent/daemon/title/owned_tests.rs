@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use defra_node::Node as EmbeddedNode;
+use gents_loop::provider::streaming::RawStreamingChoice;
 use gents_loop::test_support::scripted_provider::{DispatchGate, Reply, ScriptedProvider, Step};
 use gents_protocol::message::ReasoningContent;
 use gents_protocol::output::extent::inspect_open_source;
@@ -14,7 +15,6 @@ use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
 use gents_protocol::request_lifecycle::RequestLifecycleState;
-use rig::streaming::RawStreamingChoice;
 use tokio::sync::watch;
 use tracing_subscriber::layer::{Context as LayerContext, SubscriberExt};
 use tracing_subscriber::{Layer, Registry};
@@ -49,9 +49,9 @@ fn review_provider(reply: Option<String>) -> ScriptedProvider {
     ScriptedProvider::responding(move |dispatch| {
         let reply = reply.clone().unwrap_or_else(|| {
             let action_id = dispatch.request.chat_history.iter().find_map(|message| {
-                let rig::message::Message::User { content } = message else { return None; };
+                let gents_protocol::message::Message::User { content } = message else { return None; };
                 content.iter().find_map(|part| {
-                    let rig::message::UserContent::Text(text) = part else { return None; };
+                    let gents_protocol::message::UserContent::Text(text) = part else { return None; };
                     serde_json::from_str::<serde_json::Value>(&text.text).ok()?
                         .get("actionId")?.as_str().map(str::to_owned)
                 })
@@ -60,12 +60,13 @@ fn review_provider(reply: Option<String>) -> ScriptedProvider {
         });
         Reply::Stream(vec![
             Step::Chunk(RawStreamingChoice::Message(reply)),
-            Step::usage_end(rig::completion::Usage {
+            Step::usage_end(gents_loop::provider::completion::Usage {
                 input_tokens: 3,
                 output_tokens: 5,
                 total_tokens: 8,
                 cached_input_tokens: 0,
                 cache_creation_input_tokens: 0,
+                reasoning_tokens: 0,
             }),
         ])
     })
@@ -129,7 +130,7 @@ impl ReviewWorkspace {
         model_for: F,
     ) -> Self
     where
-        M: gents_inference::llm::rig_compat::ProviderModel,
+        M: gents_loop::provider::ProviderModel,
         F: FnOnce(&TitleFixture) -> M,
     {
         let fixture = TitleFixture::with_auxiliary(
@@ -247,7 +248,7 @@ async fn access_review_uses_the_caller_ledger_without_tools_or_chat_publication(
             requests[0]
                 .chat_history
                 .iter()
-                .filter(|message| matches!(message, rig::message::Message::User { .. }))
+                .filter(|message| matches!(message, gents_protocol::message::Message::User { .. }))
                 .count(),
             1
         );
@@ -255,7 +256,10 @@ async fn access_review_uses_the_caller_ledger_without_tools_or_chat_publication(
             requests[0]
                 .chat_history
                 .iter()
-                .filter(|message| matches!(message, rig::message::Message::System { .. }))
+                .filter(|message| matches!(
+                    message,
+                    gents_protocol::message::Message::System { .. }
+                ))
                 .count(),
             1
         );
@@ -499,11 +503,11 @@ async fn configured_review_task_and_callers_ledger(launch: bool) {
             .chat_history
             .iter()
             .find_map(|message| {
-                let rig::message::Message::User { content } = message else {
+                let gents_protocol::message::Message::User { content } = message else {
                     return None;
                 };
                 content.iter().find_map(|part| {
-                    let rig::message::UserContent::Text(text) = part else {
+                    let gents_protocol::message::UserContent::Text(text) = part else {
                         return None;
                     };
                     serde_json::from_str::<super::review::ReviewInput>(&text.text).ok()
@@ -771,7 +775,7 @@ async fn access_review_cannot_replace_a_budgeted_callers_ledger_or_invocation() 
         let provider = title_provider(
             vec![
                 RawStreamingChoice::Message("not used".into()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
             false,
         );
@@ -824,7 +828,7 @@ async fn access_review_without_reported_usage_invalidates_the_callers_allowance(
             RawStreamingChoice::Message(
                 serde_json::json!({ "actionId": action_id, "decision": "allow", "reason": "Within the requested work." }).to_string(),
             ),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         false,
     );
@@ -925,12 +929,14 @@ async fn access_review_never_dispatches_a_requested_tool() {
     .await;
     let provider = title_provider(
         vec![
-            RawStreamingChoice::ToolCall(rig::streaming::RawStreamingToolCall::new(
-                "call-1".into(),
-                "write".into(),
-                serde_json::json!({ "path": "unexpected", "content": "changed" }),
-            )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::ToolCall(
+                gents_loop::provider::streaming::RawStreamingToolCall::new(
+                    "call-1".into(),
+                    "write".into(),
+                    serde_json::json!({ "path": "unexpected", "content": "changed" }),
+                ),
+            ),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         false,
     );
@@ -1032,7 +1038,10 @@ where
 }
 
 /// Streams `events` on every call, then never answers again when `stall`.
-fn title_provider(events: Vec<RawStreamingChoice<()>>, stall: bool) -> ScriptedProvider {
+fn title_provider(
+    events: Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>>,
+    stall: bool,
+) -> ScriptedProvider {
     ScriptedProvider::responding(move |_| {
         if stall {
             Reply::stalled(events.clone())
@@ -1060,7 +1069,7 @@ async fn fence_request_generation(access: &ConfigAccess, doc_id: &str, node_did:
 /// [`title_provider`] that first replaces the title request's execution
 /// generation, as a competing owner would.
 fn fencing_title_provider(
-    events: Vec<RawStreamingChoice<()>>,
+    events: Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>>,
     access: ConfigAccess,
     doc_id: String,
     node_did: String,
@@ -1300,7 +1309,7 @@ impl TitleFixture {
 
     fn task<M>(&self, model: M, capture: bool) -> AuxiliaryTask<M>
     where
-        M: gents_inference::llm::rig_compat::ProviderModel,
+        M: gents_loop::provider::ProviderModel,
     {
         AuxiliaryTask {
             node: self.node.clone(),
@@ -1671,7 +1680,7 @@ where
 fn provider_events(
     fields: &[(StreamPayload, String, u32, u32)],
     complete: bool,
-) -> Vec<RawStreamingChoice<()>> {
+) -> Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> {
     let mut events = Vec::new();
     let mut index = 0;
     while index < fields.len() {
@@ -1697,23 +1706,20 @@ fn provider_events(
             }
             other => panic!("unsupported modeled title field {other:?}"),
         };
-        events.push(RawStreamingChoice::Reasoning {
-            id: None,
-            content: gents_inference::llm::rig_compat::to_rig_reasoning_part(&content),
-        });
+        events.push(RawStreamingChoice::Reasoning { id: None, content });
     }
     if complete {
         events.push(RawStreamingChoice::Message("generated-title".into()));
-        events.push(RawStreamingChoice::FinalResponse(()));
+        events.push(RawStreamingChoice::FinalResponse(Default::default()));
     }
     events
 }
 
 fn reasoning_only_events(
     fields: &[(StreamPayload, String, u32, u32)],
-) -> Vec<RawStreamingChoice<()>> {
+) -> Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> {
     let mut events = provider_events(fields, false);
-    events.push(RawStreamingChoice::FinalResponse(()));
+    events.push(RawStreamingChoice::FinalResponse(Default::default()));
     events
 }
 
@@ -1924,7 +1930,7 @@ async fn a_title_request_sends_the_profile_temperature() {
         seen.lock().unwrap().push(dispatch.body.clone());
         Reply::turn(vec![
             RawStreamingChoice::Message("generated-title".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ])
     })
     .capturing_openai("scripted");
@@ -2323,21 +2329,20 @@ fn buffered_reasoning_title_provider() -> (
     Arc<tokio::sync::Notify>,
     Arc<tokio::sync::Notify>,
 ) {
-    let events: Vec<RawStreamingChoice<()>> = ["first", " second"]
-        .into_iter()
-        .map(|text| RawStreamingChoice::Reasoning {
-            id: None,
-            content: gents_inference::llm::rig_compat::to_rig_reasoning_part(
-                &ReasoningContent::Text {
+    let events: Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> =
+        ["first", " second"]
+            .into_iter()
+            .map(|text| RawStreamingChoice::Reasoning {
+                id: None,
+                content: ReasoningContent::Text {
                     text: text.into(),
                     signature: None,
                 },
-            ),
-        })
-        .collect();
+            })
+            .collect();
     let before_second = Arc::new(tokio::sync::Notify::new());
     let third_poll = Arc::new(tokio::sync::Notify::new());
-    let [first, second]: [RawStreamingChoice<()>; 2] =
+    let [first, second]: [RawStreamingChoice<gents_loop::provider::completion::StreamEnd>; 2] =
         events.try_into().expect("two reasoning events");
     let (waits, signals) = (before_second.clone(), third_poll.clone());
     let provider = ScriptedProvider::responding(move |_| {

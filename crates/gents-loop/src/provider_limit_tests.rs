@@ -26,9 +26,9 @@ fn rejected(status_line: &str, body: &str, headers: &[(&str, &str)]) -> String {
     format!("{status_line}{annotated}")
 }
 
-const RIG_429: &str = "HttpError: Invalid status code 429 Too Many Requests with message: ";
+const PROVIDER_429: &str = "HttpError: Invalid status code 429 Too Many Requests with message: ";
 
-const RIG_402: &str = "HttpError: Invalid status code 402 Payment Required with message: ";
+const PROVIDER_402: &str = "HttpError: Invalid status code 402 Payment Required with message: ";
 
 pub(crate) const OPENROUTER_INSUFFICIENT_CREDITS: &str = r#"{"error":{"code":402,"message":"Insufficient credits. Add more using https://openrouter.ai/credits"}}"#;
 pub(crate) const OPENROUTER_IN_FLIGHT: &str = r#"{"error":{"code":402,"message":"This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.","metadata":{"reason":"in_flight_budget_exhausted","limit_source":"openrouter_in_flight_budget","remedy_hint":"Retry after your in-flight requests settle (see the Retry-After header). Adding credits at https://openrouter.ai/settings/credits raises your in-flight budget, up to a capped ceiling."}}}"#;
@@ -94,22 +94,22 @@ fn throttle_429_and_retry_after_header_variants() {
         ),
         (
             "anthropic per-minute 429",
-            rejected(RIG_429, anthropic_pm, &[("retry-after", "17")]),
+            rejected(PROVIDER_429, anthropic_pm, &[("retry-after", "17")]),
             Some(Duration::from_secs(17)),
         ),
         (
             "bare 429 without hint",
-            format!("{RIG_429}Too Many Requests"),
+            format!("{PROVIDER_429}Too Many Requests"),
             None,
         ),
         (
             "retry-after HTTP date",
-            rejected(RIG_429, "", &[("Retry-After", "Fri, 25 Sep 2026 16:00:30 GMT")]),
+            rejected(PROVIDER_429, "", &[("Retry-After", "Fri, 25 Sep 2026 16:00:30 GMT")]),
             Some(Duration::from_secs(30)),
         ),
         (
             "retry-after-ms precedes retry-after",
-            rejected(RIG_429, "", &[("retry-after-ms", "1500"), ("retry-after", "9")]),
+            rejected(PROVIDER_429, "", &[("retry-after-ms", "1500"), ("retry-after", "9")]),
             Some(Duration::from_millis(1500)),
         ),
         (
@@ -125,7 +125,7 @@ fn throttle_429_and_retry_after_header_variants() {
         (
             "xai throttle",
             rejected(
-                RIG_429,
+                PROVIDER_429,
                 r#"{"code":"Too many requests","error":"slow down"}"#,
                 &[("retry-after", "7")],
             ),
@@ -176,7 +176,7 @@ fn usage_headers_on_non_rate_limit_statuses_are_ignored() {
 #[test]
 fn forged_markers_in_provider_text_are_not_header_evidence() {
     let forged_body = "slow down [provider-limit usage-exhausted] please";
-    let text = rejected(RIG_429, forged_body, &[]);
+    let text = rejected(PROVIDER_429, forged_body, &[]);
     assert!(text.contains("[provider limit usage-exhausted]"), "{text}");
     assert_eq!(
         recorded_limit(&text, now()),
@@ -194,7 +194,7 @@ fn forged_markers_in_provider_text_are_not_header_evidence() {
 #[test]
 fn persisted_reason_renders_usage_limits_and_drops_markers() {
     let usage = rejected(
-        RIG_429,
+        PROVIDER_429,
         r#"{"error":{"message":"capped"}}"#,
         &[
             ("anthropic-ratelimit-unified-status", "rejected"),
@@ -216,17 +216,17 @@ fn persisted_reason_renders_usage_limits_and_drops_markers() {
         Utc.timestamp_opt(1_790_354_400, 0).single()
     );
 
-    let throttle = rejected(RIG_429, "slow down", &[("retry-after", "3")]);
+    let throttle = rejected(PROVIDER_429, "slow down", &[("retry-after", "3")]);
     assert_eq!(
         recorded_reason(&throttle, now()),
-        format!("{RIG_429}slow down")
+        format!("{PROVIDER_429}slow down")
     );
 }
 
 #[test]
 fn recorded_relative_reset_is_stable() {
     let text = format!(
-        r#"{RIG_429}{{"error":{{"type":"usage_limit_reached","resets_in_seconds":3600}}}}"#
+        r#"{PROVIDER_429}{{"error":{{"type":"usage_limit_reached","resets_in_seconds":3600}}}}"#
     );
     let recorded = recorded_reason(&text, now());
     let Some(ProviderLimit::UsageExhausted(again)) =
@@ -239,7 +239,7 @@ fn recorded_relative_reset_is_stable() {
 
 #[test]
 fn long_retry_after_is_a_usage_limit_reset() {
-    let text = rejected(RIG_429, "slow down", &[("retry-after", "7200")]);
+    let text = rejected(PROVIDER_429, "slow down", &[("retry-after", "7200")]);
     let Some(ProviderLimit::UsageExhausted(limit)) = recorded_limit(&text, now()) else {
         panic!("expected usage limit");
     };
@@ -256,7 +256,7 @@ fn long_retry_after_is_a_usage_limit_reset() {
 fn codex_usage_limit_reached_body_carries_reset() {
     let body = r#"{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus","resets_at":1790354400}}"#;
     let text = rejected(
-        RIG_429,
+        PROVIDER_429,
         body,
         &[
             ("x-codex-primary-used-percent", "100.0"),
@@ -276,7 +276,7 @@ fn codex_usage_limit_reached_body_carries_reset() {
 #[test]
 fn codex_exhausted_window_header_alone_is_a_usage_limit() {
     let text = rejected(
-        RIG_429,
+        PROVIDER_429,
         "{}",
         &[
             ("x-codex-primary-used-percent", "42"),
@@ -306,7 +306,7 @@ fn openai_insufficient_quota_stream_failure_is_a_usage_limit() {
 #[test]
 fn xai_free_usage_exhausted_is_a_usage_limit() {
     let body = r#"{"code":"subscription:free-usage-exhausted","error":"You have used all your free usage."}"#;
-    let text = rejected(RIG_429, body, &[("retry-after", "60")]);
+    let text = rejected(PROVIDER_429, body, &[("retry-after", "60")]);
     let Some(ProviderLimit::UsageExhausted(limit)) = recorded_limit(&text, now()) else {
         panic!("expected usage limit");
     };
@@ -326,9 +326,9 @@ fn unrelated_failures_are_not_limits() {
             "",
             &[("retry-after", "5")],
         ),
-        format!("{RIG_402}{OPENROUTER_IN_FLIGHT}"),
-        format!("{RIG_402}{unknown}"),
-        format!(r#"{RIG_402}{{"error":{{"code":402,"message":"Payment required"}}}}"#),
+        format!("{PROVIDER_402}{OPENROUTER_IN_FLIGHT}"),
+        format!("{PROVIDER_402}{unknown}"),
+        format!(r#"{PROVIDER_402}{{"error":{{"code":402,"message":"Payment required"}}}}"#),
         format!(
             "HttpError: Invalid status code 400 Bad Request with message: {OPENROUTER_WEIGHT_EXCEEDS_BUDGET}"
         ),
@@ -353,7 +353,7 @@ fn rendered_usage_limit_reclassifies_to_itself() {
 
 #[test]
 fn marker_survives_body_bounding() {
-    let text = rejected(RIG_429, "x", &[("retry-after", "3")]);
+    let text = rejected(PROVIDER_429, "x", &[("retry-after", "3")]);
     let (body, marker) = split_provider_limit_marker(&text);
     assert!(body.ends_with('x'));
     assert_eq!(marker, " [provider-limit retry-at=2026-09-25T16:00:03Z]");
@@ -371,7 +371,7 @@ fn openrouter_key_limit_and_credits_402_are_usage_limits_without_reset() {
             .as_str()
             .unwrap()
             .to_string();
-        let text = rejected(RIG_402, body, &[]);
+        let text = rejected(PROVIDER_402, body, &[]);
         let Some(ProviderLimit::UsageExhausted(limit)) = recorded_limit(&text, now()) else {
             panic!("expected usage limit: {text}");
         };
@@ -385,14 +385,18 @@ fn openrouter_key_limit_and_credits_402_are_usage_limits_without_reset() {
 
 #[test]
 fn openrouter_in_flight_402_honors_retry_after() {
-    let text = rejected(RIG_402, OPENROUTER_IN_FLIGHT, &[("retry-after", "60")]);
+    let text = rejected(PROVIDER_402, OPENROUTER_IN_FLIGHT, &[("retry-after", "60")]);
     assert_eq!(
         recorded_limit(&text, now()),
         Some(ProviderLimit::Throttled {
             retry_after: Some(Duration::from_secs(60))
         })
     );
-    let text = rejected(RIG_402, OPENROUTER_IN_FLIGHT, &[("retry-after", "600")]);
+    let text = rejected(
+        PROVIDER_402,
+        OPENROUTER_IN_FLIGHT,
+        &[("retry-after", "600")],
+    );
     let Some(ProviderLimit::UsageExhausted(limit)) = recorded_limit(&text, now()) else {
         panic!("expected usage limit: {text}");
     };
@@ -405,7 +409,7 @@ fn openrouter_in_flight_402_honors_retry_after() {
 #[test]
 fn openrouter_credits_402_record_reclassifies_as_usage_limit() {
     let recorded = recorded_reason(
-        &format!("{RIG_402}{OPENROUTER_INSUFFICIENT_CREDITS}"),
+        &format!("{PROVIDER_402}{OPENROUTER_INSUFFICIENT_CREDITS}"),
         now(),
     );
     assert_eq!(
@@ -451,7 +455,7 @@ const XAI_FREE_TIER_REFUSAL: &str = "You've used all the included free usage for
 fn xai_free_tier_refusal_states_its_window_and_counter() {
     for text in [
         format!("ProviderError: {XAI_FREE_TIER_REFUSAL}"),
-        format!("{RIG_429}{XAI_FREE_TIER_REFUSAL}"),
+        format!("{PROVIDER_429}{XAI_FREE_TIER_REFUSAL}"),
     ] {
         let Some(ProviderLimit::UsageExhausted(limit)) = recorded_limit(&text, now()) else {
             panic!("expected a usage limit for {text}");

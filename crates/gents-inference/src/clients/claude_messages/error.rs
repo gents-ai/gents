@@ -3,8 +3,8 @@
 
 use futures::StreamExt;
 
-use crate::llm::rig_compat::completion::CompletionError;
-use crate::llm::rig_compat::http as http_client;
+use gents_loop::provider::error::CompletionError;
+use gents_loop::provider::http as http_client;
 
 pub(crate) const NON_SUCCESS_BODY_PREFIX_BYTES: usize = 512;
 

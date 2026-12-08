@@ -120,8 +120,8 @@ impl ToolOutcome {
 
 /// The failure class of a tool error known only by its rendering.
 ///
-/// External premise: Rig's `ToolSetError::ToolCallError` erases a tool's error
-/// to `Box<dyn Error>`, and MCP servers (through rmcp), plugins and host tools
+/// External premise: `ToolError::ToolCallError` holds a tool's error erased to
+/// `Box<dyn Error>`, and MCP servers (through rmcp), plugins and host tools
 /// that do not report a class reach the loop only as that text. Tools that
 /// know their class return `ToolError::ReportedFailure` instead.
 fn classify_error_text(err: &str) -> FailureClass {
