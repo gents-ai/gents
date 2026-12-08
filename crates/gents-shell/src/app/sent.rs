@@ -321,18 +321,19 @@ mod conformance {
         }
     }
 
-    /// A model line as the tab holds it: an own line under its item, the session's row of a
-    /// message with its request, any other row by its own item.
+    /// A model line as the tab holds it: an own line under its item, a told line under `m` and
+    /// its item, with its request when it is the session's row of a message.
     fn line(case: &Value) -> ChatLine {
-        let (id, text) = (&case["id"], case["text"].to_string());
-        let (item, tone, request) = match case["kind"].as_str().unwrap() {
-            "own" => (own_item(&id.to_string()), Tone::You, None),
-            "row" => (format!("m{id}"), Tone::You, Some(id.to_string())),
-            _ => (format!("o{id}"), Tone::Reply, None),
+        let (item, request) = match case["kind"].as_str().unwrap() {
+            "own" => (own_item(&case["id"].to_string()), None),
+            _ => {
+                let request = case["request"].as_u64().map(|id| id.to_string());
+                (format!("m{}", case["item"]), request)
+            }
         };
         ChatLine {
-            text,
-            tone,
+            text: case["text"].to_string(),
+            tone: Tone::You,
             item: Some(item),
             change: None,
             under: None,

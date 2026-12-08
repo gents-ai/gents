@@ -2730,6 +2730,23 @@ fn two_sends_of_equal_text_keep_two_lines_each_replaced_by_its_own_row() {
     );
 }
 
+#[test]
+fn a_row_told_under_the_live_text_shows_its_message_once() {
+    let (mut app, _intents, request) = sent_hi();
+    app.apply(item("s1", said("thinking", Tone::Reply, "m1")));
+    assert_eq!(
+        app.tabs[0].lines,
+        [
+            said("thinking", Tone::Reply, "m1"),
+            blank(),
+            own("hi", &request),
+            blank()
+        ]
+    );
+    app.apply(item("s1", row_of("hi", "m1", &request)));
+    assert_eq!(app.tabs[0].lines, [row_of("hi", "m1", &request), blank()]);
+}
+
 /// The tab's own line for `request`, marked not sent with its keys.
 fn unsent(text: &str, request: &str) -> ChatLine {
     ChatLine {

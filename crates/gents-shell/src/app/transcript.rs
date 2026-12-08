@@ -334,17 +334,23 @@ impl Tab {
         })
     }
 
-    /// Lean `ClientOptimisticSend.land`. A seen item replaces its line, and the session's row of
-    /// a message this shell sent replaces its own line, in place. An unseen item adds its line and
-    /// a blank: under the item it opens under, after the lines already there, or else before the
-    /// own lines that end the tab.
+    /// Lean `ClientOptimisticSend.land`. The session's row of a message this shell sent replaces
+    /// its own line in place, and drops any line told before under the row's item (the turn's
+    /// live text, or the row read without its request). Otherwise a seen item replaces its line,
+    /// and an unseen one adds its line and a blank: under the item it opens under, after the
+    /// lines already there, or else before the own lines that end the tab.
     pub(super) fn put(&mut self, line: ChatLine) {
         let seen = line.item.as_deref().and_then(|item| self.item_line(item));
-        let own = || {
-            let request = line.request.as_deref()?;
-            self.item_line(&own_item(request))
-        };
-        if let Some(index) = seen.or_else(own) {
+        let own = line.request.as_deref();
+        if let Some(own) = own.and_then(|request| self.item_line(&own_item(request))) {
+            self.lines[own] = line;
+            if let Some(copy) = seen {
+                let blank_after = self.lines.get(copy + 1) == Some(&blank());
+                self.lines.drain(copy..=copy + usize::from(blank_after));
+            }
+            return;
+        }
+        if let Some(index) = seen {
             self.lines[index] = line;
             return;
         }
