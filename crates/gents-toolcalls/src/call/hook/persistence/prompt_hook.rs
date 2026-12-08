@@ -94,6 +94,12 @@ impl DefraSessionHook {
         args: &str,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolCallHookAction {
+        let accepted = self
+            .accepted_tool_calls
+            .lock()
+            .await
+            .get(internal_call_id)
+            .cloned();
         let bindings = self.tool_bindings();
         let owned = HookOwnedTool::of_call(tool_name, args).filter(|route| match route {
             HookOwnedTool::Goal => bindings.goal_tools_enabled,
@@ -117,10 +123,15 @@ impl DefraSessionHook {
                     self.record_success();
                     action
                 }
-                Err(error) => self.on_tool_persistence_error(
-                    HookOwnedTool::SessionMessage.persistence_context(),
-                    &error,
-                ),
+                Err(error) => {
+                    self.on_tool_persistence_error(
+                        HookOwnedTool::SessionMessage.persistence_context(),
+                        &error,
+                        tool_name,
+                        accepted.as_ref(),
+                    )
+                    .await
+                }
             };
         }
         if let Some(route) = owned {
@@ -192,7 +203,15 @@ impl DefraSessionHook {
                     self.record_success();
                     action
                 }
-                Err(error) => self.on_tool_persistence_error(route.persistence_context(), &error),
+                Err(error) => {
+                    self.on_tool_persistence_error(
+                        route.persistence_context(),
+                        &error,
+                        tool_name,
+                        accepted.as_ref(),
+                    )
+                    .await
+                }
             };
         }
 
@@ -215,7 +234,15 @@ impl DefraSessionHook {
                     self.record_success();
                     action
                 }
-                Err(error) => self.on_tool_persistence_error("persist job tool call", &error),
+                Err(error) => {
+                    self.on_tool_persistence_error(
+                        "persist job tool call",
+                        &error,
+                        tool_name,
+                        accepted.as_ref(),
+                    )
+                    .await
+                }
             };
         }
 
@@ -257,7 +284,15 @@ impl DefraSessionHook {
                 self.record_success();
                 ToolCallHookAction::Continue
             }
-            Err(e) => self.on_tool_persistence_error("persist tool call", &e),
+            Err(e) => {
+                self.on_tool_persistence_error(
+                    "persist tool call",
+                    &e,
+                    tool_name,
+                    accepted.as_ref(),
+                )
+                .await
+            }
         }
     }
 

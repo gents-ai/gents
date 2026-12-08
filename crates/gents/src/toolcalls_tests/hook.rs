@@ -15,6 +15,7 @@ use gents_toolcalls::call::hook::*;
 mod admission_trace;
 mod background_admission;
 mod background_budget;
+mod conflict_denial;
 
 mod delegated_finality_tests;
 

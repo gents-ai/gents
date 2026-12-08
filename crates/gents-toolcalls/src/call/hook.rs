@@ -653,15 +653,25 @@ impl DefraSessionHook {
         }
     }
 
-    fn on_tool_persistence_error(
+    async fn on_tool_persistence_error(
         &self,
         context: &str,
         error: &anyhow::Error,
+        tool_name: &str,
+        accepted: Option<&gents_session::request::streaming::AcceptedToolCall>,
     ) -> ToolCallHookAction {
         self.counters.failures.fetch_add(1, Ordering::Relaxed);
-        tracing::error!(error = %error, context = %context, "tool call persistence failed; dispatch denied");
-        ToolCallHookAction::Terminate {
-            reason: format!("tool call persistence failed: {error}"),
+        match persistence::tool_persistence_action(error) {
+            persistence::ToolPersistenceAction::Terminate => {
+                tracing::error!(error = %error, context = %context, "tool call persistence failed; dispatch denied");
+                ToolCallHookAction::Terminate {
+                    reason: format!("tool call persistence failed: {error}"),
+                }
+            }
+            persistence::ToolPersistenceAction::DenyRetryable => {
+                tracing::warn!(error = %error, context = %context, "tool call persistence conflicted; call refused, the model may call again");
+                self.deny_retryable(tool_name, accepted).await
+            }
         }
     }
 
@@ -1415,5 +1425,27 @@ mod conformance {
             FailurePolicy::FailOpen,
             FailurePolicy::FailClosed,
         ]);
+    }
+
+    #[test]
+    fn a_tool_persistence_conflict_is_refused_and_any_other_failure_ends_the_turn() {
+        use crate::call::hook::persistence::tool_persistence_action;
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Failure {
+            TransactionConflict,
+            Storage,
+        }
+
+        gents_lean_vocab::families::tool_dispatch_persistence_failure_action::replay(|input| {
+            let error = match input.persistence_failure {
+                Failure::TransactionConflict => {
+                    anyhow::Error::from(gents_store::config_client::classified_conflict_for_test())
+                }
+                Failure::Storage => anyhow::anyhow!("storage failed"),
+            };
+            tool_persistence_action(&error)
+        });
     }
 }

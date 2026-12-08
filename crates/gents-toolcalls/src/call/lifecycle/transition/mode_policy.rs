@@ -32,6 +32,13 @@ impl ToolCallLifecycle {
         Ok(())
     }
 
+    pub(crate) async fn admission_gate(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let request_doc_id = self
+            .request_doc_id()
+            .ok_or_else(|| anyhow!("background admission requires the parent request document"))?;
+        Ok(crate::call::hook::persistence::admission_gate(self.node(), request_doc_id).await)
+    }
+
     pub async fn background_with_receipt(&mut self, receipt: &str) -> Result<()> {
         self.background_with_receipt_slot(
             receipt,
@@ -68,6 +75,7 @@ impl ToolCallLifecycle {
             self.session_id,
             self.doc_id().unwrap()
         );
+        let _admission = self.admission_gate().await?;
         let children = self
             .access()?
             .transact_idempotent(
@@ -136,6 +144,7 @@ impl ToolCallLifecycle {
             return Err(IllegalToolCallTransition::ModeAlreadyBackground.into());
         }
         let original = self.clone();
+        let _admission = self.admission_gate().await?;
         let adopted = self
             .access()?
             .transact_idempotent(

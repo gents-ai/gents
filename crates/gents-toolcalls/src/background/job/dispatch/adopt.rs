@@ -19,6 +19,7 @@ pub(super) async fn commit_adoption(
     lifecycle: &ToolCallLifecycle,
     c: StepZero<'_>,
 ) -> Result<Adopted> {
+    let _admission = lifecycle.admission_gate().await?;
     lifecycle
         .access()?
         .transact_write("plugin_job.adopt_step0", move |txn| {
