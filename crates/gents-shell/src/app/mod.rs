@@ -204,8 +204,8 @@ pub struct App {
     pub node: Option<NodeRef>,
     /// The node before the last switch, for Switch to last node.
     pub last_node: Option<NodeRef>,
-    /// Each node left this process, by DID: its tabs and the active one.
-    stashed: RapidHashMap<String, (Vec<Tab>, usize)>,
+    /// Each node left this process, by DID: its tabs, the active one and their sends.
+    stashed: RapidHashMap<String, (Vec<Tab>, usize, Vec<sent::Sent>)>,
     /// The conversation text a left drag covers; kept after the release until the next press.
     pub(crate) selection: Option<selection::Selection>,
     /// The time the shell last drew at, for the working row's count. Set by the input loop only.
@@ -615,8 +615,9 @@ impl App {
         self.switch_to(node);
     }
 
-    /// The first node told is kept. Another starts a fresh App: the old node's tabs are stashed
-    /// under its DID, and the new node's stash comes back with its sessions opened again.
+    /// The first node told is kept. Another starts a fresh App: the old node's tabs and sends are
+    /// stashed under its DID, and the new node's stash comes back with its sessions opened again
+    /// (TLA `ShellOptimisticLine`, RED `DropOnSwitch`).
     fn switch_to(&mut self, node: NodeRef) {
         self.switching_node = false;
         let (Some(old), Some(intents)) = (self.node.clone(), self.intents.clone()) else {
@@ -628,13 +629,18 @@ impl App {
         }
         let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
         next.stashed = std::mem::take(&mut self.stashed);
-        let left = (std::mem::take(&mut self.tabs), self.active);
+        let left = (
+            std::mem::take(&mut self.tabs),
+            self.active,
+            std::mem::take(&mut self.sent),
+        );
         next.stashed.insert(old.did.clone(), left);
         next.next_tab = self.next_tab;
         next.tabs.clear();
         match next.stashed.remove(&node.did) {
-            Some((tabs, active)) => {
+            Some((tabs, active, sent)) => {
                 next.tabs = tabs;
+                next.sent = sent;
                 for tab in &mut next.tabs {
                     tab.turn = None;
                     tab.following = false;

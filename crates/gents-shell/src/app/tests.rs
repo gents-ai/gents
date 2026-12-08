@@ -3017,6 +3017,27 @@ fn a_switch_keeps_each_nodes_tabs_and_drafts() {
 }
 
 #[test]
+fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
+    let (studio, rack) = (node("studio", true), node("rack-7", false));
+    let (mut app, intents, request) = refused_hi();
+    app.apply(Update::Node(studio.clone()));
+    app.apply(Update::Node(rack));
+    app.apply(Update::Node(studio));
+    sent(&intents);
+    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    type_text(&mut app, "/retry");
+    press(&mut app, "enter");
+    let again = Intent::Send {
+        tab: app.tabs[0].id,
+        session: Some("s1".to_string()),
+        agent: app.tabs[0].agent_id.clone(),
+        text: "hi".to_string(),
+        request,
+    };
+    assert_eq!(sent(&intents), [again]);
+}
+
+#[test]
 fn a_remote_session_is_never_shown_as_one_to_continue_here() {
     let (mut app, _intents) = connected();
     app.apply(Update::Node(node("studio", true)));

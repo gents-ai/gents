@@ -22,7 +22,10 @@
 (*  - Runtime: publishes a held request's message when its turn starts,   *)
 (*    in any order; the source's chat read tells its row.                  *)
 (*  - The person reads the session again, which tells `Opened` with the   *)
-(*    rows published so far.                                               *)
+(*    rows published so far, or switches to another node and back         *)
+(*    (`App::switch_to`): the old node's source stops once its updates are *)
+(*    applied, losing any intent it had not taken, the tab comes back with *)
+(*    its lines and sends, and the new source tells `Opened`.             *)
 (*                                                                          *)
 (* Every message has equal text, so matching by text is distinguishable   *)
 (* from matching by identity.                                              *)
@@ -31,7 +34,8 @@
 (*  `MatchText` (a row lands on the first own line of equal text),         *)
 (*  `DropAtReply` (the reply removes the own line),                        *)
 (*  `FreshRetry` (Retry sends under a new identity),                       *)
-(*  `DropOnReopen` (`Opened` keeps only the rows).                         *)
+(*  `DropOnReopen` (`Opened` keeps only the rows),                         *)
+(*  `DropOnSwitch` (the tab comes back without its sends).                 *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -42,7 +46,9 @@ CONSTANTS
   MatchText,     \* a row replaces the first own line of equal text
   DropAtReply,   \* the reply removes the own line
   FreshRetry,    \* Retry picks a new identity
-  KeepOnReopen   \* `Opened` keeps the own lines its rows do not hold
+  KeepOnReopen,  \* `Opened` keeps the own lines its rows do not hold
+  Switches,      \* times the person switches to another node and back
+  KeepOnSwitch   \* the tab comes back with its sends
 
 VARIABLES
   status,     \* per message: "none" | "pending" | "confirmed" | "failed" | "discarded"
@@ -53,9 +59,10 @@ VARIABLES
   turns,      \* identities the runtime holds
   published,  \* identities whose row the runtime published, in order
   updates,    \* what the source told the app, oldest first
-  reopened    \* reads of the session so far
+  reopened,   \* reads of the session so far
+  switched    \* switches so far
 
-vars == <<status, attempt, retries, lines, wire, turns, published, updates, reopened>>
+vars == <<status, attempt, retries, lines, wire, turns, published, updates, reopened, switched>>
 
 Statuses == {"none", "pending", "confirmed", "failed", "discarded"}
 
@@ -116,18 +123,19 @@ Init ==
   /\ published = <<>>
   /\ updates = <<>>
   /\ reopened = 0
+  /\ switched = 0
 
 Enter(m) ==
   /\ status[m] = "none"
   /\ status' = [status EXCEPT ![m] = "pending"]
   /\ lines' = Append(lines, Own(Id(m)))
   /\ wire' = Append(wire, Id(m))
-  /\ UNCHANGED <<attempt, retries, turns, published, updates, reopened>>
+  /\ UNCHANGED <<attempt, retries, turns, published, updates, reopened, switched>>
 
 Deadline(m) ==
   /\ status[m] = "pending"
   /\ status' = [status EXCEPT ![m] = "failed"]
-  /\ UNCHANGED <<attempt, retries, lines, wire, turns, published, updates, reopened>>
+  /\ UNCHANGED <<attempt, retries, lines, wire, turns, published, updates, reopened, switched>>
 
 \* Offered on the failed message's own line (Lean `ownLine`).
 Retry(m) ==
@@ -141,46 +149,46 @@ Retry(m) ==
         /\ wire' = Append(wire, id)
   /\ status' = [status EXCEPT ![m] = "pending"]
   /\ retries' = [retries EXCEPT ![m] = @ + 1]
-  /\ UNCHANGED <<turns, published, updates, reopened>>
+  /\ UNCHANGED <<turns, published, updates, reopened, switched>>
 
 Discard(m) ==
   /\ status[m] = "failed"
   /\ \E i \in 1..Len(lines) : lines[i] = Own(Id(m))
   /\ status' = [status EXCEPT ![m] = "discarded"]
   /\ lines' = Without(lines, m)
-  /\ UNCHANGED <<attempt, retries, wire, turns, published, updates, reopened>>
+  /\ UNCHANGED <<attempt, retries, wire, turns, published, updates, reopened, switched>>
 
 Commit ==
   /\ wire # <<>>
   /\ turns' = turns \cup {Head(wire)}
   /\ updates' = Append(updates, [kind |-> "turn", id |-> Head(wire)])
   /\ wire' = Tail(wire)
-  /\ UNCHANGED <<status, attempt, retries, lines, published, reopened>>
+  /\ UNCHANGED <<status, attempt, retries, lines, published, reopened, switched>>
 
 LoseReply ==
   /\ wire # <<>>
   /\ turns' = turns \cup {Head(wire)}
   /\ updates' = Append(updates, [kind |-> "failed", id |-> Head(wire)])
   /\ wire' = Tail(wire)
-  /\ UNCHANGED <<status, attempt, retries, lines, published, reopened>>
+  /\ UNCHANGED <<status, attempt, retries, lines, published, reopened, switched>>
 
 Drop ==
   /\ wire # <<>>
   /\ updates' = Append(updates, [kind |-> "failed", id |-> Head(wire)])
   /\ wire' = Tail(wire)
-  /\ UNCHANGED <<status, attempt, retries, lines, turns, published, reopened>>
+  /\ UNCHANGED <<status, attempt, retries, lines, turns, published, reopened, switched>>
 
 Publish ==
   \E id \in turns \ Range(published) :
     /\ published' = Append(published, id)
     /\ updates' = Append(updates, [kind |-> "row", id |-> id])
-    /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, reopened>>
+    /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, reopened, switched>>
 
 ReadAgain ==
   /\ reopened < Reopens
   /\ updates' = Append(updates, [kind |-> "opened", rows |-> published])
   /\ reopened' = reopened + 1
-  /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published>>
+  /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, switched>>
 
 Apply ==
   /\ updates # <<>>
@@ -201,11 +209,24 @@ Apply ==
                                  THEN Observed(status[m]) ELSE status[m]]
                /\ lines' = Reopen(u.rows, lines)
   /\ updates' = Tail(updates)
-  /\ UNCHANGED <<attempt, retries, wire, turns, published, reopened>>
+  /\ UNCHANGED <<attempt, retries, wire, turns, published, reopened, switched>>
+
+\* Without `KeepOnSwitch` the tab comes back holding no send: each own line stays drawn, but
+\* no deadline, Retry or Discard acts on it.
+Switch ==
+  /\ switched < Switches
+  /\ updates = <<>>
+  /\ switched' = switched + 1
+  /\ wire' = <<>>
+  /\ updates' = <<[kind |-> "opened", rows |-> published]>>
+  /\ status' = IF KeepOnSwitch THEN status
+               ELSE [m \in Msgs |-> IF status[m] \in {"pending", "failed"} THEN "none"
+                                                                         ELSE status[m]]
+  /\ UNCHANGED <<attempt, retries, lines, turns, published, reopened>>
 
 Next ==
   \/ \E m \in Msgs : Enter(m) \/ Deadline(m) \/ Retry(m) \/ Discard(m)
-  \/ Commit \/ LoseReply \/ Drop \/ Publish \/ ReadAgain \/ Apply
+  \/ Commit \/ LoseReply \/ Drop \/ Publish \/ ReadAgain \/ Switch \/ Apply
 
 Spec == Init /\ [][Next]_vars
 
@@ -213,6 +234,7 @@ TypeOK ==
   /\ status \in [Msgs -> Statuses]
   /\ retries \in [Msgs -> 0..MaxRetries]
   /\ reopened \in 0..Reopens
+  /\ switched \in 0..Switches
   /\ \A i \in 1..Len(lines) : lines[i].kind \in {"own", "row"}
 
 LinesOf(m) == {i \in 1..Len(lines) : lines[i].id[1] = m}
@@ -226,4 +248,10 @@ NoVanishedLine ==
 
 \* The runtime holds at most one request per message.
 AtMostOneTurn == \A m \in Msgs : Cardinality({id \in turns : id[1] = m}) <= 1
+
+\* Every own line is a message the tab holds: a pending one its deadline fails, a failed one
+\* Retry and Discard act on, or a confirmed one whose row lands.
+OwnLinesAreHeld ==
+  \A i \in 1..Len(lines) :
+    lines[i].kind = "own" => status[lines[i].id[1]] \in {"pending", "confirmed", "failed"}
 ====
