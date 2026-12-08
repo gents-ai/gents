@@ -9,6 +9,12 @@ pub struct P2pSyncStatusSnapshot {
     pub failure_recorder: P2pFailureRecorderSnapshot,
     pub push_retry_markers: P2pPushRetryMarkerSnapshot,
     pub broadcast_coalesced_total: u64,
+    #[serde(default)]
+    pub broadcast_announced_total: u64,
+    #[serde(default)]
+    pub broadcast_failed_total: u64,
+    #[serde(default)]
+    pub unsigned_documents_refused: u64,
     pub push_updates_coalesced_total: u64,
     pub gossip_direction_filtered_total: u64,
     pub gossip_unfollowed_dropped_total: u64,
@@ -204,6 +210,14 @@ pub struct P2pRequestDispatchSnapshot {
     pub recovery_capacity: usize,
     pub active_recovery: usize,
     pub active_recovery_high_water: usize,
+    #[serde(default)]
+    pub waiting_recovery: usize,
+    #[serde(default)]
+    pub waiting_recovery_high_water: usize,
+    #[serde(default)]
+    pub recovery_waited_total: u64,
+    #[serde(default)]
+    pub recovery_wait_expired_total: u64,
     pub rejection_capacity: usize,
     pub active_rejections: usize,
     pub active_rejections_high_water: usize,
@@ -258,6 +272,10 @@ pub struct P2pPushBacklogSnapshot {
     pub parked_total: u64,
     #[serde(default)]
     pub head_hints_parked_offline: u64,
+    #[serde(default)]
+    pub head_hints_refused_unsigned: u64,
+    #[serde(default)]
+    pub replays_refused_unsigned: u64,
     pub per_peer: Vec<P2pPeerBacklogSnapshot>,
 }
 
@@ -379,8 +397,8 @@ mod tests {
                 peer_capacity_parks_total: 13,
                 parked_total: 19,
                 head_hints_parked_offline: 23,
-                head_hints_refused_unsigned: 0,
-                replays_refused_unsigned: 0,
+                head_hints_refused_unsigned: 29,
+                replays_refused_unsigned: 31,
                 per_peer: vec![PeerBacklogSnapshot {
                     peer_id: "peer-a".to_string(),
                     queued_items: 4,
@@ -404,9 +422,9 @@ mod tests {
                 failed_records_total: 2,
             },
             broadcast_coalesced_total: 41,
-            broadcast_announced_total: 0,
-            broadcast_failed_total: 0,
-            unsigned_documents_refused: 0,
+            broadcast_announced_total: 53,
+            broadcast_failed_total: 59,
+            unsigned_documents_refused: 61,
             push_updates_coalesced_total: 43,
             gossip_direction_filtered_total: 47,
             gossip_unfollowed_dropped_total: 48,
@@ -428,10 +446,10 @@ mod tests {
                 recovery_capacity: 8,
                 active_recovery: 1,
                 active_recovery_high_water: 5,
-                waiting_recovery: 0,
-                waiting_recovery_high_water: 0,
-                recovery_waited_total: 0,
-                recovery_wait_expired_total: 0,
+                waiting_recovery: 2,
+                waiting_recovery_high_water: 6,
+                recovery_waited_total: 67,
+                recovery_wait_expired_total: 71,
                 rejection_capacity: 8,
                 active_rejections: 0,
                 active_rejections_high_water: 3,
@@ -628,6 +646,8 @@ mod tests {
                     peer_capacity_parks_total: 13,
                     parked_total: 19,
                     head_hints_parked_offline: 23,
+                    head_hints_refused_unsigned: 29,
+                    replays_refused_unsigned: 31,
                     per_peer: vec![P2pPeerBacklogSnapshot {
                         peer_id: "peer-a".to_string(),
                         queued_items: 4,
@@ -657,6 +677,9 @@ mod tests {
                     oldest_scheduled_retry_unix: Some(1_700_000_000),
                 },
                 broadcast_coalesced_total: 41,
+                broadcast_announced_total: 53,
+                broadcast_failed_total: 59,
+                unsigned_documents_refused: 61,
                 push_updates_coalesced_total: 43,
                 gossip_direction_filtered_total: 47,
                 gossip_unfollowed_dropped_total: 48,
@@ -678,6 +701,10 @@ mod tests {
                     recovery_capacity: 8,
                     active_recovery: 1,
                     active_recovery_high_water: 5,
+                    waiting_recovery: 2,
+                    waiting_recovery_high_water: 6,
+                    recovery_waited_total: 67,
+                    recovery_wait_expired_total: 71,
                     rejection_capacity: 8,
                     active_rejections: 0,
                     active_rejections_high_water: 3,
