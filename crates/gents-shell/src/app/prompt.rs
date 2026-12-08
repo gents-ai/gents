@@ -527,15 +527,45 @@ mod tests {
         assert_eq!(reads(3_720), "1h 2m");
     }
 
+    /// `sent_hello`, its session started and its turn running.
+    fn running_hello() -> App {
+        let (mut app, intended) = sent_hello();
+        let turn = crate::testing::request_of(&crate::testing::sent(&intended));
+        let tab = app.tabs[0].id;
+        let session = "s1".to_string();
+        app.apply(Update::Started {
+            tab,
+            session: session.clone(),
+        });
+        app.apply(Update::Turn { session, turn });
+        app
+    }
+
     #[test]
     fn the_working_row_counts_up_from_the_send() {
         use std::time::Duration;
-        let (mut app, _intended) = sent_hello();
+        let mut app = running_hello();
         let since = app.tabs[0].since.expect("the send started the clock");
         app.tick(since + Duration::from_secs(83));
         let counted = Some(("working… 1m 23s".to_string(), Tone::Label));
         assert_eq!(last_row(&app), counted);
         assert!(app.ticking(), "a followed turn redraws while it runs");
+    }
+
+    #[test]
+    fn the_deadline_stops_the_working_row_of_a_send_with_no_reply() {
+        let (mut app, _intended) = sent_hello();
+        app.tick(std::time::Instant::now() + crate::app::sent::SEND_DEADLINE);
+        assert_eq!(last_row(&app), lines_end(&app));
+        assert!(!app.ticking());
+    }
+
+    #[test]
+    fn the_deadline_keeps_a_running_turn_working() {
+        let mut app = running_hello();
+        app.compose(0, "more".to_string());
+        app.tick(std::time::Instant::now() + crate::app::sent::SEND_DEADLINE);
+        assert!(app.ticking(), "the first turn still runs");
     }
 
     #[test]

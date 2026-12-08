@@ -65,6 +65,12 @@ pub fn own_line(status: Status, published: bool) -> Option<Shown> {
     }
 }
 
+/// Lean `ClientOptimisticSend.working`: a tab shows its agent working while it follows a turn
+/// or a message it sent is pending.
+pub fn working(turn: bool, statuses: impl IntoIterator<Item = Status>) -> bool {
+    turn || statuses.into_iter().any(|status| status == Status::Pending)
+}
+
 /// One message this shell sent (Lean `ClientOptimisticSend.Message`), kept while it may still
 /// fail: its tab, the agent and text Retry sends again, and the identity it sends them under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,9 +188,24 @@ impl App {
         self.sent.iter().any(|sent| sent.status == Status::Pending)
     }
 
-    /// Lean `timeout` of each pending message past its deadline.
+    /// Lean `timeout` of each pending message past its deadline. Its tab stops working unless
+    /// it still has a reason to (Lean `working`).
     pub(super) fn send_deadlines(&mut self, now: Instant) {
-        self.sent.iter_mut().for_each(|sent| sent.tick(now));
+        let mut failed = Vec::new();
+        for sent in &mut self.sent {
+            let pending = sent.status == Status::Pending;
+            sent.tick(now);
+            if pending && sent.status == Status::Failed {
+                failed.push(sent.tab);
+            }
+        }
+        for id in failed {
+            let statuses = self.sent.iter().filter(|sent| sent.tab == id);
+            let statuses = statuses.map(|sent| sent.status);
+            if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+                tab.following &= working(tab.turn.is_some(), statuses);
+            }
+        }
         self.settle();
     }
 
@@ -195,22 +216,26 @@ impl App {
         self.sent.iter().rposition(unsent)
     }
 
-    /// Lean `retry`: the active tab's newest unsent message again, under its identity.
+    /// Lean `retry`: the active tab's newest unsent message again, under its identity. A tab
+    /// still starting only waits again: its first send is still the source's to take.
     pub(super) fn retry_send(&mut self) {
         let Some(at) = self.unsent(|view| view.retry) else {
             self.notice = Some(NOTHING_UNSENT.to_string());
             return;
         };
-        let tab = &mut self.tabs[self.active];
-        if tab.starting {
-            self.notice = Some(super::STARTING.to_string());
+        if self.says_lost() {
             return;
         }
+        let tab = &mut self.tabs[self.active];
         let now = Instant::now();
         let sent = &mut self.sent[at];
         sent.retry(now);
         tab.following = true;
         tab.since = Some(now);
+        if tab.starting {
+            self.settle();
+            return;
+        }
         tab.starting = tab.session.is_none();
         let intent = Intent::Send {
             tab: tab.id,
@@ -438,6 +463,19 @@ mod conformance {
             let status = status(case["status"].as_str().unwrap());
             let drawn = own_line(status, case["published"].as_bool().unwrap());
             assert_eq!(drawn.map(shown), case["line"].as_str(), "{case}");
+        }
+
+        let workings = cases["workings"].as_array().unwrap();
+        assert_eq!(workings.len(), 14);
+        for case in workings {
+            let statuses = case["statuses"].as_array().unwrap().iter();
+            let statuses = statuses.map(|token| status(token.as_str().unwrap()));
+            let turn = case["turn"].as_bool().unwrap();
+            assert_eq!(
+                Some(working(turn, statuses)),
+                case["working"].as_bool(),
+                "{case}"
+            );
         }
 
         let traces = cases["traces"].as_array().unwrap();

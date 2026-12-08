@@ -2825,6 +2825,25 @@ fn retry_sends_the_same_message_under_the_same_identity() {
 }
 
 #[test]
+fn retry_on_a_tab_still_starting_waits_again_and_sends_nothing() {
+    let (mut app, intents) = connected();
+    type_text(&mut app, "hi");
+    press(&mut app, "enter");
+    let request = request_of(&sent(&intents));
+    app.tick(Instant::now() + SEND_DEADLINE);
+    assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    type_text(&mut app, "/retry");
+    press(&mut app, "enter");
+    assert!(
+        sent(&intents).is_empty(),
+        "the first send is still the source's"
+    );
+    assert_eq!(app.notice, None);
+    assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
+    assert!(app.waiting());
+}
+
+#[test]
 fn discard_releases_an_unsent_line_and_sends_nothing() {
     let (mut app, intents, _request) = refused_hi();
     type_text(&mut app, "/discard");

@@ -743,6 +743,25 @@ theorem own_line_is_kept_row_until_confirmed (status : Status) (published : Bool
       (status = .confirmed ∧ published = false) := by
   cases status <;> cases published <;> simp [ownLine, keptRow, view]
 
+/-- Whether the shell's tab shows its agent working: while a message it sent is `pending`, or
+while it follows the turn a reply named (`turn`, until the session's read ends it).
+
+Decision (review, the terminal shell): the tab never contradicts its lines. A message failed by
+its deadline or a refusal stops the tab working unless another message is pending or a turn
+runs (`working_needs_a_reason`), so a line marked not sent never sits under a working tab of its
+own making. Retry on a tab whose first send has not yet started its session (no `Started`)
+sends nothing again and only waits anew: that send is still the source's to take, under the
+same identity, and a second send with no session would start a second session (TLA
+`ShellOptimisticLine`, `OneSession`, RED `RetryUnbound`). -/
+def working (turn : Bool) (statuses : List Status) : Bool :=
+  turn || statuses.any (fun status => decide (status = .pending))
+
+theorem working_needs_a_reason (statuses : List Status) (idle : ∀ s ∈ statuses, s ≠ .pending) :
+    working false statuses = false := by
+  simp only [working, Bool.false_or, List.any_eq_false]
+  intro s mem
+  simpa using idle s mem
+
 /-- A line of a transcript the client draws: its own line for the message it sent as request
 `id`, or a line the session told under `item`, which is the session's row of the message sent
 as `request` when it shows one (another is a reply, a tool line or a turn's live text). `text`
@@ -1024,6 +1043,13 @@ def ownLineCasesJson : Json :=
         | some token => toJson (viewTokenString token)
         | none => Json.null)])
 
+def workingCasesJson : Json :=
+  toJson ([false, true].flatMap fun turn =>
+    [[], [Status.pending], [.confirmed], [.failed], [.discarded], [.failed, .pending],
+      [.confirmed, .failed]].map fun statuses =>
+      Json.mkObj [("turn", toJson turn), ("statuses", toJson (statuses.map statusToken)),
+        ("working", toJson (working turn statuses))])
+
 def lineJson : Line → Json
   | .own id text => Json.mkObj [("kind", toJson "own"), ("id", toJson id), ("text", toJson text)]
   | .told item request text => Json.mkObj [("kind", toJson "told"), ("item", toJson item),
@@ -1063,7 +1089,7 @@ def reopenCasesJson : Json :=
 
 def casesJson : String :=
   (Json.mkObj [("views", viewCasesJson), ("rows", rowCasesJson),
-    ("traces", traceCasesJson), ("ownLines", ownLineCasesJson), ("lands", landCasesJson),
-    ("reopens", reopenCasesJson)]).compress
+    ("traces", traceCasesJson), ("ownLines", ownLineCasesJson), ("workings", workingCasesJson),
+    ("lands", landCasesJson), ("reopens", reopenCasesJson)]).compress
 
 end ClientOptimisticSend
