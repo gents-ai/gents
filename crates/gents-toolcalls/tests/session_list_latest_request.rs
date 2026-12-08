@@ -55,7 +55,10 @@ async fn agreed_row(
 ) -> Value {
     let row = listed_row(node, caller, tools, &child.session_id).await;
     assert_eq!(row["latest_request_id"], expected_id, "{row}");
-    assert_eq!(row["latest_request_state"], expected_state, "{row}");
+    assert_eq!(
+        row["latest_request_lifecycle_state"], expected_state,
+        "{row}"
+    );
     let read = agent_session_read(
         node,
         &NoSessionMessageGoals,
@@ -310,7 +313,8 @@ async fn listed_session_names_its_latest_request_while_queued_running_finished_a
         .clone();
     assert_eq!(starter["session_id"], caller.session_id, "{starter}");
     assert!(
-        starter.get("latest_request_id").is_none() && starter.get("latest_request_state").is_none(),
+        starter.get("latest_request_id").is_none()
+            && starter.get("latest_request_lifecycle_state").is_none(),
         "the starter row has no latest-request fields: {starter}"
     );
 
@@ -496,7 +500,7 @@ async fn listed_sessions_without_local_requests_have_no_latest_request() {
         assert_eq!(row["request_id"], Value::Null, "{row}");
         assert!(
             row.get("latest_request_id") == Some(&Value::Null)
-                && row.get("latest_request_state") == Some(&Value::Null),
+                && row.get("latest_request_lifecycle_state") == Some(&Value::Null),
             "both latest fields are present and null: {row}"
         );
     }

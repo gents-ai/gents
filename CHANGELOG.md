@@ -13,7 +13,7 @@ source consistency checks, not a separate runtime compatibility version.
   microphone. The media protocol moves to version 2: one-shot `capture`,
   `finish`, `play`, `stop` and `devices` give way to `open`, `speak`, `hush`
   and `close`, so clients of version 1 must upgrade with it.
-- `agent sessions` rows add `latest_request_id` and `latest_request_state`:
+- `agent sessions` rows add `latest_request_id` and `latest_request_lifecycle_state`:
   the session's newest request in any state, queued and finished ones
   included, with the same choice of request as `agent read`'s default view.
   Both are `null` when this node holds none of the session's requests.
