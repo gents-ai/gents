@@ -12,7 +12,6 @@ use gents_protocol::file_inventory::{
 };
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::identity::NodeIdentity;
-use identity::Identity;
 use serde_json::{json, Value};
 use tokio::io::DuplexStream;
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
