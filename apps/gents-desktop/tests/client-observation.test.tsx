@@ -82,7 +82,12 @@ describe("following the client while it runs", () => {
           revision: { storeVersion: 1, provenanceVersion: 1 },
           turnState: "running",
           status: null,
-          content: { mode: "unchanged", value: "", byteLen: hasLive ? 5 : 0, hash: hasLive ? "4f9f2cab" : "811c9dc5" },
+          content: {
+            mode: "unchanged",
+            value: "",
+            byteLen: hasLive ? 5 : 0,
+            hash: hasLive ? "4f9f2cab" : "811c9dc5",
+          },
           reasoning: { mode: "unchanged", value: "", byteLen: 0, hash: "811c9dc5" },
         });
         const app = testApp({ api, snapshot: running, session });

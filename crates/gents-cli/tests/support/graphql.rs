@@ -244,8 +244,17 @@ pub fn first_graphql_row<'a>(response: &'a Value, field: &str) -> Result<&'a Val
 }
 
 pub fn doc_id_from_create(response: &Value, field: &str) -> Result<String> {
+    let alternate = field
+        .strip_prefix("add_")
+        .map(|col| format!("create_{col}"))
+        .or_else(|| field.strip_prefix("create_").map(|col| format!("add_{col}")));
     response
         .pointer(&format!("/data/{field}/0/_docID"))
+        .or_else(|| {
+            alternate
+                .as_deref()
+                .and_then(|alt| response.pointer(&format!("/data/{alt}/0/_docID")))
+        })
         .and_then(Value::as_str)
         .map(ToOwned::to_owned)
         .with_context(|| format!("missing _docID in {field} response: {response}"))

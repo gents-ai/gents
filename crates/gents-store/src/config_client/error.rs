@@ -592,6 +592,9 @@ impl ConfigClientError {
             Self::RelationshipNotManaged(_) | Self::SubscriptionRevoked => true,
             Self::EmbeddedGraphqlErrors { errors } => errors.iter().any(|error| {
                 error.code() == Some(gents_protocol::database_error::PERMISSION_DENIED_CODE)
+                    || gents_protocol::database_error::is_nac_permission_denied_message(
+                        &error.message,
+                    )
             }),
             Self::NodePermissionStatus { status, .. }
             | Self::HttpOperationStatus { status, .. }

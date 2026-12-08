@@ -102,6 +102,10 @@ fn lexical_normalize(path: &Path) -> PathBuf {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
+    a.as_os_str() == b.as_os_str()
+}
+
+fn same_desktop_home(a: &Path, b: &Path) -> bool {
     if a == b || lexical_normalize(a) == lexical_normalize(b) {
         return true;
     }
@@ -195,7 +199,7 @@ fn inspect_symlink(inputs: &LinkInputs, link: &SymlinkFacts) -> LinkState {
 
     if let MarkerRead::Supported(other) = &link.target_marker {
         if same_path(&other.link.path, &inputs.link_path)
-            && !same_path(&other.desktop_home, &inputs.desktop_home)
+            && !same_desktop_home(&other.desktop_home, &inputs.desktop_home)
         {
             return LinkState::OtherInstall;
         }
@@ -341,11 +345,11 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_marker_is_no_marker_for_an_absent_link() {
+    fn corrupt_marker_is_unreadable_for_an_absent_link() {
         let corrupt = parse_marker("{ not json");
         assert_eq!(
             inspect(&inputs(corrupt, LinkFacts::Absent)),
-            LinkState::Absent
+            LinkState::MarkerUnreadable
         );
     }
 
@@ -479,13 +483,13 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_marker_leaves_the_link_adoptable_only_by_exact_target() {
+    fn corrupt_marker_blocks_adoption_and_reports_unreadable() {
         let corrupt = parse_marker("{\"schema\": ");
         let exact = inputs(
             corrupt.clone(),
             symlink_facts(Path::new(EXPECTED), true, InstallOwner::Manual),
         );
-        assert_eq!(inspect(&exact), LinkState::AdoptableLink);
+        assert_eq!(inspect(&exact), LinkState::MarkerUnreadable);
 
         let other = inputs(
             corrupt,
@@ -495,7 +499,7 @@ mod tests {
                 InstallOwner::Manual,
             ),
         );
-        assert_eq!(inspect(&other), foreign_user());
+        assert_eq!(inspect(&other), LinkState::MarkerUnreadable);
     }
 
     #[test]

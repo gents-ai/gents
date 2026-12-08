@@ -361,13 +361,13 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
         let segment_doc_id = segment_response
             .data
             .as_ref()
-            .and_then(|data| data.get("add_AgentOutputSegment"))
+            .and_then(|data| data.get("create_AgentOutputSegment"))
             .and_then(|rows| rows.as_array())
             .and_then(|rows| rows.first())
             .and_then(|row| row.get("_docID"))
             .and_then(Value::as_str)
             .map(str::to_string)
-            .expect("pinned add_AgentOutputSegment response shape");
+            .expect("pinned create_AgentOutputSegment response shape");
         let close_doc_id = segment_doc_id;
         let message = gents_protocol::output::TranscriptMessage {
             native_request_id: None,
@@ -409,13 +409,13 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
             message_response
                 .data
                 .as_ref()
-                .and_then(|data| data.get("add_AgentMessage"))
+                .and_then(|data| data.get("create_AgentMessage"))
                 .and_then(|rows| rows.as_array())
                 .and_then(|rows| rows.first())
                 .and_then(|row| row.get("_docID"))
                 .and_then(Value::as_str)
                 .is_some(),
-            "pinned add_AgentMessage response shape: {:?}",
+            "pinned create_AgentMessage response shape: {:?}",
             message_response.data
         );
     }

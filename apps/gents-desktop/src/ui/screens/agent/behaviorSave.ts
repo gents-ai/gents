@@ -75,7 +75,9 @@ export async function writeAgentDraft({
     inference_profile_id: next.inferenceProfileId,
     ...(draftMode ? {} : { enabled: agent.enabled }),
     tags: next.tags.length ? next.tags : null,
-    request_workers: next.requestWorkers.trim() ? Number(next.requestWorkers.trim()) : null,
+    request_workers: next.requestWorkers.trim()
+      ? Number(next.requestWorkers.trim())
+      : null,
     created_at: agent.createdAt,
   };
   const before = target ? contextFields(target) : null;

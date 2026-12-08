@@ -218,7 +218,6 @@ fn serve() -> Result<()> {
         }
     }
     drop(conversation);
-    drop(emit);
     drop(outgoing);
     let _ = writer.join();
     for call in calls.try_iter() {

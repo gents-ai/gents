@@ -48,7 +48,9 @@ export const someNames = (names: string[], shown = 3) =>
 const MAX_REQUEST_WORKERS = 256;
 
 function validRequestWorkers(text: string) {
-  return /^\d{1,9}$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_REQUEST_WORKERS;
+  return (
+    /^\d{1,9}$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_REQUEST_WORKERS
+  );
 }
 
 export function freshName(deployment: NodeView, base: string) {
