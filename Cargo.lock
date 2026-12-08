@@ -6903,9 +6903,11 @@ dependencies = [
 name = "gents-shell"
 version = "1.0.0-rc4"
 dependencies = [
+ "gents-lean-contract",
  "pulldown-cmark",
  "rapidhash",
  "ratatui",
+ "serde_json",
  "sha2 0.10.9",
  "tui-test-rs",
 ]

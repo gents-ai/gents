@@ -288,6 +288,7 @@ pub fn changes() -> Vec<ChatLine> {
             diff.to_string(),
         )),
         under: None,
+        request: None,
     };
     vec![
         edit(
@@ -487,6 +488,7 @@ fn chat_lines(chat: Chat) -> Vec<ChatLine> {
             item: None,
             change: None,
             under: None,
+            request: None,
         })
         .collect()
 }
@@ -554,6 +556,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                     item: None,
                     change: None,
                     under: None,
+                    request: None,
                 };
                 updates.push(Update::Item {
                     session: session.clone(),
@@ -588,6 +591,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                         item: None,
                         change: None,
                         under: None,
+                        request: None,
                     },
                 },
             ]

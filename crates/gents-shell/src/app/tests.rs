@@ -585,6 +585,7 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         item: None,
         change: None,
         under: None,
+        request: None,
     }];
     let rows: Vec<String> = tab
         .wrapped_rows(40)
@@ -2636,6 +2637,7 @@ fn said(text: &str, tone: Tone, item: &str) -> ChatLine {
         item: Some(item.to_string()),
         change: None,
         under: None,
+        request: None,
     }
 }
 
@@ -3002,6 +3004,7 @@ fn wrapped_rows_follow_a_changed_line_and_width() {
         item: None,
         change: None,
         under: None,
+        request: None,
     }];
     let rows = |tab: &Tab, width| -> Vec<String> {
         tab.wrapped_rows(width)

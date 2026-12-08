@@ -484,6 +484,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                request: None,
             })
             .collect();
         tab
@@ -505,6 +506,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            request: None,
         }];
         let s = screen(&app);
         let (y, x) = find(&s, "first line").expect("the bubble");
@@ -608,6 +610,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                request: None,
             })
             .collect();
         app
@@ -755,6 +758,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            request: None,
         }];
         let rows = rows_at(&tab, 56);
         assert!(rows.len() > 1);
@@ -1053,6 +1057,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                request: None,
             })
             .collect();
         tab
@@ -1215,6 +1220,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            request: None,
         };
         tab.lines = vec![
             line("one\ntwo three", Tone::Reply),

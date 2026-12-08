@@ -511,6 +511,7 @@ fn tool_lines(
             item: Some(format!("{id}/{n}")),
             change: None,
             under: None,
+            request: None,
         };
         return match changed {
             Some(changes) => changes
@@ -702,6 +703,7 @@ fn shown_line(text: String, tone: Tone, item: String) -> ChatLine {
         item: Some(item),
         change: None,
         under: None,
+        request: None,
     }
 }
 

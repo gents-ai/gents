@@ -24,6 +24,23 @@ pub struct ChatLine {
     pub change: Option<Change>,
     /// The item this line opens under: it shows only while the tab has that item open.
     pub under: Option<String>,
+    /// The request whose message the line shows: it takes the place of this shell's own line
+    /// for that request.
+    pub request: Option<String>,
+}
+
+/// The item of this shell's own line for the message it sent as `request`, until the session's
+/// row for that request takes its place.
+pub(super) fn own_item(request: &str) -> String {
+    format!("{OWN}{request}")
+}
+
+const OWN: &str = "sent:";
+
+fn is_own(line: &ChatLine) -> bool {
+    line.item
+        .as_deref()
+        .is_some_and(|item| item.starts_with(OWN))
 }
 
 pub(super) fn blank() -> ChatLine {
@@ -33,6 +50,7 @@ pub(super) fn blank() -> ChatLine {
         item: None,
         change: None,
         under: None,
+        request: None,
     }
 }
 
@@ -316,16 +334,23 @@ impl Tab {
         })
     }
 
-    /// An unseen item adds its line and a blank: under the item it opens under, after the lines
-    /// already there, or else at the end. A seen one replaces its line.
+    /// Lean `ClientOptimisticSend.land`. A seen item replaces its line, and the session's row of
+    /// a message this shell sent replaces its own line, in place. An unseen item adds its line and
+    /// a blank: under the item it opens under, after the lines already there, or else before the
+    /// own lines that end the tab.
     pub(super) fn put(&mut self, line: ChatLine) {
-        if let Some(index) = line.item.as_deref().and_then(|item| self.item_line(item)) {
+        let seen = line.item.as_deref().and_then(|item| self.item_line(item));
+        let own = || {
+            let request = line.request.as_deref()?;
+            self.item_line(&own_item(request))
+        };
+        if let Some(index) = seen.or_else(own) {
             self.lines[index] = line;
             return;
         }
         let parent = line.under.as_deref();
         let opener = parent.and_then(|parent| self.item_line(parent));
-        let at = opener.map_or(self.lines.len(), |opener| {
+        let at = opener.map_or(self.waiting_from(), |opener| {
             let under = |shown: &ChatLine| *shown == blank() || shown.under.as_deref() == parent;
             let past = self.lines[opener + 1..]
                 .iter()
@@ -333,6 +358,32 @@ impl Tab {
             opener + 1 + past.count()
         });
         self.lines.splice(at..at, [line, blank()]);
+    }
+
+    /// Where the own lines that end the tab begin, each with its blank.
+    fn waiting_from(&self) -> usize {
+        let mut at = self.lines.len();
+        while at >= 2 && self.lines[at - 1] == blank() && is_own(&self.lines[at - 2]) {
+            at -= 2;
+        }
+        at
+    }
+
+    /// Lean `ClientOptimisticSend.reopen`: the session's lines, then each own line they hold no
+    /// row for, in order.
+    pub(super) fn reopen(&mut self, lines: Vec<ChatLine>) {
+        let held = |own: &ChatLine| {
+            let rows = lines.iter().filter_map(|row| row.request.as_deref());
+            rows.map(own_item)
+                .any(|item| own.item.as_ref() == Some(&item))
+        };
+        let waiting: Vec<ChatLine> = std::mem::take(&mut self.lines)
+            .into_iter()
+            .filter(|line| is_own(line) && !held(line))
+            .collect();
+        self.lines = lines;
+        self.lines
+            .extend(waiting.into_iter().flat_map(|line| [line, blank()]));
     }
 
     /// The selected row stays selected while it is listed, else its position is kept in range.
@@ -530,6 +581,7 @@ pub fn sample_chat() -> Vec<ChatLine> {
                 item: None,
                 change: None,
                 under: None,
+                request: None,
             })
             .collect()
     };

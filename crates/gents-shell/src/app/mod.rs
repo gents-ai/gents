@@ -10,6 +10,7 @@ mod picks;
 mod prompt;
 pub mod search;
 pub(crate) mod selection;
+pub mod sent;
 pub mod setup;
 mod table;
 pub mod transcript;
@@ -521,6 +522,7 @@ impl App {
                 item: Some(item),
                 change: None,
                 under: None,
+                request: None,
             }),
         }
     }
@@ -676,7 +678,7 @@ impl App {
         let Some(tab) = self.showing(session) else {
             return;
         };
-        tab.lines = lines;
+        tab.reopen(lines);
         // The source tells the prompts again after each open.
         tab.prompts.clear();
         // Opening left an empty tab in input mode; a user who has acted since keeps their mode.

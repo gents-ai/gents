@@ -75,6 +75,7 @@ pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
         item: Some(item.to_string()),
         change: None,
         under: None,
+        request: None,
     }
 }
 
@@ -85,6 +86,7 @@ fn blank() -> ChatLine {
         item: None,
         change: None,
         under: None,
+        request: None,
     }
 }
 

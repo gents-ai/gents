@@ -1,0 +1,320 @@
+use std::time::{Duration, Instant};
+
+/// The client deadline of one send (Lean `ClientOptimisticSend.timeout`), the desktop's
+/// `CHAT_SEND_DEADLINE_MS`.
+pub const SEND_DEADLINE: Duration = Duration::from_secs(30);
+
+/// Lean `ClientOptimisticSend.Status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Pending,
+    Confirmed,
+    Failed,
+    Discarded,
+}
+
+/// Lean `ClientOptimisticSend.ViewToken`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Sending,
+    Delivered,
+    Failed,
+    Hidden,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct View {
+    pub shown: Shown,
+    pub retry: bool,
+    pub discard: bool,
+}
+
+/// Lean `ClientOptimisticSend.view` of a chat send: the shell sends no mailbox answer here and
+/// observes no refusal of this client, so every failure keeps Retry.
+pub fn view(status: Status) -> View {
+    let (shown, retry, discard) = match status {
+        Status::Pending => (Shown::Sending, false, false),
+        Status::Confirmed => (Shown::Delivered, false, false),
+        Status::Failed => (Shown::Failed, true, true),
+        Status::Discarded => (Shown::Hidden, false, false),
+    };
+    View {
+        shown,
+        retry,
+        discard,
+    }
+}
+
+/// Lean `ClientOptimisticSend.ownLine`: what the shell's own line for a message shows, until
+/// the session's row for it is `published`.
+pub fn own_line(status: Status, published: bool) -> Option<Shown> {
+    match view(status).shown {
+        _ if published => None,
+        Shown::Hidden => None,
+        shown => Some(shown),
+    }
+}
+
+/// One message this shell sent (Lean `ClientOptimisticSend.Message`), kept while it may still
+/// fail: its tab, the agent and text Retry sends again, and the identity it sends them under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    pub request: String,
+    pub tab: u64,
+    pub agent: String,
+    pub text: String,
+    pub status: Status,
+    /// When a pending send with no reply fails.
+    until: Instant,
+}
+
+impl Sent {
+    /// Lean `compose`.
+    pub fn compose(request: String, tab: u64, agent: String, text: String, now: Instant) -> Sent {
+        Sent {
+            request,
+            tab,
+            agent,
+            text,
+            status: Status::Pending,
+            until: now + SEND_DEADLINE,
+        }
+    }
+
+    /// Lean `Message.payload`: the shell still holds what Retry would send.
+    pub fn payload(&self) -> bool {
+        matches!(self.status, Status::Pending | Status::Failed)
+    }
+
+    /// Lean `receive`.
+    pub fn reply(&mut self, ok: bool) {
+        self.status = match (ok, self.status) {
+            (true, Status::Discarded) => Status::Discarded,
+            (true, _) => Status::Confirmed,
+            (false, Status::Pending) => Status::Failed,
+            (false, status) => status,
+        };
+    }
+
+    /// Lean `timeout`, once `now` is past the deadline.
+    pub fn tick(&mut self, now: Instant) {
+        if self.status == Status::Pending && now >= self.until {
+            self.status = Status::Failed;
+        }
+    }
+
+    /// Lean `retry`: whether to send the same payload again under the same identity.
+    pub fn retry(&mut self, now: Instant) -> bool {
+        let failed = self.status == Status::Failed;
+        if failed {
+            self.status = Status::Pending;
+            self.until = now + SEND_DEADLINE;
+        }
+        failed
+    }
+
+    /// Lean `discard`.
+    pub fn discard(&mut self) -> bool {
+        let failed = self.status == Status::Failed;
+        if failed {
+            self.status = Status::Discarded;
+        }
+        failed
+    }
+
+    /// Lean `observe`: the session holds the message's identity.
+    pub fn observe(&mut self) {
+        if self.status == Status::Failed {
+            self.status = Status::Confirmed;
+        }
+    }
+}
+
+#[cfg(test)]
+mod conformance {
+    use serde_json::Value;
+
+    use super::*;
+    use crate::app::transcript::{blank, own_item, ChatLine, Tab};
+    use crate::sample::Tone;
+
+    fn cases() -> Value {
+        let output = gents_lean_contract::run_prepared_generator(
+            &gents_lean_contract::proofs_dir().unwrap(),
+            "Proofs.Conformance.ClientOptimisticSend:olean",
+            "Proofs/Conformance/ClientOptimisticSend.lean",
+        )
+        .unwrap();
+        serde_json::from_str(&output).unwrap()
+    }
+
+    fn status(token: &str) -> Status {
+        match token {
+            "pending" => Status::Pending,
+            "confirmed" => Status::Confirmed,
+            "failed" => Status::Failed,
+            "discarded" => Status::Discarded,
+            other => panic!("unmodeled status {other}"),
+        }
+    }
+
+    fn token(status: Status) -> &'static str {
+        match status {
+            Status::Pending => "pending",
+            Status::Confirmed => "confirmed",
+            Status::Failed => "failed",
+            Status::Discarded => "discarded",
+        }
+    }
+
+    fn shown(shown: Shown) -> &'static str {
+        match shown {
+            Shown::Sending => "sending",
+            Shown::Delivered => "delivered",
+            Shown::Failed => "failed",
+            Shown::Hidden => "hidden",
+        }
+    }
+
+    /// A model line as the tab holds it: an own line under its item, the session's row of a
+    /// message with its request, any other row by its own item.
+    fn line(case: &Value) -> ChatLine {
+        let (id, text) = (&case["id"], case["text"].to_string());
+        let (item, tone, request) = match case["kind"].as_str().unwrap() {
+            "own" => (own_item(&id.to_string()), Tone::You, None),
+            "row" => (format!("m{id}"), Tone::You, Some(id.to_string())),
+            _ => (format!("o{id}"), Tone::Reply, None),
+        };
+        ChatLine {
+            text,
+            tone,
+            item: Some(item),
+            change: None,
+            under: None,
+            request,
+        }
+    }
+
+    fn lines(case: &Value) -> Vec<ChatLine> {
+        let lines = case.as_array().unwrap().iter().map(line);
+        lines.flat_map(|line| [line, blank()]).collect()
+    }
+
+    fn tab(lines: Vec<ChatLine>) -> Tab {
+        Tab {
+            lines,
+            ..Tab::new_session()
+        }
+    }
+
+    /// The model's runtime and transport around one `Sent`: each create waits on the wire until
+    /// the trace commits, refuses or drops it, and each reply until it is received or lost. The
+    /// clock moves only at the trace's deadlines.
+    fn replay(trace: &Value) {
+        let mut now = Instant::now();
+        let (mut sent, mut wire, mut replies) = (None::<Sent>, 0, Vec::new());
+        let actions = trace["actions"].as_array().unwrap();
+        for (index, action) in actions.iter().enumerate() {
+            let ok = action["ok"].as_bool();
+            let mut take = || {
+                let at = replies.iter().position(|reply| Some(*reply) == ok).unwrap();
+                replies.remove(at)
+            };
+            match action["kind"].as_str().unwrap() {
+                "compose" => {
+                    let compose =
+                        Sent::compose(String::new(), 0, String::new(), String::new(), now);
+                    sent = Some(compose);
+                    wire += 1;
+                }
+                "commit" => {
+                    wire -= 1;
+                    replies.push(true);
+                }
+                "refuse" | "drop" => {
+                    wire -= 1;
+                    replies.push(false);
+                }
+                "loseReply" => {
+                    take();
+                }
+                "receive" => {
+                    let reply = take();
+                    sent.as_mut().unwrap().reply(reply);
+                }
+                "timeout" => {
+                    now += SEND_DEADLINE;
+                    sent.as_mut().unwrap().tick(now);
+                }
+                "retry" => {
+                    assert!(sent.as_mut().unwrap().retry(now));
+                    wire += 1;
+                }
+                "discard" => assert!(sent.as_mut().unwrap().discard()),
+                "observe" => sent.as_mut().unwrap().observe(),
+                other => panic!("unmodeled action {other}"),
+            }
+            let sent = sent.as_ref().unwrap();
+            let after = &trace["after"][index];
+            let shown = serde_json::json!({
+                "status": token(sent.status),
+                "payload": sent.payload(),
+                "wire": wire,
+                "retryOffered": view(sent.status).retry,
+            });
+            let expected = serde_json::json!({
+                "status": after["status"],
+                "payload": after["payload"],
+                "wire": after["wire"],
+                "retryOffered": after["retryOffered"],
+            });
+            assert_eq!(shown, expected, "{}", Value::from(&actions[..=index]));
+        }
+    }
+
+    #[test]
+    fn the_shell_decides_its_sends_as_the_lean_optimistic_send_owner() {
+        let cases = cases();
+        let views = cases["views"].as_array().unwrap();
+        let chat = |case: &&Value| case["mailbox"] == false && case["refused"] == false;
+        let chat: Vec<_> = views.iter().filter(chat).collect();
+        assert_eq!(chat.len(), 4);
+        for case in chat {
+            let shown_view = view(status(case["status"].as_str().unwrap()));
+            assert_eq!(shown(shown_view.shown), case["view"], "{case}");
+            assert_eq!(shown_view.retry, case["retry"], "{case}");
+            assert_eq!(shown_view.discard, case["discard"], "{case}");
+        }
+
+        let own_lines = cases["ownLines"].as_array().unwrap();
+        assert_eq!(own_lines.len(), 8);
+        for case in own_lines {
+            let status = status(case["status"].as_str().unwrap());
+            let drawn = own_line(status, case["published"].as_bool().unwrap());
+            assert_eq!(drawn.map(shown), case["line"].as_str(), "{case}");
+        }
+
+        let traces = cases["traces"].as_array().unwrap();
+        assert!(traces.len() > 100);
+        for trace in traces {
+            replay(trace);
+        }
+
+        let lands = cases["lands"].as_array().unwrap();
+        assert!(lands.len() > 100);
+        for case in lands {
+            let mut shown = tab(lines(&case["lines"]));
+            let landed = lines(&serde_json::json!([case["line"]])).remove(0);
+            shown.put(landed);
+            assert_eq!(shown.lines, lines(&case["after"]), "{case}");
+        }
+
+        let reopens = cases["reopens"].as_array().unwrap();
+        assert!(reopens.len() > 100);
+        for case in reopens {
+            let mut shown = tab(lines(&case["lines"]));
+            shown.reopen(lines(&case["rows"]));
+            assert_eq!(shown.lines, lines(&case["after"]), "{case}");
+        }
+    }
+}

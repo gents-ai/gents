@@ -221,6 +221,7 @@ pub fn numbered(count: usize) -> Vec<ChatLine> {
             item: None,
             change: None,
             under: None,
+            request: None,
         })
         .collect()
 }
