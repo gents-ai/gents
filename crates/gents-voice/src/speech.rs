@@ -96,10 +96,10 @@ impl Services {
             let (pairs, rest) = bytes.as_chunks::<2>();
             for pair in pairs {
                 piece.push(i16::from_le_bytes(*pair));
-                if piece.len() >= PIECE {
-                    if pieces.send(std::mem::replace(&mut piece, Vec::with_capacity(PIECE))).await.is_err() {
-                        return Ok(());
-                    }
+                if piece.len() >= PIECE
+                    && pieces.send(std::mem::replace(&mut piece, Vec::with_capacity(PIECE))).await.is_err()
+                {
+                    return Ok(());
                 }
             }
             odd = rest.first().copied();
