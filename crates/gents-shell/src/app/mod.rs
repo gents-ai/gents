@@ -10,7 +10,7 @@ mod picks;
 mod prompt;
 pub mod search;
 pub(crate) mod selection;
-pub mod sent;
+pub(crate) mod sent;
 pub mod setup;
 mod table;
 pub mod transcript;
@@ -446,7 +446,6 @@ impl App {
             }
             Update::Item { session, line } => {
                 let file = self.selected_file();
-                self.observe(std::slice::from_ref(&line));
                 if let Some(tab) = self.showing(&session) {
                     tab.put(line);
                 }
@@ -704,7 +703,6 @@ impl App {
     }
 
     fn opened(&mut self, session: &str, lines: Vec<ChatLine>) {
-        self.observe(&lines);
         let Some(tab) = self.showing(session) else {
             return;
         };

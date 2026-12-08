@@ -7,7 +7,7 @@ use crate::source::{Ending, Intent};
 
 /// The client deadline of one send (Lean `ClientOptimisticSend.timeout`), the desktop's
 /// `CHAT_SEND_DEADLINE_MS`.
-pub const SEND_DEADLINE: Duration = Duration::from_secs(30);
+pub(crate) const SEND_DEADLINE: Duration = Duration::from_secs(30);
 
 /// How an own line says its message was not sent, and the keys that act on it.
 pub(super) const UNSENT: &str = "not sent   /retry   /discard";
@@ -16,7 +16,7 @@ const NOTHING_UNSENT: &str = "no unsent message in this tab";
 
 /// Lean `ClientOptimisticSend.Status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
+pub(crate) enum Status {
     Pending,
     Confirmed,
     Failed,
@@ -25,7 +25,7 @@ pub enum Status {
 
 /// Lean `ClientOptimisticSend.ViewToken`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shown {
+pub(crate) enum Shown {
     Sending,
     Delivered,
     Failed,
@@ -33,15 +33,15 @@ pub enum Shown {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct View {
-    pub shown: Shown,
-    pub retry: bool,
-    pub discard: bool,
+pub(crate) struct View {
+    pub(crate) shown: Shown,
+    pub(crate) retry: bool,
+    pub(crate) discard: bool,
 }
 
 /// Lean `ClientOptimisticSend.view` of a chat send: the shell sends no mailbox answer here and
 /// observes no refusal of this client, so every failure keeps Retry.
-pub fn view(status: Status) -> View {
+pub(crate) fn view(status: Status) -> View {
     let (shown, retry, discard) = match status {
         Status::Pending => (Shown::Sending, false, false),
         Status::Confirmed => (Shown::Delivered, false, false),
@@ -57,14 +57,14 @@ pub fn view(status: Status) -> View {
 
 /// Lean `ClientOptimisticSend.Drawn`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Drawn {
+pub(crate) enum Drawn {
     View(Shown),
     Ended(Ending),
 }
 
 /// Lean `ClientOptimisticSend.ownLine`: what the shell's own line for a message shows, until
 /// the session's row for it is `published`, or once its request `ended` unclaimed.
-pub fn own_line(status: Status, published: bool, ended: Option<Ending>) -> Option<Drawn> {
+pub(crate) fn own_line(status: Status, published: bool, ended: Option<Ending>) -> Option<Drawn> {
     match (published, status, ended) {
         (true, ..) | (_, Status::Discarded, _) | (_, _, Some(Ending::Replaced)) => None,
         (false, _, Some(ending)) => Some(Drawn::Ended(ending)),
@@ -84,26 +84,32 @@ fn ended_mark(ending: Ending) -> &'static str {
 
 /// Lean `ClientOptimisticSend.working`: a tab shows its agent working while it follows a turn
 /// or a message it sent is pending.
-pub fn working(turn: bool, statuses: impl IntoIterator<Item = Status>) -> bool {
+pub(crate) fn working(turn: bool, statuses: impl IntoIterator<Item = Status>) -> bool {
     turn || statuses.into_iter().any(|status| status == Status::Pending)
 }
 
 /// One message this shell sent (Lean `ClientOptimisticSend.Message`), kept while it may still
 /// fail: its tab, the agent and text Retry sends again, and the identity it sends them under.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sent {
-    pub request: String,
-    pub tab: u64,
-    pub agent: String,
-    pub text: String,
-    pub status: Status,
+pub(crate) struct Sent {
+    pub(crate) request: String,
+    pub(crate) tab: u64,
+    pub(crate) agent: String,
+    pub(crate) text: String,
+    pub(crate) status: Status,
     /// When a pending send with no reply fails.
     until: Instant,
 }
 
 impl Sent {
     /// Lean `compose`.
-    pub fn compose(request: String, tab: u64, agent: String, text: String, now: Instant) -> Sent {
+    pub(crate) fn compose(
+        request: String,
+        tab: u64,
+        agent: String,
+        text: String,
+        now: Instant,
+    ) -> Sent {
         Sent {
             request,
             tab,
@@ -115,12 +121,12 @@ impl Sent {
     }
 
     /// Lean `Message.payload`: the shell still holds what Retry would send.
-    pub fn payload(&self) -> bool {
+    pub(crate) fn payload(&self) -> bool {
         matches!(self.status, Status::Pending | Status::Failed)
     }
 
     /// Lean `receive`.
-    pub fn reply(&mut self, ok: bool) {
+    pub(crate) fn reply(&mut self, ok: bool) {
         self.status = match (ok, self.status) {
             (true, Status::Discarded) => Status::Discarded,
             (true, _) => Status::Confirmed,
@@ -130,35 +136,24 @@ impl Sent {
     }
 
     /// Lean `timeout`, once `now` is past the deadline.
-    pub fn tick(&mut self, now: Instant) {
+    pub(crate) fn tick(&mut self, now: Instant) {
         if self.status == Status::Pending && now >= self.until {
             self.status = Status::Failed;
         }
     }
 
-    /// Lean `retry`: whether to send the same payload again under the same identity.
-    pub fn retry(&mut self, now: Instant) -> bool {
-        let failed = self.status == Status::Failed;
-        if failed {
+    /// Lean `retry`: the same payload again under the same identity.
+    pub(crate) fn retry(&mut self, now: Instant) {
+        if self.status == Status::Failed {
             self.status = Status::Pending;
             self.until = now + SEND_DEADLINE;
         }
-        failed
     }
 
     /// Lean `discard`.
-    pub fn discard(&mut self) -> bool {
-        let failed = self.status == Status::Failed;
-        if failed {
-            self.status = Status::Discarded;
-        }
-        failed
-    }
-
-    /// Lean `observe`: the session holds the message's identity.
-    pub fn observe(&mut self) {
+    pub(crate) fn discard(&mut self) {
         if self.status == Status::Failed {
-            self.status = Status::Confirmed;
+            self.status = Status::Discarded;
         }
     }
 }
@@ -201,7 +196,7 @@ impl App {
     }
 
     /// Whether a message waits on its reply, so the deadline needs a clock.
-    pub fn waiting(&self) -> bool {
+    pub(crate) fn waiting(&self) -> bool {
         self.sent.iter().any(|sent| sent.status == Status::Pending)
     }
 
@@ -317,17 +312,9 @@ impl App {
         }
     }
 
-    /// Lean `observe`: the session's `rows` hold these messages.
-    pub(super) fn observe(&mut self, rows: &[ChatLine]) {
-        let held = |sent: &&mut Sent| {
-            let request = Some(&sent.request);
-            rows.iter().any(|row| row.request.as_ref() == request)
-        };
-        self.sent.iter_mut().filter(held).for_each(Sent::observe);
-    }
-
     /// Draws each sent message's own line as Lean `ownLine` says, and forgets the messages that
-    /// can no longer fail or whose own line is gone.
+    /// can no longer fail or whose own line is gone: Lean `observe`, since the session's row of
+    /// a message takes the place of its own line (`Tab::put`, `Tab::reopen`).
     pub(super) fn settle(&mut self) {
         let tabs = &mut self.tabs;
         self.sent.retain(|sent| {
@@ -440,7 +427,9 @@ mod conformance {
 
     /// The model's runtime and transport around one `Sent`: each create waits on the wire until
     /// the trace commits, refuses or drops it, and each reply until it is received or lost. The
-    /// clock moves only at the trace's deadlines.
+    /// clock moves only at the trace's deadlines. At `observe` the session's row takes the place
+    /// of the own line and `settle` forgets the message, which Lean shows as confirmed with no
+    /// payload: no later reply reaches it.
     fn replay(trace: &Value) {
         let mut now = Instant::now();
         let (mut sent, mut wire, mut replies) = (None::<Sent>, 0, Vec::new());
@@ -471,27 +460,29 @@ mod conformance {
                 }
                 "receive" => {
                     let reply = take();
-                    sent.as_mut().unwrap().reply(reply);
+                    if let Some(sent) = sent.as_mut() {
+                        sent.reply(reply);
+                    }
                 }
                 "timeout" => {
                     now += SEND_DEADLINE;
                     sent.as_mut().unwrap().tick(now);
                 }
                 "retry" => {
-                    assert!(sent.as_mut().unwrap().retry(now));
+                    sent.as_mut().unwrap().retry(now);
                     wire += 1;
                 }
-                "discard" => assert!(sent.as_mut().unwrap().discard()),
-                "observe" => sent.as_mut().unwrap().observe(),
+                "discard" => sent.as_mut().unwrap().discard(),
+                "observe" => sent = None,
                 other => panic!("unmodeled action {other}"),
             }
-            let sent = sent.as_ref().unwrap();
+            let status = sent.as_ref().map_or(Status::Confirmed, |sent| sent.status);
             let after = &trace["after"][index];
             let shown = serde_json::json!({
-                "status": token(sent.status),
-                "payload": sent.payload(),
+                "status": token(status),
+                "payload": sent.as_ref().is_some_and(Sent::payload),
                 "wire": wire,
-                "retryOffered": view(sent.status).retry,
+                "retryOffered": view(status).retry,
             });
             let expected = serde_json::json!({
                 "status": after["status"],
