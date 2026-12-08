@@ -449,6 +449,14 @@ impl HomeDesk {
         Ok(Standing { active, height })
     }
 
+    /// Where this device stands once a term switch in progress, such as the
+    /// demotion of a device that started active in a superseded term, has
+    /// finished.
+    pub async fn settled_standing(&self) -> Result<Standing> {
+        let _switching = self.switching.lock().await;
+        self.standing().await
+    }
+
     /// This device's approval of `change`, by its running node.
     pub async fn approve_term(
         &self,

@@ -910,7 +910,7 @@ async fn serve_foreground(
             gents_store::local::document_acp::HomeDesk,
         >(&node);
         #[cfg(feature = "vera")]
-        let started_as_backup = match &backup_desk {
+        let mut started_as_backup = match &backup_desk {
             Some(desk) => {
                 !desk
                     .standing()
@@ -923,9 +923,18 @@ async fn serve_foreground(
         #[cfg(not(feature = "vera"))]
         let started_as_backup = false;
         if !started_as_backup {
-            gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
-                .await
-                .context("claiming the readiness this home's previous process left behind")?;
+            let claimed =
+                gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
+                    .await
+                    .context("claiming the readiness this home's previous process left behind");
+            match claimed {
+                Ok(()) => {}
+                #[cfg(feature = "vera")]
+                Err(_) if demoted_during_startup(backup_desk.as_deref()).await => {
+                    started_as_backup = true;
+                }
+                Err(error) => return Err(error),
+            }
         }
         client_access_ready.store(true, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "test-fixtures")]
@@ -935,13 +944,29 @@ async fn serve_foreground(
             .await
             .context("reading client route collection versions after migrations")?;
         replicated_schema.set(schema).ok();
-        let enrollment_network = gents_p2p::p2p_reconcile::ensure_enrollment_network(
+        let ensured = gents_p2p::p2p_reconcile::ensure_enrollment_network(
             &node,
             identity.as_ref(),
             &node_name,
         )
-        .await
-        .context("ensuring authenticated enrollment network")?;
+        .await;
+        let enrollment_network = match ensured {
+            Ok(network) => network,
+            #[cfg(feature = "vera")]
+            Err(_)
+                if !started_as_backup && demoted_during_startup(backup_desk.as_deref()).await =>
+            {
+                started_as_backup = true;
+                gents_p2p::p2p_reconcile::ensure_enrollment_network(
+                    &node,
+                    identity.as_ref(),
+                    &node_name,
+                )
+                .await
+                .context("ensuring authenticated enrollment network")?
+            }
+            Err(error) => return Err(error).context("ensuring authenticated enrollment network"),
+        };
         owner_staged.serve(&node, identity.clone());
         *enrollment_decisions.write().await = Some(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
@@ -1661,6 +1686,24 @@ struct BackupStandby<'a> {
     shutdown_rx: watch::Receiver<bool>,
     /// Whether this process reported its readiness already: it reports once.
     reported: bool,
+}
+
+/// Whether this device of a shared home started active and was demoted while
+/// it started: its node learned that another device holds a later term and
+/// stopped to follow it, so a startup write that failed meanwhile is not a
+/// failure of the home, and the device goes on as a backup.
+#[cfg(feature = "vera")]
+async fn demoted_during_startup(desk: Option<&gents_store::local::document_acp::HomeDesk>) -> bool {
+    let Some(desk) = desk else {
+        return false;
+    };
+    match desk.settled_standing().await {
+        Ok(standing) => !standing.active,
+        Err(error) => {
+            tracing::warn!(%error, "could not read this device's standing after a failed startup write");
+            false
+        }
+    }
 }
 
 /// Until this device of a shared home runs the agent (`Ok(true)`) or shuts

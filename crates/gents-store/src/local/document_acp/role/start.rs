@@ -70,8 +70,7 @@ pub(crate) async fn settle_refused(
         return Ok(false);
     };
     let (mut start, mut holder) = outcome(error);
-    if start == Start::Other && recorded == super::Part::Active && pending == super::Pending::None
-    {
+    if start == Start::Other && recorded == super::Part::Active && pending == super::Pending::None {
         if let Some(later) = learned_holder(data, key, node).await {
             (start, holder) = (Start::Superseded, Some(later));
         }
@@ -158,7 +157,11 @@ async fn resumed(
 /// active with no switch pending it announced no handover and did not last
 /// run as a backup, or its start would have been refused for that, so the
 /// call changes nothing else.
-async fn learned_holder(data: &Path, key: &StoreKey, node: &Arc<dyn NodeIdentity>) -> Option<String> {
+async fn learned_holder(
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Option<String> {
     let Ok(Err(error)) = resumed(data, key, node).await else {
         return None;
     };
