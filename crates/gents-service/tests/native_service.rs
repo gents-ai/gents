@@ -129,7 +129,7 @@ fn linux_unit_definition_sets_restart_policy_refusal_fences_and_private_mode() -
     assert!(definition.lines().any(|line| line == "RestartSec=2"));
     assert!(definition
         .lines()
-        .any(|line| line == "RestartPreventExitStatus=203 126 127 65 66 67 68 69 72"));
+        .any(|line| line == "RestartPreventExitStatus=203 126 127 65 66 67 68 69 72 73"));
     assert!(definition
         .lines()
         .any(|line| line == "StartLimitIntervalSec=60"));

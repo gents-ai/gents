@@ -354,7 +354,6 @@ struct ExpectedHarnessInference {
 
 fn expected_harness_inference(
     binding: &InferenceBinding,
-    trial_id: &str,
     node_did: &str,
 ) -> anyhow::Result<ExpectedHarnessInference> {
     let backend = InferenceBackend::from_value(&with_node_did(&binding.backend, node_did))
@@ -365,7 +364,7 @@ fn expected_harness_inference(
             .context("decoding frozen trial InferenceSampling")?,
         None => InferenceSampling {
             node_did: node_did.to_owned(),
-            sampling_id: format!("eval-{trial_id}"),
+            sampling_id: format!("{node_did}:default-sampling"),
             ..Default::default()
         },
     };
@@ -416,11 +415,10 @@ fn expected_harness_inference(
 pub(super) async fn is_untouched_harness_inference(
     access: &ConfigAccess,
     node_did: &str,
-    trial_id: &str,
     binding: &InferenceBinding,
     snapshot: &StageInferenceSnapshot,
 ) -> anyhow::Result<bool> {
-    let expected = expected_harness_inference(binding, trial_id, node_did)?;
+    let expected = expected_harness_inference(binding, node_did)?;
     if !targets_harness_inference(
         &expected.backend.backend_id,
         Some(&expected.profile.profile_id),

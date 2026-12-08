@@ -181,6 +181,9 @@ pub struct DocumentRuntimeOptions {
     pub(crate) router_dispatch_probe: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
     pub(crate) router_stopped_probe: Option<tokio::sync::watch::Sender<bool>>,
+    #[cfg(test)]
+    pub(crate) router_restart_policy:
+        Option<crate::runtime::agent::runtime::router::supervision::RestartPolicy>,
 }
 
 #[derive(Clone)]
@@ -241,6 +244,9 @@ pub struct Gents {
     router_dispatch_probe: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
     router_stopped_probe: Option<tokio::sync::watch::Sender<bool>>,
+    #[cfg(test)]
+    router_restart_policy:
+        Option<crate::runtime::agent::runtime::router::supervision::RestartPolicy>,
     rendered_request_capture_factory:
         Option<gents_inference::rendered_request::RenderedRequestCaptureFactory>,
     enrollment_authority:
@@ -347,6 +353,8 @@ impl Gents {
             router_dispatch_probe: options.router_dispatch_probe,
             #[cfg(test)]
             router_stopped_probe: options.router_stopped_probe,
+            #[cfg(test)]
+            router_restart_policy: options.router_restart_policy,
             // Provider calls require durable rendered input to be fact records.
             rendered_request_capture_factory: None,
             enrollment_authority: Arc::default(),
@@ -367,13 +375,15 @@ impl Gents {
         gents_store::config_client::ConfigAccess::local(self.node.clone())
     }
 
-    /// Start an operator-authorized observation of a declared pack query.
+    /// Start an operator-authorized observation of a declared pack query as
+    /// the authenticated caller DID (`ConfigAccess::local_as`).
     pub async fn watch_ux_data(
         &self,
         home: &std::path::Path,
+        access: gents_store::config_client::ConfigAccess,
         request: gents_tools::ux_data::UxDataCall,
     ) -> anyhow::Result<gents_tools::ux_data::UxDataWatch> {
-        gents_tools::ux_data::watch_local(home, self.node.clone(), request).await
+        gents_tools::ux_data::watch_local(home, self.node.clone(), access, request).await
     }
 
     pub fn inference_observations(
@@ -654,6 +664,7 @@ pub(crate) fn agent_config_from_documents(
         ),
         profile_id: Some(inference.profile.profile_id.clone()),
         agent_did: agent_config.agent_did.clone(),
+        display_name: agent_config.display_name.clone(),
         agent_identity,
         node: principal,
         backend_id: backend.backend_id,
@@ -665,6 +676,10 @@ pub(crate) fn agent_config_from_documents(
         client_version: backend.client_version,
         model_name: inference.profile.model_name.clone(),
         service_tier: inference.profile.service_tier,
+        replay_plaintext_reasoning: inference
+            .profile
+            .replay_plaintext_reasoning
+            .unwrap_or_default(),
         resolved_reasoning_efforts: inference.resolved_reasoning_efforts(),
         context_window,
         max_output_tokens,
@@ -676,6 +691,9 @@ pub(crate) fn agent_config_from_documents(
         max_request_retries,
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
+            .unwrap_or_default(),
+        message_time_mode: context
+            .and_then(|context| context.message_time_mode)
             .unwrap_or_default(),
         compaction,
         compaction_inference,

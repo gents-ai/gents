@@ -459,6 +459,11 @@ pub struct BuiltInTools {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_memory_tool: Option<bool>,
+    /// The `external_import` tool for scanning, previewing, and importing local
+    /// Claude Code, Codex, and Antigravity CLI data. Unset is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub enable_external_import_tool: Option<bool>,
     /// Node-wide schema administration, independent of config and document access.
     /// DefraDB remains the schema authorization owner. Unset is disabled.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -713,7 +718,7 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
-    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 8] = [
+    const NON_PLUGIN_DEFAULT_HIDDEN_TOOLS: [&str; 9] = [
         "config",
         "grep",
         "glob",
@@ -721,6 +726,7 @@ impl Tools {
         "sessions",
         "goal",
         "memory",
+        gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME,
         "provider_limits",
     ];
 
@@ -773,6 +779,11 @@ impl Tools {
                 .as_ref()
                 .and_then(|built_ins| built_ins.enable_memory_tool)
                 .unwrap_or(true),
+            gents_protocol::tool_names::EXTERNAL_IMPORT_TOOL_NAME => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_external_import_tool)
+                .unwrap_or(false),
             _ => false,
         }
     }

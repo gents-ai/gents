@@ -139,21 +139,19 @@ pub(crate) struct InitArgs {
     pub(crate) store_key_custody: Option<StoreKeyCustodyArg>,
     #[arg(long, value_enum, hide = true, conflicts_with = "identity_only")]
     pub(crate) document_acp: Option<DocumentAcpArg>,
-    /// Enable the sealed bulletin when creating an embedded Vera home.
-    #[arg(long, conflicts_with_all = ["identity_only", "vera_anchor", "vera_rpc_urls"])]
+    /// Enable the sealed bulletin when creating an embedded Vera home on this device alone.
+    #[arg(long, conflicts_with_all = ["identity_only", "vera_anchor", "vera_rpc_urls", "shared"])]
     pub(crate) vera_sealed_bulletin: bool,
-    /// Use hybrid peer transport when creating an embedded Vera home.
-    #[arg(long, conflicts_with_all = ["identity_only", "vera_anchor", "vera_rpc_urls"])]
-    pub(crate) vera_hybrid_transport: bool,
-    /// Host Vera on this loopback port, or connect through it when --vera-anchor is given.
-    #[arg(long, conflicts_with_all = ["identity_only", "vera_rpc_urls"])]
-    pub(crate) vera_rpc_port: Option<std::num::NonZeroU16>,
+    /// Share this home with the account's other devices; this device starts
+    /// as the active one.
+    #[arg(long, hide = true, conflicts_with_all = ["identity_only", "vera_rpc_urls", "vera_anchor"])]
+    pub(crate) shared: bool,
     /// Connect to one or more external standalone Vera JSON-RPC endpoints (repeatable or comma-delimited).
     #[arg(
         long = "vera-rpc-url",
         value_delimiter = ',',
         value_parser = parse_vera_rpc_url_arg,
-        conflicts_with_all = ["identity_only", "vera_rpc_port"],
+        conflicts_with = "identity_only",
         value_name = "URL"
     )]
     pub(crate) vera_rpc_urls: Vec<String>,
@@ -161,7 +159,7 @@ pub(crate) struct InitArgs {
     #[arg(
         long,
         requires = "vera_rpc_urls",
-        conflicts_with_all = ["vera_anchor", "create_transport_group", "vera_rpc_port", "identity_only"],
+        conflicts_with_all = ["vera_anchor", "create_transport_group", "identity_only"],
         value_name = "FILE"
     )]
     pub(crate) vera_cluster_trust: Option<std::path::PathBuf>,

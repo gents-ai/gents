@@ -15,7 +15,7 @@ import {
   type ComposerHandle,
   type ComposerPart,
 } from "@gents/ui/conversation";
-import { splitSkillLines } from "@/lib/skillLines";
+import { SKILL_ID_PATTERN, splitSkillLines } from "@/lib/skillLines";
 
 /** a message the person sent in this session, as the composer gets it back */
 export type SentMessage = { text: string; skills: string[] };
@@ -76,17 +76,18 @@ const skillChip = (id: string) => ({ kind: "command", id, label: `/${id}` });
     the field would make them, then each skill a chip where the text names
     it as `/id`, as the slash menu left it, and before the text otherwise. A
     chip brings its own space, so the text after one drops a space. */
+const RECALLED_SKILL_RE = new RegExp(`(^|\\s)\\/(${SKILL_ID_PATTERN})(?=\\s|$)`, "g");
+
 export function recalledParts(
   { text, skills }: SentMessage,
   kinds: Record<string, ChipKind> = {},
 ): ComposerPart[] {
   const named = new Set<string>();
-  const word = /(^|\s)\/([A-Za-z0-9_.-]+)(?=\s|$)/g;
   const inline = parseParts(text, kinds).flatMap((part): ComposerPart[] => {
     if (part.type !== "text") return [part];
     const split: ComposerPart[] = [];
     let at = 0;
-    for (const match of part.text.matchAll(word)) {
+    for (const match of part.text.matchAll(RECALLED_SKILL_RE)) {
       const id = match[2]!;
       if (!skills.includes(id) || named.has(id)) continue;
       named.add(id);
@@ -116,6 +117,7 @@ const signature = (parts: readonly ComposerPart[]) =>
     .map((part) => (part.type === "chip" ? `\u0000${part.chip.id}\u0000` : part.text))
     .join("")
     .replace(/\s+/g, " ")
+    // oxlint-disable-next-line no-control-regex -- NUL delimits chips in the signature
     .replace(/ ?\u0000 ?/g, "\u0000")
     .trim();
 

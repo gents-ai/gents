@@ -234,6 +234,20 @@ class Selection(unittest.TestCase):
         self.assertTrue(select("crates/gents-pack/src/lib.rs")["core_packs"])
         self.assertFalse(select("crates/gents-cli/src/lib.rs")["core_packs"])
 
+    def test_the_starter_bundle_manifest_selects_core_packs_its_crate_and_the_lockstep_check(self):
+        selection = select(gate.STARTER_BUNDLE)
+        self.assertTrue(selection["core_packs"])
+        self.assertFalse(selection["everything"])
+        self.assertEqual(selection["affected"], select("crates/gents-core-packs/build.rs")["affected"])
+        self.assertIn("gents-pack", selection["affected"])
+        self.assertEqual(
+            gate.classify(gate.STARTER_BUNDLE, MEMBERS), {"core-packs", "crate:gents-core-packs", "ts"}
+        )
+        self.assertIn("ts-packages", gate.plan([gate.STARTER_BUNDLE], MEMBERS)["jobs"])
+        self.assertTrue((gate.ROOT / gate.STARTER_BUNDLE).is_file())
+        workflow = (gate.ROOT / ".github/workflows/core-packs.yml").read_text()
+        self.assertIn(f'- "{gate.STARTER_BUNDLE}"', workflow)
+
     def test_a_workflow_only_change_runs_only_the_jobs_every_event_runs(self):
         selection = select(".github/workflows/core-packs.yml")
         self.assertEqual(selection["jobs"], [])
@@ -254,6 +268,41 @@ class Selection(unittest.TestCase):
         for path in sorted(referenced):
             self.assertTrue((gate.ROOT / path).exists(), path)
             self.assertNotEqual(gate.classify(path, MEMBERS), {"inert"}, path)
+
+    def test_version_lockstep_inputs_select_the_frontend_gate(self):
+        manifests = sorted(
+            path.relative_to(gate.ROOT).as_posix() for path in (gate.ROOT / "core-packs").glob("*/manifest.json")
+        )
+        self.assertTrue(manifests)
+        # The bump changes Cargo.toml and Cargo.lock too, which select everything.
+        paths = [
+            "Cargo.toml", "Cargo.lock", "package-lock.json", "apps/review-demo/package.json",
+            "scripts/bump-version.sh", "scripts/version-lockstep/carriers.mjs",
+        ] + manifests
+        for path in paths:
+            self.assertTrue({"ts", "all"} & gate.classify(path, MEMBERS), path)
+
+    def test_a_tauri_conf_only_change_selects_ts_packages_and_its_crate(self):
+        for path in gate.VERSION_CARRIER_FILES:
+            self.assertTrue((gate.ROOT / path).exists(), path)
+            tags = gate.classify(path, MEMBERS)
+            self.assertIn("ts", tags, path)
+            self.assertTrue(any(tag.startswith("crate:") for tag in tags), path)
+            self.assertNotIn("all", tags, path)
+            self.assertIn("ts-packages", gate.plan([path], MEMBERS)["jobs"], path)
+
+    def test_other_files_under_the_tauri_crate_do_not_select_ts_packages(self):
+        crate_dir = "apps/gents-desktop/src-tauri/"
+        siblings = [
+            crate_dir + "src/main.rs",
+            crate_dir + "Cargo.toml",
+            crate_dir + "capabilities/default.json",
+            "apps/fixture-host/src-tauri/tauri.conf.json.bak",
+        ]
+        for path in siblings:
+            tags = gate.classify(path, MEMBERS)
+            self.assertNotIn("ts", tags, path)
+            self.assertNotIn("all", tags, path)
 
     def test_overrides_must_be_label_lists(self):
         os.environ["GATE_RUNNER_OVERRIDES"] = '{"portable": ["self-hosted", "Linux", "X64", "ci-other"]}'
@@ -281,7 +330,7 @@ class Selection(unittest.TestCase):
         targets = {target["name"] for package in metadata["packages"] for target in package["targets"]
                    if "test" in target["kind"]}
         named = set(re.findall(r'"--test", "([\w-]+)"', Path(gate.__file__).read_text()))
-        self.assertEqual(named, {"integration", "write_owner_structure"})
+        self.assertEqual(named, {"integration", "write_owner_structure", "e2e_triggers"})
         self.assertLessEqual(named, targets)
 
     def test_only_narrows_a_plan(self):
@@ -342,7 +391,7 @@ class Shards(unittest.TestCase):
                              ["--partition", f"hash:{entry['partition']}/{count}"])
         self.assertEqual(len(vera_entries), 1)
         self.assertEqual(vera_entries[0]["packages"], "")
-        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-tools gents-toolcalls gents-cli")
+        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli")
         self.assertEqual(vera_entries[0]["unit"], "build:portable:vera")
 
     def test_forks_and_fallbacks_build_one_partition(self):
@@ -585,13 +634,14 @@ class VeraTests(unittest.TestCase):
     def test_the_groups_holding_the_crates_run_their_vera_tests(self):
         selection = with_event("push", lambda: select(everything=True))
         vera = {entry["job"]: entry["vera"] for entry in selection["matrix"]}
-        self.assertEqual(vera.pop("test:store"), "gents-store")
+        self.assertEqual(vera.pop("test:store"), "gents-store gents-p2p")
         self.assertEqual(vera.pop("test:session"), "gents-tools gents-toolcalls")
+        self.assertEqual(vera.pop("test:runtime"), "gents")
         self.assertEqual(vera.pop("test:cli"), "gents-cli")
         self.assertEqual(set(vera.values()), {""})
 
     def test_the_archive_runs_the_vera_tests_of_the_crates_it_holds(self):
-        expected = "gents-store gents-tools gents-toolcalls gents-cli"
+        expected = "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli"
         partitioned = with_event("merge_group", lambda: sharded(1, everything=True))
         vera_entry = next(entry for entry in partitioned["archives"] if entry.get("partition") == "vera")
         self.assertEqual(vera_entry["vera"], expected)
@@ -612,8 +662,9 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(pr_vera, push_vera)
         selection = with_event("pull_request", lambda: select(everything=True))
         vera = {entry["job"]: entry["vera"] for entry in selection["matrix"]}
-        self.assertEqual(vera.pop("test:store"), "gents-store")
+        self.assertEqual(vera.pop("test:store"), "gents-store gents-p2p")
         self.assertEqual(vera.pop("test:session"), "gents-tools gents-toolcalls")
+        self.assertEqual(vera.pop("test:runtime"), "gents")
         self.assertEqual(vera.pop("test:cli"), "gents-cli")
         self.assertEqual(set(vera.values()), {""})
 
@@ -639,7 +690,7 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(options["drop_env"], ("CARGO_TARGET_DIR",))
         self.assertEqual(
             arguments[arguments.index("--features") + 1],
-            "gents-store/vera,gents-tools/vera,gents-toolcalls/vera,gents-cli/vera",
+            "gents-store/vera,gents-p2p/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         )
         filterset = arguments[arguments.index("-E") + 1]
         for package, (target, test_filter) in gate.VERA_TESTS.items():
@@ -679,10 +730,10 @@ class VeraTests(unittest.TestCase):
         archive, vera = calls
         self.assertEqual(archive[0], "archive")
         self.assertNotIn("vera", " ".join(archive))
-        self.assertEqual(vera[:14], [
-            "run", "-p", "gents-store", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents-cli",
-            "--lib", "--test", "integration", "--features",
-            "gents-store/vera,gents-tools/vera,gents-toolcalls/vera,gents-cli/vera",
+        self.assertEqual(vera[:20], [
+            "run", "-p", "gents-store", "-p", "gents-p2p", "-p", "gents-tools", "-p", "gents-toolcalls", "-p", "gents", "-p", "gents-cli",
+            "--lib", "--test", "e2e_triggers", "--test", "integration", "--features",
+            "gents-store/vera,gents-p2p/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         ])
         filterset = vera[vera.index("-E") + 1]
         for package in entry["vera"].split():
@@ -716,9 +767,9 @@ class VeraTests(unittest.TestCase):
         with mock.patch.object(gate, "cargo_test", lambda label, arguments, **options: calls.append(
                 (label, arguments, options.get("harness")))):
             gate.run_test(selection, "store")
-        self.assertEqual(calls[-1], ("gents-store (vera)", ["-p", "gents-store", "--lib", "--features", "vera"],
-                                     ["local::document_acp::"]))
-        self.assertEqual([label for label, _, _ in calls if label.endswith("(vera)")], ["gents-store (vera)"])
+        self.assertEqual(calls[-1], ("gents-p2p (vera)", ["-p", "gents-p2p", "--lib", "--features", "vera"],
+                                     ["device_channel::"]))
+        self.assertEqual([label for label, _, _ in calls if label.endswith("(vera)")], ["gents-store (vera)", "gents-p2p (vera)"])
 
 
 ROLES = gate.inventory()["roles"]

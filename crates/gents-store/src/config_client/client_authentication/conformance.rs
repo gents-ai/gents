@@ -33,6 +33,7 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
         Node::builder()
             .with_signing_key(defra_node::SigningKey::Ed25519(key.to_vec()))
             .with_embedded_vera(EmbeddedVeraConfig {
+                transport: defra_node::EmbeddedVeraTransport::default(),
                 device: defra_node::EmbeddedVeraDevice::Alone,
                 dialable: None,
                 data_dir: directory.path().join("vera"),
@@ -40,12 +41,12 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
                     chain_id: 9403,
                     sealed_bulletin: false,
                     threshold: 1,
+                    devices: Vec::new(),
                     operator_keys: vec![
                         "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798".into(),
                     ],
                     created: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
                     policies: Vec::new(),
-                    devices: Vec::new(),
                 },
                 listen: "127.0.0.1:0".parse()?,
                 start_deadline: Duration::from_secs(60),

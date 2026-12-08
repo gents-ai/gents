@@ -108,6 +108,7 @@ async fn ensure_standard_home_inner(
     args.no_default_packs = !options.default_packs;
     let initialized = crate::commands::init::init_home_with_core_packs(
         args,
+        gents_pack::pack::core_packs::StarterBundle::embedded(),
         archives,
         crate::commands::init::default_packs::InitEntryPoint::Desktop,
     )

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use gents_protocol::operations::pack::{
     DigestAdmission, DigestExpectation, EditedAdmission, EditedDocuments, PackActor,
-    PackChangeInput, PackOperation, PackOperationError, PackVariables, PlanEnvironment, Planner,
-    ReaderAction, RootReader, VariableSource,
+    PackChangeInput, PackOperation, PackOperationError, PackOrigin, PackVariables, PlanEnvironment,
+    Planner, PrivilegedToolsAdmission, ReaderAction, RootReader, VariableSource,
 };
 use gents_store::config_client::ConfigAccess;
 
@@ -302,6 +302,160 @@ pub fn admit_input(input: &PackChangeInput) -> Result<(), PackOperationError> {
     Ok(())
 }
 
+/// Lean `Pack.Operations.admitPrivilegedPackTools`.
+pub fn admit_privileged_pack_tools(
+    origin: PackOrigin,
+    operator_consented: bool,
+    requests_privileged: bool,
+) -> PrivilegedToolsAdmission {
+    if requests_privileged && origin == PackOrigin::Other && !operator_consented {
+        PrivilegedToolsAdmission::ConsentRequired
+    } else {
+        PrivilegedToolsAdmission::Admitted
+    }
+}
+
+/// Privileged control-plane or plugin-composition fields requested by a pack's
+/// `Tools` document.
+pub fn privileged_tools_fields(tools: &gents_documents::Tools) -> Vec<String> {
+    let mut fields = Vec::new();
+    if let Some(self_config) = &tools.self_config {
+        if self_config.enable_self_config == Some(true) {
+            fields.push("self_config.enable_self_config".to_owned());
+        }
+        if self_config
+            .self_config_categories
+            .as_ref()
+            .is_some_and(|cats| !cats.is_empty())
+        {
+            fields.push("self_config.self_config_categories".to_owned());
+        }
+        if self_config.enable_pack_install == Some(true) {
+            fields.push("self_config.enable_pack_install".to_owned());
+        }
+        if self_config.enable_pack_authority == Some(true) {
+            fields.push("self_config.enable_pack_authority".to_owned());
+        }
+    }
+    if let Some(built_ins) = &tools.built_ins {
+        if built_ins.enable_schema_tool == Some(true) {
+            fields.push("built_ins.enable_schema_tool".to_owned());
+        }
+        if built_ins.enable_p2p_tool == Some(true) {
+            fields.push("built_ins.enable_p2p_tool".to_owned());
+        }
+        if built_ins.enable_p2p_mutations == Some(true) {
+            fields.push("built_ins.enable_p2p_mutations".to_owned());
+        }
+    }
+    if let Some(integrations) = &tools.integrations {
+        if let Some(plugins) = &integrations.plugins {
+            for plugin in plugins {
+                if plugin.tool_calls {
+                    fields.push(format!(
+                        "integrations.plugins[{}].tool_calls",
+                        plugin.plugin
+                    ));
+                }
+            }
+        }
+    }
+    fields
+}
+
+/// One `Tools` document in a pack graph that requests privileged fields,
+/// attributed to the pack that declares it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivilegedToolsRequest {
+    pub coordinate: String,
+    pub digest: String,
+    pub tools_id: String,
+    pub fields: Vec<String>,
+}
+
+/// Every privileged `Tools` entry in `prepared` and its dependencies, tagged
+/// with the declaring pack's coordinate and archive digest.
+pub fn privileged_tools_in_prepared(
+    root_coordinate: &str,
+    root_digest: &str,
+    prepared: &crate::pack::PreparedDocumentPackInstall,
+) -> Vec<PrivilegedToolsRequest> {
+    std::iter::once((root_coordinate, root_digest, &prepared.config))
+        .chain(
+            prepared
+                .dependencies
+                .iter()
+                .map(|dep| (dep.coordinate.as_str(), dep.digest.as_str(), &dep.config)),
+        )
+        .flat_map(|(coordinate, digest, config)| {
+            config.tools.iter().filter_map(move |tools| {
+                let fields = privileged_tools_fields(tools);
+                (!fields.is_empty()).then(|| PrivilegedToolsRequest {
+                    coordinate: coordinate.to_owned(),
+                    digest: digest.to_owned(),
+                    tools_id: tools.tools_id.clone(),
+                    fields,
+                })
+            })
+        })
+        .collect()
+}
+
+/// Every privileged `Tools` entry whose declaring pack is not admitted without
+/// operator consent, deciding origin per declaring pack rather than from the
+/// root digest alone.
+pub fn unadmitted_privileged_tools(
+    root_coordinate: &str,
+    root_digest: &str,
+    prepared: &crate::pack::PreparedDocumentPackInstall,
+    operator_consented: bool,
+) -> Vec<PrivilegedToolsRequest> {
+    let release = crate::plugin::allowed::ReleaseDigests::embedded();
+    privileged_tools_in_prepared(root_coordinate, root_digest, prepared)
+        .into_iter()
+        .filter(|entry| {
+            let origin = if release.contains(&entry.digest) {
+                PackOrigin::Release
+            } else {
+                PackOrigin::Other
+            };
+            admit_privileged_pack_tools(origin, operator_consented, true)
+                == PrivilegedToolsAdmission::ConsentRequired
+        })
+        .collect()
+}
+
+/// Refuses third-party (`Origin::Other`) packs whose `Tools` documents request
+/// privileged fields unless the operator explicitly consented (`--grant-authority`).
+pub fn require_privileged_tools_grant(
+    coordinate: &str,
+    pack_digest: &str,
+    prepared: &crate::pack::PreparedDocumentPackInstall,
+    operator_consented: bool,
+) -> Result<(), crate::plugin::authority::GrantError> {
+    let unadmitted =
+        unadmitted_privileged_tools(coordinate, pack_digest, prepared, operator_consented);
+    if !unadmitted.is_empty() {
+        let summary = unadmitted
+            .iter()
+            .map(|entry| {
+                format!(
+                    "{} ({}): {}",
+                    entry.tools_id,
+                    entry.coordinate,
+                    entry.fields.join(", ")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(crate::plugin::authority::GrantError::PrivilegedTools {
+            coordinate: coordinate.to_owned(),
+            summary,
+        });
+    }
+    Ok(())
+}
+
 /// Lean `Pack.Operations.readerAction`.
 pub fn reader_action(actor: PackActor, reader: RootReader) -> ReaderAction {
     match (reader, actor) {
@@ -353,6 +507,17 @@ mod conformance {
     fn reader_action_matches_the_lean_model() {
         families::pack_operations_reader_action::replay(|input| {
             reader_action(input.actor, input.root_reader)
+        });
+    }
+
+    #[test]
+    fn admit_privileged_pack_tools_matches_the_lean_model() {
+        families::pack_operations_admit_privileged_pack_tools::replay(|input| {
+            admit_privileged_pack_tools(
+                input.origin,
+                input.operator_consented,
+                input.requests_privileged,
+            )
         });
     }
 }

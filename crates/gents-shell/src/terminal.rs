@@ -1,15 +1,19 @@
 use std::io::{self, stdout, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::crossterm::event::{Event, KeyboardEnhancementFlags};
 use ratatui::crossterm::{cursor, event, execute, terminal};
 use ratatui::DefaultTerminal;
 
+use crate::alert::Alerts;
 use crate::app::App;
 use crate::draw;
+use crate::herdr;
+use crate::host;
 use crate::keys::KeySet;
+use crate::resume::{Reporter, Resume};
 use crate::source::{Input, Intent};
 
 /// The kitty keyboard protocol's least, as Codex asks for it: shift-enter, and cmd with the
@@ -38,6 +42,7 @@ pub fn enter() -> io::Result<TerminalGuard> {
     // Runs before the hook `try_init` installed, which leaves the alternate screen.
     let restore_and_report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        let _ = write_title(&mut stdout(), "");
         let _ = execute!(
             stdout(),
             event::DisableMouseCapture,
@@ -67,6 +72,7 @@ impl Drop for TerminalGuard {
             std::mem::forget(self.terminal.take());
             return;
         }
+        let _ = write_title(&mut stdout(), "");
         // `Terminal`'s own Drop may write show-cursor; leaving the alternate screen must be
         // the last thing written.
         drop(self.terminal.take());
@@ -84,7 +90,7 @@ impl Drop for TerminalGuard {
 pub fn run(set: KeySet) -> io::Result<()> {
     let (width, height) = terminal::size()?;
     let (sender, receiver) = mpsc::channel();
-    run_app(App::new(set, width, height), sender, receiver).map(|_| ())
+    run_app(App::new(set, width, height), sender, receiver, None).map(|_| ())
 }
 
 /// `sender` and `receiver` are one channel; the source keeps its own clone of `sender`.
@@ -94,12 +100,14 @@ pub fn run_connected(
     intents: Sender<Intent>,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
+    resume: Option<Resume>,
 ) -> io::Result<Option<String>> {
     let (width, height) = terminal::size()?;
     run_app(
         App::connected(set, width, height, intents),
         sender,
         receiver,
+        resume,
     )
 }
 
@@ -107,6 +115,7 @@ fn run_app(
     app: App,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
+    resume: Option<Resume>,
 ) -> io::Result<Option<String>> {
     let mut guard = enter()?;
     // A plain thread, not the runtime's blocking pool: it stays parked in `read` after quit,
@@ -114,10 +123,66 @@ fn run_app(
     thread::Builder::new()
         .name("gents-shell-input".to_string())
         .spawn(move || forward(event::read, sender))?;
-    run_loop(app, &receiver, |app| {
+    let mut shown_title = None;
+    let mut herdr = herdr::Shown::default();
+    let mut alerts = Alerts::default();
+    let tmux = host::tmux();
+    let mut reporter = resume
+        .zip(host::resume_token())
+        .map(|(resume, token)| Reporter::new(resume, token, std::process::id()));
+    let shown = run_loop(app, &receiver, |app| {
+        sync_title(app, &mut shown_title, &mut stdout())?;
         guard.terminal().draw(|frame| draw::draw(app, frame))?;
+        let mut changes = herdr.changes(&herdr::report(app));
+        changes.push_str(&alerts.changes(app, tmux));
+        if let Some(reporter) = &mut reporter {
+            changes.push_str(&reporter.changes(app.shown_session(), now()));
+        }
+        if !changes.is_empty() {
+            let mut out = stdout();
+            out.write_all(changes.as_bytes())?;
+            out.flush()?;
+        }
         Ok(())
-    })
+    })?;
+    // Only a deliberate quit ends the loop without an error, and a quit shell is not brought back.
+    if let Some(reporter) = &reporter {
+        let mut out = stdout();
+        out.write_all(reporter.clear(now()).as_bytes())?;
+        out.flush()?;
+    }
+    Ok(shown)
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+fn sync_title(app: &App, shown: &mut Option<String>, out: &mut impl Write) -> io::Result<()> {
+    let title = terminal_title(app);
+    if shown.as_deref() != Some(title.as_str()) {
+        write_title(out, &title)?;
+        *shown = Some(title);
+    }
+    Ok(())
+}
+
+fn terminal_title(app: &App) -> String {
+    let tab = &app.tabs[app.active];
+    match tab.session {
+        Some(_) => {
+            let title: String = tab.name.chars().filter(|c| !c.is_control()).collect();
+            herdr::clip(&title).to_string()
+        }
+        None => String::new(),
+    }
+}
+
+fn write_title(out: &mut impl Write, title: &str) -> io::Result<()> {
+    write!(out, "\x1b]2;{title}\x07")?;
+    out.flush()
 }
 
 /// Sends each event until a read fails, then sends that failure last.
@@ -221,7 +286,7 @@ fn copy(text: &str) -> io::Result<()> {
     out.flush()
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -282,6 +347,84 @@ mod tests {
         for (text, encoded) in vectors {
             assert_eq!(base64(text.as_bytes()), encoded, "{text:?}");
         }
+    }
+
+    #[test]
+    fn the_terminal_title_names_the_active_session_and_clears_without_one() {
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "gents\nbuild\u{7}".to_string();
+        assert_eq!(terminal_title(&app), "gentsbuild");
+
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(written, b"\x1b]2;gentsbuild\x07");
+
+        app.tabs[0].name = "review".to_string();
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(written, b"\x1b]2;review\x07");
+
+        app.tabs[0].session = None;
+        assert_eq!(terminal_title(&app), "");
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(written, b"\x1b]2;\x07");
+    }
+
+    #[test]
+    fn a_long_session_name_is_clipped_to_what_herdr_core_keeps() {
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "é".repeat(1500);
+        let mut written = Vec::new();
+        write_title(&mut written, &terminal_title(&app)).unwrap();
+        assert_eq!(
+            String::from_utf8(written).unwrap(),
+            format!("\x1b]2;{}\x07", "é".repeat(500))
+        );
+    }
+
+    #[test]
+    fn sync_title_writes_only_when_the_active_session_title_changes() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "first".to_string();
+
+        let mut shown = None;
+        let mut written = Vec::new();
+        let mut renders = 0usize;
+        run_loop(app, &receiver, |app| {
+            renders += 1;
+            sync_title(app, &mut shown, &mut written)?;
+            if renders == 1 {
+                sender.send(Input::Terminal(Event::FocusGained)).unwrap();
+            } else {
+                sender.send(ctrl_c()).unwrap();
+                sender.send(ctrl_c()).unwrap();
+            }
+            Ok(())
+        })
+        .expect("ctrl-c twice quits");
+        assert_eq!(renders, 2, "two draws for initial render and focus event");
+        assert_eq!(
+            String::from_utf8(written.clone()).unwrap(),
+            "\x1b]2;first\x07",
+            "unchanged redraw must not rewrite the title"
+        );
+
+        let mut app = App::new(Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].name = "second".to_string();
+        sync_title(&app, &mut shown, &mut written).unwrap();
+        app.tabs[0].session = None;
+        sync_title(&app, &mut shown, &mut written).unwrap();
+        sync_title(&app, &mut shown, &mut written).unwrap();
+        assert_eq!(
+            String::from_utf8(written).unwrap(),
+            "\x1b]2;first\x07\x1b]2;second\x07\x1b]2;\x07"
+        );
     }
 
     fn failure() -> io::Error {

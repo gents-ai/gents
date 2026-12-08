@@ -56,6 +56,7 @@ struct TurnCompaction {
     request: AgentRequest,
     request_commit_cid: String,
     provider_profile: ProviderInputProfile,
+    message_time_mode: gents_protocol::message_time::MessageTimeMode,
     turn_context_window: usize,
 }
 
@@ -103,6 +104,7 @@ fn compact_turn(
         request,
         request_commit_cid,
         provider_profile,
+        message_time_mode,
         turn_context_window,
     } = compaction;
     Box::pin(async move {
@@ -115,8 +117,11 @@ fn compact_turn(
                 &compaction_request.required,
             )
             .map_err(gents_inference::compaction::CompactionError::from)?;
-        let native_messages =
-            crate::runtime::agent::loop_stream::provider_messages(provider_profile, &provider_view);
+        let native_messages = crate::runtime::agent::loop_stream::provider_messages_with_time(
+            provider_profile,
+            message_time_mode,
+            &provider_view,
+        );
         options.keep_recent_tokens = compactor.retention_target(
             options.keep_recent_tokens,
             &native_messages,
@@ -169,8 +174,11 @@ fn compact_turn(
                     call_seq: join.call_seq,
                 },
             );
-        let provider_values =
-            crate::runtime::agent::loop_stream::provider_messages(provider_profile, &provider_view);
+        let provider_values = crate::runtime::agent::loop_stream::provider_messages_with_time(
+            provider_profile,
+            message_time_mode,
+            &provider_view,
+        );
         let Some(exact) = result.exact_reduction() else {
             if result.cannot_fit() {
                 return Ok(crate::runtime::agent::loop_stream::TurnCompactionOutcome::CannotFit);
@@ -201,8 +209,9 @@ fn compact_turn(
             ));
         }
         let split = exact.compacted_prefix.len();
-        let native = crate::runtime::agent::loop_stream::association_reduction(
+        let native = crate::runtime::agent::loop_stream::association_reduction_with_time(
             provider_profile,
+            message_time_mode,
             &provider_view,
             exact,
         )?;
@@ -325,6 +334,7 @@ where
             request: turn_request,
             request_commit_cid: turn_request_commit_cid,
             provider_profile,
+            message_time_mode: self.agent_config.message_time_mode,
             turn_context_window,
         }));
         loop_config.context_message = request_context_message.clone();
@@ -446,50 +456,8 @@ where
             identity::Did::new(request.agent_did.clone())?,
             self.agent_config.agent_identity.as_ref(),
         )?;
-        let request_context_message = if self.tool_config.memory_tool_requested() {
-            match authored_prompt.rag_text() {
-                Some(prompt) => {
-                    let configuration_version = match &self.agent_config.configuration {
-                        gents_inference::resolved::ResolvedConfiguration::Documents(selection) => {
-                            selection
-                                .documents
-                                .iter()
-                                .find(|document| {
-                                    document.collection
-                                        == gents_store::collection::Collection::Agent
-                                })
-                                .map(|document| document.version.clone())
-                        }
-                        gents_inference::resolved::ResolvedConfiguration::Static => None,
-                    };
-                    let recall_setting = gents_tools::memory::RecallSetting {
-                        model_name: &self.agent_config.model_name,
-                        profile_id: self.agent_config.profile_id.as_deref(),
-                        backend_id: self.agent_config.backend_id.as_deref(),
-                        configuration_version: configuration_version.as_deref(),
-                    };
-                    match gents_tools::memory::inject(
-                        &self.node,
-                        &request.node_did,
-                        &request.agent_did,
-                        &reduction_access,
-                        &prompt,
-                        &recall_setting,
-                    )
-                    .await
-                    {
-                        Some(section) => Some(gents_tools::memory::merge_context(
-                            (*request_context_message).clone(),
-                            section,
-                        )),
-                        None => (*request_context_message).clone(),
-                    }
-                }
-                None => (*request_context_message).clone(),
-            }
-        } else {
-            (*request_context_message).clone()
-        };
+        let has_stored_context = history.iter().any(|row| row.current_request_context);
+        let request_context_message = (*request_context_message).clone();
         loop_config.context_message = request_context_message.clone();
         let authored_input = |folded: Vec<crate::runtime::agent::loop_stream::FoldedPrompt>| {
             crate::runtime::agent::loop_stream::AuthoredInput {
@@ -567,6 +535,7 @@ where
                 &authored_prompt,
                 resume_from_history,
                 loop_config.context_message.as_ref(),
+                has_stored_context,
                 wake_notifications,
             )?;
             if resume_from_history {

@@ -58,6 +58,7 @@ pub(super) fn request_entry(
     authored: &Message,
     resume: bool,
     context: Option<&Message>,
+    has_stored_context: bool,
     wake_notifications: &[TaggedMessage],
 ) -> Result<(Vec<TaggedMessage>, TaggedMessage)> {
     if !resume {
@@ -66,8 +67,17 @@ pub(super) fn request_entry(
             authored,
             wake_notifications,
         )));
-    } else if let Some(context) = context {
-        history.push(TaggedMessage::unassociated(context.clone()));
+    } else if !has_stored_context {
+        if let Some(context) = context {
+            history.push(TaggedMessage::unassociated(context.clone()));
+        } else if history
+            .last()
+            .is_some_and(|row| matches!(row.message, Message::Assistant { .. }))
+        {
+            history.push(TaggedMessage::unassociated(Message::user(
+                RETRY_CONTINUATION.to_owned(),
+            )));
+        }
     } else if history
         .last()
         .is_some_and(|row| matches!(row.message, Message::Assistant { .. }))
@@ -132,7 +142,6 @@ fn ensure_request_deadline_open(deadline: RequestDeadline, context: &str) -> Res
 
 pub(super) async fn render_request_context_message(
     access: &gents_store::config_client::ConfigAccess,
-    profile_model: Option<&str>,
     tool_config: &gents_tools::surface::AgentToolSurfaceConfig,
     request: &AgentRequest,
     frozen_instruction_manifest: Option<&str>,
@@ -149,7 +158,6 @@ pub(super) async fn render_request_context_message(
         instructions,
         creation.cause,
         creation.opening,
-        profile_model,
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))
 }
@@ -698,6 +706,7 @@ pub(super) mod tests {
             configuration: gents_inference::resolved::ResolvedConfiguration::Static,
             profile_id: None,
             agent_did,
+            display_name: None,
             agent_identity,
             node: principal,
             backend_id: Some(backend_id),
@@ -709,12 +718,14 @@ pub(super) mod tests {
             backend_auth: gents_documents::BackendAuth::Unauthenticated,
             model_name: "scripted".to_string(),
             service_tier: None,
+            replay_plaintext_reasoning: false,
             resolved_reasoning_efforts: None,
             context_window: 8_192,
             max_output_tokens: 1_024,
             max_turns: 2,
             max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
             system_prompt: "system".to_string(),
+            message_time_mode: Default::default(),
             compaction: None,
             compaction_inference: None,
             max_total_tokens: None,
@@ -974,7 +985,7 @@ pub(super) mod tests {
         };
         assert_eq!(wake_frontier_message(&captured, &notifications), captured);
         let (_, frontier) =
-            request_entry(Vec::new(), &captured, false, None, &notifications).unwrap();
+            request_entry(Vec::new(), &captured, false, None, false, &notifications).unwrap();
         assert_eq!(
             frontier.message, captured,
             "captured provenance reaches provider"
@@ -985,6 +996,7 @@ pub(super) mod tests {
             &Message::user(BACKGROUND_COMPLETION_WAKE_PROMPT),
             false,
             None,
+            false,
             &notifications,
         )
         .unwrap();
@@ -1007,6 +1019,7 @@ pub(super) mod tests {
             &Message::user(BACKGROUND_COMPLETION_WAKE_PROMPT),
             true,
             None,
+            true,
             &notifications,
         )
         .unwrap();
@@ -1060,6 +1073,7 @@ pub(super) mod tests {
                 &gents_inference::llm::message::Message::user(case.authored.to_string()),
                 case.resume,
                 context.as_ref(),
+                case.has_stored_context,
                 &[],
             )
             .unwrap();

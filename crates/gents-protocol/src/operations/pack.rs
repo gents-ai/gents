@@ -156,6 +156,22 @@ pub enum ReaderAction {
     ReportPublishStep,
 }
 
+/// Lean `Pack.Operations.PackOrigin`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PackOrigin {
+    Release,
+    Other,
+}
+
+/// Lean `Pack.Operations.PrivilegedToolsAdmission`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrivilegedToolsAdmission {
+    Admitted,
+    ConsentRequired,
+}
+
 /// The install variables a caller supplies: `NAME=VALUE` for every pack of
 /// the install, `NAMESPACE/PACK:NAME=VALUE` for that pack alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

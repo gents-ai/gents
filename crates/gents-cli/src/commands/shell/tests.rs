@@ -149,6 +149,22 @@ fn chat_config(agents: &[&str]) -> Value {
 /// Publishes the runtime's readiness, with each of `agents` ready and the first its default,
 /// as the runtime publishes it: under its Node, which shares it with the Node's household.
 async fn publish_ready(access: &ConfigAccess, agents: &[&str]) {
+    publish_readiness(access, agents, false).await;
+}
+
+/// [`publish_ready`], with the node's request router failed or not (readiness format 4).
+async fn publish_readiness(access: &ConfigAccess, agents: &[&str], router_failed: bool) {
+    publish_readiness_at(access, agents, router_failed, 1).await;
+}
+
+/// [`publish_readiness`] with the router at `router_generation` while the active generation
+/// is 1: a router that has not taken on the active generation (yet, or before it failed).
+async fn publish_readiness_at(
+    access: &ConfigAccess,
+    agents: &[&str],
+    router_failed: bool,
+    router_generation: u64,
+) {
     use gents_protocol::node_readiness::{
         AgentReadinessEntry, AgentReadinessState, NodeReadinessProcessState, NodeReadinessSnapshot,
         NODE_READINESS_FORMAT_VERSION,
@@ -167,9 +183,10 @@ async fn publish_ready(access: &ConfigAccess, agents: &[&str]) {
         format_version: NODE_READINESS_FORMAT_VERSION,
         process_state: NodeReadinessProcessState::Ready,
         active_generation: 1,
-        router_generation: 1,
+        router_generation,
         default_agent_did: did(agents[0]),
         agents: entries,
+        router_failed,
     };
     let snapshot = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());
     let read = format!(r#"{{ Node(filter: {{ node_did: {{ _eq: "{OWNER}" }} }}) {{ _docID }} }}"#);
@@ -842,7 +859,6 @@ struct Launch<'a> {
     prompt: Option<&'a str>,
     session: Option<&'a str>,
     unrestricted_agent: Option<&'a str>,
-    cwd: Option<std::path::PathBuf>,
     tree: Option<std::path::PathBuf>,
     home: Option<std::path::PathBuf>,
 }
@@ -873,7 +889,6 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         unrestricted_agent: launch.unrestricted_agent.map(str::to_string),
         work,
         home,
-        cwd: launch.cwd,
         tree: launch.tree,
     };
     let source = runtime.clone().spawn(async move {
@@ -933,6 +948,18 @@ impl Shell {
         let update = self.next().await;
         assert!(matches!(update, Update::Background { .. }), "{update:?}");
         sessions
+    }
+
+    /// Reads startup on a tool root checked out on `trunk`, whose branch is read beside
+    /// startup and so lands anywhere after `Ready`.
+    async fn ready_on_trunk(&self) {
+        let branch = Update::Branch("trunk".to_string());
+        let startup = self
+            .until(|update| matches!(update, Update::Background { .. }))
+            .await;
+        if !startup.contains(&branch) {
+            self.until(|update| *update == branch).await;
+        }
     }
 
     /// Reads `Agents`, `Ready`, the first session list and the first mailbox.
@@ -1141,6 +1168,58 @@ fn is_woken(update: &Update) -> bool {
 
 /// With no ready agent the shell opens on Setup and says why, its menus and the provider
 /// catalog read, and an agent that is ready after a menu action is listed without a restart.
+/// D2 = A, through the shell's real readiness read: the runtime published its agent Ready
+/// with the process Ready and generations aligned, but its request router failed. The shell
+/// lists no runnable agent and says why, in the desktop's words.
+#[tokio::test]
+async fn a_shell_on_a_node_whose_router_failed_runs_no_agent_and_says_restart() {
+    let node = ChatNode::with_agents(&["a"], &[]).await;
+    publish_readiness(&node.access(), &["a"], true).await;
+    let shell = open_shell(node.work());
+    let (mut app, _intended) = connected_app();
+
+    let told = shell.next().await;
+    assert_eq!(told, no_agent(crate::commands::start::ROUTER_FAILED_LINE));
+    app.apply(told);
+    assert_eq!(
+        app.no_agent(),
+        Some(crate::commands::start::ROUTER_FAILED_LINE)
+    );
+    assert!(
+        app.picker_matches("").is_empty(),
+        "no agent is runnable on a failed router"
+    );
+}
+
+/// A router can fail before it takes on the active generation (its acknowledgement is the
+/// write that failed). The shell still says the router failed, not "cannot answer yet".
+#[tokio::test]
+async fn a_shell_on_a_router_that_failed_before_taking_on_its_generation_says_restart() {
+    let node = ChatNode::with_agents(&["a"], &[]).await;
+    publish_readiness_at(&node.access(), &["a"], true, 0).await;
+    let shell = open_shell(node.work());
+    let (mut app, _intended) = connected_app();
+
+    let told = shell.next().await;
+    assert_eq!(told, no_agent(crate::commands::start::ROUTER_FAILED_LINE));
+    app.apply(told);
+    assert!(
+        app.picker_matches("").is_empty(),
+        "no agent is runnable on a failed router"
+    );
+}
+
+/// The same misaligned row without a router failure is a router still taking on its
+/// generation: unchanged, the shell waits and says the agent cannot answer yet.
+#[tokio::test]
+async fn a_shell_on_a_router_still_taking_on_its_generation_says_cannot_answer_yet() {
+    let node = ChatNode::with_agents(&["a"], &[]).await;
+    publish_readiness_at(&node.access(), &["a"], false, 0).await;
+    let shell = open_shell(node.work());
+
+    assert_eq!(shell.next().await, no_agent("a cannot answer yet."));
+}
+
 #[tokio::test]
 async fn a_shell_with_no_ready_agent_opens_on_setup_and_wakes_after_an_action() {
     let node = ChatNode::with_agents(&["a"], &[]).await;
@@ -1272,6 +1351,7 @@ fn the_reason_no_agent_can_run_is_the_default_agents() {
             reason,
             effective_inference: None,
         }],
+        router_failed: false,
     };
     let why = |reason| {
         let snapshot = snapshot(AgentReadinessState::Unavailable, Some(reason));
@@ -1295,6 +1375,15 @@ fn the_reason_no_agent_can_run_is_the_default_agents() {
     );
     let ready = snapshot(AgentReadinessState::Ready, None);
     assert_eq!(source::unready(&views, Some(&ready)), None);
+    let failed = NodeReadinessSnapshot {
+        router_failed: true,
+        ..snapshot(AgentReadinessState::Ready, None)
+    };
+    assert_eq!(
+        source::unready(&views, Some(&failed)).as_deref(),
+        Some(crate::commands::start::ROUTER_FAILED_LINE),
+        "a failed router outranks the default agent's own Ready entry"
+    );
 }
 
 /// `Begin` is told straight after `Agents`, before the first sweep, so a send the user makes
@@ -2514,11 +2603,11 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 }
 
 #[tokio::test]
-async fn the_branch_comes_from_git_in_the_working_directory() {
+async fn the_branch_comes_from_the_working_tree() {
     let repo = repository();
     let node = ChatNode::new().await;
     let opened = Launch {
-        cwd: Some(repo.path().into()),
+        tree: Some(repo.path().into()),
         ..Default::default()
     };
     let shell = open_shell_with(Ok(node.work()), opened);
@@ -4023,7 +4112,7 @@ async fn the_working_tree_is_read_from_git_in_the_tool_root() {
     std::fs::write(repo.path().join("a.rs"), "b\n").unwrap();
     let node = ChatNode::new().await;
     let shell = on_tree(&node, repo.path());
-    shell.ready().await;
+    shell.ready_on_trunk().await;
 
     shell.intend(read_tree());
 
@@ -4062,8 +4151,8 @@ async fn a_refused_working_tree_read_says_why() {
     assert_eq!(read.last(), Some(&unread));
 }
 
-/// A repository whose git waits on its config until `release` lets it go: the config
-/// includes a named pipe, which git blocks opening until a writer opens it.
+/// A repository whose git, once `hold` includes a named pipe in its config, waits on it
+/// until `release` lets it go: git blocks opening the pipe until a writer opens it.
 #[cfg(unix)]
 struct Held {
     repo: tempfile::TempDir,
@@ -4081,16 +4170,22 @@ impl Held {
         let pipe = pipes.path().join("held");
         let made = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(made.unwrap().success());
-        let config = repo.path().join(".git/config");
-        let original = std::fs::read_to_string(&config).unwrap();
-        let held = format!("{original}[include]\n\tpath = {}\n", pipe.display());
-        std::fs::write(&config, held).unwrap();
+        let config = std::fs::read_to_string(repo.path().join(".git/config")).unwrap();
         Held {
             repo,
             _pipes: pipes,
             pipe,
-            config: original,
+            config,
         }
+    }
+
+    fn hold(&self) {
+        let held = format!(
+            "{}[include]\n\tpath = {}\n",
+            self.config,
+            self.pipe.display()
+        );
+        std::fs::write(self.repo.path().join(".git/config"), held).unwrap();
     }
 
     /// Waits until git has opened the pipe, restores the config so no later git waits, then
@@ -4114,7 +4209,8 @@ async fn a_working_tree_read_holds_up_no_other_intent() {
     let held = Held::new();
     let node = ChatNode::new().await;
     let shell = on_tree(&node, held.repo.path());
-    shell.ready().await;
+    shell.ready_on_trunk().await;
+    held.hold();
 
     shell.intend(read_tree());
     shell.intend(Intent::Refresh);
@@ -4133,7 +4229,8 @@ async fn working_tree_reads_land_in_order() {
     let held = Held::new();
     let node = ChatNode::new().await;
     let shell = on_tree(&node, held.repo.path());
-    shell.ready().await;
+    shell.ready_on_trunk().await;
+    held.hold();
 
     for _ in 0..3 {
         shell.intend(read_tree());

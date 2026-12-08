@@ -107,6 +107,9 @@ theorem transition_produces_coherent
   | interrupt_backend_wait _ h_release _ h_post =>
     rw [coherent, h_post]
     simp [coherentStateAdmission, h_release]
+  | fail_backend_wait_agent_gone _ h_release h_post =>
+    rw [coherent, h_post]
+    simp [coherentStateAdmission, h_release]
   | expire_backend_wait _ h_release _ _ h_post =>
     rw [coherent, h_post]
     simp [coherentStateAdmission, h_release]
@@ -172,6 +175,8 @@ theorem claim_requires_ttl_open
       simp [h_post] at h_claimed
   | interrupt_backend_wait _ _ _ h_post =>
       simp [h_post] at h_claimed
+  | fail_backend_wait_agent_gone _ _ h_post =>
+      simp [h_post] at h_claimed
   | expire_backend_wait _ _ _ _ h_post =>
       simp [h_post] at h_claimed
   | finish _ _ h_post =>
@@ -232,6 +237,8 @@ theorem claim_deadline_explicit
       simp [h_post] at h_claimed
   | interrupt_backend_wait _ _ _ h_post =>
       simp [h_post] at h_claimed
+  | fail_backend_wait_agent_gone _ _ h_post =>
+      simp [h_post] at h_claimed
   | expire_backend_wait _ _ _ _ h_post =>
       simp [h_post] at h_claimed
   | finish _ _ h_post =>
@@ -279,6 +286,8 @@ theorem claim_deadline_default
   | expire_resuming _ _ _ _ h_post =>
       simp [h_post] at h_claimed
   | interrupt_backend_wait _ _ _ h_post =>
+      simp [h_post] at h_claimed
+  | fail_backend_wait_agent_gone _ _ h_post =>
       simp [h_post] at h_claimed
   | expire_backend_wait _ _ _ _ h_post =>
       simp [h_post] at h_claimed

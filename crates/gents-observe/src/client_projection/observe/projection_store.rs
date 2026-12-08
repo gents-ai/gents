@@ -1009,10 +1009,16 @@ impl ObservedStore {
             if captured.is_some_and(|captured| !mutation.accepts(&state, captured)) {
                 return Err(Rejected::Superseded);
             }
-            let store_version = state.revision.store_version.saturating_add(1);
+            let is_chat_patch = matches!(mutation, StoreMutation::Chat(_));
             let provenance = mutation.provenance();
             let (step, named) = mutation.patch_step();
             let next = mutation.apply(state.snapshot.as_ref());
+            state.fences.touch();
+            state.patch_step(step, named.iter().map(String::as_str));
+            if is_chat_patch && !chat_patch_changes_projection(&state.snapshot, &next) {
+                return Ok(state.revision.store_version);
+            }
+            let store_version = state.revision.store_version.saturating_add(1);
             let provenance_version =
                 state
                     .revision
@@ -1024,8 +1030,6 @@ impl ObservedStore {
                         }
                         Some(ProvenanceUpdate::Invalidate) => true,
                     }));
-            state.fences.touch();
-            state.patch_step(step, named.iter().map(String::as_str));
             state.snapshot = Arc::new(next);
             state.revision = StoreProjectionRevision {
                 store_version,
@@ -1039,6 +1043,12 @@ impl ObservedStore {
         self.publish_notice(notice);
         Ok(notice.revision.store_version)
     }
+}
+
+fn chat_patch_changes_projection(before: &ClientStore, after: &ClientStore) -> bool {
+    before.requests != after.requests
+        || before.sessions != after.sessions
+        || before.goals != after.goals
 }
 
 fn provenance_update(patch: &ClientStore) -> Option<ProvenanceUpdate> {

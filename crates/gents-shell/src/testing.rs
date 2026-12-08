@@ -124,6 +124,13 @@ pub fn entry(id: &str, kind: &str) -> MailboxEntry {
     }
 }
 
+pub fn asking(id: &str) -> Prompt {
+    Prompt {
+        answer: Answer::Reply,
+        ..entry(id, "gate").prompt
+    }
+}
+
 /// Everything the app sent.
 pub fn drain(intents: &Receiver<Intent>) -> Vec<Intent> {
     intents.try_iter().collect()
@@ -180,6 +187,19 @@ pub fn find(screen: &[String], text: &str) -> Option<(u16, u16)> {
     screen.iter().enumerate().find_map(|(row, line)| {
         let byte = line.find(text)?;
         Some((row as u16, line[..byte].chars().count() as u16))
+    })
+}
+
+/// Every word of `text` on the screen in order, reading row by row.
+pub fn shows_words(screen: &[String], text: &str) -> bool {
+    let screen = screen.join("\n");
+    let mut rest = screen.as_str();
+    text.split_whitespace().all(|word| match rest.find(word) {
+        Some(at) => {
+            rest = &rest[at + word.len()..];
+            true
+        }
+        None => false,
     })
 }
 

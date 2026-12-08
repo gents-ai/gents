@@ -1,19 +1,19 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_pack::pack::PackChangeError;
 use gents_protocol::operations::pack::EditedDocuments;
 use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
-use crate::cli::args::{JobPromoteArgs, PluginBindArgs, PluginCommand, PluginUnbindArgs};
+use crate::cli::args::{JobPromoteArgs, PluginBindArgs, PluginUnbindArgs};
 use crate::cli::{
     PackAccountArgs, PackDriftArgs, PackInstallArgs, PackLoginArgs, PackRemoveArgs, PackUpdateArgs,
     PackWireArgs, ScopeArgs,
 };
 use crate::commands::pack as command;
 use crate::output_format::OutputFormat;
-use crate::request_helpers::capture_report;
 
 fn drift(edited: EditedDocuments) -> PackDriftArgs {
     PackDriftArgs {
@@ -40,15 +40,15 @@ pub async fn installed(home: PathBuf, registry: Option<String>) -> Result<Value>
     Ok(serde_json::json!({ "packs": packs }))
 }
 
-/// Lists a home's installations using the calling operator's authenticated access.
+/// Lists a node's installations using the calling operator's authenticated access.
 pub async fn installed_with_access(
-    home: PathBuf,
+    home: Option<PathBuf>,
     registry: Option<String>,
     access: ConfigAccess,
     node_did: String,
 ) -> Result<Value> {
     let packs = command::update::outdated_packs_on(
-        Some(&home),
+        home.as_deref(),
         Some((&access, &node_did)),
         registry.as_deref(),
     )
@@ -62,13 +62,8 @@ pub async fn search(
     query: String,
     page: u32,
 ) -> Result<Value> {
-    capture_report(command::registry::search_for_home(
-        registry.as_deref(),
-        home.as_deref(),
-        &query,
-        page,
-    ))
-    .await
+    command::registry::search_for_home_value(registry.as_deref(), home.as_deref(), &query, page)
+        .await
 }
 
 pub async fn info(
@@ -76,12 +71,7 @@ pub async fn info(
     registry: Option<String>,
     package: String,
 ) -> Result<Value> {
-    capture_report(command::account::info_for_home(
-        registry.as_deref(),
-        home.as_deref(),
-        &package,
-    ))
-    .await
+    command::account::info_for_home_value(registry.as_deref(), home.as_deref(), &package).await
 }
 
 #[derive(Debug, Default)]
@@ -112,7 +102,7 @@ pub async fn install(home: PathBuf, change: PackInstall) -> Result<Value, PackCh
         expect_digest,
         root_agents,
     } = change;
-    capture_report(command::install(PackInstallArgs {
+    command::install_value(PackInstallArgs {
         package,
         inference_slots,
         dependency_variables: Vec::new(),
@@ -129,7 +119,7 @@ pub async fn install(home: PathBuf, change: PackInstall) -> Result<Value, PackCh
         root_agents,
         move_pin_tools: Vec::new(),
         explicit: true,
-    }))
+    })
     .await
 }
 
@@ -145,7 +135,7 @@ pub async fn core_packs(home: PathBuf) -> Result<Value> {
 /// bytes)`.
 pub async fn core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
     use crate::commands::init::default_packs as owner;
-    let packs = owner::status(&home, archives).await?;
+    let packs = owner::status(&home, StarterBundle::embedded(), archives).await?;
     Ok(serde_json::json!({ "packs": packs }))
 }
 
@@ -168,7 +158,7 @@ pub async fn enable_core_packs_from(
     use crate::commands::init::default_packs as owner;
     let packs = packs
         .iter()
-        .map(|pack| owner::core_pack(&home, pack))
+        .map(|pack| owner::core_pack(StarterBundle::embedded(), &home, pack))
         .collect::<Result<Vec<_>>>()?;
     owner::enable(&home, archives, &packs, None).await
 }
@@ -176,7 +166,13 @@ pub async fn enable_core_packs_from(
 /// Installs each core pack `home` lacks from `archives`, as `init
 /// --engineer` leaves it. Returns `{installed, not_installed}`.
 pub async fn install_core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
-    crate::commands::init::default_packs::install_missing(&home, archives, None).await
+    crate::commands::init::default_packs::install_missing(
+        &home,
+        StarterBundle::embedded(),
+        archives,
+        None,
+    )
+    .await
 }
 
 /// Wires the installed `plugin` into `agent`'s Tools and Context (or with
@@ -190,14 +186,14 @@ pub async fn wire(
     remove: bool,
     preview: bool,
 ) -> Result<Value> {
-    capture_report(command::wire::wire(PackWireArgs {
+    command::wire::wire_value(PackWireArgs {
         plugin,
         agent,
         targets_from,
         remove,
         preview,
         scope: scope(home),
-    }))
+    })
     .await
 }
 
@@ -209,7 +205,7 @@ pub async fn promote(
     name: Option<String>,
     agent: Option<String>,
 ) -> Result<Value> {
-    capture_report(crate::commands::job::job_promote(JobPromoteArgs {
+    crate::commands::job::job_promote_value(JobPromoteArgs {
         scope: scope(home),
         selector,
         name,
@@ -217,7 +213,7 @@ pub async fn promote(
         registry: None,
         javy: "javy".to_owned(),
         output: OutputFormat::Json,
-    }))
+    })
     .await
 }
 
@@ -372,18 +368,20 @@ pub async fn bind_plugin_slot(
     plugin: String,
     profile: Option<String>,
 ) -> Result<Value> {
-    let command = match profile {
-        Some(profile) => PluginCommand::Bind(PluginBindArgs {
-            name: plugin,
-            profile,
-            scope: scope(home),
-        }),
-        None => PluginCommand::Unbind(PluginUnbindArgs {
+    match profile {
+        Some(profile) => {
+            crate::commands::plugin::bind::bind_value(PluginBindArgs {
+                name: plugin,
+                profile,
+                scope: scope(home),
+            })
+            .await
+        }
+        None => crate::commands::plugin::bind::unbind_value(PluginUnbindArgs {
             name: plugin,
             home: Some(home),
         }),
-    };
-    capture_report(crate::commands::plugin::dispatch(command)).await
+    }
 }
 
 pub async fn update(
@@ -392,14 +390,15 @@ pub async fn update(
     registry: Option<String>,
     edited: EditedDocuments,
 ) -> Result<Value, PackChangeError> {
-    capture_report(command::update::update(PackUpdateArgs {
+    command::update::update_value(PackUpdateArgs {
         package,
         move_pin_tools: Vec::new(),
         inference_slots: Vec::new(),
         scope: scope(home),
         registry,
         drift: drift(edited),
-    }))
+        grant_authority: false,
+    })
     .await
 }
 
@@ -408,41 +407,38 @@ pub async fn remove(
     package: String,
     edited: EditedDocuments,
 ) -> Result<Value, PackChangeError> {
-    capture_report(command::remove(PackRemoveArgs {
+    command::remove_value(PackRemoveArgs {
         package,
         scope: scope(home),
         drift: drift(edited),
-    }))
+    })
     .await
 }
 
 pub async fn login(home: PathBuf, registry: Option<String>, token: String) -> Result<Value> {
-    capture_report(command::account::login(PackLoginArgs {
+    command::account::login_value(PackLoginArgs {
         username: None,
         password_stdin: false,
         token: Some(token),
         token_stdin: false,
         registry,
         home: Some(home),
-    }))
-    .await
-}
-
-pub async fn logout(home: PathBuf, registry: Option<String>) -> Result<Value> {
-    capture_report(async {
-        command::account::logout(PackAccountArgs {
-            registry,
-            home: Some(home),
-        })
     })
     .await
 }
 
-pub async fn whoami(home: PathBuf, registry: Option<String>) -> Result<Value> {
-    capture_report(command::account::whoami(PackAccountArgs {
+pub async fn logout(home: PathBuf, registry: Option<String>) -> Result<Value> {
+    command::account::logout_value(PackAccountArgs {
         registry,
         home: Some(home),
-    }))
+    })
+}
+
+pub async fn whoami(home: PathBuf, registry: Option<String>) -> Result<Value> {
+    command::account::whoami_value(PackAccountArgs {
+        registry,
+        home: Some(home),
+    })
     .await
 }
 

@@ -402,6 +402,8 @@ mod tests {
                 failed_records_total: 2,
             },
             broadcast_coalesced_total: 41,
+            broadcast_announced_total: 0,
+            broadcast_failed_total: 0,
             push_updates_coalesced_total: 43,
             gossip_direction_filtered_total: 47,
             gossip_unfollowed_dropped_total: 48,

@@ -31,6 +31,7 @@ pub mod job_admission;
 mod loader;
 pub mod local;
 mod manifest_validation;
+pub use manifest_validation::is_valid_pack_link;
 pub mod materialize;
 pub mod node_packs;
 mod plugin;
@@ -45,7 +46,6 @@ pub mod registry;
 pub mod resolve;
 pub mod resolved_pack;
 pub mod rooted_paths;
-pub mod schema_apply;
 pub mod store;
 mod ux;
 pub mod wire_preview;
@@ -76,21 +76,22 @@ pub use installation::{
     declared_readers, document_pack_schema_paths, dropped_plugin_names, edited_installed_documents,
     ensure_plugins_unreferenced, hosted_document_graph, hosted_documents_release_allowed,
     install_prepared_document_graph, install_prepared_document_graph_with_finality,
-    install_prepared_document_pack, installed_catalog, installed_pack_documents,
-    installed_pack_record, installed_packs, installer_tool_root, list_installed_packs,
-    listed_root_agents, observe_home_node, pack_root_record, plugin_data_unique_keys,
-    plugin_pin_conflicts, prepare_document_pack_archive,
+    install_prepared_document_pack, install_prepared_document_pack_with_options, installed_catalog,
+    installed_pack_documents, installed_pack_record, installed_packs, installer_tool_root,
+    list_installed_packs, listed_root_agents, observe_home_node, pack_root_record,
+    plugin_data_unique_keys, plugin_pin_conflicts, prepare_document_pack_archive,
     prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
     prepare_hosted_document_pack_archive, read_installed_pack, record_plugin_retirement_as,
     record_plugin_store_change, record_plugin_store_change_as, record_staged_plugin_store_change,
     referenced_pack_digests, remove_pack, tools_taking_installer_root, visible_plugin_selections,
-    DependencyVariableOverrides, DocumentGraphPolicy, DriftPolicy, EditedDocumentRefusal,
-    HostedDocumentGraph, HostedPackPreparation, HostedRefusal, InstallReport, InstallTarget,
-    InstalledCatalogEntry, InstalledPack, InstalledPackPlugin, InstallerRootAgent, PackAgentRoot,
-    PackChangeError, PackChangeSurface, PackGraphInputs, PackIdentity, PackRemovalError,
-    PackRootRecord, PackSource, PackSourceHistory, PluginPinConflict, PluginReferenceUnresolved,
-    PluginRetirementDecision, PluginRetirementObservation, PluginSelection, PluginStoreChangeError,
-    PluginStoreLocation, PreparedDependency, PreparedDocumentPackInstall, RemoveReport, Retained,
+    DependencyVariableOverrides, DocumentGraphGuard, DocumentGraphPolicy,
+    DocumentPackInstallOptions, DriftPolicy, EditedDocumentRefusal, HostedDocumentGraph,
+    HostedPackPreparation, HostedRefusal, InstallReport, InstallTarget, InstalledCatalogEntry,
+    InstalledPack, InstalledPackPlugin, InstallerRootAgent, PackAgentRoot, PackChangeError,
+    PackChangeSurface, PackGraphInputs, PackIdentity, PackRemovalError, PackRootRecord, PackSource,
+    PackSourceHistory, PluginPinConflict, PluginReferenceUnresolved, PluginRetirementDecision,
+    PluginRetirementObservation, PluginSelection, PluginStoreChangeError, PluginStoreLocation,
+    PreparedDependency, PreparedDocumentPackInstall, RemoveReport, Retained,
 };
 pub(crate) use installation::{
     prepare_document_pack_archive_with_provisioner,
@@ -107,8 +108,10 @@ pub use loader::{
 };
 pub use manifest_validation::{validate_manifest, validate_pack_manifest};
 pub use plugin::{
-    tool_instructions, BindAccess, HostImport, PackPlugin, PluginDirBinding, PluginLimits,
-    PluginService, MAX_TOOL_INSTRUCTIONS_BYTES, PLUGIN_ARTIFACT_PREFIX, SUPPORTED_PLUGIN_LANGUAGES,
+    admit_actor_declaration, is_valid_actor_protocol, tool_instructions, ActorAdmissionInput,
+    BindAccess, HostImport, PackPlugin, PluginActorDeclaration, PluginDirBinding, PluginLimits,
+    PluginService, MAX_TOOL_INSTRUCTIONS_BYTES, MIN_ACTOR_TICK_MS, PLUGIN_ARTIFACT_PREFIX,
+    SUPPORTED_PLUGIN_LANGUAGES,
 };
 pub use plugin_wiring::{
     consent_tool_calls, dynamic_enabled, operator_enable_dynamic, unwire_plugin, wire_plugin,
@@ -139,6 +142,10 @@ pub struct PackMetadata {
     #[serde(default = "default_namespace")]
     pub namespace: String,
     pub authors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
     #[serde(
         default,
         deserialize_with = "gents_documents::deserialize_default_on_null",

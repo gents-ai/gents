@@ -320,6 +320,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     });
     let resolved_agent = Arc::new(gents_inference::resolved::ResolvedAgent {
         agent_did: agent_did.to_owned(),
+        display_name: None,
         node: runtime_node.clone(),
         agent_identity: agent.clone(),
         configuration: gents_inference::resolved::ResolvedConfiguration::Static,
@@ -334,11 +335,13 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         model_name: "fixture".into(),
         profile_id: None,
         service_tier: None,
+        replay_plaintext_reasoning: false,
         resolved_reasoning_efforts: None,
         context_window: 8192,
         max_output_tokens: 1024,
         max_turns: 2,
         max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
+        message_time_mode: Default::default(),
         system_prompt: String::new(),
         compaction: None,
         compaction_inference: None,

@@ -262,7 +262,7 @@ fn root_help_lists_every_visible_command_exactly_once() {
             (name, about.trim_start())
         })
         .collect();
-    assert_eq!(rows.len(), 7, "{rows:?}");
+    assert_eq!(rows.len(), 9, "{rows:?}");
     assert!(
         rows.windows(2).all(|pair| pair[0].0 < pair[1].0),
         "root help lists commands alphabetically: {rows:?}"
@@ -304,6 +304,44 @@ fn root_help_lists_every_visible_command_exactly_once() {
     listed.sort_unstable();
     visible.sort_unstable();
     assert_eq!(listed, visible);
+}
+
+#[test]
+fn export_dataset_parses_sources_tags_and_flags() {
+    let cli = Cli::try_parse_from([
+        "gents",
+        "export",
+        "dataset",
+        "--source",
+        "native",
+        "--source",
+        "claude",
+        "--tag",
+        "rust",
+        "--model",
+        "sonnet",
+        "--min-turns",
+        "2",
+        "--only-verified",
+        "--out",
+        "/tmp/dataset.jsonl",
+        "--dataset-card",
+        "/tmp/README.md",
+        "--dry-run",
+    ])
+    .expect("export dataset parses");
+    let Some(Command::Export {
+        command: ExportCommand::Dataset(args),
+    }) = cli.command
+    else {
+        panic!("expected `export dataset`");
+    };
+    assert_eq!(args.sources, vec!["native", "claude"]);
+    assert_eq!(args.tags, vec!["rust"]);
+    assert_eq!(args.model.as_deref(), Some("sonnet"));
+    assert_eq!(args.min_turns, 2);
+    assert!(args.only_verified);
+    assert!(args.dry_run);
 }
 
 #[test]
@@ -380,7 +418,6 @@ fn init_parses_repeatable_and_comma_delimited_vera_rpc_urls() {
         "/tmp/anchor.json",
     ]);
     assert!(anchor_only.vera_rpc_urls.is_empty());
-    assert_eq!(anchor_only.vera_rpc_port, None);
     assert_eq!(
         anchor_only.vera_anchor,
         Some(PathBuf::from("/tmp/anchor.json"))
@@ -400,14 +437,13 @@ fn init_rejects_invalid_or_conflicting_external_vera_flags() {
             "--vera-rpc-url",
             "http://minisforum-1:9845?token=secret",
         ][..],
-        // Mutually exclusive with --vera-rpc-port and --identity-only.
+        // Mutually exclusive with --shared and --identity-only.
         &[
             "gents",
             "init",
             "--vera-rpc-url",
             "http://minisforum-1:9845",
-            "--vera-rpc-port",
-            "9845",
+            "--shared",
         ][..],
         &[
             "gents",

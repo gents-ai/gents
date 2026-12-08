@@ -45,7 +45,7 @@ pub(super) async fn drive(
     runtime: Handle,
 ) {
     let (home, local) = (first.home.clone(), first.local.clone());
-    let (cwd, tree) = (first.cwd.clone(), first.tree.clone());
+    let tree = first.tree.clone();
     let mut opening = first;
     let _ = updates.send(Input::Runtime(Update::Node(opening.node.clone())));
     loop {
@@ -55,13 +55,13 @@ pub(super) async fn drive(
         };
         opening = if node.did == local.did {
             let work = work::work_for(&home).await;
-            opening_on(node, &local, work, &home, cwd.clone(), tree.clone())
+            opening_on(node, &local, work, &home, tree.clone())
         } else {
             let work = match find(&home, &node.did).await {
                 Ok(record) => work::work_for_remote(&home, &record).await,
                 Err(why) => Err(why),
             };
-            opening_on(node, &local, work, &home, None, None)
+            opening_on(node, &local, work, &home, None)
         };
         let (sender, receiver) = intent_channel(&runtime);
         intents = receiver;
@@ -123,7 +123,6 @@ fn opening_on(
     local: &NodeRef,
     work: Result<work::Work, String>,
     home: &Path,
-    cwd: Option<PathBuf>,
     tree: Option<PathBuf>,
 ) -> Opening {
     Opening {
@@ -135,7 +134,6 @@ fn opening_on(
         unrestricted_agent: None,
         work,
         home: home.to_path_buf(),
-        cwd,
         tree,
     }
 }
@@ -796,14 +794,7 @@ pub(super) mod tests {
             name: "rack-7".to_string(),
             local: false,
         };
-        let first = opening_on(
-            rack.clone(),
-            &studio,
-            Ok(node.work()),
-            home.path(),
-            None,
-            None,
-        );
+        let first = opening_on(rack.clone(), &studio, Ok(node.work()), home.path(), None);
         let (intents, updates) = driven(first);
         assert_eq!(told(&updates).await, Update::Node(rack));
 
@@ -829,7 +820,7 @@ pub(super) mod tests {
         Told,
         tokio::task::JoinHandle<Option<NodeRef>>,
     ) {
-        let first = opening_on(on.clone(), studio, Err("off".into()), home, None, None);
+        let first = opening_on(on.clone(), studio, Err("off".into()), home, None);
         let (intents, mut intended) = mpsc::unbounded_channel();
         let (updates, told) = std::sync::mpsc::channel();
         let told = std::sync::Arc::new(std::sync::Mutex::new(told));
@@ -905,7 +896,6 @@ pub(super) mod tests {
             &studio,
             Err("off".into()),
             home.path(),
-            None,
             None,
         );
         let (intents, updates) = driven(first);
@@ -1478,7 +1468,6 @@ pub(super) mod tests {
             &studio,
             Err("off".into()),
             home.path(),
-            None,
             None,
         );
         let (intents, updates) = driven(first);

@@ -31,6 +31,28 @@ fn exit_stops_active_service_without_a_desktop_preference_but_respects_login_ena
         detail: None,
     };
     assert!(!should_stop_managed_service_on_exit(&absent));
+
+    let running_while_disabled = gents_service::native_service::NativeServiceStatus {
+        running: true,
+        job_loaded: false,
+        ..active.clone()
+    };
+    assert!(should_stop_managed_service_on_exit(&running_while_disabled));
+
+    let loaded_while_disabled = gents_service::native_service::NativeServiceStatus {
+        running: false,
+        job_loaded: true,
+        ..active.clone()
+    };
+    assert!(should_stop_managed_service_on_exit(&loaded_while_disabled));
+
+    let failed_while_disabled = gents_service::native_service::NativeServiceStatus {
+        running: false,
+        job_loaded: false,
+        failed: true,
+        ..active
+    };
+    assert!(!should_stop_managed_service_on_exit(&failed_while_disabled));
 }
 
 fn write_home(node_home: &Path, did: &str, ceiling: &str, root: Option<&str>) {

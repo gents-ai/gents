@@ -6,9 +6,10 @@ use crate::support::fixtures::configure_agent_tools_as;
 use crate::support::live_inference::wait_for_request_terminal;
 use crate::support::trial_store;
 use gents_inference::test_support::scripted_backend::StreamChunk;
-use gents_protocol::tool_call::CancelCause;
+use gents_protocol::tool_call::{CancelCause, ToolCallState};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::test_support::rows_when;
+use gents_store::test_support::snapshot_reader::SnapshotReader;
 use gents_store::test_support::STALL_CEILING;
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,11 +18,33 @@ use std::sync::Arc;
 const R6_BACKEND_ID: &str = "r6-background-backend";
 const R6_MODEL: &str = "test-model";
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct ToolCallRow {
     tool_call_id: Option<String>,
     lifecycle_state: Option<String>,
     cancel_cause: Option<String>,
+    tool_failure_class: Option<String>,
+    denial_reason: Option<String>,
+}
+
+impl ToolCallRow {
+    /// The state as the suite's owner spells it, so a failure names the row's
+    /// real state instead of echoing an unknown string.
+    fn state(&self) -> Option<ToolCallState> {
+        self.lifecycle_state
+            .as_deref()
+            .and_then(ToolCallState::from_persisted)
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "bash call {} is {:?} (failure_class={:?}, denial_reason={:?})",
+            self.tool_call_id.as_deref().unwrap_or("<no handle>"),
+            self.lifecycle_state.as_deref().unwrap_or("<none>"),
+            self.tool_failure_class,
+            self.denial_reason,
+        )
+    }
 }
 
 struct AcceptedBackgroundTurn {
@@ -113,6 +136,9 @@ async fn boot_background_turn(
     }
 }
 
+const TOOL_CALL_FIELDS: &str =
+    "tool_call_id lifecycle_state cancel_cause tool_failure_class denial_reason";
+
 fn first_tool_call(data: &Value) -> Option<ToolCallRow> {
     data["AgentToolCall"]
         .as_array()
@@ -133,13 +159,184 @@ where
     let (field, value) = selector;
     let value = escape_graphql_string(value);
     let query = format!(
-        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{session_id}" }}, {field}: {{ _eq: "{value}" }} }}, limit: 1) {{ tool_call_id lifecycle_state cancel_cause }} }}"#
+        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{session_id}" }}, {field}: {{ _eq: "{value}" }} }}, limit: 1) {{ {TOOL_CALL_FIELDS} }} }}"#
     );
     let data = rows_when(access, "AgentToolCall", &query, |data| {
         first_tool_call(data).is_some_and(|row| predicate(&row))
     })
     .await;
     first_tool_call(&data).expect("AgentToolCall row")
+}
+
+/// The session's one `bash` row, read once through the acting Agent. Every
+/// change to the call's lifecycle is a write to this row, so a waiter that
+/// re-reads it after each `AgentToolCall` change follows the call's states
+/// without polling.
+async fn read_background_bash(
+    access: &gents_store::config_client::ConfigAccess,
+    session_id: &str,
+) -> Option<ToolCallRow> {
+    let session_id = escape_graphql_string(session_id);
+    let query = format!(
+        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{session_id}" }}, tool_name: {{ _eq: "bash" }} }}, limit: 1) {{ {TOOL_CALL_FIELDS} }} }}"#
+    );
+    first_tool_call(&access.read_data(&query).await)
+}
+
+async fn read_tool_call(
+    access: &gents_store::config_client::ConfigAccess,
+    tool_call_id: &str,
+) -> Option<ToolCallRow> {
+    let tool_call_id = escape_graphql_string(tool_call_id);
+    let query = format!(
+        r#"{{ AgentToolCall(filter: {{ tool_call_id: {{ _eq: "{tool_call_id}" }} }}, limit: 1) {{ {TOOL_CALL_FIELDS} }} }}"#
+    );
+    first_tool_call(&access.read_data(&query).await)
+}
+
+/// Why a readiness wait gave up, kept apart so a caller asserts on the order
+/// of events rather than on how long the wait took: a call that ended before
+/// the probe existed is a different fact from a call that stopped changing.
+#[derive(Debug)]
+enum Readiness {
+    /// The call ended before the probe was attached; the text names its state.
+    Ended(String),
+    /// The call stopped changing for [`STALL_CEILING`]; the text names the
+    /// state it last showed.
+    Stalled(String),
+}
+
+/// The background `bash` row once it is running, the only state in which the
+/// probe exists. A call that ends first fails here naming the state it ended
+/// in, which is exactly what a call refused before it spawned anything looks
+/// like: the row exists, no probe runs, and the old any-state wait passed it.
+#[cfg(unix)]
+async fn running_background_bash(
+    access: &gents_store::config_client::ConfigAccess,
+    session_id: &str,
+) -> Result<ToolCallRow, Readiness> {
+    let mut changes = access.subscribe_changes("AgentToolCall").await;
+    let mut deadline = tokio::time::Instant::now() + STALL_CEILING;
+    let mut last = String::from("no bash call");
+    loop {
+        let row = read_background_bash(access, session_id).await;
+        let answer = row
+            .as_ref()
+            .map_or_else(|| last.clone(), ToolCallRow::describe);
+        if answer != last {
+            last = answer;
+            deadline = tokio::time::Instant::now() + STALL_CEILING;
+        }
+        match row.as_ref().and_then(ToolCallRow::state) {
+            Some(ToolCallState::Running) => return Ok(row.expect("running row")),
+            Some(state) if state.is_terminal() => {
+                let ended = row.expect("terminal row").describe();
+                return Err(Readiness::Ended(format!(
+                    "the background probe never ran: {ended}"
+                )));
+            }
+            _ => {}
+        }
+        if tokio::time::timeout_at(deadline, changes.recv())
+            .await
+            .is_err()
+        {
+            return Err(Readiness::Stalled(format!(
+                "no running bash call for {STALL_CEILING:?}; last: {last}"
+            )));
+        }
+    }
+}
+
+/// Attaches the gate's writing end, which keeps the probe's reading end open
+/// and the probe alive. A blocking `open` cannot be cancelled by the runtime,
+/// so it runs off the runtime and is raced against the call's own changes and
+/// [`STALL_CEILING`]; when either ends the wait first, a non-blocking read
+/// open releases the parked `open` and the join resolves, so the test fails
+/// naming the call's state instead of leaving a thread in `open` until the
+/// harness kills the test.
+#[cfg(unix)]
+async fn gate_writer(
+    access: &gents_store::config_client::ConfigAccess,
+    call: &ToolCallRow,
+    gate: &std::path::Path,
+) -> Result<std::fs::File, Readiness> {
+    let tool_call_id = call.tool_call_id.clone().unwrap_or_default();
+    let mut changes = access.subscribe_changes("AgentToolCall").await;
+    let mut deadline = tokio::time::Instant::now() + STALL_CEILING;
+    let mut last = call.describe();
+    let path = gate.to_path_buf();
+    let mut open =
+        tokio::task::spawn_blocking(move || std::fs::OpenOptions::new().write(true).open(path));
+    loop {
+        if let Some(row) = read_tool_call(access, &tool_call_id).await {
+            let answer = row.describe();
+            if answer != last {
+                last = answer;
+                deadline = tokio::time::Instant::now() + STALL_CEILING;
+            }
+            if row.state().is_some_and(ToolCallState::is_terminal) {
+                release_gate_open(&mut open, gate).await;
+                return Err(Readiness::Ended(format!(
+                    "the background probe ended before it opened {}: {last}",
+                    gate.display()
+                )));
+            }
+        }
+        let changed = tokio::select! {
+            biased;
+            joined = &mut open => {
+                return joined
+                    .map_err(|error| Readiness::Ended(format!("join the gate open: {error}")))?
+                    .map_err(|error| {
+                        Readiness::Ended(format!("open {} for writing: {error}", gate.display()))
+                    });
+            }
+            changed = tokio::time::timeout_at(deadline, changes.recv()) => changed,
+        };
+        if changed.is_err() {
+            release_gate_open(&mut open, gate).await;
+            return Err(Readiness::Stalled(format!(
+                "no process opened {} for {STALL_CEILING:?}; last: {last}",
+                gate.display()
+            )));
+        }
+    }
+}
+
+/// Releases a parked gate `open` by attaching the read end, then joins it. The
+/// reader is held across the join so the open cannot re-arm after the release;
+/// nothing outlives the observation.
+#[cfg(unix)]
+async fn release_gate_open(
+    open: &mut tokio::task::JoinHandle<std::io::Result<std::fs::File>>,
+    gate: &std::path::Path,
+) {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let reader = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(gate)
+        .unwrap_or_else(|error| {
+            panic!(
+                "open {} non-blocking to release parked gate write-open: {error}",
+                gate.display()
+            )
+        });
+    let _ = open.await;
+    drop(reader);
+}
+
+/// Waits for the spawned probe to run and then attaches to its gate.
+#[cfg(unix)]
+async fn attached_probe(
+    access: &gents_store::config_client::ConfigAccess,
+    session_id: &str,
+    gate: &std::path::Path,
+) -> Result<std::fs::File, Readiness> {
+    let running = running_background_bash(access, session_id).await?;
+    gate_writer(access, &running, gate).await
 }
 
 fn finish_dynamic_turn(turn: &AcceptedBackgroundTurn) {
@@ -152,19 +349,96 @@ fn finish_dynamic_turn(turn: &AcceptedBackgroundTurn) {
     );
 }
 
-/// Opens the writing end of `gate`, which returns once a reader holds it
-/// open. Seatbelt's read-only profile lets the probe read the FIFO but not
-/// write anywhere, so its reading open is its only signal of readiness.
+/// Queues a follow-up turn that spawns a background `bash` probe and enqueues
+/// it, so a test needs only to wait for the states it expects.
 #[cfg(unix)]
-async fn open_gate_writer(gate: std::path::PathBuf) -> std::fs::File {
-    tokio::time::timeout(
-        STALL_CEILING,
-        tokio::task::spawn_blocking(move || std::fs::OpenOptions::new().write(true).open(gate)),
+async fn enqueue_probe(
+    turn: &AcceptedBackgroundTurn,
+    tool_call_id: &str,
+    command: &str,
+    args: &[&str],
+    request_id: &str,
+    prompt: &str,
+) {
+    turn.runtime.backend.enable_dynamic_followups(prompt);
+    turn.runtime.backend.enqueue_response(
+        prompt,
+        gents_inference::test_support::scripted_backend::StreamResponse::streams(
+            prompt,
+            vec![StreamChunk::tool_call(
+                tool_call_id,
+                "process",
+                serde_json::json!({
+                    "argv": ["spawn", "bash"],
+                    "options": {
+                        "arguments": {
+                            "command": command,
+                            "args": args,
+                        }
+                    }
+                })
+                .to_string(),
+            )],
+        ),
+    );
+    turn.runtime.backend.enqueue_response(
+        prompt,
+        gents_inference::test_support::scripted_backend::StreamResponse::completes(
+            prompt,
+            ["started"],
+        ),
+    );
+    crate::support::accepted_turn::enqueue_managed_accepted_request(
+        &turn.db,
+        &turn.fixture,
+        request_id,
+        &turn.session_id,
+        prompt,
     )
-    .await
-    .expect("the background probe opens its gate")
-    .expect("join the gate open")
-    .expect("open the gate for writing")
+    .await;
+}
+
+/// Queues the follow-up turn that spawns the gated probe.
+#[cfg(unix)]
+async fn enqueue_gated_probe(
+    turn: &AcceptedBackgroundTurn,
+    gate: &std::path::Path,
+    request_id: &str,
+    prompt: &str,
+) {
+    let gate_arg = gate.to_string_lossy();
+    enqueue_probe(
+        turn,
+        "meta-bg-shutdown",
+        "sh",
+        &[
+            "-c",
+            r#"trap '' TERM; read ignored < "$1""#,
+            "gents-shutdown-probe",
+            gate_arg.as_ref(),
+        ],
+        request_id,
+        prompt,
+    )
+    .await;
+}
+
+/// Queues the follow-up turn whose bounded command ends before any probe can
+/// open the gate: `sh` exits nonzero at once, so the call reaches a terminal
+/// state with no reader holding the FIFO. That is the state a host that
+/// refuses every bounded command leaves behind: the call row exists, no process
+/// opens the gate, and the old any-state wait accepted the row.
+#[cfg(unix)]
+async fn enqueue_refused_probe(turn: &AcceptedBackgroundTurn, request_id: &str, prompt: &str) {
+    enqueue_probe(
+        turn,
+        "meta-bg-shutdown-refused",
+        "sh",
+        &["-c", "exit 7"],
+        request_id,
+        prompt,
+    )
+    .await;
 }
 
 #[cfg(unix)]
@@ -186,56 +460,20 @@ async fn runtime_shutdown_terminates_a_spawned_background_process() {
         .unwrap()
         .success());
     let prompt = "start a process that must not outlive this runtime";
-    turn.runtime.backend.enable_dynamic_followups(prompt);
-    turn.runtime.backend.enqueue_response(
-        prompt,
-        gents_inference::test_support::scripted_backend::StreamResponse::streams(
-            prompt,
-            vec![StreamChunk::tool_call(
-                "meta-bg-shutdown",
-                "process",
-                serde_json::json!({
-                    "argv": ["spawn", "bash"],
-                    "options": {
-                        "arguments": {
-                            "command": "sh",
-                            "args": [
-                                "-c",
-                                r#"trap '' TERM; read ignored < "$1""#,
-                                "gents-shutdown-probe",
-                                gate.to_string_lossy()
-                            ]
-                        }
-                    }
-                })
-                .to_string(),
-            )],
-        ),
-    );
-    turn.runtime.backend.enqueue_response(
-        prompt,
-        gents_inference::test_support::scripted_backend::StreamResponse::completes(
-            prompt,
-            ["started"],
-        ),
-    );
-    crate::support::accepted_turn::enqueue_managed_accepted_request(
-        &turn.db,
-        &turn.fixture,
+    enqueue_gated_probe(
+        &turn,
+        &gate,
         "r6-background-shutdown-stop-request-2",
-        &turn.session_id,
         prompt,
     )
     .await;
-    let row = tool_call_when(
-        &turn.fixture.access,
-        &turn.session_id,
-        ("tool_name", "bash"),
-        |_| true,
-    )
-    .await;
-    let tool_call_id = row.tool_call_id.expect("background handle");
-    let mut gate = open_gate_writer(gate).await;
+    let mut gate = attached_probe(&turn.fixture.access, &turn.session_id, &gate)
+        .await
+        .unwrap_or_else(|readiness| panic!("{readiness:?}"));
+    let tool_call_id = read_background_bash(&turn.fixture.access, &turn.session_id)
+        .await
+        .and_then(|row| row.tool_call_id)
+        .expect("background handle");
 
     turn.runtime.shutdown().await;
 
@@ -262,4 +500,47 @@ async fn runtime_shutdown_terminates_a_spawned_background_process() {
             .and_then(CancelCause::from_persisted),
         Some(CancelCause::Interrupted)
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_background_probe_that_never_starts_fails_naming_the_call_state() {
+    let turn = boot_background_turn("r6-background-shutdown-refused", Vec::new()).await;
+    finish_dynamic_turn(&turn);
+    assert_eq!(
+        wait_for_request_terminal(&turn.fixture.access, &turn.request_id).await,
+        "completed",
+        "initial accepted request did not complete"
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let gate = directory.path().join("gate");
+    assert!(tokio::process::Command::new("mkfifo")
+        .arg(&gate)
+        .status()
+        .await
+        .unwrap()
+        .success());
+    let prompt = "start a process that this failing host cannot run";
+    enqueue_refused_probe(&turn, "r6-background-shutdown-refused-request-2", prompt).await;
+
+    // The wait must end on the call's own state, not on `STALL_CEILING`: the
+    // row ends `failed` because its bounded command could not run, so no
+    // process ever holds the gate. The old any-state wait accepted the row and
+    // then parked in an uncancellable `open` until the harness killed it.
+    match attached_probe(&turn.fixture.access, &turn.session_id, &gate).await {
+        Err(Readiness::Ended(reason)) => {
+            assert!(
+                reason.contains("failed"),
+                "the failure must name the call's state: {reason}"
+            );
+        }
+        Err(Readiness::Stalled(reason)) => panic!(
+            "a call that ended before its probe must fail on its state, not the {STALL_CEILING:?} ceiling: {reason}"
+        ),
+        Ok(_) => panic!("a bounded command that never opened the gate must not attach a probe"),
+    }
+    let row = read_background_bash(&turn.fixture.access, &turn.session_id)
+        .await
+        .expect("the ended call left its row");
+    assert_eq!(row.state(), Some(ToolCallState::Failed));
 }

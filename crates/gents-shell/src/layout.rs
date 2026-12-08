@@ -3,7 +3,7 @@ use ratatui::layout::{Margin, Rect};
 use crate::keys::KeySet;
 use crate::sample::{key_rows, MenuId, View};
 
-pub const MIN_W: u16 = 60;
+pub const MIN_W: u16 = 40;
 pub const KEYS_FULL_W: u16 = 84;
 pub const MIN_H: u16 = 16;
 pub const RAIL_W: u16 = 7;
@@ -101,11 +101,11 @@ pub fn layout(width: u16, height: u16, wanted: Wanted) -> Screen {
     })
 }
 
-/// The left pane's Sessions box above its Mailbox box, which takes a row per item and its
+/// The left pane's Sessions box above its Mailbox box, which takes a row per line and its
 /// borders, at most two fifths of the pane.
-pub fn left_boxes(pane: Rect, entries: usize) -> (Rect, Rect) {
+pub fn left_boxes(pane: Rect, lines: usize) -> (Rect, Rect) {
     let most = (usize::from(pane.height) * 2 / 5).max(3);
-    let height = (entries.max(1) + 2).min(most).min(usize::from(pane.height)) as u16;
+    let height = (lines.max(1) + 2).min(most).min(usize::from(pane.height)) as u16;
     let sessions = Rect {
         height: pane.height - height,
         ..pane
@@ -196,8 +196,10 @@ fn keys_height() -> u16 {
 }
 
 /// Each step of depth moves by (4, 2), and a window too small for that keeps the layer inside it.
-pub fn layer_rect(kind: LayerKind, area: Rect, depth: u16, on_top: bool) -> Rect {
+/// A layer is wide enough for its `widest` row inside its borders.
+pub fn layer_rect(kind: LayerKind, area: Rect, depth: u16, on_top: bool, widest: u16) -> Rect {
     let (want_w, want_h) = size_of(kind, on_top);
+    let want_w = want_w.max(widest.saturating_add(2));
     // Four rows short of the terminal, which is one more than `area`.
     let want_h = match kind {
         LayerKind::Form => want_h.min(area.height.saturating_sub(3)),
@@ -279,9 +281,9 @@ mod tests {
         check(119, 30, ON, Some(26), 86, Side::Rail(7));
         check(90, 30, ON, Some(26), 57, Side::Rail(7));
         check(89, 30, ON, None, 89, Side::Nothing);
-        assert!(matches!(layout(60, 16, ON), Screen::Shell(_)));
-        assert!(matches!(layout(59, 16, ON), Screen::TooSmall));
-        assert!(matches!(layout(60, 15, ON), Screen::TooSmall));
+        assert!(matches!(layout(40, 16, ON), Screen::Shell(_)));
+        assert!(matches!(layout(39, 16, ON), Screen::TooSmall));
+        assert!(matches!(layout(40, 15, ON), Screen::TooSmall));
         assert!(!sessions_can_dock(89) && sessions_can_dock(90));
         assert!(!sidebar_can_dock(119) && sidebar_can_dock(120));
     }
@@ -335,7 +337,7 @@ mod tests {
             for depth in (0..20).chain([u16::MAX]) {
                 for kind in KINDS {
                     for on_top in [true, false] {
-                        let r = layer_rect(kind, area, depth, on_top);
+                        let r = layer_rect(kind, area, depth, on_top, 0);
                         assert_eq!(r.intersection(area), r, "{kind:?} {w}x{h} {depth}");
                         assert!(r.width > 0 && r.height > 0);
                     }
@@ -349,14 +351,14 @@ mod tests {
         let area = Rect::new(0, 0, 132, 35);
         let accounts = LayerKind::Menu(MenuId::Accounts);
         let (top, under) = (
-            layer_rect(accounts, area, 0, true),
-            layer_rect(accounts, area, 1, true),
+            layer_rect(accounts, area, 0, true, 0),
+            layer_rect(accounts, area, 1, true, 0),
         );
         assert_eq!((under.x, under.y), (top.x + 4, top.y + 2));
         let short = Rect::new(0, 0, 132, 23);
-        assert_eq!(layer_rect(LayerKind::Form, short, 0, true).height, 20);
+        assert_eq!(layer_rect(LayerKind::Form, short, 0, true, 0).height, 20);
         let small = Rect::new(0, 0, 60, 15);
-        assert_eq!(layer_rect(LayerKind::Keys, small, 0, true), small);
+        assert_eq!(layer_rect(LayerKind::Keys, small, 0, true, 0), small);
     }
 
     #[test]
@@ -368,16 +370,16 @@ mod tests {
             MenuId::Packs,
             MenuId::More,
         ] {
-            let rect = layer_rect(LayerKind::Menu(id), area, 0, true);
+            let rect = layer_rect(LayerKind::Menu(id), area, 0, true, 0);
             assert_eq!(rect, Rect::new(39, 8, 76, 20), "{id:?}");
         }
-        let tasks = layer_rect(LayerKind::Menu(MenuId::Tasks), area, 0, true);
+        let tasks = layer_rect(LayerKind::Menu(MenuId::Tasks), area, 0, true, 0);
         assert_eq!((tasks.width, tasks.height), (50, 13));
     }
 
     #[test]
     fn keys_table_has_room_for_every_row_when_the_layer_is_full_size() {
-        let full = layer_rect(LayerKind::Keys, Rect::new(0, 0, 168, 47), 0, true);
+        let full = layer_rect(LayerKind::Keys, Rect::new(0, 0, 168, 47), 0, true, 0);
         let rows = keys_rows_area(full);
         for set in [KeySet::Regular, KeySet::Vim, KeySet::Emacs] {
             let keys = crate::sample::key_rows(set);

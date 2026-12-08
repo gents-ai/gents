@@ -187,7 +187,7 @@ async fn connect_mcp_service(
                     endpoint: endpoint.to_owned(),
                     refusal,
                 }),
-                None => anyhow::anyhow!("MCP handshake failed for {service_id} ({endpoint}): {e}"),
+                None => anyhow::anyhow!("MCP handshake failed for '{service_id}': {e}"),
             })?;
     let mut connection = wrap_connection(endpoint.to_string(), client, resume_policy);
     connection.node_did_header = node_did_header.map(ToOwned::to_owned);
@@ -793,7 +793,7 @@ impl McpPool {
             Err(_elapsed) => {
                 self.record_connect_failure(service_id, endpoint, park_node_did_header.as_deref());
                 anyhow::bail!(
-                    "MCP connect to '{service_id}' ({endpoint}) timed out after {}s",
+                    "MCP connect to '{service_id}' timed out after {}s",
                     connect_timeout.as_secs()
                 );
             }
@@ -834,15 +834,15 @@ impl McpPool {
                     });
                 }
                 anyhow::bail!(
-                    "MCP service '{service_id}' endpoint '{endpoint}' is parked for {:?} after \
+                    "MCP service '{service_id}' is parked for {}s after \
                      {} consecutive connection/session failures",
-                    state.parked_until - now,
+                    (state.parked_until - now).as_secs().max(1),
                     state.strikes
                 );
             }
             if state.connect_in_flight {
                 anyhow::bail!(
-                    "MCP service '{service_id}' endpoint '{endpoint}' connect already in flight \
+                    "MCP service '{service_id}' connect already in flight \
                      after {} consecutive connection/session failures",
                     state.strikes
                 );

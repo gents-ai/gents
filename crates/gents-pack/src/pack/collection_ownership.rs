@@ -11,6 +11,12 @@ use sha2::{Digest, Sha256};
 
 use super::archive::PackArchive;
 
+mod schema_phase;
+pub use schema_phase::{
+    apply_pack_schemas_if_present, apply_schema_inputs, discover_schema_inputs, PackSchemaPhase,
+    SchemaApplyFileResult, SchemaApplyPatchResult, SchemaInput,
+};
+
 /// Lean `Pack.CollectionOwnership.LiveState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,11 +176,31 @@ pub struct PlannedSchemaPublication {
     pub has_patches: bool,
 }
 
+/// One schema file in a pack graph (whether newly published or already live).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedSchemaFile {
+    pub coordinate: String,
+    pub path: String,
+    pub sdl: String,
+    pub collections: Vec<String>,
+    pub has_patches: bool,
+}
+
+/// One additive patch file scheduled for application after SDL publication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedSchemaPatch {
+    pub coordinate: String,
+    pub path: String,
+    pub raw: String,
+}
+
 /// Result of pre-publish validation across an entire pack install graph.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackGraphSchemaPlan {
     pub policies: Vec<super::collection_policy::PlannedPolicyRegistration>,
     pub publications: Vec<PlannedSchemaPublication>,
+    pub schema_files: Vec<PlannedSchemaFile>,
+    pub patches: Vec<PlannedSchemaPatch>,
     pub pack_collections: BTreeMap<String, Vec<RecordedCollection>>,
     pub created_collections: Vec<String>,
     pub shared_collections: Vec<String>,
@@ -200,6 +226,7 @@ impl PackGraphSchemaPlan {
 pub struct AppliedPackGraphSchemas {
     pub published_collections: Vec<String>,
     pub plan: PackGraphSchemaPlan,
+    pub phase: Option<PackSchemaPhase>,
 }
 
 impl AppliedPackGraphSchemas {
@@ -313,15 +340,14 @@ pub async fn plan_pack_graph_schemas(
         super::collection_policy::PlannedPolicyRegistration,
     > = BTreeMap::new();
     let mut publications = Vec::new();
+    let mut schema_files = Vec::new();
+    let mut patches = Vec::new();
     let mut pack_collections: BTreeMap<String, Vec<RecordedCollection>> = BTreeMap::new();
     let mut created_collections = BTreeSet::new();
     let mut shared_collections = BTreeSet::new();
 
     for pack in packs {
         let has_patches = !pack.patch_files.is_empty();
-        for (path, raw) in &pack.patch_files {
-            super::schema_apply::parse_and_validate_patch_targets(&pack.coordinate, path, raw)?;
-        }
         let declared_policies = super::collection_policy::DeclaredPackPolicies::parse_for_access(
             access,
             Some(owner),
@@ -577,6 +603,18 @@ pub async fn plan_pack_graph_schemas(
                 .into());
             }
 
+            let file_all_collections: Vec<String> = file_missing
+                .iter()
+                .chain(file_existing.iter())
+                .cloned()
+                .collect();
+            schema_files.push(PlannedSchemaFile {
+                coordinate: pack.coordinate.clone(),
+                path: path.clone(),
+                sdl: sdl.clone(),
+                collections: file_all_collections,
+                has_patches,
+            });
             if !file_missing.is_empty() {
                 for (name, digest, pack_owned) in file_pending_entries {
                     planned.insert(
@@ -600,6 +638,23 @@ pub async fn plan_pack_graph_schemas(
             }
         }
 
+        for (path, raw) in &pack.patch_files {
+            let (_, target_collection) =
+                schema_phase::parse_and_validate_patch_targets(&pack.coordinate, path, raw)?;
+            anyhow::ensure!(
+                recorded_for_pack.contains_key(&target_collection),
+                "pack {} schema patch {:?} targets collection {:?}, which this pack does not declare. Nothing was published",
+                pack.coordinate,
+                path,
+                target_collection
+            );
+            patches.push(PlannedSchemaPatch {
+                coordinate: pack.coordinate.clone(),
+                path: path.clone(),
+                raw: raw.clone(),
+            });
+        }
+
         pack_collections.insert(
             pack.coordinate.clone(),
             recorded_for_pack.into_values().collect(),
@@ -609,6 +664,8 @@ pub async fn plan_pack_graph_schemas(
     Ok(PackGraphSchemaPlan {
         policies: planned_policies.into_values().collect(),
         publications,
+        schema_files,
+        patches,
         pack_collections,
         created_collections: created_collections.into_iter().collect(),
         shared_collections: shared_collections.into_iter().collect(),
@@ -695,9 +752,97 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
             published_collections.extend(publication.collections.iter().cloned());
         }
     }
+    let mut patch_results = Vec::new();
+    for patch in &plan.patches {
+        match schema_phase::apply_patch_raw(access, &patch.path, &patch.raw).await {
+            Ok(result) => patch_results.push(result),
+            Err(error) => {
+                if let Err(rollback_err) =
+                    rollback_published_collections(access, &published_collections).await
+                {
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                        collections = ?published_collections,
+                        "failed to roll back newly published pack collections after patch error"
+                    );
+                }
+                return Err(error.context(format!(
+                    "applying pack {} schema patch {:?}",
+                    patch.coordinate, patch.path
+                )));
+            }
+        }
+    }
+    if !plan.patches.is_empty() {
+        for file in &plan.schema_files {
+            if !file.has_patches {
+                continue;
+            }
+            let check =
+                gents_store::config_client::preview_client_schema_install(access, &file.sdl, true)
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .and_then(|preview| {
+                        preview.require_satisfied().with_context(|| {
+                            format!(
+                                "pack {} schema series did not satisfy {:?}",
+                                file.coordinate, file.path
+                            )
+                        })
+                    });
+            if let Err(error) = check {
+                if let Err(rollback_err) =
+                    rollback_published_collections(access, &published_collections).await
+                {
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                        collections = ?published_collections,
+                        "failed to roll back newly published pack collections after post-patch check error"
+                    );
+                }
+                return Err(error);
+            }
+        }
+    }
+    let phase = if plan.schema_files.is_empty() && patch_results.is_empty() {
+        None
+    } else {
+        let schema_files = plan
+            .schema_files
+            .iter()
+            .map(|file| {
+                let status = if file
+                    .collections
+                    .iter()
+                    .any(|c| published_collections.contains(c))
+                {
+                    "applied"
+                } else {
+                    "already_exists"
+                };
+                SchemaApplyFileResult {
+                    path: file.path.clone(),
+                    status,
+                    collections: file.collections.clone(),
+                }
+            })
+            .collect();
+        Some(PackSchemaPhase {
+            status: "schema_applied",
+            root: plan
+                .schema_files
+                .first()
+                .map(|file| file.coordinate.clone())
+                .or_else(|| plan.patches.first().map(|p| p.coordinate.clone()))
+                .unwrap_or_default(),
+            schema_files,
+            patch_files: patch_results,
+        })
+    };
     Ok(AppliedPackGraphSchemas {
         published_collections,
         plan,
+        phase,
     })
 }
 

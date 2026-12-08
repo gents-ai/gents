@@ -106,7 +106,7 @@ elif args[:2] != ["config", "apply"]:
             ids.append(args[args.index("--run-id") + 1])
             self.assertEqual(args[args.index("--trials") + 1], "2")
             self.assertEqual(args[args.index("--concurrency") + 1], "2")
-            self.assertIn("ladder-workstation-2", args[args.index("--profile") + 1])
+            self.assertEqual(args[args.index("--profile") + 1], "engineer=did:test:node:default")
             self.assertTrue(pathlib.Path(args[args.index("--cell") + 1].split("=", 1)[1].rsplit(":", 1)[0]).is_dir())
             for forbidden in ["--home", "--graphql", "--json"]:
                 self.assertNotIn(forbidden, args)
@@ -164,11 +164,11 @@ elif args[:2] != ["config", "apply"]:
         self.assertEqual(result.returncode, 0, result.stderr)
         config = self.inference_config()
         self.assertEqual(config["inference_backends"][0]["endpoint"], "http://model.invalid/v1")
-        self.assertEqual(config["inference_profiles"][0]["profile_id"], "did:test:node:ladder-ci")
+        self.assertEqual(config["inference_profiles"][0]["profile_id"], "did:test:node:default")
         self.assertEqual(config["inference_profiles"][0]["model_name"], "file-model")
         plan = json.loads(next(self.home.glob("batch-*.json")).read_text())
         for run in plan["runs"]:
-            self.assertIn("engineer=did:test:node:ladder-ci", run["args"])
+            self.assertIn("engineer=did:test:node:default", run["args"])
 
     def test_repeated_launches_retain_distinct_saved_plans_and_subjects(self):
         for mode in ("default", "off"):

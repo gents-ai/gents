@@ -93,6 +93,8 @@ const ROOT_HELP_TEMPLATE: &str = "\
   accounts    Sign in to providers and gents cloud, and manage accounts
   automation  Goals, tasks, plugin jobs and the mailbox
   config      Agents, backends, tools, MCP services and packs
+  export      Export scrubbed session datasets for SFT and LoRA training
+  import      Import local Claude, Codex and Antigravity history and config
   runtime     Run, install, diagnose and reset the local runtime
   sessions    List, show and fork sessions
   status      Show the current local runtime status
@@ -247,13 +249,12 @@ Examples:
 const TRACE_AFTER_HELP: &str = "\
 Exports one JSON object per persisted AgentToolCall row. The command reads
 AgentSession, AgentRequest, AgentMessage, AgentOutputSegment, and
-AgentToolCall rows, then infers Amy baseline fields without mutating runtime
-state.
+AgentToolCall rows without mutating runtime state.
 
 Examples:
   gents utils debug trace export --home /path/to/home
   gents utils debug trace export --graphql http://127.0.0.1:9191/api/v0/graphql
-  gents utils debug trace export --graphql http://100.69.4.79:9191/api/v0/graphql --run-id amy-readonly-001 --limit 200 > amy-tool-calls.jsonl
+  gents utils debug trace export --graphql http://192.0.2.10:9191/api/v0/graphql --run-id RUN_ID --limit 200 > tool-calls.jsonl
   gents utils debug trace timeline --request-id REQUEST_ID --home /path/to/home
   gents utils debug trace project --projection atif --request-id REQUEST_ID --format native-json --output-file /logs/agent/trajectory.json --home /path/to/home
   gents utils debug trace project --projection openai-codex --request-id REQUEST_ID --redaction public --home /path/to/home
@@ -263,10 +264,10 @@ Examples:
   gents utils debug trace project-schema --projection multi-agent --format eval-jsonl";
 const CONFIG_AFTER_HELP: &str = "\
 Examples:
-  gents config validate --root infra/agents/default
-  gents config validate --root infra/agents/default --home /path/to/home --bind-node-did home
-  gents config diff --root infra/agents/default --home /path/to/home
-  gents config apply --root infra/agents/default --home /path/to/home --bind-node-did home
+  gents config validate --root ./agents/default
+  gents config validate --root ./agents/default --home /path/to/home --bind-node-did home
+  gents config diff --root ./agents/default --home /path/to/home
+  gents config apply --root ./agents/default --home /path/to/home --bind-node-did home
   gents config backend set --graphql URL --file backend.json
   gents config backend discover-models --backend-preset openrouter
   gents config agent set --graphql URL --node-did <NODE_DID> --context-id <context-id> --inference-profile-id <profile-id>
@@ -319,8 +320,10 @@ pub use commands::prepare_runtime::prepare_runtime_after_unlock;
 
 /// Embedded editor launches must never trigger a system authentication dialog.
 /// Explicit credential access remains with the existing browser or store-unlock owner.
-pub fn run_cli_without_keychain_prompts() -> Result<()> {
-    without_keychain_prompts(|| run_cli().result)
+pub fn run_cli_without_keychain_prompts(
+    crdts: gents_store::local::crdt_extension::CrdtExtensions,
+) -> Result<()> {
+    without_keychain_prompts(|| run_cli(crdts).result)
 }
 
 /// The platform interaction prohibition is process-wide and retains any inherited
@@ -336,7 +339,42 @@ pub struct CliExit {
     pub result: Result<()>,
 }
 
-pub fn run_cli() -> CliExit {
+/// The exit status a refused store asks for, from the error the CLI returned:
+/// each kind of refusal has one so the supervisor can tell a refusal from a
+/// crash and stop retrying it.
+pub fn refused_exit_code(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
+    if let Some(store) =
+        gents_store::local::storage_backend::incompatible_store(error, std::path::Path::new(""))
+    {
+        return Some(gents_service::native_service::incompatible_store_exit_code(
+            store.kind,
+        ));
+    }
+    if gents_store::local::crdt_extension::unregistered_stored_crdt(error).is_some() {
+        return Some(gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE);
+    }
+    gents_store::local::store_key::store_key_unavailable(error)
+        .is_some()
+        .then_some(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE)
+}
+
+/// The CLI, over the field CRDT types this binary composes.
+///
+/// Gents names no type's crate, so `crdts` is the entry point's own list; a
+/// binary that registers none passes [`CrdtExtensions::none`]. It is installed
+/// for the process rather than threaded to each command because a type list is
+/// the build's shape, and every store this process opens must register the same
+/// one (Lean `CustomCrdts.registers_exactly_the_carried_names`).
+pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> CliExit {
+    if let Err(error) = gents_store::local::crdt_extension::compose(crdts) {
+        let stderr = gents::runtime::native_logging::Stderr::new(false);
+        stderr.install_panic_hook();
+        stderr.write(&format!("Error: {error}"));
+        return CliExit {
+            stderr,
+            result: Err(anyhow::Error::from(error)),
+        };
+    }
     let cli = Cli::parse();
     let stderr = gents::runtime::native_logging::Stderr::new(system_log(cli.command.as_ref()));
     stderr.install_panic_hook();
@@ -452,6 +490,8 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
         }
         Command::Status(args) => commands::status::status(args).await,
         Command::Sessions { command } => commands::session::dispatch(command).await,
+        Command::Export { command } => commands::dataset_export::dispatch(command).await,
+        Command::Import { command } => commands::import::dispatch(command).await,
         Command::Automation { command } => match command {
             AutomationCommand::Goal { command } => commands::goal::dispatch(command).await,
             AutomationCommand::Task { command } => commands::task::dispatch(command).await,
@@ -955,6 +995,34 @@ mod tests {
     use gents_store::identity::NodeIdentity as _;
     #[cfg(not(feature = "vera"))]
     use std::collections::BTreeMap;
+
+    #[test]
+    fn an_unstamped_store_missing_a_crdt_type_exits_with_the_refusal_code() {
+        use gents_store::local::backend_protection::BackendProtectionError;
+        use gents_store::local::store_compat::StoreCompatibilityError;
+        // The shape the unstamped-store path returns: the copy check's own
+        // error, boxed inside `CopyCheck`, carried by an anyhow chain.
+        let error = anyhow::Error::new(BackendProtectionError::CopyCheck(Box::new(
+            StoreCompatibilityError::UnregisteredCrdt {
+                path: std::path::PathBuf::from("/tmp/store"),
+                name: "counter".to_owned(),
+            },
+        )))
+        .context("opening the store");
+        let error: &(dyn std::error::Error + 'static) = error.as_ref();
+        assert_eq!(
+            gents_store::local::crdt_extension::unregistered_stored_crdt(error).as_deref(),
+            Some("counter")
+        );
+        assert_eq!(
+            refused_exit_code(error),
+            Some(gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE)
+        );
+        assert_eq!(
+            gents_service::native_service::UNREGISTERED_STORE_CRDT_EXIT_CODE,
+            73
+        );
+    }
 
     #[test]
     fn only_a_runtime_under_the_system_log_stamps_its_stderr() {

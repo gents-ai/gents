@@ -1,8 +1,6 @@
 //! The browser under a preview: a system Chrome, Chromium or Edge, headless,
-//! driven over the DevTools protocol. The browser itself listens for
-//! DevTools on an ephemeral loopback port (`--remote-debugging-port=0`) for
-//! the life of the preview, so another local process that finds the port can
-//! drive it; `--remote-debugging-pipe` would close that and is not used yet.
+//! driven over the DevTools protocol via `--remote-debugging-pipe` on Unix (so
+//! no loopback DevTools TCP port is exposed to other local processes).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -11,24 +9,33 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
+#[cfg(not(unix))]
 use futures::{SinkExt, StreamExt};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::{json, Value};
+#[cfg(unix)]
+use tokio::io::AsyncWriteExt;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
+#[cfg(not(unix))]
 use tokio_tungstenite::tungstenite::Message;
 
 const COMMAND_DEADLINE: Duration = Duration::from_secs(45);
+#[cfg(not(unix))]
 const LAUNCH_DEADLINE: Duration = Duration::from_secs(20);
 const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
+#[cfg(not(unix))]
 const LISTENING_PREFIX: &str = "DevTools listening on ";
 
+#[cfg(target_os = "macos")]
 const BROWSER_APPS: &[&str] = &[
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ];
+#[cfg(not(target_os = "macos"))]
+const BROWSER_APPS: &[&str] = &[];
 const BROWSER_COMMANDS: &[&str] = &[
     "google-chrome",
     "google-chrome-stable",
@@ -47,6 +54,14 @@ pub(super) fn find() -> Result<PathBuf> {
             .flat_map(|dir| BROWSER_COMMANDS.iter().map(move |name| dir.join(name)))
             .collect::<Vec<_>>()
     });
+    let search_locations = if BROWSER_APPS.is_empty() {
+        format!("on PATH for {}", BROWSER_COMMANDS.join(", "))
+    } else {
+        format!(
+            "in /Applications and on PATH for {}",
+            BROWSER_COMMANDS.join(", ")
+        )
+    };
     BROWSER_APPS
         .iter()
         .map(PathBuf::from)
@@ -54,8 +69,7 @@ pub(super) fn find() -> Result<PathBuf> {
         .find(|path| path.is_file())
         .with_context(|| {
             format!(
-                "ux preview needs a system browser and found none; install Google Chrome, Chromium or Microsoft Edge (looked in /Applications and on PATH for {})",
-                BROWSER_COMMANDS.join(", ")
+                "ux preview needs a system browser and found none; install Google Chrome, Chromium or Microsoft Edge (looked {search_locations})"
             )
         })
 }
@@ -77,6 +91,7 @@ pub(super) struct Cdp {
 }
 
 impl Cdp {
+    #[cfg(not(unix))]
     async fn connect(url: &str) -> Result<(Self, mpsc::UnboundedReceiver<Event>)> {
         let (socket, _) = tokio_tungstenite::connect_async(url)
             .await
@@ -98,23 +113,7 @@ impl Cdp {
                 let Message::Text(text) = message else {
                     continue;
                 };
-                let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                    continue;
-                };
-                if let Some(id) = value.get("id").and_then(Value::as_u64) {
-                    let waiter = replies
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .remove(&id);
-                    if let Some(waiter) = waiter {
-                        let _ = waiter.send(value);
-                    }
-                } else if let Some(method) = value.get("method").and_then(Value::as_str) {
-                    let _ = events.send(Event {
-                        method: method.to_owned(),
-                        params: value.get("params").cloned().unwrap_or(Value::Null),
-                    });
-                }
+                Self::dispatch_frame(&text, &replies, &events);
             }
             replies
                 .lock()
@@ -129,6 +128,105 @@ impl Cdp {
             },
             received,
         ))
+    }
+
+    #[cfg(unix)]
+    fn connect_pipe(
+        mut writer: tokio::net::unix::pipe::Sender,
+        reader: tokio::net::unix::pipe::Receiver,
+    ) -> (Self, mpsc::UnboundedReceiver<Event>) {
+        let (commands, mut outbound) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(mut text) = outbound.recv().await {
+                text.push('\0');
+                if writer.write_all(text.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let pending: Pending = Arc::new(Mutex::new(RapidHashMap::new()));
+        let replies = pending.clone();
+        let (events, received) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            const MAX_CDP_FRAME_BYTES: usize = 16 * 1024 * 1024;
+            let mut reader = BufReader::new(reader);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                let mut frame_too_large = false;
+                loop {
+                    let available = match reader.fill_buf().await {
+                        Ok([]) => {
+                            buf.clear();
+                            break;
+                        }
+                        Ok(chunk) => chunk,
+                        Err(_) => {
+                            buf.clear();
+                            break;
+                        }
+                    };
+                    if let Some(pos) = available.iter().position(|&b| b == 0) {
+                        if buf.len().saturating_add(pos) > MAX_CDP_FRAME_BYTES {
+                            frame_too_large = true;
+                        } else {
+                            buf.extend_from_slice(&available[..pos]);
+                        }
+                        reader.consume(pos + 1);
+                        break;
+                    }
+                    let len = available.len();
+                    if buf.len().saturating_add(len) > MAX_CDP_FRAME_BYTES {
+                        frame_too_large = true;
+                        buf.clear();
+                    } else if !frame_too_large {
+                        buf.extend_from_slice(available);
+                    }
+                    reader.consume(len);
+                }
+                if frame_too_large {
+                    break;
+                }
+                if buf.is_empty() {
+                    break;
+                }
+                if let Ok(text) = std::str::from_utf8(&buf) {
+                    Self::dispatch_frame(text, &replies, &events);
+                }
+            }
+            replies
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+        });
+        (
+            Self {
+                commands,
+                pending,
+                next_id: AtomicU64::new(1),
+            },
+            received,
+        )
+    }
+
+    fn dispatch_frame(text: &str, replies: &Pending, events: &mpsc::UnboundedSender<Event>) {
+        let Ok(value) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
+        if let Some(id) = value.get("id").and_then(Value::as_u64) {
+            let waiter = replies
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&id);
+            if let Some(waiter) = waiter {
+                let _ = waiter.send(value);
+            }
+        } else if let Some(method) = value.get("method").and_then(Value::as_str) {
+            let _ = events.send(Event {
+                method: method.to_owned(),
+                params: value.get("params").cloned().unwrap_or(Value::Null),
+            });
+        }
     }
 
     /// Runs one command, on `session` when given, and answers its result.
@@ -173,25 +271,111 @@ pub(super) struct Browser {
     _profile: tempfile::TempDir,
 }
 
+const CHROME_BASE_ARGS: &[&str] = &[
+    "--headless=new",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-sync",
+    "--hide-scrollbars",
+    // keeps the sandboxed frame in a process of its own, the path
+    // the frame's DevTools session (`Target.setAutoAttach`) rides
+    "--enable-features=IsolateSandboxedIframes",
+    "about:blank",
+];
+
 impl Browser {
+    #[cfg(unix)]
+    pub(super) async fn launch(path: &Path) -> Result<Self> {
+        use std::os::unix::io::{IntoRawFd, OwnedFd};
+
+        fn make_pipe() -> Result<(OwnedFd, OwnedFd)> {
+            let (reader, writer) = std::io::pipe().context("creating DevTools pipe")?;
+            Ok((OwnedFd::from(reader), OwnedFd::from(writer)))
+        }
+
+        let profile = tempfile::tempdir().context("creating the browser profile")?;
+        let (child_read, parent_write) = make_pipe()?;
+        let (parent_read, child_write) = make_pipe()?;
+        let child_read_raw = child_read.into_raw_fd();
+        let child_write_raw = child_write.into_raw_fd();
+
+        let mut command = Command::new(path);
+        command
+            .args(CHROME_BASE_ARGS)
+            .arg("--remote-debugging-pipe")
+            .arg(format!("--user-data-dir={}", profile.path().display()))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        // SAFETY: only async-signal-safe `dup2`/`close`/`fcntl` calls run in `pre_exec`.
+        unsafe {
+            command.pre_exec(move || {
+                // Handle overlap if child_write_raw happens to be fd 3.
+                let cr = child_read_raw;
+                let mut cw = child_write_raw;
+                if cw == 3 {
+                    let moved = libc::fcntl(cw, libc::F_DUPFD_CLOEXEC, 5);
+                    if moved < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::close(cw);
+                    cw = moved;
+                }
+                if cr != 3 {
+                    if libc::dup2(cr, 3) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::close(cr);
+                } else if libc::fcntl(3, libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if cw != 4 {
+                    if libc::dup2(cw, 4) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::close(cw);
+                } else if libc::fcntl(4, libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let spawned = command
+            .spawn()
+            .with_context(|| format!("launching {}", path.display()));
+        // SAFETY: close the child pipe ends in the parent regardless of spawn outcome.
+        unsafe {
+            libc::close(child_read_raw);
+            libc::close(child_write_raw);
+        }
+        let mut child = spawned?;
+        if let Some(stderr) = child.stderr.take() {
+            let mut lines = BufReader::new(stderr).lines();
+            tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+        }
+        let writer = tokio::net::unix::pipe::Sender::from_owned_fd(parent_write)
+            .context("wrapping DevTools write pipe")?;
+        let reader = tokio::net::unix::pipe::Receiver::from_owned_fd(parent_read)
+            .context("wrapping DevTools read pipe")?;
+        let (cdp, events) = Cdp::connect_pipe(writer, reader);
+        Ok(Self {
+            cdp: Arc::new(cdp),
+            events: Some(events),
+            child,
+            _profile: profile,
+        })
+    }
+
+    #[cfg(not(unix))]
     pub(super) async fn launch(path: &Path) -> Result<Self> {
         let profile = tempfile::tempdir().context("creating the browser profile")?;
         let mut child = Command::new(path)
-            .args([
-                "--headless=new",
-                "--remote-debugging-port=0",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-extensions",
-                "--disable-background-networking",
-                "--disable-component-update",
-                "--disable-sync",
-                "--hide-scrollbars",
-                // keeps the sandboxed frame in a process of its own, the path
-                // the frame's DevTools session (`Target.setAutoAttach`) rides
-                "--enable-features=IsolateSandboxedIframes",
-                "about:blank",
-            ])
+            .args(CHROME_BASE_ARGS)
+            .arg("--remote-debugging-port=0")
             .arg(format!("--user-data-dir={}", profile.path().display()))
             .stdin(Stdio::null())
             .stdout(Stdio::null())

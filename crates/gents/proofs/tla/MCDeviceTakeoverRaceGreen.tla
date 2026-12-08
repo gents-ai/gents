@@ -1,0 +1,3 @@
+---- MODULE MCDeviceTakeoverRaceGreen ----
+EXTENDS DeviceTakeoverRace
+====

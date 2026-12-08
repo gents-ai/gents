@@ -16,6 +16,7 @@ struct NodeRuntimeRow {
     agent_executor_queue_depth: i64,
     agent_executor_status_json: String,
     last_reconcile_result: String,
+    last_reconcile_error: String,
     last_reconcile_completed_at: String,
 }
 
@@ -293,6 +294,7 @@ async fn fetch_runtime_row(node: &Arc<defra_node::Node>, node_did: &str) -> Node
                 agent_executor_queue_depth
                 agent_executor_status_json
                 last_reconcile_result
+                last_reconcile_error
                 last_reconcile_completed_at
             }}
         }}"#
@@ -861,6 +863,7 @@ async fn storage_full_readiness_write_is_retained_as_a_process_local_fault() {
                 state: AgentReadinessState::Ready,
                 reason: None,
             }],
+            router_failed: false,
         })
         .unwrap(),
         updated_at: "2026-11-12T00:00:00Z".to_string(),
@@ -889,5 +892,636 @@ async fn storage_full_readiness_write_is_retained_as_a_process_local_fault() {
     );
 
     owner.close().await.ok();
+    node.shutdown().await.unwrap();
+}
+
+/// A latched router failure is not erased by a later successful reconcile: the
+/// runtime row keeps reporting the error until the process restarts.
+#[tokio::test]
+async fn router_failure_stays_latched_through_a_later_applied_reconcile() {
+    let db = test_node().await;
+    let did = db.node_identity.did().to_owned();
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(db.node.clone(), did.clone());
+    status.initialize_startup("general").await.unwrap();
+
+    status
+        .publish_router_failed("router failed terminally after 6 consecutive failures: boom")
+        .await;
+    let failed = fetch_runtime_row(&db.node, &did).await;
+    assert_eq!(failed.last_reconcile_result, "error");
+    assert!(failed
+        .last_reconcile_error
+        .contains("router failed terminally"));
+
+    status.publish_applied(&reconcile_snapshot(2)).await;
+    let later = fetch_runtime_row(&db.node, &did).await;
+    assert_eq!(
+        later.last_reconcile_result, "error",
+        "a successful reconcile must not report the router as healthy"
+    );
+    assert!(
+        later
+            .last_reconcile_error
+            .contains("router failed terminally"),
+        "the latched failure survives the later reconcile: {:?}",
+        later.last_reconcile_error
+    );
+
+    owner.close().await.unwrap();
+    db.node.shutdown().await.unwrap();
+}
+
+fn projected_summary(
+    row: &gents_protocol::node_readiness::NodeReadinessRow,
+    node_did: &str,
+) -> gents_protocol::node_readiness::ProjectedNodeReadinessSummary {
+    gents_protocol::node_readiness::project_node_readiness_summary(Some(row), node_did)
+}
+
+fn router_failed_unknown() -> gents_protocol::node_readiness::ProjectedNodeReadinessSummary {
+    gents_protocol::node_readiness::ProjectedNodeReadinessSummary::Unknown(
+        gents_protocol::node_readiness::AgentReadinessUnknownReason::RouterFailed,
+    )
+}
+
+/// Publishes a ready node exactly as startup does: snapshot, router
+/// generation aligned with it, process Ready.
+async fn publish_ready_node(
+    status: &RuntimeStatusHandle,
+    generation: u64,
+    dispatcher: mpsc::Sender<gents_protocol::row::AgentRequest>,
+) {
+    status.initialize_startup("general").await.unwrap();
+    status
+        .publish_startup_snapshot(&status_test_snapshot(generation, dispatcher))
+        .await
+        .unwrap();
+    status.publish_router_generation(generation).await.unwrap();
+    status
+        .set_process_state_durable(ProcessLifecycleState::Ready)
+        .await
+        .unwrap();
+}
+
+fn decoded(
+    row: &gents_protocol::node_readiness::NodeReadinessRow,
+    node_did: &str,
+) -> gents_protocol::node_readiness::NodeReadinessSnapshot {
+    gents_protocol::node_readiness::decode_node_readiness_snapshot(row, node_did)
+        .expect("the row decodes")
+}
+
+fn process_not_ready() -> gents_protocol::node_readiness::ProjectedNodeReadinessSummary {
+    gents_protocol::node_readiness::ProjectedNodeReadinessSummary::Unknown(
+        gents_protocol::node_readiness::AgentReadinessUnknownReason::ProcessNotReady,
+    )
+}
+
+fn is_ready(summary: &gents_protocol::node_readiness::ProjectedNodeReadinessSummary) -> bool {
+    matches!(
+        summary,
+        gents_protocol::node_readiness::ProjectedNodeReadinessSummary::Observed(summary)
+            if summary.is_ready()
+    )
+}
+
+const ROUTER_FAILED: &str = "router failed terminally after 6 consecutive failures: boom";
+
+/// Overwrites the stored readiness row's JSON as an older build would have
+/// left it, through the same update the startup claim uses.
+async fn overwrite_readiness_json(node: &Arc<defra_node::Node>, node_did: &str, json: &str) {
+    use anyhow::Context as _;
+    use gents_protocol::document_query::{
+        fields::node_readiness as readiness_fields, Filter, Input, Update,
+    };
+    let actor = identity::Did::new(node_did).unwrap();
+    let access = gents_store::config_client::ConfigAccess::local_as(node.clone(), actor);
+    access
+        .transact_write("test.readiness.overwrite", |txn| {
+            Box::pin(async move {
+                let update = Update::matching(
+                    Filter::eq(readiness_fields::NODE_DID, node_did),
+                    Input::new()
+                        .set(readiness_fields::SNAPSHOT_JSON, json)
+                        .set(readiness_fields::UPDATED_AT, "2026-12-04T00:00:00Z"),
+                )
+                .render();
+                let response = txn.run(&update).await?;
+                gents_protocol::graphql::extract_mutation_doc_id(&response, "NodeReadiness")
+                    .context("readiness row to overwrite")?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+}
+
+/// D2 = A: the terminal router failure reaches the readiness row (format 4
+/// `router_failed`), and every reader projects the node not ready with the
+/// `router_failed` reason. Read straight after the one failure write.
+#[tokio::test]
+async fn router_failure_publishes_a_format_4_not_ready_row() {
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    publish_ready_node(&status, 2, dispatcher).await;
+    let before = read_node_readiness_row(&node, &node_did).await;
+    assert!(is_ready(&projected_summary(&before, &node_did)));
+
+    status.publish_router_failed(ROUTER_FAILED).await;
+
+    let failed = read_node_readiness_row(&node, &node_did).await;
+    let snapshot = decoded(&failed, &node_did);
+    assert_eq!(snapshot.format_version, 4);
+    assert!(snapshot.router_failed);
+    assert_eq!(
+        snapshot.process_state,
+        gents_protocol::node_readiness::NodeReadinessProcessState::Ready,
+        "the process state itself is unchanged; router_failed carries the fault"
+    );
+    assert_eq!(
+        projected_summary(&failed, &node_did),
+        router_failed_unknown()
+    );
+    let projection = gents_protocol::node_readiness::project_node_readiness(
+        Some(&failed),
+        &node_did,
+        ["general"],
+        Some("general"),
+    );
+    assert_eq!(
+        projection.agents.get("general"),
+        Some(
+            &gents_protocol::node_readiness::ProjectedAgentReadiness::Unknown(
+                gents_protocol::node_readiness::AgentReadinessUnknownReason::RouterFailed
+            )
+        )
+    );
+
+    owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
+/// The latch: after the one failure write, every ordinary write this process
+/// goes on making keeps `router_failed`. The row is read after each write,
+/// and each write is shown to have landed (the field it changes is read
+/// back), so a write that dropped the flag would show at once. Nothing sets
+/// the flag again in between.
+#[tokio::test]
+async fn router_failure_survives_every_later_write_this_process_makes() {
+    use gents_protocol::node_readiness::{NodeReadinessProcessState, ProcessAction};
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    publish_ready_node(&status, 2, dispatcher.clone()).await;
+    status.publish_router_failed(ROUTER_FAILED).await;
+
+    // Reads the row, checks the write landed and the flag is still there.
+    let after = |write: &'static str| {
+        let node = node.clone();
+        let node_did = node_did.clone();
+        async move {
+            let row = read_node_readiness_row(&node, &node_did).await;
+            let snapshot = decoded(&row, &node_did);
+            assert!(snapshot.router_failed, "{write} dropped router_failed");
+            assert_eq!(
+                projected_summary(&row, &node_did),
+                router_failed_unknown(),
+                "{write} published the node as something else"
+            );
+            snapshot
+        }
+    };
+    let failed = after("the failure write").await;
+    assert_eq!((failed.active_generation, failed.router_generation), (2, 2));
+
+    status
+        .publish_startup_snapshot(&status_test_snapshot(3, dispatcher.clone()))
+        .await
+        .unwrap();
+    assert_eq!(after("a new snapshot").await.active_generation, 3);
+
+    status.publish_router_generation(3).await.unwrap();
+    assert_eq!(
+        after("its router acknowledgement").await.router_generation,
+        3
+    );
+
+    status
+        .publish_applied(&status_test_snapshot(4, dispatcher.clone()))
+        .await;
+    assert_eq!(after("an applied reconcile").await.active_generation, 4);
+
+    status.publish_router_generation(4).await.unwrap();
+    assert_eq!(
+        after("its router acknowledgement").await.router_generation,
+        4
+    );
+
+    status
+        .set_process_state_durable(ProcessLifecycleState::Recovering)
+        .await
+        .unwrap();
+    assert_eq!(
+        after("a process state change").await.process_state,
+        NodeReadinessProcessState::Recovering
+    );
+
+    status
+        .set_process_state_durable(ProcessLifecycleState::Ready)
+        .await
+        .unwrap();
+    assert_eq!(
+        after("Ready again").await.process_state,
+        NodeReadinessProcessState::Ready
+    );
+
+    assert_eq!(
+        status
+            .apply_process_action(ProcessAction::BeginShutdown, false, false)
+            .await
+            .unwrap(),
+        Ok(NodeReadinessProcessState::ShuttingDown)
+    );
+    assert_eq!(
+        after("BeginShutdown").await.process_state,
+        NodeReadinessProcessState::ShuttingDown
+    );
+
+    owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
+/// Starts a status handle whose readiness writer rejects the first `writes`
+/// writes that carry `router_failed` (fatally, as on a full disk).
+fn status_rejecting_router_failed(
+    node: &Arc<defra_node::Node>,
+    node_did: &str,
+    writes: usize,
+) -> (
+    Arc<crate::test_support::readiness::RejectRouterFailedDefraWriter>,
+    RuntimeStatusOwner,
+    RuntimeStatusHandle,
+) {
+    let writer = Arc::new(
+        crate::test_support::readiness::RejectRouterFailedDefraWriter::rejecting(
+            node.clone(),
+            writes,
+        ),
+    );
+    let (owner, status) = RuntimeStatusHandle::start_with_readiness_writer(
+        node.clone(),
+        node_did.to_owned(),
+        writer.clone(),
+        std::time::Duration::from_millis(1),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    (writer, owner, status)
+}
+
+/// The router-failure write fails, and so does every write carrying the flag,
+/// until storage recovers. The flag stays latched in the publisher: a later
+/// ordinary write carries it (so it is rejected too), and once writes land
+/// again the row reads RouterFailed.
+#[tokio::test]
+async fn a_lost_router_failure_write_is_carried_by_every_later_write() {
+    use std::sync::atomic::Ordering;
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, usize::MAX);
+    publish_ready_node(&status, 2, dispatcher).await;
+
+    status.publish_router_failed(ROUTER_FAILED).await;
+    let lost = read_node_readiness_row(&node, &node_did).await;
+    assert!(
+        !decoded(&lost, &node_did).router_failed,
+        "every write carrying the flag is rejected, so the row is still the ready one"
+    );
+    assert!(is_ready(&projected_summary(&lost, &node_did)));
+
+    // The writer rejects only snapshots that carry the flag, so this ordinary
+    // write (the same router acknowledgement again) fails only if it carries it.
+    let later = status.publish_router_generation(2).await;
+    assert!(
+        later.is_err(),
+        "a later ordinary write must carry the latched flag: {later:?}"
+    );
+
+    writer.reject_router_failed.store(0, Ordering::SeqCst);
+    status.publish_router_generation(2).await.unwrap();
+    let published = read_node_readiness_row(&node, &node_did).await;
+    assert!(decoded(&published, &node_did).router_failed);
+    assert_eq!(
+        projected_summary(&published, &node_did),
+        router_failed_unknown(),
+        "a later write must not publish the node ready after a lost failure write"
+    );
+
+    owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
+/// After a terminal router failure the process may make no further readiness
+/// write. A lost router-failure write is therefore retried by the publisher
+/// on its own until it lands: here the first three attempts are rejected and
+/// nothing else is written.
+#[tokio::test]
+async fn a_lost_router_failure_write_is_retried_until_it_lands() {
+    use std::sync::atomic::Ordering;
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, 3);
+    publish_ready_node(&status, 2, dispatcher).await;
+
+    status.publish_router_failed(ROUTER_FAILED).await;
+
+    // No other readiness call from here on: wait for the writer to report a
+    // flagged write that landed (an event, not a poll), up to 10 s.
+    let landed_in_time = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        writer.router_failed_landed.notified(),
+    )
+    .await;
+    assert!(
+        landed_in_time.is_ok(),
+        "the lost router-failure write was not retried: no write carrying the flag \
+         landed within 10 s, after {} attempt(s) carrying it",
+        writer.router_failed_attempts.load(Ordering::SeqCst)
+    );
+    let landed = read_node_readiness_row(&node, &node_did).await;
+    assert!(decoded(&landed, &node_did).router_failed);
+    assert_eq!(
+        projected_summary(&landed, &node_did),
+        router_failed_unknown()
+    );
+    assert_eq!(writer.reject_router_failed.load(Ordering::SeqCst), 0);
+    assert!(
+        writer.router_failed_attempts.load(Ordering::SeqCst) >= 4,
+        "three rejected attempts, then the one that landed"
+    );
+
+    owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
+/// Restart after a router failure in a process that did not stop cleanly
+/// (its row is left Ready): the new process's claim rewrites it as format 4,
+/// Recovering, with the flag cleared; the restarted process then publishes
+/// a ready node.
+#[tokio::test]
+async fn router_failure_clears_when_a_new_process_claims_the_row() {
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+
+    let (failed_owner, failed) = RuntimeStatusHandle::start(
+        node.clone(),
+        node_did.clone(),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    publish_ready_node(&failed, 2, dispatcher.clone()).await;
+    failed.publish_router_failed(ROUTER_FAILED).await;
+    failed_owner.close().await.unwrap();
+    drop(failed);
+    let left_behind = read_node_readiness_row(&node, &node_did).await;
+    assert_eq!(
+        projected_summary(&left_behind, &node_did),
+        router_failed_unknown()
+    );
+
+    crate::runtime::startup_readiness::claim_startup_readiness(&node, &node_did)
+        .await
+        .unwrap();
+    let claimed = read_node_readiness_row(&node, &node_did).await;
+    let claimed_snapshot = decoded(&claimed, &node_did);
+    assert_eq!(claimed_snapshot.format_version, 4);
+    assert!(!claimed_snapshot.router_failed);
+    assert_eq!(projected_summary(&claimed, &node_did), process_not_ready());
+
+    let (restarted_owner, restarted) = RuntimeStatusHandle::start(
+        node.clone(),
+        node_did.clone(),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    publish_ready_node(&restarted, 2, dispatcher).await;
+    let ready = read_node_readiness_row(&node, &node_did).await;
+    assert!(
+        is_ready(&projected_summary(&ready, &node_did)),
+        "the restarted process publishes a ready node"
+    );
+
+    restarted_owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
+/// Restart after a graceful stop (Begin/FinishShutdown) that followed a
+/// router failure: the row is Shutdown with the flag. Lean `ProcessState.next`
+/// refuses to claim a Shutdown row, so its state stays Shutdown, but the
+/// claim still clears the stopped process's router failure.
+#[tokio::test]
+async fn router_failure_clears_on_restart_after_a_graceful_stop() {
+    use gents_protocol::node_readiness::{NodeReadinessProcessState, ProcessAction};
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+
+    let (failed_owner, failed) = RuntimeStatusHandle::start(
+        node.clone(),
+        node_did.clone(),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    publish_ready_node(&failed, 2, dispatcher.clone()).await;
+    failed.publish_router_failed(ROUTER_FAILED).await;
+    failed
+        .apply_process_action(ProcessAction::BeginShutdown, false, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        failed
+            .apply_process_action(ProcessAction::FinishShutdown, false, true)
+            .await
+            .unwrap(),
+        Ok(NodeReadinessProcessState::Shutdown)
+    );
+    failed_owner.close().await.unwrap();
+    drop(failed);
+    let stopped = read_node_readiness_row(&node, &node_did).await;
+    assert_eq!(
+        decoded(&stopped, &node_did).process_state,
+        NodeReadinessProcessState::Shutdown
+    );
+    assert!(decoded(&stopped, &node_did).router_failed);
+    assert_eq!(
+        projected_summary(&stopped, &node_did),
+        router_failed_unknown()
+    );
+
+    crate::runtime::startup_readiness::claim_startup_readiness(&node, &node_did)
+        .await
+        .unwrap();
+    let claimed = read_node_readiness_row(&node, &node_did).await;
+    let claimed_snapshot = decoded(&claimed, &node_did);
+    assert_eq!(
+        claimed_snapshot.process_state,
+        NodeReadinessProcessState::Shutdown,
+        "a clean Shutdown row keeps its state through the claim"
+    );
+    assert!(
+        !claimed_snapshot.router_failed,
+        "the restart clears the stopped process's router failure"
+    );
+    assert_eq!(claimed_snapshot.format_version, 4);
+    assert_eq!(projected_summary(&claimed, &node_did), process_not_ready());
+
+    let (restarted_owner, restarted) = RuntimeStatusHandle::start(
+        node.clone(),
+        node_did.clone(),
+        crate::runtime::storage_fault::StorageFaultObservation::new(),
+    );
+    publish_ready_node(&restarted, 2, dispatcher).await;
+    let ready = read_node_readiness_row(&node, &node_did).await;
+    assert!(is_ready(&projected_summary(&ready, &node_did)));
+
+    restarted_owner.close().await.unwrap();
+    node.shutdown().await.unwrap();
+}
+
+/// A row the claim would leave in the same process state (Recovering) is
+/// still rewritten when it carries the flag: the claim acts on the flag
+/// alone.
+#[tokio::test]
+async fn the_claim_clears_the_flag_on_a_row_whose_state_it_keeps() {
+    use gents_protocol::node_readiness::NodeReadinessProcessState;
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    publish_ready_node(&status, 2, dispatcher).await;
+    status.publish_router_failed(ROUTER_FAILED).await;
+    status
+        .set_process_state_durable(ProcessLifecycleState::Recovering)
+        .await
+        .unwrap();
+    owner.close().await.unwrap();
+    drop(status);
+    let left_behind = read_node_readiness_row(&node, &node_did).await;
+    assert_eq!(
+        decoded(&left_behind, &node_did).process_state,
+        NodeReadinessProcessState::Recovering
+    );
+    assert!(decoded(&left_behind, &node_did).router_failed);
+
+    crate::runtime::startup_readiness::claim_startup_readiness(&node, &node_did)
+        .await
+        .unwrap();
+    let claimed = read_node_readiness_row(&node, &node_did).await;
+    assert_eq!(
+        decoded(&claimed, &node_did).process_state,
+        NodeReadinessProcessState::Recovering
+    );
+    assert!(!decoded(&claimed, &node_did).router_failed);
+    assert_eq!(projected_summary(&claimed, &node_did), process_not_ready());
+
+    node.shutdown().await.unwrap();
+}
+
+/// Upgrade: the first start of this build claims a format 3 row an older
+/// build left. The claim rewrites it as format 4; a claim that kept
+/// `format_version` 3 while writing the new field would leave a malformed
+/// row (a v3 row carrying `router_failed`).
+#[tokio::test]
+async fn a_format_3_row_left_by_an_older_build_is_claimed_as_format_4() {
+    use gents_protocol::node_readiness::NodeReadinessProcessState;
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    publish_ready_node(&status, 2, dispatcher).await;
+    owner.close().await.unwrap();
+    drop(status);
+    let format_3 = r#"{"format_version":3,"process_state":"ready","active_generation":2,"router_generation":2,"default_agent_did":"general","agents":[{"agent_did":"general","state":"ready","reason":null}]}"#;
+    overwrite_readiness_json(&node, &node_did, format_3).await;
+    let older = read_node_readiness_row(&node, &node_did).await;
+    assert_eq!(older.snapshot_json, format_3);
+    assert_eq!(decoded(&older, &node_did).format_version, 3);
+    assert!(is_ready(&projected_summary(&older, &node_did)));
+
+    crate::runtime::startup_readiness::claim_startup_readiness(&node, &node_did)
+        .await
+        .unwrap();
+    let claimed = read_node_readiness_row(&node, &node_did).await;
+    let claimed_snapshot =
+        gents_protocol::node_readiness::decode_node_readiness_snapshot(&claimed, &node_did)
+            .unwrap_or_else(|reason| {
+                panic!(
+                    "the claimed row must decode, got {reason:?}: {}",
+                    claimed.snapshot_json
+                )
+            });
+    assert_eq!(claimed_snapshot.format_version, 4);
+    assert!(!claimed_snapshot.router_failed);
+    assert_eq!(
+        claimed_snapshot.process_state,
+        NodeReadinessProcessState::Recovering
+    );
+    assert_eq!(projected_summary(&claimed, &node_did), process_not_ready());
+
+    node.shutdown().await.unwrap();
+}
+
+/// The embedded runtime's start-up wait reads the raw row. A node that is
+/// ready in every other respect (process Ready, reconcile idle, generations
+/// aligned, its agent Ready) must not pass it once its router has failed.
+#[tokio::test]
+async fn the_embedded_ready_wait_refuses_a_node_whose_router_failed() {
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let (dispatcher, _requests) = mpsc::channel(1);
+    let (owner, status) =
+        RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
+    publish_ready_node(&status, 2, dispatcher).await;
+    crate::runtime::embedded::wait_for_runtime_ready_within(
+        &node,
+        &node_did,
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .expect("the ready node passes the wait before its router fails");
+
+    status.publish_router_failed(ROUTER_FAILED).await;
+    let failed = read_node_readiness_row(&node, &node_did).await;
+    assert!(decoded(&failed, &node_did).router_failed);
+    let wait = crate::runtime::embedded::wait_for_runtime_ready_within(
+        &node,
+        &node_did,
+        std::time::Duration::from_millis(300),
+    )
+    .await;
+    let error = wait.expect_err("a node whose router failed is not ready");
+    assert!(
+        format!("{error:#}").contains("did not reach ready state"),
+        "{error:#}"
+    );
+
+    owner.close().await.unwrap();
     node.shutdown().await.unwrap();
 }

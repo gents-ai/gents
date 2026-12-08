@@ -72,6 +72,9 @@ const MIN_PERSIST_ATTEMPT_TIMEOUT_MS: u64 = 250;
 const MIN_PERSIST_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(MIN_PERSIST_ATTEMPT_TIMEOUT_MS);
 const PRODUCTION_PERSIST_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(10);
 const PRODUCTION_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Longest wait between the publisher's own attempts to write a router failure
+/// whose write failed. The wait starts at the retry delay and doubles.
+const ROUTER_FAILED_RETRY_MAX_DELAY: Duration = Duration::from_secs(30);
 
 pub(crate) const PRODUCTION_COMMAND_TIMEOUT: Duration = Duration::from_millis(
     (PRODUCTION_PERSIST_ATTEMPT_TIMEOUT.as_secs() + PRODUCTION_RETRY_DELAY.as_secs())
@@ -125,6 +128,11 @@ struct PublisherState {
     persisted: Option<NodeReadinessSnapshot>,
     updated_at: String,
     persist_attempt_timeout: Option<Duration>,
+    /// Latched by [`Command::MarkRouterFailed`] on the live state before its
+    /// write, so a failed write does not lose it. No command clears it, so
+    /// the published row stays not ready until a new process starts a new
+    /// publisher.
+    router_failed: bool,
 }
 
 #[cfg(test)]
@@ -163,6 +171,9 @@ enum Command {
     },
     SetRouterGeneration {
         generation: u64,
+        ack: oneshot::Sender<Result<()>>,
+    },
+    MarkRouterFailed {
         ack: oneshot::Sender<Result<()>>,
     },
     RegisterSlot {
@@ -261,6 +272,7 @@ impl NodeReadinessPublisherHandle {
                 persisted: None,
                 updated_at: Utc::now().to_rfc3339(),
                 persist_attempt_timeout,
+                router_failed: false,
             },
             receiver,
             observation_tx,
@@ -369,6 +381,12 @@ impl NodeReadinessPublisherHandle {
     pub(crate) async fn set_router_generation(&self, generation: u64) -> Result<()> {
         self.send(|ack| Command::SetRouterGeneration { generation, ack })
             .await
+    }
+
+    /// Publishes that the request router terminally failed. The flag is
+    /// latched for the life of this publisher (the process).
+    pub(crate) async fn mark_router_failed(&self) -> Result<()> {
+        self.send(|ack| Command::MarkRouterFailed { ack }).await
     }
 
     pub(crate) async fn register_slot(&self, agent_did: &str, generation: u64) -> Result<()> {
@@ -507,7 +525,18 @@ async fn run_publisher(
     retry_delay: Duration,
     cancel: CancellationToken,
 ) -> Result<()> {
+    // When, and after what wait, to write a latched router failure again whose
+    // write failed. After a terminal router failure no other readiness write
+    // may come, so the publisher retries it itself until it lands.
+    let mut router_failed_retry: Option<(tokio::time::Instant, Duration)> = None;
     loop {
+        if router_failed_unpublished(&state) {
+            router_failed_retry
+                .get_or_insert_with(|| (tokio::time::Instant::now() + retry_delay, retry_delay));
+        } else {
+            router_failed_retry = None;
+        }
+        let retry_at = router_failed_retry.map(|(at, _)| at);
         let command = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Ok(()),
@@ -517,6 +546,37 @@ async fn run_publisher(
                     "agent readiness publisher command channel closed"
                 )),
             },
+            _ = tokio::time::sleep_until(retry_at.unwrap_or_else(tokio::time::Instant::now)),
+                if retry_at.is_some() =>
+            {
+                let candidate = state.clone();
+                if let Err(error) = commit_candidate(
+                    &writer,
+                    &mut state,
+                    candidate,
+                    &observation,
+                    retry_delay,
+                    &cancel,
+                )
+                .await
+                {
+                    let waited = router_failed_retry.map_or(retry_delay, |(_, wait)| wait);
+                    let wait = waited
+                        .saturating_mul(2)
+                        .min(ROUTER_FAILED_RETRY_MAX_DELAY.max(retry_delay));
+                    // A stopping publisher returns on its next turn; don't claim a retry.
+                    if !cancel.is_cancelled() {
+                        tracing::warn!(
+                            node_did = %state.node_did,
+                            error = %error,
+                            retry_in = ?wait,
+                            "router failure is not yet in the agent readiness row; retrying"
+                        );
+                    }
+                    router_failed_retry = Some((tokio::time::Instant::now() + wait, wait));
+                }
+                continue;
+            }
         };
         let close = matches!(&command, Command::Close { .. });
         match command {
@@ -642,6 +702,24 @@ async fn run_publisher(
             Command::SetRouterGeneration { generation, ack } => {
                 let mut candidate = state.clone();
                 candidate.router_generation = generation;
+                let _ = ack.send(
+                    commit_candidate(
+                        &writer,
+                        &mut state,
+                        candidate,
+                        &observation,
+                        retry_delay,
+                        &cancel,
+                    )
+                    .await,
+                );
+            }
+            Command::MarkRouterFailed { ack } => {
+                // Latch on the live state before writing: if this write
+                // fails, every later write still carries the flag, so no
+                // later write can publish the node ready again.
+                state.router_failed = true;
+                let candidate = state.clone();
                 let _ = ack.send(
                     commit_candidate(
                         &writer,
@@ -788,6 +866,17 @@ async fn run_publisher(
     }
 }
 
+/// The router failure is latched but the last persisted row does not carry it:
+/// its write failed and no later write has landed it yet.
+fn router_failed_unpublished(state: &PublisherState) -> bool {
+    state.router_failed
+        && state.source.is_some()
+        && !state
+            .persisted
+            .as_ref()
+            .is_some_and(|persisted| persisted.router_failed)
+}
+
 async fn commit_candidate(
     writer: &Arc<dyn NodeReadinessWriter>,
     state: &mut PublisherState,
@@ -826,7 +915,7 @@ async fn persist_candidate(
                 });
         entry
     });
-    let snapshot = project_node_readiness_source(
+    let mut snapshot = project_node_readiness_source(
         state.process_state,
         source.active_generation,
         state.router_generation,
@@ -834,6 +923,7 @@ async fn persist_candidate(
         sources,
     )
     .map_err(anyhow::Error::msg)?;
+    snapshot.router_failed = state.router_failed;
     if state.persisted.as_ref() != Some(&snapshot) {
         state.updated_at = Utc::now().to_rfc3339();
         for attempt in 1..=MAX_PERSIST_ATTEMPTS {
@@ -937,14 +1027,16 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                 else {
                     return Ok(());
                 };
-                let Some(claimed) =
-                    snapshot
-                        .process_state
-                        .next(ProcessAction::RestartClaim, false, false)
-                else {
-                    return Ok(());
-                };
-                if claimed == snapshot.process_state {
+                // Lean `ProcessState.next` refuses to claim a clean Shutdown
+                // row (nothing to recover), so its process state stays. A
+                // router failure the stopped process left on it is still
+                // cleared: the latch holds only until restart, and this is
+                // the restart.
+                let claimed = snapshot
+                    .process_state
+                    .next(ProcessAction::RestartClaim, false, false)
+                    .unwrap_or(snapshot.process_state);
+                if claimed == snapshot.process_state && !snapshot.router_failed {
                     return Ok(());
                 }
                 tracing::info!(
@@ -953,6 +1045,12 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                     "claiming the readiness row a previous process left behind"
                 );
                 snapshot.process_state = claimed;
+                // A new process owns this row now: rewrite it in the format
+                // this build writes, and drop the predecessor's router failure
+                // (latched only until restart).
+                snapshot.format_version =
+                    gents_protocol::node_readiness::NODE_READINESS_FORMAT_VERSION;
+                snapshot.router_failed = false;
                 let snapshot_json = serde_json::to_string(&snapshot)?;
                 let update = Update::matching(
                     Filter::eq(readiness_fields::NODE_DID, node_did),
@@ -1141,6 +1239,7 @@ mod candidate_conformance {
                 persisted: None,
                 updated_at: String::new(),
                 persist_attempt_timeout: Some(Duration::from_millis(1)),
+                router_failed: false,
             };
             let (observation, observed) = watch::channel(AgentAdmissionObservation::default());
             let mut result = Vec::new();

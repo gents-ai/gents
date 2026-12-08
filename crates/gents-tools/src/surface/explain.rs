@@ -1,6 +1,6 @@
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, MEMORY_TOOL_NAME, META_TOOL_NAMES,
-    SESSION_HISTORY_TOOL_NAME,
+    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME, MEMORY_TOOL_NAME,
+    META_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
 };
 use rapidhash::RapidHashSet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -408,6 +408,11 @@ fn explain_builtin_reads(
     } else {
         builder.exclude("built_in_read", MEMORY_TOOL_NAME);
     }
+    if surface.enable_external_import_tool {
+        builder.include_many("external_import", [EXTERNAL_IMPORT_TOOL_NAME.to_string()]);
+    } else {
+        builder.exclude("external_import", EXTERNAL_IMPORT_TOOL_NAME);
+    }
 
     if surface.enable_defra_query {
         builder.include_many("built_in_read", [DB_TOOL_NAME.to_string()]);
@@ -434,14 +439,34 @@ fn explain_builtin_reads(
         builder.exclude("self_config", gents_protocol::tool_names::CONFIG_TOOL_NAME);
     }
 
-    if surface.lsp.is_some() {
+    if let Some(lsp) = &surface.lsp {
         builder.include_many(
             "lsp",
             [gents_protocol::tool_names::LSP_TOOL_NAME.to_string()],
         );
+        let sandbox_note = match (
+            lsp.constraints.sandbox,
+            gents_session::workspace::sandbox::host_sandbox_backend(),
+        ) {
+            (crate::native::CommandExecutionMode::Unrestricted, _) => {
+                "Under the effective unrestricted execution mode, the server runs unsandboxed and may write outside the tool root."
+            }
+            (_, gents_session::workspace::sandbox::SandboxBackend::None) => {
+                "On hosts without a kernel sandbox (macOS Seatbelt or Linux Landlock), the server cannot be sandboxed under the effective workspace_write mode."
+            }
+            (
+                _,
+                gents_session::workspace::sandbox::SandboxBackend::MacosSeatbelt
+                | gents_session::workspace::sandbox::SandboxBackend::LinuxLandlock,
+            ) => {
+                "Under the effective sandboxed execution mode, server writes are confined to the tool root by the host kernel sandbox."
+            }
+        };
         builder.warn(
             "lsp_host_exec",
-            "enable_lsp starts host language-server processes (and their descendants) for the built-in catalog. Enabling the tools self-config category can activate any detected catalog server. Off macOS the server is unsandboxed and may write outside the tool root.",
+            format!(
+                "enable_lsp starts host language-server processes (and their descendants) for the built-in catalog. Enabling the tools self-config category can activate any detected catalog server. {sandbox_note}"
+            ),
         );
     } else {
         builder.exclude("lsp", gents_protocol::tool_names::LSP_TOOL_NAME);

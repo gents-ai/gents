@@ -11,6 +11,7 @@ use crate::commands::eval::terminal_size;
 use crate::commands::init::{default_packs, init_home_with_core_packs};
 use crate::interactive_backend::{confirm, prompt_line_default, resolve_backend_interactively};
 use gents_host::args::StoreKeyCustodyArg;
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_service::home_state::read_finished_init_config;
 use gents_service::home_state::resolve_home_dir;
 
@@ -144,8 +145,9 @@ pub(super) async fn setup(
         return Ok(home);
     }
 
-    eprintln!("Commands run as you; this folder is not a sandbox.");
-    let tool_root = ask_tool_root(&cwd, &user_home).await?;
+    eprintln!("Gents keeps its data in {}.", home.display());
+    eprintln!("Agents work in another folder and run commands there as you; it is not a sandbox.");
+    let tool_root = ask_tool_root(&cwd, &user_home, &home).await?;
     next_screen();
     let mut args = parse_init_args(&init_argv(&home, &tool_root))?;
     args.store_key_custody = store_key_custody;
@@ -154,6 +156,7 @@ pub(super) async fn setup(
 
     let initialized = init_home_with_core_packs(
         args,
+        StarterBundle::embedded(),
         gents_core_packs::archives(),
         default_packs::InitEntryPoint::Start,
     )
@@ -169,7 +172,13 @@ pub(super) async fn setup(
 
 /// Continues a setup that stopped before it installed every core pack.
 pub(super) async fn continue_setup(home: &Path, registry: Option<&str>) -> Result<()> {
-    default_packs::install_missing(home, gents_core_packs::archives(), registry).await?;
+    default_packs::install_missing(
+        home,
+        StarterBundle::embedded(),
+        gents_core_packs::archives(),
+        registry,
+    )
+    .await?;
     default_packs::record_installed(home)
 }
 
@@ -177,7 +186,14 @@ pub(super) async fn continue_setup(home: &Path, registry: Option<&str>) -> Resul
 pub(super) fn check_tool_root(
     answer: &Path,
     user_home: Option<&Path>,
+    data_home: &Path,
 ) -> std::result::Result<PathBuf, String> {
+    if in_data_home(answer, data_home) {
+        return Err(format!(
+            "{} is where Gents keeps its data; choose a folder outside it for agents.",
+            data_home.display()
+        ));
+    }
     let root = std::fs::canonicalize(answer)
         .ok()
         .filter(|root| root.is_dir())
@@ -191,9 +207,25 @@ pub(super) fn check_tool_root(
     Ok(root)
 }
 
+/// Neither folder need exist yet: the data folder is made after this question.
+fn in_data_home(path: &Path, data_home: &Path) -> bool {
+    resolved(path).starts_with(resolved(data_home))
+}
+
+/// Where `path` leads when its end may not exist yet: its deepest existing ancestor through
+/// symlinks, then the rest as written, so a `..` in that rest is judged only once it exists.
+fn resolved(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|ancestor| {
+            let real = std::fs::canonicalize(ancestor).ok()?;
+            Some(real.join(path.strip_prefix(ancestor).ok()?))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 /// A person's home is a legal root, but a new terminal starts there, so answering with the
 /// default can hand over the whole of it without anyone choosing that.
-async fn ask_tool_root(cwd: &Path, user_home: &Path) -> Result<PathBuf> {
+async fn ask_tool_root(cwd: &Path, user_home: &Path, data_home: &Path) -> Result<PathBuf> {
     let canonical_home = std::fs::canonicalize(user_home).ok();
     loop {
         let answer = prompt_line_default(
@@ -202,7 +234,17 @@ async fn ask_tool_root(cwd: &Path, user_home: &Path) -> Result<PathBuf> {
         )
         .await?;
         let answer = resolve_folder_answer(&answer, cwd, user_home, cwd);
-        match check_tool_root(&answer, canonical_home.as_deref()) {
+        if !answer.exists() && !in_data_home(&answer, data_home) {
+            let question = format!("{} doesn't exist. Create it?", answer.display());
+            if !confirm(&question, true).await {
+                continue;
+            }
+            if let Err(error) = std::fs::create_dir_all(&answer) {
+                eprintln!("Couldn't create {}: {error}.", answer.display());
+                continue;
+            }
+        }
+        match check_tool_root(&answer, canonical_home.as_deref(), data_home) {
             Err(refusal) => eprintln!("{refusal}"),
             Ok(root) if canonical_home.as_deref() == Some(root.as_path()) => {
                 eprintln!(
@@ -340,7 +382,8 @@ mod tests {
         std::os::unix::fs::symlink("/", &to_root).unwrap();
         let link = base.join("link");
         std::os::unix::fs::symlink(&inside, &link).unwrap();
-        let check = |answer: &Path| check_tool_root(answer, Some(&user_home));
+        let data = base.join("data");
+        let check = |answer: &Path| check_tool_root(answer, Some(&user_home), &data);
 
         assert_eq!(check(&inside).unwrap(), inside);
         assert_eq!(check(&link).unwrap(), inside);
@@ -359,6 +402,34 @@ mod tests {
         assert!(check(&base.join("users"))
             .unwrap_err()
             .contains("broader than your home"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_data_folder_is_never_where_agents_work() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(temp.path()).unwrap();
+        let alias = base.join("alias");
+        std::os::unix::fs::symlink(&base, &alias).unwrap();
+        let data = alias.join(".gents");
+        let check = |answer: &Path| check_tool_root(answer, None, &data);
+        let refused = |answer: &Path| {
+            check(answer)
+                .unwrap_err()
+                .contains("is where Gents keeps its data")
+        };
+
+        assert!(refused(&base.join(".gents")), "before it exists");
+        assert!(
+            refused(&base.join(".gents/work")),
+            "inside, before it exists"
+        );
+        std::fs::create_dir_all(base.join(".gents/work")).unwrap();
+        assert!(refused(&base.join(".gents/work")), "inside, once it exists");
+        for beside in [".gents-work", "work"] {
+            std::fs::create_dir(base.join(beside)).unwrap();
+            assert_eq!(check(&alias.join(beside)).unwrap(), base.join(beside));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

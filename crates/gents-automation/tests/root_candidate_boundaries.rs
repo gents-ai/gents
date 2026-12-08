@@ -375,7 +375,7 @@ async fn repeated_identical_bash_failure_stops_the_loop() {
     assert_eq!(collected.tool_results.len(), 4);
     assert!(collected.tool_results[..3]
         .iter()
-        .all(|result| result.contains("duration_ms")));
+        .all(|result| result.starts_with("gents_exec: ")));
     assert!(collected.tool_results[3].contains("repeated_tool_call_not_run"));
     assert_eq!(model.requests().len(), 5);
     node.shutdown().await.expect("node shutdown");

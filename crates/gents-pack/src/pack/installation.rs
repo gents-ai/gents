@@ -33,11 +33,12 @@ pub use documents::{
     apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,
     assemble_document_graph_report, document_pack_schema_paths, hosted_document_graph,
     install_prepared_document_graph, install_prepared_document_graph_with_finality,
-    install_prepared_document_pack, installer_tool_root, plugin_data_unique_keys,
-    prepare_document_pack_archive, prepare_document_pack_archive_with_runtime,
-    prepare_document_pack_install, prepare_hosted_document_pack_archive,
-    tools_taking_installer_root, DependencyVariableOverrides, DocumentGraphPolicy,
-    HostedDocumentGraph, HostedPackPreparation, InstallTarget, InstallerRootAgent, PackGraphInputs,
+    install_prepared_document_pack, install_prepared_document_pack_with_options,
+    installer_tool_root, plugin_data_unique_keys, prepare_document_pack_archive,
+    prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
+    prepare_hosted_document_pack_archive, tools_taking_installer_root, DependencyVariableOverrides,
+    DocumentGraphGuard, DocumentGraphPolicy, DocumentPackInstallOptions, HostedDocumentGraph,
+    HostedPackPreparation, InstallTarget, InstallerRootAgent, PackGraphInputs,
     PluginReferenceUnresolved, PreparedDependency, PreparedDocumentPackInstall,
 };
 pub use hosted::{
@@ -1334,7 +1335,7 @@ impl gents_store::config_client::TransactionFailure for PackChangeError {
         match self {
             Self::Edited { .. }
             | Self::Differing { .. }
-            | Self::Grant(GrantError::Ungranted { .. })
+            | Self::Grant(GrantError::Ungranted { .. } | GrantError::PrivilegedTools { .. })
             | Self::Slots(super::SlotBindingError::Unbound { .. })
             | Self::PluginReference(_)
             | Self::Hosted(_)

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use gents_pack::pack::schema_apply::{
+use gents_pack::pack::collection_ownership::{
     apply_schema_inputs, discover_schema_inputs, SchemaApplyFileResult, SchemaApplyPatchResult,
 };
 use serde::Serialize;

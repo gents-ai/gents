@@ -93,7 +93,7 @@ and resizing repeats the final delay instead of inventing a new cadence. -/
 def resolve (input : Input) : Option Observation := do
   if input.origin != "interactive" && input.origin != "scheduled" then none else do
     let interactive := input.origin == "interactive"
-    let defaultDelays := if interactive then [2000] else [5000, 30000, 120000]
+    let defaultDelays := if interactive then [2000, 5000] else [5000, 30000, 120000]
     let delays := input.delays.map (fun values => values.filterMap fun value =>
       if value > 0 then some value.toNat else none)
     let delays := match delays with | some (first :: rest) => first :: rest | _ => defaultDelays

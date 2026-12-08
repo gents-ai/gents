@@ -11,13 +11,14 @@ default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
-test-fixtures = ["test-home-guard", "axum/ws", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "dep:wat"]
+test-fixtures = ["test-home-guard", "dep:axum", "axum/ws", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures", "dep:wat"]
 
 [dependencies]
 wat = { version = "1.254", optional = true }
 gents-store.workspace = true
 gents-documents.workspace = true
 gents-inference.workspace = true
+gents-p2p.workspace = true
 gents-core-packs.workspace = true
 acp.workspace = true
 async-trait = "0.1"
@@ -25,10 +26,11 @@ schema.workspace = true
 rapidhash = { workspace = true }
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 anyhow.workspace = true
-axum = "0.8"
+axum = { version = "0.8", optional = true }
 base64.workspace = true
 chrono.workspace = true
 defra-core.workspace = true
+defra-p2p-adapter.workspace = true
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-loop = { workspace = true, features = ["native"] }
 gents-protocol.workspace = true
@@ -46,6 +48,7 @@ schemars = "1"
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
@@ -68,6 +71,7 @@ gents-workspace-hack = { workspace = true }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-documents = { workspace = true, features = ["test-fixtures"] }
 gents-inference = { workspace = true, features = ["test-fixtures"] }
+gents-p2p = { workspace = true, features = ["test-fixtures"] }
 axum = { version = "0.8", features = ["ws"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true

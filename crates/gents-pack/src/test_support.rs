@@ -137,14 +137,17 @@ pub fn load_pack_system_prompt(root: &std::path::Path) -> anyhow::Result<String>
         .context("lsp-coder Context has no system prompt")
 }
 
-/// One documents-only archive per core pack, each shipping a single skill, as
+/// One documents-only archive per pack of `bundle`, each shipping a single skill, as
 /// `(coordinate, .pack bytes)`.
-pub fn skill_only_core_pack_archives() -> Vec<(String, Vec<u8>)> {
+pub fn skill_only_core_pack_archives(
+    bundle: crate::pack::core_packs::StarterBundle,
+) -> Vec<(String, Vec<u8>)> {
     let packs = tempfile::tempdir().unwrap();
-    crate::pack::core_packs::CorePack::ALL
-        .into_iter()
+    bundle
+        .packs()
+        .iter()
         .map(|pack| {
-            let (_, name) = crate::pack::registry::split_pack_coordinate(pack.coordinate());
+            let (_, name) = crate::pack::registry::split_pack_coordinate(pack.coordinate);
             let dir = packs.path().join(name);
             std::fs::create_dir_all(&dir).unwrap();
             let manifest = serde_json::json!({
@@ -169,7 +172,7 @@ pub fn skill_only_core_pack_archives() -> Vec<(String, Vec<u8>)> {
             }
             let mut bytes = Vec::new();
             crate::pack::archive::write_pack(&dir, &mut bytes).unwrap();
-            (pack.coordinate().to_owned(), bytes)
+            (pack.coordinate.to_owned(), bytes)
         })
         .collect()
 }

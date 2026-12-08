@@ -289,6 +289,8 @@ private def publicationJson : CanonicalOutput.MessagePublication → String
   | .requestRecovery generation => tagged "request_recovery" (",\"generation\":" ++ toString generation)
   | .toolDelivery call => tagged "tool_delivery" (",\"call\":" ++ toString call)
   | .fork origin => tagged "fork" (",\"origin\":" ++ toString origin)
+  | .externalImport source nativeId =>
+      tagged "external_import" (",\"source\":" ++ jsonString source ++ ",\"native_id\":" ++ jsonString nativeId)
 
 private def reasoningPartJson {α : Type} (payloadJson : α → String) : CanonicalOutput.ReasoningPart α → String
   | .text payload signature => tagged "text" (",\"payload\":" ++ payloadJson payload ++
@@ -374,6 +376,7 @@ def queuedSteeringActionName : QueuedSteering.Action → String
   | .terminate .expireResuming => "expireResuming"
   | .terminate .interruptBackendWait => "interruptBackendWait"
   | .terminate .expireBackendWait => "expireBackendWait"
+  | .terminate .failBackendWaitAgentGone => "failBackendWaitAgentGone"
   | .publish => "publish"
   | .prepareFails => "prepareFails"
   | .capture => "capture"

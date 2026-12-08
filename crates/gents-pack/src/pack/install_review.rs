@@ -177,6 +177,8 @@ pub fn identity_and_authority_with_variables(
         "coordinate": format!("{}/{}", manifest.metadata.namespace, manifest.name),
         "version": manifest.version,
         "description": manifest.description,
+        "repository": manifest.metadata.repository,
+        "homepage": manifest.metadata.homepage,
         "installed_plugins": packs().flat_map(|(pack, _)| &pack.metadata.plugins).collect::<Vec<_>>(),
         "ux_plugins": packs().flat_map(|(pack, _)| &pack.metadata.ux).collect::<Vec<_>>(),
         "authority": authority,
@@ -285,7 +287,7 @@ pub fn documents(
             let shown = |key: &str| content.get(key).and_then(Value::as_str);
             let mut item = json!({
                 "collection": document.collection.graphql_type(),
-                "id": id,
+                "id": shown(document.collection.unique_field()),
                 "name": shown("display_name").or_else(|| shown("name")),
                 "content": content,
             });
@@ -368,6 +370,24 @@ impl VariableFields {
             fields.push((collection, id, pointer));
         }
         Self(fields)
+    }
+
+    /// A document's logical id as a review shows it: redacted when an install
+    /// variable set it.
+    pub fn shown_id<'a>(
+        &self,
+        collection: gents_store::collection::Collection,
+        id: &'a str,
+    ) -> &'a str {
+        let pointer = format!("/{}", collection.unique_field());
+        if self
+            .fields_of(collection, Some(id), &[id])
+            .contains(&pointer)
+        {
+            REDACTED
+        } else {
+            id
+        }
     }
 
     /// The pointers set by variables in the document `id` of `collection`.
@@ -582,6 +602,24 @@ mod tests {
                     "gents:agent-slot:fixture-reviewer",
                 ],
             }])
+        );
+    }
+
+    #[test]
+    fn an_install_preview_carries_the_pack_links() {
+        let archive = fixture("documents_fixture");
+        let mut manifest = archive.manifest().clone();
+        manifest.metadata.repository = Some("https://github.com/gents-ai/documents_fixture".into());
+        manifest.metadata.homepage = Some("https://gents.xyz/packs/documents_fixture".into());
+
+        let identity = identity_and_authority(&manifest, &[]).unwrap();
+        assert_eq!(
+            identity["repository"],
+            "https://github.com/gents-ai/documents_fixture"
+        );
+        assert_eq!(
+            identity["homepage"],
+            "https://gents.xyz/packs/documents_fixture"
         );
     }
 

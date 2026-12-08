@@ -1,5 +1,5 @@
 use super::change_capture;
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use gents_fs_runner::protocol::{
     GlobArgs as NativeGlobArgs, GrepArgs as NativeGrepArgs, ListFilesArgs as NativeListFilesArgs,
     NativeFsRunnerRequest,
@@ -16,7 +16,6 @@ use gents_session::file_contents::content_hash;
 
 #[derive(Clone)]
 pub(in crate::native) struct ListFilesTool {
-    context: ToolContext,
     native_runner: NativeFsRunner,
     default_max_entries: usize,
 }
@@ -25,7 +24,6 @@ impl ListFilesTool {
     pub(in crate::native) fn new(context: ToolContext, default_max_entries: usize) -> Self {
         Self {
             native_runner: NativeFsRunner::new(&context),
-            context,
             default_max_entries,
         }
     }
@@ -99,15 +97,12 @@ impl Tool for ListFilesTool {
     async fn definition_for(
         &self,
         _prompt: String,
-        call: &gents_loop::tool::ToolCallEnvelope,
+        _call: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolDefinition {
-        let context = self.context.for_call(call);
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: format!(
-                "List files under {} (relative paths use workspace/root); skips generated/.gitignore paths.",
-                context.root().display()
-            ),
+            description: "List files under workspace/root; skips generated/.gitignore paths."
+                .to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -202,15 +197,13 @@ impl Tool for ReadFileTool {
     async fn definition_for(
         &self,
         _prompt: String,
-        call: &gents_loop::tool::ToolCallEnvelope,
+        _call: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolDefinition {
-        let context = self.context.for_call(call);
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: format!(
-                "Read a UTF-8 file under {} (relative paths use workspace/root); returns line-numbered text and content_hash.",
-                context.root().display()
-            ),
+            description:
+                "Read a UTF-8 file under workspace/root; returns line-numbered text and content_hash."
+                    .to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -252,29 +245,57 @@ impl Tool for ReadFileTool {
         let located = context.locate_existing_file(&args.path)?;
         let path = located.path();
         let bytes = on_blocking(move || located.read()).await?;
+        let display_path = context.display_path(&path);
         let content_hash = content_hash(&bytes);
-        let text = String::from_utf8_lossy(&bytes).into_owned();
+        if bytes[..bytes.len().min(8192)].contains(&0) {
+            return Err(anyhow!(
+                "{display_path} appears to be a binary file ({} bytes, content_hash={content_hash}); read only reads text files.",
+                bytes.len()
+            )
+            .into());
+        }
+        let (text, lossy_utf8) = match String::from_utf8(bytes) {
+            Ok(text) => (text, false),
+            Err(error) => (String::from_utf8_lossy(error.as_bytes()).into_owned(), true),
+        };
         let rendered = render_file_contents(&text, args.start_line, args.end_line, !args.raw_json);
         let max_chars = args
             .max_chars
             .unwrap_or(self.default_max_chars)
             .clamp(1, self.default_max_chars.max(1));
-        let (content, truncated) = cap_output(&rendered.content, max_chars);
+        let capped = cap_output(&rendered.content, max_chars);
+        let returned_count = if rendered.returned_lines == 0 {
+            0
+        } else if capped.truncated {
+            capped.returned_lines.min(rendered.returned_lines)
+        } else {
+            rendered.returned_lines
+        };
+        let end_line = if capped.truncated {
+            if returned_count > 0 {
+                rendered.start_line + returned_count - 1
+            } else {
+                rendered.start_line.saturating_sub(1)
+            }
+        } else {
+            rendered.end_line
+        };
 
         let output = ReadFileOutput {
             metadata: ReadFileMetadata {
                 ok: true,
                 status: "success",
                 tool: Self::NAME,
-                path: context.display_path(&path),
-                returned_count: rendered.returned_lines,
+                path: display_path,
+                returned_count,
                 total_count: Some(rendered.total_lines),
-                truncated,
+                truncated: capped.truncated,
                 start_line: rendered.start_line,
-                end_line: rendered.end_line,
+                end_line,
                 content_hash,
+                lossy_utf8,
             },
-            content,
+            content: capped.text,
         };
 
         Ok(render_tool_output(
@@ -493,6 +514,8 @@ struct ReadFileMetadata {
     start_line: usize,
     end_line: usize,
     content_hash: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    lossy_utf8: bool,
 }
 
 #[derive(Serialize)]

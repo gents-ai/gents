@@ -2,12 +2,11 @@ use serde_json::Value;
 
 use super::*;
 use crate::commands::init::default_packs::tests::{
-    borrowed, explained_engineer, fixture_archives, init_args,
+    borrowed, explained_engineer, fixture_archives, init_args, BUNDLE,
 };
 use crate::commands::init::default_packs::InitEntryPoint;
 use gents_eval::runner::embedded::executor::install_subject_for_tests;
 use gents_eval::runner::Isolation;
-use gents_pack::pack::core_packs::CorePack;
 
 /// The tools a trial gives its Engineer and those it hides equal what
 /// `gents init --engineer` gives the Engineer of a fresh home from the same
@@ -22,6 +21,7 @@ async fn the_trial_engineer_is_the_engineer_init_makes() {
     let product = tempfile::tempdir().unwrap();
     let initialized = crate::commands::init::init_home_with_core_packs(
         init_args(product.path(), &[]),
+        BUNDLE,
         &archives,
         InitEntryPoint::Cli,
     )
@@ -54,9 +54,10 @@ async fn the_trial_engineer_is_the_engineer_init_makes() {
         default.tool_names
     );
 
-    let core_packs: Vec<String> = CorePack::ALL
+    let core_packs: Vec<String> = BUNDLE
+        .packs()
         .iter()
-        .map(|pack| pack.coordinate().to_owned())
+        .map(|pack| pack.coordinate.to_owned())
         .collect();
     for (mode, host_bash, isolation) in [
         (

@@ -21,6 +21,7 @@ use gents_documents::{
     DatastoreToolSurfaceDocument, DatastoreTools, FileTools, HostTools, InferenceBackend,
     InferenceExecution, InferenceSampling, SurfaceToolDecl, Tools,
 };
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_store::local::home::BOOTSTRAP_CONSUMED_FILE_NAME;
 use gents_store::{
     collection::Collection, identity::load_or_create_macos_keychain_identity,
@@ -196,18 +197,21 @@ pub(crate) async fn init(args: InitArgs) -> Result<()> {
 pub(crate) async fn init_home(args: InitArgs) -> Result<Value> {
     init_home_with_core_packs(
         args,
+        StarterBundle::embedded(),
         gents_core_packs::archives(),
         default_packs::InitEntryPoint::Cli,
     )
     .await
 }
 
-/// [`init_home`], installing the Engineer's core packs from `core_packs`.
+/// [`init_home`], installing `bundle`'s packs for the Engineer from
+/// `core_packs`.
 /// Normal completion drains the embedded node before releasing its store
 /// claim; aborting background tasks without awaiting them can retain the
 /// database.
 pub(crate) async fn init_home_with_core_packs(
     mut args: InitArgs,
+    bundle: StarterBundle,
     core_packs: gents::core_packs::Archives<'_>,
     entry: default_packs::InitEntryPoint,
 ) -> Result<Value> {
@@ -242,6 +246,9 @@ pub(crate) async fn init_home_with_core_packs(
     if !args.identity_only {
         resolve_init_model_name(&args)?;
     }
+    if std::io::stderr().is_terminal() {
+        eprintln!("Setting up this machine…");
+    }
     let data_dir = args
         .data_dir
         .clone()
@@ -264,16 +271,10 @@ pub(crate) async fn init_home_with_core_packs(
             "--vera-sealed-bulletin requires initializing a fresh embedded Vera home"
         );
     }
-    if args.vera_hybrid_transport {
-        anyhow::ensure!(
-            fresh_store,
-            "--vera-hybrid-transport requires initializing a fresh embedded Vera home"
-        );
-    }
-    if args.vera_rpc_port.is_some() {
+    if args.shared {
         anyhow::ensure!(
             fresh_store && !document_acp.is_local() && !args.identity_only,
-            "--vera-rpc-port requires initializing a fresh Vera home"
+            "--shared requires initializing a fresh home with --document-acp vera"
         );
     }
     if !args.vera_rpc_urls.is_empty() {
@@ -352,6 +353,7 @@ pub(crate) async fn init_home_with_core_packs(
         return Ok(output);
     }
     default_packs::admit_init(
+        bundle,
         core_packs,
         entry,
         fresh_store,
@@ -414,7 +416,7 @@ pub(crate) async fn init_home_with_core_packs(
     }
     let installs_core_packs = args.engineer && fresh_store && !args.no_default_packs;
     if installs_core_packs {
-        default_packs::record_installing(&home_dir)?;
+        default_packs::record_installing(&home_dir, bundle)?;
     }
 
     gents_store::local::storage_backend::reject_legacy_store(&data_dir)?;
@@ -450,7 +452,7 @@ pub(crate) async fn init_home_with_core_packs(
                 &identity::Did::new(client_identity.did())?,
                 document_acp,
                 &connection,
-                if connection.is_host() {
+                if connection.is_creator() {
                     Some(
                         gents_store::config_client::ClientSigningCapability::from_ed25519_key(
                             client_identity.private_key_bytes(),
@@ -567,7 +569,7 @@ pub(crate) async fn init_home_with_core_packs(
         )
         .await?;
         stage("runtime_home_initialized");
-        let transport_group = if args.create_transport_group && !connection.is_host() {
+        let transport_group = if args.create_transport_group && !connection.is_creator() {
             let account = identity::Did::new(client_identity.did())?;
             let device = identity::Did::new(initialized_identity.identity.did())?;
             let group = access.create_device_group(&account, &device).await?;
@@ -670,11 +672,21 @@ pub(crate) async fn init_home_with_core_packs(
             "init": summary,
         });
         #[cfg(feature = "vera")]
-        if connection.is_host() {
+        if matches!(
+            connection,
+            gents_store::local::document_acp::VeraConnection::Shared {
+                device: gents_store::local::document_acp::SharedDevice::ExternalHost { .. },
+                ..
+            }
+        ) {
             let anchor = gents_store::local::document_acp::VeraDeploymentAnchor::from_host(&init_node, &data_dir)?
                 .context("hosted Vera deployment has no verified genesis")?;
             output["transport_group"] = json!({"group": anchor.group, "account": anchor.account});
             output["vera_anchor"] = serde_json::to_value(anchor)?;
+        } else if let Some((account, group)) =
+            gents_store::local::document_acp::recorded_device_group(&data_dir)?
+        {
+            output["transport_group"] = json!({"group": group, "account": account});
         }
         if let Some(group) = transport_group {
             output["transport_group"] = group;
@@ -707,6 +719,7 @@ pub(crate) async fn init_home_with_core_packs(
         output["default_packs"] = default_packs::install(
             &home_dir,
             &engineer,
+            bundle,
             core_packs,
             recorded_registry.as_deref(),
         )
@@ -724,22 +737,17 @@ fn validate_vera_init_args_preflight(
         anyhow::ensure!(
             !requested_acp.is_local()
                 && !args.identity_only
+                && !args.shared
                 && args.vera_rpc_urls.is_empty()
                 && args.vera_anchor.is_none(),
-            "--vera-sealed-bulletin requires initializing an embedded Vera home"
+            "--vera-sealed-bulletin requires initializing an embedded Vera home on this device alone"
         );
     }
-    if args.vera_hybrid_transport {
+    if args.shared {
         anyhow::ensure!(
-            !requested_acp.is_local()
-                && !args.identity_only
-                && args.vera_rpc_urls.is_empty()
-                && args.vera_anchor.is_none(),
-            "--vera-hybrid-transport requires initializing an embedded Vera home"
+            !requested_acp.is_local() && !args.identity_only,
+            "--shared requires initializing a fresh home with --document-acp vera"
         );
-    }
-    if args.vera_rpc_port.is_some() && !args.vera_rpc_urls.is_empty() {
-        anyhow::bail!("--vera-rpc-url cannot be combined with --vera-rpc-port");
     }
     if !args.vera_rpc_urls.is_empty() {
         anyhow::ensure!(
@@ -778,18 +786,8 @@ fn validate_vera_init_args_preflight(
 enum PreparedVeraConnection {
     Solo {
         sealed_bulletin: bool,
-        hybrid_transport: bool,
     },
-    Host {
-        port: std::num::NonZeroU16,
-        sealed_bulletin: bool,
-        hybrid_transport: bool,
-    },
-    Follower {
-        port: std::num::NonZeroU16,
-        anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
-        device_registration: Option<Value>,
-    },
+    Shared,
     ExternalHost {
         rpc_urls: Vec<String>,
         trust: gents_store::local::document_acp::VeraClusterTrust,
@@ -806,49 +804,33 @@ impl PreparedVeraConnection {
         self,
         client_did: &str,
     ) -> Result<gents_store::local::document_acp::VeraConnection> {
-        use gents_store::local::document_acp::VeraConnection;
+        use gents_store::local::document_acp::{SharedDevice, VeraConnection};
         Ok(match self {
-            Self::Solo {
-                sealed_bulletin,
-                hybrid_transport,
-            } => VeraConnection::Solo {
-                sealed_bulletin,
-                hybrid_transport,
-            },
-            Self::Host {
-                port,
-                sealed_bulletin,
-                hybrid_transport,
-            } => VeraConnection::Host {
-                port,
+            Self::Solo { sealed_bulletin } => VeraConnection::Solo { sealed_bulletin },
+            Self::Shared => VeraConnection::Shared {
                 account: identity::Did::new(client_did)?,
-                sealed_bulletin,
-                hybrid_transport,
+                device: SharedDevice::Active,
             },
-            Self::Follower {
-                port,
-                anchor,
-                device_registration,
-            } => VeraConnection::Follower {
-                port,
-                anchor,
-                device_registration,
-            },
-            Self::ExternalHost { rpc_urls, trust } => VeraConnection::ExternalHost {
-                rpc_urls,
+            Self::ExternalHost { rpc_urls, trust } => VeraConnection::Shared {
                 account: identity::Did::new(client_did)?,
-                deployment: trust.chain_id,
-                consensus_key: trust.consensus_key,
-                finality_transition: trust.finality_transition,
+                device: SharedDevice::ExternalHost {
+                    rpc_urls,
+                    deployment: trust.chain_id,
+                    consensus_key: trust.consensus_key,
+                    finality_transition: trust.finality_transition,
+                },
             },
             Self::ExternalFollower {
                 rpc_urls,
                 anchor,
                 device_registration,
-            } => VeraConnection::ExternalFollower {
-                rpc_urls,
-                anchor,
-                device_registration,
+            } => VeraConnection::Shared {
+                account: anchor.account.clone(),
+                device: SharedDevice::ExternalFollower {
+                    rpc_urls,
+                    anchor: Box::new(anchor),
+                    device_registration,
+                },
             },
         })
     }
@@ -898,13 +880,6 @@ async fn prepare_vera_connection(
                 device_registration,
             });
         }
-        if let Some(port) = args.vera_rpc_port {
-            return Ok(PreparedVeraConnection::Follower {
-                port,
-                anchor,
-                device_registration,
-            });
-        }
         if !anchor.rpc_urls.is_empty() {
             let rpc_urls = normalize_rpc_urls(&anchor.rpc_urls)?;
             return Ok(PreparedVeraConnection::ExternalFollower {
@@ -913,9 +888,7 @@ async fn prepare_vera_connection(
                 device_registration,
             });
         }
-        anyhow::bail!(
-            "--vera-anchor requires --vera-rpc-port, --vera-rpc-url, or an anchor containing rpc_urls"
-        );
+        anyhow::bail!("--vera-anchor requires --vera-rpc-url or an anchor containing rpc_urls");
     }
 
     if !args.vera_rpc_urls.is_empty() {
@@ -935,17 +908,12 @@ async fn prepare_vera_connection(
         return Ok(PreparedVeraConnection::ExternalHost { rpc_urls, trust });
     }
 
-    if let Some(port) = args.vera_rpc_port {
-        return Ok(PreparedVeraConnection::Host {
-            port,
-            sealed_bulletin: args.vera_sealed_bulletin,
-            hybrid_transport: args.vera_hybrid_transport,
-        });
+    if args.shared {
+        return Ok(PreparedVeraConnection::Shared);
     }
 
     Ok(PreparedVeraConnection::Solo {
         sealed_bulletin: args.vera_sealed_bulletin,
-        hybrid_transport: args.vera_hybrid_transport,
     })
 }
 
@@ -2024,6 +1992,7 @@ pub(crate) fn default_agent_documents(
             standard_system_prompt(tool_package).to_string()
         }),
         tools_id: Some(ids.tools_id.to_owned()),
+        message_time_mode: None,
         compaction_id: None,
         skill_ids: Vec::new(),
         tags: Vec::new(),
@@ -2090,12 +2059,8 @@ fn tools_for_package(
                         _ => BashMode::Unrestricted,
                     },
                     execution_mode: match tool_package {
-                        ToolPackageArg::Write if cfg!(target_os = "macos") => {
-                            Some(CommandExecutionMode::WorkspaceWrite)
-                        }
-                        ToolPackageArg::Write | ToolPackageArg::Yolo => {
-                            Some(CommandExecutionMode::Unrestricted)
-                        }
+                        ToolPackageArg::Write => Some(CommandExecutionMode::WorkspaceWrite),
+                        ToolPackageArg::Yolo => Some(CommandExecutionMode::Unrestricted),
                         _ => None,
                     },
                     background_enabled: writes,
@@ -2129,6 +2094,7 @@ fn tools_for_package(
             enable_goal_creation: Some(writes),
             enable_session_history_tool: None,
             enable_memory_tool: None,
+            enable_external_import_tool: None,
             enable_schema_tool: None,
             enable_p2p_tool: None,
             enable_p2p_mutations: None,
@@ -2190,6 +2156,7 @@ fn engineer_tools(
     });
     let built_ins = tools.built_ins.get_or_insert_with(Default::default);
     built_ins.enable_session_history_tool = Some(true);
+    built_ins.enable_external_import_tool = Some(true);
     built_ins.enable_schema_tool = Some(true);
     built_ins.enable_p2p_tool = Some(true);
     built_ins.enable_p2p_mutations = Some(true);
@@ -2336,6 +2303,7 @@ fn standard_inference_profile(
         model_name: model_name.to_string(),
         reasoning_effort: None,
         service_tier: None,
+        replay_plaintext_reasoning: None,
         context_window: None,
         max_output_tokens: None,
         sampling_id: None,
@@ -3801,38 +3769,30 @@ mod tests {
 
         let mut args = init_args();
         args.vera_sealed_bulletin = true;
-        args.vera_hybrid_transport = true;
         let client = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Local).is_err());
         assert!(matches!(
             resolve_vera_connection(&args, client).await.unwrap(),
             VeraConnection::Solo {
-                sealed_bulletin: true,
-                hybrid_transport: true,
+                sealed_bulletin: true
             }
         ));
 
-        args.vera_rpc_port = std::num::NonZeroU16::new(9845);
-        assert!(matches!(
-            resolve_vera_connection(&args, client).await.unwrap(),
-            VeraConnection::Host {
-                sealed_bulletin: true,
-                hybrid_transport: true,
-                ..
-            }
-        ));
-
+        args.shared = true;
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
+        args.shared = false;
         args.vera_anchor = Some("follower.json".into());
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
         args.vera_anchor = None;
-        args.vera_rpc_port = None;
         args.vera_rpc_urls = vec!["http://cluster:9845".into()];
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
     }
 
     #[tokio::test]
     async fn external_vera_preflight_and_connection_resolution_validate_all_modes() {
-        use gents_store::local::document_acp::{DocumentAcp, VeraConnection, VeraDeploymentAnchor};
+        use gents_store::local::document_acp::{
+            DocumentAcp, SharedDevice, VeraConnection, VeraDeploymentAnchor,
+        };
 
         const VALID_KEY: &str = "92b050b6fbe80695b5d56835e978918e37c8707a7fad09a01ae782d4c3170c9baa4c2c196b36eac6b78ceb210b287aeb0727ef1c60e48042142f7bcc8b6382305cd50c5a4542c44ec72a4de6640c194f8ef36bea1dbed168ab6fd8681d910d55";
         const CLIENT_DID: &str = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
@@ -3876,15 +3836,17 @@ mod tests {
             .unwrap();
         assert_eq!(
             conn,
-            VeraConnection::ExternalHost {
-                rpc_urls: vec![
-                    "http://minisforum-1:9845".to_owned(),
-                    "http://minisforum-2:9845".to_owned(),
-                ],
+            VeraConnection::Shared {
                 account: identity::Did::new(CLIENT_DID).unwrap(),
-                deployment: 42,
-                consensus_key: VALID_KEY.to_owned(),
-                finality_transition: None,
+                device: SharedDevice::ExternalHost {
+                    rpc_urls: vec![
+                        "http://minisforum-1:9845".to_owned(),
+                        "http://minisforum-2:9845".to_owned(),
+                    ],
+                    deployment: 42,
+                    consensus_key: VALID_KEY.to_owned(),
+                    finality_transition: None,
+                },
             }
         );
 
@@ -3936,13 +3898,16 @@ mod tests {
             .unwrap();
         assert_eq!(
             inherited,
-            VeraConnection::ExternalFollower {
-                rpc_urls: vec![
-                    "http://minisforum-1:9845".to_owned(),
-                    "http://minisforum-2:9845".to_owned(),
-                ],
-                anchor: external_anchor.clone(),
-                device_registration: None,
+            VeraConnection::Shared {
+                account: identity::Did::new(CLIENT_DID).unwrap(),
+                device: SharedDevice::ExternalFollower {
+                    rpc_urls: vec![
+                        "http://minisforum-1:9845".to_owned(),
+                        "http://minisforum-2:9845".to_owned(),
+                    ],
+                    anchor: Box::new(external_anchor.clone()),
+                    device_registration: None,
+                },
             }
         );
 
@@ -3954,14 +3919,17 @@ mod tests {
             .unwrap();
         assert_eq!(
             overridden,
-            VeraConnection::ExternalFollower {
-                rpc_urls: vec!["http://workstation-2:9845".to_owned()],
-                anchor: external_anchor,
-                device_registration: None,
+            VeraConnection::Shared {
+                account: identity::Did::new(CLIENT_DID).unwrap(),
+                device: SharedDevice::ExternalFollower {
+                    rpc_urls: vec!["http://workstation-2:9845".to_owned()],
+                    anchor: Box::new(external_anchor),
+                    device_registration: None,
+                },
             }
         );
 
-        // Anchor without rpc_urls and without --vera-rpc-port or --vera-rpc-url fails cleanly.
+        // Anchor without rpc_urls and without --vera-rpc-url fails cleanly.
         let embedded_anchor_path = temp.path().join("embedded-anchor.json");
         let embedded_anchor = VeraDeploymentAnchor {
             host_node: "node-host".to_owned(),
@@ -3983,7 +3951,7 @@ mod tests {
         let err = resolve_vera_connection(&missing_route, CLIENT_DID)
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("--vera-rpc-port"), "{err:#}");
+        assert!(err.to_string().contains("--vera-rpc-url"), "{err:#}");
     }
 
     #[tokio::test]
@@ -4025,8 +3993,7 @@ mod tests {
             store_key_custody: Some(gents_host::args::StoreKeyCustodyArg::File),
             document_acp: None,
             vera_sealed_bulletin: false,
-            vera_hybrid_transport: false,
-            vera_rpc_port: None,
+            shared: false,
             vera_rpc_urls: Vec::new(),
             vera_cluster_trust: None,
             vera_anchor: None,

@@ -659,15 +659,17 @@ async fn provision_as_the_desktop(
 }
 
 fn core_pack_archives() -> &'static [(&'static str, &'static [u8])] {
-    let archives: Vec<_> = gents_pack::test_support::skill_only_core_pack_archives()
-        .into_iter()
-        .map(|(coordinate, bytes)| {
-            (
-                &*Box::leak(coordinate.into_boxed_str()),
-                &*Box::leak(bytes.into_boxed_slice()),
-            )
-        })
-        .collect();
+    let archives: Vec<_> = gents_pack::test_support::skill_only_core_pack_archives(
+        gents_pack::pack::core_packs::StarterBundle::embedded(),
+    )
+    .into_iter()
+    .map(|(coordinate, bytes)| {
+        (
+            &*Box::leak(coordinate.into_boxed_str()),
+            &*Box::leak(bytes.into_boxed_slice()),
+        )
+    })
+    .collect();
     Box::leak(archives.into_boxed_slice())
 }
 

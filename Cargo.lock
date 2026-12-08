@@ -5694,6 +5694,8 @@ dependencies = [
  "hostname",
  "identity",
  "libc",
+ "objc2-core-foundation",
+ "objc2-io-kit",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
@@ -6011,6 +6013,10 @@ dependencies = [
 [[package]]
 name = "gents-core-packs"
 version = "1.0.0-rc4"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "gents-desktop"
@@ -6151,13 +6157,13 @@ dependencies = [
  "gents-store",
  "gents-tools",
  "gents-workspace-hack",
- "mac-notification-sys",
  "mimalloc",
  "nuclei",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+ "objc2-user-notifications",
  "objc2-web-kit",
  "openssl",
  "rapidhash",
@@ -6173,6 +6179,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tempfile",
+ "thiserror 2.0.18",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -6598,6 +6605,7 @@ dependencies = [
  "gents-protocol",
  "gents-store",
  "gents-workspace-hack",
+ "hex",
  "identity",
  "p2p",
  "query",
@@ -6613,6 +6621,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "vera-embedded",
 ]
 
 [[package]]
@@ -6630,6 +6639,7 @@ dependencies = [
  "chrono",
  "defra-core",
  "defra-node",
+ "defra-p2p-adapter",
  "dirs 5.0.1",
  "flate2",
  "futures",
@@ -6640,6 +6650,7 @@ dependencies = [
  "gents-lean-contract",
  "gents-lean-vocab",
  "gents-loop",
+ "gents-p2p",
  "gents-pack",
  "gents-protocol",
  "gents-store",
@@ -6663,6 +6674,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-util",
  "tracing",
  "ts-rs",
  "uuid",
@@ -6809,6 +6821,7 @@ dependencies = [
  "pulldown-cmark",
  "rapidhash",
  "ratatui",
+ "sha2 0.10.9",
  "tui-test-rs",
 ]
 
@@ -6825,6 +6838,7 @@ dependencies = [
  "blake3",
  "chrono",
  "commonware-codec",
+ "crdt",
  "crypto",
  "cursor",
  "db",
@@ -6852,6 +6866,7 @@ dependencies = [
  "lens",
  "libc",
  "objc2-foundation",
+ "pinc-crypto",
  "query",
  "rand 0.9.2",
  "rapidhash",
@@ -6879,6 +6894,7 @@ dependencies = [
  "vera-embedded",
  "vera-modules",
  "vera-node",
+ "workers",
  "zeroize",
 ]
 
@@ -10372,6 +10388,18 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2",
  "objc2-core-foundation",
+ "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-user-notifications"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2",
+ "objc2",
  "objc2-foundation",
 ]
 
@@ -17121,9 +17149,11 @@ version = "0.2.0"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
+ "base64 0.22.1",
  "borsh",
  "bs58",
  "bytes",
+ "ed25519-dalek 3.0.0",
  "futures",
  "hex",
  "imbl",

@@ -43,19 +43,23 @@ fn tagged_provider_view_uses_emitted_source_index_for_equal_assistant_rows() {
     let identical = Message::assistant("same native bytes");
     let projected = super::tagged_history::provider_view_tagged(vec![
         TaggedMessage {
+            message_time: None,
             message: identical.clone(),
             source: Some(first.clone()),
             physical_header: None,
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
         TaggedMessage::unassociated(Message::user("between")),
         TaggedMessage {
+            message_time: None,
             message: identical,
             source: Some(second.clone()),
             physical_header: None,
             block_indices: Vec::new(),
             stub_receipts: Vec::new(),
+            current_request_context: false,
         },
     ])
     .expect("source-indexed projection");
@@ -80,34 +84,66 @@ fn is_request_context_message_only_matches_context_user_text() {
 #[test]
 fn stored_context_readers_match_lean() {
     gents_lean_vocab::families::prompt_assembly_request_context_keeps_stored_context::replay(|i| {
-        super::keeps_stored_context(i.history_reader)
+        super::keeps_stored_context(i.reader, i.current_request)
     });
 }
 
 #[test]
-fn every_reader_drops_stored_context_rows_and_keeps_the_rest_in_order() {
+fn readers_keep_only_current_request_stored_context_rows() {
+    let prior_context = Message::user(
+        "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] prior\n</memory>\n</context>",
+    );
+    let current_context = Message::user(
+        "<context>\n# Live workspace instructions\n\n<memory>\n- [fact] current\n</memory>\n</context>",
+    );
     let rows = vec![
-        Message::user("<context>\nYour profile's model: model-a.\n</context>"),
-        Message::user("first prompt"),
-        Message::assistant("first answer"),
-        Message::user("<context>\nYour profile's model: model-b.\n</context>"),
-        Message::user("second prompt"),
+        (prior_context, false),
+        (Message::user("first prompt"), false),
+        (Message::assistant("first answer"), false),
+        (current_context.clone(), true),
+        (Message::user("second prompt"), true),
     ];
     for reader in [
         super::HistoryReader::Dispatch,
         super::HistoryReader::AdmissionEstimate,
-        super::HistoryReader::Summarizer,
     ] {
+        let kept: Vec<Message> = super::stored_history(
+            reader,
+            rows.clone(),
+            |(message, _)| message,
+            |(_, current)| *current,
+        )
+        .into_iter()
+        .map(|(message, _)| message)
+        .collect();
         assert_eq!(
-            super::stored_history(reader, rows.clone(), |message| message),
+            kept,
             vec![
                 Message::user("first prompt"),
                 Message::assistant("first answer"),
+                current_context.clone(),
                 Message::user("second prompt"),
             ],
             "{reader:?}"
         );
     }
+    let summarized: Vec<Message> = super::stored_history(
+        super::HistoryReader::Summarizer,
+        rows,
+        |(message, _)| message,
+        |(_, current)| *current,
+    )
+    .into_iter()
+    .map(|(message, _)| message)
+    .collect();
+    assert_eq!(
+        summarized,
+        vec![
+            Message::user("first prompt"),
+            Message::assistant("first answer"),
+            Message::user("second prompt"),
+        ],
+    );
 }
 
 #[test]

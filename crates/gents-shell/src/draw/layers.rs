@@ -4,8 +4,7 @@ use ratatui::style::Style;
 use ratatui::widgets::{Clear, Paragraph, Widget, Wrap};
 
 use super::{
-    draw_footer, draw_no_matches, draw_row, draw_rows, form, pane_box, sessions, setup, sidebar,
-    theme,
+    draw_footer, draw_no_matches, draw_rows, form, list, pane_box, sessions, setup, sidebar, theme,
 };
 use crate::app::input::LineInput;
 use crate::app::layers::{Layer, LayerKind};
@@ -20,10 +19,6 @@ const KEYS_FOOTNOTE_WORD: &str = "Sample bindings to react to. Switch sets from 
     While writing, ctrl-w deletes a word.";
 const PROMPT_W: u16 = 3;
 const JUMP_FOOTER: &str = " enter jump · ctrl-n/ctrl-p move · esc back";
-
-pub fn list_start(selected: usize, height: usize) -> usize {
-    selected.saturating_sub(height.saturating_sub(1))
-}
 
 /// The rows of a menu, the picker or the jump bar: above the footer, and under the picker's and
 /// the jump bar's prompt.
@@ -44,7 +39,8 @@ pub fn list_area(kind: LayerKind, rect: Rect) -> Rect {
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     for (depth, layer) in app.layers.iter().enumerate() {
         let focused = depth + 1 == app.layers.len();
-        let rect = layer_rect(layer.kind, area, depth as u16, focused);
+        let widest = app.layer_widest(layer);
+        let rect = layer_rect(layer.kind, area, depth as u16, focused, widest);
         Clear.render(rect, buf);
         buf.set_style(rect, Style::new().fg(theme::FG).bg(theme::BG));
         match layer.kind {
@@ -69,8 +65,7 @@ fn draw_menu(app: &App, layer: &Layer, id: MenuId, rect: Rect, focused: bool, bu
     let (rows, footer) = app.menu_rows(id);
     let area = inner(rect);
     let list = list_area(layer.kind, rect);
-    let first = list_start(layer.selected, usize::from(list.height));
-    draw_rows(buf, list, &rows[first..], Some(layer.selected - first));
+    draw_rows(buf, list, &rows, Some(layer.selected));
     draw_footer(app, area, area.bottom() - 3, footer, buf);
 }
 
@@ -110,15 +105,17 @@ fn draw_picker(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Bu
     if rows.is_empty() {
         draw_no_matches(list, buf);
     } else {
-        let first = list_start(layer.selected, usize::from(list.height));
-        draw_rows(buf, list, &rows[first..], Some(layer.selected - first));
+        draw_rows(buf, list, &rows, Some(layer.selected));
     }
     draw_footer(app, area, area.bottom() - 3, PICKER_FOOTER, buf);
 }
 
-/// Only the bar on top has a footer: the box beneath a menu is too narrow for it.
 fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buffer) {
-    pane_box(buf, rect, "Jump to", focused);
+    let title = match layer.only {
+        Some(jump::Group::Sessions) => "Switch session",
+        _ => "Jump to",
+    };
+    pane_box(buf, rect, title, focused);
     let area = inner(rect);
     draw_prompt(area, " : ", &layer.filter, Tone::Accent, buf);
     if focused {
@@ -126,30 +123,49 @@ fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
     }
 
     let list = list_area(layer.kind, rect);
-    let items = jump::items(app, layer.filter.text());
-    if items.is_empty() {
+    let rows = jump_rows(app, layer.only, layer.filter.text());
+    if rows.is_empty() {
         draw_no_matches(list, buf);
         return;
     }
-    let (mut rows, mut selected) = (Vec::new(), 0);
+    let selected = rows.iter().position(|row| row.2 == Some(layer.selected));
+    let rows: Vec<SidebarRow> = rows
+        .into_iter()
+        .map(|(text, tone, _)| SidebarRow {
+            text: text.into(),
+            ..note("", tone)
+        })
+        .collect();
+    draw_rows(buf, list, &rows, selected);
+}
+
+/// The jump bar's rows for `query`: each group's header, then its items, which carry their
+/// position in `jump::items`.
+pub(crate) fn jump_rows(
+    app: &App,
+    only: Option<jump::Group>,
+    query: &str,
+) -> Vec<(String, Tone, Option<usize>)> {
+    let items = jump::items(app, only, query);
+    let mut rows = Vec::new();
     for (index, item) in items.iter().enumerate() {
         if index == 0 || items[index - 1].group != item.group {
-            rows.push((format!(" {}", item.group.header()), Tone::Label));
+            rows.push((format!(" {}", item.group.header()), Tone::Label, None));
         }
-        if index == layer.selected {
-            selected = rows.len();
-        }
-        rows.push((format!(" {:<38}{}", item.label, item.meta), Tone::Plain));
+        let text = format!(" {:<38}{}", item.label, item.meta);
+        rows.push((text, Tone::Plain, Some(index)));
     }
-    let first = list_start(selected, usize::from(list.height));
-    for (index, y) in (first..rows.len()).zip(list.top()..list.bottom()) {
-        let (text, tone) = &rows[index];
-        draw_row(buf, list, y, text, *tone, index == selected);
-    }
+    rows
 }
 
 fn key_row(name: &str, keys: &str) -> String {
     format!("{name:<28}{keys}")
+}
+
+/// The key set's rows as the Keys overlay lists them.
+pub(crate) fn key_texts(set: KeySet) -> Vec<String> {
+    let rows = key_rows(set).iter();
+    rows.map(|&(name, keys)| key_row(name, keys)).collect()
 }
 
 /// Only the key set in use, so its people read their keys and no one else's.
@@ -162,13 +178,12 @@ fn draw_keys(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
     let header = key_row("", set.name());
     buf.set_stringn(rows.x, rows.y - 2, header, width, theme::tone(Tone::Label));
 
-    let keys = key_rows(set);
+    let lines = list::lines(&key_texts(set), rows.width);
     let first = layer
         .selected
-        .min(keys.len().saturating_sub(usize::from(rows.height)));
-    for (&(name, keys), y) in keys[first..].iter().zip(rows.top()..rows.bottom()) {
-        let text = key_row(name, keys);
-        buf.set_stringn(rows.x, y, text, width, theme::tone(Tone::Plain));
+        .min(lines.len().saturating_sub(usize::from(rows.height)));
+    for (line, y) in lines[first..].iter().zip(rows.top()..rows.bottom()) {
+        buf.set_stringn(rows.x, y, &line.text, width, theme::tone(Tone::Plain));
     }
 
     let footnote = Rect::new(rows.x, rows.bottom(), rows.width, 2);
@@ -185,17 +200,112 @@ fn draw_keys(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::KeySet::Vim;
+    use crate::keys::KeySet::{Regular, Vim};
     use crate::sample::MenuId;
-    use crate::testing::screen;
+    use crate::source::Agent;
+    use crate::testing::{find, press, screen, shows_words, with_sample_session};
+
+    fn long_agent(text: String) -> Agent {
+        Agent {
+            id: "Long".to_string(),
+            name: "Long".to_string(),
+            text,
+            tone: Tone::Plain,
+        }
+    }
+
+    /// Each row selected in turn shows all of its words.
+    fn check_rows(app: &mut App, rows: &[String], what: &str) {
+        for (index, row) in rows.iter().enumerate() {
+            app.layers.last_mut().expect("a layer").selected = index;
+            assert!(shows_words(&screen(app), row), "{what} row {index}: {row}");
+        }
+    }
 
     #[test]
-    fn list_start_keeps_the_selection_in_view() {
-        assert_eq!(list_start(0, 5), 0);
-        assert_eq!(list_start(4, 5), 0);
-        assert_eq!(list_start(5, 5), 1);
-        assert_eq!(list_start(9, 5), 5);
-        assert_eq!(list_start(3, 0), 3);
+    fn menus_and_the_picker_show_every_word_at_phone_widths() {
+        use MenuId::*;
+        let menus = [
+            Accounts,
+            Agents,
+            Tools,
+            Tasks,
+            Status,
+            NodeSettings,
+            AppSettings,
+            Workflows,
+            Skills,
+            Triggers,
+            Schedules,
+            EventSources,
+            RemoteTools,
+            AllowedFolders,
+            UxPlugins,
+            Packs,
+            Profiles,
+            Usage,
+            Nodes,
+            Sharing,
+            General,
+            KeySets,
+            Developer,
+            Experimental,
+        ];
+        let picker_row = " Engineer     default       ChatGPT subscription";
+        for (w, h) in [(40, 16), (45, 21)] {
+            let mut app = with_sample_session(App::new(Regular, w, h));
+            let text = format!("{picker_row} with a much longer row to fit");
+            app.agents.push(long_agent(text));
+            for id in menus {
+                app.layers.clear();
+                app.push_layer(LayerKind::Menu(id));
+                let rows: Vec<String> = app
+                    .menu_rows(id)
+                    .0
+                    .iter()
+                    .map(|row| row.text.to_string())
+                    .collect();
+                check_rows(&mut app, &rows, &format!("{id:?} at {w}x{h}"));
+            }
+            app.layers.clear();
+            app.push_layer(LayerKind::Picker);
+            let rows: Vec<String> = app.agents.iter().map(|agent| agent.text.clone()).collect();
+            check_rows(&mut app, &rows, &format!("picker at {w}x{h}"));
+        }
+    }
+
+    #[test]
+    fn a_popup_grows_to_its_longest_row() {
+        let mut app = with_sample_session(App::new(Regular, 200, 40));
+        let text = format!(" Long{:>85}", "Claude subscription");
+        assert_eq!(text.len(), 90);
+        app.agents.push(long_agent(text.clone()));
+        app.push_layer(LayerKind::Picker);
+        assert!(app.top_layer_rect().expect("the picker").width >= 92);
+        assert!(find(&screen(&app), &text).is_some());
+    }
+
+    #[test]
+    fn the_jump_list_wraps_at_phone_width() {
+        let mut app = with_sample_session(App::new(Regular, 40, 16));
+        app.push_layer(LayerKind::Jump);
+        let items = jump::items(&app, None, "");
+        let rows: Vec<String> = items
+            .iter()
+            .map(|item| format!(" {:<38}{}", item.label, item.meta))
+            .collect();
+        check_rows(&mut app, &rows, "jump at 40x16");
+    }
+
+    #[test]
+    fn the_keys_overlay_scrolls_to_its_last_line() {
+        let mut app = App::new(Regular, 40, 16);
+        press(&mut app, "?");
+        for _ in 0..100 {
+            press(&mut app, "down");
+        }
+        let &(name, keys) = key_rows(Regular).last().expect("a key row");
+        assert!(shows_words(&screen(&app), &key_row(name, keys)));
     }
 
     #[test]

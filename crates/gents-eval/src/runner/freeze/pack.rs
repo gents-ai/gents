@@ -20,6 +20,15 @@ pub(crate) struct LoadedPack {
     pub(crate) files: BTreeMap<String, Vec<u8>>,
 }
 
+/// Shared environment lookup for eval pack materialization, baseline checks,
+/// and trial installation so harness-private variables never interpolate into
+/// subject documents.
+pub(crate) fn eval_pack_env_var(name: &str) -> Option<String> {
+    (!name.starts_with("GENTS_EVAL_") && name != "GENTS_IMAGE_COMMIT")
+        .then(|| std::env::var(name).ok())
+        .flatten()
+}
+
 pub(crate) fn load_pack(source: &CellSource, owner: &str) -> Result<LoadedPack> {
     let options = PackInstallOptions {
         node_did: owner.to_owned(),
@@ -41,7 +50,7 @@ pub(crate) fn load_pack(source: &CellSource, owner: &str) -> Result<LoadedPack> 
         &manifest,
         &options,
         &|path| asset(path).cloned(),
-        &|name| std::env::var(name).ok(),
+        &eval_pack_env_var,
     )?;
     let files = declared_paths(&manifest)
         .into_iter()

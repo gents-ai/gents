@@ -7,7 +7,7 @@ export type SharingView =
   | { status: "loading" }
   /* the node's runtime can't share yet */
   | { status: "unavailable" }
-  | { status: "ready"; state: SharingState }
+  | { status: "ready"; state: SharingState; readError?: string }
   | { status: "error"; message: string };
 
 /** a node's sharing, read again whenever the adapter says it changed */
@@ -30,11 +30,13 @@ export function useSharing(nodeDid: string | null): SharingView {
             setView(state ? { status: "ready", state } : { status: "unavailable" });
         },
         (error: unknown) => {
-          if (live && read === latest)
-            setView({
-              status: "error",
-              message: error instanceof Error ? error.message : String(error),
-            });
+          if (!live || read !== latest) return;
+          const message = error instanceof Error ? error.message : String(error);
+          setView((shown) =>
+            shown.status === "ready"
+              ? { ...shown, readError: message }
+              : { status: "error", message },
+          );
         },
       );
     };

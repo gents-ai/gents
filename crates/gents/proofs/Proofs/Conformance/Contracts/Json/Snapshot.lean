@@ -30,11 +30,19 @@ import Proofs.Conformance.DocumentSigner
 import Proofs.Conformance.Identity.RuntimeActorAuthority
 import Proofs.Conformance.Identity.CommandTaskRunAccess
 import Proofs.Conformance.StoreMigration
+import Proofs.Conformance.CustomCrdts
 import Proofs.Conformance.ImmutableCompaction
 import Proofs.Conformance.MemoryExperience
+import Proofs.Conformance.ExternalImport
+import Proofs.Conformance.DatasetExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.ClientShellPackReview
 import Proofs.Conformance.PackPinMigration
+import Proofs.Conformance.PluginActor
+import Proofs.Conformance.RouterRestart
+import Proofs.Conformance.ParkedUnassigned
+import Proofs.Conformance.CompletionPresentation
+import Proofs.Conformance.MessageTime
 
 namespace Conformance.Contracts
 

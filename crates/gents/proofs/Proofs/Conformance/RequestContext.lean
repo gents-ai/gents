@@ -1,14 +1,21 @@
 import Proofs.Session.PromptAssembly.RequestContext
+import Proofs.Session.PromptAssembly.CurrentInput
 import Proofs.Conformance.ClaudePromptAssembly
 import Proofs.Session.SessionFork
 
 namespace PromptAssembly.RequestContext
 
-deriving instance Lean.ToJson for Section, HistoryReader
+deriving instance Lean.ToJson for Section, HistoryReader, DisplayNameKind, IdentityPreamble
 
-attribute [conformance_function] sections keepsStoredContext
+attribute [conformance_function] sections keepsStoredContext identityPreamble
 
 end PromptAssembly.RequestContext
+
+namespace PromptAssembly.CurrentInput
+
+attribute [conformance_function] preservesToolOutputOnResume
+
+end PromptAssembly.CurrentInput
 
 namespace Conformance.RequestContext
 

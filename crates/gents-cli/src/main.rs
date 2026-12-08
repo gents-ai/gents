@@ -19,21 +19,14 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 fn main() {
-    let gents_server::CliExit { stderr, result } = gents_server::run_cli();
+    gents_shell::host::take_resume_token();
+    let gents_server::CliExit { stderr, result } =
+        gents_server::run_cli(gents_store::local::crdt_extension::CrdtExtensions::none());
     if let Err(error) = &result {
         tracing::error!(error = %format!("{error:#}"), "gents exited with an error");
-        if let Some(store) = gents_store::local::storage_backend::incompatible_store(
-            error.as_ref(),
-            std::path::Path::new(""),
-        ) {
+        if let Some(code) = gents_server::refused_exit_code(error.as_ref()) {
             stderr.write(&format!("Error: {error:#}"));
-            std::process::exit(gents_service::native_service::incompatible_store_exit_code(
-                store.kind,
-            ));
-        }
-        if gents_store::local::store_key::store_key_unavailable(error.as_ref()).is_some() {
-            stderr.write(&format!("Error: {error:#}"));
-            std::process::exit(gents_service::native_service::STORE_KEY_UNAVAILABLE_EXIT_CODE);
+            std::process::exit(code);
         }
     }
     if let Err(error) = result {

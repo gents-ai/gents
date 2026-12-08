@@ -1,10 +1,12 @@
 use std::io::{IsTerminal, Write as _};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use gents_inference::backends::setup::{
     inference_setup_catalog, InferenceAuthMethod, InferenceAuthOption, InferenceProviderId,
 };
+use gents_shell::picker::{Choice, Picked};
 
 use crate::cli::args::{BackendPresetArg, InitArgs, OpenAiWireApiArg};
 
@@ -51,7 +53,7 @@ pub(crate) async fn resolve_backend_interactively(
         return Ok(());
     }
     let selection = pick_backend(next_screen).await?;
-    eprintln!("Using {}.\n", selection.label);
+    eprintln!("Using {}.", selection.label);
     selection.apply_to(args);
     Ok(())
 }
@@ -78,27 +80,28 @@ fn has_backend_arg(args: &InitArgs) -> bool {
 async fn pick_backend(next_screen: fn()) -> Result<BackendSelection> {
     let local = detect_local_server().await;
     let catalog = inference_setup_catalog();
-    eprintln!("Choose an inference provider");
-    for (number, provider) in (1..).zip(&catalog.providers) {
-        let detected = match (&local, provider.id) {
-            (Some(url), InferenceProviderId::Local) => format!(" Detected at {url}."),
-            _ => String::new(),
-        };
-        eprintln!(
-            "  {number}) {:<12}{}{detected}",
-            provider.display_name, provider.description
-        );
-    }
-    let provider = &catalog.providers[ask_choice(catalog.providers.len()).await?];
+    let labels: Vec<String> = catalog
+        .providers
+        .iter()
+        .map(|provider| {
+            let detected = match (&local, provider.id) {
+                (Some(url), InferenceProviderId::Local) => format!(" Detected at {url}."),
+                _ => String::new(),
+            };
+            format!(
+                "{:<12}{}{detected}",
+                provider.display_name, provider.description
+            )
+        })
+        .collect();
+    let provider = &catalog.providers[choose("Choose an inference provider", &labels).await?];
     next_screen();
     let option = match provider.auth_options.as_slice() {
         [only] => only,
         options => {
-            eprintln!("Choose a connection method for {}", provider.display_name);
-            for (number, option) in (1..).zip(options) {
-                eprintln!("  {number}) {}", option.display_name);
-            }
-            let chosen = &options[ask_choice(options.len()).await?];
+            let question = format!("Choose a connection method for {}", provider.display_name);
+            let labels: Vec<String> = options.iter().map(|o| o.display_name.clone()).collect();
+            let chosen = &options[choose(&question, &labels).await?];
             next_screen();
             chosen
         }
@@ -131,15 +134,73 @@ async fn pick_backend(next_screen: fn()) -> Result<BackendSelection> {
     }
 }
 
+/// Set once the picker cannot draw, so each later question goes straight to its line prompt
+/// instead of waiting on the terminal again.
+static NO_PICKER: AtomicBool = AtomicBool::new(false);
+
+/// The picker draws on stderr, but its inline viewport asks for the cursor position on stdout, so
+/// a redirected stdout keeps the line prompts.
+pub(crate) fn interactive() -> bool {
+    !NO_PICKER.load(Ordering::Relaxed)
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && std::io::stderr().is_terminal()
+}
+
+/// `None` when the picker cannot draw, as on a terminal that never reports its cursor position;
+/// the caller then asks with its line prompt.
+pub(crate) async fn pick(choice: Choice) -> Result<Option<usize>> {
+    let picked = tokio::task::spawn_blocking(move || gents_shell::picker::pick(&choice))
+        .await
+        .context("picker task panicked")?;
+    let picked = match picked {
+        Ok(picked) => picked,
+        Err(error) => {
+            tracing::debug!(%error, "the picker cannot draw here; asking with line prompts");
+            NO_PICKER.store(true, Ordering::Relaxed);
+            return Ok(None);
+        }
+    };
+    match picked {
+        Picked::Index(index) => Ok(Some(index)),
+        Picked::Cancelled => {
+            eprintln!();
+            std::process::exit(130);
+        }
+        Picked::Ended => bail!("input ended before an answer; run this again to continue"),
+    }
+}
+
 /// A wrong answer is not repeated back: a key pasted at this prompt must not reach scrollback
 /// a second time.
-pub(crate) async fn ask_choice(count: usize) -> Result<usize> {
+pub(crate) async fn choose(question: &str, options: &[String]) -> Result<usize> {
+    if interactive() {
+        eprintln!("{question}");
+        let choice = Choice {
+            options: options.to_vec(),
+            default: 0,
+            narrow: false,
+        };
+        if let Some(index) = pick(choice).await? {
+            return Ok(index);
+        }
+    }
+    eprintln!("{}", numbered(question, options));
+    let count = options.len();
     loop {
         match parse_choice(&prompt_line("> ").await?, count) {
             Some(index) => return Ok(index),
             None => eprintln!("Answer 1 to {count}."),
         }
     }
+}
+
+fn numbered(question: &str, options: &[String]) -> String {
+    let mut text = question.to_string();
+    for (number, option) in (1..).zip(options) {
+        text.push_str(&format!("\n  {number}) {option}"));
+    }
+    text
 }
 
 fn parse_choice(answer: &str, count: usize) -> Option<usize> {
@@ -356,6 +417,17 @@ mod tests {
 
     use super::*;
     use crate::{resolve_backend_config_with_preset, BackendResolutionMode};
+
+    #[test]
+    fn the_numbered_prompt_prints_as_before() {
+        assert_eq!(
+            numbered(
+                "Choose an inference provider",
+                &["a".to_string(), "b".to_string()]
+            ),
+            "Choose an inference provider\n  1) a\n  2) b"
+        );
+    }
 
     #[test]
     fn an_empty_answer_takes_the_first_choice() {

@@ -150,38 +150,88 @@ DOCS_ARTIFACT := gents-docs-$(RELEASE_VERSION)
 # CORE_PACK_TOOL, a gents CLI (default: the one build-cli makes), from inside
 # core-packs/ so its rust-toolchain.toml (with the wasm target) applies. A release
 # build refuses to start without all of them (GENTS_REQUIRE_CORE_PACKS=1);
-# CI builds them once and every release job embeds that same set.
-CORE_PACKS := pack_builder web dynamic_workflows charts data_tables script
+# CI builds them once and every release job embeds that same set. The packs
+# are the ones the starter bundle manifest lists, each built from its
+# source.local directory; crates/gents-core-packs/build.rs reads the same
+# GENTS_STARTER_BUNDLE_MANIFEST and applies the same checks.
+GENTS_STARTER_BUNDLE_MANIFEST ?= release/starter-bundle.json
 CORE_PACKS_DIR ?= target/core-packs
 CLI_PROFILE_DIR := $(if $(filter-out dev,$(PROFILE)),$(PROFILE),debug)
 CORE_PACK_TOOL ?=
-CORE_PACK_TESTS ?= $(CORE_PACKS)
+CORE_PACK_TESTS ?=
+
+# Prints one "<name> <source.local>" line per pack of the manifest named by
+# its argument, refusing a manifest gents-core-packs would refuse.
+define STARTER_BUNDLE_PACKS
+import json, os, re, sys
+path = sys.argv[1]
+def refuse(reason):
+    sys.exit(f"{path}: {reason}")
+try:
+    with open(path) as manifest:
+        packs = json.load(manifest)["packs"]
+except (OSError, ValueError, KeyError, TypeError) as error:
+    refuse(f"not a starter bundle manifest: {error!r}")
+if not isinstance(packs, list) or not packs:
+    refuse('"packs" lists no packs')
+seen = set()
+for pack in packs:
+    try:
+        coordinate, source = pack["coordinate"], pack["source"]["local"]
+    except (KeyError, TypeError):
+        refuse(f'a pack needs "coordinate" and "source"."local": {json.dumps(pack)}')
+    name = re.fullmatch(r"gents/([a-z][a-z0-9_]*)", coordinate) if isinstance(coordinate, str) else None
+    if not name:
+        refuse(f"coordinate {coordinate!r} is not written gents/<name> with a snake_case name")
+    name = name.group(1)
+    if name in seen:
+        refuse(f"{coordinate} is listed twice")
+    seen.add(name)
+    if not isinstance(source, str) or not os.path.isdir(source) or os.path.basename(os.path.normpath(source)) != name:
+        refuse(f"{coordinate} has source.local {source!r}, which is not a directory named {name}")
+    print(name, source)
+endef
+export STARTER_BUNDLE_PACKS
 
 .PHONY: core-packs core-packs-test
+core-packs core-packs-test: SHELL := /bin/bash
+
 core-packs:
-	@for pack in $(CORE_PACKS); do \
-		version="$$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "core-packs/$$pack/manifest.json")"; \
-		test "$$version" = "$(RELEASE_VERSION)" || { echo "core-packs/$$pack/manifest.json has version $${version:-<none>}, not the workspace version $(RELEASE_VERSION); a core pack's version follows the runtime, so set its \"version\" to \"$(RELEASE_VERSION)\"" >&2; exit 1; }; \
-	done
-	@tool="$(CORE_PACK_TOOL)"; \
-	if [ -z "$$tool" ]; then $(MAKE) build-cli && tool="$(CARGO_TARGET_DIR)/$(CLI_PROFILE_DIR)/gents"; fi; \
+	@set -euo pipefail; \
+	packs="$$(python3 -c "$$STARTER_BUNDLE_PACKS" "$(GENTS_STARTER_BUNDLE_MANIFEST)")"; \
+	while read -r pack source; do \
+		version="$$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$$source/manifest.json")"; \
+		test "$$version" = "$(RELEASE_VERSION)" || { echo "$$source/manifest.json has version $${version:-<none>}, not the workspace version $(RELEASE_VERSION); a core pack's version follows the runtime, so set its \"version\" to \"$(RELEASE_VERSION)\"" >&2; exit 1; }; \
+	done <<< "$$packs"; \
+	tool="$(CORE_PACK_TOOL)"; \
+	if [ -z "$$tool" ]; then $(MAKE) build-cli; tool="$(CARGO_TARGET_DIR)/$(CLI_PROFILE_DIR)/gents"; fi; \
 	tool="$$(cd "$$(dirname "$$tool")" && pwd)/$$(basename "$$tool")"; \
-	mkdir -p "$(CORE_PACKS_DIR)" && out="$$(cd "$(CORE_PACKS_DIR)" && pwd)" && \
-	for pack in $(CORE_PACKS); do \
-		(cd core-packs && "$$tool" config pack build "$$pack" --out "$$out/gents.$$pack.pack") || exit 1; \
-		"$$tool" config pack verify "$$out/gents.$$pack.pack" || exit 1; \
-	done; \
+	mkdir -p "$(CORE_PACKS_DIR)"; out="$$(cd "$(CORE_PACKS_DIR)" && pwd)"; archives=(); \
+	while read -r pack source; do \
+		(cd "$$(dirname "$$source")" && "$$tool" config pack build "$$pack" --out "$$out/gents.$$pack.pack") </dev/null; \
+		"$$tool" config pack verify "$$out/gents.$$pack.pack" </dev/null; \
+		archives+=("gents.$$pack.pack"); \
+	done <<< "$$packs"; \
 	printf '%s%s\n' "$$(git rev-parse HEAD:core-packs 2>/dev/null || echo unknown)" \
 		"$$(git status --porcelain -- core-packs 2>/dev/null | grep -q . && echo -dirty)" > "$$out/SOURCE"; \
-	cd "$(CORE_PACKS_DIR)" && sha256sum $(addprefix gents.,$(addsuffix .pack,$(CORE_PACKS))) > SHA256SUMS-core-packs.txt
+	cd "$$out"; sha256sum "$${archives[@]}" > SHA256SUMS-core-packs.txt
 	@ls -l "$(CORE_PACKS_DIR)"
 
-# Each core pack's own suite (core-packs/test-pack.sh) against CORE_PACK_TOOL.
+# Each core pack's own suite (core-packs/test-pack.sh) against CORE_PACK_TOOL:
+# every pack of the starter bundle, or those of them CORE_PACK_TESTS names.
 core-packs-test:
 	@test -n "$(CORE_PACK_TOOL)" || { echo "usage: make core-packs-test CORE_PACK_TOOL=<gents binary> [CORE_PACK_TESTS=<packs>]" >&2; exit 2; }
-	@failed=""; for pack in $(CORE_PACK_TESTS); do \
-		(cd core-packs && GENTS="$(abspath $(CORE_PACK_TOOL))" ./test-pack.sh "$$pack") || failed="$$failed $$pack"; \
-	done; test -z "$$failed" || { echo "failed:$$failed" >&2; exit 1; }
+	@set -euo pipefail; \
+	packs="$$(python3 -c "$$STARTER_BUNDLE_PACKS" "$(GENTS_STARTER_BUNDLE_MANIFEST)")"; \
+	for pack in $(CORE_PACK_TESTS); do \
+		grep -q "^$$pack " <<< "$$packs" || { echo "$$pack is not a pack of $(GENTS_STARTER_BUNDLE_MANIFEST)" >&2; exit 2; }; \
+	done; \
+	runner="$(abspath core-packs/test-pack.sh)"; failed=""; \
+	while read -r pack source; do \
+		case " $(CORE_PACK_TESTS) " in "  "|*" $$pack "*) ;; *) continue ;; esac; \
+		(cd "$$(dirname "$$source")" && GENTS="$(abspath $(CORE_PACK_TOOL))" "$$runner" "$$pack") </dev/null || failed="$$failed $$pack"; \
+	done <<< "$$packs"; \
+	test -z "$$failed" || { echo "failed:$$failed" >&2; exit 1; }
 
 .PHONY: release-cli fast-dev-cli dist-cli dist-docs measure-build-graph measure-release-cli measure-build-attribution
 release-cli:

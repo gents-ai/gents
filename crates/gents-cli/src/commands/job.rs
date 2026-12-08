@@ -272,16 +272,34 @@ async fn job_show(args: JobShowArgs) -> Result<()> {
     }
 }
 
+pub(crate) async fn job_promote_value(args: JobPromoteArgs) -> Result<serde_json::Value> {
+    let report = job_promote_report(&args, false).await?;
+    serde_json::to_value(&report).context("encoding promote report")
+}
+
 pub(crate) async fn job_promote(args: JobPromoteArgs) -> Result<()> {
     let format = args.output.ensure_supported(
         "automation job promote",
         &[OutputFormat::Text, OutputFormat::Json],
     )?;
+    let report = job_promote_report(&args, format == OutputFormat::Text).await?;
+    match format {
+        OutputFormat::Json => print_json(&report),
+        _ => {
+            println!(
+                "promoted: {}; call it with args and agent_budget",
+                report.plugin
+            );
+            Ok(())
+        }
+    }
+}
+
+async fn job_promote_report(args: &JobPromoteArgs, text: bool) -> Result<promote::PromoteReport> {
     let actor = resolve_node_did(args.scope.home.as_deref(), args.scope.node_did.as_deref())
         .context("resolving job owner node_did")?;
     let (access, home) =
         resolve_config_access(args.scope.home.as_deref(), args.scope.graphql.as_deref()).await?;
-    let text = format == OutputFormat::Text;
     let result = promote::promote(
         &access,
         &home,
@@ -305,24 +323,14 @@ pub(crate) async fn job_promote(args: JobPromoteArgs) -> Result<()> {
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
         }
     }
-    let report = result.map_err(|error| {
+    result.map_err(|error| {
         let code = promote::refusal_code(&error);
         let error = anyhow::Error::new(error);
         match code {
             Some(code) => error.context(code),
             None => error,
         }
-    })?;
-    match format {
-        OutputFormat::Json => print_json(&report),
-        _ => {
-            println!(
-                "promoted: {}; call it with args and agent_budget",
-                report.plugin
-            );
-            Ok(())
-        }
-    }
+    })
 }
 
 async fn job_control(args: JobControlArgs, kind: JobControlKind) -> Result<()> {

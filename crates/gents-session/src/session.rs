@@ -21,6 +21,7 @@ pub mod fork;
 mod fork_publication_tests;
 mod history;
 pub mod interrupt_marker;
+pub mod message_times;
 #[cfg(test)]
 mod model_test_support;
 pub mod observations;
@@ -187,11 +188,14 @@ pub struct PromptCompactionState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SequencedMessage {
+    pub document_id: String,
     /// Provider source derived from this header's exact reconstructed closes,
     /// never its native bytes or provider-generated message ID.
     pub provider_source: Option<gents_loop::claude_messages_body::ReplayTag>,
     /// The validated origin header for forks; never a provider-assigned ID.
     pub canonical_header_doc_id: Option<String>,
+    /// Request document that produced this message, when known.
+    pub request_doc_id: Option<String>,
     /// Original native block positions, before any provider-view rewrite.
     pub block_indices: Vec<usize>,
     pub sequence: u32,

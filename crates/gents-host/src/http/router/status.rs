@@ -249,9 +249,9 @@ pub(super) async fn status_route(
 }
 
 async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
-    let authentication = match state.activation_runtime.get() {
-        Some(runtime) => gents_store::config_client::client_authentication::runtime_authentication(
-            &runtime.operator_config_access(),
+    let authentication = match state.observation_node() {
+        Some(node) => gents_store::config_client::client_authentication::runtime_authentication(
+            &gents_store::config_client::ConfigAccess::local(node.clone()),
         )
         .await
         .unwrap_or(gents_protocol::client_authentication::ClientAuthentication::Unavailable),
@@ -315,12 +315,13 @@ async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
             gents_protocol::serve_lifecycle::STATUS_LIFECYCLE_FIELD.to_string(),
             json!(state.serve_lifecycle.current()),
         );
-        let audience = state.activation_runtime.get().and_then(|runtime| {
-            gents_store::local::document_acp::node_delegation_audience(runtime.observation_node())
-        });
-        if let Some(provider_time) = state.activation_runtime.get().and_then(|runtime| {
-            gents_store::local::document_acp::node_provider_time(runtime.observation_node())
-        }) {
+        let audience = state
+            .observation_node()
+            .and_then(|node| gents_store::local::document_acp::node_delegation_audience(node));
+        if let Some(provider_time) = state
+            .observation_node()
+            .and_then(|node| gents_store::local::document_acp::node_provider_time(node))
+        {
             map.insert(
                 gents_protocol::delegation_audience::STATUS_PROVIDER_TIME_FIELD.to_owned(),
                 json!(provider_time),

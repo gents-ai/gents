@@ -235,8 +235,8 @@ async fn modeled_dispatch_permissions_gate_real_tool_invocation() {
         while let Some(item) = stream.next().await {
             match item {
                 Ok(crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. })
-                | Ok(crate::loop_stream::LoopStreamItem::SteeringBoundary { reply }) => {
-                    reply.send(Ok(Vec::new())).unwrap();
+                | Ok(crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. }) => {
+                    reply.send(Ok(Default::default())).unwrap();
                 }
                 Ok(crate::loop_stream::LoopStreamItem::FinishOrIntake { reply, .. }) => {
                     reply
@@ -310,8 +310,8 @@ async fn cancelling_pending_settlement_drops_hook_in_the_callers_scope() {
             loop {
                 match stream.next().await.unwrap().unwrap() {
                     crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. }
-                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::ProviderTurnReady { .. } => break,
                     _ => {}
@@ -366,7 +366,7 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
 
 async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider_publication_scoped(
 ) {
-    use crate::loop_stream::{run_loop_stream, FoldedPrompt, LoopStreamItem};
+    use crate::loop_stream::{run_loop_stream, LoopStreamItem};
     use futures::StreamExt;
     for case in gents_lean_vocab::families::fold_queue_contracts_publication_unsafe_boundary::cases::<
         String,
@@ -402,7 +402,7 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
         while let Some(item) = stream.next().await {
             match item.unwrap() {
                 LoopStreamItem::AuthoredInputReady { reply, .. } => {
-                    reply.send(Ok(Vec::new())).unwrap();
+                    reply.send(Ok(Default::default())).unwrap();
                 }
                 LoopStreamItem::Text(_) => {
                     streaming = true;
@@ -417,20 +417,24 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
                     streaming = false;
                     publications += 1;
                 }
-                LoopStreamItem::SteeringBoundary { reply } => {
+                LoopStreamItem::SteeringBoundary { reply, .. } => {
                     intake_while_streaming |= streaming;
                     let inputs = if pending {
                         assert_eq!(publications, 1);
                         pending = false;
                         delivered = true;
-                        vec![FoldedPrompt {
-                            key: "late".into(),
-                            message: Message::user("late correction"),
-                        }]
+                        vec![crate::loop_stream::TaggedMessage::unassociated(
+                            Message::user("late correction"),
+                        )]
                     } else {
                         Vec::new()
                     };
-                    reply.send(Ok(inputs)).unwrap();
+                    reply
+                        .send(Ok(crate::loop_stream::AuthoredInputPublication {
+                            prompt_time: None,
+                            folded: inputs,
+                        }))
+                        .unwrap();
                 }
                 LoopStreamItem::FinishOrIntake { reply, .. } => {
                     intake_while_streaming |= streaming;
@@ -491,13 +495,13 @@ async fn the_accepted_assistant_message_records_the_final_responses_request_id()
             while let Some(item) = futures::StreamExt::next(&mut stream).await {
                 match item.expect("scripted loop completes") {
                     crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::ProviderTurnReady { message, .. } => {
                         accepted.push(message);
                     }
-                    crate::loop_stream::LoopStreamItem::SteeringBoundary { reply } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                    crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::FinishOrIntake { reply, .. } => {
                         reply
@@ -562,8 +566,8 @@ async fn serial_and_parallel_admission_follow_the_accepted_turn_and_stop_without
                     .expect("stream succeeds")
                 {
                     crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. }
-                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::ProviderTurnReady { .. } => break,
                     _ => {}
@@ -645,4 +649,146 @@ async fn exhausted_backend_failure_retains_its_typed_availability_verdict() {
         }
     }
     panic!("unavailable provider must produce a typed failure");
+}
+
+#[tokio::test]
+async fn foreground_tool_turn_carries_published_assistant_time_into_next_turn() {
+    use futures::StreamExt;
+    use gents_protocol::message_time::{MessageTime, MessageTimeKind, MessageTimeMode};
+
+    let model = scripted(vec![
+        vec![
+            RawStreamingChoice::Message("checking".into()),
+            scripted_tool_call(),
+            RawStreamingChoice::FinalResponse(()),
+        ],
+        vec![
+            RawStreamingChoice::Message("done".into()),
+            RawStreamingChoice::FinalResponse(()),
+        ],
+    ]);
+    let mut config = steering_loop_config();
+    config.provider_input_counter = Arc::new(
+        (*config.provider_input_counter)
+            .clone()
+            .with_message_time_mode(MessageTimeMode::All),
+    );
+    let invoked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(ReadEchoTool(invoked.clone()))]);
+    let mut stream = Box::pin(crate::loop_stream::run_loop_stream(
+        model.clone(),
+        Some(RecordingHook::default()),
+        TaggedMessage::unassociated(Message::user("work")),
+        Vec::new(),
+        tools,
+        config,
+    ));
+    let published_time = MessageTime {
+        kind: MessageTimeKind::Assistant,
+        created: 1_775_000_123,
+        predecessor: None,
+    };
+    while let Some(item) = stream.next().await {
+        match item.expect("stream succeeds") {
+            crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. }
+            | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                reply.send(Ok(Default::default())).unwrap();
+            }
+            crate::loop_stream::LoopStreamItem::FinishOrIntake { reply, .. } => {
+                reply
+                    .send(Ok(crate::loop_stream::FinishOrIntake::Finished))
+                    .unwrap();
+            }
+            crate::loop_stream::LoopStreamItem::ProviderTurnReady {
+                turn: 0,
+                message_time_reply: Some(reply),
+                ..
+            } => {
+                reply.send(Some(published_time)).unwrap();
+            }
+            crate::loop_stream::LoopStreamItem::ProviderTurnReady {
+                message_time_reply: Some(reply),
+                ..
+            } => {
+                reply.send(None).unwrap();
+            }
+            _ => {}
+        }
+    }
+    let histories = sent_histories(&model);
+    assert_eq!(histories.len(), 2);
+    assert!(
+        histories[1].contains("[at: 2026-03-31T23:35:23Z]\\nchecking"),
+        "second turn should carry persisted assistant timestamp: {}",
+        histories[1]
+    );
+}
+
+#[test]
+fn compaction_projection_retains_recorded_message_times_and_matches_exact_split() {
+    use gents_protocol::message_time::{MessageTime, MessageTimeKind, MessageTimeMode};
+
+    let profile = crate::provider_input::ProviderInputProfile::OpenAiResponsesNormalized;
+    let mut user_row = TaggedMessage::unassociated(Message::user("first question"));
+    user_row.message_time = Some(MessageTime {
+        kind: MessageTimeKind::Operator,
+        created: 1_775_000_000,
+        predecessor: None,
+    });
+    let mut assistant_row = TaggedMessage::unassociated(Message::assistant("first reply"));
+    assistant_row.message_time = Some(MessageTime {
+        kind: MessageTimeKind::Assistant,
+        created: 1_775_000_060,
+        predecessor: None,
+    });
+    let mut second_user = TaggedMessage::unassociated(Message::user("follow-up"));
+    second_user.message_time = Some(MessageTime {
+        kind: MessageTimeKind::Operator,
+        created: 1_775_000_120,
+        predecessor: Some(1_775_000_000),
+    });
+    let rows = vec![user_row, assistant_row, second_user];
+
+    let projected =
+        crate::loop_stream::provider_messages_with_time(profile, MessageTimeMode::All, &rows);
+    assert_eq!(projected.len(), 3);
+    assert!(format!("{:?}", projected[0]).contains("[at: 2026-03-31T23:33:20Z]"));
+    assert!(format!("{:?}", projected[1]).contains("[at: 2026-03-31T23:34:20Z]"));
+    assert!(format!("{:?}", projected[2]).contains("+2m00s since previous turn"));
+
+    let exact = crate::compaction::ExactReduction {
+        compacted_prefix: &projected[..2],
+        retained_suffix: &projected[2..],
+        checkpoint: "summary",
+    };
+    let reduced = crate::loop_stream::association_reduction_with_time(
+        profile,
+        MessageTimeMode::All,
+        &rows,
+        exact,
+    )
+    .expect("exact reduction must match time-projected association view");
+    // The stored reduction carries unrendered messages so attaching MessageTime
+    // on rebuild or restore never double-stamps the retained suffix.
+    assert_eq!(
+        reduced.exact().compacted_prefix,
+        &[rows[0].message.clone(), rows[1].message.clone()]
+    );
+    assert_eq!(reduced.exact().retained_suffix, &[rows[2].message.clone()]);
+    let rebuilt_suffix = vec![TaggedMessage {
+        message_time: rows[2].message_time,
+        message: reduced.exact().retained_suffix[0].clone(),
+        ..TaggedMessage::unassociated(Message::user(""))
+    }];
+    let reprojected = crate::loop_stream::provider_messages_with_time(
+        profile,
+        MessageTimeMode::All,
+        &rebuilt_suffix,
+    );
+    let rendered = format!("{:?}", reprojected[0]);
+    assert_eq!(
+        rendered.matches("[at: 2026-03-31T23:35:20Z").count(),
+        1,
+        "retained suffix must be stamped exactly once on rebuild: {rendered}"
+    );
 }

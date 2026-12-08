@@ -70,10 +70,14 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         draw_diff(app, app.visible_rows(Pane::Sidebar, rows), file, buf);
     } else {
         let shown = app.view_rows(app.view);
-        let selected = Some(app.view_sel[app.view as usize])
-            .filter(|&index| shown.get(index).is_some_and(SidebarRow::selectable));
-        draw_rows(buf, rows, &shown, selected);
+        draw_rows(buf, rows, &shown, selected(app, &shown));
     }
+}
+
+/// The view's selected row among its `rows`, when that row can be selected.
+pub fn selected(app: &App, rows: &[SidebarRow]) -> Option<usize> {
+    let selected = Some(app.view_sel[app.view as usize]);
+    selected.filter(|&index| rows.get(index).is_some_and(SidebarRow::selectable))
 }
 
 /// The scope whose chip on the Diff view's scope line covers column `x`, where `draw_chips`
@@ -126,5 +130,8 @@ fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) {
 pub fn draw_rail(app: &App, area: Rect, buf: &mut Buffer) {
     pane_box(buf, area, "", false);
     let rows = rail_rows(&app.tabs[app.active].files());
-    draw_rows(buf, area.inner(Margin::new(1, 1)), &rows, None);
+    let area = area.inner(Margin::new(1, 1));
+    for (row, y) in rows.iter().zip(area.top()..area.bottom()) {
+        draw_row(buf, area, y, &row.text, row.tone, false);
+    }
 }

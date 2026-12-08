@@ -13,7 +13,7 @@ pub(crate) struct EvalScopeArgs {
 
 /// The process-wide switch for host bash; a batch plan's entries use the
 /// batch's.
-#[derive(clap::Args, Clone, Copy, Debug, Default)]
+#[derive(clap::Args, Clone, Debug, Default)]
 pub(crate) struct EvalHostBashArgs {
     /// For a run inside the eval container only (scripts/evals/run-container.sh):
     /// declare the process contained, so a subject whose definition opts in
@@ -21,6 +21,13 @@ pub(crate) struct EvalHostBashArgs {
     /// with the container as its boundary. Refused anywhere else.
     #[arg(long, env = "GENTS_EVAL_ALLOW_HOST_BASH", value_parser = parse_switch)]
     pub(crate) allow_host_bash: bool,
+
+    /// Optional neutral workspace root for a single-trial container run
+    /// (e.g. `/workspace`), preventing harness path segments from appearing in
+    /// tool paths. Used by at most one trial per executor; additional trials
+    /// remain isolated under their trial directory.
+    #[arg(long, env = "GENTS_EVAL_TRIAL_WORKSPACE")]
+    pub(crate) trial_workspace: Option<PathBuf>,
 }
 
 /// An empty value leaves a switch off, as an unset one does.
@@ -106,6 +113,16 @@ impl EvalCommand {
             Self::Resume(args) => args.host_bash.allow_host_bash,
             _ => false,
         }
+    }
+
+    pub(crate) fn trial_workspace(&self) -> Option<&std::path::Path> {
+        let configured = match self {
+            Self::Run(args) => args.host_bash.trial_workspace.as_deref(),
+            Self::Batch(args) => args.host_bash.trial_workspace.as_deref(),
+            Self::Resume(args) => args.host_bash.trial_workspace.as_deref(),
+            _ => None,
+        };
+        configured.filter(|path| !path.as_os_str().is_empty())
     }
 
     pub(crate) fn scope(&self) -> &EvalScopeArgs {

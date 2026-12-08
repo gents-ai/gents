@@ -15,7 +15,7 @@ use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::document_acp::{
     check_started, configure, configure_fresh, embedded_vera::WorkerKeyring, record,
     sealed_bulletin::SealedBulletinKeys, stage_node_hybrid_worker, vera_dir, Deployment,
-    DocumentAcp, VeraClusterTrust, VeraConnection, VeraDeploymentAnchor,
+    DocumentAcp, SharedDevice, VeraClusterTrust, VeraConnection, VeraDeploymentAnchor,
 };
 use crate::local::store_key::StoreKey;
 
@@ -42,6 +42,7 @@ async fn open(
             configure_fresh(builder, &data, key, DocumentAcp::Vera, identity, connection)
                 .await
                 .unwrap()
+                .0
         }
         None => configure(builder, &data, key, DocumentAcp::Vera, identity)
             .await
@@ -50,16 +51,30 @@ async fn open(
     let node = builder.build().await.expect("open the Vera-backed home");
     if let Some(connection) = initial {
         let consensus_key = match connection {
-            VeraConnection::ExternalHost { consensus_key, .. } => consensus_key.clone(),
-            VeraConnection::ExternalFollower { anchor, .. } => anchor.consensus_key.clone(),
+            VeraConnection::Shared {
+                device: SharedDevice::ExternalHost { consensus_key, .. },
+                ..
+            } => consensus_key.clone(),
+            VeraConnection::Shared {
+                device: SharedDevice::ExternalFollower { anchor, .. },
+                ..
+            } => anchor.consensus_key.clone(),
             _ => panic!("expected an external connection"),
         };
         record(
             &data,
             &Deployment {
                 consensus_key,
+                keys: None,
                 connection: connection.clone(),
                 transport: None,
+                listen: None,
+                interface: None,
+                dialable: None,
+                devices: Vec::new(),
+                membership: None,
+                pending: None,
+                pending_handover: None,
             },
         )
         .unwrap();
@@ -121,17 +136,22 @@ async fn external_homes_follow_finality_rotation_and_reopen() {
         finality_transition: Some(pins.checkpoint.clone()),
         rpc_urls: rpc_urls.clone(),
     };
-    let host_profile = VeraConnection::ExternalHost {
-        rpc_urls: rpc_urls.clone(),
-        account,
-        deployment: trust.chain_id,
-        consensus_key: trust.consensus_key,
-        finality_transition: trust.finality_transition,
+    let follower_profile = VeraConnection::Shared {
+        account: account.clone(),
+        device: SharedDevice::ExternalFollower {
+            rpc_urls: rpc_urls.clone(),
+            anchor: Box::new(anchor),
+            device_registration: None,
+        },
     };
-    let follower_profile = VeraConnection::ExternalFollower {
-        rpc_urls,
-        anchor,
-        device_registration: None,
+    let host_profile = VeraConnection::Shared {
+        account,
+        device: SharedDevice::ExternalHost {
+            rpc_urls,
+            deployment: trust.chain_id,
+            consensus_key: trust.consensus_key,
+            finality_transition: trust.finality_transition,
+        },
     };
     let host = open(&host_home, &host_key, &host_identity, Some(&host_profile)).await;
     let follower = open(

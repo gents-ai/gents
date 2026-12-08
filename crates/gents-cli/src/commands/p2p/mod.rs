@@ -1,4 +1,6 @@
 mod access;
+#[cfg(feature = "vera")]
+mod account_recovery;
 mod connect;
 pub(crate) mod enrollment_admin;
 mod network;
@@ -28,6 +30,8 @@ pub(crate) async fn dispatch(command: P2pCommand) -> Result<()> {
             P2pPairingsCommand::Applications(args) => pairings::application_pairings(args).await,
             P2pPairingsCommand::Remove(args) => pairings::remove_application_pairing(args).await,
         },
+        #[cfg(feature = "vera")]
+        P2pCommand::RecoverDevice(args) => account_recovery::recover_device(args).await,
         P2pCommand::Enrollment { command } => match command {
             P2pEnrollmentCommand::AdmitDevice(args) => {
                 enrollment_admin::device_membership(args, true).await

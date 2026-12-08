@@ -37,6 +37,11 @@ fn assert_restored(e: &Exit) {
     assert_mouse_off(e);
     assert_keyboard_popped(e);
     assert!(
+        e.raw.contains(r"\u001b]2;\u0007"),
+        "terminal title cleared: {}",
+        e.raw
+    );
+    assert!(
         e.raw.contains(r"\u001b[?2004l"),
         "bracketed paste off: {}",
         e.raw
@@ -132,6 +137,11 @@ fn panic_restores_the_terminal() {
     let e = s.finish();
     assert!(e.text.contains("rc=101"), "{}", e.text);
     assert!(e.text.contains("panicked"), "{}", e.text);
+    assert!(
+        e.raw.contains(r"\u001b]2;\u0007"),
+        "panic hook clears terminal title: {}",
+        e.raw
+    );
     assert_mouse_off(&e);
     assert_keyboard_popped(&e);
     assert_cooked(&e);

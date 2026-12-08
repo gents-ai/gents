@@ -42,7 +42,9 @@ fn main() -> Result<()> {
         .nth(1)
         .is_some_and(|argument| !argument.to_string_lossy().starts_with('-'))
     {
-        return gents_server::run_cli_without_keychain_prompts();
+        return gents_server::run_cli_without_keychain_prompts(
+            gents_store::local::crdt_extension::CrdtExtensions::none(),
+        );
     }
     let args = Args::parse();
     if let Some(home) = &args.unlock_and_prepare_runtime {

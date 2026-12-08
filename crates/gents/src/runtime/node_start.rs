@@ -27,24 +27,7 @@ pub async fn start_node(
     plugin_home: &Path,
 ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
     let (plugins, _plugin_guard) = installed_plugins(plugin_home).await?;
-    preflight
-        .start_node_with_projection(
-            key,
-            runtime,
-            move |mut builder| {
-                if let Some(http) = http {
-                    builder = builder.with_http(http);
-                }
-                if let Some(p2p) = p2p {
-                    builder = builder.with_pinc(p2p);
-                }
-                builder
-            },
-            Arc::new(ceiling),
-            plugins,
-            &gents_automation::lifecycle_hooks::composition(),
-        )
-        .await
+    start_with_plugins(preflight, key, runtime, http, p2p, ceiling, plugins).await
 }
 
 /// The plugins installed in `plugin_home`, read under the plugin store's
@@ -84,7 +67,49 @@ pub async fn start_node_under_plugin_store(
         .map_err(|error| {
             BackendProtectionError::Schema(PublishedPluginReadError::Read(error).into())
         })?;
-    preflight
+    start_with_plugins(
+        preflight,
+        key,
+        runtime,
+        http,
+        p2p,
+        ceiling,
+        projected_plugins(&plugins),
+    )
+    .await
+}
+
+async fn start_with_plugins(
+    preflight: PreflightProtectedBackendStore<'_>,
+    key: &StoreKey,
+    runtime: Arc<dyn NodeIdentity>,
+    http: Option<defra_node::HttpConfig>,
+    p2p: Option<defra_node::PincConfig>,
+    ceiling: ToolCeiling,
+    plugins: Vec<gents_store::local::ProjectedPlugin>,
+) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
+    #[cfg(feature = "vera")]
+    let desk = preflight.device_desk_async(key).await?.map(Arc::new);
+    #[cfg(feature = "vera")]
+    let handler = if p2p.is_some() {
+        desk.as_ref().map(|desk| {
+            Arc::new(gents_p2p::device_channel::DeviceChannelHandler::new(
+                desk.clone(),
+            ))
+        })
+    } else {
+        None
+    };
+    let mut composition = gents_automation::lifecycle_hooks::composition();
+    let pack_router = p2p.is_some().then(gents_pack::actor::PackStreamRouter::new);
+    if let Some(router) = &pack_router {
+        composition.attach(router.clone())?;
+    }
+    #[cfg(feature = "vera")]
+    if let Some(desk) = &desk {
+        composition.attach(desk.clone())?;
+    }
+    let started = preflight
         .start_node_with_projection(
             key,
             runtime,
@@ -95,11 +120,24 @@ pub async fn start_node_under_plugin_store(
                 if let Some(p2p) = p2p {
                     builder = builder.with_pinc(p2p);
                 }
+                if let Some(router) = pack_router {
+                    builder = router.register_on(builder);
+                }
+                #[cfg(feature = "vera")]
+                if let Some(handler) = handler {
+                    builder =
+                        builder.with_stream_protocol(gents_p2p::device_channel::PROTOCOL, handler);
+                }
                 builder
             },
             Arc::new(ceiling),
-            projected_plugins(&plugins),
-            &gents_automation::lifecycle_hooks::composition(),
+            plugins,
+            &composition,
         )
-        .await
+        .await?;
+    #[cfg(feature = "vera")]
+    if let Some(desk) = desk {
+        desk.attach(&started.0);
+    }
+    Ok(started)
 }

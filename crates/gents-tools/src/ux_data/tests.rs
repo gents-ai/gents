@@ -395,9 +395,14 @@ async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
         tool: "list_tasks".into(),
         args: json!({}),
     };
-    let mut watch = watch_local(fixture.home.path(), fixture.node.clone(), request.clone())
-        .await
-        .unwrap();
+    let mut watch = watch_local(
+        fixture.home.path(),
+        fixture.node.clone(),
+        fixture.access.clone(),
+        request.clone(),
+    )
+    .await
+    .unwrap();
     assert_eq!(watch.initial()["output"]["count"], 0);
     fixture
         .access
@@ -425,9 +430,14 @@ async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
         .unwrap()
         .unwrap();
     assert_eq!(deleted["output"]["count"], 0);
-    let reopened = watch_local(fixture.home.path(), fixture.node.clone(), request)
-        .await
-        .unwrap();
+    let reopened = watch_local(
+        fixture.home.path(),
+        fixture.node.clone(),
+        fixture.access.clone(),
+        request,
+    )
+    .await
+    .unwrap();
     assert_eq!(reopened.initial()["output"]["count"], 0);
 }
 
@@ -447,25 +457,34 @@ async fn watch_refuses_foreign_nodes_undeclared_and_mutating_tools() {
     };
     let mut other = request.clone();
     other.node_did = fixture.other_node_did.clone();
-    assert!(
-        watch_local(fixture.home.path(), fixture.node.clone(), other)
-            .await
-            .is_err()
-    );
+    assert!(watch_local(
+        fixture.home.path(),
+        fixture.node.clone(),
+        fixture.access.clone(),
+        other,
+    )
+    .await
+    .is_err());
     let mut other = request.clone();
     other.tool = "add_task".into();
-    assert!(
-        watch_local(fixture.home.path(), fixture.node.clone(), other)
-            .await
-            .is_err()
-    );
+    assert!(watch_local(
+        fixture.home.path(),
+        fixture.node.clone(),
+        fixture.access.clone(),
+        other,
+    )
+    .await
+    .is_err());
     let mut other = request;
     other.tool = "undeclared".into();
-    assert!(
-        watch_local(fixture.home.path(), fixture.node.clone(), other)
-            .await
-            .is_err()
-    );
+    assert!(watch_local(
+        fixture.home.path(),
+        fixture.node.clone(),
+        fixture.access.clone(),
+        other,
+    )
+    .await
+    .is_err());
 }
 
 #[tokio::test]
@@ -482,9 +501,14 @@ async fn watch_stops_when_the_declared_surface_is_disabled() {
         tool: "list_tasks".into(),
         args: json!({}),
     };
-    let mut watch = watch_local(fixture.home.path(), fixture.node.clone(), request)
-        .await
-        .unwrap();
+    let mut watch = watch_local(
+        fixture.home.path(),
+        fixture.node.clone(),
+        fixture.access.clone(),
+        request,
+    )
+    .await
+    .unwrap();
     fixture
         .write_surface(board_surface(&did, "board", false))
         .await;
@@ -518,9 +542,14 @@ async fn watch_stops_when_the_query_projection_changes() {
         tool: "list_tasks".into(),
         args: json!({}),
     };
-    let mut watch = watch_local(fixture.home.path(), fixture.node.clone(), request)
-        .await
-        .unwrap();
+    let mut watch = watch_local(
+        fixture.home.path(),
+        fixture.node.clone(),
+        fixture.access.clone(),
+        request,
+    )
+    .await
+    .unwrap();
     let mut surface = board_surface(&did, "board", true);
     surface["entries"]["entries"][0]["fields"] = json!(["title"]);
     fixture.write_surface(surface).await;

@@ -82,9 +82,13 @@ repository = "https://github.com/gents-ai/gents"
 
 [workspace.dependencies]
 gents-eval = { path = "crates/gents-eval" }
+# The encoding of the embedded Vera node's transport keys; the version its
+# vera-node uses.
+commonware-codec = { path = "../commonware/codec" }
 anyhow = "1"
 base64 = "0.22"
 bytes = "1"
+crdt = { path = "../defra/crates/building-blocks/crdt" }
 cursor = { path = "../defra/crates/foundation/cursor" }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
@@ -100,6 +104,7 @@ clap = { version = "4", features = ["derive", "env"] }
 # The Regolith range bound also prevents scans from walking beyond their prefix.
 acp = { path = "../defra/crates/engine/acp" }
 crypto = { path = "../defra/crates/foundation/crypto" }
+pinc-crypto = "=0.1.0"
 blockstore = { path = "../defra/crates/engine/blockstore" }
 edge = { path = "../defra/crates/foundation/edge" }
 defra-core = { path = "../defra/crates/foundation/defra-core" }

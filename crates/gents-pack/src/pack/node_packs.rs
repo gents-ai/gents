@@ -404,6 +404,16 @@ impl<'a> NodePacks<'a> {
                 dependency.resolved_variables(),
             )?);
         }
+        let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
+        for entry in
+            crate::operations::pack::privileged_tools_in_prepared(&coordinate, "", prepared)
+        {
+            asked.push(json!({
+                "coordinate": entry.coordinate,
+                "tools": entry.tools_id,
+                "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
+            }));
+        }
         Ok(asked)
     }
 
@@ -417,6 +427,7 @@ impl<'a> NodePacks<'a> {
     pub fn install_blockers_for_prepared(
         &self,
         manifest: &PackManifest,
+        pack_digest: &str,
         prepared: &PreparedDocumentPackInstall,
     ) -> Vec<Value> {
         let mut blockers = plugin_lifecycle::install_blockers_with_variables(
@@ -434,6 +445,20 @@ impl<'a> NodePacks<'a> {
                     self.grants_authority,
                 ));
             }
+        }
+        let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
+        for entry in crate::operations::pack::unadmitted_privileged_tools(
+            &coordinate,
+            pack_digest,
+            prepared,
+            self.grants_authority,
+        ) {
+            blockers.push(json!({
+                "coordinate": entry.coordinate,
+                "tools": entry.tools_id,
+                "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
+                "reason": "privileged Tools fields require operator authorization (pack authority grant)",
+            }));
         }
         blockers
     }
@@ -624,7 +649,27 @@ impl<'a> NodePacks<'a> {
         edited: DriftPolicy,
         profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
     ) -> Result<(InstallReport, Value)> {
-        let receipt = super::install_prepared_document_pack(
+        self.install_documents_with_guard(
+            distribution,
+            dependencies,
+            prepared,
+            edited,
+            profile_policy,
+            None,
+        )
+        .await
+    }
+
+    pub async fn install_documents_with_guard(
+        &self,
+        distribution: &Distribution,
+        dependencies: &[Distribution],
+        prepared: &PreparedDocumentPackInstall,
+        edited: DriftPolicy,
+        profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
+        guard: Option<std::sync::Arc<dyn super::DocumentGraphGuard>>,
+    ) -> Result<(InstallReport, Value)> {
+        let receipt = super::install_prepared_document_pack_with_options(
             &crate::pack::InstallTarget {
                 access: self.access,
                 owner: self.node_did,
@@ -636,11 +681,14 @@ impl<'a> NodePacks<'a> {
                 .map(Distribution::archive)
                 .collect::<Vec<_>>(),
             prepared,
-            self.grants_authority,
-            InstalledVia::SelfConfig,
-            crate::pack::DocumentGraphPolicy {
-                drift: edited,
-                profiles: profile_policy,
+            super::DocumentPackInstallOptions {
+                grant_authority: self.grants_authority,
+                installed_via: InstalledVia::SelfConfig,
+                policy: crate::pack::DocumentGraphPolicy {
+                    drift: edited,
+                    profiles: profile_policy,
+                },
+                guard,
             },
         )
         .await?;
@@ -881,6 +929,8 @@ impl<'a> NodePacks<'a> {
                 "available_version": preferred.map(|entry| &entry.version),
                 "other_stored_versions": listing.other_stored.iter().map(|entry| json!({"version": entry.version, "digest": entry.digest})).collect::<Vec<_>>(),
                 "description": manifest.map(|manifest| &manifest.description),
+                "repository": manifest.and_then(|manifest| manifest.metadata.repository.as_ref()),
+                "homepage": manifest.and_then(|manifest| manifest.metadata.homepage.as_ref()),
                 "kind": kind,
                 "artifact_digest": display.map(|entry| &entry.digest),
                 "installed_digest": listing.installed.as_ref().map(|entry| &entry.digest),

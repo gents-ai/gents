@@ -82,7 +82,7 @@ pub(super) async fn install(
                 .cloned()
                 .with_context(|| format!("pack has no asset {path:?}"))
         },
-        &|name| std::env::var(name).ok(),
+        &crate::runner::freeze::pack::eval_pack_env_var,
         InstalledVia::Operator,
         Some(&provisioner),
     )
@@ -152,7 +152,7 @@ pub(super) async fn install(
     apply(
         &access,
         "eval.trial.install_inference",
-        &inference_plan(&spec.inference, &spec.trial_id, &node_did)?,
+        &inference_plan(&spec.inference, &node_did)?,
     )
     .await
     .context("installing the trial inference binding")?;
@@ -276,7 +276,7 @@ async fn install_core_packs(
     archives: gents::core_packs::Archives<'_>,
 ) -> Result<()> {
     use gents::core_packs::{apply, resolve, Consent, CorePackTarget};
-    use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, CorePack};
+    use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, StarterBundle};
     use gents_pack::pack::plugin_wire::{HeldUser, WireSigners};
 
     if spec.core_packs.is_empty() {
@@ -300,21 +300,29 @@ async fn install_core_packs(
         registry: None,
         enable_with: "the eval definition's subject core_packs".to_owned(),
     };
+    let bundle = StarterBundle::embedded();
     for coordinate in &spec.core_packs {
-        let pack = CorePack::of_coordinate(coordinate)
+        let pack = bundle
+            .by_coordinate(coordinate)
             .with_context(|| format!("{coordinate} is not a core pack"))?;
-        let source = resolve(home.path(), pack, archives, None).await?;
-        apply(&target, &source, init_wiring(pack), Consent::Init)
+        let source = resolve(home.path(), pack.coordinate, archives, None).await?;
+        apply(&target, &source, init_wiring(pack.profile), Consent::Init)
             .await
             .with_context(|| format!("installing core pack {coordinate} on the trial subject"))?;
     }
     for coordinate in &spec.enabled_core_packs {
-        let pack = CorePack::of_coordinate(coordinate)
+        let pack = bundle
+            .by_coordinate(coordinate)
             .with_context(|| format!("{coordinate} is not a core pack"))?;
-        let source = resolve(home.path(), pack, archives, None).await?;
-        apply(&target, &source, enabled_wiring(pack), Consent::Explicit)
-            .await
-            .with_context(|| format!("enabling core pack {coordinate} on the trial subject"))?;
+        let source = resolve(home.path(), pack.coordinate, archives, None).await?;
+        apply(
+            &target,
+            &source,
+            enabled_wiring(pack.profile),
+            Consent::Explicit,
+        )
+        .await
+        .with_context(|| format!("enabling core pack {coordinate} on the trial subject"))?;
     }
     Ok(())
 }
@@ -420,11 +428,7 @@ pub(super) fn read_pack(pack_dir: &Path) -> Result<(PackManifest, BTreeMap<Strin
     Ok((manifest, assets))
 }
 
-fn inference_plan(
-    binding: &InferenceBinding,
-    trial_id: &str,
-    node_did: &str,
-) -> Result<DesiredStateApplyPlan> {
+fn inference_plan(binding: &InferenceBinding, node_did: &str) -> Result<DesiredStateApplyPlan> {
     let mut backend = binding.backend.clone();
     own(&mut backend, "InferenceBackend", node_did)?;
 
@@ -432,7 +436,7 @@ fn inference_plan(
         Some(sampling) => sampling,
         None => serde_json::to_value(InferenceSampling {
             node_did: node_did.to_string(),
-            sampling_id: format!("eval-{trial_id}"),
+            sampling_id: format!("{node_did}:default-sampling"),
             ..Default::default()
         })?,
     };
@@ -508,7 +512,7 @@ async fn install_workspace_root(
         access,
         node_did,
         root,
-        Some("Eval trial workspace"),
+        None,
         true,
         reader_agents,
     )

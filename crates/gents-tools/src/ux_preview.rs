@@ -272,29 +272,45 @@ impl Door {
         });
     }
 
+    fn pinned_ux(&self) -> Result<String> {
+        if let Some(listing) = self.target.listing.as_ref().filter(|l| carries_grants(l)) {
+            return Ok(listing.id.clone());
+        }
+        self.bound
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .context("preview has no bound UX listing")
+    }
+
+    fn verify_pinned(&self, ux: &str, node_did: &str) -> Result<()> {
+        let pinned = self.pinned_ux()?;
+        anyhow::ensure!(
+            ux == pinned,
+            "preview UX mismatch: requested {ux:?}, bound to {pinned:?}"
+        );
+        anyhow::ensure!(
+            node_did == self.node_did,
+            "preview node mismatch: requested {node_did:?}, bound to {:?}",
+            self.node_did
+        );
+        Ok(())
+    }
+
     async fn data_call(&self, call: UxDataCall) -> Result<Value> {
+        self.verify_pinned(&call.ux, &call.node_did)?;
         let surfaces = self
             .surfaces
             .get_or_try_init(|| {
                 ux_data::surfaces(&self.home, &self.access, &call.ux, &call.node_did)
             })
             .await?;
-        let is_create = surfaces["surfaces"].as_array().is_some_and(|surfaces| {
-            surfaces.iter().any(|surface| {
-                surface["surface"] == call.surface.as_str()
-                    && surface["tools"].as_array().is_some_and(|tools| {
-                        tools.iter().any(|tool| {
-                            tool["tool_name"] == call.tool.as_str() && tool["kind"] == "create"
-                        })
-                    })
-            })
-        });
         anyhow::ensure!(
-            !is_create,
-            "create tool {:?} does not run in preview",
+            is_allowed_preview_tool(surfaces, &call.surface, &call.tool),
+            "non-query tool {:?} does not run in preview",
             call.tool
         );
-        ux_data::call(&self.home, &self.access, call).await
+        ux_data::call_query(&self.home, &self.access, call).await
     }
 
     async fn dispatch(&self, verb: &str, body: &str) -> Result<Value> {
@@ -302,9 +318,25 @@ impl Door {
             "target" => Ok(self.target()),
             "bind" => {
                 let request: BindRequest = parse(body, verb)?;
+                if let Some(pinned) = self.target.listing.as_ref().filter(|l| carries_grants(l)) {
+                    anyhow::ensure!(
+                        request.id == pinned.id,
+                        "preview UX mismatch: cannot bind {:?} when target is {:?}",
+                        request.id,
+                        pinned.id
+                    );
+                }
                 let listing = listing_named(&self.home, &request.id)?;
                 let (listing, declared) = Self::binding(listing.as_ref());
-                *self.bound.lock().unwrap_or_else(PoisonError::into_inner) = listing.clone();
+                let mut bound = self.bound.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(existing) = bound.as_deref() {
+                    anyhow::ensure!(
+                        listing.as_deref() == Some(existing),
+                        "preview is already bound to {existing:?}"
+                    );
+                } else {
+                    *bound = listing.clone();
+                }
                 Ok(json!({ "listing": listing, "declared": declared }))
             }
             "data/call" => {
@@ -317,6 +349,7 @@ impl Door {
             }
             "data/surfaces" => {
                 let request: SurfacesRequest = parse(body, verb)?;
+                self.verify_pinned(&request.ux, &request.node_did)?;
                 ux_data::surfaces(&self.home, &self.access, &request.ux, &request.node_did).await
             }
             "plugin" => {
@@ -361,6 +394,19 @@ impl Door {
             Err(_) => (404, "text/plain", Vec::new()),
         }
     }
+}
+
+fn is_allowed_preview_tool(surfaces: &Value, surface_name: &str, tool_name: &str) -> bool {
+    surfaces["surfaces"].as_array().is_some_and(|surfaces| {
+        surfaces.iter().any(|surface| {
+            surface["surface"] == surface_name
+                && surface["tools"].as_array().is_some_and(|tools| {
+                    tools
+                        .iter()
+                        .any(|tool| tool["tool_name"] == tool_name && tool["kind"] == "query")
+                })
+        })
+    })
 }
 
 /// What the page and its frame report as they run, per theme.
@@ -842,5 +888,29 @@ mod tests {
             }
         );
         assert!("wide".parse::<Viewport>().is_err());
+    }
+
+    #[test]
+    fn preview_only_allows_query_tools() {
+        let surfaces = json!({
+            "surfaces": [{
+                "surface": "notes",
+                "tools": [
+                    { "tool_name": "list_notes", "kind": "query" },
+                    { "tool_name": "save_note", "kind": "upsert" },
+                    { "tool_name": "add_note", "kind": "insert" },
+                    { "tool_name": "edit_note", "kind": "update" },
+                    { "tool_name": "drop_note", "kind": "delete" }
+                ]
+            }]
+        });
+        assert!(is_allowed_preview_tool(&surfaces, "notes", "list_notes"));
+        for blocked in ["save_note", "add_note", "edit_note", "drop_note", "missing"] {
+            assert!(
+                !is_allowed_preview_tool(&surfaces, "notes", blocked),
+                "{blocked} must be refused in preview"
+            );
+        }
+        assert!(!is_allowed_preview_tool(&surfaces, "other", "list_notes"));
     }
 }

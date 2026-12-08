@@ -570,6 +570,120 @@
   },
   {
     "read": {
+      "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_range_clause$},order: {sequence: ASC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+    },
+    "bindings": [
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "range_clause": "",
+        "EXCHANGE_SCAN_LIMIT": "64"
+      },
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "range_clause": ",sequence: {_ge: 1, _le: 100}",
+        "EXCHANGE_SCAN_LIMIT": "64"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_range_clause$},order: {sequence: ASC},limit: $GENTS_MAX_UNINDEXED_SKETCH_TURNS$"
+    },
+    "bindings": [
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "range_clause": "",
+        "MAX_UNINDEXED_SKETCH_TURNS": "64"
+      },
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "range_clause": ",sequence: {_ge: 1, _le: 100}",
+        "MAX_UNINDEXED_SKETCH_TURNS": "64"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_range_clause$},order: {sequence: DESC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+    },
+    "bindings": [
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "range_clause": "",
+        "EXCHANGE_SCAN_LIMIT": "64"
+      },
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "range_clause": ",sequence: {_ge: 1, _le: 100}",
+        "EXCHANGE_SCAN_LIMIT": "64"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_seq_filter$},order: {sequence: ASC},limit: $GENTS_SCAN_PAGE_SIZE$"
+    },
+    "bindings": [
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "seq_filter": "",
+        "SCAN_PAGE_SIZE": "64"
+      },
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "seq_filter": ",sequence: {_gt: 10, _le: 100}",
+        "SCAN_PAGE_SIZE": "64"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$},sequence: {_ge: $GENTS_turn_end$}},order: {sequence: ASC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+    },
+    "bindings": [
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "turn_end": "10",
+        "EXCHANGE_SCAN_LIMIT": "64"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$},sequence: {_le: $GENTS_turn_start$}},order: {sequence: DESC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+    },
+    "bindings": [
+      {
+        "0": "@session",
+        "1": "\"probe\"",
+        "turn_start": "100",
+        "EXCHANGE_SCAN_LIMIT": "64"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-automation/src/triggers/engine/event_delivery.rs",
       "collection": "$GENTS_0$",
       "arguments": "filter:$GENTS_filter$,order:{_docID:ASC},limit:$GENTS_1$"

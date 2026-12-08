@@ -1,9 +1,9 @@
 #[tokio::test]
 async fn native_file_inventory_uses_document_ownership() -> anyhow::Result<()> {
     use crate::identity::{KeyIdentity, NodeIdentity};
-    use crate::local::document_acp::{DocumentAcp, VeraConnection, configure_fresh};
+    use crate::local::document_acp::{configure_fresh, DocumentAcp, VeraConnection};
     use crate::local::store_key::StoreKey;
-    use crate::schema::catalog::{Catalog, baseline, ensure};
+    use crate::schema::catalog::{baseline, ensure, Catalog};
     use gents_protocol::schemas::{
         BuiltInPolicy, HomePolicyIds, TOOL_FILE_CHANGE_POLICY_RESOURCE, TOOL_FILE_INVENTORY_NAME,
     };
@@ -23,6 +23,7 @@ async fn native_file_inventory_uses_document_ownership() -> anyhow::Result<()> {
         &VeraConnection::default(),
     )
     .await?
+    .0
     .build()
     .await?;
     let ids = HomePolicyIds::embedded_vera();

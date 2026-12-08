@@ -88,4 +88,166 @@ theorem plain_hostname_with_port_variable_is_servable :
     servable { net := .hosts, entries := [{ wildcard := false, literal := false, portVariable := true }], httpTimeoutMs := none } = true := by
   decide
 
+/-- Filesystem access grant over normalized root identifiers. Empty root lists on
+`readOnly` and `readWrite` are invalid declarations (never wildcards) and narrow
+to `none`. -/
+inductive FsAccess
+  | none
+  | readOnly (roots : List Nat)
+  | readWrite (roots : List Nat)
+  deriving DecidableEq, Repr
+
+/-- An `FsAccess` declaration is valid only when `readOnly` and `readWrite` carry
+at least one explicit root. Empty vectors are refused so they can never act as
+wildcards. -/
+def fsServable : FsAccess → Bool
+  | .none => true
+  | .readOnly roots => !roots.isEmpty
+  | .readWrite roots => !roots.isEmpty
+
+/-- Remove duplicate root identifiers while preserving first-occurrence order. -/
+def dedupRootsAux (seen : List Nat) : List Nat → List Nat
+  | [] => []
+  | r :: rs =>
+      if seen.contains r then dedupRootsAux seen rs
+      else r :: dedupRootsAux (r :: seen) rs
+
+def dedupRoots (xs : List Nat) : List Nat :=
+  dedupRootsAux [] xs
+
+/-- Intersect two root lists, preserving every root present in both without
+duplication. Empty inputs intersect to `[]` (never a wildcard). -/
+def intersectRoots (a b : List Nat) : List Nat :=
+  dedupRoots (a.filter (fun r => b.contains r))
+
+/-- Narrow a declared filesystem grant against a ceiling. Empty or disjoint root
+sets narrow to `none`, never to an empty `readOnly []` / `readWrite []`. -/
+def narrowFs : FsAccess → FsAccess → FsAccess
+  | .none, _ => .none
+  | _, .none => .none
+  | .readOnly a, .readOnly b
+  | .readOnly a, .readWrite b
+  | .readWrite a, .readOnly b =>
+      let merged := intersectRoots a b
+      if merged.isEmpty then .none else .readOnly merged
+  | .readWrite a, .readWrite b =>
+      let merged := intersectRoots a b
+      if merged.isEmpty then .none else .readWrite merged
+
+/-- Canonicalize an `FsAccess` (deduplicating roots and collapsing empty lists
+to `none`) for containment comparison. -/
+def canonicalFs : FsAccess → FsAccess
+  | .none => .none
+  | .readOnly roots =>
+      let deduped := dedupRoots roots
+      if deduped.isEmpty then .none else .readOnly deduped
+  | .readWrite roots =>
+      let deduped := dedupRoots roots
+      if deduped.isEmpty then .none else .readWrite deduped
+
+/-- A requested `FsAccess` fits within a previously granted `FsAccess` only when
+both are servable (non-empty when not `none`) and narrowing `requested` against
+`granted` leaves `requested` intact. -/
+def fsWithin (requested granted : FsAccess) : Bool :=
+  fsServable requested && fsServable granted && (narrowFs requested granted == canonicalFs requested)
+
+def fsAllowsRead : FsAccess → Nat → Bool
+  | .none, _ => false
+  | .readOnly roots, r => roots.contains r
+  | .readWrite roots, r => roots.contains r
+
+def fsAllowsWrite : FsAccess → Nat → Bool
+  | .none, _ => false
+  | .readOnly _, _ => false
+  | .readWrite roots, r => roots.contains r
+
+private theorem mem_dedupRootsAux : ∀ (seen xs : List Nat) (r : Nat),
+    r ∈ dedupRootsAux seen xs → r ∈ xs
+  | _, [], _, h => h
+  | seen, x :: xs, r, h => by
+    simp only [dedupRootsAux] at h
+    split at h
+    · exact List.mem_cons_of_mem x (mem_dedupRootsAux seen xs r h)
+    · simp only [List.mem_cons] at h
+      rcases h with rfl | htail
+      · exact List.mem_cons_self r xs
+      · exact List.mem_cons_of_mem x (mem_dedupRootsAux (x :: seen) xs r htail)
+
+private theorem mem_intersectRoots {a b : List Nat} {r : Nat}
+    (h : r ∈ intersectRoots a b) : r ∈ a ∧ r ∈ b := by
+  unfold intersectRoots dedupRoots at h
+  have hf := mem_dedupRootsAux [] _ r h
+  rw [List.mem_filter] at hf
+  exact ⟨hf.1, List.contains_iff_mem.mp hf.2⟩
+
+theorem fs_empty_readonly_never_servable :
+    fsServable (.readOnly []) = false := rfl
+
+theorem fs_empty_readwrite_never_servable :
+    fsServable (.readWrite []) = false := rfl
+
+theorem narrow_fs_is_always_servable (a b : FsAccess) :
+    fsServable (narrowFs a b) = true := by
+  cases a <;> cases b <;> simp only [narrowFs]
+  all_goals first | rfl | (split <;> simp_all [fsServable])
+
+theorem narrow_fs_never_expands_read (a b : FsAccess) (r : Nat)
+    (h : fsAllowsRead (narrowFs a b) r = true) :
+    fsAllowsRead a r = true ∧ fsAllowsRead b r = true := by
+  cases a with
+  | none => simp [narrowFs, fsAllowsRead] at h
+  | readOnly ra =>
+    cases b with
+    | none => simp [narrowFs, fsAllowsRead] at h
+    | readOnly rb | readWrite rb =>
+      simp only [narrowFs] at h
+      split at h
+      · simp [fsAllowsRead] at h
+      · simp only [fsAllowsRead] at h ⊢
+        have hm := mem_intersectRoots (List.contains_iff_mem.mp h)
+        exact ⟨List.contains_iff_mem.mpr hm.1, List.contains_iff_mem.mpr hm.2⟩
+  | readWrite ra =>
+    cases b with
+    | none => simp [narrowFs, fsAllowsRead] at h
+    | readOnly rb | readWrite rb =>
+      simp only [narrowFs] at h
+      split at h
+      · simp [fsAllowsRead] at h
+      · simp only [fsAllowsRead] at h ⊢
+        have hm := mem_intersectRoots (List.contains_iff_mem.mp h)
+        exact ⟨List.contains_iff_mem.mpr hm.1, List.contains_iff_mem.mpr hm.2⟩
+
+theorem narrow_fs_never_expands_write (a b : FsAccess) (r : Nat)
+    (h : fsAllowsWrite (narrowFs a b) r = true) :
+    fsAllowsWrite a r = true ∧ fsAllowsWrite b r = true := by
+  cases a with
+  | none => simp [narrowFs, fsAllowsWrite] at h
+  | readOnly ra =>
+    cases b with
+    | none => simp [narrowFs, fsAllowsWrite] at h
+    | readOnly rb | readWrite rb =>
+      simp only [narrowFs] at h
+      split at h <;> simp [fsAllowsWrite] at h
+  | readWrite ra =>
+    cases b with
+    | none => simp [narrowFs, fsAllowsWrite] at h
+    | readOnly rb =>
+      simp only [narrowFs] at h
+      split at h <;> simp [fsAllowsWrite] at h
+    | readWrite rb =>
+      simp only [narrowFs] at h
+      split at h
+      · simp [fsAllowsWrite] at h
+      · simp only [fsAllowsWrite] at h ⊢
+        have hm := mem_intersectRoots (List.contains_iff_mem.mp h)
+        exact ⟨List.contains_iff_mem.mpr hm.1, List.contains_iff_mem.mpr hm.2⟩
+
+theorem empty_granted_never_authorizes_nonempty_request (r : Nat) :
+    fsWithin (.readWrite [r]) (.readWrite []) = false := by
+  simp [fsWithin, fsServable]
+
+theorem disjoint_ceilings_narrow_to_none :
+    narrowFs (.readWrite [0]) (.readWrite [1]) = .none := by
+  decide
+
 end Pack.PluginGrantDeclaration
