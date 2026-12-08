@@ -73,6 +73,13 @@ impl ClientRuntime {
                             .filter(|last| last.covers(changed, saved))
                             .copied();
                         if previous.is_none_or(|last| last.due_at() <= now) {
+                            if previous.is_none()
+                                && saved == Some(gents_protocol::client_access::ClientAccessState::Approved)
+                                && status == Some(RuntimeConnectionStatus::Refused)
+                            {
+                                core.request_runtime_reconnect(Some(&connection.node_did))
+                                    .await;
+                            }
                             let answer = match tokio::time::timeout(
                                 super::access::ACCESS_STATUS_BOUND,
                                 core.runtime_access_status(&connection.node_did),
@@ -89,6 +96,7 @@ impl ClientRuntime {
                                     None
                                 }
                             };
+                            let finished = tokio::time::Instant::now();
                             asked.insert(
                                 connection.node_did.clone(),
                                 super::access::next_recheck(
@@ -96,7 +104,7 @@ impl ClientRuntime {
                                     status,
                                     saved,
                                     answer,
-                                    now,
+                                    finished,
                                 ),
                             );
                         }

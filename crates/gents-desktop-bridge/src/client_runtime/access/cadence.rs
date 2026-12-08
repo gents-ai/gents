@@ -67,7 +67,7 @@ fn a_change_resets_the_cadence() {
     );
     assert_eq!(changed.interval, ACCESS_RECHECK);
     assert_eq!(changed.saved, Some(Rejected));
-    // no answer changes nothing
+    // no answer changes nothing and backs off even while waiting
     let unanswered = next_recheck(
         Some(Duration::from_secs(10)),
         Some(Connected),
@@ -77,4 +77,20 @@ fn a_change_resets_the_cadence() {
     );
     assert_eq!(unanswered.interval, Duration::from_secs(20));
     assert_eq!(unanswered.saved, Some(Pending));
+    let waiting_timeout = next_recheck(
+        Some(ACCESS_RECHECK),
+        Some(Refused),
+        Some(Pending),
+        None,
+        now,
+    );
+    assert_eq!(waiting_timeout.interval, Duration::from_secs(10));
+    let waiting_recovered = next_recheck(
+        Some(waiting_timeout.interval),
+        Some(Refused),
+        Some(Pending),
+        Some(Pending),
+        now,
+    );
+    assert_eq!(waiting_recovered.interval, ACCESS_RECHECK);
 }

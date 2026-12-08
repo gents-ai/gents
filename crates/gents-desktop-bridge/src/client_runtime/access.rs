@@ -85,7 +85,7 @@ pub(super) fn next_recheck(
         && matches!(saved, None | Some(ClientAccessState::Pending));
     let unchanged = answer.is_none_or(|answer| Some(answer) == saved);
     let interval = match previous {
-        Some(previous) if !waiting && unchanged => {
+        Some(previous) if (!waiting || answer.is_none()) && unchanged => {
             previous.saturating_mul(2).min(ACCESS_RECHECK_CAP)
         }
         _ => ACCESS_RECHECK,

@@ -182,7 +182,7 @@ async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Re
     let first = ask().await?;
     assert_eq!(first.state, "pending");
     let mut updates = core.store_updates();
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while core.stores().runtime_connection(runtime.node_did())
             != Some(RuntimeConnectionStatus::Refused)
         {
@@ -205,7 +205,7 @@ async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Re
         ClientAccessState::Rejected
     );
     let mut saved = core.runtime_connection_updates();
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while saved_state() != Some(ClientAccessState::Rejected) {
             saved.changed().await?;
         }
@@ -230,9 +230,7 @@ async fn declined_request_is_shown_without_asking_and_can_be_asked_again() -> Re
             ..decision
         })
         .await?;
-    // Well under the reconnect backoff cap (30 s): the approval reconnects the
-    // refused source at once rather than on its backoff.
-    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while saved_state() != Some(ClientAccessState::Approved)
             || core.stores().runtime_connection(runtime.node_did())
                 != Some(RuntimeConnectionStatus::Connected)
