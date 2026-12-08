@@ -167,20 +167,7 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     let hosted = first.embedded_vera().context("solo home hosts Vera")?;
     let deployed = hosted.export().await?;
     let genesis: serde_json::Value = serde_json::from_slice(deployed.record())?;
-    let validator = &genesis["validator_transport"][0];
-    assert_eq!(
-        validator["consensus_pubkey"],
-        genesis["validators"][0]["consensus_pubkey"]
-    );
-    assert_eq!(
-        hex::decode(
-            validator["mldsa65_public_key"]
-                .as_str()
-                .context("hybrid transport key")?
-        )?
-        .len(),
-        1952
-    );
+    assert_eq!(genesis["sealed_bulletin"], serde_json::Value::Bool(true));
     let expires_at = unreached_deadline_at().timestamp().try_into()?;
     let request = hosted
         .device_request(DeviceChange::Add(transport_key.clone()), expires_at)

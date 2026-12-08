@@ -165,7 +165,7 @@ fn embedded_vera_deployment_records_preserve_sealed_bulletin_opt_in() {
     sealed["sealed_bulletin"] = true.into();
     let deployment = Deployment {
         consensus_key: "recorded".into(),
-        keys: None,
+        keys: Some(super::HeldKeys::Sealed),
         connection: serde_json::from_value(sealed.clone()).unwrap(),
         transport: None,
         listen: None,
