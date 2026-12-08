@@ -600,7 +600,7 @@ pub(super) fn config(
         })),
         rpc_listen: None,
         worker_dir: root.join(WORKER_DIR_NAME),
-        keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
+        keyring: Arc::new(WorkerKeyring::for_home(root, key)),
         tuning: vera::AcpTuning::default(),
     })
 }

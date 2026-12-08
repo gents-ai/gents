@@ -335,7 +335,7 @@ where
 {
     async move {
         let default_pool = storage::start_pool(Default::default(), None)
-            .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error.into())))?;
+            .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error)))?;
         let outcome = operation.await;
         let stopped = tokio::task::spawn_blocking(move || {
             default_pool
