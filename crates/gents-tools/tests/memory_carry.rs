@@ -755,6 +755,7 @@ async fn facts_need_their_own_grant_before_a_carry_copies_them() {
         &db.agent_access,
         "warm the worker pool before serving",
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the carried fact is retrieved");

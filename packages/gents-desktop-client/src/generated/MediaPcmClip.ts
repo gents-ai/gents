@@ -2,6 +2,6 @@
 
 /**
  * Transient mono signed 16-bit little-endian PCM. Audio stays outside the
- * durable session and is discarded when its view or capture epoch retires.
+ * durable session and is discarded when its conversation closes.
  */
 export type MediaPcmClip = { sampleRate: number, pcm: string, };

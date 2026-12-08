@@ -241,6 +241,11 @@ const live = (content: string | null): RenderedTimelineItem =>
     content,
     reasoning: null,
   });
+const liveWith = (
+  content: string | null,
+  reasoning: string | null,
+): RenderedTimelineItem =>
+  liveAssistant({ kind: "liveAssistant", itemKey: "live-r1", content, reasoning });
 const message = (content: string): RenderedTimelineItem =>
   assistantMessage({
     kind: "assistantMessage",
@@ -316,6 +321,276 @@ describe("holding the live text through the gap", () => {
     expect(out.held).toBeNull();
     expect(out.replacedBy).toBe("a-r1");
     expect(out.items).toHaveLength(2);
+  });
+});
+
+describe("holding the reasoning through the gap", () => {
+  it("keeps the Thinking text when the live tail is dropped", () => {
+    const { held } = holdLive(
+      [person, liveWith("The export route", "Weighing the options.")],
+      null,
+    );
+    expect(held?.reasoning).toBe("Weighing the options.");
+    const out = holdLive([person], held);
+    expect(out.items.at(-1)).toMatchObject({
+      kind: "liveAssistant",
+      itemKey: "live-r1",
+      content: "The export route",
+      reasoning: "Weighing the options.",
+    });
+  });
+
+  it("invents no reasoning when the held text had none", () => {
+    const { held } = holdLive([person, liveWith("The export route", null)], null);
+    const out = holdLive([person], held);
+    expect(out.items.at(-1)).toMatchObject({ reasoning: null });
+  });
+
+  it("does not copy the held reasoning onto the saved message", () => {
+    const { held } = holdLive(
+      [person, liveWith("The export route", "Weighing the options.")],
+      null,
+    );
+    const out = holdLive([person, message("The export route and more")], held);
+    expect(out.replacedBy).toBe("a-r1");
+    expect(out.items.some((i) => i.kind === "liveAssistant")).toBe(false);
+    expect(out.items.find((i) => i.itemKey === "a-r1")).toMatchObject({
+      reasoning: null,
+    });
+  });
+
+  it("keepLiveReplies stand-in keeps only the live text (characterisation)", () => {
+    const map = new Map<string, string>();
+    keepLiveReplies(
+      [
+        person,
+        {
+          ...liveWith("The export route", "Weighing the options."),
+          itemKey: "live-assistant-r1",
+        },
+      ],
+      map,
+    );
+    const loading = assistantMessage({
+      kind: "assistantMessage",
+      itemKey: "a-r1",
+      requestId: "r1",
+      sequence: 2,
+      content: "",
+      reasoning: null,
+      timestamp: null,
+      reconstruction: { state: "loading" },
+    });
+    const out = keepLiveReplies([person, loading], map);
+    expect(out.at(-1)).toMatchObject({
+      content: "The export route",
+      reasoning: null,
+    });
+  });
+});
+
+describe("carrying a reply's reasoning into its loading stand-in", () => {
+  const liveRow = (requestId: string, content: string, reasoning: string | null) => ({
+    ...liveWith(content, reasoning),
+    itemKey: `live-assistant-${requestId}`,
+  });
+  const loadingReply = (reasoning: string | null = null) =>
+    assistantMessage({
+      kind: "assistantMessage",
+      itemKey: "a-r1",
+      requestId: "r1",
+      sequence: 2,
+      content: "",
+      reasoning,
+      timestamp: null,
+      reconstruction: { state: "loading" },
+    });
+  const readyReply = assistantMessage({
+    kind: "assistantMessage",
+    itemKey: "a-r1",
+    requestId: "r1",
+    sequence: 2,
+    content: "The export route and more",
+    reasoning: null,
+    timestamp: null,
+    reconstruction: { state: "ready" },
+  });
+
+  it("draws a loading reply with the live reasoning when it has none of its own", () => {
+    const map = new Map<string, string>();
+    const reasonings = new Map<string, string>();
+    keepLiveReplies(
+      [person, liveRow("r1", "The export route", "Weighing the options.")],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    const out = keepLiveReplies(
+      [person, loadingReply()],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    expect(out.at(-1)).toMatchObject({
+      content: "The export route",
+      reasoning: "Weighing the options.",
+      reconstruction: { state: "ready" },
+    });
+  });
+
+  it("keeps a loading reply's own reasoning rather than the live one (no inheritance)", () => {
+    const map = new Map<string, string>();
+    const reasonings = new Map<string, string>();
+    keepLiveReplies(
+      [person, liveRow("r1", "The export route", "Weighing the options.")],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    const out = keepLiveReplies(
+      [person, loadingReply("Saved reasoning.")],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    expect(out.at(-1)).toMatchObject({
+      content: "The export route",
+      reasoning: "Saved reasoning.",
+    });
+  });
+
+  it("gives the stand-in no reasoning when the reasonings map is not passed", () => {
+    const map = new Map<string, string>();
+    keepLiveReplies(
+      [person, liveRow("r1", "The export route", "Weighing the options.")],
+      map,
+    );
+    const out = keepLiveReplies([person, loadingReply()], map);
+    expect(out.at(-1)).toMatchObject({ content: "The export route", reasoning: null });
+  });
+
+  it("does not draw the Thinking line twice while the live row and its loading reply are both shown", () => {
+    const map = new Map<string, string>();
+    const reasonings = new Map<string, string>();
+    const out = keepLiveReplies(
+      [
+        person,
+        liveRow("r1", "The export route", "Weighing the options."),
+        loadingReply(),
+      ],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    expect(out[1]).toMatchObject({
+      kind: "liveAssistant",
+      reasoning: "Weighing the options.",
+    });
+    expect(out[2]).toMatchObject({
+      kind: "assistantMessage",
+      content: "The export route",
+      reasoning: null,
+    });
+  });
+
+  it("draws a loading reply with the carried reasoning while a live row without reasoning is shown", () => {
+    const map = new Map<string, string>();
+    const reasonings = new Map<string, string>();
+    keepLiveReplies(
+      [person, liveRow("r1", "The export route", "Weighing the options.")],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    const out = keepLiveReplies(
+      [person, liveRow("r1", "The export route and more", null), loadingReply()],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    expect(out[1]).toMatchObject({ kind: "liveAssistant", reasoning: null });
+    expect(out[2]).toMatchObject({
+      kind: "assistantMessage",
+      content: "The export route and more",
+      reasoning: "Weighing the options.",
+    });
+  });
+
+  it("shows the carried reasoning exactly once on the stand-in after the live row is gone", () => {
+    const map = new Map<string, string>();
+    const reasonings = new Map<string, string>();
+    keepLiveReplies(
+      [person, liveRow("r1", "The export route", "Weighing the options.")],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    const out = keepLiveReplies(
+      [person, loadingReply()],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    expect(out.at(-1)).toMatchObject({
+      content: "The export route",
+      reasoning: "Weighing the options.",
+      reconstruction: { state: "ready" },
+    });
+    expect(
+      out.filter(
+        (item) => "reasoning" in item && item.reasoning === "Weighing the options.",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("forgets the carried reasoning once the saved reply is ready", () => {
+    const map = new Map<string, string>();
+    const reasonings = new Map<string, string>();
+    keepLiveReplies(
+      [person, liveRow("r1", "The export route", "Weighing the options.")],
+      map,
+      undefined,
+      undefined,
+      reasonings,
+    );
+    keepLiveReplies([person, readyReply], map, undefined, undefined, reasonings);
+    expect(map.has("r1")).toBe(false);
+    expect(reasonings.has("r1")).toBe(false);
+  });
+
+  it("forgets the reasoning of a reply trimmed from the live map with its text", () => {
+    const map = new Map<string, string>();
+    const reasonings = new Map<string, string>();
+    keepLiveReplies(
+      [liveRow("r1", "First", "Thought one."), liveRow("r2", "Second", "Thought two.")],
+      map,
+      1,
+      undefined,
+      reasonings,
+    );
+    expect(reasonings.has("r1")).toBe(false);
+    expect(reasonings.get("r2")).toBe("Thought two.");
+    const second = assistantMessage({
+      kind: "assistantMessage",
+      itemKey: "a-r2",
+      requestId: "r2",
+      sequence: 3,
+      content: "",
+      reasoning: null,
+      timestamp: null,
+      reconstruction: { state: "loading" },
+    });
+    const out = keepLiveReplies([person, second], map, 1, undefined, reasonings);
+    expect(out.at(-1)).toMatchObject({ content: "Second", reasoning: "Thought two." });
   });
 });
 

@@ -96,7 +96,7 @@ impl Slots {
     async fn run(
         self,
         agent_did: String,
-        request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+        request_rx: Arc<Mutex<RequestReceiver>>,
         mut shutdown: watch::Receiver<bool>,
     ) -> Result<()> {
         *self
@@ -143,7 +143,7 @@ async fn start(fixture: &Fixture, slots: &Slots, initial: ResolvedRuntimeSnapsho
             let slots = slots.clone();
             move |agent: AgentWithTools,
                   _surface: Arc<ToolSurface>,
-                  request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+                  request_rx: Arc<Mutex<RequestReceiver>>,
                   _capacity: Arc<crate::runtime::agent::worker_capacity::WorkerCapacity>,
                   _generation: u64,
                   shutdown: watch::Receiver<bool>| {

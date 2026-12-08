@@ -52,6 +52,8 @@ pub(crate) struct ImportSession {
     /// engine's failure, not the exit.
     pub failure: Option<(PluginVerdict, String)>,
     pub host: Option<super::host_bridge::Bridge>,
+    /// Per-host-call fuel replenishment for long-lived background actors (`None` for one-shot tools).
+    pub refill_fuel: Option<u64>,
 }
 
 /// The call's `script`: a non-empty string. Whitespace is source.
@@ -204,11 +206,17 @@ fn host_call(
         return BAD_INPUT;
     };
     let answer = host.call(bytes.to_vec());
-    // The store's epoch deadline is reachable only here. Each host call renews
-    // the guest's compute allowance; a stopped invocation leaves none.
+    // The store's epoch deadline and per-slice fuel are reachable only here.
+    // Each host call renews the guest's compute allowance; a stopped invocation
+    // leaves none.
     if let Some(allowance) = host.compute_allowance() {
-        wasmtime::AsContextMut::as_context_mut(caller)
-            .set_epoch_deadline(allowance_ticks(allowance, EPOCH_TICK_PERIOD_MS));
+        let mut store = wasmtime::AsContextMut::as_context_mut(caller);
+        store.set_epoch_deadline(allowance_ticks(allowance, EPOCH_TICK_PERIOD_MS));
+        if let Some(slice_fuel) = session.refill_fuel {
+            if !allowance.is_zero() {
+                let _ = store.set_fuel(slice_fuel);
+            }
+        }
     }
     match answer {
         Ok(answer) => {

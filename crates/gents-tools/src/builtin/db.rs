@@ -40,20 +40,20 @@ pub fn mutate_help(command: Option<&str>) -> Result<&'static str> {
     match command {
         None | Some("help") => Ok(
             "db mutate writes application documents within exact configured collection grants. \
-             Commands: [\"mutate\",\"preview\",\"create\"|\"update\"|\"delete\"]; apply the returned next_call after checking its effect. \
+             Commands: [\"mutate\",\"preview\",\"create\"|\"update\"|\"delete\"]; apply the returned next_call.args (in script: tools.db(preview.next_call.args)) after checking its effect. \
              Call [\"help\",\"mutate\",\"create\"|\"update\"|\"delete\"] for syntax. Configuration uses config; definitions use db schema.",
         ),
         Some("create") => Ok(
             "Preview with {argv:[\"mutate\",\"preview\",\"create\"],options:{collection:\"Shipment\",input:{reference:\"S1\",status:\"queued\"}}}. \
-             Inspect effect and apply next_call. Input fields must exist in the native schema. Empty nillable lists become null; JSON scalar arrays remain JSON.",
+             Inspect effect and apply next_call.args (in script: tools.db(preview.next_call.args)). Input fields must exist in the native schema. Empty nillable lists become null; JSON scalar arrays remain JSON.",
         ),
         Some("update") => Ok(
             "Preview with {argv:[\"mutate\",\"preview\",\"update\"],options:{collection:\"Shipment\",filter:{reference:{_eq:\"S1\"}},max_targets:1,input:{status:\"delivered\"}}}. \
-             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call. Its digest binds input, schema and observed document versions; changed state requires a fresh preview.",
+             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call.args (in script: tools.db(preview.next_call.args)). Its digest binds input, schema and observed document versions; changed state requires a fresh preview.",
         ),
         Some("delete") => Ok(
             "Preview with {argv:[\"mutate\",\"preview\",\"delete\"],options:{collection:\"Shipment\",filter:{reference:{_eq:\"S1\"}},max_targets:1}}. \
-             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call. Zero matches or too many matches are refused. Changed state requires a fresh preview.",
+             A nonempty filter and max_targets 1–100 are required. Inspect targets, then apply next_call.args (in script: tools.db(preview.next_call.args)). Zero matches or too many matches are refused. Changed state requires a fresh preview.",
         ),
         Some(_) => bail!("unknown mutate help command; call db with {{\"argv\":[\"help\",\"mutate\"]}}"),
     }
@@ -315,6 +315,36 @@ impl DbTool {
                     self.p2p.as_ref().map(P2pTool::mutates_enabled),
                 )
                 .map_err(|error| DbError(error.to_string()))
+            }
+            topic
+                if !via_domain_prefix
+                    && matches!(
+                        topic,
+                        "collections"
+                            | "fields"
+                            | "relationships"
+                            | "indexes"
+                            | "views"
+                            | "evolution"
+                            | "embeddings"
+                    ) =>
+            {
+                let mut words = vec![topic.to_owned()];
+                words.extend(
+                    rest.iter()
+                        .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
+                        .cloned(),
+                );
+                if !dash_help && !args.options.is_empty() {
+                    let mut help_argv = vec!["help".to_owned(), "schema".to_owned()];
+                    help_argv.extend(words);
+                    return Err(db_error(
+                        "help accepts argv only; use this call to inspect the topic",
+                        json!({"tool": DB_TOOL_NAME, "args": {"argv": help_argv}}),
+                    ));
+                }
+                crate::builtin::schema_help::help_page_for_db(&words, &self.skill_pointers)
+                    .map_err(|error| DbError(error.to_string()))
             }
             other => Err(db_error(
                 format!(

@@ -413,6 +413,7 @@ impl PluginRunner {
                 stored: Vec::new(),
                 failure: None,
                 host,
+                refill_fuel: None,
             }))
         });
         let _wasi = wasi_runtime::enter()?;

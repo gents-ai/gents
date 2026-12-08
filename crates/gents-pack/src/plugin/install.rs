@@ -23,6 +23,35 @@ pub fn admit(artifact: &[u8], plugin: &PackPlugin) -> Result<()> {
     PluginRunner::compile(artifact, plugin).map(|_| ())
 }
 
+/// What a consenting install with the install `variables` grants `plugin`,
+/// once the plugin runtime admits `artifact` with those variables resolved as
+/// staging resolves them.
+pub fn admit_with_variables(
+    artifact: &[u8],
+    plugin: &PackPlugin,
+    variables: &BTreeMap<String, Option<String>>,
+) -> Result<Manifold> {
+    let resolved = super::authority::resolve_plugin_variables(plugin, &|name| {
+        variables.get(name).cloned().flatten()
+    })?;
+    admit_resolved(artifact, plugin, &resolved)?;
+    super::authority::resolved_manifold(plugin, &resolved)
+}
+
+fn admit_resolved(
+    artifact: &[u8],
+    plugin: &PackPlugin,
+    install_variables: &BTreeMap<String, String>,
+) -> Result<()> {
+    PluginRunner::compile_within_with_variables(
+        artifact,
+        plugin,
+        install_variables,
+        &Manifold::sealed(),
+    )
+    .map(|_| ())
+}
+
 /// The pack a plugin is installed from, as the plugin's record names it.
 pub struct OwningPack<'a> {
     pub namespace: &'a str,
@@ -104,13 +133,8 @@ fn install_from_pack_locked(
             None
         }
     };
-    PluginRunner::compile_within_with_variables(
-        artifact_bytes,
-        plugin,
-        &install_variables,
-        &Manifold::sealed(),
-    )
-    .with_context(|| format!("admitting pack plugin {}", plugin.name))?;
+    admit_resolved(artifact_bytes, plugin, &install_variables)
+        .with_context(|| format!("admitting pack plugin {}", plugin.name))?;
     let effective = granted.clone().unwrap_or_else(Manifold::sealed);
     if let Some(description) = describe_plugin_authority(plugin, &effective) {
         tracing::info!(
@@ -248,7 +272,12 @@ pub fn bind_plugin_slots(
     bindings: &BTreeMap<String, String>,
 ) -> Result<Vec<String>> {
     let lock = store::try_lock_store(home)?;
-    bind_plugin_slots_locked(&lock, home, manifest, owner, bindings)
+    Ok(
+        bind_plugin_slots_locked(&lock, home, manifest, owner, bindings)?
+            .iter()
+            .map(|record| format!("{}/{}", record.namespace, record.name))
+            .collect(),
+    )
 }
 
 fn bind_plugin_slots_locked(
@@ -257,7 +286,7 @@ fn bind_plugin_slots_locked(
     manifest: &PackManifest,
     owner: &str,
     bindings: &BTreeMap<String, String>,
-) -> Result<Vec<String>> {
+) -> Result<Vec<InstalledPlugin>> {
     lock.for_home(home)?;
     let mut bound = Vec::new();
     for plugin in &manifest.metadata.plugins {
@@ -269,7 +298,7 @@ fn bind_plugin_slots_locked(
             continue;
         };
         let coordinate = format!("{}/{}", manifest.metadata.namespace, plugin.name);
-        set_model_binding_locked(
+        bound.push(set_model_binding_locked(
             lock,
             home,
             &coordinate,
@@ -277,8 +306,7 @@ fn bind_plugin_slots_locked(
                 node_did: owner.to_owned(),
                 profile_id: profile_id.clone(),
             }),
-        )?;
-        bound.push(coordinate);
+        )?);
     }
     Ok(bound)
 }
@@ -532,7 +560,7 @@ pub(crate) async fn stage_pack_graph_with_wait(
         let result = (|| {
             let mut installed = Vec::new();
             for input in inputs {
-                installed.extend(install_pack_plugins_locked(
+                let mut records = install_pack_plugins_locked(
                     &lock,
                     &home,
                     &input.manifest,
@@ -546,16 +574,21 @@ pub(crate) async fn stage_pack_graph_with_wait(
                             .with_context(|| format!("missing pack asset {path}"))
                     },
                     consent,
-                )?);
-                if !input.bindings.is_empty() {
-                    bind_plugin_slots_locked(
-                        &lock,
-                        &home,
-                        &input.manifest,
-                        &owner,
-                        &input.bindings,
-                    )?;
+                )?;
+                for bound in bind_plugin_slots_locked(
+                    &lock,
+                    &home,
+                    &input.manifest,
+                    &owner,
+                    &input.bindings,
+                )? {
+                    if let Some(record) =
+                        records.iter_mut().find(|record| record.name == bound.name)
+                    {
+                        *record = bound;
+                    }
                 }
+                installed.extend(records);
             }
             let mut dropped = Vec::new();
             for (coordinate, obsolete) in &dropped_candidates {

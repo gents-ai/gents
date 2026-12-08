@@ -6,7 +6,7 @@ use defra_node::Node as EmbeddedNode;
 use futures::StreamExt as _;
 use gents_loop::provider_patches::patch_store_false;
 use reqwest::header::{HeaderMap, HeaderValue};
-use reqwest_provider::Client as ReqwestClient;
+use reqwest::Client as ReqwestClient;
 #[cfg(test)]
 use rig::http_client::{HttpClientExt, LazyBody, MultipartForm};
 #[cfg(test)]

@@ -327,7 +327,23 @@ impl ConfigCommandTool {
             .patch(&core, if preview { "preview" } else { "edit" }, request)
             .await
         {
-            Ok(text) => Ok(Some(text)),
+            Ok(text) => {
+                if target == SelfConfigTarget::Task && create && agent.is_none() {
+                    if let Ok(mut receipt) =
+                        serde_json::from_str::<serde_json::Map<String, Value>>(&text)
+                    {
+                        receipt
+                            .entry("note".to_owned())
+                            .or_insert_with(|| {
+                                json!("options.agent was omitted, so this task runs as you; pass options.agent to bind a dedicated agent instead (agent_did cannot be changed after creation)")
+                            });
+                        if let Ok(rendered) = serde_json::to_string_pretty(&receipt) {
+                            return Ok(Some(rendered));
+                        }
+                    }
+                }
+                Ok(Some(text))
+            }
             Err(error) => {
                 if let Some((patch_for_guidance, allow_drop_for_guidance)) = guidance_inputs {
                     if ops::MissingConfigDocument::in_error(&error).is_some() {

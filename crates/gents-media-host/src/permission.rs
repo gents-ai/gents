@@ -47,7 +47,7 @@ pub fn authorize(stopped: &AtomicBool) -> anyhow::Result<()> {
             !stopped.load(Ordering::Acquire),
             "Microphone capture cancelled."
         );
-        ensure!(Instant::now() < deadline, "Microphone permission is still pending. Respond to the system prompt, then start dictation again.");
+        ensure!(Instant::now() < deadline, "Microphone permission is still pending. Respond to the system prompt, then start voice again.");
         match result.recv_timeout(Duration::from_millis(20)) {
             Ok(true) => return Ok(()),
             Ok(false) => bail!("Microphone access was denied. Allow it in System Settings > Privacy & Security > Microphone."),

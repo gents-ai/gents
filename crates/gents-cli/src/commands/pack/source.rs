@@ -89,8 +89,14 @@ pub(crate) fn single_slot_agent(manifest: &PackManifest) -> Result<(String, Stri
 }
 
 pub(super) fn names_a_directory(spec: &str) -> bool {
-    spec.starts_with(['.', '/', '~'])
-        || (spec.contains(std::path::is_separator) && std::path::Path::new(spec).is_dir())
+    let path = std::path::Path::new(spec);
+    let archive = path.is_file()
+        && path
+            .extension()
+            .is_some_and(|extension| extension == gents_pack::pack::archive::EXTENSION);
+    !archive
+        && (spec.starts_with(['.', '/', '~'])
+            || (spec.contains(std::path::is_separator) && path.is_dir()))
 }
 
 pub(super) fn asset_cache_root(
@@ -103,4 +109,44 @@ pub(super) fn asset_cache_root(
         &pack.manifest().name,
         pack.digest(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_built_pack_archive_named_by_path_resolves_as_the_subject() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("subject");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("README.md"), "# subject\n").unwrap();
+        std::fs::write(dir.join("pack_config.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "manifest_version": 1,
+                "name": "subject",
+                "namespace": "acme",
+                "version": "1.0.0",
+                "description": "A subject pack.",
+                "authors": ["tests"],
+                "assets": ["README.md", "pack_config.json"],
+                "config": "pack_config.json",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let archive = root.path().join("subject.pack");
+        super::super::build::build_pack(&dir, Some(&archive)).unwrap();
+        let spec = archive.to_str().unwrap();
+
+        assert!(!names_a_directory(spec));
+        assert!(names_a_directory(dir.to_str().unwrap()));
+        let home = root.path().join("home");
+        let subject = resolve_subject_pack(&home, spec, None).await.unwrap();
+        assert_eq!(subject.manifest.name, "subject");
+        assert_ne!(subject.directory(), dir);
+        assert!(subject.directory().join("manifest.json").is_file());
+    }
 }
