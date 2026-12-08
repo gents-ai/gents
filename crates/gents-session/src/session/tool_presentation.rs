@@ -457,15 +457,31 @@ pub fn full_output_recovery_call(session_id: &str, call_id: &str) -> Value {
     json!({"argv": ["output"], "options": {"session_id": session_id, "call_id": call_id}})
 }
 
+/// The transcript stub for a successful tool result of `session_id`, the
+/// session that owns the call. Its recovery call names that session, so a
+/// reader of another session's transcript can run it as shown. When the
+/// result is a dispatch receipt, the stub also keeps the receipt's IDs,
+/// labelled `result_session_id` and `result_request_id` so they are not
+/// mistaken for the owning session.
 pub fn compact_tool_result_stub(
     tool_name: &str,
     call_id: &str,
     session_id: &str,
-    byte_count: usize,
+    rendered_output: &str,
 ) -> String {
     let recovery = full_output_recovery_call(session_id, call_id);
+    let (result_session_id, result_request_id) =
+        gents_loop::receipt_ids::receipt_ids(rendered_output);
+    let result_session = result_session_id
+        .map(|id| format!(", result_session_id: {id}"))
+        .unwrap_or_default();
+    let result_request = result_request_id
+        .map(|id| format!(", result_request_id: {id}"))
+        .unwrap_or_default();
+    let byte_count = rendered_output.len();
     format!(
-        "[tool: {tool_name}, call_id: {call_id}, {byte_count} bytes — full output: sessions {recovery}]"
+        "[tool: {tool_name}, call_id: {call_id}{result_session}{result_request}, \
+         {byte_count} bytes — full output: sessions {recovery}]"
     )
 }
 
@@ -476,7 +492,7 @@ pub fn format_transcript_tool_result(
     rendered_output: &str,
     outcome: Option<&ToolCallOutcomeRow>,
 ) -> String {
-    let compact = compact_tool_result_stub(tool_name, call_id, session_id, rendered_output.len());
+    let compact = compact_tool_result_stub(tool_name, call_id, session_id, rendered_output);
     let output_exceeds_stub = compact.len() < rendered_output.len();
     let decision = outcome.map_or_else(
         || {
@@ -578,6 +594,10 @@ pub fn insert_failed_tool_fields(
     }
     preview
 }
+
+#[cfg(test)]
+#[path = "tool_presentation_stub_ids_tests.rs"]
+mod stub_ids_tests;
 
 #[cfg(test)]
 mod tests {
