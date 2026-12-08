@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
   notifyPlatform,
@@ -6,6 +6,7 @@ import {
   type NotifyPermission,
 } from "@/lib/notify/platform";
 import type { NotifyKind } from "@/lib/notify/events";
+import { turnOn } from "@/lib/notify/permission";
 import { IS_MAC } from "@/screens/shortcutKeys";
 import { openNotificationSettings } from "../../../lib/nativeShell";
 import { errorText } from "../../../lib/errorText";
@@ -40,45 +41,47 @@ const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
   },
 ];
 
-/** How the app's notifications reach this device. Showing it is what asks
-    the system for permission, the first time. */
 const TEST_SENT = IS_MAC
   ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
   : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
 
+/** How the app's notifications reach this device. Showing it never asks
+    the system for permission; only the person's Turn on does. */
 export function NotificationsGroup() {
   const fromPacks = useFlag("pack-notifications");
-  const permission = useNotifyPermission();
+  const { permission, onTurnOn } = useNotifyPermission();
+  if (!notifyPlatform.supported)
+    return (
+      <Group title="Notifications">
+        <Row label="Notifications aren't available on this device" />
+      </Group>
+    );
   return (
     <>
-      <AppNotifications permission={permission} />
+      <AppNotifications permission={permission} onTurnOn={onTurnOn} />
       {fromPacks && <PluginNotifications blocked={permission === "denied"} />}
     </>
   );
 }
 
+/* the latest read or answer wins over one that settles after it */
 function useNotifyPermission() {
   const [permission, setPermission] = useState<NotifyPermission | null>(null);
-  useEffect(() => {
-    let live = true;
-    let reading = 0;
-    const read = (ask: boolean) => {
-      const request = ++reading;
-      void notifyPlatform
-        .permission()
-        .then((now) => (ask && now === "default" ? notifyPlatform.request() : now))
-        .then((now) => live && request === reading && setPermission(now))
-        .catch(() => live && request === reading && setPermission(null));
-    };
-    const refresh = () => read(false);
-    read(true);
-    window.addEventListener("focus", refresh);
-    return () => {
-      live = false;
-      window.removeEventListener("focus", refresh);
-    };
+  const reading = useRef(0);
+  const settle = useCallback((answer: Promise<NotifyPermission>) => {
+    const request = ++reading.current;
+    void answer.then(
+      (now) => request === reading.current && setPermission(now),
+      () => request === reading.current && setPermission(null),
+    );
   }, []);
-  return permission;
+  useEffect(() => {
+    const refresh = () => settle(notifyPlatform.permission());
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [settle]);
+  return { permission, onTurnOn: () => settle(turnOn(notifyPlatform)) };
 }
 
 const switchId = (key: string, kind: string) =>
@@ -92,7 +95,6 @@ const origin = (record: UxPluginRecord) =>
     it on, grouped under the plugin that declares it: a kind is listed once
     its plugin has loaded, since the module is what declares it. */
 function PluginNotifications({ blocked }: { blocked: boolean }) {
-  const [settingsError, setSettingsError] = useState<string | null>(null);
   const records = useUxPluginRecords();
   const on = usePluginNotify();
   const notifying = Object.values(records)
@@ -111,27 +113,7 @@ function PluginNotifications({ blocked }: { blocked: boolean }) {
     <>
       {blocked && (
         <Group title="From packs">
-          <Row
-            label="Blocked by the system"
-            description={settingsError ?? SYSTEM_BLOCKED}
-          >
-            {IS_MAC && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSettingsError(null);
-                  void openNotificationSettings().catch((error: unknown) =>
-                    setSettingsError(
-                      `Could not open System Settings: ${errorText(error)}`,
-                    ),
-                  );
-                }}
-              >
-                Open System Settings
-              </Button>
-            )}
-          </Row>
+          <Row label="Blocked by the system" description={SYSTEM_BLOCKED} />
         </Group>
       )}
       {notifying.map((record) => {
@@ -161,8 +143,15 @@ function PluginNotifications({ blocked }: { blocked: boolean }) {
   );
 }
 
-function AppNotifications({ permission }: { permission: NotifyPermission | null }) {
+function AppNotifications({
+  permission,
+  onTurnOn,
+}: {
+  permission: NotifyPermission | null;
+  onTurnOn: () => void;
+}) {
   const kinds = useNotifyKinds();
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   /* what the last test said: the system takes a notice without saying
      whether it showed it, so a sent test only rules out a refusal */
   const [test, setTest] = useState<{ sent: true } | { failed: string } | null>(null);
@@ -184,10 +173,32 @@ function AppNotifications({ permission }: { permission: NotifyPermission | null 
         label="When the window is in the background"
         description={
           permission === "denied"
-            ? SYSTEM_BLOCKED
-            : "The app tells you about your sessions through the system's notifications, and stays quiet about the session on screen."
+            ? (settingsError ?? SYSTEM_BLOCKED)
+            : permission === "default"
+              ? "Turn on to get the system's notifications when a session finishes or needs you."
+              : "The app tells you about your sessions through the system's notifications, and stays quiet about the session on screen."
         }
-      />
+      >
+        {permission === "default" && (
+          <Button variant="outline" size="sm" onClick={onTurnOn}>
+            Turn on
+          </Button>
+        )}
+        {permission === "denied" && IS_MAC && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSettingsError(null);
+              void openNotificationSettings().catch((error: unknown) =>
+                setSettingsError(`Could not open System Settings: ${errorText(error)}`),
+              );
+            }}
+          >
+            Open System Settings
+          </Button>
+        )}
+      </Row>
       {KINDS.map(({ kind, label, description }) => (
         <SwitchRow
           key={kind}

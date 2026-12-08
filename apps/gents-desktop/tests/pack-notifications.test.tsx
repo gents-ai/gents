@@ -377,6 +377,7 @@ describe("a click on a notification", () => {
   it("opens what it is about where the platform reports clicks, offering nothing", async () => {
     let shown: Notice | null = null;
     const t = teller({
+      supported: true,
       permission: async () => "granted",
       request: async () => "granted",
       show: async (n) => void (shown = n),
@@ -392,6 +393,7 @@ describe("a click on a notification", () => {
 
   it("falls back to offering it in the app when this one notice's click won't be heard", async () => {
     const t = teller({
+      supported: true,
       permission: async () => "granted",
       request: async () => "granted",
       show: async () => ({ reportsClick: false }),
@@ -590,6 +592,7 @@ export default {
 });
 
 describe("the switches for plugins' notifications", () => {
+  const supported = notifyPlatform.supported;
   beforeEach(() => {
     resetUxPluginStore();
     publishUxPlugin({
@@ -607,8 +610,11 @@ describe("the switches for plugins' notifications", () => {
       ],
     });
     publishUxPlugin({ id: "quiet", name: "Quiet", door: "pack", status: "loaded" });
+    /* jsdom has no Notification API; these are a desktop's settings */
+    notifyPlatform.supported = true;
   });
   afterEach(() => {
+    notifyPlatform.supported = supported;
     resetUxPluginStore();
     act(() => resetPreferences());
   });

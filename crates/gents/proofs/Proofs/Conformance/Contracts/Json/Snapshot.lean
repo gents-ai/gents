@@ -37,6 +37,7 @@ import Proofs.Conformance.ExternalImport
 import Proofs.Conformance.DatasetExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.ClientShellPackReview
+import Proofs.Conformance.ClientNotifyPermission
 import Proofs.Conformance.PackPinMigration
 import Proofs.Conformance.PluginActor
 import Proofs.Conformance.RouterRestart

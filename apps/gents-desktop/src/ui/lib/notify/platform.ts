@@ -8,6 +8,7 @@ import {
   postNotification,
   requestNotifications,
 } from "../../../lib/nativeShell";
+import { isMobileTauriShell } from "../../../lib/shellPlatform";
 import { IN_DESKTOP, IS_MAC } from "@/screens/shortcutKeys";
 
 export type NotifyPermission = "granted" | "denied" | "default";
@@ -24,8 +25,11 @@ export type Notice = {
 };
 
 /** The system's notifications: the desktop app's plugin, or the browser's
-    Notification API, or nothing where neither exists. */
+    Notification API, or nothing where neither exists or on a phone or
+    tablet. */
 export type NotifyPlatform = {
+  /** whether this device shows the app's notifications at all */
+  supported: boolean;
   permission(): Promise<NotifyPermission>;
   request(): Promise<NotifyPermission>;
   /** settles once the system took the notice, or fails with why it
@@ -77,6 +81,7 @@ const macClicks = clickRouter((heard) =>
 );
 
 const desktop: NotifyPlatform = {
+  supported: true,
   async permission() {
     if (IS_MAC) return macNotificationPermission();
     return (await notificationsGranted()) ? "granted" : "default";
@@ -98,6 +103,7 @@ const desktop: NotifyPlatform = {
 };
 
 const browser: NotifyPlatform = {
+  supported: true,
   async permission() {
     return Notification.permission;
   },
@@ -118,6 +124,7 @@ const browser: NotifyPlatform = {
 };
 
 const none: NotifyPlatform = {
+  supported: false,
   async permission() {
     return "denied";
   },
@@ -130,11 +137,13 @@ const none: NotifyPlatform = {
   reportsClicks: false,
 };
 
-export const notifyPlatform: NotifyPlatform = IN_DESKTOP
-  ? desktop
-  : typeof Notification === "function"
-    ? browser
-    : none;
+export const notifyPlatform: NotifyPlatform = isMobileTauriShell()
+  ? none
+  : IN_DESKTOP
+    ? desktop
+    : typeof Notification === "function"
+      ? browser
+      : none;
 
 export async function systemBlocks(
   platform: Pick<NotifyPlatform, "permission"> = notifyPlatform,

@@ -5,7 +5,12 @@ import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-
 
 import { sessionKeyOf, type FleetState } from "../src/hooks/fleetStore";
 import { changesBetween, type NotifyKind } from "../src/ui/lib/notify/events";
-import type { NotifyPlatform } from "../src/ui/lib/notify/platform";
+import {
+  notifyPlatform,
+  type Notice,
+  type NotifyPermission,
+  type NotifyPlatform,
+} from "../src/ui/lib/notify/platform";
 import {
   BURST_MOST,
   BURST_QUIET,
@@ -138,16 +143,27 @@ describe("the notification owner", () => {
   let shown: { title: string; body?: string; onClick?: () => void }[] = [];
   let opened: unknown[] = [];
   let offered: { title: string; action: string; open: () => void }[] = [];
-  let focusHandler: (() => void) | null = null;
+  let focusHandlers: (() => void)[] = [];
   let kinds: Record<NotifyKind, boolean>;
   let enabled = true;
+  let supported = true;
+  let permission: NotifyPermission = "granted";
+  let requested = 0;
+  let offeredOnce = false;
+  let asked: { missed: Notice; turnOn: () => void }[] = [];
 
   const platform = (reportsClicks: boolean): NotifyPlatform => ({
-    permission: async () => "granted",
-    request: async () => "granted",
+    supported,
+    permission: async () => permission,
+    request: async () => {
+      requested += 1;
+      return permission;
+    },
     show: async (n) => void shown.push(n),
     reportsClicks,
   });
+
+  const back = () => focusHandlers.forEach((then) => then());
 
   const start = (initial: SessionSummary[], reportsClicks = false) => {
     const fleet = createStore(() => fleetOf(initial) as FleetState);
@@ -168,9 +184,12 @@ describe("the notification owner", () => {
         offer: (o, open) =>
           void offered.push({ title: o.title, action: o.action, open }),
         onFocus: (then) => {
-          focusHandler = then;
+          focusHandlers.push(then);
           return () => {};
         },
+        offered: () => offeredOnce,
+        markOffered: () => void (offeredOnce = true),
+        askOffer: (missed, turnOn) => void asked.push({ missed, turnOn }),
       },
     );
     const set = (sessions: SessionSummary[], items: MailboxItemView[] = []) =>
@@ -178,9 +197,11 @@ describe("the notification owner", () => {
     return { set, selection, stop };
   };
 
-  const pass = (ms: number) => {
+  const pass = async (ms: number) => {
     now += ms;
-    vi.advanceTimersByTime(ms);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
   };
 
   beforeEach(() => {
@@ -191,21 +212,26 @@ describe("the notification owner", () => {
     shown = [];
     opened = [];
     offered = [];
-    focusHandler = null;
+    focusHandlers = [];
     enabled = true;
+    supported = true;
+    permission = "granted";
+    requested = 0;
+    offeredOnce = false;
+    asked = [];
     kinds = { finished: true, failed: true, question: true, mailbox: true };
   });
   afterEach(() => vi.useRealTimers());
 
-  it("tells a finished session after the burst settles", () => {
+  it("tells a finished session after the burst settles", async () => {
     const { set } = start([session("a", "running")]);
     set([session("a", "completed")]);
     expect(shown).toEqual([]);
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     expect(shown.map((n) => n.title)).toEqual(["Finished: Session a"]);
   });
 
-  it("tells a burst of one kind as one notification", () => {
+  it("tells a burst of one kind as one notification", async () => {
     const { set } = start(
       ["a", "b", "c", "d", "e"].map((id) => session(id, "running")),
     );
@@ -214,9 +240,9 @@ describe("the notification owner", () => {
         session(id, ids.includes(id) ? "completed" : "running"),
       );
     set(done(["a"]));
-    pass(1000);
+    await pass(1000);
     set(done(["a", "b", "c", "d"]));
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     expect(shown).toHaveLength(1);
     expect(shown[0]).toMatchObject({
       title: "4 sessions finished",
@@ -224,18 +250,18 @@ describe("the notification owner", () => {
     });
   });
 
-  it("tells a burst that keeps going after a while anyway", () => {
+  it("tells a burst that keeps going after a while anyway", async () => {
     const ids = Array.from({ length: 10 }, (_, i) => `s${i}`);
     const { set } = start(ids.map((id) => session(id, "running")));
     for (let i = 0; i < ids.length; i += 1) {
       set(ids.map((id, j) => session(id, j <= i ? "completed" : "running")));
-      pass(BURST_QUIET - 500);
+      await pass(BURST_QUIET - 500);
       if (now - START >= BURST_MOST) break;
     }
     expect(shown.length).toBeGreaterThan(0);
   });
 
-  it("stays quiet while the window is in front, and about the session on screen", () => {
+  it("stays quiet while the window is in front, and about the session on screen", async () => {
     const { set, selection } = start([
       session("a", "running"),
       session("b", "running"),
@@ -243,41 +269,41 @@ describe("the notification owner", () => {
     focused = true;
     visible = true;
     set([session("a", "completed"), session("b", "running")]);
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     expect(shown).toEqual([]);
     focused = false;
     selection.setState({ nodeDid: NODE, sessionId: "b" });
     set([session("a", "completed"), session("b", "completed")]);
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     expect(shown).toEqual([]);
   });
 
-  it("follows each kind's switch, and the experimental feature", () => {
+  it("follows each kind's switch, and the experimental feature", async () => {
     kinds.finished = false;
     const { set } = start([session("a", "running"), session("b", "running")]);
     set([session("a", "completed"), session("b", "failed")]);
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     expect(shown.map((n) => n.title)).toEqual(["Failed: Session b"]);
     enabled = false;
     set([session("a", "completed", "r2"), session("b", "failed", "r2")]);
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     expect(shown).toHaveLength(1);
   });
 
-  it("tells a question and a mailbox item that arrived", () => {
+  it("tells a question and a mailbox item that arrived", async () => {
     const { set } = start([session("a", "running")]);
     set([session("a", "running")], [question("q", "a"), item("m")]);
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     expect(shown.map((n) => n.title)).toEqual([
       "Needs your answer: Session a",
       "In your mailbox: Item m",
     ]);
   });
 
-  it("opens what a clicked notification is about", () => {
+  it("opens what a clicked notification is about", async () => {
     const { set } = start([session("a", "running")], true);
     set([session("a", "completed")]);
-    pass(BURST_QUIET);
+    await pass(BURST_QUIET);
     shown[0]!.onClick?.();
     expect(opened).toEqual([{ name: "session", sessionId: "a", nodeDid: NODE }]);
   });
@@ -285,11 +311,9 @@ describe("the notification owner", () => {
   it("without click callbacks, offers it when the window comes back soon after, and opens only on Open", async () => {
     const { set } = start([session("a", "running"), session("b", "running")]);
     set([session("a", "completed"), session("b", "running")]);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(BURST_QUIET);
-    });
-    pass(1000);
-    focusHandler?.();
+    await pass(BURST_QUIET);
+    await pass(1000);
+    back();
     expect(offered.map(({ title, action }) => ({ title, action }))).toEqual([
       { title: "Finished: Session a", action: "Open" },
     ]);
@@ -297,11 +321,9 @@ describe("the notification owner", () => {
     offered[0]!.open();
     expect(opened).toEqual([{ name: "session", sessionId: "a", nodeDid: NODE }]);
     set([session("a", "completed"), session("b", "completed")]);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(BURST_QUIET);
-    });
-    pass(FOLLOW_WITHIN + 1);
-    focusHandler?.();
+    await pass(BURST_QUIET);
+    await pass(FOLLOW_WITHIN + 1);
+    back();
     expect(offered).toHaveLength(1);
     expect(opened).toHaveLength(1);
   });
@@ -309,21 +331,81 @@ describe("the notification owner", () => {
   it("offers a burst with Show, which opens its list", async () => {
     const { set } = start([session("a", "running"), session("b", "running")]);
     set([session("a", "completed"), session("b", "completed")]);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(BURST_QUIET);
-    });
-    focusHandler?.();
+    await pass(BURST_QUIET);
+    back();
     expect(offered.map(({ title, action }) => ({ title, action }))).toEqual([
       { title: "2 sessions finished", action: "Show" },
     ]);
     offered[0]!.open();
     expect(opened).toEqual([{ name: "sessions" }]);
   });
+
+  it("before the system was asked, offers once when the person is back, and only Turn on asks", async () => {
+    permission = "default";
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    expect(shown).toEqual([]);
+    expect(asked).toEqual([]);
+    back();
+    await pass(0);
+    expect(asked.map(({ missed }) => missed.title)).toEqual(["Finished: Session a"]);
+    expect(requested).toBe(0);
+    asked[0]!.turnOn();
+    await pass(0);
+    expect(requested).toBe(1);
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect(asked).toHaveLength(1);
+    expect(shown).toEqual([]);
+  });
+
+  it("offers nothing again once offered, nor once the system said no, and asks nothing", async () => {
+    const warn = vi.spyOn(console, "warn");
+    permission = "default";
+    offeredOnce = true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    permission = "denied";
+    offeredOnce = false;
+    set([session("a", "completed", "r2")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect({ shown, asked, requested }).toEqual({ shown: [], asked: [], requested: 0 });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("neither tells nor offers where the device has no system notifications", async () => {
+    supported = false;
+    permission = "default";
+    const { set } = start([session("a", "running")]);
+    set([session("a", "completed")]);
+    await pass(BURST_QUIET);
+    back();
+    await pass(0);
+    expect({ shown, asked, requested }).toEqual({ shown: [], asked: [], requested: 0 });
+  });
 });
 
 describe("the notification settings", () => {
-  beforeEach(() => resetPreferences({ notifications: "on" }));
-  afterEach(() => act(() => resetPreferences()));
+  /* jsdom has no Notification API; these are a desktop's settings */
+  const supported = notifyPlatform.supported;
+  beforeEach(() => {
+    notifyPlatform.supported = true;
+    resetPreferences({ notifications: "on" });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    notifyPlatform.supported = supported;
+    act(() => resetPreferences());
+  });
 
   it("switch each kind on this device", async () => {
     const { NotificationsGroup } =
@@ -338,7 +420,6 @@ describe("the notification settings", () => {
   });
 
   it("say in place whether the test notification was refused or sent", async () => {
-    const { notifyPlatform } = await import("../src/ui/lib/notify/platform");
     const { NotificationsGroup } =
       await import("../src/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockResolvedValue("granted");
@@ -359,6 +440,37 @@ describe("the notification settings", () => {
     expect(await screen.findByText(/^Sent\./)).toBeInTheDocument();
     expect(show).toHaveBeenCalledTimes(2);
     vi.restoreAllMocks();
+  });
+
+  it("never ask the system by being shown, only when the person presses Turn on", async () => {
+    const { NotificationsGroup } =
+      await import("../src/ui/screens/settings/NotificationsGroup");
+    vi.spyOn(notifyPlatform, "permission").mockResolvedValue("default");
+    const request = vi.spyOn(notifyPlatform, "request").mockResolvedValue("granted");
+    render(<NotificationsGroup />);
+    const turnOn = await screen.findByRole("button", { name: "Turn on" });
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.click(turnOn);
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Send a test notification" }),
+      ).toBeEnabled(),
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+  });
+
+  it("say so where the device has no system notifications", async () => {
+    const { NotificationsGroup } =
+      await import("../src/ui/screens/settings/NotificationsGroup");
+    const request = vi.spyOn(notifyPlatform, "request");
+    notifyPlatform.supported = false;
+    render(<NotificationsGroup />);
+    expect(
+      screen.getByText("Notifications aren't available on this device"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Finished" })).toBeNull();
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("have their own Settings section while the feature is on, and General otherwise", async () => {

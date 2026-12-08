@@ -56,6 +56,9 @@ export type Preferences = {
   hiddenAgents: string[];
   /** which kinds of thing the app's notifications tell this device about */
   notify: Record<NotifyKind, boolean>;
+  /** whether this device offered once to turn the system's notifications
+      on; it never offers again by itself, Settings still does */
+  notifyOffered: boolean;
   /** the plugins' notification kinds turned on on this device, each as
       `pluginNotifySwitch(key, kind)`; every other kind is off */
   pluginNotify: string[];
@@ -127,6 +130,7 @@ const initial = (): Preferences => ({
   hiddenNodes: [],
   hiddenAgents: [],
   notify: { ...NOTIFY_ALL },
+  notifyOffered: false,
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
@@ -221,6 +225,10 @@ export function restorePreferences(
       ? storedStrings(saved.hiddenAgents)
       : defaults.hiddenAgents,
     notify: restoreNotify(saved.notify, defaults.notify),
+    notifyOffered:
+      typeof saved.notifyOffered === "boolean"
+        ? saved.notifyOffered
+        : defaults.notifyOffered,
     pluginNotify: Array.isArray(saved.pluginNotify)
       ? storedStrings(saved.pluginNotify)
       : defaults.pluginNotify,
@@ -320,6 +328,9 @@ export const preferences = {
   },
   setNotify(kind: NotifyKind, on: boolean) {
     store.setState({ notify: { ...store.getState().notify, [kind]: on } });
+  },
+  markNotifyOffered() {
+    store.setState({ notifyOffered: true });
   },
   dismissStarterPacks(nodeDid: string) {
     store.setState({
@@ -421,6 +432,7 @@ export const useHiddenAgents = () => usePreferences((p) => p.hiddenAgents);
 export const useNotifyKinds = () => usePreferences((p) => p.notify);
 /** the kinds this device is told about, for the notification owner */
 export const notifyKinds = () => store.getState().notify;
+export const notifyOffered = () => store.getState().notifyOffered;
 export const usePluginNotify = () => usePreferences((p) => p.pluginNotify);
 /** whether the person turned this plugin's kind on, on this device */
 export const pluginNotifyOn = (key: string, kind: string) =>

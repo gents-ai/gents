@@ -1,9 +1,10 @@
 import type { FleetStore } from "../../../hooks/fleetStore";
 import type { SelectionStore } from "../../../hooks/selectionStore";
 import { toast } from "sonner";
-import { flag, notifyKinds } from "@/preferences";
+import { flag, notifyKinds, notifyOffered, preferences } from "@/preferences";
 import { navigate, type Route } from "../router";
 import { changesBetween, type NotifyEvent, type NotifyKind } from "./events";
+import { notifyDue, turnOn } from "./permission";
 import { notifyPlatform, type Notice, type NotifyPlatform } from "./platform";
 
 /* what arrives together is told together: a quiet gap closes a burst, and
@@ -32,6 +33,12 @@ export type NotifyDeps = {
   offer: (offer: Offer, open: () => void) => void;
   /** calls `then` each time the window comes back to the front */
   onFocus: (then: () => void) => () => void;
+  /** whether this device already offered to turn notifications on */
+  offered: () => boolean;
+  markOffered: () => void;
+  /** offers in the app to turn the system's notifications on, saying what
+      was missed; only `turnOn` asks the system */
+  askOffer: (missed: Notice, turnOn: () => void) => void;
 };
 
 const defaults = (): NotifyDeps => ({
@@ -49,6 +56,16 @@ const defaults = (): NotifyDeps => ({
     window.addEventListener("focus", then);
     return () => window.removeEventListener("focus", then);
   },
+  offered: notifyOffered,
+  markOffered: () => preferences.markNotifyOffered(),
+  askOffer: (missed, turnOn) =>
+    void toast("Get notified when a session finishes?", {
+      id: "notify-permission-offer",
+      description: missed.title,
+      duration: Infinity,
+      action: { label: "Turn on", onClick: turnOn },
+      cancel: { label: "Not now", onClick: () => {} },
+    }),
 });
 
 const COUNTED: Record<NotifyKind, (n: number) => string> = {
@@ -99,7 +116,10 @@ export function noticesFor(
     what finished, failed, asked or arrived after it started, and tells the
     person while the window is in the background: never about the session
     on screen, never twice for one request or item, a burst as one notice
-    per kind, each kind as this device has it switched. */
+    per kind, each kind as this device has it switched. Before the system
+    was ever asked, what falls due is offered once, in the app, when the
+    person comes back, since a permission prompt raised from the background
+    is easily missed or refused. */
 export function watchNotifications(
   stores: { fleet: FleetStore; selection: SelectionStore },
   deps: NotifyDeps = defaults(),
@@ -110,7 +130,28 @@ export function watchNotifications(
   let queued: NotifyEvent[] = [];
   let first = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let missed: Notice | null = null;
   const teller = createTeller(deps);
+  const due = () =>
+    deps.platform
+      .permission()
+      .then((permission) =>
+        notifyDue(deps.platform.supported, permission, deps.offered()),
+      );
+  const stopOffering = deps.onFocus(() => {
+    const notice = missed;
+    missed = null;
+    if (!notice) return;
+    void due().then((now) => {
+      if (now !== "offer") return;
+      deps.markOffered();
+      deps.askOffer(notice, () =>
+        turnOn(deps.platform).catch((error: unknown) =>
+          console.warn("notifications not turned on", error),
+        ),
+      );
+    }, notShown);
+  });
 
   const onScreen = (e: NotifyEvent) => {
     if (!e.session || !deps.visible()) return false;
@@ -123,10 +164,13 @@ export function watchNotifications(
     const events = queued;
     queued = [];
     if (deps.focused()) return;
-    for (const notice of noticesFor(events))
-      void teller
-        .tell(notice)
-        .catch((error: unknown) => console.warn("notification not shown", error));
+    const notices = noticesFor(events);
+    if (notices.length === 0) return;
+    void due().then((now) => {
+      if (now === "offer") missed = notices[0]!;
+      if (now !== "tell") return;
+      for (const notice of notices) void teller.tell(notice).catch(notShown);
+    }, notShown);
   };
 
   const unsubscribe = stores.fleet.subscribe((next) => {
@@ -150,9 +194,12 @@ export function watchNotifications(
   return () => {
     unsubscribe();
     teller.stop();
+    stopOffering();
     if (timer) clearTimeout(timer);
   };
 }
+
+const notShown = (error: unknown) => console.warn("notification not shown", error);
 
 /** Hands notices to the system, and opens what one is about when it is
     clicked. Where a click isn't reported, coming back to the window soon
