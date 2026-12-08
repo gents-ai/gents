@@ -158,8 +158,8 @@ pub use tools::{load_agent_context_and_tools_in_txn, load_agent_tools_in_txn};
 pub use tools::{write_tools_document, write_tools_document_in_txn, ToolsWriteError};
 pub use tools::{
     AgentTools, BashTools, BuiltInTools, CliTool, DatastoreTools, FileTools, HostTools,
-    IntegrationTools, LspTools, PluginToolRef, RemoteServiceTools, RemoteToolStyle, RemoteTools,
-    SelfConfigTools, Tools,
+    IntegrationTools, LspTools, MemoryRecall, PluginToolRef, RemoteServiceTools, RemoteToolStyle,
+    RemoteTools, SelfConfigTools, Tools,
 };
 pub use write_tool::{
     is_reserved_builtin_tool_name, runtime_filled_refusal, OutputObligationDecision, WriteToolDecl,
