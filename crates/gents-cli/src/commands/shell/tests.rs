@@ -7,6 +7,7 @@ use axum::extract::State;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
+use gents_observe::client_projection::observe::change_subscription;
 use gents_pack::pack::PackChangeError;
 use gents_pack::plugin::authority::GrantError;
 use gents_protocol::output::MessageRole;
@@ -38,6 +39,9 @@ use crate::commands::eval::testing::test_runtime_handle;
 pub(super) const WAIT: Duration = Duration::from_secs(10);
 /// Long enough for a read that would come, short enough to keep a test quick.
 const SHORT_WAIT: Duration = Duration::from_secs(1);
+
+/// A root only a read of the whole node reads.
+const NODE_READ: &str = "DatastoreToolSurface";
 
 /// The fixture runtime the nodes here run as.
 pub(super) const OWNER: &str = gents_session::test_support::lineage_fixtures::FIXTURE_DID;
@@ -650,6 +654,8 @@ struct Shared {
     streams: Mutex<Vec<(String, Chunks)>>,
     /// While true, every query the script answers waits before it is answered.
     held: watch::Sender<bool>,
+    /// While true, every read of the whole node waits before it is answered.
+    node_reads_held: watch::Sender<bool>,
 }
 
 /// A node's GraphQL as the shell reaches it, with each subscription held here, so a test sends
@@ -676,6 +682,7 @@ impl FakeGraphql {
             queries: watch::channel(Vec::new()).0,
             streams: Mutex::default(),
             held: watch::channel(false).0,
+            node_reads_held: watch::channel(false).0,
         });
         let app = Router::new().fallback(serve).with_state(shared.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
@@ -726,23 +733,52 @@ impl FakeGraphql {
 
     /// One `next` event on the chat's subscription to `collection`.
     fn chat_changed(&self, collection: &str) {
-        self.next_event(&source::chat_document(collection, OWNER), collection);
+        self.next_event(&change_subscription(collection, Some(OWNER)), collection);
+    }
+
+    /// One `next` event on the chat's subscription to `collection` that names the scope of
+    /// `session`, as a session's or an untriggered request's change does.
+    fn scope_changed(&self, collection: &str, session: &str, requester: &str) {
+        let row = json!({
+            "_docID": "bae-1", "_deleted": false, "session_id": session, "requester_did": requester,
+        });
+        let document = change_subscription(collection, Some(OWNER));
+        self.send_next(&document, collection, row);
     }
 
     fn next_event(&self, document: &str, collection: &str) {
-        let event = format!(
-            "event: next\ndata: {{\"data\":{{\"{collection}\":[{{\"_docID\":\"bae-1\"}}]}}}}\n\n"
-        );
+        self.send_next(document, collection, json!({"_docID": "bae-1"}));
+    }
+
+    fn send_next(&self, document: &str, collection: &str, row: Value) {
+        let mut data = serde_json::Map::new();
+        data.insert(collection.to_string(), json!([row]));
+        let event = format!("event: next\ndata: {}\n\n", json!({ "data": data }));
         let streams = self.shared.streams.lock().unwrap();
         for (_, stream) in streams.iter().filter(|(query, _)| query == document) {
             stream.send(Ok(Bytes::from(event.clone()))).unwrap();
         }
     }
 
+    /// Holds every read of the whole node until `hold_node_reads(false)`, as a node with many
+    /// sessions would, and answers every other request.
+    fn hold_node_reads(&self, held: bool) {
+        self.shared.node_reads_held.send_replace(held);
+    }
+
+    /// The reads of the whole node posted so far.
+    fn node_reads(&self) -> usize {
+        let queries = self.queries();
+        queries
+            .iter()
+            .filter(|query| query.contains(NODE_READ))
+            .count()
+    }
+
     /// Ends the chat's subscription to `collection` at its bearer's expiry, as the runtime
     /// does, so the shell subscribes again.
     fn chat_expired(&self, collection: &str) {
-        let document = source::chat_document(collection, OWNER);
+        let document = change_subscription(collection, Some(OWNER));
         let event = "event: gents-end\ndata: {\"reason\":\"expired\"}\n\n";
         let streams = self.shared.streams.lock().unwrap();
         for (_, stream) in streams.iter().filter(|(query, _)| *query == document) {
@@ -780,7 +816,7 @@ impl FakeGraphql {
 fn is_chat(document: &str) -> bool {
     source::CHAT
         .iter()
-        .any(|collection| document == source::chat_document(collection, OWNER))
+        .any(|collection| document == change_subscription(collection, Some(OWNER)))
 }
 
 fn is_work(document: &str) -> bool {
@@ -815,6 +851,10 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
             });
             let body = Body::from_stream(events);
             return ([(header::CONTENT_TYPE, "text/event-stream")], body).into_response();
+        }
+        if query.contains(NODE_READ) {
+            let mut held = shared.node_reads_held.subscribe();
+            let _ = held.wait_for(|held| !held).await;
         }
         if let Some(answer) = (shared.script)(&query) {
             let mut held = shared.held.subscribe();
@@ -2062,6 +2102,117 @@ async fn a_reply_streams_as_deltas() {
     let turn_ended = |update: &Update| matches!(update, Update::TurnEnded { .. });
     let read = shell.until(turn_ended).await;
     assert_eq!(read.last(), Some(&done));
+}
+
+fn lists(update: &Update, session: &str) -> bool {
+    matches!(update, Update::Sessions(sessions) if sessions.iter().any(|listed| listed.id == session))
+}
+
+/// A session's change names its scope, so the list shows a new session from a read of that
+/// scope alone, while a read of the whole node is held.
+#[tokio::test]
+async fn a_new_sessions_change_lists_it_from_its_scope() {
+    let fake = FakeGraphql::start(ChatNode::new().await, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+
+    fake.hold_node_reads(true);
+    fake.node.session("s2", "a").await;
+    fake.node.request("s2", "t2", "pending").await;
+    fake.scope_changed("AgentSession", "s2", OWNER);
+
+    shell.until(|update| lists(update, "s2")).await;
+    fake.hold_node_reads(false);
+}
+
+/// A change that names no scope still reads the whole node, and the list shows what it read.
+#[tokio::test]
+async fn an_unscoped_change_still_reads_the_node() {
+    let fake = FakeGraphql::start(ChatNode::new().await, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+
+    fake.hold_node_reads(true);
+    let read = fake.node_reads();
+    fake.node.session("s3", "a").await;
+    fake.node.request("s3", "t3", "pending").await;
+    fake.chat_changed("AgentSession");
+    fake.posted(NODE_READ, read + 1).await;
+
+    fake.hold_node_reads(false);
+    shell.until(|update| lists(update, "s3")).await;
+}
+
+/// A scope holding a trigger-caused request does not derive from a read of the scope alone, so
+/// a change in it reads the whole node before the turn it ends is told.
+#[tokio::test]
+async fn a_scope_holding_a_trigger_caused_request_is_read_with_the_node() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let caused = r#"content: "work", caused_by_trigger_id: "trigger""#;
+    node.request_with("s1", "t0", "pending", caused).await;
+    let running = node.request("s1", "t1", "processing").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    open(&shell, "s1");
+    shell.until(|update| is_rows_of(update, "s1")).await;
+
+    fake.hold_node_reads(true);
+    let read = fake.node_reads();
+    let completed = r#"lifecycle_state: "completed""#;
+    fake.node.update(&running, completed).await;
+    fake.scope_changed("AgentRequest", "s1", OWNER);
+    fake.posted(NODE_READ, read + 1).await;
+
+    fake.hold_node_reads(false);
+    let turn_ended = |update: &Update| matches!(update, Update::TurnEnded { .. });
+    let read = shell.until(turn_ended).await;
+    assert_eq!(read.last(), Some(&ended("s1", "t1")));
+}
+
+/// A sent turn's own line, reply and end are read from its session's scope and transcript, so
+/// they are told while a read of the whole node is held.
+#[tokio::test]
+async fn a_sent_turn_shows_its_lines_without_a_node_read() {
+    let fake = FakeGraphql::start(ChatNode::new().await, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+
+    shell.intend(send(0, None, &did("a"), "hi"));
+    let Update::Started { session, .. } = shell.next().await else {
+        panic!("Started first");
+    };
+    let started = shell.next().await;
+    let request = sent_in(&fake.node, &session).await;
+    assert_eq!(started, turn(&session, &request.request_id));
+    let requester = request.requester_did.clone().unwrap();
+    let changed = |collection| fake.scope_changed(collection, &session, &requester);
+    changed("AgentSession");
+    changed("AgentRequest");
+    first_send_rereads(&shell, &session).await;
+
+    fake.hold_node_reads(true);
+    fake.node.update(&request, &claimed(&request)).await;
+    changed("AgentRequest");
+    fake.node.text(&request, 0, MessageRole::User, "hi").await;
+    fake.chat_changed("AgentMessage");
+    fake.chat_changed("AgentOutputSegment");
+    let said = item(&session, line("hi", Tone::You, "m0"));
+    assert_eq!(shell.until(is_item).await.last(), Some(&said));
+
+    fake.node.flush(&request, 0, "Hel").await;
+    fake.chat_changed("AgentOutputSegment");
+    let first = item(&session, line("Hel", Tone::Reply, "m1"));
+    assert_eq!(shell.until(is_item).await.last(), Some(&first));
+
+    let completed = r#"lifecycle_state: "completed""#;
+    fake.node.update(&request, completed).await;
+    changed("AgentRequest");
+    let turn_ended = |update: &Update| matches!(update, Update::TurnEnded { .. });
+    let read = shell.until(turn_ended).await;
+    assert_eq!(read.last(), Some(&ended(&session, &request.request_id)));
+    fake.hold_node_reads(false);
 }
 
 fn interrupt(session: &str, turn: &str) -> Intent {
@@ -3790,7 +3941,7 @@ async fn a_reply_refused_while_its_feed_renews_is_still_told() {
     *refused.lock().unwrap() = Some(doc.to_string());
 
     fake.chat_expired("AgentRequest");
-    let requests = source::chat_document("AgentRequest", OWNER);
+    let requests = change_subscription("AgentRequest", Some(OWNER));
     fake.posted(&requests, 2).await;
 
     let told = shell

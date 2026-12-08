@@ -7,10 +7,13 @@ use chrono::{DateTime, Local, Utc};
 use gents_observe::client_file_review::tool_file_changes_on;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView};
 use gents_observe::client_projection::canonical_output::CanonicalLiveText;
-use gents_observe::client_projection::observe::{ObservedStore, ObservedStores};
+use gents_observe::client_projection::observe::{
+    change_subscription, requeue, reread, settle_collection_reload, CollectionSettlement,
+    ObservedStore, ObservedStores, ObserverMetrics, Requeue, Reread,
+};
 use gents_observe::client_projection::query::{
-    load_node_snapshot_on, load_session_compaction_entries_on, load_session_live_text_on,
-    load_session_transcript_window_on, TranscriptWindow,
+    load_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
+    load_session_live_text_on, load_session_transcript_window_on, PartialRead, TranscriptWindow,
 };
 use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
@@ -32,7 +35,6 @@ use gents_shell::source::{
     MenuAct, NodeAct, NodeRef, PackAct, Prompt, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
-use gents_store::graphql::escape_graphql_string;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -139,7 +141,8 @@ pub(super) async fn run(
     // The node replays nothing, so the feed is open before the first read.
     let mut failed = None;
     for collection in CHAT {
-        let changes = watch(&work, &chat_document(collection, &source.principal), true).await;
+        let document = change_subscription(collection, Some(&source.principal));
+        let changes = watch(&work, &document, true).await;
         if let Some(error) = source.chat_watched(collection, changes) {
             failed.get_or_insert(error);
         }
@@ -267,7 +270,7 @@ struct AgentsRead {
 /// A runtime publishes which agents can run a little after their configuration changes, so
 /// its readiness is watched as the chat's documents are: each event is a hint to read again.
 async fn read_agents(work: Work, node: &str, subscribe: bool) -> AgentsRead {
-    let document = chat_document("NodeReadiness", node);
+    let document = change_subscription("NodeReadiness", Some(node));
     let changes = watch(&work, &document, subscribe).await;
     let read = runnable(&work.access(), node).await;
     AgentsRead { changes, read }
@@ -310,27 +313,27 @@ pub(super) const CHAT: [&str; 6] = [
     "InferenceCall",
 ];
 
-pub(super) fn chat_document(collection: &str, node: &str) -> String {
-    let node = escape_graphql_string(node);
-    format!(
-        r#"subscription {{ {collection}(filter: {{ node_did: {{ _eq: "{node}" }} }}) {{ _docID }} }}"#
-    )
-}
-
-/// What a change to `collection` makes stale: requests and sessions change the list, the
-/// running turns and the subagents, messages and tool calls the transcripts, and inference calls the context meter. A running
-/// turn's live text is read on every change.
-fn stale(collection: &str) -> Stale {
+/// What a change to `collection` on `node` makes stale: a request's or a session's `change`
+/// the scopes it names, which hold the list, the running turns and the subagents, or the whole
+/// node when it names none or the feed was renewed; messages and tool calls the transcripts, and
+/// inference calls the context meter. A running turn's live text is read on every change.
+fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
     match collection {
-        "AgentRequest" | "AgentSession" => Stale {
-            sessions: true,
-            transcripts: false,
-            context: false,
-        },
+        "AgentRequest" | "AgentSession" => {
+            match change.map(|change| reread(node, collection, change)) {
+                Some(Ok(Reread::Partial(scopes))) => Stale {
+                    scopes,
+                    ..Default::default()
+                },
+                _ => Stale {
+                    node: true,
+                    ..Default::default()
+                },
+            }
+        }
         "AgentMessage" | "AgentToolCall" => Stale {
-            sessions: false,
             transcripts: true,
-            context: false,
+            ..Default::default()
         },
         "InferenceCall" => Stale {
             context: true,
@@ -340,20 +343,27 @@ fn stale(collection: &str) -> Stale {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 struct Stale {
-    sessions: bool,
+    /// The whole node, whose read takes every scope with it.
+    node: bool,
+    scopes: PartialRead,
     transcripts: bool,
     context: bool,
 }
 
 impl Stale {
-    fn and(self, other: Stale) -> Stale {
-        Stale {
-            sessions: self.sessions || other.sessions,
-            transcripts: self.transcripts || other.transcripts,
-            context: self.context || other.context,
-        }
+    fn and(mut self, other: Stale) -> Stale {
+        self.node |= other.node;
+        self.scopes.extend(other.scopes);
+        self.transcripts |= other.transcripts;
+        self.context |= other.context;
+        self
+    }
+
+    /// Whether the sessions, the running turns and the subagents are read.
+    fn sessions(&self) -> bool {
+        self.node || !self.scopes.is_empty()
     }
 }
 
@@ -370,7 +380,8 @@ enum Feed {
 }
 
 enum Watched {
-    Changed(Feed),
+    /// With the change the feed delivered.
+    Changed(Feed, Value),
     /// With the error, when the stream broke rather than closed.
     Ended(Feed, Option<String>),
     /// The subscription's bearer is due for renewal: subscribe again and reread.
@@ -504,8 +515,8 @@ async fn forward(mut changes: Changes, feed: Feed, watching: mpsc::UnboundedSend
     let ended = loop {
         tokio::select! {
             change = changes.recv() => match change {
-                Ok(Some(_)) => {
-                    let _ = watching.send(Watched::Changed(feed));
+                Ok(Some(change)) => {
+                    let _ = watching.send(Watched::Changed(feed, change));
                 }
                 Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => {
                     let _ = watching.send(Watched::Renew(feed));
@@ -538,8 +549,10 @@ type Edits = RapidHashMap<String, Option<Vec<Change>>>;
 struct ChatRead {
     /// The chat subscriptions it opened first, those that were not live.
     changes: Vec<(&'static str, Option<Result<Changes, String>>)>,
-    /// The node's sessions and requests, when they were stale.
-    store: Option<Result<ClientStore, String>>,
+    /// The whole node's read, published, when it was stale.
+    node: Option<Result<(), String>>,
+    /// The stale scopes' read and how it settled, when the node was not stale.
+    scopes: Option<(PartialRead, CollectionSettlement)>,
     sessions: Vec<SessionRead>,
 }
 
@@ -571,32 +584,47 @@ async fn read_chat(
     node: String,
     stale: Stale,
     subscribe: Vec<&'static str>,
-    observed: Arc<ClientStore>,
+    store: Arc<ObservedStore>,
     asking: Vec<Asking>,
     edits: Edits,
 ) -> ChatRead {
     let mut changes = Vec::with_capacity(subscribe.len());
     for collection in subscribe {
-        let document = chat_document(collection, &node);
+        let document = change_subscription(collection, Some(&node));
         changes.push((collection, watch(&work, &document, true).await));
     }
     let access = work.access();
-    let store = match stale.sessions {
+    let read_node = match stale.node {
         true => Some(load_node_snapshot_on(&access, &node).await),
         false => None,
     };
-    let store = store.map(|read| read.map_err(|error| format!("{error:#}")));
-    let observed = match &store {
-        Some(Ok(store)) => store,
-        _ => observed.as_ref(),
+    let read_node = read_node.map(|read| match read {
+        Ok(read) => {
+            store.replace_snapshot(read);
+            Ok(())
+        }
+        Err(error) => Err(format!("{error:#}")),
+    });
+    let scopes = match stale.node || stale.scopes.is_empty() {
+        true => None,
+        false => {
+            let captured = store.capture_read();
+            let read = load_partial_read_on(&access, &node, &stale.scopes).await;
+            let metrics = ObserverMetrics::default();
+            let scopes = stale.scopes.clone();
+            let settled = settle_collection_reload(&store, &captured, scopes, read, &metrics);
+            Some((stale.scopes.clone(), settled))
+        }
     };
+    let observed = store.snapshot();
     let mut sessions = Vec::with_capacity(asking.len());
     for asked in asking {
-        sessions.push(read_session(&access, &node, observed, asked, stale, &edits).await);
+        sessions.push(read_session(&access, &node, &observed, asked, &stale, &edits).await);
     }
     ChatRead {
         changes,
-        store,
+        node: read_node,
+        scopes,
         sessions,
     }
 }
@@ -608,7 +636,7 @@ async fn read_session(
     node: &str,
     observed: &ClientStore,
     asked: Asking,
-    stale: Stale,
+    stale: &Stale,
     edits: &Edits,
 ) -> SessionRead {
     let Asking {
@@ -662,7 +690,7 @@ async fn read_session(
         );
         shown.unwrap_or_default()
     });
-    let children = match stale.sessions {
+    let children = match stale.sessions() {
         true => {
             let scope = SessionScope {
                 node_did: node.to_string(),
@@ -1781,9 +1809,9 @@ impl Source {
 
     fn watched(&mut self, event: Watched) {
         match event {
-            Watched::Changed(Feed::Work) => self.reread_work(),
-            Watched::Changed(Feed::Mailbox) => self.reread_prompts(),
-            Watched::Changed(Feed::Chat(collection)) => {
+            Watched::Changed(Feed::Work, _) => self.reread_work(),
+            Watched::Changed(Feed::Mailbox, _) => self.reread_prompts(),
+            Watched::Changed(Feed::Chat(collection), change) => {
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
                 if matches!(collection, "AgentRequest" | "AgentSession") {
@@ -1797,7 +1825,7 @@ impl Source {
                 if collection == "AgentRequest" {
                     self.reread_replies();
                 }
-                self.reread_chat(stale(collection));
+                self.reread_chat(stale(&self.principal, collection, Some(&change)));
             }
             Watched::Ended(Feed::Work, error) => {
                 self.live = false;
@@ -1817,7 +1845,7 @@ impl Source {
                 self.readiness_live = false;
                 self.reread_agents();
             }
-            Watched::Changed(Feed::Readiness) | Watched::Configured => self.reread_agents(),
+            Watched::Changed(Feed::Readiness, _) | Watched::Configured => self.reread_agents(),
             Watched::Agents(read) => self.agents_read(*read),
             // The loop ends the source on it: the shell has no chat without its feed.
             Watched::Ended(Feed::Chat(collection), _) => {
@@ -1833,7 +1861,7 @@ impl Source {
             }
             Watched::Renew(Feed::Chat(collection)) => {
                 self.chat_live.remove(collection);
-                self.reread_chat(stale(collection));
+                self.reread_chat(stale(&self.principal, collection, None));
             }
             Watched::Read(read) => self.landed(*read),
             Watched::Asked(asked) => self.asked(*asked),
@@ -2019,7 +2047,7 @@ impl Source {
             return;
         };
         if self.chatting {
-            self.chat_again = Some(self.chat_again.unwrap_or_default().and(stale));
+            self.chat_again = Some(self.chat_again.take().unwrap_or_default().and(stale));
             return;
         }
         self.chatting = true;
@@ -2034,10 +2062,10 @@ impl Source {
             next: chat.next,
         });
         let asking = asking.collect();
-        let (node, observed) = (self.principal.clone(), self.store.snapshot());
+        let (node, store) = (self.principal.clone(), self.store.clone());
         let (edits, done) = (self.edits.clone(), self.watching.clone());
         self.spawn(async move {
-            let read = read_chat(work, node, stale, subscribe, observed, asking, edits).await;
+            let read = read_chat(work, node, stale, subscribe, store, asking, edits).await;
             let _ = done.send(Watched::Chatted(Box::new(read)));
         });
     }
@@ -2053,18 +2081,38 @@ impl Source {
         if let Some(error) = failed {
             self.tell(Update::Notice(chat_not_live(&error)));
         }
-        match read.store {
-            Some(Ok(store)) => {
-                self.store.replace_snapshot(store);
-                self.tell_sessions();
-                self.tell_mailbox();
-                self.tell_turns();
+        let settled = read.scopes.as_ref().map(|(_, settled)| *settled);
+        let published = match read.node {
+            Some(Ok(())) => true,
+            Some(Err(error)) => {
+                self.tell(Update::Notice(error));
+                false
             }
-            Some(Err(error)) => self.tell(Update::Notice(error)),
-            None => {}
+            None => settled == Some(CollectionSettlement::Published),
+        };
+        if published {
+            self.tell_sessions();
+            self.tell_mailbox();
+            self.tell_turns();
         }
         for session in read.sessions {
             self.chatted_session(session);
+        }
+        if let Some((scopes, settled)) = read.scopes {
+            let again = match requeue(settled) {
+                Requeue::Nothing => None,
+                Requeue::Parts => Some(Stale {
+                    scopes,
+                    ..Default::default()
+                }),
+                Requeue::Node => Some(Stale {
+                    node: true,
+                    ..Default::default()
+                }),
+            };
+            if let Some(again) = again {
+                self.chat_again = Some(self.chat_again.take().unwrap_or_default().and(again));
+            }
         }
         if let Some(stale) = self.chat_again.take() {
             self.reread_chat(stale);
@@ -2243,9 +2291,18 @@ impl Source {
             return;
         };
         let access = work.access();
+        let captured = self.store.capture_read();
         match load_node_snapshot_on(&access, &self.principal).await {
             Ok(store) => {
-                self.store.replace_snapshot(store);
+                if !self
+                    .store
+                    .replace_reloaded_snapshot_at_read(&captured, store)
+                {
+                    self.reread_chat(Stale {
+                        node: true,
+                        ..Default::default()
+                    });
+                }
             }
             Err(error) => return self.tell(Update::Notice(format!("{error:#}"))),
         }
@@ -2265,12 +2322,13 @@ impl Source {
             next: 0,
         };
         let every = Stale {
-            context: true,
-            sessions: true,
+            node: true,
             transcripts: true,
+            context: true,
+            ..Default::default()
         };
         let node = &self.principal;
-        let read = read_session(&access, node, &observed, asked, every, &self.edits).await;
+        let read = read_session(&access, node, &observed, asked, &every, &self.edits).await;
         let transcript = match read.transcript {
             Some(Ok(transcript)) => transcript,
             Some(Err(error)) => return self.tell(Update::Notice(error)),
