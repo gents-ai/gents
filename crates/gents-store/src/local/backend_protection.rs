@@ -195,26 +195,6 @@ fn node_did(node: &Arc<dyn NodeIdentity>) -> Result<String> {
     Ok(did.to_owned())
 }
 
-fn follower_scope(
-    anchor: &document_acp::VeraDeploymentAnchor,
-    registration: &serde_json::Value,
-    node_did: &str,
-) -> Result<crate::schema::catalog::SharedTransportHome> {
-    let device = identity::Did::new(node_did).map_err(|_| BackendProtectionError::WrongNode)?;
-    let device_node = crate::config_client::verified_publisher_node(
-        registration.clone(),
-        &device,
-        &anchor.account,
-    )
-    .map_err(|error| BackendProtectionError::Schema(error.into()))?;
-    Ok(crate::schema::catalog::SharedTransportHome {
-        account: anchor.account.clone(),
-        group: anchor.group.clone(),
-        host_node: anchor.host_node.clone(),
-        device_node,
-    })
-}
-
 /// Builds the node over the store at `data`, whose lock the caller holds,
 /// once the engine of any node it built there before has released the
 /// directory (`home::wait_for_engine_release`).
@@ -252,11 +232,6 @@ pub async fn build_configured(
                     | VeraConnection::ExternalFollower {
                         anchor,
                         device_registration: Some(evidence),
-                        ..
-                    }
-                    | VeraConnection::EmbeddedBackup {
-                        anchor,
-                        device_registration: evidence,
                         ..
                     },
                     Some(scope),
@@ -464,8 +439,7 @@ impl<'a> FreshBackendStore<'a> {
             let mut deployment = document_acp::created(&node, document_acp, connection)?;
             grant_node_runtime(&node, nac_owner, &did).await?;
             if let document_acp::VeraConnection::Follower { anchor, .. }
-            | document_acp::VeraConnection::ExternalFollower { anchor, .. }
-            | document_acp::VeraConnection::EmbeddedBackup { anchor, .. } = connection
+            | document_acp::VeraConnection::ExternalFollower { anchor, .. } = connection
             {
                 require_device_group(&node, &did, &anchor.account).await?;
             }
@@ -498,21 +472,20 @@ impl<'a> FreshBackendStore<'a> {
                             ..
                         },
                         None,
-                    ) => follower_scope(
-                        anchor,
-                        device_registration
-                            .as_ref()
-                            .ok_or(BackendProtectionError::MissingPublisherNode)?,
-                        &did,
-                    )?,
-                    (
-                        document_acp::VeraConnection::EmbeddedBackup {
-                            anchor,
-                            device_registration,
-                            ..
-                        },
-                        None,
-                    ) => follower_scope(anchor, device_registration, &did)?,
+                    ) => crate::schema::catalog::SharedTransportHome {
+                        account: anchor.account.clone(),
+                        group: anchor.group.clone(),
+                        host_node: anchor.host_node.clone(),
+                        device_node: crate::config_client::verified_publisher_node(
+                            device_registration
+                                .clone()
+                                .ok_or(BackendProtectionError::MissingPublisherNode)?,
+                            &identity::Did::new(&did)
+                                .map_err(|_| BackendProtectionError::WrongNode)?,
+                            &anchor.account,
+                        )
+                        .map_err(|error| BackendProtectionError::Schema(error.into()))?,
+                    },
                     _ => return Err(BackendProtectionError::InvalidProvenance),
                 };
                 deployment

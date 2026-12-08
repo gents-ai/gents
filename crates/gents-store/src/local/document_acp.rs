@@ -11,34 +11,12 @@ use crate::local::home::{StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND};
 use crate::local::store_key::StoreKey;
 
 #[cfg(feature = "vera")]
-pub mod device_transport;
-#[cfg(feature = "vera")]
 mod embedded_vera;
 mod enrollment;
 mod external_vera;
-#[cfg(feature = "vera")]
-pub mod host_switching;
 mod http_edge;
 #[cfg(feature = "vera")]
-pub mod live_pairing;
-#[cfg(feature = "vera")]
-mod promoted_start;
-#[cfg(feature = "vera")]
 pub mod sealed_bulletin;
-#[cfg(feature = "vera")]
-mod transport_pin;
-#[cfg(feature = "vera")]
-pub use transport_pin::{
-    export_retired_transport_proof, install_transport_pin, prepare_transport_pin,
-};
-#[cfg(feature = "vera")]
-mod transport_staging;
-#[cfg(feature = "vera")]
-pub use transport_staging::{stage_backup_validator_transport_key, StagedValidatorTransportKey};
-#[cfg(feature = "vera")]
-mod voter_staging;
-#[cfg(feature = "vera")]
-pub use voter_staging::{install_backup_device_proof, stage_backup_voter_key};
 #[cfg(test)]
 mod tests;
 
@@ -185,8 +163,6 @@ pub enum VeraConnection {
     Host {
         account: identity::Did,
         port: std::num::NonZeroU16,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        peer_port: Option<std::num::NonZeroU16>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sealed_bulletin: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -196,14 +172,6 @@ pub enum VeraConnection {
         port: std::num::NonZeroU16,
         anchor: VeraDeploymentAnchor,
         device_registration: Option<serde_json::Value>,
-    },
-    EmbeddedBackup {
-        anchor: VeraDeploymentAnchor,
-        backup: Box<VeraBackup>,
-        device_registration: serde_json::Value,
-        /// Local RPC listener available when this device takes over.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rpc_listen: Option<std::net::SocketAddr>,
     },
     ExternalHost {
         #[serde(
@@ -228,60 +196,6 @@ pub enum VeraConnection {
     },
 }
 
-/// Public information returned by the shared home's pairing exchange.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VeraBackup {
-    pub record: Vec<u8>,
-    pub active: std::net::SocketAddr,
-    pub listen: std::net::SocketAddr,
-    pub peers: Vec<VeraBackupPeer>,
-    pub proof_rpc: String,
-    pub device: [u8; 32],
-    pub admission: u64,
-    pub evidence: serde_json::Value,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VeraBackupPeer {
-    pub key: [u8; 32],
-    pub address: std::net::SocketAddr,
-}
-
-impl VeraBackup {
-    fn validate(&self, anchor: &VeraDeploymentAnchor) -> Result<()> {
-        anchor.validate()?;
-        parse_rpc_url(&self.proof_rpc)?;
-        if self.record.is_empty()
-            || !self.evidence.is_object()
-            || self.active.port() == 0
-            || self.active.ip().is_unspecified()
-            || self
-                .peers
-                .iter()
-                .any(|peer| peer.address.port() == 0 || peer.address.ip().is_unspecified())
-        {
-            return Err(DocumentAcpError::BackupRecord);
-        }
-        Ok(())
-    }
-}
-
-/// Validate a locally selected listener before storing it in the home.
-pub fn validate_takeover_rpc(address: std::net::SocketAddr) -> Result<()> {
-    let ip = address.ip();
-    if address.port() == 0
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || ip == std::net::Ipv4Addr::BROADCAST
-        || matches!(address, std::net::SocketAddr::V6(address) if address.scope_id() != 0 || address.flowinfo() != 0)
-    {
-        return Err(DocumentAcpError::TakeoverRpcAddress(address));
-    }
-    Ok(())
-}
-
 impl Default for VeraConnection {
     fn default() -> Self {
         Self::Solo {
@@ -304,18 +218,15 @@ impl VeraConnection {
     }
 
     pub fn is_follower(&self) -> bool {
-        matches!(
-            self,
-            Self::Follower { .. } | Self::ExternalFollower { .. } | Self::EmbeddedBackup { .. }
-        )
+        matches!(self, Self::Follower { .. } | Self::ExternalFollower { .. })
     }
 
     pub fn shared_account(&self) -> Option<&identity::Did> {
         match self {
             Self::Host { account, .. } | Self::ExternalHost { account, .. } => Some(account),
-            Self::Follower { anchor, .. }
-            | Self::ExternalFollower { anchor, .. }
-            | Self::EmbeddedBackup { anchor, .. } => Some(&anchor.account),
+            Self::Follower { anchor, .. } | Self::ExternalFollower { anchor, .. } => {
+                Some(&anchor.account)
+            }
             Self::Solo { .. } => None,
         }
     }
@@ -325,10 +236,7 @@ impl VeraConnection {
             Self::ExternalHost { rpc_urls, .. } | Self::ExternalFollower { rpc_urls, .. } => {
                 Some(rpc_urls)
             }
-            Self::Solo { .. }
-            | Self::Host { .. }
-            | Self::Follower { .. }
-            | Self::EmbeddedBackup { .. } => None,
+            Self::Solo { .. } | Self::Host { .. } | Self::Follower { .. } => None,
         }
     }
 
@@ -336,20 +244,6 @@ impl VeraConnection {
         match self {
             Self::Solo { .. } | Self::Host { .. } => Ok(()),
             Self::Follower { anchor, .. } => anchor.validate(),
-            Self::EmbeddedBackup {
-                anchor,
-                backup,
-                rpc_listen,
-                ..
-            } => {
-                if let Some(address) = rpc_listen {
-                    validate_takeover_rpc(*address)?;
-                    if *address == backup.listen {
-                        return Err(DocumentAcpError::TakeoverRpcAddress(*address));
-                    }
-                }
-                backup.validate(anchor)
-            }
             Self::ExternalHost {
                 rpc_urls,
                 deployment,
@@ -422,28 +316,6 @@ pub enum DocumentAcpError {
     SealedBulletinRequiresVera,
     #[error("hybrid transport requires a fresh embedded Vera home")]
     HybridTransportRequiresVera,
-    #[error("invalid Vera backup record or peer settings")]
-    BackupRecord,
-    #[error("Vera takeover RPC address {0} must be a separate, concrete unicast listener")]
-    TakeoverRpcAddress(std::net::SocketAddr),
-    #[cfg(feature = "vera")]
-    #[error("could not verify the Vera backup's finality checkpoint: {reason}")]
-    BackupFinality { reason: String },
-    #[cfg(feature = "vera")]
-    #[error("opening the home device's Vera backup credentials")]
-    BackupCredentials(#[source] device_transport::DeviceTransportError),
-    #[cfg(feature = "vera")]
-    #[error("opening the backup's staged Vera validator transport key")]
-    BackupValidatorTransport(#[source] Box<dyn std::error::Error + Send + Sync>),
-    #[cfg(feature = "vera")]
-    #[error("opening the original host's Vera switching mode")]
-    HostSwitching(#[source] Box<dyn std::error::Error + Send + Sync>),
-    #[cfg(feature = "vera")]
-    #[error("recovering the promoted Vera device from its recorded term")]
-    PromotedRecovery(#[source] Box<dyn std::error::Error + Send + Sync>),
-    #[cfg(feature = "vera")]
-    #[error("the Vera admission does not register this Node for the shared account")]
-    BackupRegistration(#[source] Box<crate::config_client::ConfigClientError>),
     #[error("this version of Gents cannot open this home; update Gents on this device")]
     Unavailable,
     #[error(
@@ -511,13 +383,6 @@ impl DocumentAcpError {
 
     pub(crate) fn refusal(&self) -> Option<IncompatibleStoreKind> {
         match self {
-            #[cfg(feature = "vera")]
-            Self::BackupCredentials(_)
-            | Self::BackupValidatorTransport(_)
-            | Self::BackupRegistration(_)
-            | Self::BackupFinality { .. }
-            | Self::HostSwitching(_)
-            | Self::PromotedRecovery(_) => None,
             Self::DeploymentDiffers { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
@@ -525,8 +390,6 @@ impl DocumentAcpError {
             Self::ShareRequiresVera
             | Self::SealedBulletinRequiresVera
             | Self::HybridTransportRequiresVera
-            | Self::BackupRecord
-            | Self::TakeoverRpcAddress(_)
             | Self::Switch { .. }
             | Self::Unavailable
             | Self::NodeKeyCannotSign { .. }
@@ -892,7 +755,6 @@ pub(super) fn policy_ids_for_connection(
         Some(
             VeraConnection::Host { .. }
             | VeraConnection::Follower { .. }
-            | VeraConnection::EmbeddedBackup { .. }
             | VeraConnection::ExternalHost { .. }
             | VeraConnection::ExternalFollower { .. },
         ) => HomePolicyIds::embedded_vera_transport_v2(),
@@ -945,16 +807,6 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
                 | VeraConnection::ExternalFollower { .. }
         );
         let (key, matches) = match connection {
-            VeraConnection::EmbeddedBackup { anchor, .. } => {
-                let trust = hosted?;
-                let hosted_node = node.embedded_vera()?;
-                (
-                    &anchor.consensus_key,
-                    hosted_node.genesis_id() == anchor.genesis_id
-                        && trust.chain_id == anchor.deployment
-                        && trust.consensus_key == anchor.consensus_key,
-                )
-            }
             VeraConnection::Follower { anchor, .. }
             | VeraConnection::ExternalFollower { anchor, .. } => {
                 use acp::RemotePolicies as _;
@@ -1157,35 +1009,6 @@ pub(crate) async fn configure_fresh(
     apply(builder, data, key, Open::Fresh(connection), requested, node).await
 }
 
-/// Verify staged credentials before reserving a fresh home for initialization.
-#[cfg(feature = "vera")]
-pub async fn validate_staged_backup(
-    data: &Path,
-    key: &StoreKey,
-    node: &Arc<dyn NodeIdentity>,
-    connection: &VeraConnection,
-) -> Result<()> {
-    connection.validate()?;
-    let VeraConnection::EmbeddedBackup {
-        anchor,
-        backup,
-        device_registration,
-        ..
-    } = connection
-    else {
-        return Err(DocumentAcpError::BackupRecord);
-    };
-    let device = identity::Did::new(node.did()).map_err(|_| DocumentAcpError::BackupRecord)?;
-    crate::config_client::verified_publisher_node(
-        device_registration.clone(),
-        &device,
-        &anchor.account,
-    )
-    .map_err(|error| DocumentAcpError::BackupRegistration(Box::new(error)))?;
-    embedded_vera::prepare_backup(data, key, node, anchor, backup, false).await?;
-    Ok(())
-}
-
 async fn apply(
     builder: defra_node::NodeBuilder,
     data: &Path,
@@ -1243,30 +1066,6 @@ async fn apply(
                 }
             };
             connection.validate()?;
-            if let VeraConnection::EmbeddedBackup {
-                anchor,
-                backup,
-                rpc_listen,
-                ..
-            } = connection
-            {
-                let recorded = !matches!(open, Open::Fresh(_));
-                if recorded {
-                    ensure_present(data)?;
-                    if let Some(config) =
-                        promoted_start::prepare(data, key, node, anchor, backup, *rpc_listen)
-                            .await
-                            .map_err(|error| DocumentAcpError::PromotedRecovery(error.into()))?
-                    {
-                        return Ok(builder.with_embedded_vera(config));
-                    }
-                }
-                let mut config =
-                    embedded_vera::prepare_backup(data, key, node, anchor, backup, recorded)
-                        .await?;
-                config.rpc_listen = *rpc_listen;
-                return Ok(builder.with_embedded_vera(config));
-            }
             if let VeraConnection::Follower { anchor, port, .. } = connection {
                 return anchor.configure_follower(builder, *port, data, key, node);
             }
@@ -1317,51 +1116,40 @@ async fn apply(
             if !matches!(open, Open::Fresh(_)) {
                 ensure_present(data)?;
             }
-            let (account, port, peer_port, sealed_bulletin, hybrid_transport) = match connection {
+            let (account, port, sealed_bulletin, hybrid_transport) = match connection {
                 VeraConnection::Host {
                     account,
                     port,
-                    peer_port,
                     sealed_bulletin,
                     hybrid_transport,
                 } => (
                     Some(account),
                     matches!(open, Open::Serve).then_some(*port),
-                    *peer_port,
                     *sealed_bulletin,
                     *hybrid_transport,
                 ),
                 VeraConnection::Solo {
                     sealed_bulletin,
                     hybrid_transport,
-                } => (None, None, None, *sealed_bulletin, *hybrid_transport),
+                } => (None, None, *sealed_bulletin, *hybrid_transport),
                 _ => unreachable!("external Vera connections are configured above"),
             };
             let transport = if hybrid_transport {
                 defra_node::EmbeddedVeraTransport::KeyringValidator {
                     create: matches!(open, Open::Fresh(_)),
-                    allow_backups: account.is_some(),
                 }
             } else {
                 defra_node::EmbeddedVeraTransport::default()
             };
-            let mut config = embedded_vera::configuration(
+            Ok(embedded_vera::configure(
+                builder,
                 data,
                 port,
                 embedded_vera::deployment(node.did(), account, sealed_bulletin),
                 transport,
                 key,
                 node,
-            );
-            if let Some(peer_port) = peer_port {
-                config.listen.set_port(peer_port.get());
-            }
-            if !matches!(open, Open::Fresh(_)) && account.is_some() {
-                config = host_switching::prepare_recorded_host(config, data, key, node.as_ref())
-                    .await
-                    .map_err(|error| DocumentAcpError::HostSwitching(error.into()))?;
-            }
-            Ok(builder.with_embedded_vera(config))
+            ))
         }
         #[cfg(not(feature = "vera"))]
         DocumentAcp::Vera => {

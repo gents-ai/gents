@@ -33,7 +33,6 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
         Node::builder()
             .with_signing_key(defra_node::SigningKey::Ed25519(key.to_vec()))
             .with_embedded_vera(EmbeddedVeraConfig {
-                transport: Default::default(),
                 device: defra_node::EmbeddedVeraDevice::Alone,
                 dialable: None,
                 data_dir: directory.path().join("vera"),

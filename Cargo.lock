@@ -6825,7 +6825,6 @@ dependencies = [
  "blake3",
  "chrono",
  "commonware-codec",
- "commonware-utils",
  "crypto",
  "cursor",
  "db",

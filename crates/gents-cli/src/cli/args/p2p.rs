@@ -81,18 +81,6 @@ pub(crate) enum P2pNetworkCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum P2pEnrollmentCommand {
-    /// Export the running Vera host's deployment anchor for pairing.
-    #[cfg(feature = "vera")]
-    VeraAnchor {
-        #[arg(long)]
-        home: Option<PathBuf>,
-    },
-    /// Stage a new home's local Vera keys and print a signed join request.
-    #[cfg(feature = "vera")]
-    StageVeraJoin(StageVeraJoinArgs),
-    /// Prove possession of the staged key for the active home's challenge.
-    #[cfg(feature = "vera")]
-    ProveVeraJoin(ProveVeraJoinArgs),
     /// Grant a device membership in the account's Vera transport group.
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
@@ -109,32 +97,6 @@ pub(crate) enum P2pEnrollmentCommand {
     Revoke(P2pEnrollmentDecisionArgs),
 }
 
-#[cfg(feature = "vera")]
-#[derive(clap::Args)]
-pub(crate) struct StageVeraJoinArgs {
-    /// Vera deployment anchor exported by the active home.
-    #[arg(long, value_name = "FILE")]
-    pub(crate) vera_anchor: PathBuf,
-    #[arg(long)]
-    pub(crate) home: Option<PathBuf>,
-    /// Custody for the joining home's store key.
-    #[arg(long, value_enum)]
-    pub(crate) store_key_custody: Option<gents_host::args::StoreKeyCustodyArg>,
-}
-
-#[cfg(feature = "vera")]
-#[derive(clap::Args)]
-pub(crate) struct ProveVeraJoinArgs {
-    /// Challenge returned by the active home's admit-device command.
-    #[arg(long, value_name = "FILE")]
-    pub(crate) challenge: PathBuf,
-    /// Write the binary proof to this file.
-    #[arg(long, value_name = "FILE")]
-    pub(crate) output: PathBuf,
-    #[arg(long)]
-    pub(crate) home: Option<PathBuf>,
-}
-
 #[derive(clap::Args)]
 pub(crate) struct DeviceGroupMemberArgs {
     /// Document ID returned in transport_group.group when the host was initialized.
@@ -143,21 +105,6 @@ pub(crate) struct DeviceGroupMemberArgs {
     pub(crate) device: identity::Did,
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
-    /// Signed Vera join request from the device.
-    #[arg(long, value_name = "FILE")]
-    pub(crate) vera_join: Option<PathBuf>,
-    /// Device's signed ML-DSA enrollment for the active admission challenge.
-    #[arg(long, requires = "vera_join", value_name = "FILE")]
-    pub(crate) vera_enrollment: Option<PathBuf>,
-    /// Active Vera peer address reachable from the joining device.
-    #[arg(long, requires = "vera_enrollment")]
-    pub(crate) vera_active: Option<std::net::SocketAddr>,
-    /// Vera consensus listener to configure on the joining device.
-    #[arg(long, requires = "vera_enrollment")]
-    pub(crate) vera_listen: Option<std::net::SocketAddr>,
-    /// The active home's RPC route as reached from the joining device.
-    #[arg(long, requires = "vera_enrollment")]
-    pub(crate) vera_rpc: Option<String>,
 }
 
 #[derive(Debug, clap::Args)]

@@ -5,9 +5,7 @@ use std::time::Duration;
 
 use defra_node::keyring::{self, FileKeyring, Keyring};
 
-use defra_node::{
-    EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, EmbeddedVeraTransport,
-};
+use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment};
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DelegationAlgorithm, DelegationSigner, SignerError};
 use zeroize::Zeroizing;
@@ -126,21 +124,6 @@ impl WorkerKeyring {
         }
         let opened = FileKeyring::open(&self.directory, self.password.to_vec())?;
         Ok(self.opened.get_or_init(|| opened))
-    }
-
-    pub(super) fn open_existing(&self) -> keyring::Result<FileKeyring> {
-        #[cfg(unix)]
-        {
-            FileKeyring::open_existing(&self.directory, self.password.to_vec())
-        }
-        #[cfg(not(unix))]
-        {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "read-only Vera device keyring preflight requires Unix permissions",
-            )
-            .into())
-        }
     }
 }
 
@@ -351,181 +334,17 @@ pub(super) fn configure_external(
     })
 }
 
-pub(super) async fn prepare_backup(
-    data: &Path,
-    key: &StoreKey,
-    node: &Arc<dyn NodeIdentity>,
-    anchor: &super::VeraDeploymentAnchor,
-    backup: &super::VeraBackup,
-    recorded: bool,
-) -> super::Result<EmbeddedVeraConfig> {
-    use commonware_codec::{Copying, DecodeExt as _};
-    use vera_embedded::{
-        BlockId, ConsensusPublicKey, Device, DeviceTransportAnchor, DeviceTransportEvidence,
-        LightBlockError, Mldsa65EvidenceStore, Mldsa65LiveFinality, Mldsa65ScheduleAnchor,
-        PublicKey, VeraClient,
-    };
-
-    use super::device_transport::{BackupRoute, DeviceTransportError, DeviceTransportKeys};
-
-    let public = super::validate_consensus_key(&anchor.consensus_key)?;
-    let public = hex::decode(public).map_err(|_| super::DocumentAcpError::BackupRecord)?;
-    let trust = ConsensusPublicKey::decode(Copying(public.as_slice()))
-        .map_err(|_| super::DocumentAcpError::BackupRecord)?;
-    let evidence: DeviceTransportEvidence = serde_json::from_value(backup.evidence.clone())
-        .map_err(|_| super::DocumentAcpError::BackupRecord)?;
-    let peers = backup
-        .peers
-        .iter()
-        .map(|peer| {
-            Ok(Device {
-                key: PublicKey::decode(Copying(peer.key.as_slice()))
-                    .map_err(|_| super::DocumentAcpError::BackupRecord)?,
-                address: peer.address,
-            })
-        })
-        .collect::<super::Result<Vec<_>>>()?;
-    let home = data.parent().ok_or(super::DocumentAcpError::BackupRecord)?;
-    let keys = DeviceTransportKeys::for_home(home, key);
-    let route = BackupRoute {
-        record: backup.record.clone(),
-        active: backup.active,
-        peers,
-        proof_rpc: super::parse_rpc_url(&backup.proof_rpc)?,
-    };
-    let backup_finality = |reason| super::DocumentAcpError::BackupFinality { reason };
-    let mut minimum_height = evidence.height();
-    let (schedule, finality) = match &anchor.finality_transition {
-        Some(pins) => {
-            let floor = pins
-                .required_through
-                .get()
-                .checked_mul(pins.epoch_length.get())
-                .ok_or_else(|| {
-                    backup_finality("required epoch exceeds the block height range".into())
-                })?;
-            minimum_height = minimum_height.max(floor);
-            let archive = Arc::new(VeraClient::new(&route.proof_rpc));
-            let evidence_dir = super::vera_dir(data).join("finality-evidence");
-            let staging = if recorded {
-                None
-            } else {
-                Some(tempfile::tempdir().map_err(|error| backup_finality(error.to_string()))?)
-            };
-            let store = Mldsa65EvidenceStore::new(
-                staging
-                    .as_ref()
-                    .map_or(evidence_dir.as_path(), |dir| dir.path()),
-            );
-            let schedule_anchor = Mldsa65ScheduleAnchor {
-                genesis: BlockId(anchor.genesis_id.into()),
-                epoch_length: pins.epoch_length,
-                historical_key: trust,
-                activation_commitment: pins.activation_commitment.into(),
-            };
-            let (schedule, required_through) = tokio::time::timeout(START_DEADLINE, async {
-                let schedule = archive
-                    .restore_mldsa65_from_archive(
-                        &store,
-                        &schedule_anchor,
-                        pins.activation_epoch.get(),
-                        pins.required_through.get(),
-                    )
-                    .await
-                    .map_err(|error| backup_finality(error.to_string()))?;
-                let live = Mldsa65LiveFinality::new(schedule, archive, store);
-                let verify =
-                    || evidence.verify(&anchor.genesis_id, &backup.device, minimum_height, &live);
-                let mut required_through = pins.required_through;
-                if let Err(error) = verify() {
-                    let Some(LightBlockError::UntrustedFinalityEpoch(epoch)) =
-                        gents_protocol::error_chain::find_source(&error)
-                    else {
-                        return Err(backup_finality(error.to_string()));
-                    };
-                    if !live
-                        .refresh_through(*epoch)
-                        .await
-                        .map_err(|error| backup_finality(error.to_string()))?
-                    {
-                        return Err(backup_finality(
-                            "checkpoint proof exceeds the recovery window".into(),
-                        ));
-                    }
-                    verify().map_err(|error| backup_finality(error.to_string()))?;
-                    if let Some(epoch) = std::num::NonZeroU64::new(*epoch) {
-                        required_through = required_through.max(epoch);
-                    }
-                }
-                Ok::<_, super::DocumentAcpError>((live, required_through))
-            })
-            .await
-            .map_err(|_| backup_finality("archive request timed out".into()))??;
-            let finality = defra_node::Mldsa65FinalityConfig {
-                activation_commitment: pins.activation_commitment,
-                activation_epoch: pins.activation_epoch,
-                epoch_length: pins.epoch_length,
-                required_through,
-                evidence_dir,
-            };
-            (Some(schedule), Some(finality))
-        }
-        None => (None, None),
-    };
-    let pin = DeviceTransportAnchor {
-        genesis_id: anchor.genesis_id,
-        device: backup.device,
-        admission: backup.admission,
-        minimum_height,
-    };
-    let (role, mut transport) = tokio::task::spawn_blocking(move || match schedule {
-        Some(schedule) => keys.certified_backup(pin, &evidence, &schedule, route),
-        None => keys.certified_backup(pin, &evidence, &trust, route),
-    })
-    .await
-    .map_err(|error| {
-        super::DocumentAcpError::BackupCredentials(DeviceTransportError::Runtime(error))
-    })?
-    .map_err(super::DocumentAcpError::BackupCredentials)?;
-    if recorded {
-        let scope = transport
-            .device_anchor
-            .ok_or(super::DocumentAcpError::BackupRecord)?;
-        let keyring = WorkerKeyring::for_home(&super::vera_dir(data), key);
-        transport.validator = tokio::task::spawn_blocking(move || {
-            super::transport_staging::load_seed(&keyring, scope)
-        })
-        .await
-        .map_err(|error| super::DocumentAcpError::BackupValidatorTransport(Box::new(error)))?
-        .map_err(|error| super::DocumentAcpError::BackupValidatorTransport(error.into()))?;
-    }
-    let deployment = deployment(node.did(), Some(&anchor.account), false);
-    let mut config = configuration(
-        data,
-        None,
-        deployment,
-        EmbeddedVeraTransport::PairedBackup {
-            transport,
-            finality,
-        },
-        key,
-        node,
-    );
-    config.device = role;
-    config.listen = backup.listen;
-    Ok(config)
-}
-
-pub(super) fn configuration(
+pub(super) fn configure(
+    builder: defra_node::NodeBuilder,
     data: &Path,
     port: Option<std::num::NonZeroU16>,
     deployment: EmbeddedVeraDeployment,
-    transport: EmbeddedVeraTransport,
+    transport: defra_node::EmbeddedVeraTransport,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
-) -> EmbeddedVeraConfig {
+) -> defra_node::NodeBuilder {
     let root = super::vera_dir(data);
-    EmbeddedVeraConfig {
+    builder.with_embedded_vera(EmbeddedVeraConfig {
         transport,
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
@@ -541,5 +360,5 @@ pub(super) fn configuration(
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::for_home(&root, key)),
         tuning: vera::AcpTuning::default(),
-    }
+    })
 }

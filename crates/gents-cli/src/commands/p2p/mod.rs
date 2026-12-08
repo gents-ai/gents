@@ -5,8 +5,6 @@ mod network;
 pub(crate) mod pairings;
 mod replicators;
 mod templates;
-#[cfg(feature = "vera")]
-pub(crate) mod vera_join;
 
 use anyhow::Result;
 use gents_host::p2p_status::p2p_http_client;
@@ -31,14 +29,6 @@ pub(crate) async fn dispatch(command: P2pCommand) -> Result<()> {
             P2pPairingsCommand::Remove(args) => pairings::remove_application_pairing(args).await,
         },
         P2pCommand::Enrollment { command } => match command {
-            #[cfg(feature = "vera")]
-            P2pEnrollmentCommand::VeraAnchor { home } => {
-                enrollment_admin::vera_anchor(home.as_deref()).await
-            }
-            #[cfg(feature = "vera")]
-            P2pEnrollmentCommand::StageVeraJoin(args) => vera_join::stage(args).await,
-            #[cfg(feature = "vera")]
-            P2pEnrollmentCommand::ProveVeraJoin(args) => vera_join::prove(args).await,
             P2pEnrollmentCommand::AdmitDevice(args) => {
                 enrollment_admin::device_membership(args, true).await
             }

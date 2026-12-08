@@ -479,7 +479,6 @@ fn vera(
     runtime: &crate::identity::KeyIdentity,
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
-        transport: Default::default(),
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
         data_dir: directory.join("vera"),

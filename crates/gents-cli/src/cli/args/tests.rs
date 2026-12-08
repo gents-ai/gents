@@ -451,37 +451,3 @@ fn init_rejects_invalid_or_conflicting_external_vera_flags() {
         );
     }
 }
-
-#[test]
-fn vera_device_enrollment_requires_a_join_request() {
-    let base = [
-        "gents",
-        "runtime",
-        "p2p",
-        "enrollment",
-        "admit-device",
-        "group-id",
-        "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76",
-    ];
-    assert!(Cli::try_parse_from(base.iter().copied().chain(["--vera-join", "join.json"])).is_ok());
-    let denied = Cli::try_parse_from(
-        base.iter()
-            .copied()
-            .chain(["--vera-enrollment", "enrollment.bin"]),
-    );
-    assert_eq!(
-        denied.err().unwrap().kind(),
-        ErrorKind::MissingRequiredArgument
-    );
-    assert!(Cli::try_parse_from(base.into_iter().chain([
-        "--vera-join",
-        "join.json",
-        "--vera-enrollment",
-        "enrollment.bin",
-        "--vera-active",
-        "127.0.0.1:8301",
-        "--vera-rpc",
-        "http://127.0.0.1:8302",
-    ]))
-    .is_ok());
-}

@@ -130,13 +130,6 @@ pub(crate) async fn lock_init_store_for_user(
     fs::create_dir_all(&data_dir)
         .with_context(|| format!("creating data directory {}", data_dir.display()))?;
     let lock = acquire_init_store(home_dir, &data_dir).await?;
-    #[cfg(feature = "vera")]
-    if gents_service::home_state::read_finished_init_config(&home)?.is_none() {
-        anyhow::ensure!(
-            super::p2p::vera_join::staged_anchor(&home)?.is_none(),
-            "initialize the staged Vera home without --dangerously-overwrite"
-        );
-    }
     let overwritten_encryption = read_init_config(&home)
         .ok()
         .flatten()
@@ -245,8 +238,6 @@ pub(crate) async fn init_home_with_core_packs(
     // lock_init_store so --dangerously-overwrite cannot wipe an existing home on
     // a missing or malformed external Vera input.
     let prepared_vera = prepare_vera_connection(&args, requested_acp).await?;
-    #[cfg(feature = "vera")]
-    validate_staged_vera_options(&home_dir, &prepared_vera, args.dangerously_overwrite)?;
     crate::interactive_backend::resolve_backend_interactively(&mut args, || {}).await?;
     if !args.identity_only {
         resolve_init_model_name(&args)?;
@@ -256,8 +247,6 @@ pub(crate) async fn init_home_with_core_packs(
         .clone()
         .unwrap_or_else(|| default_data_dir(&home_dir));
     let store_lock = lock_init_store(&home_dir, &data_dir, args.dangerously_overwrite).await?;
-    #[cfg(feature = "vera")]
-    validate_staged_vera_options(&home_dir, &prepared_vera, args.dangerously_overwrite)?;
     let recorded_registry = gents_store::local::home::normalize_registry(registry.as_deref())
         .or_else(|| gents_store::local::home::recorded_registry(&home_dir));
     let fresh_store = tokio::fs::read_dir(&data_dir)
@@ -420,24 +409,6 @@ pub(crate) async fn init_home_with_core_packs(
         .context("creating or loading node identity key")?;
     stage("identity_ready");
 
-    #[cfg(feature = "vera")]
-    if fresh_store
-        && matches!(
-            connection,
-            gents_store::local::document_acp::VeraConnection::EmbeddedBackup { .. }
-        )
-    {
-        let store_key = super::p2p::vera_join::load_staged_store_key(&home_dir, &data_dir)?;
-        // Resolve the local credentials and verify the package before consuming
-        // the home bootstrap reservation. Building the node still happens below.
-        gents_store::local::document_acp::validate_staged_backup(
-            &data_dir,
-            &store_key,
-            &initialized_identity.identity,
-            &connection,
-        )
-        .await?;
-    }
     if fresh_store {
         reserve_fresh_bootstrap(&home_dir).await?;
     }
@@ -652,10 +623,6 @@ pub(crate) async fn init_home_with_core_packs(
             None => summary,
         };
         clear_init_pending(&home_dir)?;
-        #[cfg(feature = "vera")]
-        if let Err(error) = super::p2p::vera_join::clear_staged_join(&home_dir) {
-            tracing::warn!(%error, "could not remove the completed Vera pairing marker");
-        }
 
         let mut output = json!({
             "status": "initialized",
@@ -771,16 +738,6 @@ fn validate_vera_init_args_preflight(
             "--vera-hybrid-transport requires initializing an embedded Vera home"
         );
     }
-    if let Some(address) = args.vera_takeover_rpc_listen {
-        anyhow::ensure!(
-            !requested_acp.is_local()
-                && !args.identity_only
-                && args.vera_anchor.is_some()
-                && args.vera_device_admission.is_some(),
-            "--vera-takeover-rpc-listen requires an embedded Vera backup admission"
-        );
-        gents_store::local::document_acp::validate_takeover_rpc(address)?;
-    }
     if args.vera_rpc_port.is_some() && !args.vera_rpc_urls.is_empty() {
         anyhow::bail!("--vera-rpc-url cannot be combined with --vera-rpc-port");
     }
@@ -825,7 +782,6 @@ enum PreparedVeraConnection {
     },
     Host {
         port: std::num::NonZeroU16,
-        peer_port: Option<std::num::NonZeroU16>,
         sealed_bulletin: bool,
         hybrid_transport: bool,
     },
@@ -833,12 +789,6 @@ enum PreparedVeraConnection {
         port: std::num::NonZeroU16,
         anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
         device_registration: Option<Value>,
-    },
-    EmbeddedBackup {
-        anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
-        backup: Box<gents_store::local::document_acp::VeraBackup>,
-        device_registration: Value,
-        rpc_listen: Option<std::net::SocketAddr>,
     },
     ExternalHost {
         rpc_urls: Vec<String>,
@@ -867,12 +817,10 @@ impl PreparedVeraConnection {
             },
             Self::Host {
                 port,
-                peer_port,
                 sealed_bulletin,
                 hybrid_transport,
             } => VeraConnection::Host {
                 port,
-                peer_port,
                 account: identity::Did::new(client_did)?,
                 sealed_bulletin,
                 hybrid_transport,
@@ -885,17 +833,6 @@ impl PreparedVeraConnection {
                 port,
                 anchor,
                 device_registration,
-            },
-            Self::EmbeddedBackup {
-                anchor,
-                backup,
-                device_registration,
-                rpc_listen,
-            } => VeraConnection::EmbeddedBackup {
-                anchor,
-                backup,
-                device_registration,
-                rpc_listen,
             },
             Self::ExternalHost { rpc_urls, trust } => VeraConnection::ExternalHost {
                 rpc_urls,
@@ -917,41 +854,12 @@ impl PreparedVeraConnection {
     }
 }
 
-#[cfg(feature = "vera")]
-fn validate_staged_vera_options(
-    home: &Path,
-    connection: &PreparedVeraConnection,
-    overwrite: bool,
-) -> Result<()> {
-    use super::p2p::vera_join::staged_anchor;
-    if gents_service::home_state::read_finished_init_config(home)?.is_some() {
-        anyhow::ensure!(
-            !matches!(connection, PreparedVeraConnection::EmbeddedBackup { .. }),
-            "the Vera backup admission requires a newly staged home"
-        );
-        return Ok(());
-    }
-    if let Some(staged) = staged_anchor(home)? {
-        anyhow::ensure!(
-            !overwrite,
-            "initialize the staged Vera home without --dangerously-overwrite"
-        );
-        match connection {
-            PreparedVeraConnection::EmbeddedBackup { anchor, .. } if &staged == anchor => {}
-            _ => anyhow::bail!("the staged Vera home requires an embedded backup admission for its selected anchor"),
-        }
-    } else if matches!(connection, PreparedVeraConnection::EmbeddedBackup { .. }) {
-        anyhow::bail!("stage the joining home with stage-vera-join before initializing its backup");
-    }
-    Ok(())
-}
-
 async fn prepare_vera_connection(
     args: &InitArgs,
     requested_acp: gents_store::local::document_acp::DocumentAcp,
 ) -> Result<PreparedVeraConnection> {
     use gents_store::local::document_acp::{
-        normalize_rpc_urls, VeraBackup, VeraClusterTrust, VeraDeploymentAnchor,
+        normalize_rpc_urls, VeraClusterTrust, VeraDeploymentAnchor,
     };
 
     validate_vera_init_args_preflight(args, requested_acp)?;
@@ -969,34 +877,20 @@ async fn prepare_vera_connection(
             #[derive(serde::Deserialize)]
             struct Admission {
                 node_registration: Value,
-                embedded_backup: Option<VeraBackup>,
             }
             let bytes = tokio::fs::read(admission_path).await.with_context(|| {
                 format!("reading device admission at {}", admission_path.display())
             })?;
-            let admission: Admission = serde_json::from_slice(&bytes).with_context(|| {
-                format!("invalid device admission at {}", admission_path.display())
-            })?;
-            if let Some(backup) = admission.embedded_backup {
-                anyhow::ensure!(
-                    args.vera_rpc_urls.is_empty() && args.vera_rpc_port.is_none(),
-                    "an embedded Vera backup admission supplies its own peer and proof addresses"
-                );
-                return Ok(PreparedVeraConnection::EmbeddedBackup {
-                    anchor,
-                    backup: Box::new(backup),
-                    device_registration: admission.node_registration,
-                    rpc_listen: args.vera_takeover_rpc_listen,
-                });
-            }
-            Some(admission.node_registration)
+            Some(
+                serde_json::from_slice::<Admission>(&bytes)
+                    .with_context(|| {
+                        format!("invalid device admission at {}", admission_path.display())
+                    })?
+                    .node_registration,
+            )
         } else {
             None
         };
-        anyhow::ensure!(
-            args.vera_takeover_rpc_listen.is_none(),
-            "--vera-takeover-rpc-listen requires an embedded Vera backup admission"
-        );
         if !args.vera_rpc_urls.is_empty() {
             return Ok(PreparedVeraConnection::ExternalFollower {
                 rpc_urls: normalize_rpc_urls(&args.vera_rpc_urls)?,
@@ -1042,13 +936,8 @@ async fn prepare_vera_connection(
     }
 
     if let Some(port) = args.vera_rpc_port {
-        anyhow::ensure!(
-            args.vera_peer_port != Some(port),
-            "--vera-peer-port must differ from --vera-rpc-port"
-        );
         return Ok(PreparedVeraConnection::Host {
             port,
-            peer_port: args.vera_peer_port,
             sealed_bulletin: args.vera_sealed_bulletin,
             hybrid_transport: args.vera_hybrid_transport,
         });
@@ -1651,7 +1540,7 @@ fn admit_document_acp(
 
 /// Identity and key custody must survive an error or interruption before
 /// runtime configuration finishes. The caller holds the home's store lock.
-pub(super) async fn initialize_home_store(
+async fn initialize_home_store(
     home: &Path,
     data_path: &Path,
     choice: gents_store::local::store_key::StoreKeyCustodyChoice,
@@ -3924,19 +3813,14 @@ mod tests {
         ));
 
         args.vera_rpc_port = std::num::NonZeroU16::new(9845);
-        args.vera_peer_port = std::num::NonZeroU16::new(9846);
         assert!(matches!(
             resolve_vera_connection(&args, client).await.unwrap(),
             VeraConnection::Host {
-                peer_port: Some(peer),
                 sealed_bulletin: true,
                 hybrid_transport: true,
                 ..
-            } if peer.get() == 9846
+            }
         ));
-        args.vera_peer_port = args.vera_rpc_port;
-        assert!(resolve_vera_connection(&args, client).await.is_err());
-        args.vera_peer_port = None;
 
         args.vera_anchor = Some("follower.json".into());
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
@@ -3944,69 +3828,6 @@ mod tests {
         args.vera_rpc_port = None;
         args.vera_rpc_urls = vec!["http://cluster:9845".into()];
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
-    }
-
-    #[tokio::test]
-    async fn embedded_backup_admission_supplies_the_peer_and_proof_route() -> anyhow::Result<()> {
-        use gents_store::local::document_acp::{VeraConnection, CONSENSUS_KEY_BYTES};
-
-        let directory = tempfile::tempdir()?;
-        let anchor = directory.path().join("anchor.json");
-        let admission = directory.path().join("admission.json");
-        let account = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
-        std::fs::write(
-            &anchor,
-            serde_json::to_vec(&json!({
-                "host_node": account,
-                "group": "gents-device-home",
-                "account": account,
-                "deployment": 42,
-                "consensus_key": "11".repeat(CONSENSUS_KEY_BYTES),
-                "genesis_id": ([1_u8; 32]),
-            }))?,
-        )?;
-        let registration = json!({"signatures": []});
-        std::fs::write(
-            &admission,
-            serde_json::to_vec(&json!({
-                "node_registration": registration,
-                "embedded_backup": {
-                    "record": [123, 125],
-                    "active": "127.0.0.1:4421",
-                    "listen": "127.0.0.1:0",
-                    "peers": [],
-                    "proof_rpc": "http://127.0.0.1:4422",
-                    "device": ([2_u8; 32]),
-                    "admission": 3,
-                    "evidence": {},
-                },
-            }))?,
-        )?;
-        let mut args = init_args();
-        args.vera_anchor = Some(anchor);
-        args.vera_device_admission = Some(admission);
-        args.vera_takeover_rpc_listen = Some("127.0.0.1:4423".parse()?);
-        let connection = resolve_vera_connection(&args, account).await?;
-        assert!(connection.is_follower());
-        let VeraConnection::EmbeddedBackup {
-            backup,
-            device_registration,
-            rpc_listen,
-            ..
-        } = connection
-        else {
-            anyhow::bail!("expected the admission to select a local backup");
-        };
-        assert_eq!(backup.active, "127.0.0.1:4421".parse()?);
-        assert_eq!(backup.proof_rpc, "http://127.0.0.1:4422");
-        assert_eq!(device_registration, registration);
-        assert_eq!(rpc_listen, args.vera_takeover_rpc_listen);
-        args.vera_takeover_rpc_listen = Some("0.0.0.0:4423".parse()?);
-        assert!(resolve_vera_connection(&args, account).await.is_err());
-        args.vera_takeover_rpc_listen = None;
-        args.vera_rpc_port = std::num::NonZeroU16::new(1234);
-        assert!(resolve_vera_connection(&args, account).await.is_err());
-        Ok(())
     }
 
     #[tokio::test]
@@ -4206,12 +4027,10 @@ mod tests {
             vera_sealed_bulletin: false,
             vera_hybrid_transport: false,
             vera_rpc_port: None,
-            vera_peer_port: None,
             vera_rpc_urls: Vec::new(),
             vera_cluster_trust: None,
             vera_anchor: None,
             vera_device_admission: None,
-            vera_takeover_rpc_listen: None,
             create_transport_group: false,
             inference_endpoint: None,
             backend_id: None,

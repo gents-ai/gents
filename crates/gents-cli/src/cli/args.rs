@@ -31,8 +31,6 @@ mod serve;
 mod service;
 mod setup;
 mod trace;
-#[cfg(feature = "vera")]
-mod vera;
 mod work;
 
 pub(crate) use accounts::*;
@@ -55,8 +53,6 @@ pub(crate) use serve::*;
 pub(crate) use service::*;
 pub(crate) use setup::*;
 pub(crate) use trace::*;
-#[cfg(feature = "vera")]
-pub(crate) use vera::*;
 pub(crate) use work::*;
 
 fn parse_message(value: &str) -> Result<String, String> {
@@ -328,9 +324,6 @@ pub(crate) enum UtilsCommand {
     #[cfg(feature = "vera")]
     #[command(about = "Manage encrypted Vera bulletins while the local home is stopped")]
     Bulletin(BulletinArgs),
-    #[cfg(feature = "vera")]
-    #[command(about = "Manage local Vera deployment material")]
-    Vera(VeraArgs),
     #[command(about = "Query, write and export application documents and schemas")]
     Data {
         #[command(subcommand)]
