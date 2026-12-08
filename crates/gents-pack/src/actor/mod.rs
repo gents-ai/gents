@@ -679,4 +679,110 @@ mod tests {
         store_a.node.shutdown().await.expect("shutdown A");
         store_b.node.shutdown().await.expect("shutdown B");
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn background_actor_replenishes_fuel_across_host_calls() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = TestStore::open_at(dir.path(), None, Extensions::none())
+            .await
+            .expect("open store");
+
+        let info_req = serde_json::to_string(&json!({ "op": "node_info" })).expect("info_req");
+        let put_req = serde_json::to_string(&json!({
+            "op": "kv_batch",
+            "ops": [{
+                "op": "put",
+                "key_b64": "ZnVlbF9vaw==",
+                "value_b64": "eWVz",
+            }]
+        }))
+        .expect("put_req");
+        let info_off = 0usize;
+        let info_len = info_req.len();
+        let put_off = 256usize;
+        let put_len = put_req.len();
+
+        // Execute 3 slices of 12_000_000 loop iterations (~60M fuel each -> ~180M total > 100M
+        // Afterburner DEFAULT_FUEL) separated by `host_call(node_info)`, then persist `fuel_ok=yes`.
+        let wat = format!(
+            r#"(module
+  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
+  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const {info_off}) "{info_esc}")
+  (data (i32.const {put_off}) "{put_esc}")
+  (func (export "_start")
+    (local $outer i32)
+    (local $inner i32)
+    (local.set $outer (i32.const 3))
+    (loop $slices
+      (local.set $inner (i32.const 12000000))
+      (loop $burn
+        (local.set $inner (i32.sub (local.get $inner) (i32.const 1)))
+        (br_if $burn (local.get $inner)))
+      (drop (call $host_call (i32.const {info_off}) (i32.const {info_len})))
+      (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+      (local.set $outer (i32.sub (local.get $outer) (i32.const 1)))
+      (br_if $slices (local.get $outer)))
+    (drop (call $host_call (i32.const {put_off}) (i32.const {put_len})))
+    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+  )
+)"#,
+            info_esc = info_req.replace('"', "\\\""),
+            put_esc = put_req.replace('"', "\\\""),
+        );
+
+        let record = InstalledPlugin {
+            namespace: "gents".into(),
+            name: "fuel_actor".into(),
+            version: "0.1.0".into(),
+            digest: "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+                .into(),
+            language: "rust".into(),
+            declaration: PackPlugin {
+                name: "fuel_actor".into(),
+                description: "fuel replenishment actor test".into(),
+                artifact: "plugins/fuel_actor.afb".into(),
+                language: "rust".into(),
+                input_schema: json!({"type": "object"}),
+                host_imports: vec![HostImport::HostCall],
+                actor: Some(PluginActorDeclaration {
+                    local_kv: true,
+                    p2p_protocols: Vec::new(),
+                    watch_collections: Vec::new(),
+                    tick_ms: Some(50),
+                }),
+                ..PackPlugin::default()
+            },
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: Some("gents/fuel_actor".into()),
+            owner_pack_digest: None,
+            model_binding: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+            gents_version: None,
+            install_variables: Default::default(),
+        };
+
+        run_actor(
+            Arc::clone(&store.node),
+            None,
+            record,
+            build_plugin_afb(&wat),
+            CancellationToken::new(),
+        )
+        .await
+        .expect("actor ran");
+
+        let kv = PackKvStore::for_pack(&store.node, "gents", "fuel_actor").expect("kv");
+        assert_eq!(
+            kv.get(b"fuel_ok").await.expect("get"),
+            Some(b"yes".to_vec()),
+            "long-lived actor must replenish fuel across host calls instead of trapping OutOfFuel"
+        );
+        drop(kv);
+        store.node.shutdown().await.expect("shutdown");
+    }
 }

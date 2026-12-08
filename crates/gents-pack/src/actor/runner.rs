@@ -28,6 +28,7 @@ use crate::plugin::store::InstalledPlugin;
 use crate::plugin::{wasi_runtime, PluginBudget};
 
 const ACTOR_SLICE_DURATION: Duration = Duration::from_secs(30);
+const ACTOR_SLICE_FUEL: u64 = 10_000_000_000;
 const ACTOR_INBOX_CAPACITY: usize = 256;
 const MAX_NEXT_EVENT_MS: u64 = 60_000;
 const DEFAULT_DOC_QUERY_LIMIT: u32 = 256;
@@ -750,12 +751,13 @@ pub async fn run_actor(
             calls: calls_tx,
             stop: Arc::clone(&stop),
         }),
+        refill_fuel: Some(ACTOR_SLICE_FUEL),
     }));
     let request = AfbRunRequest {
         stdin: Vec::new(),
         args: Vec::new(),
         manifold: record.granted.clone().unwrap_or_else(Manifold::sealed),
-        fuel: None,
+        fuel: Some(ACTOR_SLICE_FUEL),
         memory_bytes: Some(budget.memory_bytes),
         timeout: Some(ACTOR_SLICE_DURATION),
         nan_mode: NanMode::Native,
@@ -797,7 +799,22 @@ pub async fn run_actor(
 
     match worker.await {
         Ok(Ok(output)) => {
-            debug!(actor = %pack_id, outcome = ?output.outcome, "background WASM pack actor exited");
+            if cancel.is_cancelled()
+                || matches!(
+                    output.outcome,
+                    afterburner::afb_run::AfbRunOutcome::Exited(0)
+                )
+            {
+                debug!(actor = %pack_id, outcome = ?output.outcome, "background WASM pack actor exited");
+            } else {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                warn!(
+                    actor = %pack_id,
+                    outcome = ?output.outcome,
+                    stderr = %stderr.trim(),
+                    "background WASM pack actor exited abnormally"
+                );
+            }
         }
         Ok(Err(err)) => {
             warn!(actor = %pack_id, %err, "background WASM pack actor failed");
