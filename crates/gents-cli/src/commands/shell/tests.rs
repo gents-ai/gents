@@ -16,9 +16,9 @@ use gents_shell::app::App;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
-    Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, FormError,
-    FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct, MenuRow,
-    PackAct, Prompt, Session, Skill, Update,
+    Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, Ending,
+    FormError, FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct,
+    MenuRow, PackAct, Prompt, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -1073,6 +1073,14 @@ fn send(tab: u64, session: Option<&str>, agent: &str, text: &str) -> Intent {
     }
 }
 
+/// The identity the app picked for `send`.
+fn request_of(send: &Intent) -> String {
+    match send {
+        Intent::Send { request, .. } => request.clone(),
+        other => panic!("not a send: {other:?}"),
+    }
+}
+
 fn turn(session: &str, turn: &str) -> Update {
     Update::Turn {
         session: session.to_string(),
@@ -2063,6 +2071,57 @@ async fn a_send_is_held_once_under_the_identity_it_carries() {
     assert_eq!(shell.until(is_turn).await.last(), Some(&held));
 
     assert_eq!(&sent_in(&node, "s1").await.request_id, request);
+}
+
+#[tokio::test]
+async fn a_send_the_runtime_ends_before_its_turn_is_told_ended() {
+    let node = ChatNode::new().await;
+    let shell = open_shell(node.work());
+    shell.ready().await;
+    let message = send(1, Some("s1"), &did("a"), "hello");
+    let request = request_of(&message);
+    shell.intend(message);
+    shell
+        .until(|update| matches!(update, Update::Turn { .. }))
+        .await;
+
+    let sent = sent_in(&node, "s1").await;
+    node.update(&sent, r#"lifecycle_state: "interrupted""#)
+        .await;
+    let ended = Update::Ended {
+        session: "s1".to_string(),
+        request,
+        ending: Ending::Interrupted,
+    };
+    let is_ended = |update: &Update| matches!(update, Update::Ended { .. });
+    assert_eq!(shell.until(is_ended).await.last(), Some(&ended));
+}
+
+#[tokio::test]
+async fn a_source_told_to_watch_a_request_tells_its_end() {
+    let node = ChatNode::new().await;
+    let shell = open_shell(node.work());
+    shell.ready().await;
+    let message = send(1, Some("s1"), &did("a"), "hello");
+    shell.intend(message);
+    shell
+        .until(|update| matches!(update, Update::Turn { .. }))
+        .await;
+    let sent = sent_in(&node, "s1").await;
+    node.update(&sent, r#"lifecycle_state: "dead""#).await;
+
+    let fresh = open_shell(node.work());
+    fresh.ready().await;
+    fresh.intend(Intent::Watch {
+        requests: vec![sent.request_id.clone()],
+    });
+    let ended = Update::Ended {
+        session: "s1".to_string(),
+        request: sent.request_id,
+        ending: Ending::Expired,
+    };
+    let is_ended = |update: &Update| matches!(update, Update::Ended { .. });
+    assert_eq!(fresh.until(is_ended).await.last(), Some(&ended));
 }
 
 #[tokio::test]

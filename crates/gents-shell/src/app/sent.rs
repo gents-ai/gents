@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use super::transcript::{blank, own_item, ChatLine};
 use super::App;
 use crate::sample::Tone;
-use crate::source::Intent;
+use crate::source::{Ending, Intent};
 
 /// The client deadline of one send (Lean `ClientOptimisticSend.timeout`), the desktop's
 /// `CHAT_SEND_DEADLINE_MS`.
@@ -55,13 +55,30 @@ pub fn view(status: Status) -> View {
     }
 }
 
+/// Lean `ClientOptimisticSend.Drawn`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drawn {
+    View(Shown),
+    Ended(Ending),
+}
+
 /// Lean `ClientOptimisticSend.ownLine`: what the shell's own line for a message shows, until
-/// the session's row for it is `published`.
-pub fn own_line(status: Status, published: bool) -> Option<Shown> {
-    match view(status).shown {
-        _ if published => None,
-        Shown::Hidden => None,
-        shown => Some(shown),
+/// the session's row for it is `published`, or once its request `ended` unclaimed.
+pub fn own_line(status: Status, published: bool, ended: Option<Ending>) -> Option<Drawn> {
+    match (published, status, ended) {
+        (true, ..) | (_, Status::Discarded, _) | (_, _, Some(Ending::Replaced)) => None,
+        (false, _, Some(ending)) => Some(Drawn::Ended(ending)),
+        (false, status, None) => Some(Drawn::View(view(status).shown)),
+    }
+}
+
+/// How an own line says its request ended unclaimed.
+fn ended_mark(ending: Ending) -> &'static str {
+    match ending {
+        Ending::Interrupted => "not sent   interrupted",
+        Ending::Failed => "not sent   failed",
+        Ending::Expired => "not sent   expired",
+        Ending::Replaced => "not sent   replaced",
     }
 }
 
@@ -199,14 +216,46 @@ impl App {
                 failed.push(sent.tab);
             }
         }
-        for id in failed {
-            let statuses = self.sent.iter().filter(|sent| sent.tab == id);
-            let statuses = statuses.map(|sent| sent.status);
-            if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
-                tab.following &= working(tab.turn.is_some(), statuses);
+        failed.into_iter().for_each(|tab| self.stop_working(tab));
+        self.settle();
+    }
+
+    /// Lean `working`: tab `id` stops working unless it follows a turn or a send is pending.
+    fn stop_working(&mut self, id: u64) {
+        let statuses = self.sent.iter().filter(|sent| sent.tab == id);
+        let statuses = statuses.map(|sent| sent.status);
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.following &= working(tab.turn.is_some(), statuses);
+        }
+    }
+
+    /// The runtime ended `request` before claiming it: its send is released and its own line
+    /// shows how it ended, as Lean `ownLine` says, with nothing to act on.
+    pub(super) fn ended(&mut self, session: &str, request: &str, ending: Ending) {
+        let at = self.sent.iter().position(|sent| sent.request == request);
+        let sent = at.map(|at| self.sent.remove(at));
+        let status = sent.as_ref().map_or(Status::Confirmed, |sent| sent.status);
+        let Some(tab) = self.showing(session) else {
+            return;
+        };
+        let id = tab.id;
+        let Some(at) = tab.item_line(&own_item(request)) else {
+            return;
+        };
+        match own_line(status, false, Some(ending)) {
+            Some(Drawn::Ended(ending)) => {
+                let mark = ended_mark(ending);
+                let shown = &mut tab.lines[at];
+                if !shown.text.ends_with(mark) {
+                    let text = sent.map_or_else(|| shown.text.clone(), |sent| sent.text);
+                    shown.text = format!("{text}\n{mark}");
+                }
+            }
+            _ => {
+                tab.lines.drain(at..(at + 2).min(tab.lines.len()));
             }
         }
-        self.settle();
+        self.stop_working(id);
     }
 
     /// The active tab's newest message whose own line offers `offered`.
@@ -288,8 +337,10 @@ impl App {
             let Some(at) = tab.item_line(&own_item(&sent.request)) else {
                 return false;
             };
-            match own_line(sent.status, false) {
-                Some(Shown::Failed) => tab.lines[at].text = format!("{}\n{UNSENT}", sent.text),
+            match own_line(sent.status, false, None) {
+                Some(Drawn::View(Shown::Failed)) => {
+                    tab.lines[at].text = format!("{}\n{UNSENT}", sent.text)
+                }
                 Some(_) => tab.lines[at].text = sent.text.clone(),
                 None => {
                     tab.lines.drain(at..(at + 2).min(tab.lines.len()));
@@ -334,6 +385,15 @@ mod conformance {
             Status::Confirmed => "confirmed",
             Status::Failed => "failed",
             Status::Discarded => "discarded",
+        }
+    }
+
+    fn ending(ending: Ending) -> &'static str {
+        match ending {
+            Ending::Interrupted => "interrupted",
+            Ending::Failed => "failed",
+            Ending::Expired => "expired",
+            Ending::Replaced => "replaced",
         }
     }
 
@@ -458,11 +518,25 @@ mod conformance {
         }
 
         let own_lines = cases["ownLines"].as_array().unwrap();
-        assert_eq!(own_lines.len(), 8);
+        assert_eq!(own_lines.len(), 40);
         for case in own_lines {
             let status = status(case["status"].as_str().unwrap());
-            let drawn = own_line(status, case["published"].as_bool().unwrap());
-            assert_eq!(drawn.map(shown), case["line"].as_str(), "{case}");
+            let endings = [
+                Ending::Interrupted,
+                Ending::Failed,
+                Ending::Expired,
+                Ending::Replaced,
+            ];
+            let ended = case["ended"].as_str().map(|token| {
+                let mut endings = endings.into_iter();
+                endings.find(|shown| ending(*shown) == token).unwrap()
+            });
+            let drawn = own_line(status, case["published"] == true, ended);
+            let drawn = drawn.map(|drawn| match drawn {
+                Drawn::View(token) => serde_json::json!({ "view": shown(token) }),
+                Drawn::Ended(ended) => serde_json::json!({ "ended": ending(ended) }),
+            });
+            assert_eq!(drawn.unwrap_or_default(), case["line"], "{case}");
         }
 
         let workings = cases["workings"].as_array().unwrap();

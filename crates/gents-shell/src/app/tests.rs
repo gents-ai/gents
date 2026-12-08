@@ -5,6 +5,7 @@ use crate::draw;
 use crate::draw::theme;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::sample::{RunState, Running};
+use crate::source::Ending;
 use crate::testing::{
     buffer, find, keys, kinds, numbered, press, request_of, right_pane, screen, sent, session_row,
     type_text, with_right_pane, with_sample_session,
@@ -2843,6 +2844,61 @@ fn retry_on_a_tab_still_starting_waits_again_and_sends_nothing() {
     assert!(app.waiting());
 }
 
+/// The runtime ended `request` in session `s1` before claiming it.
+fn ended_unclaimed(request: &str, ending: Ending) -> Update {
+    Update::Ended {
+        session: "s1".to_string(),
+        request: request.to_string(),
+        ending,
+    }
+}
+
+/// The tab's own line for `request`, marked as its request ended.
+fn ended_line(text: &str, request: &str, mark: &str) -> ChatLine {
+    ChatLine {
+        text: format!("{text}\n{mark}"),
+        ..own(text, request)
+    }
+}
+
+#[test]
+fn a_sent_line_whose_request_ended_unclaimed_shows_it_was_not_sent() {
+    let (mut app, _intents, request) = sent_hi();
+    app.apply(turn(&request));
+    app.apply(ended_unclaimed(&request, Ending::Interrupted));
+    let line = ended_line("hi", &request, "not sent   interrupted");
+    assert_eq!(app.tabs[0].lines, [line.clone(), blank()]);
+    app.apply(ended_unclaimed(&request, Ending::Interrupted));
+    assert_eq!(
+        app.tabs[0].lines,
+        [line, blank()],
+        "told twice, marked once"
+    );
+}
+
+#[test]
+fn an_unsent_line_whose_request_ended_offers_no_retry() {
+    let (mut app, intents, request) = sent_hi();
+    app.tick(Instant::now() + SEND_DEADLINE);
+    app.apply(ended_unclaimed(&request, Ending::Expired));
+    let line = ended_line("hi", &request, "not sent   expired");
+    assert_eq!(app.tabs[0].lines, [line, blank()]);
+    type_text(&mut app, "/retry");
+    press(&mut app, "enter");
+    assert!(
+        sent(&intents).is_empty(),
+        "a resend returns the ended request"
+    );
+}
+
+#[test]
+fn a_line_whose_request_was_replaced_is_drawn_no_more() {
+    let (mut app, _intents, request) = sent_hi();
+    app.apply(ended_unclaimed(&request, Ending::Replaced));
+    assert!(app.tabs[0].lines.is_empty());
+    assert!(!app.waiting());
+}
+
 #[test]
 fn discard_releases_an_unsent_line_and_sends_nothing() {
     let (mut app, intents, _request) = refused_hi();
@@ -3056,6 +3112,20 @@ fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
         request,
     };
     assert_eq!(sent(&intents), [again]);
+}
+
+#[test]
+fn a_switch_back_asks_the_new_source_to_read_the_tabs_sent_requests() {
+    let (studio, rack) = (node("studio", true), node("rack-7", false));
+    let (mut app, intents, request) = sent_hi();
+    app.apply(turn(&request));
+    app.apply(Update::Node(studio.clone()));
+    app.apply(Update::Node(rack));
+    app.apply(Update::Node(studio));
+    let watch = Intent::Watch {
+        requests: vec![request],
+    };
+    assert!(sent(&intents).contains(&watch));
 }
 
 #[test]

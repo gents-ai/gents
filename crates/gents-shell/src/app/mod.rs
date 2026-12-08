@@ -429,6 +429,11 @@ impl App {
                 }
             }
             Update::Started { tab, session } => self.started(tab, session),
+            Update::Ended {
+                session,
+                request,
+                ending,
+            } => self.ended(&session, &request, ending),
             Update::StartFailed {
                 tab,
                 message,
@@ -657,6 +662,14 @@ impl App {
                     })
                     .collect();
                 opens.into_iter().for_each(|open| next.emit(open));
+                let shown = next.tabs.iter().filter(|tab| tab.session.is_some());
+                let lines = shown.flat_map(|tab| &tab.lines);
+                let requests: Vec<String> = lines
+                    .filter_map(|line| transcript::own_request(line).map(str::to_owned))
+                    .collect();
+                if !requests.is_empty() {
+                    next.emit(Intent::Watch { requests });
+                }
                 next.activate_tab(active);
             }
             None => {

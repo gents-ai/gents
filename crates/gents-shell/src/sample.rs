@@ -682,6 +682,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             tone: Tone::Warn,
         }],
         Intent::ReadSkills { .. }
+        | Intent::Watch { .. }
         | Intent::Interrupt { .. }
         | Intent::Refresh
         | Intent::CancelSignIn

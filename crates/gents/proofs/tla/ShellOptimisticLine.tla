@@ -21,18 +21,23 @@
 (*    (Lean `ClientOptimisticSend.step`) and the turn the tab follows, a   *)
 (*    published row lands by identity (`land`), and `Opened` replaces the  *)
 (*    lines (`reopen`); a failed message whose row it sees is confirmed    *)
-(*    (`observe`).                                                         *)
+(*    (`observe`). `Ended` marks the line of a request ended unclaimed     *)
+(*    (Lean `ownLine`), which no reply or Retry changes again.             *)
 (*  - Source (`gents-cli`): takes one intent at a time, starting a new     *)
 (*    session told as `Started` for an intent with none. The runtime's     *)
 (*    create is idempotent on the identity: it commits and replies, or     *)
 (*    commits and the reply is lost, or the create is dropped or refused.  *)
 (*  - Runtime: publishes a held request's message when its turn starts,   *)
-(*    in any order; the source's chat read tells its row.                  *)
+(*    in any order; the source's chat read tells its row. It may instead   *)
+(*    end a held request before claiming it, which never publishes it.    *)
+(*    The source reads the requests it sent again with each reread and    *)
+(*    tells `Ended` for one ended unclaimed.                               *)
 (*  - The person reads the session again, which tells `Opened` with the   *)
 (*    rows published so far, or switches to another node and back         *)
 (*    (`App::switch_to`): the old node's source stops once its updates are *)
 (*    applied, losing any intent it had not taken, the tab comes back with *)
-(*    its lines and sends, and the new source tells `Opened`.             *)
+(*    its lines and sends, tells the new source the requests of its own    *)
+(*    lines to read (`Intent::Watch`), and the new source tells `Opened`.  *)
 (*                                                                          *)
 (* Every message has equal text, so matching by text is distinguishable   *)
 (* from matching by identity.                                              *)
@@ -44,7 +49,9 @@
 (*  `DropOnReopen` (`Opened` keeps only the rows),                         *)
 (*  `DropOnSwitch` (the tab comes back without its sends),                 *)
 (*  `RetryUnbound` (Retry on a starting tab sends again with no session),  *)
-(*  `KeepWorking` (the deadline leaves the tab working).                   *)
+(*  `KeepWorking` (the deadline leaves the tab working),                   *)
+(*  `KeepEnded` (the line of a request ended unclaimed still looks sent),  *)
+(*  `ForgetOnSwitch` (the new source never reads the tab's sent requests). *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -59,7 +66,9 @@ CONSTANTS
   Switches,      \* times the person switches to another node and back
   KeepOnSwitch,  \* the tab comes back with its sends
   RetryUnbound,  \* Retry on a starting tab sends again with no session
-  KeepWorking    \* the deadline leaves the tab working
+  KeepWorking,   \* the deadline leaves the tab working
+  MarkEnded,     \* the app marks a line whose request ended unclaimed
+  WatchOnSwitch  \* the tab tells the new source the requests of its own lines
 
 VARIABLES
   status,     \* per message: "none" | "pending" | "confirmed" | "failed" | "discarded"
@@ -76,14 +85,16 @@ VARIABLES
   starting,   \* the tab sent with no session and has heard neither `Started` nor a refusal
   sessions,   \* sessions the source started
   following,  \* the tab shows its agent working
-  turn        \* the identity whose turn the tab follows, or NoTurn
+  turn,       \* the identity whose turn the tab follows, or NoTurn
+  ended,      \* identities whose request the runtime ended before claiming it
+  unended     \* identities whose end the source reads
 
 vars == <<status, attempt, retries, lines, wire, turns, published, updates, reopened, switched,
-          bound, starting, sessions, following, turn>>
+          bound, starting, sessions, following, turn, ended, unended>>
 
 tab == <<bound, starting, sessions, following, turn>>
 
-Statuses == {"none", "pending", "confirmed", "failed", "discarded"}
+Statuses == {"none", "pending", "confirmed", "failed", "discarded", "ended"}
 
 Range(s) == {s[i] : i \in DOMAIN s}
 
@@ -138,7 +149,8 @@ Without(ls, m) == SelectSeq(ls, LAMBDA l : ~(l.kind = "own" /\ l.id[1] = m))
 
 \* Lean `onReply`.
 Replied(s, ok) ==
-  IF ok THEN IF s = "discarded" THEN s ELSE "confirmed"
+  IF s = "ended" THEN s
+  ELSE IF ok THEN IF s = "discarded" THEN s ELSE "confirmed"
   ELSE IF s = "pending" THEN "failed" ELSE s
 
 \* Lean `onObserve`.
@@ -160,6 +172,8 @@ Init ==
   /\ sessions = 0
   /\ following = FALSE
   /\ turn = NoTurn
+  /\ ended = {}
+  /\ unended = {}
 
 Enter(m) ==
   /\ status[m] = "none"
@@ -171,6 +185,7 @@ Enter(m) ==
   /\ following' = TRUE
   /\ UNCHANGED <<attempt, retries, turns, published, updates, reopened, switched,
                  bound, sessions, turn>>
+  /\ UNCHANGED <<ended, unended>>
 
 Deadline(m) ==
   /\ status[m] = "pending"
@@ -178,6 +193,7 @@ Deadline(m) ==
   /\ following' = (following /\ (KeepWorking \/ Working(turn, status')))
   /\ UNCHANGED <<attempt, retries, lines, wire, turns, published, updates, reopened, switched,
                  bound, starting, sessions, turn>>
+  /\ UNCHANGED <<ended, unended>>
 
 \* Offered on the failed message's own line (Lean `ownLine`).
 Retry(m) ==
@@ -195,6 +211,7 @@ Retry(m) ==
   /\ retries' = [retries EXCEPT ![m] = @ + 1]
   /\ following' = TRUE
   /\ UNCHANGED <<turns, published, updates, reopened, switched, bound, sessions, turn>>
+  /\ UNCHANGED <<ended, unended>>
 
 Discard(m) ==
   /\ status[m] = "failed"
@@ -203,6 +220,7 @@ Discard(m) ==
   /\ lines' = Without(lines, m)
   /\ UNCHANGED <<attempt, retries, wire, turns, published, updates, reopened, switched,
                  bound, starting, sessions, following, turn>>
+  /\ UNCHANGED <<ended, unended>>
 
 Commit ==
   /\ wire # <<>>
@@ -212,6 +230,8 @@ Commit ==
   /\ wire' = Tail(wire)
   /\ UNCHANGED <<status, attempt, retries, lines, published, reopened, switched,
                  bound, starting, following, turn>>
+  /\ unended' = unended \cup {Head(wire).id}
+  /\ UNCHANGED ended
 
 LoseReply ==
   /\ wire # <<>>
@@ -221,6 +241,8 @@ LoseReply ==
   /\ wire' = Tail(wire)
   /\ UNCHANGED <<status, attempt, retries, lines, published, reopened, switched,
                  bound, starting, following, turn>>
+  /\ unended' = unended \cup {Head(wire).id}
+  /\ UNCHANGED ended
 
 Drop ==
   /\ wire # <<>>
@@ -229,13 +251,16 @@ Drop ==
   /\ wire' = Tail(wire)
   /\ UNCHANGED <<status, attempt, retries, lines, turns, published, reopened, switched,
                  bound, starting, following, turn>>
+  /\ unended' = unended \cup {Head(wire).id}
+  /\ UNCHANGED ended
 
 Publish ==
-  \E id \in turns \ Range(published) :
+  \E id \in turns \ (Range(published) \cup ended) :
     /\ published' = Append(published, id)
     /\ updates' = Append(updates, [kind |-> "row", id |-> id])
     /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, reopened, switched>>
     /\ UNCHANGED tab
+    /\ UNCHANGED <<ended, unended>>
 
 ReadAgain ==
   /\ reopened < Reopens
@@ -243,6 +268,7 @@ ReadAgain ==
   /\ reopened' = reopened + 1
   /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, switched>>
   /\ UNCHANGED tab
+  /\ UNCHANGED <<ended, unended>>
 
 Apply ==
   /\ updates # <<>>
@@ -266,6 +292,13 @@ Apply ==
                /\ status' = [status EXCEPT ![u.id[1]] = Observed(@)]
                /\ lines' = Land(lines, Row(u.id))
                /\ UNCHANGED <<bound, starting, following, turn>>
+          [] u.kind = "ended" ->
+               LET m == u.id[1]
+                   marked == [status EXCEPT ![m] =
+                                IF MarkEnded /\ @ # "discarded" THEN "ended" ELSE @]
+               IN /\ status' = marked
+                  /\ following' = (following /\ Working(turn, marked))
+                  /\ UNCHANGED <<lines, bound, starting, turn>>
           [] u.kind = "opened" ->
                /\ status' = [m \in Msgs |->
                                IF \E id \in Range(u.rows) : id[1] = m
@@ -274,6 +307,7 @@ Apply ==
                /\ UNCHANGED <<bound, starting, following, turn>>
   /\ updates' = Tail(updates)
   /\ UNCHANGED <<attempt, retries, wire, turns, published, reopened, switched, sessions>>
+  /\ UNCHANGED <<ended, unended>>
 
 \* Without `KeepOnSwitch` the tab comes back holding no send: each own line stays drawn, but
 \* no deadline, Retry or Discard acts on it.
@@ -289,11 +323,32 @@ Switch ==
   /\ starting' = FALSE
   /\ following' = FALSE
   /\ turn' = NoTurn
-  /\ UNCHANGED <<attempt, retries, lines, turns, published, reopened, bound, sessions>>
+  /\ unended' = IF WatchOnSwitch /\ bound # 0
+                  THEN {lines[i].id : i \in {j \in 1..Len(lines) : lines[j].kind = "own"}}
+                  ELSE {}
+  /\ UNCHANGED <<attempt, retries, lines, turns, published, reopened, bound, sessions, ended>>
+
+\* The runtime ends a request it holds before claiming it, so it never publishes its message.
+End ==
+  \E id \in turns \ (Range(published) \cup ended) :
+    /\ ended' = ended \cup {id}
+    /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, updates, reopened,
+                   switched, unended>>
+    /\ UNCHANGED tab
+
+\* A reread of the requests the source sent finds one ended unclaimed (`Update::Ended`).
+TellEnded ==
+  \E id \in unended \cap ended :
+    /\ unended' = unended \ {id}
+    /\ updates' = Append(updates, [kind |-> "ended", id |-> id])
+    /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, reopened, switched,
+                   ended>>
+    /\ UNCHANGED tab
 
 Next ==
   \/ \E m \in Msgs : Enter(m) \/ Deadline(m) \/ Retry(m) \/ Discard(m)
   \/ Commit \/ LoseReply \/ Drop \/ Publish \/ ReadAgain \/ Switch \/ Apply
+  \/ End \/ TellEnded
 
 Spec == Init /\ [][Next]_vars
 
@@ -322,7 +377,8 @@ AtMostOneTurn == \A m \in Msgs : Cardinality({id \in turns : id[1] = m}) <= 1
 \* Retry and Discard act on, or a confirmed one whose row lands.
 OwnLinesAreHeld ==
   \A i \in 1..Len(lines) :
-    lines[i].kind = "own" => status[lines[i].id[1]] \in {"pending", "confirmed", "failed"}
+    lines[i].kind = "own" =>
+      status[lines[i].id[1]] \in {"pending", "confirmed", "failed", "ended"}
 
 \* The tab never starts a second session: every send of its messages goes to one.
 OneSession == sessions <= 1
@@ -330,4 +386,14 @@ OneSession == sessions <= 1
 \* The tab shows its agent working only while a message is pending or a turn runs, never for a
 \* message its deadline failed.
 WorkingIsJustified == following => Working(turn, status)
+
+\* A line whose request ended unclaimed never looks sent for longer than the end takes to reach
+\* the tab: the source still reads it, the end is on its way, or the line shows it.
+EndIsShown ==
+  \A i \in 1..Len(lines) :
+    LET id == lines[i].id IN
+    lines[i].kind = "own" /\ id \in ended =>
+      \/ status[id[1]] \in {"ended", "discarded"}
+      \/ id \in unended
+      \/ [kind |-> "ended", id |-> id] \in Range(updates)
 ====

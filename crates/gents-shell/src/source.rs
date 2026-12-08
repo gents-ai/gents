@@ -8,11 +8,25 @@ use crate::keys::KeySet;
 use crate::sample::{MenuId, Running, Tone};
 
 /// What the shell asks of its source.
+/// How the runtime ended a request before claiming it (Lean
+/// `ClientOptimisticSend.Ending`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    Interrupted,
+    Failed,
+    Expired,
+    Replaced,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
     Open {
         session: String,
         agent: String,
+    },
+    /// Read the end of these requests the shell sent, which this source did not send.
+    Watch {
+        requests: Vec<String>,
     },
     /// With no session, the source starts one and answers `Started` for `tab`.
     Send {
@@ -206,6 +220,13 @@ pub enum Update {
     Started {
         tab: u64,
         session: String,
+    },
+    /// The runtime ended `request`, which this shell sent, before claiming it, so the session
+    /// never publishes its message.
+    Ended {
+        session: String,
+        request: String,
+        ending: Ending,
     },
     /// The source could not start `tab`'s session or turn.
     StartFailed {

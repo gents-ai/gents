@@ -709,9 +709,26 @@ theorem compose_draws_sending_row {s s' : State} {id : Nat} (h : Reachable s)
 
 /-! ### A client whose reply carries no row: the terminal shell -/
 
+/-- How the runtime ended the request of a message before claiming it: interrupted (by a
+stop, or removed by its author), refused at admission, expired in the queue, or replaced by
+another request. -/
+inductive Ending where
+  | interrupted
+  | failed
+  | expired
+  | replaced
+  deriving DecidableEq, Repr
+
+/-- What the shell's own line shows: its message's view, or how its request ended. -/
+inductive Drawn where
+  | view (token : ViewToken)
+  | ended (ending : Ending)
+  deriving DecidableEq, Repr
+
 /-- The line a client draws for its own message when its reply carries no row of the session,
 or none. `published` is whether the transcript holds the session's row for the message's
-identity.
+identity; `ended` is how the runtime ended the message's request before claiming it, once the
+client has read that.
 
 Decisions (user, the terminal shell): the line is drawn at compose and looks like a sent line
 until the session's row of the same identity takes its place; a failed one stays, shown not
@@ -720,28 +737,44 @@ receipt, which names the request but carries no row, and a queued request's mess
 published only when its turn starts, so a confirmed message keeps its line until its row
 lands (`own_line_outlives_the_reply`). The desktop's reply carries the row, so there
 `keptRow` draws nothing once the message is confirmed
-(`own_line_is_kept_row_until_confirmed`). -/
-def ownLine (status : Status) (published : Bool) : Option ViewToken :=
-  if published then none
-  else match (view status false false).shown with
-    | .hidden => none
-    | shown => some shown
+(`own_line_is_kept_row_until_confirmed`).
+
+Decision (review, the terminal shell): the runtime writes a request's message only once it
+claims the request (`publish_authored_message` needs the claim's execution generation), so a
+request it ended before claiming never publishes its message, and a resend under its identity
+returns the ended request (`send_client_request`), which never runs. That line shows the
+message not sent with how it ended and offers neither Retry nor Discard
+(`ended_line_is_never_sent`), as the desktop draws the request's own input not sent with its
+state; a replaced one draws nothing, as the desktop hides it. -/
+def ownLine (status : Status) (published : Bool) (ended : Option Ending) : Option Drawn :=
+  match published, status, ended with
+  | true, _, _ => none
+  | false, .discarded, _ => none
+  | false, _, some .replaced => none
+  | false, _, some ending => some (.ended ending)
+  | false, status, none => some (.view (view status false false).shown)
 
 /-- The reply never removes the line: a confirmed message the session has not published
 still draws it. -/
 theorem own_line_outlives_the_reply (m : Message) (kept : m.status ≠ .discarded) :
-    ownLine (onReply true m).status false = some .delivered := by
+    ownLine (onReply true m).status false none = some (.view .delivered) := by
   simp [onReply, kept, ownLine, view]
 
-theorem own_line_yields_to_the_row (status : Status) : ownLine status true = none := by
+theorem own_line_yields_to_the_row (status : Status) (ended : Option Ending) :
+    ownLine status true ended = none := by
   simp [ownLine]
 
 /-- The shell's line is the desktop's kept row, except that a confirmed message whose row has
 not landed still draws it. -/
 theorem own_line_is_kept_row_until_confirmed (status : Status) (published : Bool) :
-    ownLine status published = keptRow status false published ∨
+    ownLine status published none = (keptRow status false published).map Drawn.view ∨
       (status = .confirmed ∧ published = false) := by
   cases status <;> cases published <;> simp [ownLine, keptRow, view]
+
+/-- A message whose request ended unclaimed never looks sent or pending. -/
+theorem ended_line_is_never_sent (status : Status) (published : Bool) (ending : Ending)
+    (token : ViewToken) : ownLine status published (some ending) ≠ some (.view token) := by
+  cases status <;> cases published <;> cases ending <;> simp [ownLine]
 
 /-- Whether the shell's tab shows its agent working: while a message it sent is `pending`, or
 while it follows the turn a reply named (`turn`, until the session's read ends it).
@@ -1036,11 +1069,20 @@ def traceCasesJson : Json :=
     Json.mkObj [("actions", toJson (actions.map actionJson)),
       ("after", toJson (replay init actions))])
 
+def endingToken : Ending → String
+  | .interrupted => "interrupted"
+  | .failed => "failed"
+  | .expired => "expired"
+  | .replaced => "replaced"
+
 def ownLineCasesJson : Json :=
-  toJson (allStatuses.flatMap fun status => [false, true].map fun published =>
+  toJson (allStatuses.flatMap fun status => [false, true].flatMap fun published =>
+    [none, some Ending.interrupted, some .failed, some .expired, some .replaced].map fun ended =>
     Json.mkObj [("status", toJson (statusToken status)), ("published", toJson published),
-      ("line", match ownLine status published with
-        | some token => toJson (viewTokenString token)
+      ("ended", toJson (ended.map endingToken)),
+      ("line", match ownLine status published ended with
+        | some (.view token) => Json.mkObj [("view", toJson (viewTokenString token))]
+        | some (.ended ending) => Json.mkObj [("ended", toJson (endingToken ending))]
         | none => Json.null)])
 
 def workingCasesJson : Json :=

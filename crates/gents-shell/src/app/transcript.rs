@@ -37,6 +37,11 @@ pub(super) fn own_item(request: &str) -> String {
 
 const OWN: &str = "sent:";
 
+/// The request an own line's message was sent as.
+pub(super) fn own_request(line: &ChatLine) -> Option<&str> {
+    line.item.as_deref()?.strip_prefix(OWN)
+}
+
 fn is_own(line: &ChatLine) -> bool {
     line.item
         .as_deref()
