@@ -66,6 +66,32 @@ fn receipt_ids_judges_session_and_request_separately() {
 }
 
 #[test]
+fn receipt_ids_reads_nothing_from_a_body_over_the_size_cap() {
+    let padded = |pad: usize| {
+        serde_json::json!({
+            "session_id": SID,
+            "request_id": RID,
+            "tool_call_id": "c",
+            "status": "running",
+            "pad": "x".repeat(pad),
+        })
+        .to_string()
+    };
+    let frame = padded(0).len();
+    let at_cap = padded(MAX_RECEIPT_BYTES - frame);
+    assert_eq!(at_cap.len(), MAX_RECEIPT_BYTES);
+    assert_eq!(
+        receipt_ids(&at_cap),
+        (Some(SID.to_owned()), Some(RID.to_owned()))
+    );
+    let over_cap = padded(MAX_RECEIPT_BYTES - frame + 1);
+    assert_eq!(over_cap.len(), MAX_RECEIPT_BYTES + 1);
+    assert_eq!(receipt_ids(&over_cap), (None, None));
+    let large = padded(1 << 20);
+    assert_eq!(receipt_ids(&large), (None, None));
+}
+
+#[test]
 fn receipt_ids_ignores_bodies_without_the_receipt_shape() {
     let missing_key = serde_json::json!({
         "session_id": SID, "request_id": RID, "status": "running"

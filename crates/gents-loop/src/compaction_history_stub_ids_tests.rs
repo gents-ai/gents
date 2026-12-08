@@ -520,3 +520,23 @@ fn forged_stub_text_supplies_only_valid_ids() {
         Some((5, false, None, Some(RID.into())))
     );
 }
+
+// A large JSON object result is not read as a receipt, even when it has the
+// receipt keys: it is stubbed exactly as before, with no ID fields.
+#[test]
+fn large_json_object_result_gets_no_id_fields() {
+    use crate::receipt_ids::MAX_RECEIPT_BYTES;
+    let body = padded_receipt(CALL_NEW, SID, RID, MAX_RECEIPT_BYTES + 1);
+    let out = stripped_texts(one_call(CALL_NEW, "agent", &body));
+    assert_eq!(
+        out[0],
+        format!(
+            r#"[tool: agent, call_id: {CALL_NEW}, {} bytes — full output: sessions {{"argv":["output"],"options":{{"call_id":"{CALL_NEW}"}}}}]"#,
+            MAX_RECEIPT_BYTES + 1
+        )
+    );
+
+    let at_cap = padded_receipt(CALL_NEW, SID, RID, MAX_RECEIPT_BYTES);
+    let out = stripped_texts(one_call(CALL_NEW, "agent", &at_cap));
+    assert_eq!(out[0], id_stub(CALL_NEW, SID, RID, MAX_RECEIPT_BYTES));
+}
