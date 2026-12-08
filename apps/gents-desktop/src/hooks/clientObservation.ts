@@ -162,7 +162,7 @@ export function startClientObservation(
     const unsubscribeSelection = selection.subscribe((state, prev) => {
       if (state.nodeDid !== prev.nodeDid) publishSelection();
       if (state.nodeDid !== prev.nodeDid || state.sessionId !== prev.sessionId) {
-        actions.showRecentRead();
+        actions.selectionMoved();
         void controller.request("session");
       }
     });

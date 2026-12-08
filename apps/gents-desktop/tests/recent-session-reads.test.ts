@@ -66,7 +66,7 @@ function heldReads() {
      run the read it waits on */
   const open = (sessionId: string, nodeDid = NODE) => {
     store.setState({ sessionId, nodeDid });
-    reads.showRecentRead();
+    reads.selectionMoved();
     return reads.refreshSession(sessionId);
   };
   const answer = async (
