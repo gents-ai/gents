@@ -197,6 +197,7 @@ fn edit_params(
         context_id: edit.context_id.clone(),
         enabled: edit.enabled,
         tags: edit.tags.clone(),
+        request_workers: edit.request_workers,
         make_default,
         ..Default::default()
     }
