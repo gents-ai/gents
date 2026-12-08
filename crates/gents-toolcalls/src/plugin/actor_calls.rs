@@ -187,7 +187,7 @@ mod tests {
     use gents_pack::plugin::test_fixtures::build_plugin_afb;
     use gents_pack::plugin::{PluginBudget, PluginOutcome, PluginVerdict};
     use gents_store::node_extension::Extensions;
-    use gents_store::test_support::{TestStore, STALL_CEILING};
+    use gents_store::test_support::{TestStore, STALL_CEILING, UNREACHED_DEADLINE};
     use tokio_util::sync::CancellationToken;
 
     #[tokio::test]
@@ -199,7 +199,10 @@ mod tests {
         let router = PackActorCallRouter::new();
 
         // Background WASM actor: reads one `ActorEvent::Call` and replies with JSON `{"committed":42}`.
-        let next_req = r#"{"op":"next_event","timeout_ms":5000}"#;
+        let next_req = format!(
+            r#"{{"op":"next_event","timeout_ms":{}}}"#,
+            UNREACHED_DEADLINE.as_millis()
+        );
         let reply_payload = encode_actor_payload_b64(br#"{"committed":42}"#);
         let reply_req = format!(
             r#"{{"op":"call_reply","call_id":"call-1","ok":true,"payload_b64":"{reply_payload}"}}"#

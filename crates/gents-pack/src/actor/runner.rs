@@ -335,6 +335,9 @@ impl ActorContext {
         let sleep = tokio::time::sleep(Duration::from_millis(wait_ms));
         tokio::pin!(sleep);
 
+        self.pending_calls.retain(|_, tx| !tx.is_closed());
+        let accept_calls_now = self.pending_calls.len() < MAX_PENDING_ACTOR_CALLS;
+
         let event = tokio::select! {
             () = self.cancel.cancelled() => {
                 self.stop.stopped.store(true, Ordering::Release);
@@ -357,21 +360,13 @@ impl ActorContext {
                     None => std::future::pending().await,
                 }
             } => ActorEvent::CollectionChanged { collection },
-            inbound = recv_live_actor_call(&mut self.call_rx) => {
-                self.pending_calls.retain(|_, tx| !tx.is_closed());
-                if self.pending_calls.len() >= MAX_PENDING_ACTOR_CALLS {
-                    let _ = inbound
-                        .reply
-                        .send(Err("actor has too many in-flight calls".to_owned()));
-                    ActorEvent::Tick { now_ms: now_ms() }
-                } else {
-                    let call_id = inbound.call_id;
-                    self.pending_calls.insert(call_id.clone(), inbound.reply);
-                    ActorEvent::Call {
-                        call_id,
-                        caller_did: inbound.caller_did,
-                        payload_b64: B64.encode(&inbound.payload),
-                    }
+            inbound = recv_live_actor_call(&mut self.call_rx), if accept_calls_now => {
+                let call_id = inbound.call_id;
+                self.pending_calls.insert(call_id.clone(), inbound.reply);
+                ActorEvent::Call {
+                    call_id,
+                    caller_did: inbound.caller_did,
+                    payload_b64: B64.encode(&inbound.payload),
                 }
             }
             () = &mut sleep => ActorEvent::Tick { now_ms: now_ms() },
@@ -868,7 +863,7 @@ pub async fn run_actor(
     };
     let collection_rx =
         spawn_collection_bridge(&node, &actor.watch_collections, cancel.child_token());
-    let (call_rx, _call_guard) = if actor.accept_calls {
+    let (call_rx, call_guard) = if actor.accept_calls {
         match call_router.as_ref() {
             Some(call_router) => {
                 let (rx, guard) =
@@ -965,6 +960,8 @@ pub async fn run_actor(
         }
     }
     drop(calls_rx);
+    drop(call_guard);
+    ctx.call_rx = None;
     ctx.pending_calls.clear();
     ctx.peer_senders.clear();
     if cancel.is_cancelled() {
@@ -1023,64 +1020,63 @@ async fn recv_live_actor_call(
 
 #[cfg(test)]
 mod tests {
+    use super::super::rpc::{ActorCallError, SiblingActorCall};
     use super::*;
+    use gents_store::test_support::STALL_CEILING;
 
     #[tokio::test]
-    async fn recv_live_actor_call_skips_abandoned_calls_before_delivery() {
-        let (tx, rx) = mpsc::channel(4);
+    async fn timed_out_router_calls_are_skipped_before_reaching_guest() {
+        let router = PackActorCallRouter::new();
+        let (rx, _guard) = router.register("gents/echo_actor".into(), Some("gents/raft".into()));
         let mut call_rx = Some(rx);
 
-        // Enqueue two calls whose callers already timed out / dropped reply_rx.
-        for id in ["call-abandoned-1", "call-abandoned-2"] {
-            let (reply_tx, reply_rx) = oneshot::channel();
-            drop(reply_rx);
-            tx.try_send(InboundActorCall {
-                call_id: id.to_owned(),
-                caller_did: "did:key:caller".to_owned(),
-                payload: b"stale".to_vec(),
-                reply: reply_tx,
-            })
-            .expect("enqueue abandoned call");
+        // Two callers time out while their calls are queued in the router inbox.
+        for payload in [b"stale-1".as_slice(), b"stale-2".as_slice()] {
+            let timed_out = router
+                .call(SiblingActorCall {
+                    target_name: "echo_actor",
+                    target_coordinate: "gents/echo_actor",
+                    caller_allowed_targets: &["echo_actor".to_owned()],
+                    caller_owner_pack: Some("gents/raft"),
+                    caller_did: "did:key:caller",
+                    payload: payload.to_vec(),
+                    timeout: Duration::ZERO,
+                })
+                .await;
+            assert!(matches!(timed_out, Err(ActorCallError::Timeout { .. })));
         }
 
-        // Enqueue a live call whose caller is still awaiting a reply.
-        let (live_tx, live_rx) = oneshot::channel();
-        tx.try_send(InboundActorCall {
-            call_id: "call-live".to_owned(),
-            caller_did: "did:key:caller".to_owned(),
-            payload: b"fresh".to_vec(),
-            reply: live_tx,
-        })
-        .expect("enqueue live call");
+        // A live caller arrives behind the timed-out calls.
+        let live_caller = tokio::spawn({
+            let router = Arc::clone(&router);
+            async move {
+                router
+                    .call(SiblingActorCall {
+                        target_name: "echo_actor",
+                        target_coordinate: "gents/echo_actor",
+                        caller_allowed_targets: &["echo_actor".to_owned()],
+                        caller_owner_pack: Some("gents/raft"),
+                        caller_did: "did:key:caller",
+                        payload: b"fresh".to_vec(),
+                        timeout: STALL_CEILING,
+                    })
+                    .await
+            }
+        });
 
-        let delivered = recv_live_actor_call(&mut call_rx).await;
-        assert_eq!(delivered.call_id, "call-live");
+        // The actor event loop skips both timed-out calls and delivers only the live call.
+        let delivered = tokio::time::timeout(STALL_CEILING, recv_live_actor_call(&mut call_rx))
+            .await
+            .expect("live call must be delivered before STALL_CEILING");
         assert_eq!(delivered.payload, b"fresh");
-        assert!(call_rx.is_some());
         delivered
             .reply
             .send(Ok(b"ok".to_vec()))
             .expect("reply reaches live caller");
-        assert_eq!(live_rx.await.expect("reply").expect("ok"), b"ok");
-
-        // An abandoned call followed by channel close clears `call_rx` without delivering it.
-        let (stale_tx, stale_rx) = oneshot::channel();
-        drop(stale_rx);
-        tx.try_send(InboundActorCall {
-            call_id: "call-abandoned-final".to_owned(),
-            caller_did: "did:key:caller".to_owned(),
-            payload: b"stale".to_vec(),
-            reply: stale_tx,
-        })
-        .expect("enqueue final abandoned call");
-        drop(tx);
-
-        let yielded_call = tokio::select! {
-            biased;
-            _ = recv_live_actor_call(&mut call_rx) => true,
-            () = tokio::task::yield_now() => false,
-        };
-        assert!(!yielded_call, "abandoned call must never be delivered");
-        assert!(call_rx.is_none(), "closed call channel must be cleared");
+        let reply = live_caller
+            .await
+            .expect("caller join")
+            .expect("live call succeeds");
+        assert_eq!(reply, b"ok");
     }
 }

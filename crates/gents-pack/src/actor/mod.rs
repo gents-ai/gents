@@ -839,7 +839,7 @@ mod tests {
 
     #[tokio::test]
     async fn wasm_actor_handles_sibling_call_and_enforces_pack_isolation() {
-        use gents_store::test_support::STALL_CEILING;
+        use gents_store::test_support::{STALL_CEILING, UNREACHED_DEADLINE};
 
         let dir = tempfile::tempdir().expect("tempdir");
         let store = TestStore::open_at(dir.path(), None, Extensions::none())
@@ -849,7 +849,10 @@ mod tests {
 
         // WAT guest: waits for one `ActorEvent::Call` via `next_event`, replies with
         // `"pong"` (`cG9uZw==`) for `call-1`, and exits cleanly.
-        let next_req = r#"{"op":"next_event","timeout_ms":5000}"#;
+        let next_req = format!(
+            r#"{{"op":"next_event","timeout_ms":{}}}"#,
+            UNREACHED_DEADLINE.as_millis()
+        );
         let reply_req =
             r#"{"op":"call_reply","call_id":"call-1","ok":true,"payload_b64":"cG9uZw=="}"#;
         let wat = format!(
@@ -983,6 +986,22 @@ mod tests {
         assert_eq!(reply, b"pong");
 
         handle.await.expect("actor join").expect("actor ran");
+
+        let after_exit = call_router
+            .call(SiblingActorCall {
+                target_name: "echo_actor",
+                target_coordinate: "gents/echo_actor",
+                caller_allowed_targets: &["echo_actor".to_owned()],
+                caller_owner_pack: Some("gents/raft"),
+                caller_did: "did:key:caller",
+                payload: b"ping".to_vec(),
+                timeout: STALL_CEILING,
+            })
+            .await;
+        assert!(matches!(
+            after_exit,
+            Err(ActorCallError::ActorNotRunning { .. })
+        ));
         store.node.shutdown().await.expect("shutdown");
     }
 }
