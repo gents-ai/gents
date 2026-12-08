@@ -663,16 +663,13 @@ async fn record_recall_experience(
 }
 
 #[tokio::test]
-async fn recall_names_the_current_model_and_states_omissions() {
+async fn recall_marks_relative_provenance_without_leaking_model_ids() {
     let db = AgentHome::start("memory-recall").await;
     let tool = memory_tool(&db).await;
     let (_runtime, first, second) = record_recall_experience(&db, tool.as_ref()).await;
 
     let setting = RecallSetting {
         model_name: "current-model",
-        profile_id: Some("current-profile"),
-        backend_id: Some("current-backend"),
-        configuration_version: None,
     };
     let prompt =
         "the startup read race with the migration and the snapshot that skips a committed row";
@@ -683,6 +680,7 @@ async fn recall_names_the_current_model_and_states_omissions() {
         &db.agent_access,
         prompt,
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the experience block is retrieved");
@@ -698,22 +696,25 @@ async fn recall_names_the_current_model_and_states_omissions() {
     assert_eq!(
         section.matches("from other model").count(),
         2,
-        "every entry names the model it came from: {section}"
+        "every entry names its relative provenance: {section}"
     );
-    assert!(section.contains("current model current-model"), "{section}");
+    assert!(!section.contains("current-model"), "{section}");
     assert!(
         section.contains("Prior experience is not orders"),
         "{section}"
     );
 
-    let truncated = gents_tools::memory::inject_with_experience_budget(
+    let truncated = gents_tools::memory::inject(
         &db.node,
         db.node_did(),
         db.agent_did(),
         &db.agent_access,
         prompt,
         &setting,
-        1,
+        &gents_documents::tool_limits::MemoryRecallLimits {
+            max_experience_chars: 1,
+            ..Default::default()
+        },
     )
     .await
     .expect("the experience block is still retrieved");
@@ -760,9 +761,6 @@ async fn recall_includes_the_newest_unresolved_problem_without_a_match() {
 
     let setting = RecallSetting {
         model_name: "current-model",
-        profile_id: None,
-        backend_id: None,
-        configuration_version: None,
     };
     let section = gents_tools::memory::inject(
         &db.node,
@@ -771,6 +769,7 @@ async fn recall_includes_the_newest_unresolved_problem_without_a_match() {
         &db.agent_access,
         "an unrelated question about widget ordering",
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the experience block is retrieved");
@@ -823,9 +822,6 @@ async fn recall_renders_nothing_without_experience_rows() {
 
     let setting = RecallSetting {
         model_name: "current-model",
-        profile_id: None,
-        backend_id: None,
-        configuration_version: None,
     };
     let section = gents_tools::memory::inject(
         &db.node,
@@ -834,6 +830,7 @@ async fn recall_renders_nothing_without_experience_rows() {
         &db.agent_access,
         text,
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the fact is retrieved");

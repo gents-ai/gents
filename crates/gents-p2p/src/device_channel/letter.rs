@@ -1,6 +1,6 @@
 //! A letter between two devices of a shared home and its signed form.
 
-use gents_store::local::document_acp::{signed_by, Standing};
+use gents_store::local::document_acp::{signed_by, RelayedAddress, Standing};
 use serde::{Deserialize, Serialize};
 use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
@@ -59,7 +59,11 @@ pub enum Answer {
     Standing {
         standing: Standing,
     },
-    RefreshedAddress,
+    /// The address was kept; `book` holds the addresses the device asked
+    /// holds of the home's other devices.
+    RefreshedAddress {
+        book: Vec<RelayedAddress>,
+    },
     Approved {
         approval: DeviceApproval,
     },

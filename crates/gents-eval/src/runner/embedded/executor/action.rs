@@ -11,7 +11,7 @@ use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
 use super::capture::runs::{fired_since, prior_runs};
-use super::install::{bind_fixture_actors, create_document, trusted_seed_schema};
+use super::install::{bind_fixture_actors, create_document, resolve_seed_signing_schema};
 use super::outcome::{failed_fires_of_trigger, FailedFires, FireFailure};
 use super::stage::StageEnv;
 use super::submit::{
@@ -191,7 +191,7 @@ impl Delivery {
             Ok(collection) => collection,
             Err(detail) => return Ok(Err(detail)),
         };
-        let schema = match trusted_seed_schema(spec, &collection) {
+        let schema = match resolve_seed_signing_schema(spec, env.home, &collection).await {
             Ok(schema) => schema,
             Err(error) => {
                 return Ok(Err(format!(

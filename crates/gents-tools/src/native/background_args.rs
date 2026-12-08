@@ -93,16 +93,6 @@ pub struct ListBackgroundToolsEntry {
     /// drilldown remains read_process.
     pub preview: Option<String>,
     pub preview_truncated: bool,
-    /// DEPRECATED COMBINED LEGACY — KNOWN SEMANTIC BUG, PRE-EXISTING AND
-    /// UNFIXED HERE: this field has always carried the combined
-    /// stdout+stderr canonical volume (never stdout-only), and
-    /// `stderr_bytes` has always been hard-coded 0. Kept only for wire
-    /// compatibility, value unchanged (== available_bytes). It is not
-    /// truthful stdout accounting, and this commit does not fix the split.
-    pub stdout_bytes: u64,
-    /// DEPRECATED COMBINED LEGACY: always 0; stderr was never tracked. See
-    /// `stdout_bytes` for the open pre-existing semantic bug.
-    pub stderr_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -380,6 +380,10 @@ impl PluginRunner {
             ..manifold
         };
 
+        anyhow::ensure!(
+            fs_access_servable(&manifold.fs),
+            "plugin filesystem grant must name at least one concrete root or be None"
+        );
         let roots = match &manifold.fs {
             FsAccess::None => &[][..],
             FsAccess::ReadOnly(roots) | FsAccess::ReadWrite(roots) => roots.as_slice(),
@@ -409,6 +413,7 @@ impl PluginRunner {
                 stored: Vec::new(),
                 failure: None,
                 host,
+                refill_fuel: None,
             }))
         });
         let _wasi = wasi_runtime::enter()?;
@@ -641,7 +646,53 @@ fn elapsed_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-fn narrow_manifold(declared: &Manifold, ceiling: &Manifold) -> Manifold {
+/// Lean `Pack.PluginGrantDeclaration.fsServable`: `ReadOnly` and `ReadWrite`
+/// must carry at least one concrete root; empty vectors are refused so they can
+/// never behave as wildcards.
+pub fn fs_access_servable(fs: &FsAccess) -> bool {
+    match fs {
+        FsAccess::None => true,
+        FsAccess::ReadOnly(roots) | FsAccess::ReadWrite(roots) => !roots.is_empty(),
+    }
+}
+
+/// Refuses any standing `manifold.fs` root that lies inside or contains `gents_home`.
+pub fn check_fs_roots_outside_home(
+    manifold: &Manifold,
+    gents_home: &std::path::Path,
+) -> Result<()> {
+    let roots = match &manifold.fs {
+        FsAccess::None => return Ok(()),
+        FsAccess::ReadOnly(roots) | FsAccess::ReadWrite(roots) => roots.as_slice(),
+    };
+    for root in roots {
+        allowed::reject_gents_home(root, gents_home, &root.display().to_string())
+            .map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn canonical_fs_access(fs: &FsAccess) -> FsAccess {
+    fn dedup_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
+        let mut deduped = Vec::new();
+        for root in roots {
+            if !deduped.contains(root) {
+                deduped.push(root.clone());
+            }
+        }
+        deduped
+    }
+    if !fs_access_servable(fs) {
+        return FsAccess::None;
+    }
+    match fs {
+        FsAccess::None => FsAccess::None,
+        FsAccess::ReadOnly(roots) => FsAccess::ReadOnly(dedup_roots(roots)),
+        FsAccess::ReadWrite(roots) => FsAccess::ReadWrite(dedup_roots(roots)),
+    }
+}
+
+pub(crate) fn narrow_manifold(declared: &Manifold, ceiling: &Manifold) -> Manifold {
     fn narrower_hosts(a: &Option<Vec<String>>, b: &Option<Vec<String>>) -> Option<Vec<String>> {
         match (a, b) {
             (None, other) | (other, None) => other.clone(),
@@ -655,33 +706,36 @@ fn narrow_manifold(declared: &Manifold, ceiling: &Manifold) -> Manifold {
         }
     }
 
-    fn narrower_roots(a: &[PathBuf], b: &[PathBuf]) -> Vec<PathBuf> {
-        match (a.is_empty(), b.is_empty()) {
-            (true, true) => Vec::new(),
-            (true, false) => b.to_vec(),
-            (false, true) => a.to_vec(),
-            (false, false) => {
-                let mut merged: Vec<PathBuf> =
-                    a.iter().filter(|root| b.contains(root)).cloned().collect();
-                merged.sort();
-                merged.dedup();
-                merged
+    fn intersect_roots(a: &[PathBuf], b: &[PathBuf]) -> Vec<PathBuf> {
+        let mut merged = Vec::new();
+        for root in a {
+            if b.contains(root) && !merged.contains(root) {
+                merged.push(root.clone());
             }
         }
+        merged
     }
 
     Manifold {
         fs: match (&declared.fs, &ceiling.fs) {
             (FsAccess::None, _) | (_, FsAccess::None) => FsAccess::None,
-            (FsAccess::ReadOnly(a), FsAccess::ReadOnly(b)) => {
-                FsAccess::ReadOnly(narrower_roots(a, b))
-            }
-            (FsAccess::ReadOnly(a), FsAccess::ReadWrite(b))
+            (FsAccess::ReadOnly(a), FsAccess::ReadOnly(b))
+            | (FsAccess::ReadOnly(a), FsAccess::ReadWrite(b))
             | (FsAccess::ReadWrite(a), FsAccess::ReadOnly(b)) => {
-                FsAccess::ReadOnly(narrower_roots(a, b))
+                let merged = intersect_roots(a, b);
+                if merged.is_empty() {
+                    FsAccess::None
+                } else {
+                    FsAccess::ReadOnly(merged)
+                }
             }
             (FsAccess::ReadWrite(a), FsAccess::ReadWrite(b)) => {
-                FsAccess::ReadWrite(narrower_roots(a, b))
+                let merged = intersect_roots(a, b);
+                if merged.is_empty() {
+                    FsAccess::None
+                } else {
+                    FsAccess::ReadWrite(merged)
+                }
             }
         },
         net: match (&declared.net, &ceiling.net) {
@@ -744,7 +798,7 @@ mod profile_switch_tests;
 pub mod script_engine;
 pub mod store;
 pub mod ux;
-mod wasi_runtime;
+pub(crate) mod wasi_runtime;
 
 pub use afterburner_core::manifold::Manifold;
 

@@ -183,6 +183,7 @@ import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
+import Proofs.Pack.PluginActor
 
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.SearchIndex

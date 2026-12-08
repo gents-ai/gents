@@ -78,6 +78,7 @@ impl SelectedConfiguration {
 #[derive(Clone)]
 pub struct ResolvedAgent {
     pub agent_did: String,
+    pub display_name: Option<String>,
     pub node: Arc<RuntimeNode>,
     pub agent_identity: Arc<dyn NodeIdentity>,
     pub configuration: ResolvedConfiguration,
@@ -108,6 +109,8 @@ pub struct ResolvedAgent {
     pub repeated_tool_failure_limit: usize,
     /// The successor budget this Agent's requests pin at their first claim.
     pub max_request_retries: u64,
+    /// The Agent's own count of requests it works on at once per level.
+    pub request_workers: Option<usize>,
     pub stream_batch_ms: u64,
     pub stream_liveness_timeout: Duration,
     pub provider_idle_timeout: Duration,
@@ -398,6 +401,7 @@ impl std::fmt::Debug for ResolvedAgent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ResolvedAgent")
             .field("agent_did", &self.agent_did)
+            .field("display_name", &self.display_name)
             .field("configuration", &self.configuration)
             .field("node_did", &self.node.node_did)
             .field("backend_id", &self.backend_id)
@@ -430,6 +434,7 @@ impl std::fmt::Debug for ResolvedAgent {
                 &self.repeated_tool_failure_limit,
             )
             .field("max_request_retries", &self.max_request_retries)
+            .field("request_workers", &self.request_workers)
             .field("stream_batch_ms", &self.stream_batch_ms)
             .field("stream_liveness_timeout", &self.stream_liveness_timeout)
             .field("provider_idle_timeout", &self.provider_idle_timeout)
@@ -444,15 +449,6 @@ impl std::fmt::Debug for ResolvedAgent {
 }
 
 impl ResolvedAgent {
-    /// The model of the admitted inference profile; an Agent built without
-    /// configuration documents has only the placeholder model.
-    pub fn profile_model(&self) -> Option<&str> {
-        match self.configuration {
-            ResolvedConfiguration::Documents(_) => Some(&self.model_name),
-            ResolvedConfiguration::Static => None,
-        }
-    }
-
     pub fn effective_inference(
         &self,
     ) -> gents_protocol::node_readiness::EffectiveInferenceSettings {
@@ -994,6 +990,7 @@ mod tests {
             configuration: crate::resolved::ResolvedConfiguration::Static,
             profile_id: None,
             agent_did,
+            display_name: None,
             agent_identity,
             node,
             backend_id: Some("backend-general".to_string()),
@@ -1029,6 +1026,7 @@ mod tests {
             sampling: SamplingConfig::default(),
             skills: Vec::new(),
             oauth_pool: Vec::new(),
+            request_workers: None,
         }
     }
 

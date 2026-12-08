@@ -95,7 +95,7 @@ fn enter_sends_and_appends_a_sample_reply() {
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         let s = screen(&app);
-        assert_eq!(find(&s, "hi "), Some((4, 93)));
+        assert_eq!(find(&s, "hi "), Some((4, 92)));
         assert_eq!(find(&s, "Engineer"), Some((1, 46)));
         let reply = "sample reply: nothing is wired to an agent yet.";
         assert_eq!(find(&s, reply), Some((6, 31)));
@@ -407,18 +407,35 @@ fn the_box_grows_to_six_rows_then_scrolls_and_the_conversation_gives_way() {
 
 #[test]
 fn in_the_smallest_window_the_box_grows_only_while_the_conversation_keeps_a_row() {
-    let mut app = App::new(Regular, 60, 16);
-    app.tabs[0].lines = numbered(80);
-    app.tabs[0].running = crate::sample::running();
-    let rows = app.tabs[0].running.len();
-    for n in 1..=8 {
-        type_text(&mut app, &format!("line {n}"));
-        press(&mut app, "shift-enter");
+    for width in [60, 40] {
+        let mut app = App::new(Regular, width, 16);
+        app.tabs[0].lines = numbered(80);
+        app.tabs[0].running = crate::sample::running();
+        let rows = app.tabs[0].running.len();
+        for n in 1..=8 {
+            type_text(&mut app, &format!("line {n}"));
+            press(&mut app, "shift-enter");
+        }
+        let s = screen(&app);
+        assert!(find(&s, "message 79").is_some(), "{width}: {s:#?}");
+        let shown = (1..=8).filter(|n| find(&s, &format!("line {n}")).is_some());
+        assert_eq!(shown.count(), 7 - rows - 1, "{width}: {s:#?}");
     }
+}
+
+#[test]
+fn a_phone_resize_draws_each_size() {
+    let mut app = App::new(Regular, 132, 36);
+    app.tabs[0].lines = numbered(40);
+    app.handle(Event::Resize(45, 21));
     let s = screen(&app);
-    assert!(find(&s, "message 79").is_some(), "{s:#?}");
-    let shown = (1..=8).filter(|n| find(&s, &format!("line {n}")).is_some());
-    assert_eq!(shown.count(), 7 - rows - 1, "{s:#?}");
+    assert!(find(&s, "message 39").is_some(), "{s:#?}");
+    assert_eq!(find(&s, "Window too small"), None);
+    app.handle(Event::Resize(39, 21));
+    assert!(find(&screen(&app), "Window too small").is_some());
+    app.handle(Event::Resize(45, 21));
+    let s = screen(&app);
+    assert!(find(&s, "message 39").is_some(), "{s:#?}");
 }
 
 /// `/goal` and `more` lines under it, with the slash list open.
@@ -574,7 +591,7 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         .into_iter()
         .map(|(row, _)| row)
         .collect();
-    let edge = " ".repeat(32);
+    let edge = " ".repeat(31);
     assert_eq!(
         rows,
         [format!("{edge}one"), edge.clone(), format!("{edge}    two")]
@@ -1863,20 +1880,41 @@ fn ctrl_a_and_ctrl_e_reach_the_ends_of_the_line_in_emacs() {
 }
 
 #[test]
-fn ctrl_x_o_cycles_visible_panes() {
-    let mut app = with_right_pane(App::new(Emacs, 132, 36));
-    for pane in [Pane::Sidebar, Pane::Sessions, Pane::Agent] {
-        press(&mut app, "ctrl-x o");
-        assert_eq!(app.focus, pane);
+fn the_next_pane_key_cycles_the_same_stops_at_every_width() {
+    let docked = |pane| (pane, vec![]);
+    let popup = |kind| (Pane::Agent, vec![kind]);
+    let (sidebar, sessions) = (LayerKind::Sidebar, LayerKind::Sessions);
+    let sets = [
+        (Regular, "", "alt-o"),
+        (Vim, "esc", "ctrl-w w"),
+        (Emacs, "", "ctrl-x o"),
+    ];
+    for (set, start, next) in sets {
+        let cycles = [
+            ((132, 36), [docked(Pane::Sidebar), docked(Pane::Sessions)]),
+            ((104, 30), [popup(sidebar), docked(Pane::Sessions)]),
+            ((45, 21), [popup(sidebar), popup(sessions)]),
+        ];
+        for ((width, height), [first, second]) in cycles {
+            let walk = |mut app: App, stops: &[(Pane, Vec<LayerKind>)], case: &str| {
+                press(&mut app, start);
+                for stop in stops {
+                    press(&mut app, next);
+                    let at = (app.focus, kinds(&app));
+                    assert_eq!(&at, stop, "{set:?} {width} {case}");
+                }
+            };
+            let agent = docked(Pane::Agent);
+            let sided = || with_right_pane(App::new(set, width, height));
+            let stops = [first.clone(), second.clone(), agent.clone()];
+            walk(sided(), &stops, "sidebar on");
+            let stops = [second, agent.clone()];
+            walk(App::new(set, width, height), &stops, "sidebar off");
+            let mut app = sided();
+            app.sessions_wanted = false;
+            walk(app, &[first, agent], "no sessions");
+        }
     }
-    let mut app = with_right_pane(App::new(Emacs, 104, 30));
-    for pane in [Pane::Sessions, Pane::Agent] {
-        press(&mut app, "ctrl-x o");
-        assert_eq!(app.focus, pane);
-    }
-    let mut app = with_right_pane(App::new(Emacs, 70, 24));
-    press(&mut app, "ctrl-x o");
-    assert_eq!(app.focus, Pane::Agent);
 }
 
 #[test]

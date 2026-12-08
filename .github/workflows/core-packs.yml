@@ -1,6 +1,7 @@
 name: Core packs
 
-# Builds the Engineer's core packs (core-packs/) once, runs each pack's suite
+# Builds the Engineer's core packs (those of release/starter-bundle.json, from
+# core-packs/ or the repository commit it pins) once, runs each pack's suite
 # against the CLI of the same commit, and uploads the archives as the
 # `core-packs` artifact. Release core packs calls this once per tag and
 # attaches the archives to the release; every release leg embeds exactly that
@@ -12,6 +13,9 @@ on:
     branches: [main]
     paths: &core-pack-inputs
       - "core-packs/**"
+      - "release/starter-bundle.json"
+      - "scripts/resolve-starter-pack-source.sh"
+      - "scripts/starter-bundle-stamp.sh"
       - "crates/gents-core-packs/**"
       - "crates/gents-pack/**"
       - "crates/gents-toolcalls/src/plugin/**"
@@ -137,23 +141,25 @@ jobs:
       # digest, builder and artifact hash. The stamp does not cover the build
       # driver, lockfile or toolchain, so they key the entry and an older entry
       # is restored only when they match; only the artifacts and stamps are
-      # kept (the Cargo trees behind them are about 3 GiB). A restored plugin
-      # carries the build path of the checkout that compiled it, so a release
-      # (fresh) never restores one.
+      # kept (the Cargo trees behind them are about 3 GiB). They live in the
+      # checkouts of the starter bundle's git sources, one directory per
+      # pinned commit, which the resolver completes around restored outputs.
+      # A restored plugin carries the build path of the checkout that
+      # compiled it, so a release (fresh) never restores one.
       - name: Restore built plugins
         if: ${{ !inputs.fresh }}
         uses: actions/cache@v5
         with:
           path: |
-            core-packs/*/plugins/*.afb
-            core-packs/*/target/plugins/*/target/gents-build.stamp
+            target/starter-bundle-sources/*/packs/*/*/plugins/*.afb
+            target/starter-bundle-sources/*/packs/*/*/target/plugins/*/target/gents-build.stamp
           key: >-
-            core-packs-plugins-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
-            'core-packs/rust-toolchain.toml', 'core-packs/.cargo/**', 'Cargo.lock', 'crates/gents-pack/**',
-            'crates/gents-cli/src/commands/pack/**', 'crates/gents-cli/src/commands/afterburner_build.rs') }}-${{ hashFiles('core-packs/**') }}
+            core-packs-plugins-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
+            'Cargo.lock', 'crates/gents-pack/**',
+            'crates/gents-cli/src/commands/pack/**', 'crates/gents-cli/src/commands/afterburner_build.rs') }}-${{ hashFiles('release/starter-bundle.json') }}
           restore-keys: |
-            core-packs-plugins-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
-            'core-packs/rust-toolchain.toml', 'core-packs/.cargo/**', 'Cargo.lock', 'crates/gents-pack/**',
+            core-packs-plugins-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(
+            'Cargo.lock', 'crates/gents-pack/**',
             'crates/gents-cli/src/commands/pack/**', 'crates/gents-cli/src/commands/afterburner_build.rs') }}-
 
       # Plugin builds and their `cargo test` keep their own target trees.

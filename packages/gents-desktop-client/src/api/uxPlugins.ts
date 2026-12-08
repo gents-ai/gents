@@ -1,6 +1,5 @@
 import type { JsonValue } from "../generated/serde_json/JsonValue.js";
 import type {
-  PackPluginCallRequest,
   UxDataCallRequest,
   UxDataCallResult,
   UxDataSurfacesRequest,
@@ -25,12 +24,6 @@ export function createUxPluginCommands(
     readUxPluginSource: (id: string, nodeDid?: string | null) =>
       shaped<UxPluginSource>(
         invokeDesktop("desktop_ux_plugin_source", { id, nodeDid: nodeDid ?? null }),
-      ),
-    callPackPlugin: (request: PackPluginCallRequest) =>
-      shaped<{ output: unknown }>(
-        invokeDesktop("desktop_plugin_call", {
-          request: { ...request, input: (request.input ?? null) as JsonValue },
-        }),
       ),
     callUxData: (request: UxDataCallRequest) =>
       shaped<UxDataCallResult>(

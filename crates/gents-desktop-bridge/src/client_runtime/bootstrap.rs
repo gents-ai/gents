@@ -34,6 +34,10 @@ impl ClientRuntime {
         completed_stage: Option<watch::Sender<&'static str>>,
     ) -> Result<Self> {
         use gents_store::identity::NodeIdentity as _;
+        let inference_activity_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| anyhow::anyhow!("build inference activity client: {error}"))?;
         let journal = ClientJournal::open(
             paths.clone(),
             JournalOptions {
@@ -81,6 +85,7 @@ impl ClientRuntime {
             options,
             node_identity,
             runtime_endpoints,
+            inference_activity_client,
             directory,
             stores,
             observer: tokio::sync::Mutex::new(Some(observer)),

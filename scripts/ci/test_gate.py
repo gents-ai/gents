@@ -167,12 +167,17 @@ class Selection(unittest.TestCase):
         ])
         self.assertEqual(live[0][1]["CARGO_TARGET_DIR"], "/cache/runner-a/live-e2e")
         self.assertEqual((live[0][1]["CARGO_INCREMENTAL"], live[0][1]["RUSTC_WRAPPER"]), ("1", ""))
-        [vera] = [item for item in calls if item[0][:2] == ["cargo", "check"]]
+        [vera, bridge] = [item for item in calls if item[0][:2] == ["cargo", "check"]]
         self.assertEqual(vera[0], [
             "cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", "--profile", "ci-native",
         ])
         self.assertEqual(vera[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera")
         self.assertEqual((vera[1]["CARGO_INCREMENTAL"], vera[1]["RUSTC_WRAPPER"]), ("1", ""))
+        self.assertEqual(bridge[0], [
+            "cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
+            "--profile", "ci-native",
+        ])
+        self.assertEqual(bridge[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera")
         [wasm] = [item for item in calls if item[0][:2] == ["cargo", "build"]]
         self.assertEqual(wasm[0], [
             "cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", "--profile", "ci-native",
@@ -230,9 +235,23 @@ class Selection(unittest.TestCase):
             self.assertEqual(len(selection["affected"]), len(MEMBERS))
 
     def test_core_pack_inputs_are_flagged(self):
-        self.assertTrue(select("core-packs/web/pack.json")["core_packs"])
+        self.assertTrue(select("core-packs/pack_builder/pack_config.json")["core_packs"])
         self.assertTrue(select("crates/gents-pack/src/lib.rs")["core_packs"])
         self.assertFalse(select("crates/gents-cli/src/lib.rs")["core_packs"])
+
+    def test_the_starter_bundle_manifest_selects_core_packs_its_crate_and_the_lockstep_check(self):
+        selection = select(gate.STARTER_BUNDLE)
+        self.assertTrue(selection["core_packs"])
+        self.assertFalse(selection["everything"])
+        self.assertEqual(selection["affected"], select("crates/gents-core-packs/build.rs")["affected"])
+        self.assertIn("gents-pack", selection["affected"])
+        self.assertEqual(
+            gate.classify(gate.STARTER_BUNDLE, MEMBERS), {"core-packs", "crate:gents-core-packs", "ts"}
+        )
+        self.assertIn("ts-packages", gate.plan([gate.STARTER_BUNDLE], MEMBERS)["jobs"])
+        self.assertTrue((gate.ROOT / gate.STARTER_BUNDLE).is_file())
+        workflow = (gate.ROOT / ".github/workflows/core-packs.yml").read_text()
+        self.assertIn(f'- "{gate.STARTER_BUNDLE}"', workflow)
 
     def test_a_workflow_only_change_runs_only_the_jobs_every_event_runs(self):
         selection = select(".github/workflows/core-packs.yml")

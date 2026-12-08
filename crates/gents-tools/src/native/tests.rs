@@ -158,11 +158,32 @@ async fn workspace_write_bash_names_its_process_limits() {
     let description = gents_loop::tool::Tool::definition(&tool, String::new())
         .await
         .description;
-    assert!(
-        description
-            .contains("ps and kill cannot see or signal processes this command did not start"),
-        "{description}"
-    );
+    match gents_session::workspace::sandbox::host_sandbox_backend() {
+        gents_session::workspace::sandbox::SandboxBackend::MacosSeatbelt => {
+            assert!(
+                description.contains(
+                    "ps and kill cannot see or signal processes this command did not start"
+                ),
+                "{description}"
+            );
+        }
+        gents_session::workspace::sandbox::SandboxBackend::LinuxLandlock => {
+            assert!(
+                description.contains("workspace_write policy (sandbox confines writes to root)"),
+                "{description}"
+            );
+            assert!(
+                !description.contains("ps and kill"),
+                "Linux Landlock must not promise Seatbelt process isolation: {description}"
+            );
+        }
+        gents_session::workspace::sandbox::SandboxBackend::None => {
+            assert!(
+                description.contains("requires a host kernel sandbox"),
+                "{description}"
+            );
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         let output = gents_loop::tool::Tool::call(

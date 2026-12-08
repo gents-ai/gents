@@ -384,7 +384,6 @@ pub(crate) fn write_fixture_pack(root: &Path, bash_mode: &str) {
         "version": "1.0.0",
         "description": "Freeze fixture: one monitor behavior.",
         "authors": ["gents-ai contributors"],
-        "kind": "documents",
         "assets": [
             "README.md",
             "agents/monitor/system_prompt.md",
@@ -403,7 +402,6 @@ pub(crate) fn write_fixture_pack(root: &Path, bash_mode: &str) {
     )
     .unwrap();
     let config = json!({
-        "node": {},
         "agents": [{
             "agent_slot": "monitor",
             "display_name": "Monitor",
@@ -427,6 +425,75 @@ pub(crate) fn write_fixture_pack(root: &Path, bash_mode: &str) {
         serde_json::to_vec_pretty(&config).unwrap(),
     )
     .unwrap();
+}
+
+/// A pack whose `subject` agent's Tools select a plugin the pack ships,
+/// with limits only a consenting install grants. Returns the artifact.
+pub(crate) fn write_plugin_pack(root: &Path) -> Vec<u8> {
+    write_plugin_pack_with(root, |_| {})
+}
+
+/// [`write_plugin_pack`] with `edit` applied to its manifest.
+pub(crate) fn write_plugin_pack_with(root: &Path, edit: impl FnOnce(&mut Value)) -> Vec<u8> {
+    use gents_pack::plugin::test_fixtures::{build_plugin_afb, constant_output_wat};
+
+    std::fs::create_dir_all(root.join("plugins")).unwrap();
+    std::fs::write(root.join("README.md"), "# plugin fixture\n").unwrap();
+    let afb = build_plugin_afb(&constant_output_wat(br#"{"native_echo":"ok"}"#));
+    std::fs::write(root.join("plugins/native_echo.afb"), &afb).unwrap();
+    let mut manifest = json!({
+            "manifest_version": 1,
+            "name": "plugin_fixture",
+            "namespace": "fixture",
+            "version": "1.0.0",
+            "description": "A pack whose agent is given a plugin the pack ships.",
+            "authors": ["gents-ai contributors"],
+            "assets": ["README.md", "pack_config.json", "plugins/native_echo.afb"],
+            "config": "pack_config.json",
+            "inference_slots": [{
+                "name": "primary",
+                "description": "Runs the subject agent.",
+                "agents": ["subject"],
+            }],
+            "plugins": [{
+                "name": "native_echo",
+                "description": "Returns a constant.",
+                "artifact": "plugins/native_echo.afb",
+                "language": "rust",
+                "input_schema": {"type": "object", "properties": {}, "additionalProperties": false},
+                "limits": {"memory_mib": 64, "wall_clock_secs": 30},
+            }],
+    });
+    edit(&mut manifest);
+    std::fs::write(
+        root.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("pack_config.json"),
+        serde_json::to_vec(&json!({
+            "agents": [{
+                "agent_slot": "subject",
+                "display_name": "Subject",
+                "context_id": "subject-context",
+                "inference_profile_id": "gents:inference-slot:primary",
+            }],
+            "contexts": [{
+                "context_id": "subject-context",
+                "display_name": "Subject",
+                "tools_id": "subject-tools",
+            }],
+            "tools": [{
+                "tools_id": "subject-tools",
+                "display_name": "Subject tools",
+                "integrations": {"plugins": [{"plugin": "fixture/native_echo"}]},
+            }],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    afb
 }
 
 fn refusal(error: &anyhow::Error) -> String {
@@ -719,6 +786,176 @@ async fn freeze_refuses_any_host_bash_under_embedded_but_not_under_process() {
         !frozen.cells[0].tools_unrestricted_bash,
         "read-only bash is host bash, but it is not unrestricted bash"
     );
+}
+
+#[tokio::test]
+async fn freeze_refuses_a_plugin_artifact_that_is_missing_or_not_admitted() {
+    let launching = Launching::new().await;
+    let request = |run_id: &str, pack: &Path| {
+        let mut request = launching.request(run_id, pack);
+        request.cells[0].agent_slot = "subject".into();
+        request
+    };
+
+    let missing = launching.dirs.path().join("missing");
+    write_plugin_pack(&missing);
+    std::fs::remove_file(missing.join("plugins/native_echo.afb")).unwrap();
+    let corrupt = launching.dirs.path().join("corrupt");
+    write_plugin_pack(&corrupt);
+    std::fs::write(corrupt.join("plugins/native_echo.afb"), b"not an artifact").unwrap();
+    for (run_id, pack, next) in [
+        ("missing", &missing, "does not hold"),
+        ("corrupt", &corrupt, "is not a plugin this runtime admits"),
+    ] {
+        let error = freeze(
+            &launching.access,
+            &request(run_id, pack),
+            Isolation::Embedded,
+        )
+        .await
+        .unwrap_err();
+        let reason = refusal(&error);
+        assert!(
+            reason.contains("fixture/native_echo")
+                && reason.contains("plugins/native_echo.afb")
+                && reason.contains(next)
+                && reason.contains("gents config pack build"),
+            "{run_id}: {reason}"
+        );
+        assert!(
+            !launching.runs_dir().join(run_id).exists(),
+            "a refused request leaves no run directory behind: {run_id}"
+        );
+    }
+
+    let built = launching.dirs.path().join("built");
+    let afb = write_plugin_pack(&built);
+    let frozen = freeze(
+        &launching.access,
+        &request("built", &built),
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read(frozen.cells[0].pack_dir.join("plugins/native_echo.afb")).unwrap(),
+        afb
+    );
+}
+
+/// [`write_plugin_pack`] whose plugin also declares `grant`.
+pub(crate) fn write_granted_plugin_pack(root: &Path, grant: Value) -> Vec<u8> {
+    write_plugin_pack_with(root, |manifest| {
+        let plugin = manifest["plugins"][0].as_object_mut().unwrap();
+        plugin.extend(grant.as_object().unwrap().clone());
+    })
+}
+
+pub(crate) fn plugin_manifold(grant: Value) -> Value {
+    let mut manifold = json!({
+        "fs": "None", "net": "None", "env": "None", "crypto": false, "child_process": false,
+    });
+    manifold
+        .as_object_mut()
+        .unwrap()
+        .extend(grant.as_object().unwrap().clone());
+    json!({ "manifold": manifold })
+}
+
+#[tokio::test]
+async fn an_embedded_subjects_plugins_hold_only_their_sandbox_and_limits() {
+    let launching = Launching::new().await;
+    let request = |run_id: &str, pack: &Path| {
+        let mut request = launching.request(run_id, pack);
+        request.cells[0].agent_slot = "subject".into();
+        request
+    };
+
+    let sealed = launching.dirs.path().join("sealed");
+    write_plugin_pack(&sealed);
+    freeze(
+        &launching.access,
+        &request("sealed", &sealed),
+        Isolation::Embedded,
+    )
+    .await
+    .expect("a sealed plugin with bounded limits is admitted");
+
+    let network = plugin_manifold(json!({"net": {"OutboundHttp": ["https://example.invalid"]}}));
+    let mut service = plugin_manifold(json!({"child_process": true}));
+    service["service"] = json!({"argv": ["plugins/native_echo"], "startup_timeout_secs": 5});
+    for (run_id, grant, reach) in [
+        (
+            "network",
+            network.clone(),
+            "HTTP to https://example.invalid",
+        ),
+        (
+            "files",
+            plugin_manifold(json!({"fs": {"ReadOnly": ["/workspace"]}})),
+            "read /workspace",
+        ),
+        (
+            "environment",
+            plugin_manifold(json!({"env": {"AllowList": ["HOME"]}})),
+            "environment HOME",
+        ),
+        ("service", service, "native service"),
+    ] {
+        let pack = launching.dirs.path().join(run_id);
+        write_granted_plugin_pack(&pack, grant);
+        let error = freeze(
+            &launching.access,
+            &request(run_id, &pack),
+            Isolation::Embedded,
+        )
+        .await
+        .unwrap_err();
+        let reason = refusal(&error);
+        assert!(
+            reason.contains("fixture/native_echo")
+                && reason.contains(reach)
+                && reason.contains("an embedded trial shares this host")
+                && reason.contains("--allow-host-bash"),
+            "{run_id}: {reason}"
+        );
+        assert!(
+            !launching.runs_dir().join(run_id).exists(),
+            "a refused request leaves no run directory behind: {run_id}"
+        );
+    }
+
+    let contained = launching.dirs.path().join("contained");
+    write_granted_plugin_pack(&contained, network);
+    freeze(
+        &launching.access,
+        &request("contained", &contained),
+        Isolation::Contained,
+    )
+    .await
+    .expect("a contained run grants what the plugin declares");
+    let error = thaw(
+        &launching.access,
+        launching.owner(),
+        "contained",
+        &launching.runs_dir(),
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refusal(&error).contains("an embedded trial shares this host"),
+        "a contained run resumes only contained: {error:#}"
+    );
+    thaw(
+        &launching.access,
+        launching.owner(),
+        "contained",
+        &launching.runs_dir(),
+        Isolation::Contained,
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -1106,7 +1343,7 @@ fn a_definitions_core_packs_need_a_subject_that_can_install_them() {
             root.join("manifest.json"),
             serde_json::to_vec(&json!({
                 "manifest_version": 1, "name": "subject", "version": "1.0.0",
-                "description": "A subject.", "authors": ["tests"], "kind": "documents",
+                "description": "A subject.", "authors": ["tests"],
                 "assets": ["README.md", "pack_config.json"], "config": "pack_config.json",
                 "inference_slots": [{"name": "engineer", "description": "Runs the subject.",
                     "agents": ["engineer"]}],
@@ -1117,7 +1354,6 @@ fn a_definitions_core_packs_need_a_subject_that_can_install_them() {
         std::fs::write(
             root.join("pack_config.json"),
             serde_json::to_vec(&json!({
-                "node": {},
                 "agents": [{"agent_slot": "engineer", "context_id": "context",
                     "inference_profile_id": "gents:inference-slot:engineer"}],
                 "contexts": [{"context_id": "context", "system_prompt": "Work.", "tools_id": "tools"}],

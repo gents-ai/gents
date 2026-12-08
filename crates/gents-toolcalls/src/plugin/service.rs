@@ -1,18 +1,70 @@
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use rapidhash::RapidHashMap;
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
 use gents_pack::plugin::store::InstalledPlugin;
 use gents_session::exec::{
     spawn_managed_process, ManagedExecKind, ManagedProcess, SpawnManagedProcessRequest,
 };
+
+const BASELINE_SERVICE_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "USER",
+    "LANG",
+    "LC_ALL",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "UV_CACHE_DIR",
+    "UV_PYTHON_INSTALL_DIR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+];
+
+fn filter_service_environment<I>(
+    access: &afterburner_core::manifold::EnvAccess,
+    host_env: I,
+) -> RapidHashMap<String, String>
+where
+    I: IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+{
+    let allow: Option<&[String]> = match access {
+        afterburner_core::manifold::EnvAccess::Full => None,
+        afterburner_core::manifold::EnvAccess::AllowList(keys) => Some(keys.as_slice()),
+        afterburner_core::manifold::EnvAccess::None => Some(&[]),
+    };
+    host_env
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let key_str = key.to_str()?;
+            let permitted = match allow {
+                None => true,
+                Some(keys) => {
+                    BASELINE_SERVICE_ENV.contains(&key_str)
+                        || keys.iter().any(|allowed| allowed == key_str)
+                }
+            };
+            if !permitted {
+                return None;
+            }
+            Some((key_str.to_owned(), value.into_string().ok()?))
+        })
+        .collect()
+}
+
+fn service_environment(
+    access: &afterburner_core::manifold::EnvAccess,
+) -> RapidHashMap<String, String> {
+    filter_service_environment(access, std::env::vars_os())
+}
 
 #[derive(Default)]
 pub struct Services(Mutex<BTreeMap<String, Service>>);
@@ -33,6 +85,18 @@ impl Drop for Service {
             task.abort();
         }
     }
+}
+
+fn service_cache_key(
+    owner: &str,
+    resolved_declaration: &gents_pack::pack::PluginService,
+    env_grant: &afterburner_core::manifold::EnvAccess,
+) -> Result<String> {
+    let specification = gents_pack::plugin::store::content_digest_hex(&serde_json::to_vec(&(
+        resolved_declaration,
+        env_grant,
+    ))?);
+    Ok(format!("{owner}/{specification}"))
 }
 
 impl Services {
@@ -82,11 +146,8 @@ impl Services {
             argv: resolved_argv,
             ..declaration.clone()
         };
-        let specification = gents_pack::plugin::store::content_digest_hex(&serde_json::to_vec(
-            &resolved_declaration,
-        )?);
         let plugin_coordinate = format!("{}/{}", record.namespace, record.name);
-        let key = format!("{owner}/{specification}");
+        let key = service_cache_key(owner, &resolved_declaration, &record.ceiling().env)?;
         let mut services = self.0.lock().await;
         let obsolete: Vec<_> = services
             .iter()
@@ -114,23 +175,36 @@ impl Services {
                 .transpose()?
                 .unwrap_or(true)
             {
+                let log_path = service.log_path.clone();
                 service.terminate().await;
-                let error = anyhow::anyhow!("plugin service exited; inspect {} and restart the runtime. Previous actions may have executed; do not replay writes blindly", service.log_path.display());
+                services.remove(&key);
+                let error = anyhow::anyhow!("plugin service exited; inspect {} and retry or restart the runtime. Previous actions may have executed; do not replay writes blindly", log_path.display());
                 return optional_start(Err(error), declaration.optional, input).map(|_| ());
             }
             input.insert("service".into(), service.data.clone());
             return Ok(());
         }
-        let archive = gents_pack::pack::store::PackStore::new(home).open(digest)?;
-        anyhow::ensure!(
-            archive
-                .manifest()
-                .metadata
-                .plugins
-                .iter()
-                .any(|plugin| plugin == &record.declaration),
-            "installed service declaration does not match its owner pack; reinstall the pack"
-        );
+        let home_verify = home.to_path_buf();
+        let digest_verify = digest.to_owned();
+        let decl_verify = record.declaration.clone();
+        let archive = tokio::task::spawn_blocking(
+            move || -> Result<gents_pack::pack::archive::PackArchive> {
+                let archive =
+                    gents_pack::pack::store::PackStore::new(&home_verify).open(&digest_verify)?;
+                anyhow::ensure!(
+                    archive
+                        .manifest()
+                        .metadata
+                        .plugins
+                        .iter()
+                        .any(|plugin| plugin == &decl_verify),
+                    "installed service declaration does not match its owner pack; reinstall the pack"
+                );
+                Ok(archive)
+            },
+        )
+        .await
+        .context("opening plugin service archive task failed")??;
         let remaining_after_retire = services.len().saturating_sub(obsolete.len());
         if remaining_after_retire >= 8 {
             return optional_start(
@@ -144,14 +218,20 @@ impl Services {
                 previous.terminate().await;
             }
         }
-        let root = home.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
-        std::fs::create_dir_all(&root)?;
-        let state = tempfile::Builder::new()
-            .prefix("run-")
-            .tempdir_in(root)?
-            .keep();
-        let pack = state.join("pack");
-        gents_pack::pack::materialize::materialize(&archive, &pack)?;
+        let home_owned = home.to_path_buf();
+        let (state, pack) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, PathBuf)> {
+            let root = home_owned.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
+            std::fs::create_dir_all(&root)?;
+            let state = tempfile::Builder::new()
+                .prefix("run-")
+                .tempdir_in(root)?
+                .keep();
+            let pack = state.join("pack");
+            gents_pack::pack::materialize::materialize(&archive, &pack)?;
+            Ok((state, pack))
+        })
+        .await
+        .context("materializing plugin service task failed")??;
         let pack_str = pack.to_string_lossy();
         let state_str = state.to_string_lossy();
         let argv = gents_pack::plugin::authority::resolve_service_argv_with_paths(
@@ -160,15 +240,17 @@ impl Services {
             Some(&pack_str),
             Some(&state_str),
         )?;
-        let started = Service::start(
+        let env = service_environment(&record.ceiling().env);
+        let started = Service::start_with_launch(ServiceLaunch {
             argv,
-            &state,
-            &key,
-            owner,
-            &plugin_coordinate,
+            environment: env,
+            state: &state,
+            name: &key,
+            owner_pack: owner,
+            plugin_coordinate: &plugin_coordinate,
             digest,
-            declaration.startup_timeout_secs,
-        )
+            timeout: declaration.startup_timeout_secs,
+        })
         .await
         .with_context(|| format!("starting plugin service {key}; state retained at {}. The tool request was not sent to the service", state.display()));
         let Some(service) = optional_start(started, declaration.optional, input)? else {
@@ -200,6 +282,17 @@ fn optional_start(
     }
 }
 
+struct ServiceLaunch<'a> {
+    argv: Vec<String>,
+    environment: RapidHashMap<String, String>,
+    state: &'a Path,
+    name: &'a str,
+    owner_pack: &'a str,
+    plugin_coordinate: &'a str,
+    digest: &'a str,
+    timeout: u32,
+}
+
 impl Service {
     async fn terminate(&mut self) {
         if let Some(mut process) = self.process.take() {
@@ -207,6 +300,7 @@ impl Service {
         }
     }
 
+    #[cfg(test)]
     async fn start(
         argv: Vec<String>,
         state: &Path,
@@ -216,10 +310,34 @@ impl Service {
         digest: &str,
         timeout: u32,
     ) -> Result<Self> {
+        Self::start_with_launch(ServiceLaunch {
+            argv,
+            environment: service_environment(&afterburner_core::manifold::EnvAccess::None),
+            state,
+            name,
+            owner_pack,
+            plugin_coordinate,
+            digest,
+            timeout,
+        })
+        .await
+    }
+
+    async fn start_with_launch(launch: ServiceLaunch<'_>) -> Result<Self> {
+        let ServiceLaunch {
+            argv,
+            environment,
+            state,
+            name,
+            owner_pack,
+            plugin_coordinate,
+            digest,
+            timeout,
+        } = launch;
         let mut process = spawn_managed_process(SpawnManagedProcessRequest {
             argv,
             cwd: state.to_path_buf(),
-            environment: None,
+            environment: Some(environment),
             tool_name: Some(name.to_owned()),
             kind: ManagedExecKind::PersistentService,
             linux_sandbox: None,
@@ -237,7 +355,7 @@ impl Service {
         let tail = Arc::new(StdMutex::new(Vec::new()));
         let captured = tail.clone();
         let log_path = state.join("service.stderr.log");
-        let mut log = std::fs::File::create(&log_path)?;
+        let mut log = tokio::fs::File::create(&log_path).await?;
         let stderr_task = tokio::spawn(async move {
             let mut buf = [0; 4096];
             let mut saved = 0usize;
@@ -246,7 +364,7 @@ impl Service {
                     break;
                 }
                 let keep = count.min((1024usize * 1024).saturating_sub(saved));
-                let _ = log.write_all(&buf[..keep]);
+                let _ = log.write_all(&buf[..keep]).await;
                 saved += keep;
                 let mut tail = captured.lock().unwrap();
                 tail.extend_from_slice(&buf[..count]);
@@ -335,6 +453,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn service_environment_strips_undeclared_host_secrets() {
+        let host = vec![
+            (
+                std::ffi::OsString::from("PATH"),
+                std::ffi::OsString::from("/usr/bin"),
+            ),
+            (
+                std::ffi::OsString::from("AWS_SECRET_ACCESS_KEY"),
+                std::ffi::OsString::from("secret"),
+            ),
+            (
+                std::ffi::OsString::from("ALLOWED_TOKEN"),
+                std::ffi::OsString::from("ok"),
+            ),
+        ];
+        let none =
+            filter_service_environment(&afterburner_core::manifold::EnvAccess::None, host.clone());
+        assert_eq!(none.get("PATH").map(String::as_str), Some("/usr/bin"));
+        assert!(!none.contains_key("AWS_SECRET_ACCESS_KEY"));
+        assert!(!none.contains_key("ALLOWED_TOKEN"));
+
+        let listed = filter_service_environment(
+            &afterburner_core::manifold::EnvAccess::AllowList(vec!["ALLOWED_TOKEN".to_owned()]),
+            host.clone(),
+        );
+        assert_eq!(listed.get("ALLOWED_TOKEN").map(String::as_str), Some("ok"));
+        assert!(!listed.contains_key("AWS_SECRET_ACCESS_KEY"));
+
+        let full = filter_service_environment(&afterburner_core::manifold::EnvAccess::Full, host);
+        assert_eq!(
+            full.get("AWS_SECRET_ACCESS_KEY").map(String::as_str),
+            Some("secret")
+        );
+    }
+
     #[tokio::test]
     async fn caller_cannot_forge_readiness_or_start_without_consent() {
         let home = tempfile::tempdir().unwrap();
@@ -372,11 +526,13 @@ mod tests {
         let mut granted = gents_pack::plugin::Manifold::sealed();
         granted.child_process = true;
         record.granted = Some(granted);
-        let specification = gents_pack::plugin::store::content_digest_hex(
-            &serde_json::to_vec(record.declaration.service.as_ref().unwrap()).unwrap(),
-        );
+        let current_key = service_cache_key(
+            "test/web",
+            record.declaration.service.as_ref().unwrap(),
+            &record.ceiling().env,
+        )
+        .unwrap();
         let services = Services::default();
-        let current_key = format!("test/web/{specification}");
         let mut old_pid = 0;
         for (key, owner_pack, plugin_coordinate, digest) in [
             (
@@ -574,12 +730,12 @@ wait"#
         let mut granted = gents_pack::plugin::Manifold::sealed();
         granted.child_process = true;
         record.granted = Some(granted);
-        let key = format!(
-            "test/cancel/{}",
-            gents_pack::plugin::store::content_digest_hex(
-                &serde_json::to_vec(record.declaration.service.as_ref().unwrap()).unwrap()
-            )
-        );
+        let key = service_cache_key(
+            "test/cancel",
+            record.declaration.service.as_ref().unwrap(),
+            &record.ceiling().env,
+        )
+        .unwrap();
         let mut service = Service::start(
             vec![
                 "/bin/sh".into(),
@@ -684,7 +840,7 @@ wait"#
             });
             let manifest = serde_json::json!({
                 "manifest_version":1,"namespace":"test","name":"capacity","version":"1.0.0",
-                "description":"test","authors":["test"],"tags":[],"kind":"plugins",
+                "description":"test","authors":["test"],"tags":[],
                 "assets":["README.md","plugins/plugin.afb"],"plugins":[declaration]
             });
             std::fs::write(
@@ -791,7 +947,6 @@ wait"#
             "description": "test",
             "authors": ["test"],
             "tags": [],
-            "kind": "plugins",
             "assets": ["README.md", "plugins/plugin.afb"],
             "plugins": [declaration]
         });
@@ -935,7 +1090,6 @@ wait"#
                 "description": "test",
                 "authors": ["test"],
                 "tags": [],
-                "kind": "plugins",
                 "assets": ["README.md", "plugins/plugin.afb"],
                 "plugins": [declaration]
             });

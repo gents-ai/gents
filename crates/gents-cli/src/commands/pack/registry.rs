@@ -107,13 +107,13 @@ pub(crate) async fn fetch(args: PackFetchArgs) -> Result<()> {
 
 async fn fetch_into_store(args: PackFetchArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
-    if let Some(local) = crate::commands::pack::local::classify(&args.package) {
+    if let Some(local) = gents_pack::pack::local::classify(&args.package) {
         anyhow::ensure!(
             args.version.is_none(),
             "--version applies only to a registry coordinate, not {:?}",
             args.package
         );
-        let archive = crate::commands::pack::local::open(&local, &home)?;
+        let archive = gents_pack::pack::local::open(&local, &home)?;
         let manifest = archive.manifest();
         return crate::print_json(&serde_json::json!({
             "pack": manifest.name,
@@ -169,15 +169,23 @@ pub(crate) async fn search(args: PackSearchArgs) -> Result<()> {
     .await
 }
 
+pub(crate) async fn search_for_home_value(
+    registry: Option<&str>,
+    home: Option<&std::path::Path>,
+    query: &str,
+    page: u32,
+) -> Result<serde_json::Value> {
+    let client = RegistryClient::new(resolve_registry_url_for_home(registry, home));
+    client.search(query, page.max(1)).await
+}
+
 pub(crate) async fn search_for_home(
     registry: Option<&str>,
     home: Option<&std::path::Path>,
     query: &str,
     page: u32,
 ) -> Result<()> {
-    let client = RegistryClient::new(resolve_registry_url_for_home(registry, home));
-    let results = client.search(query, page.max(1)).await?;
-    crate::print_json(&results)
+    crate::print_json(&search_for_home_value(registry, home, query, page).await?)
 }
 
 pub(crate) async fn publish(args: PackPublishArgs) -> Result<()> {
@@ -427,7 +435,6 @@ pub(crate) mod tests {
             "description": "A plain pack with no plugins",
             "authors": ["gents-ai contributors"],
             "tags": ["example"],
-            "kind": "assets",
             "assets": ["README.md"],
             "dependencies": [],
         });

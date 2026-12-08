@@ -95,6 +95,8 @@ pub(crate) fn put_params(
             );
             params.enabled = (stored.enabled != agent.enabled).then_some(agent.enabled);
             params.tags = (stored.tags != agent.tags).then(|| agent.tags.clone());
+            params.request_workers =
+                (stored.request_workers != agent.request_workers).then_some(agent.request_workers);
         }
         None => {
             let binding = args
@@ -122,6 +124,7 @@ pub(crate) fn put_params(
                 .unwrap_or_default();
             params.profile_id = StringUpdate::Set(agent.inference_profile_id.clone());
             params.tags = Some(agent.tags.clone()).filter(|tags| !tags.is_empty());
+            params.request_workers = agent.request_workers.map(Some);
             if let Some(context_id) = &agent.context_id {
                 params.context_id = StringUpdate::Set(context_id.clone());
             }

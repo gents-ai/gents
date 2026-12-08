@@ -152,7 +152,6 @@ pub(super) async fn run_stage(
                 is_untouched_harness_inference(
                     &access,
                     &locator.trial_node_did,
-                    &spec.trial_id,
                     &spec.inference,
                     &observed.stage_inference,
                 )
@@ -606,7 +605,8 @@ async fn submit(
     if let Some(action) = StageAction::of_seed(&seed.collection, &seed.document)? {
         return super::action::run(spec, env, stage, &action).await;
     }
-    let schema = super::install::trusted_seed_schema(spec, &seed.collection)?;
+    let schema =
+        super::install::resolve_seed_signing_schema(spec, env.home, &seed.collection).await?;
     let Seeded { doc_id, submission } = seed_and_await_fire(
         env.home,
         &spec.evaluator_did,

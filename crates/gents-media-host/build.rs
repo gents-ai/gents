@@ -18,7 +18,7 @@ fn main() -> std::io::Result<()> {
 <key>CFBundleDisplayName</key><string>Gents Voice</string>
 <key>CFBundleExecutable</key><string>gents-media-host</string>
 <key>CFBundleVersion</key><string>{}</string>
-<key>NSMicrophoneUsageDescription</key><string>Gents records speech when you start dictation or a voice conversation.</string>
+<key>NSMicrophoneUsageDescription</key><string>Gents listens to you while a voice conversation is on.</string>
 </dict></plist>
 "#,
             std::env::var("CARGO_PKG_VERSION").expect("Cargo package version")

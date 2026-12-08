@@ -6,7 +6,7 @@ namespace DeviceList
 deriving instance Lean.ToJson for SetOutcome, Next, StateRecord, AdministerOutcome,
   AdministerNext, Earlier
 
-attribute [conformance_function] afterSet counts afterAdminister removesEarlier
+attribute [conformance_function] afterSet counts afterAdminister removesEarlier acceptsRelayedAddress
 
 end DeviceList
 

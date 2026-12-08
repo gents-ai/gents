@@ -65,7 +65,6 @@ mod tests {
             &dir,
             "format_check",
             &crate::cli::PackScaffoldArgs {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(crate::cli::PackTemplate::PluginTool),
                 language: None,

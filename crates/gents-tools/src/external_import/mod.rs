@@ -6,6 +6,7 @@ pub mod hooks;
 mod session_apply;
 pub mod tool;
 pub mod types;
+pub(crate) mod usage;
 pub mod watermark;
 
 use std::collections::BTreeMap;
@@ -57,6 +58,7 @@ pub struct ImportProgress {
     pub sessions_done: usize,
     pub sessions_total: usize,
     pub messages_written: usize,
+    pub inference_calls_written: usize,
     pub chunks_indexed: usize,
     pub errors: usize,
 }
@@ -349,6 +351,7 @@ pub async fn apply_import_with_progress(
         sessions_reindexed: 0,
         sessions_unchanged: plan.unchanged_cursors,
         messages_written: 0,
+        inference_calls_written: 0,
         chunks_indexed: 0,
         skipped_counts: plan.preview.skipped_counts.clone(),
         warnings: plan.warnings,
@@ -384,6 +387,7 @@ pub async fn apply_import_with_progress(
                 sessions_done: 0,
                 sessions_total: total_active,
                 messages_written: 0,
+                inference_calls_written: 0,
                 chunks_indexed: 0,
                 errors: report.errors.len(),
             });
@@ -435,6 +439,7 @@ pub async fn apply_import_with_progress(
                         SyncAction::SkipUnchanged => {}
                     }
                     report.messages_written += outcome.messages_written;
+                    report.inference_calls_written += outcome.inference_calls_written;
                     report.chunks_indexed += outcome.chunks_indexed;
                 }
                 Err(error) => {
@@ -449,6 +454,7 @@ pub async fn apply_import_with_progress(
                     sessions_done: done,
                     sessions_total: total_active,
                     messages_written: report.messages_written,
+                    inference_calls_written: report.inference_calls_written,
                     chunks_indexed: report.chunks_indexed,
                     errors: report.errors.len(),
                 });

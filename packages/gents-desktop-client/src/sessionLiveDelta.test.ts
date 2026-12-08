@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { applySessionLiveDelta } from "./sessionLiveDelta.js";
+import {
+  applySessionLiveDelta,
+  sessionLiveDeltaRequest,
+} from "./sessionLiveDelta.js";
 import type { DesktopSessionSnapshot, SessionLiveDeltaView } from "./types.js";
 
 function session(): DesktopSessionSnapshot {
@@ -119,4 +122,74 @@ it("updates activity while appending a streamed segment", () => {
   expect(next?.timelineItems[0]).toMatchObject({
     content: "Streaming response!",
   });
+});
+
+it("starts from an empty base before the client knows the session's live cursor", () => {
+  const current = { ...session(), liveCursor: null, timelineItems: [] };
+  expect(sessionLiveDeltaRequest(current, "request")).toEqual({
+    sessionId: "session",
+    nodeDid: "node",
+    requestId: "request",
+    baseLiveCursor: "",
+    baseContentByteLen: 0,
+    baseContentHash: "811c9dc5",
+    baseReasoningByteLen: 0,
+    baseReasoningHash: "811c9dc5",
+  });
+});
+
+it("does not build an empty-base live delta request for a finished or non-empty session", () => {
+  const finished = {
+    ...session(),
+    turnState: "completed",
+    liveCursor: null,
+    timelineItems: [],
+  };
+  expect(sessionLiveDeltaRequest(finished, "request")).toBeNull();
+  const idle = {
+    ...session(),
+    turnState: null,
+    liveCursor: null,
+    timelineItems: [],
+  };
+  expect(sessionLiveDeltaRequest(idle, "request")).toBeNull();
+  const textWithoutCursor = {
+    ...session(),
+    liveCursor: null,
+  };
+  expect(sessionLiveDeltaRequest(textWithoutCursor, "request")).toBeNull();
+});
+
+it("adopts the first live cursor and inserts the live text when the client has no row", () => {
+  const current = { ...session(), liveCursor: null, timelineItems: [] };
+  const next = applySessionLiveDelta(current, {
+    outcome: "delta",
+    requestId: "request",
+    turnState: "running",
+    status: null,
+    content: { mode: "replace", value: "hello", byteLen: 5, hash: "4f9f2cab" },
+    reasoning: { mode: "unchanged", value: "", byteLen: 0, hash: "811c9dc5" },
+    liveCursor: "first-output",
+    revision: { storeVersion: 1, provenanceVersion: 1 },
+  });
+  expect(next?.liveCursor).toBe("first-output");
+  expect(next?.timelineItems).toEqual([
+    { kind: "liveAssistant", itemKey: "live-assistant-request", content: "hello", reasoning: null },
+  ]);
+});
+
+it("answers unchanged before the request is live without a cursor", () => {
+  const current = { ...session(), liveCursor: null, timelineItems: [] };
+  const next = applySessionLiveDelta(current, {
+    outcome: "unchanged",
+    requestId: "request",
+    turnState: null,
+    status: null,
+    content: null,
+    reasoning: null,
+    liveCursor: null,
+    revision: { storeVersion: 1, provenanceVersion: 1 },
+  });
+  expect(next?.liveCursor ?? null).toBeNull();
+  expect(next?.timelineItems).toEqual([]);
 });

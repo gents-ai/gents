@@ -470,7 +470,6 @@ mod tests {
         let input = gents_pack::pack::authoring::scaffold::ScaffoldInput {
             namespace: "acme".into(),
             template: Some(gents_pack::pack::authoring::template::Template::Workflow),
-            kind: None,
             language: Some("js".into()),
             ux: false,
         };

@@ -100,15 +100,15 @@ async fn start_with_plugins(
     } else {
         None
     };
-    let composition = gents_automation::lifecycle_hooks::composition();
+    let mut composition = gents_automation::lifecycle_hooks::composition();
+    let pack_router = p2p.is_some().then(gents_pack::actor::PackStreamRouter::new);
+    if let Some(router) = &pack_router {
+        composition.attach(router.clone())?;
+    }
     #[cfg(feature = "vera")]
-    let composition = {
-        let mut composition = composition;
-        if let Some(desk) = &desk {
-            composition.attach(desk.clone())?;
-        }
-        composition
-    };
+    if let Some(desk) = &desk {
+        composition.attach(desk.clone())?;
+    }
     let started = preflight
         .start_node_with_projection(
             key,
@@ -119,6 +119,9 @@ async fn start_with_plugins(
                 }
                 if let Some(p2p) = p2p {
                     builder = builder.with_pinc(p2p);
+                }
+                if let Some(router) = pack_router {
+                    builder = router.register_on(builder);
                 }
                 #[cfg(feature = "vera")]
                 if let Some(handler) = handler {

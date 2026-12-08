@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use gents_pack::pack::interpolate::{interpolate_with, SUBSTITUTION_PATTERN};
 use gents_pack::pack::{
-    authored_document_schema, authored_pack_config_schema, decode_pack_config,
-    load_pack_authoring_config, PackInstallOptions, PackManifest,
+    authored_document_schema, authored_node_export_config_schema, authored_pack_config_schema,
+    decode_node_export_config, decode_pack_config, load_pack_authoring_config, PackInstallOptions,
+    PackManifest,
 };
 use gents_store::collection::Collection;
 use schemars::{schema_for, Schema};
@@ -369,19 +370,30 @@ fn decodes(config: &Value, dir: &Path, sidecar: Option<&str>) -> bool {
         )
         .is_ok();
     }
-    decode_pack_config(
-        config.clone(),
-        Some(&PackInstallOptions { node_did: owner }),
-        &|_| None,
-        &|_, _, reference| {
-            if let Some(text) = sidecar {
-                return Ok(text.to_owned());
-            }
-            let relative = reference.strip_prefix("./").context("sidecar is not ./")?;
-            fs::read_to_string(dir.join(relative)).with_context(|| format!("reading {reference}"))
-        },
-    )
-    .is_ok()
+    let read_sidecar = |_: Collection, _: &str, reference: &str| {
+        if let Some(text) = sidecar {
+            return Ok(text.to_owned());
+        }
+        let relative = reference.strip_prefix("./").context("sidecar is not ./")?;
+        fs::read_to_string(dir.join(relative)).with_context(|| format!("reading {reference}"))
+    };
+    if config.get("node").is_some() {
+        decode_node_export_config(
+            config.clone(),
+            Some(&PackInstallOptions { node_did: owner }),
+            &|_| None,
+            &read_sidecar,
+        )
+        .is_ok()
+    } else {
+        decode_pack_config(
+            config.clone(),
+            Some(&PackInstallOptions { node_did: owner }),
+            &|_| None,
+            &read_sidecar,
+        )
+        .is_ok()
+    }
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -462,7 +474,7 @@ fn every_repository_pack_the_loaders_accept_validates_against_the_reference() {
         for (collection, validator) in &documents {
             let rows = match collection.dir_name() {
                 Some(root) => config[root].as_array().cloned().unwrap_or_default(),
-                None => vec![config["node"].clone()],
+                None => config.get("node").cloned().into_iter().collect(),
             };
             for (index, row) in rows.iter().enumerate() {
                 if let Some(error) = validator.iter_errors(row).next() {
@@ -495,9 +507,9 @@ fn null_owner_and_sidecar_input_the_loader_accepts_validates() {
     let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
     let dir = Path::new(".");
     for (config, sidecar) in [
-        (json!({"node": {"node_did": OWNER}, "tools": null}), None),
+        (json!({"tools": null}), None),
         (
-            json!({"node": {}, "eval_definitions": [{
+            json!({"eval_definitions": [{
                 "definition_id": "definition",
                 "comparability_version": 1,
                 "subject": {"kind": "agent"},
@@ -565,14 +577,14 @@ fn compaction(threshold: Value) -> Value {
 fn decode_with_env(
     config: &Value,
     environment: &dyn Fn(&str) -> Option<String>,
-) -> anyhow::Result<gents_documents::PackConfig> {
+) -> anyhow::Result<gents_documents::NodeExportConfig> {
     let owner = config
         .pointer("/node/node_did")
         .and_then(Value::as_str)
         .filter(|did| !did.contains('$'))
         .unwrap_or(OWNER)
         .to_owned();
-    decode_pack_config(
+    decode_node_export_config(
         config.clone(),
         Some(&PackInstallOptions { node_did: owner }),
         environment,
@@ -583,7 +595,7 @@ fn decode_with_env(
 fn resolved(
     config: &Value,
     environment: &dyn Fn(&str) -> Option<String>,
-) -> gents_documents::PackConfig {
+) -> gents_documents::NodeExportConfig {
     decode_with_env(config, environment)
         .unwrap_or_else(|error| panic!("the loader decodes {config}: {error:#}"))
 }
@@ -602,7 +614,7 @@ fn refusal(config: &Value, environment: &dyn Fn(&str) -> Option<String>) -> Stri
 
 #[test]
 fn a_substitution_in_a_typed_field_resolves_into_its_scalar() {
-    let schema = authored_pack_config_schema();
+    let schema = authored_node_export_config_schema();
     let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
     for config in [
         backend(json!({"max_concurrent": "${CONCURRENCY:-2}"})),
@@ -643,7 +655,7 @@ fn a_substitution_in_a_typed_field_resolves_into_its_scalar() {
 
 #[test]
 fn a_typed_field_refuses_a_substitution_that_is_not_its_scalar() {
-    let schema = authored_pack_config_schema();
+    let schema = authored_node_export_config_schema();
     let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
     for (config, path, variable) in [
         (
@@ -685,7 +697,7 @@ fn a_typed_field_refuses_a_substitution_that_is_not_its_scalar() {
 
 #[test]
 fn a_string_field_keeps_a_substituted_digit_string_as_text() {
-    let schema = authored_pack_config_schema();
+    let schema = authored_node_export_config_schema();
     let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
     let config = backend(json!({"name": "${NAME:-123}"}));
     assert!(
@@ -701,7 +713,7 @@ fn a_string_field_keeps_a_substituted_digit_string_as_text() {
 
 #[test]
 fn interpolated_input_validates_exactly_where_the_loader_substitutes() {
-    let schema = authored_pack_config_schema();
+    let schema = authored_node_export_config_schema();
     let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
     let dir = Path::new(".");
     for accepted in [
@@ -782,7 +794,7 @@ fn surface_entry(kind: Value) -> Value {
     } else {
         json!([{"name": "name"}])
     };
-    json!({"node": {"node_did": OWNER}, "datastore_tool_surfaces": [{
+    json!({"datastore_tool_surfaces": [{
         "surface_id": "surface",
         "entries": [{"kind": kind, "tool_name": "tool", "collection": "Record", "fields": fields}]
     }]})
@@ -799,7 +811,6 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
         json!("  create  "),
         json!("\twrite\n"),
         json!(" query "),
-        json!("read\t"),
         json!(null),
     ] {
         let config = surface_entry(kind);
@@ -810,7 +821,7 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
             .collect();
         assert!(errors.is_empty(), "{config} is rejected: {errors:?}");
     }
-    for kind in ["creat", "qu ery", "Query", "x"] {
+    for kind in ["creat", "qu ery", "Query", "read\t", "x"] {
         let config = surface_entry(json!(kind));
         assert!(!decodes(&config, dir, None), "the loader rejects {config}");
         assert!(!validator.is_valid(&config), "the schema accepts {config}");

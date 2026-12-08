@@ -51,7 +51,7 @@ fn validate_rejects_missing_canonical_sidecar() -> Result<()> {
     assert_eq!(report["ok"], false);
     assert!(report["errors"][0]
         .as_str()
-        .is_some_and(|error| error.contains("sidecar path does not resolve")));
+        .is_some_and(|error| error.contains("opening sidecar ./missing.md")));
     Ok(())
 }
 

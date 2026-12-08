@@ -659,15 +659,17 @@ async fn provision_as_the_desktop(
 }
 
 fn core_pack_archives() -> &'static [(&'static str, &'static [u8])] {
-    let archives: Vec<_> = gents_pack::test_support::skill_only_core_pack_archives()
-        .into_iter()
-        .map(|(coordinate, bytes)| {
-            (
-                &*Box::leak(coordinate.into_boxed_str()),
-                &*Box::leak(bytes.into_boxed_slice()),
-            )
-        })
-        .collect();
+    let archives: Vec<_> = gents_pack::test_support::skill_only_core_pack_archives(
+        gents_pack::pack::core_packs::StarterBundle::embedded(),
+    )
+    .into_iter()
+    .map(|(coordinate, bytes)| {
+        (
+            &*Box::leak(coordinate.into_boxed_str()),
+            &*Box::leak(bytes.into_boxed_slice()),
+        )
+    })
+    .collect();
     Box::leak(archives.into_boxed_slice())
 }
 
@@ -756,7 +758,7 @@ async fn desktop_first_run_in_fixture_home() -> Result<()> {
     let (context, tools) = read(engineer_did.clone()).await?;
     anyhow::ensure!(
         context.as_ref().and_then(|c| c.system_prompt.as_deref())
-            == Some(gents_protocol::ENGINEER_PROMPT),
+            == Some(gents_core_packs::engineer_prompt()),
         "the Engineer's prompt is not the shared one: {context:?}"
     );
     anyhow::ensure!(

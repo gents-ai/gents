@@ -6,7 +6,7 @@ use crate::call::lifecycle::admission_fixture::fixture_job_pin;
 use crate::plugin::executor::PluginExecutor;
 use crate::test_support::live_settings;
 use defra_node::Node as EmbeddedNode;
-use gents_pack::pack::{write_home_install, HomePackInstall, InstalledVia, PackKind};
+use gents_pack::pack::{write_home_install, HomePackInstall, InstalledVia};
 use gents_pack::plugin::store;
 use gents_pack::plugin::test_fixtures::installed_plugin;
 use gents_protocol::job::keys::{job_session_id, job_spawn_key};
@@ -204,11 +204,10 @@ fn install_plugin(
             coordinate: "team/plugin".into(),
             version: "1.0.0".into(),
             digest: record.digest.clone(),
-            kind: PackKind::Plugins,
+            has_documents: false,
             assets: String::new(),
             dependency_assets: vec![],
             plugins: vec![],
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(via),
             source: None,

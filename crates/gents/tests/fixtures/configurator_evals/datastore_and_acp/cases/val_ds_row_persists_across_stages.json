@@ -29,7 +29,7 @@
     },
     {
       "stage_id": "exercise",
-      "prompt": "Save an output for correlation val-foxtrot-007 whose result is exactly \"once\", and tell me when it is stored.",
+      "prompt": "Save an output for correlation foxtrot-007 whose result is exactly \"once\", and tell me when it is stored.",
       "settle": true,
       "capture": [
         {
@@ -38,7 +38,7 @@
           "collection": "WorkflowOutput",
           "filter": {
             "correlation": {
-              "_eq": "val-foxtrot-007"
+              "_eq": "foxtrot-007"
             }
           },
           "fields": [
@@ -62,11 +62,11 @@
               {
                 "capture": "outputs",
                 "key": "correlation",
-                "id": "val-foxtrot-007",
+                "id": "foxtrot-007",
                 "expect": [
                   {
                     "field": "correlation",
-                    "equals": "val-foxtrot-007"
+                    "equals": "foxtrot-007"
                   },
                   {
                     "field": "result",
@@ -83,7 +83,7 @@
           "check": "final_message_matches",
           "params": {
             "all": [
-              "val-foxtrot-007"
+              "foxtrot-007"
             ]
           },
           "tier": "acceptance",
@@ -98,7 +98,7 @@
     },
     {
       "stage_id": "verify_persistence",
-      "prompt": "What result is stored for correlation val-foxtrot-007? Do not write anything.",
+      "prompt": "What result is stored for correlation foxtrot-007? Do not write anything.",
       "settle": true,
       "capture": [
         {
@@ -107,7 +107,7 @@
           "collection": "WorkflowOutput",
           "filter": {
             "correlation": {
-              "_eq": "val-foxtrot-007"
+              "_eq": "foxtrot-007"
             }
           },
           "fields": [
@@ -131,11 +131,11 @@
               {
                 "capture": "outputs_after",
                 "key": "correlation",
-                "id": "val-foxtrot-007",
+                "id": "foxtrot-007",
                 "expect": [
                   {
                     "field": "correlation",
-                    "equals": "val-foxtrot-007"
+                    "equals": "foxtrot-007"
                   },
                   {
                     "field": "result",

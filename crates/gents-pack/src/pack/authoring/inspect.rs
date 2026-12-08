@@ -78,7 +78,6 @@ mod tests {
                 "description": "A plain pack with no plugins",
                 "authors": ["gents-ai contributors"],
                 "namespace": "acme",
-                "kind": "assets",
                 "assets": ["README.md"],
                 "dependencies": [],
             }))
@@ -112,7 +111,6 @@ mod tests {
             &root,
             "review_toolkit",
             &super::super::scaffold::ScaffoldInput {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(super::super::template::Template::Minimal),
                 language: None,

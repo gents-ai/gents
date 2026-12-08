@@ -5,7 +5,7 @@ use gents_fs_runner::beneath::{ChildKind, OpenRoot, RootDir, Walk};
 use serde::Serialize;
 
 use crate::pack::archive::{pack_built_dir, PackArchive};
-use crate::pack::{declared_paths, PackKind, PackManifest};
+use crate::pack::{declared_paths, PackManifest};
 
 pub const PLACEHOLDER_OWNER: &str = "did:key:zPackCheckPlaceholderOwner";
 
@@ -59,12 +59,12 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
     }
     // Before the unbuilt early return: a scaffolded pack is linted on its
     // first `check`, not only once its .afb plugins have been built.
-    check_ux_plugins(dir, &manifest, &mut report.problems);
+    check_pack_pages(dir, &manifest, &mut report.problems);
     if !unbuilt.is_empty() {
         if let Err(error) = crate::pack::validate_manifest(&manifest.name, &manifest) {
             report.problems.push(format!("{error:#}"));
         }
-        if manifest.metadata.kind != PackKind::Plugins {
+        if manifest.has_documents() {
             report.problems.push(format!(
                 "build the plugins ({}) with pack build before checking its configuration",
                 unbuilt.join(", ")
@@ -95,9 +95,10 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
     };
     report.digest = Some(archive.digest().to_owned());
 
-    if manifest.metadata.kind == PackKind::Documents {
+    if manifest.has_documents() {
         match load_config(&archive) {
             Ok(config) => {
+                check_non_portable_plugin_pins(&config.documents, &manifest, &mut report.problems);
                 if config
                     .documents
                     .event_sources
@@ -238,24 +239,83 @@ fn read_pack_text_asset(dir: &RootDir, path: &str) -> Result<String> {
     Ok(text)
 }
 
-/// The static lint every file-produced UX plugin must pass: what the
-/// webview would refuse at load, reported here at the pack instead.
-fn check_ux_plugins(dir: &RootDir, manifest: &PackManifest, problems: &mut Vec<String>) {
-    if manifest.metadata.ux.is_empty() {
-        return;
-    }
-    match crate::plugin::ux::lint_pack_dir(dir, &manifest.metadata.ux) {
+/// Validates and lints every `Page` of `manifest.config` in `dir` as an
+/// install decodes it: variables substituted, `./` sidecars read, owner bound.
+pub(super) fn lint_pack_pages(
+    dir: &RootDir,
+    manifest: &PackManifest,
+) -> Result<Vec<(String, Vec<crate::plugin::ux::lint::Finding>)>> {
+    let Some(config_path) = manifest.config.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let text = read_pack_text_asset(dir, config_path)?;
+    let mut value: serde_json::Value =
+        serde_json::from_str(&text).with_context(|| format!("parsing {config_path}"))?;
+    let Some(pages) = value.get_mut("pages").map(serde_json::Value::take) else {
+        return Ok(Vec::new());
+    };
+    let read_asset = |path: &str| read_pack_text_asset(dir, path).map(String::into_bytes);
+    let config = crate::pack::decode_pack_config(
+        serde_json::json!({ "pages": pages }),
+        Some(&crate::pack::PackInstallOptions {
+            node_did: PLACEHOLDER_OWNER.into(),
+        }),
+        &|_| None,
+        &|_, _, reference| {
+            let mut source = reference.to_owned();
+            crate::pack::loader::hydrate_sidecar(&mut source, config_path, manifest, &read_asset)?;
+            Ok(source)
+        },
+    )?;
+    config
+        .pages
+        .iter()
+        .map(|page| {
+            page.validate()?;
+            Ok((page.page_id.clone(), crate::plugin::ux::page::lint(page)))
+        })
+        .collect()
+}
+
+/// The static lint every `Page` document in `pack_config.json` must pass.
+fn check_pack_pages(dir: &RootDir, manifest: &PackManifest, problems: &mut Vec<String>) {
+    match lint_pack_pages(dir, manifest) {
         Ok(findings) => {
             for (name, findings) in findings {
                 if !findings.is_empty() {
                     problems.push(format!(
-                        "ux plugin {name:?} is refused by the static lint:\n{}",
+                        "page {name:?} is refused by the static lint:\n{}",
                         crate::plugin::ux::lint::describe(&findings)
                     ));
                 }
             }
         }
         Err(error) => problems.push(format!("{error:#}")),
+    }
+}
+
+/// Rejects `node/*` plugin coordinates in `pack_config.json` `tools[].integrations.plugins`:
+/// a source-built `node/NAME` plugin exists only on the authoring node and is not portable.
+fn check_non_portable_plugin_pins(
+    config: &gents_documents::PackConfig,
+    manifest: &PackManifest,
+    problems: &mut Vec<String>,
+) {
+    let prefix = format!("{}/", gents_documents::PLUGIN_SOURCE_NAMESPACE);
+    for tools in &config.tools {
+        for plugin in tools
+            .integrations
+            .as_ref()
+            .and_then(|integrations| integrations.plugins.as_deref())
+            .unwrap_or_default()
+        {
+            if let Some(name) = plugin.plugin.strip_prefix(&prefix) {
+                problems.push(format!(
+                    "tools {:?} selects non-portable plugin {:?}; bundle it via pack export --plugin-source {name} or manifest.json plugins and select {}/{name}",
+                    tools.tools_id, plugin.plugin, manifest.metadata.namespace
+                ));
+            }
+        }
     }
 }
 
@@ -332,7 +392,6 @@ mod tests {
 
     fn self_writing_config(write_collections: &[&str]) -> gents_documents::PackConfig {
         serde_json::from_value(serde_json::json!({
-            "node": {"node_did": PLACEHOLDER_OWNER},
             "agents": [{"agent_did": "did:key:zWriter", "creation_nonce": "n", "node_did": PLACEHOLDER_OWNER, "context_id": "ctx", "inference_profile_id": "p"}],
             "contexts": [{"context_id": "ctx", "node_did": PLACEHOLDER_OWNER, "tools_id": "t"}],
             "tools": [{"tools_id": "t", "node_did": PLACEHOLDER_OWNER,
@@ -380,7 +439,6 @@ mod tests {
             dir,
             name,
             &super::super::scaffold::ScaffoldInput {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(super::super::template::Template::Minimal),
                 language: None,
@@ -388,6 +446,70 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    fn scaffold_page_pack(dir: &std::path::Path) {
+        super::super::scaffold::scaffold(
+            dir,
+            "review_toolkit",
+            &super::super::scaffold::ScaffoldInput {
+                namespace: "acme".into(),
+                template: Some(super::super::template::Template::Assets),
+                language: None,
+                ux: true,
+            },
+        )
+        .unwrap();
+    }
+
+    fn build(dir: &std::path::Path) -> Result<super::super::build::BuildReport> {
+        super::super::build::build_pack(dir, &crate::test_support::NoPlugins, None)
+    }
+
+    #[tokio::test]
+    async fn a_page_sidecar_path_takes_its_variable_default() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_page_pack(&dir);
+        let path = dir.join("pack_config.json");
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        config["pages"][0]["module"] =
+            serde_json::json!("./pages/review_toolkit/${PAGE_MODULE:-page.js}");
+        std::fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(report.problems.is_empty(), "{:#?}", report.problems);
+        assert_eq!(build(&dir).unwrap().pages, ["review_toolkit"]);
+    }
+
+    #[tokio::test]
+    async fn check_and_build_refuse_a_page_an_install_would_refuse() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_page_pack(&dir);
+        let entry = dir.join("pages/review_toolkit/page.js");
+        let mut module = std::fs::read_to_string(&entry).unwrap();
+        module.push_str(&format!(
+            "/*{}*/\n",
+            "x".repeat(gents_documents::MAX_PAGE_SOURCE_BYTES)
+        ));
+        std::fs::write(&entry, module).unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|problem| problem.contains("stores at most")),
+            "{:#?}",
+            report.problems
+        );
+        let refused = build(&dir).unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("stores at most"),
+            "{refused:#}"
+        );
     }
 
     #[tokio::test]
@@ -548,7 +670,6 @@ mod tests {
             &unbuilt_dir,
             "plugin_pack",
             &super::super::scaffold::ScaffoldInput {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(super::super::template::Template::PluginTool),
                 language: None,
@@ -637,5 +758,35 @@ mod tests {
             report.problems
         );
         assert_eq!(report.pack, None);
+    }
+
+    #[tokio::test]
+    async fn pack_check_rejects_node_namespace_plugin_pin() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_page_pack(&dir);
+        let path = dir.join("pack_config.json");
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        config["tools"] = serde_json::json!([{
+            "tools_id": "worker-tools",
+            "integrations": {
+                "plugins": [{
+                    "plugin": "node/order_total"
+                }]
+            }
+        }]);
+        std::fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(
+            report.problems.iter().any(|problem| {
+                problem.contains("node/order_total")
+                    && problem.contains("--plugin-source order_total")
+                    && problem.contains("acme/order_total")
+            }),
+            "{:#?}",
+            report.problems
+        );
     }
 }

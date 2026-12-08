@@ -21,15 +21,36 @@ it. Runs a turn fires and the wakes returning results to its session keep hop
 zero and share the first level with other sessions. -/
 def levels : Nat := 3
 
-/-- Decision: a level runs as many requests as one request may keep in the
-background (`MAX_BACKGROUNDED_TOOLS_PER_PARENT`), so the whole fan-out of one
-turn starts at once on the next level. -/
-def levelWorkers : Nat := 8
+/-- Decision: one agent runs at least 16 sessions on its first level at once,
+so the whole fan-out of one turn (`MAX_BACKGROUNDED_TOOLS_PER_PARENT`) starts
+at once on the next level. An Agent may set its own count. -/
+def defaultLevelWorkers : Nat := 16
+
+/-- Decision: an Agent may set up to 256 workers per level; more only starves
+the host's threads and database connections without running more at once. -/
+def maxLevelWorkers : Nat := 256
+
+def requestWorkersValid (n : Nat) : Bool := 1 ≤ n && n ≤ maxLevelWorkers
+
+/-- The workers per level an Agent runs: its own count when it is valid, else
+the default. -/
+def resolveLevelWorkers : Option Nat → Nat
+  | some n => if requestWorkersValid n then n else defaultLevelWorkers
+  | none => defaultLevelWorkers
+
+theorem resolveLevelWorkers_pos (requested : Option Nat) : 0 < resolveLevelWorkers requested := by
+  unfold resolveLevelWorkers requestWorkersValid defaultLevelWorkers
+  split <;> (try split) <;> simp_all <;> omega
+
+theorem resolveLevelWorkers_le_max (requested : Option Nat) :
+    resolveLevelWorkers requested ≤ maxLevelWorkers := by
+  unfold resolveLevelWorkers requestWorkersValid defaultLevelWorkers maxLevelWorkers
+  split <;> (try split) <;> simp_all
 
 def level (hop : Nat) : Nat := min hop (levels - 1)
 
 /-- The most requests one Agent runs at once. -/
-def workers : Nat := levels * levelWorkers
+def workers (levelWorkers : Nat) : Nat := levels * levelWorkers
 
 inductive Lane where
   | auxiliary
@@ -48,7 +69,7 @@ theorem auxiliary_requests_wait_for_no_worker (hop : Nat) : lane true hop = .aux
 
 abbrev Pools := List State
 
-def initial : Pools := List.replicate levels (WorkerCapacity.initial levelWorkers)
+def initial (levelWorkers : Nat) : Pools := List.replicate levels (WorkerCapacity.initial levelWorkers)
 
 def admit (pools : Pools) (hop : Nat) (ticket : Ticket) : Option Pools :=
   (pools[level hop]?.bind (acquire · ticket)).map (pools.set (level hop))
@@ -60,7 +81,7 @@ def release (pools : Pools) (hop : Nat) (ticket : Ticket) : Pools :=
 
 def live (pools : Pools) : Nat := (pools.map fun pool => pool.active.card).sum
 
-def Safe (pools : Pools) : Prop :=
+def Safe (levelWorkers : Nat) (pools : Pools) : Prop :=
   pools.length = levels ∧
     ∀ pool ∈ pools, WorkerCapacity.Safe pool ∧ pool.activeLimit = levelWorkers
 
@@ -90,24 +111,25 @@ theorem caused_admission_ignores_the_cause_level (p : Pools) (pool : State) (hop
   rw [List.getElem?_set]
   simp [cause_and_caused_levels_differ hop h |>.symm]
 
-theorem initial_safe : Safe initial := by
+theorem initial_safe (levelWorkers : Nat) : Safe levelWorkers (initial levelWorkers) := by
   refine ⟨by simp [initial], ?_⟩
   intro pool hpool
   simp only [initial, List.mem_replicate] at hpool
   rw [hpool.2]
   exact ⟨WorkerCapacity.initial_safe _, rfl⟩
 
-private theorem safe_set (pools : Pools) (index : Nat) (pool : State) (hs : Safe pools)
+private theorem safe_set (levelWorkers : Nat) (pools : Pools) (index : Nat) (pool : State)
+    (hs : Safe levelWorkers pools)
     (hpool : WorkerCapacity.Safe pool ∧ pool.activeLimit = levelWorkers) :
-    Safe (pools.set index pool) := by
+    Safe levelWorkers (pools.set index pool) := by
   refine ⟨by simp [hs.1], ?_⟩
   intro member hmember
   rcases List.mem_or_eq_of_mem_set hmember with hold | hnew
   · exact hs.2 member hold
   · rw [hnew]; exact hpool
 
-theorem admit_safe {p q : Pools} {hop : Nat} {ticket : Ticket} (hs : Safe p)
-    (h : admit p hop ticket = some q) : Safe q := by
+theorem admit_safe {levelWorkers : Nat} {p q : Pools} {hop : Nat} {ticket : Ticket}
+    (hs : Safe levelWorkers p) (h : admit p hop ticket = some q) : Safe levelWorkers q := by
   unfold admit at h
   cases hget : p[level hop]? with
   | none => simp [hget] at h
@@ -119,22 +141,22 @@ theorem admit_safe {p q : Pools} {hop : Nat} {ticket : Ticket} (hs : Safe p)
       subst h
       have hmem : pool ∈ p := List.mem_of_getElem? hget
       have hpool := hs.2 pool hmem
-      refine safe_set p (level hop) next hs ⟨acquire_safe hpool.1 hacquire, ?_⟩
+      refine safe_set levelWorkers p (level hop) next hs ⟨acquire_safe hpool.1 hacquire, ?_⟩
       unfold acquire at hacquire
       split at hacquire
       · cases hacquire; exact hpool.2
       · contradiction
 
-theorem release_safe {p : Pools} (hs : Safe p) (hop : Nat) (ticket : Ticket) :
-    Safe (release p hop ticket) := by
+theorem release_safe {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) (hop : Nat)
+    (ticket : Ticket) : Safe levelWorkers (release p hop ticket) := by
   unfold release
   cases hget : p[level hop]? with
   | none => exact hs
   | some pool =>
     have hpool := hs.2 pool (List.mem_of_getElem? hget)
-    exact safe_set p (level hop) _ hs ⟨WorkerCapacity.release_safe hpool.1 ticket, hpool.2⟩
+    exact safe_set levelWorkers p (level hop) _ hs ⟨WorkerCapacity.release_safe hpool.1 ticket, hpool.2⟩
 
-private theorem sum_bounded (pools : Pools)
+private theorem sum_bounded (levelWorkers : Nat) (pools : Pools)
     (h : ∀ pool ∈ pools, pool.active.card ≤ levelWorkers) :
     (pools.map fun pool => pool.active.card).sum ≤ pools.length * levelWorkers := by
   induction pools with
@@ -146,11 +168,12 @@ private theorem sum_bounded (pools : Pools)
     rw [Nat.succ_mul]
     omega
 
-/-- An Agent never runs more than `workers` requests at once. -/
-theorem live_bounded {p : Pools} (hs : Safe p) : live p ≤ workers := by
+/-- An Agent never runs more than `workers levelWorkers` requests at once. -/
+theorem live_bounded {levelWorkers : Nat} {p : Pools} (hs : Safe levelWorkers p) :
+    live p ≤ workers levelWorkers := by
   unfold live workers
   rw [← hs.1]
-  apply sum_bounded
+  apply sum_bounded levelWorkers
   intro pool hpool
   have hsafe := hs.2 pool hpool
   have := hsafe.1

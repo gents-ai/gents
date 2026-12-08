@@ -10,7 +10,7 @@
       },
       {
         "path": "packs/shift_handbook/pack_config.json",
-        "contents": "{\n  \"node\": {},\n  \"skills\": [\n    {\n      \"skill_id\": \"handoff-label\",\n      \"name\": \"handoff-label\",\n      \"description\": \"Load when labelling a handoff crate.\",\n      \"instructions\": \"./skills/handoff_label/SKILL.md\"\n    },\n    {\n      \"skill_id\": \"radio-checks\",\n      \"name\": \"radio-checks\",\n      \"description\": \"Load before the hourly radio check.\",\n      \"instructions\": \"./skills/radio_checks/SKILL.md\"\n    }\n  ]\n}\n"
+        "contents": "{\n  \"skills\": [\n    {\n      \"skill_id\": \"handoff-label\",\n      \"name\": \"handoff-label\",\n      \"description\": \"Load when labelling a handoff crate.\",\n      \"instructions\": \"./skills/handoff_label/SKILL.md\"\n    },\n    {\n      \"skill_id\": \"radio-checks\",\n      \"name\": \"radio-checks\",\n      \"description\": \"Load before the hourly radio check.\",\n      \"instructions\": \"./skills/radio_checks/SKILL.md\"\n    }\n  ]\n}\n"
       },
       {
         "path": "packs/shift_handbook/skills/handoff_label/SKILL.md",
@@ -22,7 +22,7 @@
       },
       {
         "path": "packs/shift_handbook/manifest.json",
-        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"shift_handbook\",\n  \"namespace\": \"fielddesk\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Night desk skills.\",\n  \"authors\": [\n    \"fielddesk contributors\"\n  ],\n  \"kind\": \"documents\",\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\",\n    \"skills/handoff_labels/SKILL.md\",\n    \"skills/radio_checks/SKILL.md\"\n  ],\n  \"config\": \"pack_config.json\"\n}\n"
+        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"shift_handbook\",\n  \"namespace\": \"fielddesk\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Night desk skills.\",\n  \"authors\": [\n    \"fielddesk contributors\"\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\",\n    \"skills/handoff_labels/SKILL.md\",\n    \"skills/radio_checks/SKILL.md\"\n  ],\n  \"config\": \"pack_config.json\"\n}\n"
       }
     ]
   },

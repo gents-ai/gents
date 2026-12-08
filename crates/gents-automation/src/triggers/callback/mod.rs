@@ -392,7 +392,6 @@ pub(crate) fn test_snapshot(
         active_tasks: Default::default(),
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
-        agent_executor_queue_capacities: Default::default(),
     });
     tokio::sync::watch::channel(snapshot).1
 }

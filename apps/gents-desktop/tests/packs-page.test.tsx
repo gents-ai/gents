@@ -23,12 +23,12 @@ import { PacksScreen } from "../src/ui/screens/PacksScreen";
 import { openSearch, SearchPalette } from "../src/ui/screens/SearchPalette";
 import {
   byAttention,
-  localPlugins,
   partLabel,
   partsOf,
   resetInstalledPacks,
   statusOf,
   sourceOf,
+  publisherBadge,
   resourceTree,
   nodeLinks,
   rememberPacksQuery,
@@ -75,10 +75,15 @@ const research: InstalledPack = {
 let undo: (() => void) | null = null;
 function plugins() {
   publishUxPlugin(
-    { id: "demo.board", name: "Board", door: "pack", pack: RESEARCH, status: "loaded" },
+    {
+      id: "demo.board",
+      name: "Board",
+      door: "document",
+      pack: RESEARCH,
+      status: "loaded",
+    },
     { activate: vi.fn(), deactivate: vi.fn() },
   );
-  publishUxPlugin({ id: "mine", name: "My panel", door: "dev", status: "loaded" });
   undo = registry.register({
     id: "demo.board:page",
     area: PLUGIN_PAGE_AREA,
@@ -147,9 +152,7 @@ describe("a pack's parts", () => {
     ]);
   });
 
-  it("names plugins from the home folder as local, and a pack's update as available", () => {
-    plugins();
-    expect(localPlugins(uxPluginRecords()).map((p) => p.id)).toEqual(["mine"]);
+  it("names a pack's update as available", () => {
     expect(statusOf(research)).toEqual({ text: "1.0.0 · 1.1.0 available", warn: true });
   });
 });
@@ -331,6 +334,10 @@ describe("who published a pack", () => {
     });
     expect(publisherOf("unread", "dave")).toBeNull();
     expect(publisherOf({}, "dave")).toBeNull();
+    expect(publisherBadge({ owner: "dave" }, "dave")).toBe("Yours");
+    expect(publisherBadge({ owner: "gents" }, "dave")).toBe("By gents");
+    expect(publisherBadge({ owner: "gents" }, null)).toBeNull();
+    expect(publisherBadge("unread", "dave")).toBeNull();
   });
 
   it("says where an installed pack came from, or nothing when its record predates sources", () => {
@@ -364,9 +371,6 @@ describe("the Packs page", () => {
     expect(
       within(installed).getByRole("button", { name: "Update" }),
     ).toBeInTheDocument();
-    const local = screen.getByRole("region", { name: "Local plugins" });
-    expect(within(local).getByText("My panel")).toBeInTheDocument();
-    expect(within(local).getByText("On this device")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Registry packs" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Registry" }));
     const registry = await screen.findByRole("list", { name: "Registry packs" });
@@ -399,6 +403,7 @@ describe("the Packs page", () => {
       within(rows[0]!).getByText("Searches the web and writes a cited summary."),
     ).toBeInTheDocument();
     expect(await within(rows[0]!).findByText("Yours")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("By acme")).toBeInTheDocument();
     expect(within(rows[1]!).queryByText("Yours")).toBeNull();
     await act(async () => {});
     expect(packInfo).not.toHaveBeenCalled();
@@ -677,7 +682,6 @@ describe("the Packs page", () => {
     expect(within(installed).getByText(/2 agents/)).toBeInTheDocument();
     expect(within(installed).queryByText(/1 page/)).toBeNull();
     expect(within(installed).queryByRole("button", { name: "Update" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Local plugins" })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "Registry" }));
     const registry = await screen.findByRole("list", { name: "Registry packs" });

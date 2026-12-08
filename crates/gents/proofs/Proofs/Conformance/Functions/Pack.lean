@@ -10,16 +10,16 @@ namespace Pack.Operations
 
 deriving instance Lean.ToJson for
   Actor, Digest, DigestAdmission, Edited, EditedAdmission, VariableSource, RootReader, ReaderAction,
-  HostRootSource, Planner, PlanEnvironment
+  HostRootSource, Planner, PlanEnvironment, PackOrigin, PrivilegedToolsAdmission
 
 attribute [conformance_function] digestAdmission editedAdmission variableSource readerAction
-  hostRootSource hostRootSupplied planEnvironment
+  hostRootSource hostRootSupplied planEnvironment admitPrivilegedPackTools
 
 end Pack.Operations
 
 namespace Pack.CorePacks
 
-deriving instance Lean.ToJson for CorePack, Origin, Wiring, Release, InterfaceAdmission,
+deriving instance Lean.ToJson for StarterProfile, Origin, Wiring, Release, InterfaceAdmission,
   UpdateDecision, ProfileState, SlotBinding, EnableRoute
 
 attribute [conformance_function] approvalRequired initWiring enabledWiring updateDecision

@@ -86,7 +86,6 @@ async fn source(
         active_tasks: Default::default(),
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
-        agent_executor_queue_capacities: Default::default(),
     });
     let (owner, status) = crate::runtime::status::RuntimeStatusHandle::start(
         db.node.clone(),
@@ -744,7 +743,6 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
         active_tasks: Default::default(),
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
-        agent_executor_queue_capacities: Default::default(),
     });
     let (owner, status) = RuntimeStatusHandle::start(
         db.node.clone(),

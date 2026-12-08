@@ -268,6 +268,7 @@ pub(super) fn integration_test_agent(behavior_name: &str) -> Arc<ResolvedAgent> 
         skills: Vec::new(),
         oauth_pool: Vec::new(),
         agent_did,
+        display_name: None,
         agent_identity,
         node: principal,
         backend_id: Some("backend-it".to_string()),
@@ -293,6 +294,7 @@ pub(super) fn integration_test_agent(behavior_name: &str) -> Arc<ResolvedAgent> 
         max_invalid_tool_calls: gents_loop::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
+        request_workers: None,
         stream_batch_ms: gents_inference::resolved::DEFAULT_STREAM_BATCH_MS,
         stream_liveness_timeout: Duration::from_secs(
             gents_documents::inference_defaults::DEFAULT_STREAM_LIVENESS_TIMEOUT_SECS,
@@ -362,11 +364,11 @@ pub(super) fn agent_access(
 /// the document identity of `trigger_id`.
 pub(super) async fn apply_user_config(
     client: &gents_store::config_client::ConfigAccess,
-    config: &gents_documents::PackConfig,
+    config: &gents_documents::NodeExportConfig,
     trigger_id: &str,
 ) -> String {
     let owner = config.node.node_did.clone();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(config).unwrap();
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(config).unwrap();
     client
         .transact_write("test.trigger_config", |txn| {
             let plan = &plan;

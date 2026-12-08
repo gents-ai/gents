@@ -70,7 +70,7 @@ fn binding_plan_matches_lean() {
 fn manifest(name: &str) -> PackManifest {
     serde_json::from_value(json!({
         "manifest_version":1,"name":name,"namespace":"fixture","version":"1.0.0",
-        "description":"Identity fixture","kind":"documents","authors":["Fixture"],
+        "description":"Identity fixture","authors":["Fixture"],
         "assets":["README.md","config.json"],"config":"config.json",
         "inference_slots":[{"name":"model","description":"Model","agents":["worker"]}]
     }))
@@ -78,7 +78,7 @@ fn manifest(name: &str) -> PackManifest {
 }
 
 fn config(label: &str) -> Value {
-    json!({"node":{},"agents":[{
+    json!({"agents":[{
         "agent_slot":"worker","display_name":label,"inference_profile_id":"gents:inference-slot:model"
     }],"tasks":[{"task_id":"work","agent_did":"gents:agent-slot:worker","prompt_template":"Work"}],
     "agent_targets":[{"target_id":"worker-target","name":"Worker","target_node_did":"${GENTS_PACK_NODE_DID}","agent_did":"gents:agent-slot:worker"}]})
@@ -338,7 +338,7 @@ async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
     let mut root_manifest = manifest("scenario");
     root_manifest.metadata.inference_slots.clear();
     root_manifest.metadata.dependencies = vec!["fixture/dependency".into()];
-    let raw = json!({"node":{},"tasks":[{"task_id":"dependent","agent_did":"gents:agent-slot:fixture/dependency#worker","prompt_template":"Execute"}]});
+    let raw = json!({"tasks":[{"task_id":"dependent","agent_did":"gents:agent-slot:fixture/dependency#worker","prompt_template":"Execute"}]});
     let root_archive = archive(&root_manifest, &raw);
     let local = ConfigAccess::local_as(
         node.clone(),

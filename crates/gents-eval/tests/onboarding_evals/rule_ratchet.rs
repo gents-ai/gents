@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use gents_pack::pack::core_packs::CorePack;
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_pack::pack::AGENT_SLOT_REFERENCE_PREFIX;
 use gents_protocol::tool_names::{
     AGENT_TOOL_NAMES, META_TOOL_NAMES, NATIVE_TOOL_NAMES, PROCESS_TOOL_NAMES,
     SELF_CONFIG_TOOL_NAMES,
 };
 
-use super::registry::{array, case_paths, definition, json, repo, suites, Suite};
+use super::registry::{array, case_paths, definition, suites, Suite};
 use super::rules::{findings, Rule, Subject};
 
 const RULES: &str = "crates/gents/tests/fixtures/configurator_evals/AGENTS.md";
@@ -116,13 +116,8 @@ fn known_tools(suites: &[Suite]) -> BTreeSet<String> {
         .chain(&SELF_CONFIG_TOOL_NAMES)
         .map(|name| (*name).to_owned())
         .collect();
-    for pack in CorePack::ALL {
-        let (_, name) = pack.coordinate().split_once('/').unwrap();
-        let manifest = json(&repo().join("core-packs").join(name).join("manifest.json"));
-        tools.extend(
-            array(&manifest["plugins"])
-                .filter_map(|plugin| plugin["name"].as_str().map(str::to_owned)),
-        );
+    for pack in StarterBundle::embedded().packs() {
+        tools.extend(pack.plugins.iter().map(|name| (*name).to_owned()));
     }
     for suite in suites {
         for case in definition(&suite.dir).cases {

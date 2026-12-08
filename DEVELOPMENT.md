@@ -155,8 +155,14 @@ is stored without the new device again. A pairing whose process ended before
 it finished leaves the device listed under a key nobody holds; pairing the
 device again replaces that entry.
 
-Each device keeps its own list and nothing passes it between devices: a
-backup paired earlier does not learn of a device paired after it.
+Each device keeps its own list. A device that asks another to refresh its
+address is answered with the addresses the device asked holds of the home's
+other devices, and keeps one only for a device the home's state lists, at the
+transport peer it already holds the device at, and written later than the
+address it holds (`DeviceList.acceptsRelayedAddress`, `tla/DeviceAddressBook.tla`).
+Every minute a device asks again, so two backups that both moved find each
+other through the active device, and a backup learns of a device paired after
+it.
 
 A device's node listens for the account's other devices on a port the system
 picks at the home's first start. The home records the address the node bound

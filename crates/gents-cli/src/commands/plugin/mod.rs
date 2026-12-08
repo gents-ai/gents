@@ -1,10 +1,9 @@
-mod bind;
+pub(crate) mod bind;
 mod build;
 mod dirs;
 mod install;
 mod run;
 pub(crate) use gents_pack::plugin::store;
-pub use run::{call_installed, call_installed_for_operator};
 
 use anyhow::{Context, Result};
 use serde_json::json;
@@ -90,7 +89,6 @@ fn plugin_pack(
         "description": description,
         "authors": [package.namespace],
         "tags": package.keywords,
-        "kind": "plugins",
         "assets": ["README.md", artifact],
         "plugins": [declaration],
     });
@@ -121,10 +119,7 @@ async fn remove(args: PluginRemoveArgs) -> Result<()> {
     if let Some(coordinate) = owner {
         if let Some(record) = gents_pack::pack::read_home_install(&home, &coordinate)? {
             anyhow::ensure!(
-                matches!(
-                    record.kind,
-                    gents_pack::pack::PackKind::Assets | gents_pack::pack::PackKind::Plugins
-                ) && record.plugins.iter().all(|plugin| plugin.name == name),
+                !record.has_documents && record.plugins.iter().all(|plugin| plugin.name == name),
                 "{namespace}/{name} is installed by pack {coordinate} with other contents; remove it with gents config pack remove {coordinate}"
             );
             let removed =
@@ -300,7 +295,6 @@ fn main() {
             "namespace": "fixture",
             "authors": ["gents"],
             "tags": [],
-            "kind": "plugins",
             "assets": ["plugins/fetch.afb"],
             "plugins": [{
                 "name": "fetch",

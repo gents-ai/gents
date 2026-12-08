@@ -1,7 +1,15 @@
 use anyhow::Context;
 use gents_inference::inference_observation::{InferenceKey, InferenceSnapshot};
 
+const INFERENCE_ACTIVITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl crate::client_runtime::ClientRuntime {
+    fn inference_activity_post(&self, url: reqwest::Url) -> reqwest::RequestBuilder {
+        self.inference_activity_client
+            .post(url)
+            .timeout(INFERENCE_ACTIVITY_TIMEOUT)
+    }
+
     pub async fn read_inference_activity(
         &self,
         key: &InferenceKey,
@@ -37,12 +45,10 @@ impl crate::client_runtime::ClientRuntime {
             "{base}{}",
             gents_inference::inference_observation::INFERENCE_ACTIVITY_PATH
         ));
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(2))
-            .build()?;
         let mut response = endpoint
-            .send_resolving(|endpoint| endpoint.authorize(client.post(url.clone()).json(key)))
+            .send_resolving(|endpoint| {
+                endpoint.authorize(self.inference_activity_post(url.clone()).json(key))
+            })
             .await?
             .map_err(|error| {
                 let message = error.to_string();
@@ -124,5 +130,54 @@ impl crate::client_runtime::ClientRuntime {
             observation,
             started.elapsed().as_millis() as u64,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::support::boot_core;
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[tokio::test]
+    async fn inference_activity_requests_do_not_follow_redirects() {
+        let (core, _directory) = boot_core().await;
+        let target = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&target)
+            .await;
+        let redirect = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(307).insert_header("Location", target.uri()))
+            .mount(&redirect)
+            .await;
+
+        let response = core
+            .inference_activity_post(reqwest::Url::parse(&redirect.uri()).unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+        assert!(target.received_requests().await.unwrap().is_empty());
+        core.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn inference_activity_requests_keep_the_two_second_bound() {
+        let (core, _directory) = boot_core().await;
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(3)))
+            .mount(&server)
+            .await;
+
+        let error = core
+            .inference_activity_post(reqwest::Url::parse(&server.uri()).unwrap())
+            .send()
+            .await
+            .unwrap_err();
+        assert!(error.is_timeout(), "{error}");
+        core.shutdown().await.unwrap();
     }
 }

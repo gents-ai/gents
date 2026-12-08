@@ -15,7 +15,7 @@
 # GENTS_EVAL_HOME / GENTS_EVAL_PORT: isolated home / optional fixed port.
 # GENTS_EVAL_PER_TRIAL: concurrent calls per trial; unset, each trial's backend
 #   leaves max_concurrent to the shipped default, as `gents init` writes it.
-# GENTS_EVAL_REASONING defaults to high and GENTS_EVAL_TEMPERATURE defaults to 1.
+# GENTS_EVAL_REASONING overrides the target profile's reasoning_effort (defaulting to high), and GENTS_EVAL_TEMPERATURE defaults to 1.
 #   Set GENTS_EVAL_TOP_P to override the provider's nucleus sampling default.
 #   An empty temperature or top_p leaves that parameter to the provider.
 # GENTS_EVAL_WATCH: auto, 1/web, tui or 0. Auto opens the browser in a terminal.
@@ -89,7 +89,7 @@ if not 1 <= port <= 65535:
 print(port)
 PYPORT
 )
-REASONING=${GENTS_EVAL_REASONING:-high}
+REASONING=${GENTS_EVAL_REASONING-}
 TEMPERATURE=${GENTS_EVAL_TEMPERATURE-1.0}
 TOP_P=${GENTS_EVAL_TOP_P-}
 TARGET_FILE=${GENTS_EVAL_TARGET_FILE:-$ROOT/scripts/evals/targets/$TARGET.json}
@@ -212,34 +212,40 @@ apply_config() {
   fi
 }
 
-PROFILE_ID="$DID:ladder-$TARGET"
+PROFILE_ID="$DID:default"
 INFERENCE="$EVAL_HOME/inference-$TARGET"
-python3 - "$TARGET_FILE" "$DID" "$PER_TRIAL" "$INFERENCE" "$REASONING" "$TEMPERATURE" "$TOP_P" "$DEFAULT_AGENT_DID" "$TARGET" <<'PY'
+EFFECTIVE_REASONING=$(python3 - "$TARGET_FILE" "$DID" "$PER_TRIAL" "$INFERENCE" "$REASONING" "$TEMPERATURE" "$TOP_P" "$DEFAULT_AGENT_DID" <<'PY'
 import json, os, sys
-target, did, per_trial, root, reasoning, temperature, top_p, default_agent, name = sys.argv[1:10]
+target, did, per_trial, root, reasoning, temperature, top_p, default_agent = sys.argv[1:9]
 t = json.load(open(target))
 backend = dict(t["inference_backends"][0])
-backend.update(backend_id=f"{did}:ladder-{name}", node_did=did)
+backend.update(backend_id=f"{did}:default", node_did=did, name="Default")
 backend.pop("max_concurrent", None)
 if per_trial:
     backend["max_concurrent"] = int(per_trial)
-sampling = {"sampling_id": f"{did}:ladder-{name}-sampling", "node_did": did, "display_name": f"Ladder {name}"}
+sampling = {"sampling_id": f"{did}:default-sampling", "node_did": did, "display_name": "Default"}
 sampling.update({key: float(value) for key, value in [("temperature", temperature), ("top_p", top_p)] if value})
-profile = {"profile_id": f"{did}:ladder-{name}", "node_did": did, "display_name": f"Ladder {name}",
-           "backend_id": backend["backend_id"], "model_name": t["inference_profiles"][0]["model_name"],
-           "reasoning_effort": reasoning, "sampling_id": sampling["sampling_id"],
-           "execution_id": f"{did}:ladder-{name}-execution"}
-execution = {"execution_id": profile["execution_id"], "node_did": did, "display_name": f"Ladder {name}"}
+src_profile = t["inference_profiles"][0]
+effective_reasoning = reasoning or src_profile.get("reasoning_effort") or "high"
+profile = {"profile_id": f"{did}:default", "node_did": did, "display_name": "Default",
+           "backend_id": backend["backend_id"], "model_name": src_profile["model_name"],
+           "reasoning_effort": effective_reasoning, "sampling_id": sampling["sampling_id"],
+           "execution_id": f"{did}:default-execution"}
+if src_profile.get("replay_plaintext_reasoning") is not None:
+    profile["replay_plaintext_reasoning"] = src_profile["replay_plaintext_reasoning"]
+execution = {"execution_id": profile["execution_id"], "node_did": did, "display_name": "Default"}
 os.makedirs(root, exist_ok=True)
-json.dump({"manifest_version": 1, "name": "ladder_inference", "version": "0.1.0",
-           "description": "The ladder's trial inference binding", "authors": ["gents-ai contributors"],
-           "tags": ["eval"], "kind": "documents", "assets": ["pack_config.json"], "config": "pack_config.json"},
+json.dump({"manifest_version": 1, "name": "default_inference", "version": "0.1.0",
+           "description": "Default inference configuration", "authors": ["gents-ai contributors"],
+           "tags": [], "assets": ["pack_config.json"], "config": "pack_config.json"},
           open(f"{root}/manifest.json", "w"))
 json.dump({"node": {"node_did": did}, "default_agent_selection": {"node_did": did, "default_agent_did": default_agent}, "inference_backends": [backend], "inference_sampling": [sampling],
            "inference_execution": [execution], "inference_profiles": [profile]}, open(f"{root}/pack_config.json", "w"), indent=2)
+print(effective_reasoning)
 PY
+)
 apply_config "$INFERENCE"
-echo "profile $PROFILE_ID: $MODEL, reasoning $REASONING, temperature ${TEMPERATURE:-target}, top_p ${TOP_P:-target}, $PER_TRIAL_TEXT" >&2
+echo "profile $PROFILE_ID: $MODEL, reasoning $EFFECTIVE_REASONING, temperature ${TEMPERATURE:-target}, top_p ${TOP_P:-target}, $PER_TRIAL_TEXT" >&2
 
 STAMP=$(python3 -c 'import datetime,uuid; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S-%f") + "-" + uuid.uuid4().hex[:8])')
 PLAN="$EVAL_HOME/batch-$STAMP.json"

@@ -359,8 +359,8 @@ fn resource_has_fields(resource: &str) -> bool {
 
 /// Reference for page authors, one read away from `["help","page"]`.
 const PAGE_TOPICS: &[(&str, &str)] = &[
-    ("contributions", "A page module is plain ESM; its default export is {id, name, register(ctx)}, and register calls ctx.registerMany([...]). Each row is {id, area, order?, data?, render?}. Areas: nav (data: {id, label, icon, to, placement, order}), plugin.pages (render: a React element), agent.sections, session.header.actions, transcript.directives (data: {name, label, onClick}). A page document may register nav and plugin.pages; a pack page must declare every area and directive in the manifest's ux[].contributes. The desktop refuses anything else. Only @gents/ux-sdk, react and react/jsx-runtime may be imported; ux lint reports any other import and dynamic code."),
-    ("data", "A page reads and writes node documents only through the datastore tools it is granted: set.data on a page document, or ux[].data in a pack's manifest, as [{surface: SURFACE_ID, tools: [TOOL_NAME, ...]}]. Create the DatastoreToolSurface with config datastore create or ship it in the pack's pack_config.json. In the page: useQuery(ctx, SURFACE, TOOL, {args, live}) returns the rows and useWrite(ctx, SURFACE, TOOL) returns {write, pending, error}. ACP on the node still decides what the operator may read or write. A tool with a runtime-filled field cannot be called from a page."),
+    ("contributions", "A page module is plain ESM; its default export is {id, name, register(ctx)}, and register calls ctx.registerMany([...]). Each row is {id, area, order?, data?, render?}. A Page document may register nav (data: {id, label, icon, to, placement, order}) and plugin.pages (render: a React element); the desktop refuses anything else. Only @gents/ux-sdk, react and react/jsx-runtime may be imported; page lint and ux lint report any other import and dynamic code."),
+    ("data", "A page reads and writes node documents only through the datastore tools it is granted: set.data on a Page document (or pages[].data in a pack's pack_config.json) as [{surface: SURFACE_ID, tools: [TOOL_NAME, ...]}]. Create the DatastoreToolSurface with config datastore create or ship it in the pack's pack_config.json. In the page: useQuery(ctx, SURFACE, TOOL, {args, live}) returns the rows and useWrite(ctx, SURFACE, TOOL) returns {write, pending, error}. ACP on the node still decides what the operator may read or write. A tool with a runtime-filled field cannot be called from a page."),
     ("sdk", super::ux::SDK_REFERENCE),
 ];
 
@@ -376,7 +376,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
         "task" | "trigger" | "schedule" | "event-source" => Page {
             what: match resource { "task" => "work performed by an agent.", "trigger" => "routes an event source or schedule to a task.", "schedule" => "a timer that starts work.", _ => "watches collection changes." },
             commands: match resource { "task" => &["task run TASK_ID  options: args (JSON object bound as args.*), session-id, continue-session; fires it once now and returns the queued request. A manual run has no doc.*: to exercise a task whose template reads doc.*, write a document its trigger's source watches"], "trigger" => &["trigger explain ID  options.source-doc (default: last attempted document); read-only trace from source document to request"], _ => &[] }, notes: match resource {
-                "task" => "Create uses options.agent (default: you); agent_did is protected. Updates resolve the saved owner; agent_did cannot be changed. To run a different agent, create a separate Task and Trigger. A before hook may set skip_exit_codes to nonzero codes from 1 to 255; a match skips agent execution, runs cleanup, and completes the request if cleanup succeeds. A reply can finish a task; writing another input fires the workflow again. For stored outputs and completion records see help automation.",
+                "task" => "Check agent list first and pass options.agent explicitly on create (omitting it defaults to you; agent_did is protected and immutable). Updates keep the saved owner; create a separate Task and Trigger for another agent. A before hook's skip_exit_codes (1–255) skips execution, runs cleanup, and completes if cleanup succeeds. A reply can finish a task; writing another input refires it. Stored outputs/outcomes: help automation.",
                 "trigger" => "Create the source and Task first. The Task determines who handles the event. Updating a Trigger cannot change its Task’s agent; create a separate Trigger for another owner. concurrency controls overlap; session_id_template controls the destination independently. An existing destination session must use the Task’s agent. To continue a known session, set its ID as session_id_template. Omit it for a new session per fire. For one session per key, render the key in session_id_template and set create_session: the first fire creates it. A Trigger disables itself after max_fires_per_hour admitted fires (default 1000) and records why in last_status and last_error. Disable first if looping; trigger explain traces missed fires. See help automation for the full workflow.",
                 "event-source" => "Link via Trigger+Task (help automation). Group: group.correlation_value|count|docs|complete. Filter: _eq, _neq, _gt, _geq, _lt, _leq, _in, _nin, _like, _nlike, _ilike, _nilike; compose with _and, _or, _not.",
                 _ => "A source alone starts no work: create a Task, then a Trigger linking them. Workflow: help automation. Retries deduplicate by due occurrence.",
@@ -538,7 +538,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "pack install|update PACKAGE  the same pairs, options.digest from the preview, options.edited (overwrite|keep) for live-edited documents",
                 "pack [preview] remove PACKAGE [--with-collections]  options.edited",
                 "pack [preview] wire PACKAGE [--remove]  options.agent; selects its plugins",
-                "pack scaffold NAME  from scratch (prefer pack export for live docs); options: namespace (default gents), kind (documents|assets|plugins), template, language, page (true)",
+                "pack scaffold NAME  from scratch (prefer pack export for live docs); options: namespace (default gents), template, language, page (true)",
                 "pack add PART ID  options.dir: the pack (default tool root); PART: agent (options.slot), task (options.agent), trigger (options.task, options.on), schema (ID is the collection), skill (options.from), plugin (options.language or options.prebuilt), page",
                 "pack export NAME  prefer over scaffold for live docs; options: dir (default NAME), version (semver), namespace, collection, tag, IDs per kind (agent, context, tools, skill, compaction, datastore, agent-target, task, trigger, event-source, schedule, page, plugin-source)",
                 "pack check [DIR]  every validation an install runs; reports unverified in problems' place, never full success",
@@ -1064,7 +1064,7 @@ mod pack_page_tests {
 
     #[test]
     fn engineer_prompt_steers_to_native_tools_over_cli_or_home_internals() {
-        let prompt = gents_protocol::ENGINEER_PROMPT;
+        let prompt = gents_core_packs::engineer_prompt();
         for phrase in [
             "`read`, `edit`, `write`",
             "`script`",

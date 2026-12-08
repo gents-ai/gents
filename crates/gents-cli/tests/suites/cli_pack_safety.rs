@@ -25,12 +25,11 @@ fn document_pack(
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "safety", "namespace": "gents",
             "version": version, "description": "Pack safety fixture", "authors": ["tests"],
-            "kind": "documents", "config": "pack_config.json",
+            "config": "pack_config.json",
             "assets": ["README.md", "pack_config.json"]
         }))?,
     )?;
     let mut config = json!({
-        "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
         "tools": [{"tools_id": "safety-tools", "display_name": version}],
     });
     if let Some((coordinate, digest)) = plugin {
@@ -382,7 +381,6 @@ async fn plugin_only_pack_installs_through_reviewed_user_session() -> Result<()>
         copy_dir_all(&fixture_copy, &plugin_copy)?;
         let manifest_path = plugin_copy.join("manifest.json");
         let mut manifest: Value = serde_json::from_slice(&std::fs::read(&manifest_path)?)?;
-        manifest["kind"] = "plugins".into();
         manifest.as_object_mut().unwrap().remove("config");
         manifest["schemas"] = json!([]);
         manifest["plugins"][0]["data"]["ops"] = json!(["query", "insert", "delete"]);
@@ -578,7 +576,7 @@ fn rooted_schema_pack(root: &Path) -> Result<()> {
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "sessioned", "namespace": "fixture",
             "version": "1.0.0", "description": "A schema and an agent with host tools",
-            "authors": ["tests"], "tags": [], "kind": "documents", "config": "pack_config.json",
+            "authors": ["tests"], "tags": [], "config": "pack_config.json",
             "assets": ["README.md", "pack_config.json", "schemas/session_note.graphql"],
             "schemas": ["schemas/session_note.graphql"], "dependencies": [],
             "inference_slots": [{"name": "worker", "description": "The worker.",
@@ -588,7 +586,6 @@ fn rooted_schema_pack(root: &Path) -> Result<()> {
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
             "agents": [{"agent_slot": "sessioned-worker", "context_id": "sessioned-context",
                 "display_name": "sessioned worker", "description": "Does one task.",
                 "inference_profile_id": "gents:inference-slot:worker"}],
@@ -828,7 +825,6 @@ async fn hosted_pack_install_with_event_source_seeds_cursor_and_succeeds() -> Re
             "description": "Event source without schemas",
             "authors": ["tests"],
             "tags": [],
-            "kind": "documents",
             "config": "pack_config.json",
             "assets": ["README.md", "pack_config.json"],
             "schemas": [],
@@ -839,7 +835,6 @@ async fn hosted_pack_install_with_event_source_seeds_cursor_and_succeeds() -> Re
     std::fs::write(
         direct_pack.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [{
                 "display_name": "Direct worker",
                 "description": "Handles direct events.",

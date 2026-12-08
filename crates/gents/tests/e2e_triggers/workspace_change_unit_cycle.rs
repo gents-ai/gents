@@ -981,9 +981,9 @@ async fn install_failure_inbox_triggers(cycle: &Cycle) -> String {
             }
         ]
     });
-    let config: gents_documents::PackConfig =
+    let config: gents_documents::NodeExportConfig =
         serde_json::from_value(config).expect("test event and Task documents deserialize");
-    let plan = DesiredStateApplyPlan::from_pack_config(&config)
+    let plan = DesiredStateApplyPlan::from_node_export_config(&config)
         .expect("test event and Task documents validate");
     cycle
         .access

@@ -67,6 +67,7 @@ import { fleetNodes } from "@/lib/scope";
 import type { NodeView } from "../../hooks/fleetStore";
 import { useShallow } from "zustand/react/shallow";
 import { errorText } from "../../lib/errorText";
+import { accessFailure, accessStanding } from "../../lib/accessStanding";
 import { useHidden } from "@/lib/hidden";
 import { usePackGroups } from "./agent/ListDetail";
 import { preferences, useOpenOn } from "@/preferences";
@@ -708,11 +709,9 @@ function PendingNodeRow({ request: r }: { request: ClientAccessRequestView }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const connection = useFleet((state) => state.nodes[r.nodeDid]?.runtimeConnection);
-  const failure = ["rejected", "revoked"].includes(r.state)
-    ? `Access ${r.state}`
-    : r.state === "approved" && connection === "refused"
-      ? "Access refused"
-      : null;
+  const name = saved?.label || r.nodeDid;
+  const standing = accessStanding(r.state, connection);
+  const failure = accessFailure(standing, name);
   const askAgain = async () => {
     if (!address) return;
     setBusy(true);
@@ -725,7 +724,6 @@ function PendingNodeRow({ request: r }: { request: ClientAccessRequestView }) {
       setBusy(false);
     }
   };
-  const name = saved?.label || r.nodeDid;
   return (
     <li
       data-testid="pending-node"
@@ -743,10 +741,15 @@ function PendingNodeRow({ request: r }: { request: ClientAccessRequestView }) {
           <span className="truncate font-heading text-base font-medium text-heading">
             {name}
           </span>
-          <span className="min-w-0 truncate text-sm text-muted-foreground">
+          <span
+            className={cn(
+              "min-w-0 text-sm text-muted-foreground",
+              standing === "declined" ? "break-words" : "truncate",
+            )}
+          >
             {failure
               ? failure
-              : r.state === "approved"
+              : standing === "approved"
                 ? "Access approved · connecting"
                 : `Waiting for ${name} to accept`}
           </span>

@@ -1169,10 +1169,7 @@ async fn collection_cleanup_empties_removes_and_frees_the_name() {
 
 #[tokio::test]
 async fn collection_cleanup_refuses_managed_and_referenced_collections() {
-    use gents_documents::UxDataSurface;
-    use gents_pack::{
-        pack::HomePackInstall, pack::PackKind, pack::PackUxPlugin, pack::UxContributions,
-    };
+    use gents_pack::pack::HomePackInstall;
 
     let db = node().await;
     let node = db.node.clone();
@@ -1299,35 +1296,25 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
         r#"mutation {{ create_DatastoreToolSurface(input: {{node_did:"{did}",surface_id:"scratch-board",enabled:true,entries:{entries}}}) {{_docID}} }}"#
     ))
     .await;
+    let page_data = gents_protocol::graphql::graphql_input_literal(&json!([
+        {"surface": "scratch-board", "tools": ["find_scratch"]}
+    ]))
+    .unwrap();
+    let page = write(format!(
+        r#"mutation {{ create_Page(input: {{node_did:"{did}",page_id:"board",module:"export default {{}}",enabled:true,data:{page_data}}}) {{_docID}} }}"#
+    ))
+    .await;
     let pack_home = home.path().to_owned();
     tokio::task::spawn_blocking(move || {
-        let ux = vec![PackUxPlugin {
-            name: "board".into(),
-            description: "the board".into(),
-            entry: Some("ux/board/plugin.js".into()),
-            css: None,
-            plugin: None,
-            contributes: UxContributions {
-                areas: vec!["plugin.pages".into()],
-                directives: vec![],
-            },
-            default_enabled: None,
-            data: vec![UxDataSurface {
-                surface: "scratch-board".into(),
-                tools: vec!["find_scratch".into()],
-            }],
-        }];
         let source = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(source.path().join("ux/board")).unwrap();
         std::fs::create_dir_all(source.path().join("schemas")).unwrap();
         std::fs::write(source.path().join("README.md"), "# Board").unwrap();
-        std::fs::write(source.path().join("ux/board/plugin.js"), "export default {}").unwrap();
         std::fs::write(source.path().join("schemas/scratch.graphql"), SCRATCH_SDL).unwrap();
         std::fs::write(source.path().join("config.json"), "{}").unwrap();
         let manifest = json!({"manifest_version":1,"name":"board","namespace":"acme",
-            "version":"1.0.0","description":"cleanup fixture","kind":"documents",
-            "authors":["Fixture"],"assets":["README.md","ux/board/plugin.js","schemas/scratch.graphql","config.json"],
-            "config":"config.json","schemas":["schemas/scratch.graphql"],"ux":&ux});
+            "version":"1.0.0","description":"cleanup fixture",
+            "authors":["Fixture"],"assets":["README.md","schemas/scratch.graphql","config.json"],
+            "config":"config.json","schemas":["schemas/scratch.graphql"]});
         std::fs::write(
             source.path().join("manifest.json"),
             serde_json::to_vec(&manifest).unwrap(),
@@ -1343,13 +1330,12 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
                 coordinate: "acme/board".into(),
                 version: "1.0.0".into(),
                 digest: header.digest,
-                kind: PackKind::Documents,
+                has_documents: true,
                 assets: "packs/.materialized/acme/board/fixture".into(),
                 plugins: vec![],
                 dependency_assets: Vec::new(),
                 installed_via: None,
                 installed_at: "2026-01-01T00:00:00Z".into(),
-                ux,
                 source: None,
                 source_history: Vec::new(),
                 created_collections: Vec::new(),
@@ -1366,10 +1352,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
     .await;
     let found = users(&refused);
     assert_eq!(found.len(), 3, "{refused}");
-    assert!(
-        found[0].contains("page acme/board/board data grant"),
-        "{refused}"
-    );
+    assert!(found[0].contains("page page/board data grant"), "{refused}");
     assert!(
         found[1].contains("installed pack acme/board declares it"),
         "{refused}"
@@ -1416,10 +1399,14 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
     .unwrap();
     assert_eq!(kept.len(), 1);
     assert!(!kept[0].removed);
-    assert_eq!(kept[0].kept_for.len(), 1, "{kept:?}");
-    assert!(kept[0].kept_for[0].user.contains("datastore surface"));
+    assert_eq!(kept[0].kept_for.len(), 2, "{kept:?}");
+    assert!(kept[0].kept_for[0]
+        .user
+        .contains("page page/board data grant"));
+    assert!(kept[0].kept_for[1].user.contains("datastore surface"));
     assert_eq!(scratch_rows(&node).await, 1);
 
+    delete("Page", page).await;
     delete("DatastoreToolSurface", surface).await;
     gents_pack::pack::forget_home_install(home.path(), "acme/board").unwrap();
 

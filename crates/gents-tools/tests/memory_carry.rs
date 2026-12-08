@@ -747,9 +747,6 @@ async fn facts_need_their_own_grant_before_a_carry_copies_them() {
 
     let setting = gents_tools::memory::RecallSetting {
         model_name: "current-model",
-        profile_id: None,
-        backend_id: None,
-        configuration_version: None,
     };
     let section = gents_tools::memory::inject(
         &db.node,
@@ -758,13 +755,18 @@ async fn facts_need_their_own_grant_before_a_carry_copies_them() {
         &db.agent_access,
         "warm the worker pool before serving",
         &setting,
+        &gents_documents::tool_limits::MemoryRecallLimits::default(),
     )
     .await
     .expect("the carried fact is retrieved");
     assert!(section.contains("<memory>"), "{section}");
     assert!(
-        section.contains(&format!("carried from {}", source.binding.agent_did)),
-        "the section names the origin: {section}"
+        section.contains("carried from another agent"),
+        "the section marks carried provenance without leaking raw DIDs: {section}"
+    );
+    assert!(
+        !section.contains(&source.binding.agent_did),
+        "raw agent DID must not leak into memory context: {section}"
     );
 }
 

@@ -54,6 +54,19 @@ impl ClientRuntime {
     where
         M: std::future::Future<Output = Result<MessageSendBody>>,
     {
+        self.send_message_with_replay_binding(route, None, message)
+            .await
+    }
+
+    pub(crate) async fn send_message_with_replay_binding<M>(
+        &self,
+        route: MessageSendRoute,
+        ordinary_replay: Option<MessageSendInput>,
+        message: M,
+    ) -> Result<SubmittedRequest>
+    where
+        M: std::future::Future<Output = Result<MessageSendBody>>,
+    {
         if let (Some(request_id), Some(session_id)) = (&route.request_id, &route.session_id) {
             let acknowledged = gents_store::client_journal::outbox::lookup(
                 &self.node,
@@ -86,6 +99,33 @@ impl ClientRuntime {
                 )
                 .await?
                 {
+                    // Lookup of the binding follows observation of the receipt
+                    // (`ClientAuthoredOutbox.requiresRetainedChatBinding`): any
+                    // concurrent publisher reserved durably before producing
+                    // `receipt`, and `record.digest` survives acknowledgement.
+                    let retained = gents_store::client_journal::outbox::lookup(
+                        &self.node,
+                        self.node_identity.did(),
+                        &route.node_did,
+                        request_id,
+                    )
+                    .await?;
+                    if gents_store::client_journal::outbox::requires_retained_chat_binding(
+                        ordinary_replay.is_some(),
+                        retained.is_some(),
+                    ) {
+                        if let (Some(replay_input), Some(record)) = (&ordinary_replay, &retained) {
+                            let expected = gents_store::client_journal::outbox::canonical_digest(
+                                &gents_protocol::authored_submission::AuthoredSubmission::Chat(
+                                    Box::new(replay_input.clone()),
+                                ),
+                            )?;
+                            anyhow::ensure!(
+                                expected == record.digest,
+                                "this request identity is already bound to different authored input"
+                            );
+                        }
+                    }
                     return Ok(SubmittedRequest {
                         request_id: receipt.request_id,
                         session_id: receipt.session_id,
@@ -111,14 +151,18 @@ impl ClientRuntime {
         };
         let record = self.retain_chat(input.clone()).await?;
         if !record.pending {
-            return Ok(SubmittedRequest {
-                request_id: record.submission_id.clone(),
-                node_did: record.node_did.clone(),
-                session_id: record
+            let session_id = match input.session_id.clone() {
+                Some(session_id) => session_id,
+                None => record
                     .authored()?
                     .session_id()
                     .context("the retained submission has no session")?
                     .to_owned(),
+            };
+            return Ok(SubmittedRequest {
+                request_id: record.submission_id.clone(),
+                node_did: record.node_did.clone(),
+                session_id,
                 agent_did: input.agent_did,
                 command_run: false,
             });

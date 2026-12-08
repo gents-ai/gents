@@ -1,7 +1,7 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::BTreeSet;
 
-use super::{asset_path, PackKind, PackManifest};
+use super::{asset_path, PackManifest};
 use gents_documents::pack_spec::is_valid_pack_name;
 
 pub fn validate_manifest(name: &str, manifest: &PackManifest) -> Result<()> {
@@ -12,6 +12,16 @@ pub fn validate_manifest(name: &str, manifest: &PackManifest) -> Result<()> {
     validate_pack_manifest(manifest)
 }
 
+pub fn is_valid_pack_link(link: &str) -> bool {
+    !link.chars().any(char::is_control)
+        && reqwest::Url::parse(link).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+}
+
 pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
     anyhow::ensure!(
         manifest.manifest_version == 1,
@@ -19,8 +29,8 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
     );
     super::core_packs::check_gents_version(&super::core_packs::runtime_release(), manifest)?;
     anyhow::ensure!(
-        manifest.metadata.kind == PackKind::Documents || manifest.metadata.dependencies.is_empty(),
-        "only document packs support package dependencies; nested dependencies are unsupported"
+        manifest.has_documents() || manifest.metadata.dependencies.is_empty(),
+        "only packs with config documents support package dependencies; nested dependencies are unsupported"
     );
     for dependency in &manifest.metadata.dependencies {
         anyhow::ensure!(
@@ -49,6 +59,17 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         "pack namespace must be snake_case: {:?}",
         manifest.metadata.namespace
     );
+    for (field, link) in [
+        ("repository", manifest.metadata.repository.as_deref()),
+        ("homepage", manifest.metadata.homepage.as_deref()),
+    ] {
+        if let Some(link) = link {
+            anyhow::ensure!(
+                is_valid_pack_link(link),
+                "pack {field} must be an absolute https URL: {link}"
+            );
+        }
+    }
     let mut unique = BTreeSet::new();
     for path in &manifest.metadata.assets {
         anyhow::ensure!(
@@ -87,31 +108,6 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
                 "pack declares the plugin {:?} but not its instructions {instructions:?} as an asset",
                 plugin.name
             );
-        }
-    }
-    anyhow::ensure!(
-        manifest.metadata.kind != PackKind::Plugins || !manifest.metadata.plugins.is_empty(),
-        "a plugins pack must declare at least one plugin"
-    );
-
-    let mut ux_names = BTreeSet::new();
-    for ux in &manifest.metadata.ux {
-        ux.validate(&plugin_names)?;
-        anyhow::ensure!(
-            ux_names.insert(ux.name.as_str()),
-            "pack declares the ux plugin {:?} twice",
-            ux.name
-        );
-        // A UX plugin's files travel as declared assets like a plugin's
-        // artifact, so the pack digest covers the code the webview runs.
-        for (what, path) in [("entry", &ux.entry), ("css", &ux.css)] {
-            if let Some(path) = path {
-                anyhow::ensure!(
-                    unique.contains(path),
-                    "pack declares the ux plugin {:?} but not its {what} {path:?} as an asset",
-                    ux.name
-                );
-            }
         }
     }
 
@@ -153,13 +149,13 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         }
     }
     anyhow::ensure!(
-        manifest.metadata.kind == PackKind::Documents
+        manifest.has_documents()
             || manifest
                 .metadata
                 .inference_slots
                 .iter()
                 .all(|slot| slot.optional),
-        "asset and plugins packs can declare only optional inference slots"
+        "packs without config documents can declare only optional inference slots"
     );
     let mut plugin_slots = BTreeSet::new();
     for plugin in &manifest.metadata.plugins {
@@ -192,31 +188,20 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         );
     }
 
-    match manifest.metadata.kind {
-        PackKind::Documents => {
-            let config = manifest
-                .config
-                .as_deref()
-                .context("document pack requires a config asset")?;
-            anyhow::ensure!(
-                manifest.metadata.assets.iter().any(|asset| asset == config),
-                "config asset must be declared"
-            );
-        }
-        PackKind::Assets | PackKind::Plugins => {
-            anyhow::ensure!(
-                manifest.config.is_none(),
-                "asset-only pack cannot declare configuration"
-            );
-            anyhow::ensure!(
-                manifest.schemas.is_empty(),
-                "asset-only pack cannot declare installed schemas"
-            );
-            anyhow::ensure!(
-                manifest.policies.is_empty(),
-                "asset-only pack cannot declare document access policies"
-            );
-        }
+    if let Some(config) = manifest.config.as_deref() {
+        anyhow::ensure!(
+            manifest.metadata.assets.iter().any(|asset| asset == config),
+            "config asset must be declared"
+        );
+    } else {
+        anyhow::ensure!(
+            manifest.schemas.is_empty(),
+            "pack without config documents cannot declare installed schemas"
+        );
+        anyhow::ensure!(
+            manifest.policies.is_empty(),
+            "pack without config documents cannot declare document access policies"
+        );
     }
     let mut schemas = BTreeSet::new();
     for schema in &manifest.schemas {
@@ -250,7 +235,6 @@ mod tests {
             "version": "1.1.0",
             "description": "Demo pack",
             "authors": ["acme contributors"],
-            "kind": "documents",
             "config": "pack_config.json",
             "assets": assets,
         }))
@@ -270,5 +254,37 @@ mod tests {
                 && error.contains("CHANGELOG.md"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn pack_links_are_optional_https_urls() {
+        let mut manifest = manifest_with_assets(&["README.md", "pack_config.json"]);
+        validate_pack_manifest(&manifest).unwrap();
+
+        manifest.metadata.repository = Some("https://github.com/acme/demo_pack".into());
+        manifest.metadata.homepage = Some("https://acme.example/demo_pack".into());
+        validate_pack_manifest(&manifest).unwrap();
+
+        for field in ["repository", "homepage"] {
+            for bad in [
+                "http://acme.example/demo_pack",
+                "git@github.com:acme/demo_pack.git",
+                "javascript:alert(1)",
+                "/acme/demo_pack",
+                "https://github.com@evil.example/demo_pack",
+                "https://acme.example/demo_pack\n",
+            ] {
+                manifest.metadata.repository = None;
+                manifest.metadata.homepage = None;
+                match field {
+                    "repository" => manifest.metadata.repository = Some(bad.into()),
+                    "homepage" => manifest.metadata.homepage = Some(bad.into()),
+                    _ => unreachable!(),
+                }
+                let error = validate_pack_manifest(&manifest).unwrap_err().to_string();
+                assert!(error.contains(field), "{field} {bad}: {error}");
+                assert!(error.contains("https"), "{field} {bad}: {error}");
+            }
+        }
     }
 }

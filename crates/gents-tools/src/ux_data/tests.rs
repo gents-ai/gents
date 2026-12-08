@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use defra_node::Node as EmbeddedNode;
@@ -6,11 +5,8 @@ use serde_json::{json, Value};
 
 use super::*;
 use gents_documents::apply_desired_state_plan;
-use gents_documents::UxDataSurface;
-use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
-use gents_pack::{
-    pack::write_home_install, pack::HomePackInstall, pack::PackKind, pack::PackUxPlugin,
-    pack::UxContributions,
+use gents_documents::{
+    DesiredStateApplyDocument, DesiredStateApplyPlan, PageDocument, UxDataSurface,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, NodePermission};
@@ -18,7 +14,19 @@ use gents_store::config_client::{ConfigAccess, NodePermission};
 mod page;
 
 const NODE: &str = "did:key:z";
-const BOARD: &str = "acme/board/board";
+const BOARD: &str = "page/board";
+
+fn board_page_doc(node_did: &str, data: Vec<UxDataSurface>, enabled: bool) -> PageDocument {
+    serde_json::from_value(json!({
+        "page_id": "board",
+        "node_did": node_did,
+        "display_name": "Board",
+        "module": "export default { id: 'board', register() {} }",
+        "data": data,
+        "enabled": enabled,
+    }))
+    .unwrap()
+}
 
 #[test]
 fn operator_ux_surface_checks_follow_model() {
@@ -33,14 +41,13 @@ fn operator_ux_surface_checks_follow_model() {
         .unwrap()
         .clone();
     gents_lean_vocab::families::household_ux_datastore::replay(|case| {
-        let home = tempfile::tempdir().unwrap();
         let tools = if case.declared {
             vec!["list_tasks"]
         } else {
             vec!["add_task"]
         };
-        install_board(home.path(), vec![declared("board", &tools)]);
-        let listing = gents_pack::plugin::ux::find(home.path(), BOARD).unwrap();
+        let page = board_page_doc(NODE, vec![declared("board", &tools)], true);
+        let listing = gents_pack::plugin::ux::page::listing(&page).unwrap();
         let allowed = manifest_allows_tool(&listing, "board", "list_tasks");
         let mut surface = initial.clone();
         surface.enabled = case.enabled;
@@ -131,26 +138,6 @@ impl Fixture {
             })
             .await
             .unwrap();
-        install_board(
-            home.path(),
-            vec![
-                declared("board", &["list_tasks", "add_task"]),
-                declared("archive", &["list_tasks"]),
-                declared("foreign", &["list_tasks"]),
-                declared("filled", &["add_note"]),
-                declared("nowhere", &["list_tasks"]),
-            ],
-        );
-        let dev = home
-            .path()
-            .join(gents_store::local::home::UX_PLUGINS_DIR_NAME)
-            .join("loose");
-        std::fs::create_dir_all(&dev).unwrap();
-        std::fs::write(
-            dev.join(gents_pack::plugin::ux::DEV_ENTRY),
-            "export default {}",
-        )
-        .unwrap();
         let fixture = Self {
             home,
             node,
@@ -161,6 +148,24 @@ impl Fixture {
             other_node_did,
             _db: db,
         };
+        fixture
+            .write_board_page(vec![
+                declared("board", &["list_tasks", "add_task"]),
+                declared("archive", &["list_tasks"]),
+                declared("foreign", &["list_tasks"]),
+                declared("filled", &["add_note"]),
+                declared("nowhere", &["list_tasks"]),
+            ])
+            .await;
+        fixture
+            .write_page(json!({
+                "page_id": "empty",
+                "node_did": fixture.node_did,
+                "display_name": "Empty",
+                "module": "export default {}",
+                "enabled": true,
+            }))
+            .await;
         fixture
             .write_surface(board_surface(&fixture.node_did, "board", true))
             .await;
@@ -206,6 +211,46 @@ impl Fixture {
         fixture
     }
 
+    async fn write_page(&self, page: Value) {
+        let document: PageDocument = serde_json::from_value(page).unwrap();
+        let value = serde_json::to_value(document).unwrap();
+        let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+            collection: Collection::Page,
+            add: value.clone(),
+            update: value,
+        }])
+        .unwrap();
+        self.access
+            .transact_write("test.ux_data.page", |txn| {
+                let plan = &plan;
+                Box::pin(async move {
+                    apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn write_board_page(&self, data: Vec<UxDataSurface>) {
+        let page = serde_json::to_value(board_page_doc(&self.node_did, data, true)).unwrap();
+        self.write_page(page).await;
+        let row = self
+            .access
+            .execute("{ Page(filter: {page_id: {_eq: \"board\"}}) { _docID } }")
+            .await
+            .unwrap();
+        let page_doc = row["data"]["Page"][0]["_docID"].as_str().unwrap();
+        let _ = self
+            .access
+            .add_actor_relationship("Page", page_doc, "reader", &self.client_did)
+            .await;
+    }
+
     async fn write_surface(&self, surface: Value) {
         let document: DatastoreToolSurfaceDocument = serde_json::from_value(surface).unwrap();
         let value = serde_json::to_value(document).unwrap();
@@ -245,7 +290,6 @@ impl Fixture {
         args: Value,
     ) -> Result<Value> {
         call(
-            self.home.path(),
             &self.access,
             UxDataCall {
                 ux: ux.into(),
@@ -271,88 +315,6 @@ fn declared(surface: &str, tools: &[&str]) -> UxDataSurface {
         surface: surface.into(),
         tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
     }
-}
-
-fn install_board(home: &std::path::Path, data: Vec<UxDataSurface>) {
-    let assets = PathBuf::from("packs/.materialized/acme/board/deadbeef");
-    std::fs::create_dir_all(home.join(&assets).join("ux/board")).unwrap();
-    std::fs::write(
-        home.join(&assets).join("ux/board/plugin.js"),
-        "export default {}",
-    )
-    .unwrap();
-    write_home_install(
-        home,
-        &HomePackInstall {
-            coordinate: "acme/board".into(),
-            version: "1.0.0".into(),
-            digest: format!("sha256:{}", "b".repeat(64)),
-            kind: PackKind::Plugins,
-            assets: assets.to_string_lossy().into_owned(),
-            plugins: vec![],
-            dependency_assets: Vec::new(),
-            installed_via: None,
-            source: None,
-            source_history: Vec::new(),
-            installed_at: "2026-01-01T00:00:00Z".into(),
-            ux: vec![PackUxPlugin {
-                name: "board".into(),
-                description: "the board".into(),
-                entry: Some("ux/board/plugin.js".into()),
-                css: None,
-                plugin: None,
-                contributes: UxContributions {
-                    areas: vec!["plugin.pages".into()],
-                    directives: vec![],
-                },
-                default_enabled: None,
-                data,
-            }],
-            created_collections: Vec::new(),
-        },
-    )
-    .unwrap();
-}
-
-async fn install_verified_board_schema(home: &Path, sdl: &str) {
-    install_verified_board_schemas(home, &[("schemas/board.graphql", sdl)]).await;
-}
-
-async fn install_verified_board_schemas(home: &Path, schemas: &[(&str, &str)]) {
-    let home = home.to_owned();
-    let schemas: Vec<_> = schemas
-        .iter()
-        .map(|(path, sdl)| (path.to_string(), sdl.to_string()))
-        .collect();
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        let mut record = gents_pack::pack::read_home_install(&home, "acme/board")?.context("board record missing")?;
-        let source = tempfile::tempdir()?;
-        std::fs::create_dir_all(source.path().join("ux/board"))?;
-        std::fs::write(source.path().join("README.md"), "# Board")?;
-        std::fs::write(source.path().join("ux/board/plugin.js"), "export default {}")?;
-        let mut assets = vec!["README.md".to_owned(), "ux/board/plugin.js".to_owned()];
-        for (path, sdl) in &schemas {
-            std::fs::create_dir_all(source.path().join(path).parent().unwrap())?;
-            std::fs::write(source.path().join(path), sdl)?;
-            assets.push(path.clone());
-        }
-        let kind = if schemas.is_empty() { PackKind::Assets } else { PackKind::Documents };
-        let mut manifest = json!({"manifest_version":1, "name":"board", "namespace":"acme",
-            "version":&record.version, "description":"trusted UX fixture", "kind":kind,
-            "authors":["Fixture"], "assets":assets, "schemas":schemas.iter().map(|(path,_)| path).collect::<Vec<_>>(), "ux":&record.ux});
-        if kind == PackKind::Documents {
-            std::fs::write(source.path().join("config.json"), "{}")?;
-            manifest["config"] = json!("config.json");
-            manifest["assets"].as_array_mut().unwrap().push(json!("config.json"));
-        }
-        std::fs::write(source.path().join("manifest.json"), serde_json::to_vec(&manifest)?)?;
-        let (bytes, header) = gents_pack::pack::archive::pack_dir(source.path())?;
-        gents_pack::pack::store::PackStore::new(&home).import(bytes.as_slice(), Some(&header.digest))?;
-        record.digest = header.digest;
-        record.kind = kind;
-        gents_pack::pack::write_home_install(&home, &record)?;
-        Ok(())
-    }).await.unwrap().unwrap();
 }
 
 fn board_surface(node_did: &str, surface_id: &str, enabled: bool) -> Value {
@@ -395,9 +357,13 @@ async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
         tool: "list_tasks".into(),
         args: json!({}),
     };
-    let mut watch = watch_local(fixture.home.path(), fixture.node.clone(), request.clone())
-        .await
-        .unwrap();
+    let mut watch = watch_local(
+        fixture.node.clone(),
+        fixture.access.clone(),
+        request.clone(),
+    )
+    .await
+    .unwrap();
     assert_eq!(watch.initial()["output"]["count"], 0);
     fixture
         .access
@@ -425,7 +391,7 @@ async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
         .unwrap()
         .unwrap();
     assert_eq!(deleted["output"]["count"], 0);
-    let reopened = watch_local(fixture.home.path(), fixture.node.clone(), request)
+    let reopened = watch_local(fixture.node.clone(), fixture.access.clone(), request)
         .await
         .unwrap();
     assert_eq!(reopened.initial()["output"]["count"], 0);
@@ -448,21 +414,21 @@ async fn watch_refuses_foreign_nodes_undeclared_and_mutating_tools() {
     let mut other = request.clone();
     other.node_did = fixture.other_node_did.clone();
     assert!(
-        watch_local(fixture.home.path(), fixture.node.clone(), other)
+        watch_local(fixture.node.clone(), fixture.access.clone(), other)
             .await
             .is_err()
     );
     let mut other = request.clone();
     other.tool = "add_task".into();
     assert!(
-        watch_local(fixture.home.path(), fixture.node.clone(), other)
+        watch_local(fixture.node.clone(), fixture.access.clone(), other)
             .await
             .is_err()
     );
     let mut other = request;
     other.tool = "undeclared".into();
     assert!(
-        watch_local(fixture.home.path(), fixture.node.clone(), other)
+        watch_local(fixture.node.clone(), fixture.access.clone(), other)
             .await
             .is_err()
     );
@@ -482,7 +448,7 @@ async fn watch_stops_when_the_declared_surface_is_disabled() {
         tool: "list_tasks".into(),
         args: json!({}),
     };
-    let mut watch = watch_local(fixture.home.path(), fixture.node.clone(), request)
+    let mut watch = watch_local(fixture.node.clone(), fixture.access.clone(), request)
         .await
         .unwrap();
     fixture
@@ -518,7 +484,7 @@ async fn watch_stops_when_the_query_projection_changes() {
         tool: "list_tasks".into(),
         args: json!({}),
     };
-    let mut watch = watch_local(fixture.home.path(), fixture.node.clone(), request)
+    let mut watch = watch_local(fixture.node.clone(), fixture.access.clone(), request)
         .await
         .unwrap();
     let mut surface = board_surface(&did, "board", true);
@@ -690,13 +656,8 @@ async fn cached_operator_tools_recheck_current_source_and_roll_back() {
 }
 
 #[tokio::test]
-async fn http_operator_signs_ux_create_from_the_verified_installed_pack() {
+async fn http_operator_signs_ux_create_from_page_document() {
     let fixture = Fixture::new().await;
-    install_verified_board_schema(
-        fixture.home.path(),
-        "type BoardTask { title: String lane: String }",
-    )
-    .await;
     let mut approved = None;
     for case in gents_lean_vocab::families::household_ux_create_remote::cases() {
         let unsigned;
@@ -717,7 +678,7 @@ async fn http_operator_signs_ux_create_from_the_verified_installed_pack() {
             tool: "add_task".into(),
             args: json!({"title": format!("client-{}", case.input.name), "lane":"doing"}),
         };
-        let outcome = call(fixture.home.path(), access, request).await;
+        let outcome = call(access, request).await;
         case.check(outcome.is_ok());
         if case.input.signed_graph {
             approved = outcome.ok();
@@ -762,11 +723,7 @@ async fn http_operator_signs_ux_create_from_the_verified_installed_pack() {
     let (failed, mutations) =
         gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_at(
             Some(1),
-            call(
-                fixture.home.path(),
-                &fixture.client_access,
-                rollback_request,
-            ),
+            call(&fixture.client_access, rollback_request),
         )
         .await;
     assert!(failed.is_err());
@@ -780,86 +737,6 @@ async fn http_operator_signs_ux_create_from_the_verified_installed_pack() {
         before
     );
     fixture.node.shutdown().await.expect("node shutdown");
-}
-
-#[tokio::test]
-async fn http_operator_refuses_ux_manifest_tampering_before_signing() {
-    let fixture = Fixture::new().await;
-    install_verified_board_schema(
-        fixture.home.path(),
-        "type BoardTask { title: String lane: String }",
-    )
-    .await;
-    let mut record = gents_pack::pack::read_home_install(fixture.home.path(), "acme/board")
-        .unwrap()
-        .unwrap();
-    record.ux[0].data.push(declared("forged", &["list_tasks"]));
-    gents_pack::pack::write_home_install(fixture.home.path(), &record).unwrap();
-    let before = fixture
-        .access
-        .execute("{ BoardTask { _docID title lane } }")
-        .await
-        .unwrap();
-    let request = UxDataCall {
-        ux: BOARD.into(),
-        node_did: fixture.node_did.clone(),
-        surface: "board".into(),
-        tool: "add_task".into(),
-        args: json!({"title":"forged", "lane":"doing"}),
-    };
-    let error = call(fixture.home.path(), &fixture.client_access, request)
-        .await
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("does not match its trusted pack"),
-        "{error:#}"
-    );
-    assert_eq!(
-        fixture
-            .access
-            .execute("{ BoardTask { _docID title lane } }")
-            .await
-            .unwrap(),
-        before
-    );
-    fixture.node.shutdown().await.expect("node shutdown");
-}
-
-#[tokio::test]
-async fn http_operator_never_signs_a_server_graph_outside_the_verified_schema() {
-    for schema in [
-        "type BoardTask { title: String lane: Int }",
-        "type BoardTask { title: String lane: String } type Other { value: String }",
-    ] {
-        let fixture = Fixture::new().await;
-        install_verified_board_schema(fixture.home.path(), schema).await;
-        let before = fixture
-            .access
-            .execute("{ BoardTask { _docID title lane } }")
-            .await
-            .unwrap();
-        let request = UxDataCall {
-            ux: BOARD.into(),
-            node_did: fixture.node_did.clone(),
-            surface: "board".into(),
-            tool: "add_task".into(),
-            args: json!({"title":"must-not-sign", "lane":"doing"}),
-        };
-        assert!(call(fixture.home.path(), &fixture.client_access, request)
-            .await
-            .is_err());
-        assert_eq!(
-            fixture
-                .access
-                .execute("{ BoardTask { _docID title lane } }")
-                .await
-                .unwrap(),
-            before
-        );
-        fixture.node.shutdown().await.expect("node shutdown");
-    }
 }
 
 #[tokio::test]
@@ -938,59 +815,32 @@ async fn a_disabled_missing_or_foreign_surface_is_refused() {
             .await
             .unwrap_err()
     );
-    assert_eq!(
-        error,
-        format!(
-            "surface \"board\" is not installed on node {}",
-            fixture.other_node_did
-        )
-    );
+    assert!(error.contains("no page"), "{error}");
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
 #[tokio::test]
 async fn a_surface_without_the_tool_is_refused() {
     let fixture = Fixture::new().await;
-    install_board(
-        fixture.home.path(),
-        vec![declared(
+    fixture
+        .write_board_page(vec![declared(
             "board",
             &["list_tasks", "add_task", "rename_task"],
-        )],
-    );
+        )])
+        .await;
     let error = fixture.refusal("board", "rename_task").await;
     assert_eq!(error, "surface \"board\" has no tool \"rename_task\"");
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
 #[tokio::test]
-async fn a_dev_door_listing_declares_nothing_and_is_refused() {
+async fn a_page_without_data_grants_or_missing_page_is_refused() {
     let fixture = Fixture::new().await;
     let error = format!(
         "{:#}",
         fixture
-            .call_as("loose", &fixture.node_did, "board", "list_tasks", json!({}))
-            .await
-            .unwrap_err()
-    );
-    assert_eq!(error, "ux plugin \"loose\" declares no data surfaces");
-    let error = format!(
-        "{:#}",
-        surfaces(
-            fixture.home.path(),
-            &fixture.access,
-            "loose",
-            &fixture.node_did
-        )
-        .await
-        .unwrap_err()
-    );
-    assert_eq!(error, "ux plugin \"loose\" declares no data surfaces");
-    let error = format!(
-        "{:#}",
-        fixture
             .call_as(
-                "acme/nope/board",
+                "page/empty",
                 &fixture.node_did,
                 "board",
                 "list_tasks",
@@ -999,10 +849,28 @@ async fn a_dev_door_listing_declares_nothing_and_is_refused() {
             .await
             .unwrap_err()
     );
-    assert!(
-        error.contains("no ux plugin \"acme/nope/board\""),
-        "{error}"
+    assert_eq!(error, "page \"page/empty\" declares no data surfaces");
+    let error = format!(
+        "{:#}",
+        surfaces(&fixture.access, "page/empty", &fixture.node_did)
+            .await
+            .unwrap_err()
     );
+    assert_eq!(error, "page \"page/empty\" declares no data surfaces");
+    let error = format!(
+        "{:#}",
+        fixture
+            .call_as(
+                "page/nope",
+                &fixture.node_did,
+                "board",
+                "list_tasks",
+                json!({})
+            )
+            .await
+            .unwrap_err()
+    );
+    assert!(error.contains("no page"), "{error}");
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
@@ -1020,14 +888,9 @@ async fn a_tool_with_a_runtime_filled_field_is_not_callable_from_a_page() {
 #[tokio::test]
 async fn surfaces_lists_each_declared_surface_with_its_callable_tools() {
     let fixture = Fixture::new().await;
-    let listed = surfaces(
-        fixture.home.path(),
-        &fixture.access,
-        BOARD,
-        &fixture.node_did,
-    )
-    .await
-    .unwrap();
+    let listed = surfaces(&fixture.access, BOARD, &fixture.node_did)
+        .await
+        .unwrap();
     let listed = listed["surfaces"].as_array().unwrap();
     assert_eq!(listed.len(), 5);
 
@@ -1064,7 +927,7 @@ async fn surfaces_lists_each_declared_surface_with_its_callable_tools() {
             .map(|tool| tool["tool_name"].as_str().unwrap())
             .collect::<Vec<_>>(),
         vec!["list_tasks"],
-        "only the tools the manifest names are listed"
+        "only the tools the page names are listed"
     );
 
     let foreign = &listed[2];
@@ -1091,15 +954,12 @@ async fn surfaces_lists_each_declared_surface_with_its_callable_tools() {
 #[tokio::test]
 async fn a_page_upserts_its_own_document_and_never_one_another_identity_signed() {
     let fixture = Fixture::new().await;
-    install_board(
-        fixture.home.path(),
-        vec![declared("board", &["list_tasks", "add_task", "move_task"])],
-    );
-    install_verified_board_schema(
-        fixture.home.path(),
-        "type BoardTask { title: String lane: String }",
-    )
-    .await;
+    fixture
+        .write_board_page(vec![declared(
+            "board",
+            &["list_tasks", "add_task", "move_task"],
+        )])
+        .await;
     let mut surface = board_surface(&fixture.node_did, "board", true);
     surface["entries"]["entries"]
         .as_array_mut()
@@ -1117,11 +977,9 @@ async fn a_page_upserts_its_own_document_and_never_one_another_identity_signed()
         }));
     fixture.write_surface(surface).await;
     let upsert = |access: ConfigAccess, lane: &'static str| {
-        let home = fixture.home.path().to_owned();
         let node_did = fixture.node_did.clone();
         async move {
             call(
-                &home,
                 &access,
                 UxDataCall {
                     ux: BOARD.into(),
@@ -1172,6 +1030,3 @@ async fn a_page_upserts_its_own_document_and_never_one_another_identity_signed()
     );
     fixture.node.shutdown().await.expect("node shutdown");
 }
-
-#[path = "tests/create_schema.rs"]
-mod create_schema_errors;

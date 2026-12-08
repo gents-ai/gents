@@ -43,6 +43,7 @@ enum BackgroundTaskResult {
     SessionCommandReconcile(Result<()>),
     ToolControlReconcile(Result<()>),
     DirectoryProjection(Result<()>),
+    PackActors(Result<()>),
 }
 
 impl BackgroundTaskResult {
@@ -63,6 +64,7 @@ impl BackgroundTaskResult {
             }
             Self::ToolControlReconcile(result) => result.context("tool control reconcile task"),
             Self::DirectoryProjection(result) => result.context("directory projection task"),
+            Self::PackActors(result) => result.context("pack actors task"),
         }
     }
 }

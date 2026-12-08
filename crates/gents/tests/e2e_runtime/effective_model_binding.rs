@@ -208,9 +208,10 @@ async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
     );
     let first = runtime.backend.observed_turn_completion_bodies();
     assert_eq!(first.len(), 1);
-    assert!(first[0]["messages"]
+    assert_eq!(first[0]["model"], MODEL);
+    assert!(!first[0]["messages"]
         .to_string()
-        .contains(&format!("Your profile's model: {MODEL}.")));
+        .contains("Your profile's model:"));
     let generation = request_row(&turn, "profile-first").await["executed_runtime_generation"]
         .as_u64()
         .unwrap();
@@ -286,26 +287,9 @@ async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
     let second = backend.observed_turn_completion_bodies();
     assert_eq!(second.len(), 1);
     assert_eq!(second[0]["model"], next_model);
-    let contexts: Vec<_> = second[0]["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|message| {
-            message["role"] == "user" && message.to_string().contains("Your profile's model:")
-        })
-        .collect();
-    let latest = contexts
-        .last()
-        .expect("request context names the current model")
-        .to_string();
-    assert!(
-        latest.contains(&format!("Your profile's model: {next_model}.")),
-        "{latest}"
-    );
-    assert!(
-        !latest.contains(&format!("Your profile's model: {MODEL}.")),
-        "{latest}"
-    );
+    assert!(!second[0]["messages"]
+        .to_string()
+        .contains("Your profile's model:"));
     let system = |body: &Value| {
         body["messages"]
             .as_array()
@@ -320,8 +304,5 @@ async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
         system(&second[0]),
         "profile changes preserve the stable preamble"
     );
-    assert!(!system(&second[0])
-        .iter()
-        .any(|message| message.to_string().contains("Your profile's model:")));
     runtime.shutdown().await;
 }

@@ -26,4 +26,4 @@ pub use source::{
     plugin_source_build_root, prepare_plugin_source, remove_plugin_source_build_root,
     PreparedPluginSource,
 };
-pub use template::{Kind, Template};
+pub use template::Template;

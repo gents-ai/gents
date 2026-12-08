@@ -10,8 +10,8 @@ use gents_documents::patch::SelfConfigTarget;
 use gents_documents::InferenceProfile;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView, InferenceSetupState};
 use gents_pack::pack::BindAccess;
+use gents_pack::plugin::allowed;
 use gents_pack::plugin::store::{list_records, InstalledPlugin};
-use gents_pack::plugin::{allowed, ux};
 use gents_shell::sample::{MenuId, Tone};
 use gents_shell::source::{Doc, MenuAct, MenuRow, PackAct};
 use gents_store::config_client::ConfigAccess;
@@ -46,10 +46,7 @@ pub(super) async fn read_menu(
     node_did: &str,
     menu: MenuId,
 ) -> Result<Vec<MenuRow>, String> {
-    if matches!(
-        menu,
-        MenuId::Workflows | MenuId::AllowedFolders | MenuId::UxPlugins
-    ) {
+    if matches!(menu, MenuId::Workflows | MenuId::AllowedFolders) {
         let home = home.to_path_buf();
         let rows = blocking(move || read_home(&home, menu)).await;
         return rows.map_err(|error| format!("{error:#}"));
@@ -85,12 +82,14 @@ pub(super) async fn read_menu(
         MenuId::Status => load_runtime_status_output(Some(home), &work.endpoint, node_did)
             .await
             .map(|output| status(&output)),
+        MenuId::UxPlugins => gents_pack::plugin::ux::page::list(&access, node_did)
+            .await
+            .map(|listings| sections::ux_plugins(&listings)),
         // The home's menus are read above, and the shell never asks for its own menus' rows.
         MenuId::NodeSettings
         | MenuId::AppSettings
         | MenuId::Workflows
         | MenuId::AllowedFolders
-        | MenuId::UxPlugins
         | MenuId::More
         | MenuId::Ask
         | MenuId::General
@@ -371,7 +370,6 @@ fn read_home(home: &Path, menu: MenuId) -> anyhow::Result<Vec<MenuRow>> {
         MenuId::AllowedFolders => {
             sections::folders(&allowed::list(home)?, allowed::user_home().as_deref())
         }
-        MenuId::UxPlugins => sections::ux_plugins(&ux::list(home)?),
         _ => workflows(&list_records(home)?, &list_promotions(home)?),
     })
 }

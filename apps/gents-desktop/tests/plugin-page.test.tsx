@@ -3,8 +3,6 @@
    one it says so. The area list the Rust manifest validator accepts and
    the one the desktop knows are the same list, by test, since nothing
    else binds them. */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUxContext } from "@/contrib/plugin";
 import { FrameViewport } from "@/contrib/react/frame-viewport";
 import type { SandboxHost } from "@/contrib/sandbox-host";
-import { KNOWN_AREAS, PLUGIN_PAGE_AREA } from "@/contrib/types";
+import { PLUGIN_PAGE_AREA } from "@/contrib/types";
 import { PluginPageScreen } from "@/screens/PluginPageScreen";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
@@ -111,18 +109,5 @@ describe("the plugin page route", () => {
     });
     renderIn(app, <PluginPageScreen pluginId="boom" />);
     expect(screen.getByTestId("contrib-error-pane")).toHaveTextContent("page failed");
-  });
-});
-
-describe("the area vocabulary", () => {
-  it("is one list on both sides of the bridge", () => {
-    const rust = readFileSync(
-      join(__dirname, "../../../crates/gents-pack/src/pack/ux.rs"),
-      "utf8",
-    );
-    const block = /pub const UX_PLUGIN_AREAS: &\[&str\] = &\[([^\]]*)\];/.exec(rust);
-    expect(block, "UX_PLUGIN_AREAS in pack/ux.rs").not.toBeNull();
-    const areas = [...block![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(areas.sort()).toEqual([...KNOWN_AREAS].sort());
   });
 });

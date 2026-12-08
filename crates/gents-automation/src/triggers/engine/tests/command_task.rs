@@ -545,9 +545,9 @@ async fn a_schedule_fires_a_command_task_with_no_agent_request_e2e() {
 
 async fn apply_user_pack_config(
     client: &gents_store::config_client::ConfigAccess,
-    config: &gents_documents::PackConfig,
+    config: &gents_documents::NodeExportConfig,
 ) {
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(config).unwrap();
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(config).unwrap();
     client
         .transact_write("test.command_task_config", |txn| {
             let plan = &plan;

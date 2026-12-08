@@ -375,13 +375,14 @@ impl Gents {
         gents_store::config_client::ConfigAccess::local(self.node.clone())
     }
 
-    /// Start an operator-authorized observation of a declared pack query.
+    /// Start an operator-authorized observation of a declared pack query as
+    /// the authenticated caller DID (`ConfigAccess::local_as`).
     pub async fn watch_ux_data(
         &self,
-        home: &std::path::Path,
+        access: gents_store::config_client::ConfigAccess,
         request: gents_tools::ux_data::UxDataCall,
     ) -> anyhow::Result<gents_tools::ux_data::UxDataWatch> {
-        gents_tools::ux_data::watch_local(home, self.node.clone(), request).await
+        gents_tools::ux_data::watch_local(self.node.clone(), access, request).await
     }
 
     pub fn inference_observations(
@@ -662,6 +663,7 @@ pub(crate) fn agent_config_from_documents(
         ),
         profile_id: Some(inference.profile.profile_id.clone()),
         agent_did: agent_config.agent_did.clone(),
+        display_name: agent_config.display_name.clone(),
         agent_identity,
         node: principal,
         backend_id: backend.backend_id,
@@ -686,6 +688,10 @@ pub(crate) fn agent_config_from_documents(
         max_invalid_tool_calls,
         repeated_tool_failure_limit,
         max_request_retries,
+        request_workers: agent_config
+            .request_workers
+            .filter(|&workers| gents_documents::request_workers_valid(workers))
+            .and_then(|workers| usize::try_from(workers).ok()),
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),

@@ -652,6 +652,11 @@ fn help_contracts_conform_to_canonical_types_and_enum_vocabulary() {
         "built_ins",
     );
     assert_fields(
+        &shapes["built_ins"]["memory_recall"],
+        canonical_struct_fields::<MemoryRecall>().unwrap(),
+        "memory_recall",
+    );
+    assert_fields(
         &shapes["datastore"],
         canonical_struct_fields::<DatastoreTools>().unwrap(),
         "datastore",
@@ -1988,5 +1993,65 @@ async fn config_options_marshal_boolean_switch_flags_for_agent_and_pack_commands
     assert!(
         unrelated.contains("unknown read option --default"),
         "{unrelated}"
+    );
+}
+
+/// Under `Keep` an edited live `Tools` row outlives the shipped one, so a pack
+/// that newly selects it hands over the live row's grants.
+#[tokio::test]
+async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
+    use gents_documents::test_support::desired_state_fixtures::{apply, canonical, config};
+    use gents_pack::pack::DriftPolicy;
+    use gents_store::collection::Collection;
+
+    let home = gents_documents::test_support::SignedHome::start(
+        "pack-grants-guard-keep",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let owner = home.node_did().to_owned();
+    apply(
+        &home.user_access,
+        vec![config(
+            Collection::Tools,
+            canonical(
+                Collection::Tools,
+                &owner,
+                json!({"tools_id": "shared", "self_config": {"enable_pack_authority": true}}),
+            ),
+        )],
+    )
+    .await
+    .unwrap();
+    let shipped: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "shared", "node_did": owner}],
+        "contexts": [{"context_id": "fresh", "node_did": owner, "tools_id": "shared"}],
+    }))
+    .unwrap();
+    let check = |drift: DriftPolicy| {
+        let guard = Arc::new(
+            super::pack_documents::PackGrantsGuard::new(
+                OperatorGrants::default(),
+                owner.clone(),
+                drift,
+                std::iter::once(&shipped),
+            )
+            .unwrap(),
+        );
+        let access = &home.user_access;
+        async move {
+            access
+                .transact_readonly("test.pack_tools_grants", |txn| {
+                    let guard = guard.clone();
+                    Box::pin(async move { guard.check_in_txn(txn).await })
+                })
+                .await
+        }
+    };
+    check(DriftPolicy::Overwrite).await.unwrap();
+    let refused = check(DriftPolicy::Keep).await.unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("enable_pack_authority"),
+        "{refused:#}"
     );
 }

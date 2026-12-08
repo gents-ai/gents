@@ -54,7 +54,6 @@ export function configurePluginWindowPacks(adapter: DesktopApiAdapter) {
     plugins: plugins.map(({ id, pack }): UxPluginListing => ({
       id: `${pack}/${id}`,
       door: "pack",
-      producer: "file",
       file: `/packs/${pack}/${id}/plugin.js`,
       pack,
       contributes: { areas: ["nav", "plugin.pages"], directives: [] },

@@ -18,14 +18,66 @@ impl PackPlugin {
                 || self.input_schema.pointer("/properties/script").is_some(),
             "host_imports: run_script needs a `script` property in input_schema"
         );
-        anyhow::ensure!(
-            !self.host_imports.contains(&super::HostImport::HostCall)
-                || (!self.job.0
-                    && self.data.is_none()
-                    && self.model_slot.is_none()
-                    && self.host_imports.len() == 1),
-            "host_call serves ordinary tool invocations, without job, data or model bindings"
-        );
+        if let Some(actor) = &self.actor {
+            let protocols_unique = actor.p2p_protocols.iter().collect::<BTreeSet<_>>().len()
+                == actor.p2p_protocols.len();
+            let protocols_valid = protocols_unique
+                && actor
+                    .p2p_protocols
+                    .iter()
+                    .all(|p| super::plugin::is_valid_actor_protocol(p));
+            let tick_interval_valid = actor
+                .tick_ms
+                .is_none_or(|ms| ms >= super::plugin::MIN_ACTOR_TICK_MS);
+            let has_any_capability = actor.local_kv
+                || !actor.p2p_protocols.is_empty()
+                || !actor.watch_collections.is_empty()
+                || actor.tick_ms.is_some();
+            let imports_host_call = self.imports_host_call();
+            let other_host_imports = self
+                .host_imports
+                .iter()
+                .any(|imp| *imp != super::HostImport::HostCall);
+            anyhow::ensure!(
+                super::plugin::admit_actor_declaration(super::plugin::ActorAdmissionInput {
+                    imports_host_call,
+                    other_host_imports,
+                    is_job: self.job.0,
+                    has_service: self.service.is_some(),
+                    has_model_slot: self.model_slot.is_some(),
+                    protocols_valid,
+                    tick_interval_valid,
+                    has_any_capability,
+                }),
+                "plugin {:?} actor declaration violates admission rules (requires host_imports: [host_call], no job/service/model_slot, valid unique protocols, tick_ms >= {}, and at least one capability)",
+                self.name,
+                super::plugin::MIN_ACTOR_TICK_MS
+            );
+            if !actor.watch_collections.is_empty() {
+                let Some(data) = &self.data else {
+                    anyhow::bail!(
+                        "plugin {:?} actor.watch_collections requires a matching `data` declaration",
+                        self.name
+                    );
+                };
+                for collection in &actor.watch_collections {
+                    anyhow::ensure!(
+                        data.collections.iter().any(|c| c == collection),
+                        "plugin {:?} actor.watch_collections names {collection:?}, which is not in data.collections",
+                        self.name
+                    );
+                }
+            }
+        } else {
+            anyhow::ensure!(
+                !self.host_imports.contains(&super::HostImport::HostCall)
+                    || (!self.job.0
+                        && self.data.is_none()
+                        && self.model_slot.is_none()
+                        && self.host_imports.len() == 1),
+                "host_call serves ordinary tool invocations, without job, data or model bindings"
+            );
+        }
         if let Some(service) = &self.service {
             let declared_manifold = crate::plugin::authority::declared_manifold(self)?;
             anyhow::ensure!(
@@ -118,10 +170,13 @@ impl PackPlugin {
                 "plugin {:?} asks to listen on a port; a pack's plugins are called, not served",
                 self.name
             );
-            crate::plugin::http_calls::validate_declared(
-                &crate::plugin::authority::declared_manifold(self)?,
-            )
-            .map_err(|why| {
+            let declared = crate::plugin::authority::declared_manifold(self)?;
+            anyhow::ensure!(
+                crate::plugin::fs_access_servable(&declared.fs),
+                "plugin {:?} declares a filesystem grant with no roots; list concrete paths or use None",
+                self.name
+            );
+            crate::plugin::http_calls::validate_declared(&declared).map_err(|why| {
                 anyhow::anyhow!(
                     "plugin {:?} declares a network grant the host cannot serve: {why}",
                     self.name

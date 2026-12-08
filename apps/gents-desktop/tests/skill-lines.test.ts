@@ -35,6 +35,14 @@ describe("skills sent with a message", () => {
       text: "please /review it",
       skills: ["review", "lint"],
     });
+    expect(splitSkillLines("/skill gents::pages\nbuild a tracker")).toEqual({
+      text: "build a tracker",
+      skills: ["gents::pages"],
+    });
+    expect(splitSkillLines("/skill review:\nbuild a tracker")).toEqual({
+      text: "/skill review:\nbuild a tracker",
+      skills: [],
+    });
     expect(splitSkillLines("/skill review")).toEqual({
       text: "/skill review",
       skills: [],
@@ -52,6 +60,9 @@ describe("a sent message copied as it was written", () => {
 
   it("leaves a skill its text names where it is, and plain text as it was", () => {
     expect(writtenText("please /review this", ["review"])).toBe("please /review this");
+    expect(writtenText("use /gents::pages here", ["gents::pages"])).toBe(
+      "use /gents::pages here",
+    );
     expect(writtenText("see /review.md", ["review"])).toBe("/review see /review.md");
     expect(writtenText("plain", [])).toBe("plain");
     expect(writtenText("plain", null)).toBe("plain");

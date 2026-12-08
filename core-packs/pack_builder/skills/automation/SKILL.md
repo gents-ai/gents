@@ -16,6 +16,7 @@ An `EventSource` (new documents in a collection) or `Schedule` (timer) fires a `
 
 ## Scoped agents and safe rollout
 
+- Start with `config agent list`: reuse an existing specialist role or create a small scoped agent rather than leaving tasks running as The Engineer. Always pass `options.agent` explicitly on `config task create` (omitting it defaults ownership to you, and `agent_did` cannot be changed later).
 - Keep automated agents small: grant only the `Tools` the task needs; never let a task configure its own triggers. Route failures that need human attention to the mailbox.
 - Enable one trigger at a time, cause one real event, and inspect the resulting request and output. Count the fires.
 - If fires or sessions are multiplying, **disable the trigger first** before investigating.

@@ -144,7 +144,7 @@ impl ClientRuntime {
 
     pub async fn apply_config_components(
         &self,
-        document: &gents_documents::PackConfig,
+        document: &gents_documents::NodeExportConfig,
     ) -> Result<()> {
         let access = self.operator_access(&document.node.node_did)?;
         let result = async {

@@ -6,7 +6,6 @@
   "authors": [
     "gents-ai contributors"
   ],
-  "kind": "documents",
   "assets": [
     "README.md",
     "cases/local_sealed_install.json",

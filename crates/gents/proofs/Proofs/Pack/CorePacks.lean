@@ -19,19 +19,19 @@ archives pass the same check.
 
 namespace Pack.CorePacks
 
-/-- The packs a release carries for the Engineer. -/
-inductive CorePack | packBuilder | web | dynamicWorkflows | charts | dataTables | script
+/-- How a release's starter bundle (`release/starter-bundle.json`) says `init`
+and the explicit enable wire one of its packs. The bundle names the packs and
+gives each a profile; the model decides only what a profile leaves, so a
+release changes its packs without changing the model. -/
+inductive StarterProfile
+  /-- Wired at init, its plugins calling none of the Engineer's tools. -/
+  | standard
+  /-- Wired at init, its plugins calling the Engineer's own tools. -/
+  | toolCaller
+  /-- Installed at init and left off until the user enables it: it runs
+  scripts the model writes. -/
+  | optInDynamic
   deriving DecidableEq, Repr
-
-def CorePack.coordinate : CorePack → String
-  | .packBuilder => "gents/pack_builder"
-  | .web => "gents/web"
-  | .dynamicWorkflows => "gents/dynamic_workflows"
-  | .charts => "gents/charts"
-  | .dataTables => "gents/data_tables"
-  | .script => "gents/script"
-
-def all : List CorePack := [.packBuilder, .web, .dynamicWorkflows, .charts, .dataTables, .script]
 
 /-- Whether `init` refuses before reserving a home's bootstrap. A fresh
 Engineer taking the default packs needs every archive its release carries:
@@ -99,11 +99,12 @@ structure Wiring where
   agentsActive : Bool
   deriving DecidableEq, Repr
 
-/-- What `init` leaves for each core pack, every one of which it installs.
-Dynamic workflows is installed but not enabled (maintainer decision
-2026-11-13): it starts agents from scripts the model writes, so it waits for
-the user to turn it on. Script runs the Engineer's own tools from a script,
-which is what it is for, so it is wired with `toolCalls`.
+/-- What `init` leaves for each pack of the starter bundle, every one of
+which it installs. An `optInDynamic` pack is installed but not enabled
+(maintainer decision 2026-11-13): it starts agents from scripts the model
+writes, so it waits for the user to turn it on. A `toolCaller` pack runs the
+Engineer's own tools, which is what it is for, so it is wired with
+`toolCalls`.
 
 Installed but not enabled means the pack's documents are on the node and
 nothing of it runs: its plugins are not selected, its agents hold no reader on
@@ -111,51 +112,52 @@ the Engineer's tool root and are disabled. An enabled agent whose host tools
 read a root it holds no reader on has no tool surface, which is a failed
 admission the node reports as degraded on every reconcile (fresh-node smoke
 of #3670, 2026-11-13); a disabled one is off and lacks nothing. -/
-def initWiring : CorePack → Wiring
-  | .dynamicWorkflows => ⟨false, false, false, false, false⟩
-  | .script => ⟨true, true, false, true, true⟩
-  | _ => ⟨true, false, false, true, true⟩
+def initWiring : StarterProfile → Wiring
+  | .optInDynamic => ⟨false, false, false, false, false⟩
+  | .toolCaller => ⟨true, true, false, true, true⟩
+  | .standard => ⟨true, false, false, true, true⟩
 
-/-- What the user's explicit enable operation leaves: dynamic workflows wired
-with the dynamic consent, its agents granted their reader and enabled
-together; any other core pack as init leaves it. -/
-def enabledWiring : CorePack → Wiring
-  | .dynamicWorkflows => ⟨true, false, true, true, true⟩
-  | pack => initWiring pack
+/-- What the user's explicit enable operation leaves: an `optInDynamic` pack
+wired with the dynamic consent, its agents granted their reader and enabled
+together; a pack of any other profile as init leaves it. -/
+def enabledWiring : StarterProfile → Wiring
+  | .optInDynamic => ⟨true, false, true, true, true⟩
+  | profile => initWiring profile
 
-theorem init_never_consents_dynamic (pack : CorePack) :
-    (initWiring pack).consentDynamic = false := by
-  cases pack <;> rfl
+theorem init_never_consents_dynamic (profile : StarterProfile) :
+    (initWiring profile).consentDynamic = false := by
+  cases profile <;> rfl
 
-theorem dynamic_workflows_present_but_unwired :
-    (initWiring .dynamicWorkflows).wired = false ∧
-    (initWiring .dynamicWorkflows).rootReaders = false ∧
-    (initWiring .dynamicWorkflows).agentsActive = false := ⟨rfl, rfl, rfl⟩
+theorem opt_in_dynamic_present_but_unwired :
+    (initWiring .optInDynamic).wired = false ∧
+    (initWiring .optInDynamic).rootReaders = false ∧
+    (initWiring .optInDynamic).agentsActive = false := ⟨rfl, rfl, rfl⟩
 
-/-- An agent a core pack leaves enabled holds its reader, at init and after
-enabling: no core pack's agent is ever enabled without the root its host
+/-- An agent a starter pack leaves enabled holds its reader, at init and after
+enabling: no starter pack's agent is ever enabled without the root its host
 tools read. -/
-theorem active_agents_hold_their_root (pack : CorePack) :
-    ((initWiring pack).agentsActive = true → (initWiring pack).rootReaders = true) ∧
-    ((enabledWiring pack).agentsActive = true → (enabledWiring pack).rootReaders = true) := by
-  cases pack <;> simp [initWiring, enabledWiring]
+theorem active_agents_hold_their_root (profile : StarterProfile) :
+    ((initWiring profile).agentsActive = true → (initWiring profile).rootReaders = true) ∧
+    ((enabledWiring profile).agentsActive = true →
+      (enabledWiring profile).rootReaders = true) := by
+  cases profile <;> simp [initWiring, enabledWiring]
 
 /-- Enabling grants a pack's agents their reader and enables them in the same
 operation: in what it leaves, the two are one. -/
-theorem enabling_grants_and_activates_together (pack : CorePack) :
-    (enabledWiring pack).agentsActive = (enabledWiring pack).rootReaders := by
-  cases pack <;> rfl
+theorem enabling_grants_and_activates_together (profile : StarterProfile) :
+    (enabledWiring profile).agentsActive = (enabledWiring profile).rootReaders := by
+  cases profile <;> rfl
 
-theorem every_other_core_pack_is_wired (pack : CorePack) (h : pack ≠ .dynamicWorkflows) :
-    (initWiring pack).wired = true := by
-  cases pack <;> simp_all [initWiring]
+theorem every_other_profile_is_wired (profile : StarterProfile) (h : profile ≠ .optInDynamic) :
+    (initWiring profile).wired = true := by
+  cases profile <;> simp_all [initWiring]
 
-theorem only_script_calls_tools (pack : CorePack) :
-    (initWiring pack).toolCalls = true ↔ pack = .script := by
-  cases pack <;> simp [initWiring]
+theorem only_tool_caller_calls_tools (profile : StarterProfile) :
+    (initWiring profile).toolCalls = true ↔ profile = .toolCaller := by
+  cases profile <;> simp [initWiring]
 
 theorem enabling_consents_dynamic :
-    (enabledWiring .dynamicWorkflows).consentDynamic = true := rfl
+    (enabledWiring .optInDynamic).consentDynamic = true := rfl
 
 /-- What the install reads of the profile a pack's inference slot is bound to:
 the profile with an enabled backend, with a disabled one, or with none. -/
@@ -232,7 +234,7 @@ theorem setup_before_the_runtime_writes_through_the_home (installed : Bool) :
     enableRoute false installed = .home := by
   cases installed <;> rfl
 
-/-- The enable `init` names for dynamic workflows, which init installed,
+/-- The enable `init` names for an `optInDynamic` pack, which init installed,
 needs no stop. -/
 theorem enabling_an_installed_pack_needs_no_stop (served : Bool) :
     enableRoute served true ≠ .stopFirst := by

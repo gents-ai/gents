@@ -5,6 +5,7 @@
 pub mod builtin;
 pub mod external_import;
 mod guided_failure;
+mod hybrid_rank;
 pub mod mcp;
 pub mod memory;
 pub mod native;

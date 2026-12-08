@@ -427,6 +427,8 @@ fn change_lines(changes: &[&Change]) -> Vec<(String, Tone)> {
 mod tests {
     use std::sync::mpsc::{channel, Receiver};
 
+    use ratatui::crossterm::event::Event;
+
     use crate::app::transcript::{ChatLine, Tab};
     use crate::app::{App, Pane};
     use crate::commands::Effect;
@@ -754,6 +756,26 @@ mod tests {
             })
             .collect();
         assert_eq!(rail, [" 0", "", " +0", " -0"]);
+    }
+
+    #[test]
+    fn a_rail_count_keeps_to_its_line() {
+        let added = "+a\n".repeat(1000);
+        let (app, _intents) = opened(vec![edit("t1", "a.rs", ChangeKind::Add, &added)]);
+        let mut app = with_right_pane(app);
+        app.handle(Event::Resize(104, 30));
+        let s = screen(&app);
+        let rail: Vec<String> = (1..5)
+            .map(|y| {
+                let row: String = s[y].chars().skip(98).take(5).collect();
+                row.trim_end().to_string()
+            })
+            .collect();
+        assert_eq!(
+            rail,
+            [" 1", "", " +100", " -0"],
+            "the count is cut, not wrapped"
+        );
     }
 
     #[test]

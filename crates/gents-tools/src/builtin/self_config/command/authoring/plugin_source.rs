@@ -136,6 +136,9 @@ impl ConfigCommandTool {
         let schemas = self.plugin_source_data_schemas(&id, &document).await?;
         let prepare_home = home.clone();
         let has_cases = !document.cases().is_empty();
+        let warnings: Vec<String> = source_pack::missing_data_grant_warning(&document)
+            .into_iter()
+            .collect();
         let prepared = tokio::task::spawn_blocking(move || {
             source_pack::prepare_plugin_source(&prepare_home, &document, &schemas)
         })
@@ -247,6 +250,7 @@ impl ConfigCommandTool {
             "sandbox": build.sandbox,
             "selection": json!({"plugin": coordinate, "digest": digest}),
             "selections_moved": (!followed.is_empty()).then_some(&followed),
+            "warnings": (!warnings.is_empty()).then_some(&warnings),
             "next_call": next_call,
             "guidance": guidance,
         }

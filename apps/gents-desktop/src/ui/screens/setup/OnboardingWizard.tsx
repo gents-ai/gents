@@ -24,6 +24,7 @@ import { avatarKey } from "@/lib/avatar";
 import { chosenAvatar, holdAvatar, rollAvatar } from "@/lib/avatarRoll";
 import { Mark } from "@/app/Mark";
 import { setupErrorMessage } from "../../../lib/setupErrors";
+import { accessFailure, accessStanding } from "../../../lib/accessStanding";
 import { ManagedRuntimeAuthorityPicker } from "@/components/ManagedRuntimeAuthority";
 import { authoritiesEqual, authorityForSelection } from "@/lib/managedRuntimeAuthority";
 import { useApp } from "@/app/AppContext";
@@ -41,6 +42,8 @@ const NAMING = "setup:naming";
 const NAMING_PAUSE_MS = 400;
 const APPROVAL_SETTLE_MS = 15_000;
 const ACCESS_RECHECK_MS = 5_000;
+const NO_ACCESS =
+  "This device has no access. Ask the administrator to approve a new request.";
 type FailedPhase = Exclude<DesktopStartupPhase, "ready">;
 type StartupDetail = "managedServer" | "configuration" | "client";
 
@@ -359,6 +362,7 @@ export function OnboardingWizard({
           setEnrollment(null);
           dispatch({ type: "wentBack" });
         }}
+        onRequested={setEnrollment}
         onDone={onDone}
       />
     );
@@ -696,18 +700,22 @@ export function OnboardingWizard({
 
 /** Waiting for a node to approve this device. An approval outranks a
     refusal read before it, and once the connection is ready the screen
-    says so and continues by itself, as setting up a local node does. */
+    says so and continues by itself, as setting up a local node does. A
+    declined request says so and offers a new one, which this screen then
+    waits for. */
 function Enrollment({
   enrollment,
   onBack,
+  onRequested,
   onDone,
 }: {
   enrollment: ClientAccessRequestView;
   onBack: () => void;
+  onRequested: (request: ClientAccessRequestView) => void;
   onDone: (snapshot: DesktopClientSnapshot, nodeDid?: string) => void;
 }) {
   const { stores, actions } = useApp();
-  const { refreshSnapshot, reconnectNode } = actions;
+  const { refreshSnapshot, reconnectNode, requestRuntimeAccess } = actions;
   const accessRequests = useAccessRequests();
   const snapshot = useStore(stores.client, (state) => state.snapshot);
   const active = accessRequests?.find(
@@ -716,9 +724,17 @@ function Enrollment({
   const target = snapshot?.client?.deployments.find(
     (deployment) => deployment.nodeDid === enrollment.nodeDid,
   );
+  const [reaskedRequestId, setReaskedRequestId] = useState<string | null>(null);
   const ready = target?.runtimeConnection === "connected";
   const approved = active?.state === "approved";
-  const pending = active?.state === "pending";
+  const observed = accessRequests != null;
+  const awaitingReask = reaskedRequestId === enrollment.requestId && active == null;
+  /* a request still loading or just sent again is waiting; once the list
+     has loaded without it, a refusal surfaces so the user can ask again */
+  const waiting = active?.state === "pending" || !observed || awaitingReask;
+  const standing = accessStanding(active?.state, target?.runtimeConnection);
+  /* a declined or revoked request waits for a new one, not for the node */
+  const decided = standing === "declined" || standing === "revoked";
   /* the connection may still hold a refusal read before the approval landed;
      it is shown again if it outlasts APPROVAL_SETTLE_MS */
   const [approvalSettled, setApprovalSettled] = useState(false);
@@ -731,18 +747,38 @@ function Enrollment({
   /* a node refuses a device until it approves it, so a refusal says no
      access only once the request is no longer waiting */
   const activationError =
-    target?.runtimeConnection === "refused" &&
-    !pending &&
-    (!approved || approvalSettled)
-      ? "This device has no access. Ask the administrator to approve a new request."
+    standing === "revoked" ||
+    (target?.runtimeConnection === "refused" &&
+      !waiting &&
+      (!approved || approvalSettled))
+      ? NO_ACCESS
       : null;
-  const observed = accessRequests != null;
   const label = target?.label ?? enrollment.nodeDid;
+  const failure =
+    standing === "declined" ? accessFailure(standing, label) : activationError;
+  const address = target?.graphql;
+  const [asking, setAsking] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+  const askAgain = async () => {
+    if (!address) return;
+    setAsking(true);
+    setAskError(null);
+    try {
+      const next = await requestRuntimeAccess(address);
+      setReaskedRequestId(next.requestId);
+      onRequested(next);
+    } catch (cause) {
+      setAskError(setupErrorMessage(cause));
+    } finally {
+      setAsking(false);
+    }
+  };
   /* while waiting, the node is tried again every few seconds rather than
-     after the connection's own backoff, so an approval shows at once */
+     after the connection's own backoff, so an approval shows at once; a
+     declined or revoked request waits for a new one instead */
   const inFlight = useRef(false);
   useEffect(() => {
-    if (ready) return;
+    if (ready || decided) return;
     const timer = window.setInterval(() => {
       if (inFlight.current) return;
       inFlight.current = true;
@@ -758,7 +794,7 @@ function Enrollment({
       })();
     }, ACCESS_RECHECK_MS);
     return () => window.clearInterval(timer);
-  }, [ready, reconnectNode, refreshSnapshot, enrollment.nodeDid]);
+  }, [ready, decided, reconnectNode, refreshSnapshot, enrollment.nodeDid]);
   const finished = useRef(false);
   const finish = () => {
     const current = stores.client.getState().snapshot;
@@ -787,12 +823,13 @@ function Enrollment({
   return (
     <Frame>
       <div role="status" aria-live="polite">
+        {/* a failure is said once, by the alert below the title */}
         <Title
           note={
             ready
               ? `Your secure connection to ${label} is ready.`
-              : activationError
-                ? activationError
+              : failure
+                ? undefined
                 : approved
                   ? (target?.chatRefusal?.detail ??
                     "Approval received. Finishing your secure connection…")
@@ -805,18 +842,37 @@ function Enrollment({
         >
           {ready
             ? "Connected to your node"
-            : activationError
-              ? "Connection retrying"
-              : !observed
-                ? "Checking access"
-                : approved
-                  ? "Connecting to your node"
-                  : "Waiting for access"}
+            : standing === "declined"
+              ? "Access declined"
+              : standing === "revoked"
+                ? accessFailure(standing, label)
+                : activationError
+                  ? "Connection retrying"
+                  : !observed
+                    ? "Checking access"
+                    : approved
+                      ? "Connecting to your node"
+                      : "Waiting for access"}
         </Title>
       </div>
-      {activationError && (
+      {!ready && failure && (
         <p role="alert" className="mb-4 break-words text-sm text-destructive">
-          {activationError}
+          {failure}
+        </p>
+      )}
+      {!ready && failure && address && (
+        <Button
+          className="mb-4"
+          variant="outline"
+          disabled={asking}
+          onClick={() => void askAgain()}
+        >
+          {asking ? "Requesting…" : "Request access again"}
+        </Button>
+      )}
+      {askError && (
+        <p role="alert" className="mb-4 break-words text-sm text-destructive">
+          {askError}
         </p>
       )}
       {!observed && (
@@ -840,7 +896,13 @@ function Enrollment({
           </dl>
         </details>
       </div>
-      <Nav onBack={onBack} next={finish} nextLabel="Continue" disabled={!ready} />
+      {/* a declined or revoked request has no way on but a new request */}
+      <Nav
+        onBack={onBack}
+        next={decided && !ready ? undefined : finish}
+        nextLabel="Continue"
+        disabled={!ready}
+      />
     </Frame>
   );
 }

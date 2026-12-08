@@ -85,6 +85,7 @@ impl View for AgentList {
                 .field(agent::INFERENCE_PROFILE_ID)
                 .field(agent::ENABLED)
                 .field(agent::TAGS)
+                .field(agent::REQUEST_WORKERS)
                 .field(agent::CREATED_AT)
                 .field(agent::UPDATED_AT),
         )

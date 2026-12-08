@@ -25,6 +25,7 @@ use ratatui::layout::Rect;
 use crate::commands::{Effect, COMMANDS};
 use crate::draw::agent::{slash_area, slash_rows};
 use crate::filter::subsequence;
+use crate::jump::Group;
 use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
 use crate::layout::{
     conversation_area, layout, sessions_can_dock, sidebar_can_dock, sidebar_rows_area, Panes,
@@ -720,9 +721,10 @@ impl App {
     }
 
     pub fn chip(&self) -> &'static str {
-        match self.layers.last().map(|top| top.kind) {
-            Some(LayerKind::Jump) => "JUMP",
-            Some(LayerKind::Keys) => "HELP",
+        match self.layers.last().map(|top| (top.kind, top.only)) {
+            Some((LayerKind::Jump, Some(Group::Sessions))) => "SESSIONS",
+            Some((LayerKind::Jump, _)) => "JUMP",
+            Some((LayerKind::Keys, _)) => "HELP",
             Some(_) => "MENU",
             None if self.search.is_some() => "SEARCH",
             None if self.in_running() => "AGENTS",
@@ -1097,6 +1099,8 @@ impl App {
             }
             Action::Palette if self.slash.is_some() => self.step_slash(false),
             Action::Palette => self.push_layer(LayerKind::Jump),
+            Action::SwitchSession => self.switch_session(),
+            Action::OpenMailbox => self.focus_mailbox(),
             Action::OpenSearch => self.open_search(),
             Action::SearchNext if self.search.is_some() => self.step_match(true),
             Action::SearchPrev if self.search.is_some() => self.step_match(false),
@@ -1563,17 +1567,34 @@ impl App {
         }
     }
 
+    /// The conversation, the sidebar and Sessions in turn, each while it is wanted at any width.
+    /// One that cannot dock opens as its popup, as `move_focus` opens it, and the key goes on
+    /// from that popup.
     fn next_pane(&mut self) {
-        let Some(panes) = self.panes() else {
+        if self.panes().is_none() {
             return;
+        }
+        let popup = (self.layers)
+            .pop_if(|top| matches!(top.kind, LayerKind::Sessions | LayerKind::Sidebar));
+        let from = match popup.map(|top| top.kind) {
+            Some(LayerKind::Sidebar) => Pane::Sidebar,
+            Some(LayerKind::Sessions) => Pane::Sessions,
+            _ => self.focus,
         };
-        let sidebar = matches!(panes.right, Right::Sidebar(_));
-        let next = match self.focus {
-            Pane::Agent if sidebar => Pane::Sidebar,
-            Pane::Agent | Pane::Sidebar if panes.sessions.is_some() => Pane::Sessions,
+        let wanted = self.wanted();
+        let next = match from {
+            Pane::Agent if wanted.sidebar => Pane::Sidebar,
+            Pane::Agent | Pane::Sidebar if wanted.sessions => Pane::Sessions,
             _ => Pane::Agent,
         };
-        self.focus_pane(next);
+        let width = self.size.0;
+        match next {
+            Pane::Sessions if !sessions_can_dock(width) => self.push_layer(LayerKind::Sessions),
+            Pane::Sidebar if !sidebar_can_dock(width) => {
+                self.showing_right_pane(|app| app.push_layer(LayerKind::Sidebar));
+            }
+            pane => self.focus_pane(pane),
+        }
     }
 
     fn step_tab(&mut self, by: usize) {

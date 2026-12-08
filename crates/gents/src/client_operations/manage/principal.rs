@@ -38,7 +38,7 @@ pub async fn set_default_agent_on(
 #[cfg(test)]
 pub async fn apply_config_components(
     access: &ConfigAccess,
-    document: &gents_documents::PackConfig,
+    document: &gents_documents::NodeExportConfig,
 ) -> Result<()> {
     let (owner, plan) = config_components_plan(document)?;
     access
@@ -54,7 +54,7 @@ pub async fn apply_config_components(
 /// `apply_config_components_with_publication_on` and its observer.
 pub async fn apply_config_components_on(
     access: &ConfigAccess,
-    document: &gents_documents::PackConfig,
+    document: &gents_documents::NodeExportConfig,
 ) -> Result<()> {
     let (owner, plan) = config_components_plan(document)?;
     anyhow::ensure!(
@@ -74,7 +74,7 @@ pub async fn apply_config_components_on(
 
 pub async fn apply_config_components_with_publication_on(
     access: &ConfigAccess,
-    document: &gents_documents::PackConfig,
+    document: &gents_documents::NodeExportConfig,
     observer: std::sync::Arc<dyn gents_store::config_client::AgentPublicationObserver>,
 ) -> Result<()> {
     let (owner, plan) = config_components_plan(document)?;
@@ -112,7 +112,7 @@ async fn apply_config_components_in_txn(
 }
 
 fn config_components_plan(
-    document: &gents_documents::PackConfig,
+    document: &gents_documents::NodeExportConfig,
 ) -> Result<(String, DesiredStateApplyPlan)> {
     let owner = document.node.node_did.clone();
     let scope: Node = serde_json::from_value(serde_json::json!({"node_did":owner}))?;
@@ -120,7 +120,7 @@ fn config_components_plan(
         serde_json::to_value(&document.node)? == serde_json::to_value(&scope)?,
         "component apply requires scope-only node; use node save for node settings"
     );
-    let plan = DesiredStateApplyPlan::from_pack_config(document)?;
+    let plan = DesiredStateApplyPlan::from_node_export_config(document)?;
     anyhow::ensure!(
         plan.documents().iter().all(|entry| entry
             .add
@@ -235,6 +235,16 @@ pub(crate) fn agent_edit_from_patch(
                         .context("tags must be a list of text")?,
                 })
             }
+            "request_workers" => {
+                edit.request_workers = Some(match value {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(value) => Some(
+                        value
+                            .as_i64()
+                            .context("request_workers must be a whole number")?,
+                    ),
+                })
+            }
             other => {
                 return Err(agent_failure(AgentOperationError::UnsupportedEditField(
                     other.to_owned(),
@@ -274,7 +284,9 @@ pub(crate) async fn patch_config_components_in_txn(
             identities.insert((*target, id)),
             "duplicate component patch identity"
         );
-        ensure_admissible(*target, patch)?;
+        if *target != SelfConfigTarget::Agent {
+            ensure_admissible(*target, patch)?;
+        }
     }
     read_desired_state_record_in_txn(txn, Collection::Node, node_did, node_did)
         .await?
@@ -345,6 +357,7 @@ pub(crate) async fn patch_config_components_in_txn(
 mod tests {
     use super::*;
     use crate::client_test_support::ServedRuntimeHome;
+    use gents_documents::patch::SelfConfigTarget;
     use gents_documents::read_desired_state_record_in_txn;
     use serde_json::json;
 
@@ -355,13 +368,13 @@ mod tests {
         let other = runtime.node_did();
         let default = runtime.provision_agent().await;
         let target = runtime.fresh_did().await;
-        let config: gents_documents::PackConfig = serde_json::from_value(json!({
+        let config: gents_documents::NodeExportConfig = serde_json::from_value(json!({
             "node":{"node_did":other},
             "inference_backends":[{"node_did":other,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
             "inference_profiles":[{"node_did":other,"profile_id":"profile","backend_id":"backend","model_name":"model"}],
             "agents":[{"node_did":other,"agent_did":default.agent_did,"creation_nonce":default.creation_nonce,"inference_profile_id":"profile"}]
         }))?;
-        let plan = DesiredStateApplyPlan::from_pack_config(&config)?;
+        let plan = DesiredStateApplyPlan::from_node_export_config(&config)?;
         access
             .transact_write("desktop.node.seed", |txn| {
                 let plan = &plan;
@@ -407,7 +420,7 @@ mod tests {
         let owner = runtime.node_did();
         let first = runtime.provision_agent().await;
         let second = runtime.provision_agent().await;
-        let seed: gents_documents::PackConfig = serde_json::from_value(json!({
+        let seed: gents_documents::NodeExportConfig = serde_json::from_value(json!({
             "node":{"node_did":owner,"avatar":"12","tags":["keep"]},
             "default_agent_selection":{"node_did":owner,"default_agent_did":first.agent_did},
             "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
@@ -417,7 +430,7 @@ mod tests {
                 {"node_did":owner,"agent_did":second.agent_did,"creation_nonce":second.creation_nonce,"inference_profile_id":"profile","enabled":false}
             ]
         }))?;
-        let plan = DesiredStateApplyPlan::from_pack_config(&seed)?;
+        let plan = DesiredStateApplyPlan::from_node_export_config(&seed)?;
         access
             .transact_write("desktop.default.seed", |txn| {
                 let plan = &plan;
@@ -496,7 +509,7 @@ mod tests {
         let agent = runtime.provision_agent().await;
         let missing = runtime.fresh_did().await;
         let missing = missing.as_str();
-        let seed: gents_documents::PackConfig = serde_json::from_value(json!({
+        let seed: gents_documents::NodeExportConfig = serde_json::from_value(json!({
             "node":{"node_did":owner,"display_name":"Keep name","avatar":"12","created_at":"2026-01-01T00:00:00Z","created_by":"did:test:creator","tags":["keep"]},
             "default_agent_selection":{"node_did":owner,"default_agent_did":agent.agent_did},
             "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
@@ -504,7 +517,7 @@ mod tests {
             "agents":[{"node_did":owner,"agent_did":agent.agent_did,"creation_nonce":agent.creation_nonce,"context_id":"context","inference_profile_id":"profile"}],
             "contexts":[{"node_did":owner,"context_id":"context","system_prompt":"initial"}]
         }))?;
-        let plan = DesiredStateApplyPlan::from_pack_config(&seed)?;
+        let plan = DesiredStateApplyPlan::from_node_export_config(&seed)?;
         access
             .transact_write("desktop.component.seed", |txn| {
                 let plan = &plan;
@@ -621,6 +634,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn operator_patch_sets_agent_request_workers_with_a_context_edit() -> Result<()> {
+        let runtime = ServedRuntimeHome::start_unpublished().await;
+        let access = runtime.user_access();
+        let owner = runtime.node_did();
+        runtime.publish_node(json!({})).await;
+        let agent = runtime.provision_agent().await;
+        let seed: gents_documents::NodeExportConfig = serde_json::from_value(json!({
+            "node":{"node_did":owner},
+            "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
+            "inference_profiles":[{"node_did":owner,"profile_id":"profile","backend_id":"backend","model_name":"model"}],
+            "agents":[{"node_did":owner,"agent_did":agent.agent_did,"creation_nonce":agent.creation_nonce,"context_id":"context","inference_profile_id":"profile"}],
+            "contexts":[{"node_did":owner,"context_id":"context","system_prompt":"initial"}]
+        }))?;
+        apply_config_components(&access, &seed).await?;
+        let patches = |workers: Option<serde_json::Value>| {
+            vec![
+                (
+                    SelfConfigTarget::AgentContext,
+                    "context".to_owned(),
+                    vec![("system_prompt".to_owned(), Some(json!("edited")))],
+                ),
+                (
+                    SelfConfigTarget::Agent,
+                    agent.agent_did.clone(),
+                    vec![("request_workers".to_owned(), workers)],
+                ),
+            ]
+        };
+        let stored = |access: &ConfigAccess| {
+            let did = agent.agent_did.clone();
+            let access = access.clone();
+            async move {
+                access
+                    .transact_readonly("test.agent.workers", |txn| {
+                        let did = did.clone();
+                        Box::pin(async move {
+                            let (_, document) = read_desired_state_record_in_txn(
+                                txn,
+                                Collection::Agent,
+                                owner,
+                                &did,
+                            )
+                            .await?
+                            .unwrap();
+                            Ok::<_, anyhow::Error>(document["request_workers"].clone())
+                        })
+                    })
+                    .await
+            }
+        };
+        patch_config_components_on(&access, owner, &patches(Some(json!(8)))).await?;
+        assert_eq!(stored(&access).await?, json!(8));
+        patch_config_components_on(&access, owner, &patches(None)).await?;
+        assert!(stored(&access).await?.is_null());
+        assert!(
+            patch_config_components_on(&access, owner, &patches(Some(json!(0))))
+                .await
+                .is_err()
+        );
+        runtime.shutdown().await;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn agent_and_context_save_matches_lean_atomic_publication() -> Result<()> {
         use gents_lean_vocab::families::apply_reconcile_contract_cases_atomic_agent_context as family;
         let cases = family::cases();
@@ -630,7 +707,7 @@ mod tests {
             let access = runtime.user_access();
             let owner = runtime.node_did();
             let binding = runtime.provision_agent().await;
-            let seed: gents_documents::PackConfig = serde_json::from_value(json!({
+            let seed: gents_documents::NodeExportConfig = serde_json::from_value(json!({
                 "node":{"node_did":owner},
                 "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
                 "inference_profiles":[{"node_did":owner,"profile_id":"profile","backend_id":"backend","model_name":"model"}],
@@ -721,12 +798,12 @@ mod tests {
         let other_patch = other_patch.as_str();
         let absent = runtime.fresh_did().await;
         for scope in [owner, other_patch] {
-            let config: gents_documents::PackConfig = serde_json::from_value(json!({
+            let config: gents_documents::NodeExportConfig = serde_json::from_value(json!({
                 "node":{"node_did":scope},
                 "inference_backends":[{"node_did":scope,"backend_id":" backend ","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"api_key","key":"secret-retained"},"connect_timeout_secs":7,"discovery_timeout_secs":8,"max_queue_depth":0,"tags":["retained"]}],
                 "inference_profiles":[{"node_did":scope,"profile_id":"profile","backend_id":" backend ","model_name":"initial"}]
             }))?;
-            let plan = DesiredStateApplyPlan::from_pack_config(&config)?;
+            let plan = DesiredStateApplyPlan::from_node_export_config(&config)?;
             access
                 .transact_write("test.patch.seed", |txn| {
                     let plan = &plan;

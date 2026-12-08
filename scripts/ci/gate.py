@@ -222,12 +222,20 @@ TS_PATHS = (
     "scripts/check-desktop-package-boundaries.mjs",
     "scripts/clean-desktop-package-dist.mjs", "scripts/pack-desktop-packages.sh",
     "scripts/packed-desktop-consumer/", ".github/scripts/install-browser-deps.sh",
-    "core-packs/pack_builder/manifest.json", "core-packs/web/manifest.json",
-    "core-packs/dynamic_workflows/manifest.json", "core-packs/charts/manifest.json",
-    "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
+    "core-packs/pack_builder/manifest.json", "core-packs/engineer/manifest.json",
     "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
-CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/")
+# The starter bundle manifest: the Makefile builds the packs it lists,
+# gents-core-packs compiles it in and the lockstep check in ts-packages holds
+# it to the core-pack directories, so it is an input of all three.
+STARTER_BUNDLE = "release/starter-bundle.json"
+# The Engineer persona pack: gents-core-packs compiles its prompt and its
+# self_config grant in.
+ENGINEER_PACK = "core-packs/engineer/"
+CORE_PACK_PATHS = (
+    "core-packs/", "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE,
+    "scripts/resolve-starter-pack-source.sh", "scripts/starter-bundle-stamp.sh",
+)
 NOTARY_PATHS = (
     ".github/scripts/notarize-staged-artifact.sh",
     ".github/scripts/notary_json.py",
@@ -410,11 +418,12 @@ def classify(path, members):
         return tags | {"proofs"}
     if under(path, CONTRACT_PATHS):
         return tags | {"contract"}
-    owner = crate_of(path, members)
+    embedded = path == STARTER_BUNDLE or path.startswith(ENGINEER_PACK)
+    owner = "gents-core-packs" if embedded else crate_of(path, members)
     if owner:
         # Q271 A: these carry the product version, which the lockstep check
         # reads in ts-packages, so they also select it.
-        if path in VERSION_CARRIER_FILES:
+        if path in VERSION_CARRIER_FILES or path in (STARTER_BUNDLE, ENGINEER_PACK + "manifest.json"):
             return tags | {f"crate:{owner}", "ts"}
         return tags | {f"crate:{owner}"}
     if under(path, TS_PATHS):
@@ -789,8 +798,9 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The live suites (`live-e2e`) run after merge; lint them when they or a
     # crate they use changed.
     live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built]
-    # The CLI's `vera` feature check, wherever the Vera tests run.
-    lint_vera = "gents-cli" in built
+    # The `vera` feature checks of the CLI, wherever the Vera tests run, and of
+    # the desktop bridge, whose shared-home recovery only that feature builds.
+    lint_vera = bool({"gents-cli", "gents-desktop-bridge"} & built)
     jobs = {
         "fmt": rust,
         "lint": rust,
@@ -1187,6 +1197,9 @@ def run_lint_variants(selection):
     if selection.get("lint_vera"):
         sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
            env={**os.environ, **side_tree_env("vera")})
+        if "gents-desktop-bridge" in selection.get("built", []):
+            sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
+                *profile], env={**os.environ, **side_tree_env("vera")})
     if "gents-loop" in built:
         sh(["rustup", "target", "add", "wasm32-wasip1"])
         sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
@@ -1451,6 +1464,8 @@ def run_contract(selection):
                 sh(["python3", str(TLA_CHECK), "check-headers"])
                 sh(["python3", str(TLA_CHECK.with_name("test_tlc_trace.py"))])
                 sh(["python3", str(TLA_CHECK), "traces", "--check"])
+                # After `traces --check` installed the JDK and tla2tools.jar, so its live TLC test runs.
+                sh(["python3", str(TLA_CHECK.with_name("test_tla_check.py"))])
                 selected = ["--all"] if tla == ["*"] else [flag for spec in tla for flag in ("--spec", spec)]
                 sh(["python3", str(TLA_CHECK), "run", *selected])
             if selection["contract"]["ts_lean"]:

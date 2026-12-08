@@ -3,7 +3,7 @@ use ratatui::layout::{Margin, Position, Rect};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use super::fields::{self, draw_field, label_width, Status};
-use super::{draw_footer, draw_row, pane_box, theme};
+use super::{draw_footer, draw_row, list, pane_box, theme};
 use crate::app::fields::Kind;
 use crate::app::form::FormState;
 use crate::app::App;
@@ -24,7 +24,8 @@ enum Line<'a> {
     /// A row of a field's help or error, wrapped under its value.
     Under(usize, &'a str, Tone, u16),
     Gap,
-    Action(usize),
+    /// A line of an action's row, wrapped to the body's width.
+    Action(usize, usize),
 }
 
 impl Line<'_> {
@@ -32,7 +33,7 @@ impl Line<'_> {
     fn owner(self, fields: usize) -> Option<usize> {
         match self {
             Line::Field(index, _) | Line::Under(index, ..) => Some(index),
-            Line::Action(index) => Some(fields + index),
+            Line::Action(index, _) => Some(fields + index),
             Line::Gap => None,
         }
     }
@@ -66,7 +67,7 @@ fn body<'a>(form: &'a FormState, area: Rect, status: &Status) -> Body<'a> {
     };
     let width = label_width(form.fields.iter().map(|entry| &entry.field), LABEL_W);
     let room = rect.width.saturating_sub(1 + width);
-    let lines = lines(form, room);
+    let lines = lines(form, room, rect.width);
     let first = first_line(&lines, form, usize::from(rect.height));
     Body {
         rect,
@@ -76,7 +77,7 @@ fn body<'a>(form: &'a FormState, area: Rect, status: &Status) -> Body<'a> {
     }
 }
 
-fn lines(form: &FormState, room: u16) -> Vec<Line<'_>> {
+fn lines(form: &FormState, room: u16, width: u16) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
     for (index, entry) in form.fields.iter().enumerate() {
         if !form.shows(entry) {
@@ -95,8 +96,16 @@ fn lines(form: &FormState, room: u16) -> Vec<Line<'_>> {
     if !form.actions.is_empty() {
         lines.push(Line::Gap);
     }
-    lines.extend((0..form.actions.len()).map(Line::Action));
+    for index in 0..form.actions.len() {
+        let rows = action_lines(form, index, width).len();
+        lines.extend((0..rows).map(|row| Line::Action(index, row)));
+    }
     lines
+}
+
+/// The action's row, a line for each part it wraps to `width` cells wide.
+fn action_lines(form: &FormState, index: usize, width: u16) -> Vec<list::Line> {
+    list::lines(&[format!(" {}", form.actions[index].label)], width)
 }
 
 /// From the top until the focused rows would pass the bottom, then so they end there.
@@ -147,10 +156,10 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
                     .render(under, buf);
             }
             Line::Gap => {}
-            Line::Action(index) => {
-                let label = format!(" {}", form.actions[index].label);
+            Line::Action(index, at) => {
+                let label = &action_lines(form, index, body.rect.width)[at].text;
                 let on = form.focus == form.fields.len() + index;
-                draw_row(buf, body.rect, y, &label, Tone::Accent, on);
+                draw_row(buf, body.rect, y, label, Tone::Accent, on);
             }
         }
     }
@@ -183,4 +192,37 @@ pub fn cursor(form: &FormState, rect: Rect) -> Option<Position> {
         ..body.rect
     };
     (y < body.rect.bottom()).then(|| fields::cursor(field, body.width, line))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::keys::KeySet::Regular;
+    use crate::source::{Doc, Form, FormAct, FormAction, FormRef, Update};
+    use crate::testing::{connected, screen, shows_words};
+
+    #[test]
+    fn form_actions_wrap() {
+        let label =
+            "Run this schedule now against every repository the node watches, then reports it";
+        assert_eq!(label.len(), 80);
+        let (mut app, _intents) = connected(Regular, 40, 16);
+        let form = FormRef::Edit(Doc::Schedule, "nightly".to_string());
+        app.open_form(form.clone());
+        let action = FormAction {
+            label: label.to_string(),
+            act: FormAct::RunSchedule,
+        };
+        app.apply(Update::Form {
+            form: form.clone(),
+            opening: 1,
+            result: Ok(Form {
+                form,
+                title: "Nightly".to_string(),
+                note: Vec::new(),
+                fields: Vec::new(),
+                actions: vec![action],
+            }),
+        });
+        assert!(shows_words(&screen(&app), label));
+    }
 }

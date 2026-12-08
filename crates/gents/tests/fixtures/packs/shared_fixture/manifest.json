@@ -4,11 +4,20 @@
   "version": "1.0.0",
   "description": "A minimal document pack for two-node synchronization tests.",
   "namespace": "fixture",
-  "authors": ["gents"],
-  "tags": ["fixture"],
-  "kind": "documents",
-  "assets": ["README.md", "pack_config.json", "schemas/shared_fixture_move.graphql"],
+  "authors": [
+    "gents"
+  ],
+  "tags": [
+    "fixture"
+  ],
+  "assets": [
+    "README.md",
+    "pack_config.json",
+    "schemas/shared_fixture_move.graphql"
+  ],
   "dependencies": [],
   "config": "pack_config.json",
-  "schemas": ["schemas/shared_fixture_move.graphql"]
+  "schemas": [
+    "schemas/shared_fixture_move.graphql"
+  ]
 }

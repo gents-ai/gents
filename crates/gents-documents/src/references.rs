@@ -35,6 +35,14 @@ impl MissingReference {
     }
 }
 
+/// Documents within one snapshot that reference an application collection.
+#[derive(Debug, Default)]
+pub struct ApplicationCollectionUsers {
+    pub surfaces: SurfaceTools,
+    pub sources: Vec<String>,
+    pub pages: Vec<(String, Vec<String>)>,
+}
+
 /// Canonical configuration visible for one node; observations are never selected.
 #[derive(Debug, Clone, Default)]
 pub struct ConfigReferences {
@@ -240,9 +248,10 @@ impl ConfigReferences {
     }
 
     /// The retained documents that name application collection `name`: each
-    /// `DatastoreToolSurface` holding an entry on it, with those entries' tool
-    /// names, and each `EventSource` reading it.
-    pub fn application_collection_users(&self, name: &str) -> Result<(SurfaceTools, Vec<String>)> {
+    /// `DatastoreToolSurface` holding an entry on it (with those entries' tool
+    /// names), each `EventSource` reading it, and each `Page` whose `data`
+    /// grants reference one of those surface tools.
+    pub fn application_collection_users(&self, name: &str) -> Result<ApplicationCollectionUsers> {
         let mut surfaces = BTreeMap::new();
         let mut sources = Vec::new();
         for ((collection, id), value) in &self.documents {
@@ -267,7 +276,37 @@ impl ConfigReferences {
                 _ => {}
             }
         }
-        Ok((surfaces, sources))
+        let mut pages = Vec::new();
+        if !surfaces.is_empty() {
+            for ((collection, id), value) in &self.documents {
+                if *collection != Collection::Page {
+                    continue;
+                }
+                let page: PageDocument = decode(value)?;
+                let mut grants = Vec::new();
+                for grant in page.data.as_deref().unwrap_or(&[]) {
+                    if let Some(tools) = surfaces.get(&grant.surface) {
+                        let matched: Vec<_> = grant
+                            .tools
+                            .iter()
+                            .filter(|tool| tools.iter().any(|used| used == *tool))
+                            .cloned()
+                            .collect();
+                        if !matched.is_empty() {
+                            grants.push(format!("{}: {matched:?}", grant.surface));
+                        }
+                    }
+                }
+                if !grants.is_empty() {
+                    pages.push((id.clone(), grants));
+                }
+            }
+        }
+        Ok(ApplicationCollectionUsers {
+            surfaces,
+            sources,
+            pages,
+        })
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -415,7 +454,8 @@ impl ConfigReferences {
                     );
                 }
             }
-            Collection::Agent | Collection::AgentContext => {}
+            Collection::Agent => decode::<Agent>(value)?.validate()?,
+            Collection::AgentContext => {}
             Collection::Compaction => {
                 let doc: CompactionConfig = decode(value)?;
                 doc.validate()?;

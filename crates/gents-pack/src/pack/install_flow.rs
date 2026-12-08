@@ -16,7 +16,7 @@ use crate::operations::pack::{
 use crate::pack::install_review;
 use crate::pack::installation_roots::{self, InstallerRoots};
 use crate::pack::resolved_pack::ResolvedPack;
-use crate::pack::{PackChangeError, PackKind, PackManifest};
+use crate::pack::{PackChangeError, PackManifest};
 
 /// What a documents pack install was asked for, as its engine reads it.
 #[derive(Clone, Debug)]
@@ -268,6 +268,89 @@ fn variable_document(
     Some(json!({"collection": collection.graphql_type(), "id": id}))
 }
 
+/// Adds the privileged `Tools` an install ships to its preview. `variables`
+/// holds each pack's install-variable preview; a `tools_id` a variable set is
+/// shown as the review shows that document's id, never by its value.
+fn review_privileged_tools(
+    preview: &mut serde_json::Value,
+    privileged: &[crate::operations::pack::PrivilegedToolsRequest],
+    unadmitted: &[crate::operations::pack::PrivilegedToolsRequest],
+    variables: &[serde_json::Value],
+) {
+    let shown_id = |entry: &crate::operations::pack::PrivilegedToolsRequest| {
+        let declaring = variables
+            .iter()
+            .find(|uses| uses["pack"] == entry.coordinate.as_str())
+            .map_or(&[][..], std::slice::from_ref);
+        install_review::VariableFields::of(declaring)
+            .shown_id(gents_store::collection::Collection::Tools, &entry.tools_id)
+            .to_owned()
+    };
+    if !unadmitted.is_empty() {
+        if !preview["authority"].is_array() {
+            preview["authority"] = json!([]);
+        }
+        if let Some(authority) = preview["authority"].as_array_mut() {
+            for entry in unadmitted {
+                authority.push(json!({
+                    "plugin": shown_id(entry),
+                    "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
+                }));
+            }
+        }
+    }
+    preview["privileged_tools"] = json!({
+        "tools": privileged
+            .iter()
+            .map(|entry| json!({
+                "coordinate": entry.coordinate,
+                "tools_id": shown_id(entry),
+                "fields": entry.fields,
+            }))
+            .collect::<Vec<_>>(),
+        "granted_with": "--grant-authority",
+    });
+}
+
+/// Refuses a first-time install whose `root_review` would grant agents reader
+/// on a published `WorkspaceRoot` without operator `--grant-authority` consent.
+pub async fn refuse_unapproved_root_readers(
+    access: &gents_store::config_client::ConfigAccess,
+    owner: &str,
+    coordinate: &str,
+    root_review: Option<&serde_json::Value>,
+) -> Result<(), PackChangeError> {
+    let Some(published) = root_review.and_then(|review| review["reader_on"].as_str()) else {
+        return Ok(());
+    };
+    // A reader grant has no recorded consent a reinstall could keep, so
+    // only a first install is refused; a reinstall lists the step.
+    let first = crate::pack::installed_pack_documents(access, owner, coordinate)
+        .await?
+        .is_empty();
+    if !first {
+        return Ok(());
+    }
+    let names = |field: &str| {
+        root_review
+            .and_then(|review| review[field].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let root = root_review
+        .and_then(|review| review["root"].as_str())
+        .unwrap_or_default();
+    Err(anyhow::anyhow!(
+        "{coordinate} installs Tools ({}) whose agents ({}) run host tools under this node's tool root {root}, and installing it grants them reader on the published WorkspaceRoot {published}. Nothing was installed. Install it with --grant-authority to allow that",
+        names("tools"),
+        names("agents")
+    )
+    .into())
+}
+
 /// Installs `pack` with its already resolved `dependencies` through `access`.
 /// `explicit` is false only when the pack is installed as another pack's
 /// dependency. `roots` reads the installer's root the pack's agents take;
@@ -332,8 +415,6 @@ pub async fn install_documents_pack_resolved_inner(
     let supplied = supplied_variables(&args.dependency_variables, &args.bind_agents)?;
     let environment =
         |name: &str| install_value(PackActor::User, &supplied, &args.environment, name);
-    let temp = tempfile::tempdir().map_err(anyhow::Error::from)?;
-    crate::pack::materialize::materialize(pack.archive(), temp.path())?;
     let origin_tag = crate::pack::pack_origin_tag(&format!(
         "{}/{}",
         pack.manifest().metadata.namespace,
@@ -361,7 +442,6 @@ pub async fn install_documents_pack_resolved_inner(
             "owner": owner,
             "origin_tag": origin_tag,
             "dependencies": pack.manifest().metadata.dependencies,
-            "kind": pack.manifest().metadata.kind,
             "declared_access": install_review::declared_access(&documents),
             "documents": documents,
             "collections": install_review::collections(pack.manifest(), |path| {
@@ -487,18 +567,25 @@ pub async fn install_documents_pack_resolved_inner(
         )
         .await?;
     if !args.preview {
+        let coordinate = format!(
+            "{}/{}",
+            pack.manifest().metadata.namespace,
+            pack.manifest().name
+        );
         crate::pack::command_authority::require_command_task_grant(
             access,
             owner,
-            &format!(
-                "{}/{}",
-                pack.manifest().metadata.namespace,
-                pack.manifest().name
-            ),
+            &coordinate,
             &prepared,
             args.grant_authority,
         )
         .await?;
+        crate::operations::pack::require_privileged_tools_grant(
+            &coordinate,
+            pack.archive().digest(),
+            &prepared,
+            args.grant_authority,
+        )?;
     }
     let inference = prepared.inference.clone();
     let dependency_inference = prepared.dependency_inference.clone();
@@ -509,43 +596,13 @@ pub async fn install_documents_pack_resolved_inner(
         .planned_root_agents(access, owner, pack.manifest(), &prepared)
         .await?;
     let root_review = roots.root_review(access, owner, None, &planned).await?;
-    if let Some(published) = root_review
-        .as_ref()
-        .and_then(|review| review["reader_on"].as_str())
-        .filter(|_| refuse_unapproved_root && !args.preview && !args.grant_authority)
-    {
-        let coordinate = format!(
-            "{}/{}",
-            pack.manifest().metadata.namespace,
-            pack.manifest().name
-        );
-        // A reader grant has no recorded consent a reinstall could keep, so
-        // only a first install is refused; a reinstall lists the step.
-        let first = crate::pack::installed_pack_documents(access, owner, &coordinate)
-            .await?
-            .is_empty();
-        if first {
-            let names = |field: &str| {
-                root_review
-                    .as_ref()
-                    .and_then(|review| review[field].as_array())
-                    .into_iter()
-                    .flatten()
-                    .filter_map(serde_json::Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            let root = root_review
-                .as_ref()
-                .and_then(|review| review["root"].as_str())
-                .unwrap_or_default();
-            return Err(anyhow::anyhow!(
-                "{coordinate} installs Tools ({}) whose agents ({}) run host tools under this node's tool root {root}, and installing it grants them reader on the published WorkspaceRoot {published}. Nothing was installed. Install it with --grant-authority to allow that",
-                names("tools"),
-                names("agents")
-            )
-            .into());
-        }
+    let coordinate = format!(
+        "{}/{}",
+        pack.manifest().metadata.namespace,
+        pack.manifest().name
+    );
+    if refuse_unapproved_root && !args.preview && !args.grant_authority {
+        refuse_unapproved_root_readers(access, owner, &coordinate, root_review.as_ref()).await?;
     }
     if args.preview {
         let variables = prepared_variables(
@@ -595,6 +652,20 @@ pub async fn install_documents_pack_resolved_inner(
                 "tasks": command_tasks,
                 "granted_with": "--grant-authority",
             });
+        }
+        let privileged_tools = crate::operations::pack::privileged_tools_in_prepared(
+            &coordinate,
+            pack.archive().digest(),
+            &prepared,
+        );
+        if !privileged_tools.is_empty() {
+            let unadmitted = crate::operations::pack::unadmitted_privileged_tools(
+                &coordinate,
+                pack.archive().digest(),
+                &prepared,
+                false,
+            );
+            review_privileged_tools(&mut preview, &privileged_tools, &unadmitted, &variables);
         }
         return Ok(preview);
     }
@@ -655,30 +726,7 @@ pub async fn install_documents_pack_resolved_inner(
     .await
     .context("pack install schemas")?;
     let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
-    let schemas = match crate::pack::schema_apply::apply_pack_schemas_if_present(
-        schema_access,
-        temp.path(),
-    )
-    .await
-    .context("pack install schemas")
-    {
-        Ok(mut schemas) => {
-            if let Some(phase) = schemas.as_mut() {
-                phase.mark_published(&applied_schemas.published_collections);
-            }
-            schemas
-        }
-        Err(error) => {
-            if let Err(rollback_err) = applied_schemas.rollback(schema_access).await {
-                tracing::warn!(
-                    error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
-                    collections = ?applied_schemas.published_collections,
-                    "failed to roll back newly published pack collections after root schema apply error"
-                );
-            }
-            return Err(error.into());
-        }
-    };
+    let schemas = applied_schemas.phase.clone();
     let (apply, plugins) = match crate::pack::install_prepared_document_graph_with_finality(
         &crate::pack::InstallTarget {
             access: writer,
@@ -734,11 +782,10 @@ pub async fn install_documents_pack_resolved_inner(
                 coordinate: identity.coordinate.clone(),
                 version: identity.version.clone(),
                 digest: identity.digest.clone(),
-                kind: PackKind::Documents,
+                has_documents: true,
                 assets: materialized_assets,
                 dependency_assets,
                 plugins: identity.plugins.clone(),
-                ux: pack.manifest().metadata.ux.clone(),
                 installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 installed_via: Some(crate::pack::InstalledVia::Operator),
                 source: Some(pack.provenance()),
@@ -918,14 +965,6 @@ pub fn check_wire_target(manifest: &PackManifest, wire: &[String]) -> Result<()>
         return Ok(());
     }
     anyhow::ensure!(
-        matches!(
-            manifest.metadata.kind,
-            PackKind::Documents | PackKind::Plugins
-        ),
-        "--wire applies only to documents and plugins packs; {} is not one",
-        manifest.name
-    );
-    anyhow::ensure!(
         !manifest.metadata.plugins.is_empty(),
         "--wire needs a pack that ships a plugin; {} ships none",
         manifest.name
@@ -945,6 +984,53 @@ mod tests {
         assert!(!has_plugin_references(
             &json!({"tools": [{"integrations": {"plugins": []}}]})
         ));
+    }
+
+    #[test]
+    fn a_privileged_tools_preview_never_shows_a_variable_set_tools_id() {
+        let (_guard, dir) = crate::test_support::fixture_pack_copy("dependee_fixture", &json!({}));
+        let path = dir.join("pack_config.json");
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        config["tools"][0]["tools_id"] = json!("${API_TOKEN}");
+        std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+        let (bytes, _) = crate::pack::archive::pack_dir(&dir).unwrap();
+        let pack = ResolvedPack::received(
+            crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap(),
+            crate::pack::PackSource::Installed,
+        )
+        .unwrap();
+        let supplied = supplied_variables(&["API_TOKEN=sk-live-secret".to_owned()], &[]).unwrap();
+        let variables = [install_variable_preview(
+            &pack,
+            "did:key:zOwner",
+            &supplied,
+            &InstallEnvironment::default(),
+        )
+        .unwrap()];
+        let request = crate::operations::pack::PrivilegedToolsRequest {
+            coordinate: format!(
+                "{}/{}",
+                pack.manifest().metadata.namespace,
+                pack.manifest().name
+            ),
+            digest: pack.digest().to_owned(),
+            tools_id: "sk-live-secret".into(),
+            fields: vec!["built_ins.enable_schema_tool".into()],
+        };
+        let mut preview = json!({});
+        review_privileged_tools(
+            &mut preview,
+            std::slice::from_ref(&request),
+            std::slice::from_ref(&request),
+            &variables,
+        );
+        assert_eq!(preview["authority"][0]["plugin"], "[redacted]");
+        assert_eq!(
+            preview["privileged_tools"]["tools"][0]["tools_id"],
+            "[redacted]"
+        );
+        assert!(!preview.to_string().contains("sk-live-secret"), "{preview}");
     }
 
     /// A hosted install sends the installer's value of every name its

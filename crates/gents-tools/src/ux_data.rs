@@ -1,22 +1,15 @@
-//! A UX plugin's data path: the datastore tools its pack's manifest
-//! (`ux[].data`) or its `Page` document (`data`) declares, run for one of
-//! its pages through the operator's access to the agent's node.
+//! A Page document's data path: the datastore tools a `Page` document
+//! declares under `data`, run through the operator's access to the node.
 //!
-//! Three owners narrow one call. The declaration says which (surface, tool)
-//! pairs this plugin may name at all, and a page document must also be
-//! enabled (Lean `PluginJob.pageDataCallAllowed`); the node's `DatastoreToolSurface`
+//! Three owners narrow one call. The page's declaration says which
+//! (surface, tool) pairs it may name at all, and the page must be enabled
+//! (Lean `PluginJob.pageDataCallAllowed`); the node's `DatastoreToolSurface`
 //! says what the tool is, with the fail-closed checks
-//! [`crate::documents::merge_datastore_tool_surfaces`] applies for
-//! an agent (missing, disabled, foreign, malformed, duplicate); ACP at the
-//! node decides what the principal behind `access` may read or write. A
-//! tool with a runtime-filled field is refused: a page has no triggering
-//! document to fill it from.
+//! [`gents_documents::merge_datastore_tool_surfaces`] applies for an agent;
+//! ACP at the node decides what the principal behind `access` may read or
+//! write. A tool with a runtime-filled field is refused: a page has no
+//! triggering document to fill it from.
 
-pub mod create_schema;
-
-use create_schema::trusted_ux_create_schema;
-use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -56,45 +49,38 @@ fn kind_of(entry: &SurfaceToolDecl) -> &'static str {
     }
 }
 
-/// Whether a page may run a tool: its declaration names the pair, and a page
-/// document is enabled (Lean `PluginJob.pageDataCallAllowed`).
-pub(crate) fn page_data_call_allowed(document: bool, declared: bool, enabled: bool) -> bool {
-    declared && (!document || enabled)
+/// Whether a page may run a tool: its declaration names the pair and the page
+/// is enabled (Lean `PluginJob.pageDataCallAllowed`).
+pub(crate) fn page_data_call_allowed(declared: bool, enabled: bool) -> bool {
+    declared && enabled
 }
 
-/// A listing and whether it is live: a page document read from `node_did`
-/// through `access`, or a home listing, which is always live.
+/// A page document's listing and whether it is enabled, read from `node_did`
+/// through `access`.
 async fn listing_with_data(
-    home: &Path,
     access: &ConfigAccess,
     node_did: &str,
     ux: &str,
 ) -> Result<(UxListing, bool)> {
-    let (listing, enabled) = if gents_pack::plugin::ux::page::page_id(ux).is_some() {
-        let page = gents_pack::plugin::ux::page::find(access, node_did, ux).await?;
-        (gents_pack::plugin::ux::page::listing(&page)?, page.enabled)
-    } else {
-        (gents_pack::plugin::ux::find(home, ux)?, true)
-    };
+    let page = gents_pack::plugin::ux::page::find(access, node_did, ux).await?;
+    let listing = gents_pack::plugin::ux::page::listing(&page)?;
     anyhow::ensure!(
         !listing.data.is_empty(),
-        "ux plugin {ux:?} declares no data surfaces"
+        "page {ux:?} declares no data surfaces"
     );
-    Ok((listing, enabled))
+    Ok((listing, page.enabled))
 }
 
 fn refuse_undeclared(listing: &UxListing, enabled: bool, surface: &str, tool: &str) -> Result<()> {
-    let document = listing.door == gents_pack::plugin::ux::UxDoor::Document;
     let declared = manifest_allows_tool(listing, surface, tool);
     anyhow::ensure!(
-        !document || enabled || !declared,
+        enabled || !declared,
         "page {:?} is disabled; a disabled page has no data access",
         listing.id
     );
     anyhow::ensure!(
-        page_data_call_allowed(document, declared, enabled),
-        "ux plugin {:?} may not call tool {tool:?} of surface {surface:?}: not declared in its \
-         manifest",
+        page_data_call_allowed(declared, enabled),
+        "page {:?} may not call tool {tool:?} of surface {surface:?}: not declared in its data grants",
         listing.id
     );
     Ok(())
@@ -160,10 +146,9 @@ fn args_object(args: Value) -> Result<Map<String, Value>> {
     }
 }
 
-/// Runs one declared tool of one declared surface for the UX plugin listed
-/// as `ux`, answering `{"kind": "query" | "create" | "upsert", "output": <the tool's
-/// own result>}`.
-pub async fn call(home: &Path, access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
+/// Runs one declared tool of one declared surface for the Page listed as `ux`,
+/// answering `{"kind": "query" | "create" | "upsert", "output": <the tool's own result>}`.
+pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
     let UxDataCall {
         ux,
         node_did,
@@ -171,7 +156,7 @@ pub async fn call(home: &Path, access: &ConfigAccess, request: UxDataCall) -> Re
         tool,
         args,
     } = request;
-    let (listing, enabled) = listing_with_data(home, access, &node_did, &ux).await?;
+    let (listing, enabled) = listing_with_data(access, &node_did, &ux).await?;
     refuse_undeclared(&listing, enabled, &surface, &tool)?;
     let document = installed_surface(access, &node_did, &surface).await?;
     let entry = document
@@ -193,11 +178,7 @@ pub async fn call(home: &Path, access: &ConfigAccess, request: UxDataCall) -> Re
                 .declared_by(Some(surface.clone()))
                 .with_visible_surface_owner(node_did.clone());
             if matches!(access, ConfigAccess::Graphql(_)) {
-                let schema = if listing.door == gents_pack::plugin::ux::UxDoor::Document {
-                    page_create_schema(access, &decl.collection).await?
-                } else {
-                    trusted_ux_create_schema(home, &listing, &decl.collection).await?
-                };
+                let schema = page_create_schema(access, &decl.collection).await?;
                 tool = tool.with_ux_client_schema(schema);
             }
             Tool::call(
@@ -225,20 +206,49 @@ pub async fn call(home: &Path, access: &ConfigAccess, request: UxDataCall) -> Re
     Ok(json!({ "kind": kind, "output": output }))
 }
 
-async fn watch_declaration(
-    home: &Path,
+/// Executes one declared read-only query tool without ever touching a write
+/// declaration, closing the TOCTOU gap between checking a tool's kind and
+/// executing it.
+pub async fn call_query(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
+    let declaration = watch_declaration(access, &request).await?;
+    execute_query_declaration(access, &request, &declaration).await
+}
+
+async fn execute_query_declaration(
     access: &ConfigAccess,
     request: &UxDataCall,
-) -> Result<QueryToolDecl> {
-    let (listing, enabled) =
-        listing_with_data(home, access, &request.node_did, &request.ux).await?;
+    decl: &QueryToolDecl,
+) -> Result<Value> {
+    let args = args_object(request.args.clone())?;
+    let tool = BoundedQueryTool::new(access.clone(), decl.clone())
+        .declared_by(Some(request.surface.clone()))
+        .with_visible_surface_owner(request.node_did.clone());
+    let output = Tool::call(
+        &tool,
+        BoundedQueryParams(args),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await?;
+    let output: Value = serde_json::from_str(&output)
+        .with_context(|| format!("tool {:?} answered something other than JSON", request.tool))?;
+    tracing::info!(
+        ux = %request.ux,
+        surface = %request.surface,
+        tool = %request.tool,
+        kind = "query",
+        "ux data query call"
+    );
+    Ok(json!({ "kind": "query", "output": output }))
+}
+
+async fn watch_declaration(access: &ConfigAccess, request: &UxDataCall) -> Result<QueryToolDecl> {
+    let (listing, enabled) = listing_with_data(access, &request.node_did, &request.ux).await?;
     anyhow::ensure!(
         page_data_call_allowed(
-            listing.door == gents_pack::plugin::ux::UxDoor::Document,
             manifest_allows_tool(&listing, &request.surface, &request.tool),
             enabled,
         ),
-        "query is not declared in the plugin manifest"
+        "query is not declared in the page's data grants"
     );
     let document = installed_surface(access, &request.node_did, &request.surface).await?;
     let entry = document
@@ -258,7 +268,6 @@ async fn watch_declaration(
 /// One operator-owned local subscription. It emits query results, never raw
 /// document change events. Drop it to close the underlying subscription.
 pub struct UxDataWatch {
-    home: PathBuf,
     access: ConfigAccess,
     request: UxDataCall,
     declaration: QueryToolDecl,
@@ -288,14 +297,13 @@ impl UxDataWatch {
                 .await
                 .context("pack data observation closed")?;
             anyhow::ensure!(
-                watch_declaration(&self.home, &self.access, &self.request).await?
-                    == self.declaration,
+                watch_declaration(&self.access, &self.request).await? == self.declaration,
                 "pack data declaration changed; reconnect the observation"
             );
-            let current = call(&self.home, &self.access, self.request.clone()).await?;
+            let current =
+                execute_query_declaration(&self.access, &self.request, &self.declaration).await?;
             anyhow::ensure!(
-                watch_declaration(&self.home, &self.access, &self.request).await?
-                    == self.declaration,
+                watch_declaration(&self.access, &self.request).await? == self.declaration,
                 "pack data declaration changed; reconnect the observation"
             );
             if current != self.last {
@@ -306,11 +314,12 @@ impl UxDataWatch {
     }
 }
 
-/// The caller must authenticate the runtime Node DID as operator. Subscription
-/// precedes the initial read so a concurrent change remains pending for the next read.
+/// Subscription precedes the initial read so a concurrent change remains pending
+/// for the next read. Callers must pass the authenticated caller's `ConfigAccess`
+/// (User DID) rather than escalating to the Node DID.
 pub async fn watch_local(
-    home: &Path,
     node: Arc<defra_node::Node>,
+    access: ConfigAccess,
     request: UxDataCall,
 ) -> Result<UxDataWatch> {
     let node_did = node
@@ -320,8 +329,7 @@ pub async fn watch_local(
         node_did == request.node_did,
         "selected node does not own this runtime"
     );
-    let access = ConfigAccess::local_as(node.clone(), identity::Did::new(node_did)?);
-    let declaration = watch_declaration(home, &access, &request).await?;
+    let declaration = watch_declaration(&access, &request).await?;
     let changes = gents_store::subscription_source::subscribe_collections(
         &node,
         [
@@ -330,13 +338,12 @@ pub async fn watch_local(
             "Page",
         ],
     )?;
-    let last = call(home, &access, request.clone()).await?;
+    let last = execute_query_declaration(&access, &request, &declaration).await?;
     anyhow::ensure!(
-        watch_declaration(home, &access, &request).await? == declaration,
+        watch_declaration(&access, &request).await? == declaration,
         "pack data declaration changed; reconnect the observation"
     );
     Ok(UxDataWatch {
-        home: home.to_owned(),
         access,
         request,
         declaration,
@@ -346,17 +353,12 @@ pub async fn watch_local(
     })
 }
 
-/// The declarations behind the plugin's surfaces on `node_did`: for each
-/// surface the manifest names, whether it is enabled and the entries the
-/// manifest lets the plugin call, each with its `kind`. A declared surface
-/// the node does not have is listed disabled, without tools, as `missing`.
-pub async fn surfaces(
-    home: &Path,
-    access: &ConfigAccess,
-    ux: &str,
-    node_did: &str,
-) -> Result<Value> {
-    let (listing, enabled) = listing_with_data(home, access, node_did, ux).await?;
+/// The declarations behind the page's surfaces on `node_did`: for each
+/// surface the page names, whether it is enabled and the entries the
+/// page may call, each with its `kind`. A declared surface the node does
+/// not have is listed disabled, without tools, as `missing`.
+pub async fn surfaces(access: &ConfigAccess, ux: &str, node_did: &str) -> Result<Value> {
+    let (listing, enabled) = listing_with_data(access, node_did, ux).await?;
     anyhow::ensure!(
         enabled,
         "page {ux:?} is disabled; a disabled page has no data access"

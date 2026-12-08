@@ -428,7 +428,6 @@ export function createSandboxRuntime(
         disposers.push(off);
         return off;
       },
-      plugin: (name, input) => rpc("plugin", name, input),
       send: (content) => rpc("send", content).then(() => undefined),
       notify: (request) => rpc("notify", request) as Promise<UxNotifyOutcome>,
       shell: {

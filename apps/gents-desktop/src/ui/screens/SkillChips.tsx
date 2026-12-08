@@ -9,6 +9,7 @@ import {
 import type { SkillView } from "@source-inc/gents-desktop-client";
 import { useSelectedNode } from "@/hooks/useClient";
 import { navigate } from "@/lib/router";
+import { SKILL_ID_PATTERN } from "@/lib/skillLines";
 import { useSessionChipKind } from "./useMentionMenu";
 
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
@@ -52,6 +53,11 @@ const skillChip = (id: string): ComposerChip => ({
     took from the opening lines, which it strips. Its session references are
     chips too, each opening its session; other text, links included, stays
     as written. */
+const INLINE_SKILL_RE = new RegExp(
+  `(^|\\s)\\/(${SKILL_ID_PATTERN})(?=[\\s.,;!?\\)\\]]|:(?![A-Za-z0-9_.-])|$)`,
+  "g",
+);
+
 export function SentText({
   content,
   skills,
@@ -68,7 +74,7 @@ export function SentText({
     () => ({
       preview: (chip) => skillCard(chip, known ?? []),
       fromText: (text) =>
-        [...text.matchAll(/(^|\s)\/([A-Za-z0-9_.-]+)(?=[\s.,;:!?)\]]|$)/g)]
+        [...text.matchAll(INLINE_SKILL_RE)]
           .filter((match) => selected.includes(match[2]!))
           .map((match) => ({
             index: match.index + match[1]!.length,

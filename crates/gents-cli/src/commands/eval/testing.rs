@@ -454,7 +454,6 @@ fn write_pack(root: &Path) {
         "version": "1.0.0",
         "description": "CLI eval fixture: one monitor agent.",
         "authors": ["gents-ai contributors"],
-        "kind": "documents",
         "assets": [
             "README.md",
             "agents/monitor/system_prompt.md",
@@ -473,7 +472,6 @@ fn write_pack(root: &Path) {
     )
     .unwrap();
     let config = json!({
-        "node": {},
         "agents": [{
             "agent_slot": "monitor",
             "display_name": "Monitor",

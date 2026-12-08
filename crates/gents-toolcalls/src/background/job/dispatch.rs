@@ -902,8 +902,8 @@ fn step0_refusal(
         },
         Refusal::PolicyDenied if effects => (
             FailureClass::PolicyDenied,
-            "step 0 effects require a pin".to_owned(),
-            "Next: return the effects with a `pin`, or finish with a result".to_owned(),
+            "step 0 effects require a pin (empty `effects: {}` has no pin)".to_owned(),
+            "Next: emit a concrete effect (`spawn`, `sleep`, or `call`) so the runtime can pin step 0, or finish directly with `{result: ...}`".to_owned(),
         ),
         _ => (
             FailureClass::PolicyDenied,

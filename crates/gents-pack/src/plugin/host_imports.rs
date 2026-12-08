@@ -41,7 +41,7 @@ pub(super) const TOO_LARGE: i32 = -4;
 
 /// One call's import state: what the host may evaluate, under which bounds,
 /// and what the guest may read back.
-pub(super) struct ImportSession {
+pub(crate) struct ImportSession {
     pub script: Option<String>,
     pub plugin: String,
     pub budget: PluginBudget,
@@ -52,6 +52,8 @@ pub(super) struct ImportSession {
     /// engine's failure, not the exit.
     pub failure: Option<(PluginVerdict, String)>,
     pub host: Option<super::host_bridge::Bridge>,
+    /// Per-host-call fuel replenishment for long-lived background actors (`None` for one-shot tools).
+    pub refill_fuel: Option<u64>,
 }
 
 /// The call's `script`: a non-empty string. Whitespace is source.
@@ -97,7 +99,7 @@ fn memory_of(caller: &mut wasmtime::Caller<'_, EmbedderState>) -> Option<wasmtim
 
 /// Runs `afb` as a WASI command with the `gents` imports defined: the shape
 /// of `afterburner::afb_run::run_wasm` (afb_run.rs:368-400) plus a `setup`.
-pub(super) fn run_with_imports(
+pub(crate) fn run_with_imports(
     afb: &afterburner_afb::Afb,
     request: AfbRunRequest,
     session: Arc<Mutex<ImportSession>>,
@@ -204,11 +206,17 @@ fn host_call(
         return BAD_INPUT;
     };
     let answer = host.call(bytes.to_vec());
-    // The store's epoch deadline is reachable only here. Each host call renews
-    // the guest's compute allowance; a stopped invocation leaves none.
+    // The store's epoch deadline and per-slice fuel are reachable only here.
+    // Each host call renews the guest's compute allowance; a stopped invocation
+    // leaves none.
     if let Some(allowance) = host.compute_allowance() {
-        wasmtime::AsContextMut::as_context_mut(caller)
-            .set_epoch_deadline(allowance_ticks(allowance, EPOCH_TICK_PERIOD_MS));
+        let mut store = wasmtime::AsContextMut::as_context_mut(caller);
+        store.set_epoch_deadline(allowance_ticks(allowance, EPOCH_TICK_PERIOD_MS));
+        if let Some(slice_fuel) = session.refill_fuel {
+            if !allowance.is_zero() {
+                let _ = store.set_fuel(slice_fuel);
+            }
+        }
     }
     match answer {
         Ok(answer) => {

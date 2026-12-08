@@ -457,29 +457,15 @@ where
             self.agent_config.agent_identity.as_ref(),
         )?;
         let has_stored_context = history.iter().any(|row| row.current_request_context);
-        let request_context_message = if !(resume_from_history && has_stored_context)
-            && self.tool_config.memory_tool_requested()
-        {
+        let memory_injection = self
+            .tool_config
+            .memory_injection()
+            .filter(|_| !(resume_from_history && has_stored_context));
+        let request_context_message = if let Some(recall_limits) = memory_injection {
             match authored_prompt.rag_text() {
                 Some(prompt) => {
-                    let configuration_version = match &self.agent_config.configuration {
-                        gents_inference::resolved::ResolvedConfiguration::Documents(selection) => {
-                            selection
-                                .documents
-                                .iter()
-                                .find(|document| {
-                                    document.collection
-                                        == gents_store::collection::Collection::Agent
-                                })
-                                .map(|document| document.version.clone())
-                        }
-                        gents_inference::resolved::ResolvedConfiguration::Static => None,
-                    };
                     let recall_setting = gents_tools::memory::RecallSetting {
                         model_name: &self.agent_config.model_name,
-                        profile_id: self.agent_config.profile_id.as_deref(),
-                        backend_id: self.agent_config.backend_id.as_deref(),
-                        configuration_version: configuration_version.as_deref(),
                     };
                     match gents_tools::memory::inject(
                         &self.node,
@@ -488,6 +474,7 @@ where
                         &reduction_access,
                         &prompt,
                         &recall_setting,
+                        &recall_limits,
                     )
                     .await
                     {

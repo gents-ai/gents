@@ -6,6 +6,7 @@ use ratatui::text::Span;
 use super::theme;
 use crate::app::layers::LayerKind;
 use crate::app::{App, Mode};
+use crate::jump::Group;
 use crate::keys::KeySet;
 use crate::sample::{Tone, View};
 use crate::source::Connection;
@@ -29,7 +30,7 @@ fn layer_hints(kind: LayerKind, set: KeySet) -> &'static str {
         (LayerKind::Picker, _) => "each tab keeps its own agent, side by side",
         (LayerKind::Setup, _) => "a provider, its connection and a model make one backend",
         (LayerKind::Form, _) => "shift-tab back a field · enter on an action runs it",
-        (LayerKind::Menu(_), KeySet::Regular) => "esc back one layer · ctrl-o cycles layers",
+        (LayerKind::Menu(_), KeySet::Regular) => "esc back one layer · alt-o cycles layers",
         (LayerKind::Menu(_), KeySet::Vim) => "esc back one layer · ctrl-w h/j/k/l cycles layers",
         (LayerKind::Menu(_), KeySet::Emacs) => "ctrl-g back one layer · ctrl-x o cycles layers",
         (LayerKind::Keys, KeySet::Regular) => "up/down scroll · esc close",
@@ -59,6 +60,7 @@ fn hints(app: &App) -> &'static str {
                 KeySet::Emacs => "ctrl-g close · ctrl-n/ctrl-p scroll · pgup/pgdn page",
             };
         }
+        Some(top) if top.only == Some(Group::Sessions) => return "type to filter sessions",
         Some(top) => return layer_hints(top.kind, app.keymap.set()),
         None => {}
     }
@@ -85,7 +87,7 @@ fn hints(app: &App) -> &'static str {
         };
     }
     match (app.keymap.set(), app.mode) {
-        (KeySet::Regular, _) => "ctrl-o next pane · ctrl-p jump · ? keys",
+        (KeySet::Regular, _) => "ctrl-o sessions · ctrl-p jump · ? keys",
         (KeySet::Vim, Mode::Input) => "esc normal mode · / commands · enter send",
         (KeySet::Vim, Mode::Normal) => "h/l move · [ ] sidebars · : jump · ? keys",
         (KeySet::Emacs, _) => "ctrl-x o next pane · ctrl-x x jump · ctrl-x ? keys",

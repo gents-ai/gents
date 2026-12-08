@@ -12,7 +12,6 @@ pub enum RequestContextSection {
     Instructions,
     WorkflowReturn,
     DelegatedAssignment,
-    ProfileModel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,9 +31,8 @@ pub fn request_context_sections(
     instructions: bool,
     creation: Option<SessionCreationCause>,
     opening: bool,
-    profile_model: bool,
 ) -> Vec<RequestContextSection> {
-    let mut sections = Vec::with_capacity(4);
+    let mut sections = Vec::with_capacity(3);
     if instructions {
         sections.push(RequestContextSection::Instructions);
     }
@@ -43,9 +41,6 @@ pub fn request_context_sections(
     }
     if creation == Some(SessionCreationCause::AgentNew) && opening {
         sections.push(RequestContextSection::DelegatedAssignment);
-    }
-    if profile_model {
-        sections.push(RequestContextSection::ProfileModel);
     }
     sections
 }
@@ -75,31 +70,20 @@ pub async fn request_creation_context(
     })
 }
 
-/// `profile_model` is the model of the Agent's admitted inference profile,
-/// `None` for an Agent built without one.
 pub fn request_context_body(
     instructions: Option<String>,
     creation: Option<SessionCreationCause>,
     opening: bool,
-    profile_model: Option<&str>,
 ) -> Option<String> {
     let mut instructions = instructions;
-    let parts = request_context_sections(
-        instructions.is_some(),
-        creation,
-        opening,
-        profile_model.is_some(),
-    )
-    .into_iter()
-    .filter_map(|section| match section {
-        RequestContextSection::Instructions => instructions.take(),
-        RequestContextSection::WorkflowReturn => Some(WORKFLOW_RETURN.to_owned()),
-        RequestContextSection::DelegatedAssignment => Some(DELEGATED_ASSIGNMENT.to_owned()),
-        RequestContextSection::ProfileModel => {
-            profile_model.map(|model| format!("Your profile's model: {model}."))
-        }
-    })
-    .collect::<Vec<_>>();
+    let parts = request_context_sections(instructions.is_some(), creation, opening)
+        .into_iter()
+        .filter_map(|section| match section {
+            RequestContextSection::Instructions => instructions.take(),
+            RequestContextSection::WorkflowReturn => Some(WORKFLOW_RETURN.to_owned()),
+            RequestContextSection::DelegatedAssignment => Some(DELEGATED_ASSIGNMENT.to_owned()),
+        })
+        .collect::<Vec<_>>();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
@@ -117,33 +101,27 @@ mod tests {
                 Cause::TaskTrigger => Some(SessionCreationCause::TaskTrigger),
                 Cause::PluginJob => Some(SessionCreationCause::PluginJob),
             };
-            request_context_sections(i.instructions, creation, i.opening, i.profile_model)
+            request_context_sections(i.instructions, creation, i.opening)
         });
     }
 
     #[test]
-    fn a_workflow_child_reads_its_instructions_then_where_its_answer_returns_then_its_model() {
+    fn a_workflow_child_reads_its_instructions_then_where_its_answer_returns() {
         let child = request_context_body(
             Some("# Live workspace instructions".to_owned()),
             Some(SessionCreationCause::PluginJob),
             false,
-            Some("model-a"),
         );
         assert_eq!(
             child.as_deref(),
-            Some(
-                format!(
-                    "# Live workspace instructions\n\n{WORKFLOW_RETURN}\n\nYour profile's model: model-a."
-                )
-                .as_str()
-            )
+            Some(format!("# Live workspace instructions\n\n{WORKFLOW_RETURN}").as_str())
         );
         assert_eq!(
-            request_context_body(None, Some(SessionCreationCause::AgentNew), true, None).as_deref(),
+            request_context_body(None, Some(SessionCreationCause::AgentNew), true).as_deref(),
             Some(DELEGATED_ASSIGNMENT)
         );
         assert_eq!(
-            request_context_body(None, Some(SessionCreationCause::AgentNew), false, None),
+            request_context_body(None, Some(SessionCreationCause::AgentNew), false),
             None
         );
     }

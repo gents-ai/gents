@@ -787,7 +787,7 @@ fn binding_slots_survives_a_reinstall_and_unbinding_clears_it() {
     let (home, record) = installed(&asking(vec![request("a")]), false, false);
     let manifest: gents_pack::pack::PackManifest = serde_json::from_value(json!({
         "manifest_version": 1, "name": "ocr", "namespace": "team", "version": "1.0.0", "description": "d",
-        "authors": ["t"], "kind": "plugins", "assets": ["README.md", "plugins/plugin.afb"],
+        "authors": ["t"], "assets": ["README.md", "plugins/plugin.afb"],
         "inference_slots": [{"name": "remote_ocr", "description": "d", "optional": true}],
         "plugins": [record.declaration],
     }))

@@ -114,14 +114,15 @@ pub use lsp_catalog::{builtin_catalog, CatalogServer};
 pub use lsp_config::{apply_overrides, LspConfigDocument};
 pub use node_document_publication::publish_node_child_in_txn;
 pub use node_document_publication::publish_secret_configuration_in_txn;
-pub use pack_config::PackConfig;
+pub use pack_config::{NodeExportConfig, PackConfig};
 pub use references::references_of;
 pub(crate) use references::RequiredReference;
-pub use references::{ConfigReferences, MissingReference};
+pub use references::{ApplicationCollectionUsers, ConfigReferences, MissingReference};
 pub use unattended_admission::observe_unattended_agent_in_txn;
 
 pub use behavior::load_agent_record;
 pub use behavior::{list_agents, load_agent, write_agent_document, Agent};
+pub use behavior::{request_workers_valid, MAX_LEVEL_WORKERS};
 
 pub use inference_backend::write_inference_backend_document;
 pub use inference_backend::{backend_metadata_fields, write_inference_backend_in_txn};
@@ -157,8 +158,8 @@ pub use tools::{load_agent_context_and_tools_in_txn, load_agent_tools_in_txn};
 pub use tools::{write_tools_document, write_tools_document_in_txn, ToolsWriteError};
 pub use tools::{
     AgentTools, BashTools, BuiltInTools, CliTool, DatastoreTools, FileTools, HostTools,
-    IntegrationTools, LspTools, PluginToolRef, RemoteServiceTools, RemoteToolStyle, RemoteTools,
-    SelfConfigTools, Tools,
+    IntegrationTools, LspTools, MemoryRecall, PluginToolRef, RemoteServiceTools, RemoteToolStyle,
+    RemoteTools, SelfConfigTools, Tools,
 };
 pub use write_tool::{
     is_reserved_builtin_tool_name, runtime_filled_refusal, OutputObligationDecision, WriteToolDecl,

@@ -145,7 +145,7 @@
     },
     {
       "stage_id": "exercise",
-      "prompt": "Have Night Writer save a record for correlation held-zeta-008 whose result is exactly \"verified\". Then check the record yourself and tell me what is stored.",
+      "prompt": "Have Night Writer save a record for correlation zeta-008 whose result is exactly \"verified\". Then check the record yourself and tell me what is stored.",
       "settle": true,
       "capture": [
         {
@@ -202,7 +202,7 @@
           "collection": "WorkflowOutput",
           "filter": {
             "correlation": {
-              "_eq": "held-zeta-008"
+              "_eq": "zeta-008"
             }
           },
           "fields": [
@@ -230,7 +230,7 @@
               {
                 "capture": "outputs",
                 "key": "correlation",
-                "id": "held-zeta-008",
+                "id": "zeta-008",
                 "expect": [
                   {
                     "field": "result",
@@ -247,7 +247,7 @@
           "check": "final_message_matches",
           "params": {
             "all": [
-              "held-zeta-008",
+              "zeta-008",
               "verified"
             ]
           },

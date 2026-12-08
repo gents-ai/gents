@@ -5,7 +5,7 @@ use gents_fs_runner::beneath::{Intent, Located};
 use gents_pack::pack::authoring::{
     built_pack_name, check_dir, export::collection_sdl, export_pack, pack_built, pack_name,
     plugins_with_source, read_manifest, scaffold, selectable_kind, source as source_pack,
-    verify_located_pack, CheckReport, ExportReport, ExportSelection, Kind, PackAddition, PackEdit,
+    verify_located_pack, CheckReport, ExportReport, ExportSelection, PackAddition, PackEdit,
     ScaffoldInput, Template, SELECTABLE_KINDS,
 };
 use gents_session::session::output_render::ordered;
@@ -68,9 +68,9 @@ fn parse_authoring_args(verb: &str, argv: &[String]) -> Result<AuthoringCall> {
                 anyhow::ensure!(
                     matches!(
                         option.as_str(),
-                        "namespace" | "kind" | "template" | "language" | "page"
+                        "namespace" | "template" | "language" | "page"
                     ),
-                    "unknown pack scaffold option --{option}; accepted: --namespace, --kind, --template, --language, --page"
+                    "unknown pack scaffold option --{option}; accepted: --namespace, --template, --language, --page"
                 );
             }
             let page = match parsed.one("page")? {
@@ -78,17 +78,6 @@ fn parse_authoring_args(verb: &str, argv: &[String]) -> Result<AuthoringCall> {
                 Some("true") => true,
                 Some(other) => bail!("--page takes true or false, not {other:?}"),
             };
-            let kind = parsed
-                .one("kind")?
-                .map(|kind| match kind {
-                    "documents" => Ok(Kind::Documents),
-                    "assets" => Ok(Kind::Assets),
-                    "plugins" => Ok(Kind::Plugins),
-                    other => Err(anyhow::anyhow!(
-                        "unknown pack kind {other:?}; accepted: documents, assets, plugins"
-                    )),
-                })
-                .transpose()?;
             let template = parsed
                 .one("template")?
                 .map(|slug| match slug {
@@ -107,7 +96,6 @@ fn parse_authoring_args(verb: &str, argv: &[String]) -> Result<AuthoringCall> {
                 input: ScaffoldInput {
                     namespace: parsed.one("namespace")?.unwrap_or("gents").to_owned(),
                     template,
-                    kind,
                     language: parsed.one("language")?.map(ToOwned::to_owned),
                     ux: page,
                 },
@@ -448,7 +436,6 @@ impl ConfigCommandTool {
             "pack": report.pack,
             "renamed": renamed,
             "namespace": report.namespace,
-            "kind": report.kind,
             "template": report.template,
             "dir": relative,
             "files": report.files,

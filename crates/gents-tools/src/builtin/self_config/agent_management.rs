@@ -319,7 +319,8 @@ pub(super) async fn agent_apply_in_txn(
                 && !args.preset.is_present()
                 && args.clone_from.is_none()
                 && args.enable_lsp.is_none()
-                && args.network_mode.is_none(),
+                && args.network_mode.is_none()
+                && args.request_workers.is_none(),
             AgentOperationError::DisableAcceptsOnlyTarget,
         )?;
     }
@@ -385,6 +386,12 @@ pub(super) async fn agent_apply_in_txn(
             .ok_or(AgentOperationError::AgentDidRequired)?,
     };
     agent::decide_agent_operation(&view, &actor, &op, &id, args.make_default)?;
+    if matches!(op, agent::AgentOperation::Edit(_)) && args.request_workers.is_some() {
+        admit(
+            actor.configures.contains(&id),
+            AgentOperationError::AgentNotHeld(id.clone()),
+        )?;
+    }
     let load = |collection: gents_store::collection::Collection, id: &str| {
         refs.documents()
             .find(|((c, key), _)| *c == collection && key == id)
@@ -442,7 +449,7 @@ pub(super) async fn agent_apply_in_txn(
                 context_id,
             )?;
             doc = serde_json::from_value(
-                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags}),
+                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten()}),
             )?;
             if let Some(held) = caller.held {
                 let selected =
@@ -534,11 +541,8 @@ pub(super) async fn agent_apply_in_txn(
                         }),
                         bash: Some(BashTools {
                             mode: gents_documents::BashMode::parse(&fields.bash_mode)?,
-                            execution_mode: write.then_some(if cfg!(target_os = "macos") {
-                                crate::native::CommandExecutionMode::WorkspaceWrite
-                            } else {
-                                crate::native::CommandExecutionMode::Unrestricted
-                            }),
+                            execution_mode: write
+                                .then_some(crate::native::CommandExecutionMode::WorkspaceWrite),
                             background_enabled: write,
                             ..Default::default()
                         }),
@@ -648,7 +652,7 @@ pub(super) async fn agent_apply_in_txn(
                 tools,
             )?);
             doc = serde_json::from_value(
-                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context.context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags}),
+                json!({"agent_did":id,"creation_nonce":args.identity_binding.as_ref().ok_or(AgentOperationError::IdentityBindingMissing)?.creation_nonce,"node_did":owner,"display_name":input.display_name,"description":args.description.value(),"context_id":context.context_id,"inference_profile_id":input.inference_profile_id,"tags":args.tags,"request_workers":args.request_workers.flatten()}),
             )?;
             guard_agent_profile_choice(
                 txn,
@@ -675,8 +679,17 @@ pub(super) async fn agent_apply_in_txn(
                 .filter(|(field, _)| field != "system_prompt")
                 .cloned()
                 .collect();
-            let merged =
+            let mut merged =
                 gents_documents::patch::apply_patch(SelfConfigTarget::Agent, &stored, &agent_patch);
+            match args.request_workers {
+                Some(Some(workers)) => {
+                    merged.insert("request_workers".to_owned(), json!(workers));
+                }
+                Some(None) => {
+                    merged.remove("request_workers");
+                }
+                None => {}
+            }
             if let Some(held) = caller.held {
                 let before = selected_tools(&stored)?;
                 let after = selected_tools(&merged)?;

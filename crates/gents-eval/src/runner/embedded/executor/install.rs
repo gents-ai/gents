@@ -7,15 +7,17 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
 use crate::runner::embedded::home::EmbeddedHome;
-use crate::runner::executor::{InferenceBinding, TrialFixtures, TrialSpec};
+use crate::runner::executor::{InferenceBinding, Isolation, TrialFixtures, TrialSpec};
 use gents_documents::apply_desired_state_plan;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_documents::{InferenceSampling, PackConfig};
 use gents_pack::pack::{
     declared_paths, digest_declared_assets, install_pack_documents,
-    load_pack_install_config_with_provisioner, BoundPackConfig, DriftPolicy, InstalledVia,
-    PackIdentity, PackInferenceBindings, PackInstallOptions, PackManifest,
+    install_pack_documents_with_plugins, load_pack_install_config_with_provisioner,
+    DocumentGraphPolicy, DriftPolicy, InstallTarget, InstalledVia, PackChangeError, PackIdentity,
+    PackInferenceBindings, PackInstallOptions, PackManifest, ShippedPlugins,
 };
+use gents_pack::plugin::store::StoreWriter;
 use gents_store::graphql::validate_collection_identifier;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
 
@@ -24,6 +26,7 @@ pub(super) async fn install(
     home: &EmbeddedHome,
     workspace: &Path,
     core_pack_archives: gents::core_packs::Archives<'_>,
+    isolation: Isolation,
 ) -> Result<String> {
     let (manifest, assets) = read_pack(&spec.pack_dir)?;
     let digest = digest_declared_assets(&manifest, |path| {
@@ -38,6 +41,7 @@ pub(super) async fn install(
         spec.pack_dir.display(),
         spec.pack_digest
     );
+    crate::runner::freeze::pack::refuse_plugin_host_reach(&manifest, isolation)?;
 
     let node_did = home.did().to_string();
     let evaluator = home.evaluator(&spec.evaluator_did)?;
@@ -82,7 +86,7 @@ pub(super) async fn install(
                 .cloned()
                 .with_context(|| format!("pack has no asset {path:?}"))
         },
-        &|name| std::env::var(name).ok(),
+        &crate::runner::freeze::pack::eval_pack_env_var,
         InstalledVia::Operator,
         Some(&provisioner),
     )
@@ -99,8 +103,12 @@ pub(super) async fn install(
     for binding in identity.agent_bindings.values() {
         grant_trial_operations(home, &binding.agent_did).await?;
     }
-    let config = bind_inference_slots(&manifest, &config, &spec.inference)
-        .context("binding the pack's inference slots to the frozen profile")?;
+    const BINDING_SLOTS: &str = "binding the pack's inference slots to the frozen profile";
+    let slots = frozen_slot_bindings(&manifest, &spec.inference, &spec.inference_slots)
+        .context(BINDING_SLOTS)?;
+    let config = config
+        .bind_inference(&manifest, &slots)
+        .context(BINDING_SLOTS)?;
     let config = root_host_tools(config, workspace)?;
     for path in &manifest.schemas {
         let bytes = assets
@@ -113,12 +121,14 @@ pub(super) async fn install(
             .with_context(|| format!("installing pack schema {path:?}"))?;
     }
     // The Agent parent must exist under the evaluator before the pack is installed.
+    let node_record: gents_documents::Node =
+        serde_json::from_value(serde_json::json!({ "node_did": &node_did }))?;
     apply(
         &access,
         "eval.trial.create_node",
         &DesiredStateApplyPlan::new(vec![desired(
             Collection::Node,
-            serde_json::to_value(&config.node)?,
+            serde_json::to_value(&node_record)?,
         )])?,
     )
     .await
@@ -152,20 +162,49 @@ pub(super) async fn install(
     apply(
         &access,
         "eval.trial.install_inference",
-        &inference_plan(&spec.inference, &spec.trial_id, &node_did)?,
+        &inference_plan(&spec.inference, &node_did)?,
     )
     .await
     .context("installing the trial inference binding")?;
-    install_pack_documents(
-        &access,
-        &node_did,
-        &identity,
-        &config,
-        DriftPolicy::Refuse,
-        &gents_inference::resolved::ProviderProfilePolicy,
-    )
-    .await
-    .context(TRIAL_PACK_INSTALL)?;
+    if manifest.metadata.plugins.is_empty() {
+        install_pack_documents(
+            &access,
+            &node_did,
+            &identity,
+            &config,
+            DriftPolicy::Refuse,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .context(TRIAL_PACK_INSTALL)?;
+    } else {
+        install_pack_documents_with_plugins(
+            &InstallTarget {
+                access: &home.local_client_access(&spec.evaluator_did)?,
+                owner: &node_did,
+                plugin_home: Some(&StoreWriter::Offline(home.path().to_owned())),
+            },
+            &identity,
+            &config,
+            ShippedPlugins {
+                manifest: &manifest,
+                assets: assets.clone(),
+                bindings: &slots,
+                variables: crate::runner::freeze::pack::plugin_variables(&manifest),
+                consent: SUBJECT_PLUGIN_CONSENT,
+                held_user: Some(gents_pack::pack::plugin_wire::HeldUser::Held(
+                    home.evaluator_identity(&spec.evaluator_did)?,
+                )),
+            },
+            DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+        )
+        .await
+        .map_err(PackChangeError::into_anyhow)
+        .context(TRIAL_PACK_INSTALL)?;
+    }
     let engineer = config.agents.iter().any(|agent| {
         agent.agent_did == agent_did
             && agent
@@ -276,7 +315,7 @@ async fn install_core_packs(
     archives: gents::core_packs::Archives<'_>,
 ) -> Result<()> {
     use gents::core_packs::{apply, resolve, Consent, CorePackTarget};
-    use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, CorePack};
+    use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, StarterBundle};
     use gents_pack::pack::plugin_wire::{HeldUser, WireSigners};
 
     if spec.core_packs.is_empty() {
@@ -300,21 +339,29 @@ async fn install_core_packs(
         registry: None,
         enable_with: "the eval definition's subject core_packs".to_owned(),
     };
+    let bundle = StarterBundle::embedded();
     for coordinate in &spec.core_packs {
-        let pack = CorePack::of_coordinate(coordinate)
+        let pack = bundle
+            .by_coordinate(coordinate)
             .with_context(|| format!("{coordinate} is not a core pack"))?;
-        let source = resolve(home.path(), pack, archives, None).await?;
-        apply(&target, &source, init_wiring(pack), Consent::Init)
+        let source = resolve(home.path(), pack.coordinate, archives, None).await?;
+        apply(&target, &source, init_wiring(pack.profile), Consent::Init)
             .await
             .with_context(|| format!("installing core pack {coordinate} on the trial subject"))?;
     }
     for coordinate in &spec.enabled_core_packs {
-        let pack = CorePack::of_coordinate(coordinate)
+        let pack = bundle
+            .by_coordinate(coordinate)
             .with_context(|| format!("{coordinate} is not a core pack"))?;
-        let source = resolve(home.path(), pack, archives, None).await?;
-        apply(&target, &source, enabled_wiring(pack), Consent::Explicit)
-            .await
-            .with_context(|| format!("enabling core pack {coordinate} on the trial subject"))?;
+        let source = resolve(home.path(), pack.coordinate, archives, None).await?;
+        apply(
+            &target,
+            &source,
+            enabled_wiring(pack.profile),
+            Consent::Explicit,
+        )
+        .await
+        .with_context(|| format!("enabling core pack {coordinate} on the trial subject"))?;
     }
     Ok(())
 }
@@ -351,24 +398,30 @@ pub(crate) async fn grant_trial_operations(
     Ok(())
 }
 
-fn bind_inference_slots(
+/// The evaluator is the trial node's init User and named this pack as the
+/// subject, so the trial grants its plugins what they declare, as it grants
+/// the subject's core packs (`install_core_packs`); the plugin runtime holds
+/// each plugin to that declaration, and `refuse_plugin_host_reach` has
+/// already refused a declaration the trial's isolation cannot hold.
+const SUBJECT_PLUGIN_CONSENT: bool = true;
+
+fn frozen_slot_bindings(
     manifest: &PackManifest,
-    config: &BoundPackConfig,
     binding: &InferenceBinding,
-) -> Result<PackConfig> {
+    named: &[String],
+) -> Result<PackInferenceBindings> {
     let profile_id = binding
         .profile
         .get("profile_id")
         .and_then(Value::as_str)
         .context("the trial's InferenceProfile document has no profile_id")?;
-    let bindings: PackInferenceBindings = manifest
+    Ok(manifest
         .metadata
         .inference_slots
         .iter()
-        .filter(|slot| !slot.optional)
+        .filter(|slot| !slot.optional || named.contains(&slot.name))
         .map(|slot| (slot.name.clone(), profile_id.to_owned()))
-        .collect();
-    config.bind_inference(manifest, &bindings)
+        .collect())
 }
 
 fn root_host_tools(mut config: PackConfig, workspace: &Path) -> Result<PackConfig> {
@@ -420,11 +473,7 @@ pub(super) fn read_pack(pack_dir: &Path) -> Result<(PackManifest, BTreeMap<Strin
     Ok((manifest, assets))
 }
 
-fn inference_plan(
-    binding: &InferenceBinding,
-    trial_id: &str,
-    node_did: &str,
-) -> Result<DesiredStateApplyPlan> {
+fn inference_plan(binding: &InferenceBinding, node_did: &str) -> Result<DesiredStateApplyPlan> {
     let mut backend = binding.backend.clone();
     own(&mut backend, "InferenceBackend", node_did)?;
 
@@ -432,7 +481,7 @@ fn inference_plan(
         Some(sampling) => sampling,
         None => serde_json::to_value(InferenceSampling {
             node_did: node_did.to_string(),
-            sampling_id: format!("eval-{trial_id}"),
+            sampling_id: format!("{node_did}:default-sampling"),
             ..Default::default()
         })?,
     };
@@ -508,7 +557,7 @@ async fn install_workspace_root(
         access,
         node_did,
         root,
-        Some("Eval trial workspace"),
+        None,
         true,
         reader_agents,
     )
@@ -763,6 +812,59 @@ pub(super) async fn create_document(
         })
         .await
         .with_context(|| format!("creating a {collection} document"))
+}
+
+pub(super) async fn resolve_seed_signing_schema(
+    spec: &TrialSpec,
+    home: &EmbeddedHome,
+    collection: &str,
+) -> Result<String> {
+    let trusted = trusted_seed_schema(spec, collection)?;
+    let agent_authored = !spec.fixtures.seed_schemas.is_empty()
+        && spec.fixtures.seed_schemas.iter().any(|sdl| {
+            query::parse_sdl(sdl)
+                .ok()
+                .is_some_and(|schemas| schemas.iter().any(|schema| schema.name == collection))
+        });
+    if !agent_authored {
+        return Ok(trusted);
+    }
+    let local = ConfigAccess::local(home.node.clone());
+    let Ok(live_sdl) =
+        gents_pack::pack::authoring::export::collection_sdl(&local, collection).await
+    else {
+        return Ok(trusted);
+    };
+    if seed_live_schema_compatible(&trusted, &live_sdl)? {
+        Ok(live_sdl)
+    } else {
+        Ok(trusted)
+    }
+}
+
+fn seed_live_schema_compatible(trusted_sdl: &str, live_sdl: &str) -> Result<bool> {
+    let trusted = query::parse_sdl(trusted_sdl)?;
+    let live = query::parse_sdl(live_sdl)?;
+    let ([trusted], [live]) = (trusted.as_slice(), live.as_slice()) else {
+        return Ok(false);
+    };
+    if live.name != trusted.name
+        || gents_store::schema::catalog::is_runtime_collection(&live.name)
+        || live.policy != trusted.policy
+    {
+        return Ok(false);
+    }
+    for expected in trusted.fields.iter().filter(|f| !f.name.starts_with('_')) {
+        let Some(actual) = live.fields.iter().find(|f| f.name == expected.name) else {
+            return Ok(false);
+        };
+        let expected_type = expected.kind.graphql_type_name().replace('!', "");
+        let actual_type = actual.kind.graphql_type_name().replace('!', "");
+        if expected_type != actual_type {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub(super) fn trusted_seed_schema(spec: &TrialSpec, collection: &str) -> Result<String> {

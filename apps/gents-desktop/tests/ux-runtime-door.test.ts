@@ -53,7 +53,6 @@ const host: UxHost = {
 const clock = (id: string): UxPluginListing => ({
   id,
   door: "dev",
-  producer: "file",
   file: `/home/ux-plugins/${id}/plugin.js`,
 });
 
@@ -108,84 +107,11 @@ const chips = () => registry.getArea(SESSION_HEADER_ACTIONS_AREA).map((c) => c.i
 const packed = (name: string, defaultEnabled: boolean | null): UxPluginListing => ({
   id: `acme/tools/${name}`,
   door: "pack",
-  producer: "afb",
   file: `/home/packs/acme/tools/plugins/${name}_ui.afb`,
   pack: "acme/tools",
   description: `${name} from a pack`,
   contributes: { areas: [SESSION_HEADER_ACTIONS_AREA], directives: [] },
   defaultEnabled,
-});
-it("keeps a pack app’s data and active observation on the installing node", async () => {
-  const pack = packed("board", true);
-  let selected = "did:local";
-  let notifySelection = () => {};
-  type Watch = NonNullable<NonNullable<UxHost["data"]>["watch"]>;
-  let publish!: Parameters<Watch>[5];
-  const stop = vi.fn();
-  const watch = vi.fn<Watch>(
-    async (_listing, _node, _surface, _tool, _args, listener) => {
-      publish = listener;
-      return stop;
-    },
-  );
-  let report!: () => void;
-  const reported = new Promise<void>((resolve) => (report = resolve));
-  const dataCall = vi.fn<NonNullable<UxHost["data"]>["call"]>(async () => {
-    report();
-    return { kind: "query", output: [] };
-  });
-  const surfaces = vi.fn(async () => []);
-  installUxHost({
-    ...host,
-    shell: {
-      ...host.shell,
-      selectedDeployment: () => ({ nodeDid: selected }) as never,
-      knownNodes: () => ["did:local", "did:paired"],
-    },
-    onShellChange: (callback) => {
-      notifySelection = callback;
-      return () => {};
-    },
-    data: { call: dataCall, surfaces, watch },
-  });
-  configureUxDoors({
-    node: () => selected,
-    list: async () => ({ plugins: [pack], installingNodeDid: "did:local" }),
-    source: async () => ({
-      digest: "sha256:board",
-      source: `export default { id: 'board', async register(ctx) {
-        await ctx.data.watch('board', 'list', {}, async () => {
-          await ctx.data.surfaces();
-          await ctx.data.call('board', 'list', { observed: ctx.data.nodeDid });
-        });
-      } }`,
-    }),
-  });
-  await scanRuntimeUxPlugins();
-  expect(isUxPluginLive("board")).toBe(true);
-  selected = "did:paired";
-  notifySelection();
-  await followSelectedUxNode();
-  expect(stop).not.toHaveBeenCalled();
-
-  publish({ kind: "snapshot", value: { kind: "query", output: [] } });
-  await reported;
-  expect(watch).toHaveBeenCalledExactlyOnceWith(
-    pack.id,
-    "did:local",
-    "board",
-    "list",
-    {},
-    expect.any(Function),
-  );
-  expect(surfaces).toHaveBeenCalledExactlyOnceWith(pack.id, "did:local");
-  expect(dataCall).toHaveBeenCalledExactlyOnceWith(
-    pack.id,
-    "did:local",
-    "board",
-    "list",
-    { observed: "did:local" },
-  );
 });
 
 const reads = () =>
@@ -331,7 +257,6 @@ describe("discovery runs nothing that is off", () => {
     expect(uxPluginRecords().widget).toMatchObject({
       status: "disabled",
       door: "pack",
-      producer: "afb",
       pack: "acme/tools",
       description: "widget from a pack",
     });
@@ -468,7 +393,6 @@ describe("one owner per plugin id", () => {
   ): UxPluginListing => ({
     id: `${pack}/${name}`,
     door: "pack",
-    producer: "file",
     file: `/home/packs/${pack}/ux/${name}/plugin.js`,
     pack,
     contributes: { areas: [SESSION_HEADER_ACTIONS_AREA], directives: [] },
@@ -566,7 +490,6 @@ describe("one owner per plugin id", () => {
 const pageDoc = (name: string, digest: string, enabled = true): UxPluginListing => ({
   id: `page/${name}`,
   door: "document",
-  producer: "file",
   file: `Page/${name}`,
   description: `${name} on this node`,
   contributes: { areas: [SESSION_HEADER_ACTIONS_AREA], directives: [] },

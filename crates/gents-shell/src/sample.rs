@@ -61,6 +61,12 @@ impl SidebarRow {
     }
 }
 
+impl AsRef<str> for SidebarRow {
+    fn as_ref(&self) -> &str {
+        &self.text
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Diff,
@@ -1297,7 +1303,9 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Slash commands", "/"),
     ("Keys overlay", "? on an empty box · /help"),
     ("Search the focused pane", "ctrl-f, up/down for matches"),
-    ("Move between panes", "ctrl-o"),
+    ("Move between panes", "alt-o"),
+    ("Switch session", "ctrl-o"),
+    ("Mailbox", "ctrl-y"),
     ("Open a tab", "ctrl-t"),
     ("Next or previous tab", "ctrl-pgdn / ctrl-pgup"),
     ("Close the tab", "ctrl-p, then Close tab"),
@@ -1312,7 +1320,9 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
 
 const VIM_KEYS: &[(&str, &str)] = &[
     ("Normal and input modes", "i / esc"),
-    ("Move between panes", "h / l, ctrl-w h/j/k/l"),
+    ("Move between panes", "h / l, ctrl-w h/j/k/l · ctrl-w w"),
+    ("Switch session", "g s"),
+    ("Mailbox", "g m"),
     ("Next or previous tab", "gt / gT"),
     ("Open a tab", ":tabnew"),
     ("Close the pane or tab", "ctrl-w q · :close"),
@@ -1338,6 +1348,8 @@ const VIM_KEYS: &[(&str, &str)] = &[
 
 const EMACS_KEYS: &[(&str, &str)] = &[
     ("Move between panes", "ctrl-x o"),
+    ("Switch session", "ctrl-x b"),
+    ("Mailbox", "ctrl-x m"),
     ("Next or previous tab", "ctrl-x n / ctrl-x p"),
     ("Open a tab", "ctrl-x t"),
     ("Close the pane or tab", "ctrl-x 0"),

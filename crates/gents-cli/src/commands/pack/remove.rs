@@ -2,19 +2,19 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use gents_pack::pack::{PackChangeError, PackKind, RemoveReport};
+use gents_pack::pack::{PackChangeError, RemoveReport};
 use serde_json::{json, Value};
 
 use crate::cli::PackRemoveArgs;
 
-pub(crate) async fn remove(args: PackRemoveArgs) -> Result<(), PackChangeError> {
+pub(crate) async fn remove_value(args: PackRemoveArgs) -> Result<Value, PackChangeError> {
     let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(&args.package);
     let coordinate = format!("{namespace}/{name}");
     let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
 
     if args.scope.graphql.is_none() {
         if let Some(record) = gents_pack::pack::read_home_install(&home, &coordinate)? {
-            if matches!(record.kind, PackKind::Assets | PackKind::Plugins) {
+            if !record.has_documents {
                 if args.scope.node_did.is_some() {
                     return Err(anyhow::anyhow!(
                         "asset and plugins packs are removed locally with --home; identity flags do not apply"
@@ -22,9 +22,7 @@ pub(crate) async fn remove(args: PackRemoveArgs) -> Result<(), PackChangeError> 
                     .into());
                 }
                 let removed = remove_home_install(&home, &coordinate).await?;
-                return Ok(crate::print_json(
-                    &json!({ "pack": coordinate, "removed": removed }),
-                )?);
+                return Ok(json!({ "pack": coordinate, "removed": removed }));
             }
         }
         if !gents_store::local::home::init_config_path(&home).is_file() {
@@ -66,7 +64,11 @@ pub(crate) async fn remove(args: PackRemoveArgs) -> Result<(), PackChangeError> 
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
         }
     }
-    Ok(crate::print_json(&result?)?)
+    result
+}
+
+pub(crate) async fn remove(args: PackRemoveArgs) -> Result<(), PackChangeError> {
+    Ok(crate::print_json(&remove_value(args).await?)?)
 }
 
 fn augment_report(

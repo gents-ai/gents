@@ -171,6 +171,29 @@ theorem an_old_refresh_cannot_replace_a_new_one (listed bound : Bool) (written p
     (old : written ≤ previous) : acceptsPeerAddress listed bound written (some previous) = false := by
   simp [acceptsPeerAddress, Nat.not_lt.mpr old]
 
+/-- Decision: a device answers another's address refresh with the addresses
+it holds of the home's other devices, each with the time its device wrote
+it, and the asking device keeps such a relayed address only for a device the
+home's state lists, of the same transport peer it holds the device at, and
+written later than the address it holds. So two devices that both moved find
+each other through a device both reach, a stale address relayed late never
+replaces a newer one, and a key the state does not list is never stored.
+External premise: a relayed address keeps the time its own device signed into
+its refresh, and a device the state lists relays only what it holds. -/
+def acceptsRelayedAddress (listed samePeer newer : Bool) : Bool :=
+  listed && samePeer && newer
+
+theorem an_unlisted_key_is_never_stored (samePeer newer : Bool) :
+    acceptsRelayedAddress false samePeer newer = false := rfl
+
+theorem a_stale_relayed_address_never_replaces_a_newer_one (listed samePeer : Bool) :
+    acceptsRelayedAddress listed samePeer false = false := by
+  cases listed <;> cases samePeer <;> rfl
+
+theorem a_relay_cannot_change_the_peer (listed newer : Bool) :
+    acceptsRelayedAddress listed false newer = false := by
+  cases listed <;> rfl
+
 /-- The maximum number of distinct devices a shared home admits.
 External premise: vera.rs certifies a device-approved term change from any two
 distinct listed devices (`TERM_DEVICE_APPROVALS = 2`). With at most three

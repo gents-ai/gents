@@ -77,7 +77,7 @@ impl LayeredPromptBuilder {
         let tool_refs = advertised.iter().map(String::as_str).collect::<Vec<_>>();
         let mut builder = Self::for_agent(
             &agent.system_prompt,
-            &agent.agent_did,
+            agent.display_name.as_deref().unwrap_or(""),
             &tool_refs,
             tool_surface.includes_meta_tools(),
             allowed_targets,
@@ -114,14 +114,14 @@ impl LayeredPromptBuilder {
 
     pub fn for_agent(
         system_prompt: &str,
-        agent_did: &str,
+        display_name: &str,
         tool_names: &[&str],
         include_meta_tool_guidance: bool,
         allowed_targets: &[(String, String)],
     ) -> Self {
         Self::for_agent_with_hidden_tools(
             system_prompt,
-            agent_did,
+            display_name,
             tool_names,
             &[],
             include_meta_tool_guidance,
@@ -131,7 +131,7 @@ impl LayeredPromptBuilder {
 
     pub fn for_agent_with_hidden_tools(
         system_prompt: &str,
-        agent_did: &str,
+        display_name: &str,
         tool_names: &[&str],
         _hidden_tool_names: &[&str],
         include_meta_tool_guidance: bool,
@@ -139,7 +139,7 @@ impl LayeredPromptBuilder {
     ) -> Self {
         let preamble = build_preamble_with_targets(
             system_prompt,
-            agent_did,
+            display_name,
             tool_names,
             include_meta_tool_guidance,
             allowed_targets,
@@ -187,7 +187,7 @@ pub use gents_loop::prompt::{
 
 pub(crate) fn build_preamble_with_targets(
     system_prompt: &str,
-    agent_did: &str,
+    display_name: &str,
     tool_names: &[&str],
     include_meta_tool_guidance: bool,
     allowed_targets: &[(String, String)],
@@ -199,8 +199,11 @@ pub(crate) fn build_preamble_with_targets(
         parts.push(system_prompt.to_string());
     }
 
-    if !agent_did.is_empty() {
-        parts.push(format!("You are the {} agent.", agent_did));
+    let trimmed_name = display_name.trim();
+    if !trimmed_name.is_empty() && !trimmed_name.starts_with("did:") {
+        parts.push(format!("You are {trimmed_name}."));
+    } else if system_prompt.is_empty() {
+        parts.push("You are a helpful assistant.".to_string());
     }
 
     if include_meta_tool_guidance

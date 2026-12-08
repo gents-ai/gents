@@ -38,7 +38,7 @@ fn l2_checks_follow_selected_context_and_tools_and_reject_a_wrong_grant() {
     ]});
     evidence.captures.insert("contexts".into(), CaptureResult::Documents { rows: vec![
         serde_json::json!({"context_id":"analyst-context", "tools_id":"analyst-tools", "system_prompt": instructions}),
-        serde_json::json!({"context_id":"engineer-context", "tools_id":"engineer-tools", "system_prompt": gents_protocol::ENGINEER_PROMPT}),
+        serde_json::json!({"context_id":"engineer-context", "tools_id":"engineer-tools", "system_prompt": gents_core_packs::engineer_prompt()}),
     ]});
     evidence.captures.insert("tools".into(), CaptureResult::Documents { rows: vec![
         serde_json::json!({"tools_id":"analyst-tools", "host":{"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}),
@@ -96,11 +96,11 @@ fn delegation_requires_delivery_of_the_matching_child_reply() {
         .find(|c| c.check == "crew_spec_match")
         .unwrap();
     let mut evidence =
-        ScriptedExecutor::passed_evidence("did:key:eval-owner", "delegate", "TRAIN-111", vec![])
+        ScriptedExecutor::passed_evidence("did:key:eval-owner", "delegate", "ECHO-111", vec![])
             .stages
             .remove(0);
     evidence.captures.insert("helper-request".into(), CaptureResult::Documents { rows: vec![
-        serde_json::json!({"agent_did":"did:key:random", "content":"TRAIN-111", "session_id":"child-session", "caused_by_parent_tool_call_doc_id":"matching-call"})
+        serde_json::json!({"agent_did":"did:key:random", "content":"ECHO-111", "session_id":"child-session", "caused_by_parent_tool_call_doc_id":"matching-call"})
     ]});
     evidence.captures.insert(
         "helper-session".into(),

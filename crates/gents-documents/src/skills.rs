@@ -102,8 +102,8 @@ pub fn render_skill_catalog(skills: &[Skill]) -> Option<String> {
         return None;
     }
     let mut out = String::from(
-        "## Skills\n\nLoad a skill with `load_skill` when the task directly matches its \
-         description.\n",
+        "## Skills\n\nWhen an entry below matches the task, call `load_skill` with its name \
+         before acting or guessing tool shapes, and follow what it returns.\n",
     );
     for skill in skills {
         out.push_str(&format!(
@@ -239,28 +239,31 @@ struct SlashSkillSelector {
     remainder: String,
 }
 
+fn split_leading_skill_token(input: &str) -> Option<(&str, &str)> {
+    let end = input
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':')))
+        .unwrap_or(input.len());
+    if input[end..].starts_with('/') {
+        return None;
+    }
+    let token = input[..end].trim_end_matches(':');
+    if token.is_empty() || token.starts_with(':') {
+        return None;
+    }
+    Some((token, &input[token.len()..]))
+}
+
 fn leading_slash_skill_selector(line: &str) -> Option<SlashSkillSelector> {
     let trimmed = line.trim_start();
     let rest = trimmed.strip_prefix('/')?;
-    let end = rest
-        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':')))
-        .unwrap_or(rest.len());
-    let command = &rest[..end];
-    if command.is_empty() {
-        return None;
-    }
+    let (command, after_command) = split_leading_skill_token(rest)?;
 
-    let after_command = &rest[end..];
     if command.eq_ignore_ascii_case("skill") {
         let remainder = after_command.trim_start();
         return parse_skill_command_argument(remainder);
     }
 
     if is_reserved_client_slash_command(command) {
-        return None;
-    }
-
-    if rest[end..].starts_with('/') {
         return None;
     }
 
@@ -271,16 +274,10 @@ fn leading_slash_skill_selector(line: &str) -> Option<SlashSkillSelector> {
 }
 
 fn parse_skill_command_argument(input: &str) -> Option<SlashSkillSelector> {
-    let end = input
-        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':')))
-        .unwrap_or(input.len());
-    let skill_id = &input[..end];
-    if skill_id.is_empty() || input[end..].starts_with('/') {
-        return None;
-    }
+    let (skill_id, remainder) = split_leading_skill_token(input)?;
     Some(SlashSkillSelector {
         skill_id: skill_id.to_string(),
-        remainder: input[end..].trim_start().to_string(),
+        remainder: remainder.trim_start().to_string(),
     })
 }
 
@@ -420,5 +417,21 @@ mod tests {
         let codex_command = prompt_slash_skill_selection("/review inspect the diff");
         assert!(codex_command.selected_skill_ids.is_empty());
         assert_eq!(codex_command.prompt, "/review inspect the diff");
+
+        let trailing_colon_reserved = prompt_slash_skill_selection("/review: inspect the diff");
+        assert!(trailing_colon_reserved.selected_skill_ids.is_empty());
+        assert_eq!(trailing_colon_reserved.prompt, "/review: inspect the diff");
+
+        let leading_colon = prompt_slash_skill_selection("/:pages inspect");
+        assert!(leading_colon.selected_skill_ids.is_empty());
+        assert_eq!(leading_colon.prompt, "/:pages inspect");
+
+        let mount_path = prompt_slash_skill_selection("/data:/data is the mount");
+        assert!(mount_path.selected_skill_ids.is_empty());
+        assert_eq!(mount_path.prompt, "/data:/data is the mount");
+
+        let windows_path = prompt_slash_skill_selection("/c:/Users/x inspect");
+        assert!(windows_path.selected_skill_ids.is_empty());
+        assert_eq!(windows_path.prompt, "/c:/Users/x inspect");
     }
 }

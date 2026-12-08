@@ -1387,17 +1387,30 @@ async fn a_responses_reasoning_backend_runs_a_second_request_in_the_session() {
         .iter()
         .find(|item| item["type"] == "function_call")
         .unwrap();
+    let first_ordinal = first_call["call_id"]
+        .as_str()
+        .and_then(|id| id.strip_prefix("call_"))
+        .expect("first tool call carries call_<ordinal>");
+    let second_ordinal = provider_items
+        .last()
+        .and_then(|item| item["id"].as_str())
+        .and_then(|id| id.strip_prefix("msg_"))
+        .expect("final assistant message carries msg_<ordinal>");
+    assert_ne!(
+        first_ordinal, second_ordinal,
+        "each turn gets its own provider response ordinal"
+    );
     assert_eq!(
         provider_items,
         vec![
-            json!({"type": "reasoning", "id": "rs_4", "summary": [],
-                "encrypted_content": "sealed-4"}),
+            json!({"type": "reasoning", "id": format!("rs_{first_ordinal}"), "summary": [],
+                "encrypted_content": format!("sealed-{first_ordinal}")}),
             first_call.clone(),
-            json!({"type": "function_call_output", "call_id": "call_4", "output": null,
+            json!({"type": "function_call_output", "call_id": format!("call_{first_ordinal}"), "output": null,
                 "status": "completed"}),
-            json!({"type": "reasoning", "id": "rs_5", "summary": [],
-                "encrypted_content": "sealed-5"}),
-            json!({"type": "message", "id": "msg_5", "role": "assistant",
+            json!({"type": "reasoning", "id": format!("rs_{second_ordinal}"), "summary": [],
+                "encrypted_content": format!("sealed-{second_ordinal}")}),
+            json!({"type": "message", "id": format!("msg_{second_ordinal}"), "role": "assistant",
                 "status": "completed",
                 "content": [{"type": "output_text", "text": "mock response",
                     "annotations": []}]}),

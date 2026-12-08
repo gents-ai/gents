@@ -125,6 +125,7 @@ fn act(
                 home,
                 id: "q1",
                 queue,
+                disarmed: false,
             });
             !queue.request_file(home, "q1").exists()
         }

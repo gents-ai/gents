@@ -34,7 +34,9 @@ pub(super) async fn configured_trial(
     };
     let mut home = EmbeddedHome::create_temp(name).await.unwrap();
     bind_test_evaluator(&mut spec, &mut home);
-    let agent = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let agent = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
     (home, spec, agent)
 }
 
@@ -159,9 +161,15 @@ async fn a_declared_slot_the_binding_cannot_fill_is_infrastructure() {
         evaluator.clone(),
         evaluator.client_signing_capability().unwrap(),
     );
-    let error = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap_err();
+    let error = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap_err();
     let reason = format!("{error:#}");
     assert!(
         reason.contains("inference slots") && reason.contains("profile_id"),
@@ -220,7 +228,6 @@ pub(super) fn write_slot_pack(root: &Path, inference_profile_id: &str) {
             "version": "1.0.0",
             "description": "A pack whose agent references an inference slot.",
             "authors": ["gents-ai contributors"],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json"],
             "config": "pack_config.json",
             "inference_slots": [{
@@ -235,7 +242,6 @@ pub(super) fn write_slot_pack(root: &Path, inference_profile_id: &str) {
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [{
                 "agent_slot": "subject",
                 "display_name": "Subject",
@@ -357,7 +363,9 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
         .await
         .unwrap();
     let evaluator = bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
         session_id: "s-1".into(),
@@ -643,6 +651,43 @@ async fn a_discarded_trial_is_forgotten_and_executes_as_unprovisioned() {
     assert!(evidence.stages.is_empty());
 }
 
+#[tokio::test]
+async fn workspace_override_is_isolated_to_a_single_trial() {
+    let dir = tempfile::tempdir().unwrap();
+    let override_dir = dir.path().join("workspace");
+    let first_dir = dir.path().join("runs/r1/trials/t1");
+    let second_dir = dir.path().join("runs/r1/trials/t2");
+
+    let default_executor = EmbeddedExecutor::new(
+        DocumentRuntimeOptions::default(),
+        dir.path().join("runs"),
+        crate::test_support::runtime_handle(),
+    );
+    assert_eq!(
+        default_executor.workspace_dir_for_trial("t1", &first_dir),
+        first_dir.join("workspace")
+    );
+
+    let overridden = EmbeddedExecutor::new(
+        DocumentRuntimeOptions::default(),
+        dir.path().join("runs"),
+        crate::test_support::runtime_handle(),
+    )
+    .with_trial_workspace(override_dir.clone());
+    assert_eq!(
+        overridden.workspace_dir_for_trial("t1", &first_dir),
+        override_dir
+    );
+    assert_eq!(
+        overridden.workspace_dir_for_trial("t1", &first_dir),
+        override_dir
+    );
+    assert_eq!(
+        overridden.workspace_dir_for_trial("t2", &second_dir),
+        second_dir.join("workspace")
+    );
+}
+
 pub(super) async fn seed_trigger(
     home: &EmbeddedHome,
     trigger_id: &str,
@@ -690,7 +735,6 @@ fn write_minimal_pack(root: &Path) {
             "version": "1.0.0",
             "description": "A pack that loads, so only the digest can disagree.",
             "authors": ["gents-ai contributors"],
-            "kind": "documents",
             "assets": ["pack_config.json"],
             "config": "pack_config.json",
         }))
@@ -699,7 +743,7 @@ fn write_minimal_pack(root: &Path) {
     .unwrap();
     std::fs::write(
         root.join("pack_config.json"),
-        serde_json::to_vec(&json!({"node": {}})).unwrap(),
+        serde_json::to_vec(&json!({})).unwrap(),
     )
     .unwrap();
 }
@@ -717,7 +761,6 @@ pub(super) fn write_engineer_pack(root: &Path) {
             "version": "1.0.0",
             "description": "An Engineer that installs packs.",
             "authors": ["gents-ai contributors"],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json"],
             "config": "pack_config.json",
             "inference_slots": [{
@@ -732,7 +775,6 @@ pub(super) fn write_engineer_pack(root: &Path) {
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [{
                 "agent_slot": "subject",
                 "display_name": "Subject",
@@ -767,7 +809,7 @@ pub(super) fn core_pack_archive(dir: &Path, name: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": name, "namespace": "gents",
             "version": "1.0.0", "description": "A core pack fixture",
-            "authors": ["tests"], "tags": [], "kind": "documents",
+            "authors": ["tests"], "tags": [],
             "assets": ["README.md", "pack_config.json"], "dependencies": [],
             "config": "pack_config.json",
         }))
@@ -777,7 +819,6 @@ pub(super) fn core_pack_archive(dir: &Path, name: &str) -> Vec<u8> {
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
             "skills": [{"skill_id": format!("core-{name}"),
                 "node_did": "${GENTS_PACK_NODE_DID}", "name": name,
                 "description": "A core skill.", "instructions": "Use it."}],
@@ -816,9 +857,15 @@ async fn a_core_pack_the_build_does_not_carry_fails_the_trial_as_infrastructure(
         .await
         .unwrap();
     let evaluator = bind_test_evaluator(&mut spec, &mut home);
-    let error = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap_err();
+    let error = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap_err();
     let reason = format!("{error:#}");
     assert!(
         reason.contains("gents/pack_builder") && reason.contains("carries no"),

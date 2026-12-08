@@ -1,19 +1,19 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_pack::pack::PackChangeError;
 use gents_protocol::operations::pack::EditedDocuments;
 use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
-use crate::cli::args::{JobPromoteArgs, PluginBindArgs, PluginCommand, PluginUnbindArgs};
+use crate::cli::args::{JobPromoteArgs, PluginBindArgs, PluginUnbindArgs};
 use crate::cli::{
     PackAccountArgs, PackDriftArgs, PackInstallArgs, PackLoginArgs, PackRemoveArgs, PackUpdateArgs,
     PackWireArgs, ScopeArgs,
 };
 use crate::commands::pack as command;
 use crate::output_format::OutputFormat;
-use crate::request_helpers::capture_report;
 
 fn drift(edited: EditedDocuments) -> PackDriftArgs {
     PackDriftArgs {
@@ -62,13 +62,8 @@ pub async fn search(
     query: String,
     page: u32,
 ) -> Result<Value> {
-    capture_report(command::registry::search_for_home(
-        registry.as_deref(),
-        home.as_deref(),
-        &query,
-        page,
-    ))
-    .await
+    command::registry::search_for_home_value(registry.as_deref(), home.as_deref(), &query, page)
+        .await
 }
 
 pub async fn info(
@@ -76,12 +71,7 @@ pub async fn info(
     registry: Option<String>,
     package: String,
 ) -> Result<Value> {
-    capture_report(command::account::info_for_home(
-        registry.as_deref(),
-        home.as_deref(),
-        &package,
-    ))
-    .await
+    command::account::info_for_home_value(registry.as_deref(), home.as_deref(), &package).await
 }
 
 #[derive(Debug, Default)]
@@ -112,7 +102,7 @@ pub async fn install(home: PathBuf, change: PackInstall) -> Result<Value, PackCh
         expect_digest,
         root_agents,
     } = change;
-    capture_report(command::install(PackInstallArgs {
+    command::install_value(PackInstallArgs {
         package,
         inference_slots,
         dependency_variables: Vec::new(),
@@ -129,7 +119,7 @@ pub async fn install(home: PathBuf, change: PackInstall) -> Result<Value, PackCh
         root_agents,
         move_pin_tools: Vec::new(),
         explicit: true,
-    }))
+    })
     .await
 }
 
@@ -145,7 +135,7 @@ pub async fn core_packs(home: PathBuf) -> Result<Value> {
 /// bytes)`.
 pub async fn core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
     use crate::commands::init::default_packs as owner;
-    let packs = owner::status(&home, archives).await?;
+    let packs = owner::status(&home, StarterBundle::embedded(), archives).await?;
     Ok(serde_json::json!({ "packs": packs }))
 }
 
@@ -168,7 +158,7 @@ pub async fn enable_core_packs_from(
     use crate::commands::init::default_packs as owner;
     let packs = packs
         .iter()
-        .map(|pack| owner::core_pack(&home, pack))
+        .map(|pack| owner::core_pack(StarterBundle::embedded(), &home, pack))
         .collect::<Result<Vec<_>>>()?;
     owner::enable(&home, archives, &packs, None).await
 }
@@ -176,7 +166,13 @@ pub async fn enable_core_packs_from(
 /// Installs each core pack `home` lacks from `archives`, as `init
 /// --engineer` leaves it. Returns `{installed, not_installed}`.
 pub async fn install_core_packs_from(home: PathBuf, archives: &[(&str, &[u8])]) -> Result<Value> {
-    crate::commands::init::default_packs::install_missing(&home, archives, None).await
+    crate::commands::init::default_packs::install_missing(
+        &home,
+        StarterBundle::embedded(),
+        archives,
+        None,
+    )
+    .await
 }
 
 /// Wires the installed `plugin` into `agent`'s Tools and Context (or with
@@ -190,14 +186,14 @@ pub async fn wire(
     remove: bool,
     preview: bool,
 ) -> Result<Value> {
-    capture_report(command::wire::wire(PackWireArgs {
+    command::wire::wire_value(PackWireArgs {
         plugin,
         agent,
         targets_from,
         remove,
         preview,
         scope: scope(home),
-    }))
+    })
     .await
 }
 
@@ -209,7 +205,7 @@ pub async fn promote(
     name: Option<String>,
     agent: Option<String>,
 ) -> Result<Value> {
-    capture_report(crate::commands::job::job_promote(JobPromoteArgs {
+    crate::commands::job::job_promote_value(JobPromoteArgs {
         scope: scope(home),
         selector,
         name,
@@ -217,7 +213,7 @@ pub async fn promote(
         registry: None,
         javy: "javy".to_owned(),
         output: OutputFormat::Json,
-    }))
+    })
     .await
 }
 
@@ -372,18 +368,20 @@ pub async fn bind_plugin_slot(
     plugin: String,
     profile: Option<String>,
 ) -> Result<Value> {
-    let command = match profile {
-        Some(profile) => PluginCommand::Bind(PluginBindArgs {
-            name: plugin,
-            profile,
-            scope: scope(home),
-        }),
-        None => PluginCommand::Unbind(PluginUnbindArgs {
+    match profile {
+        Some(profile) => {
+            crate::commands::plugin::bind::bind_value(PluginBindArgs {
+                name: plugin,
+                profile,
+                scope: scope(home),
+            })
+            .await
+        }
+        None => crate::commands::plugin::bind::unbind_value(PluginUnbindArgs {
             name: plugin,
             home: Some(home),
         }),
-    };
-    capture_report(crate::commands::plugin::dispatch(command)).await
+    }
 }
 
 pub async fn update(
@@ -392,14 +390,15 @@ pub async fn update(
     registry: Option<String>,
     edited: EditedDocuments,
 ) -> Result<Value, PackChangeError> {
-    capture_report(command::update::update(PackUpdateArgs {
+    command::update::update_value(PackUpdateArgs {
         package,
         move_pin_tools: Vec::new(),
         inference_slots: Vec::new(),
         scope: scope(home),
         registry,
         drift: drift(edited),
-    }))
+        grant_authority: false,
+    })
     .await
 }
 
@@ -408,41 +407,38 @@ pub async fn remove(
     package: String,
     edited: EditedDocuments,
 ) -> Result<Value, PackChangeError> {
-    capture_report(command::remove(PackRemoveArgs {
+    command::remove_value(PackRemoveArgs {
         package,
         scope: scope(home),
         drift: drift(edited),
-    }))
+    })
     .await
 }
 
 pub async fn login(home: PathBuf, registry: Option<String>, token: String) -> Result<Value> {
-    capture_report(command::account::login(PackLoginArgs {
+    command::account::login_value(PackLoginArgs {
         username: None,
         password_stdin: false,
         token: Some(token),
         token_stdin: false,
         registry,
         home: Some(home),
-    }))
-    .await
-}
-
-pub async fn logout(home: PathBuf, registry: Option<String>) -> Result<Value> {
-    capture_report(async {
-        command::account::logout(PackAccountArgs {
-            registry,
-            home: Some(home),
-        })
     })
     .await
 }
 
-pub async fn whoami(home: PathBuf, registry: Option<String>) -> Result<Value> {
-    capture_report(command::account::whoami(PackAccountArgs {
+pub async fn logout(home: PathBuf, registry: Option<String>) -> Result<Value> {
+    command::account::logout_value(PackAccountArgs {
         registry,
         home: Some(home),
-    }))
+    })
+}
+
+pub async fn whoami(home: PathBuf, registry: Option<String>) -> Result<Value> {
+    command::account::whoami_value(PackAccountArgs {
+        registry,
+        home: Some(home),
+    })
     .await
 }
 
@@ -468,33 +464,9 @@ pub async fn plugin_build(dir: PathBuf, run_cases: bool) -> Result<()> {
     crate::print_json(&serde_json::json!({ "cases": cases }))
 }
 
-/* ---- UX plugins: what the desktop's doors read ---- */
+/* ---- Pages: what the desktop's document door reads ---- */
 
-/// Every UX plugin on disk under `home` (dev folder and installed packs).
-pub fn ux_list(home: &std::path::Path) -> Result<Vec<gents_pack::plugin::ux::UxListing>> {
-    gents_pack::plugin::ux::list(home)
-}
-
-/// The module for the UX plugin `id`, produced from its file or by running
-/// the pack's own `.afb` producer under the installed plugin's bounds.
-pub async fn ux_module(home: PathBuf, id: String) -> Result<gents_pack::plugin::ux::UxModule> {
-    let listing = gents_pack::plugin::ux::find(&home, &id)?;
-    let home_for_run = home.clone();
-    gents_pack::plugin::ux::resolve_module(&home, &listing, |namespace, plugin| async move {
-        crate::commands::plugin::call_installed(
-            &home_for_run,
-            &namespace,
-            &plugin,
-            gents_pack::plugin::ux::producer_input(),
-        )
-        .await
-    })
-    .await
-}
-
-/// The page documents of `node_did` that `access` may read, as listings: the
-/// document door (`gents::plugin::ux::page`), beside what [`ux_list`] reads
-/// from a home.
+/// The page documents of `node_did` that `access` may read, as listings.
 pub async fn ux_pages(
     access: gents_store::config_client::ConfigAccess,
     node_did: String,
@@ -502,113 +474,40 @@ pub async fn ux_pages(
     gents_pack::plugin::ux::page::list(&access, &node_did).await
 }
 
-/// The module of the page document listed as `id` on `node_did`.
+/// The module a client loads for the page document listed as `id` on
+/// `node_did`; a disabled page is refused.
 pub async fn ux_page_module(
     access: gents_store::config_client::ConfigAccess,
     node_did: String,
     id: String,
 ) -> Result<gents_pack::plugin::ux::UxModule> {
     let page = gents_pack::plugin::ux::page::find(&access, &node_did, &id).await?;
-    Ok(gents_pack::plugin::ux::page::module(&page))
+    gents_pack::plugin::ux::page::load(&page)
 }
 
-/// The pack behind the UX plugin listed as `ux`, once it ships an `.afb`
-/// plugin named `name`: the `namespace/name` coordinate `ctx.plugin` may
-/// run under. A UX plugin outside a pack has nothing to call. The webview
-/// names the listing and nothing crossing that boundary says which code
-/// asked, so this binds a call to a pack, not to a caller; the webview
-/// keeps a plugin to its own listing by offering it no other verb.
-pub fn plugin_call_target(home: &std::path::Path, ux: &str, name: &str) -> Result<String> {
-    let listing = gents_pack::plugin::ux::find(home, ux)?;
-    let coordinate = listing.pack.ok_or_else(|| {
-        anyhow::anyhow!(
-            "ux plugin {ux:?} ships in no pack; ctx.plugin reaches a pack's own .afb plugins only"
-        )
-    })?;
-    let record = gents_pack::pack::read_home_install(home, &coordinate)?
-        .ok_or_else(|| anyhow::anyhow!("pack {coordinate} is not installed"))?;
-    anyhow::ensure!(
-        record.plugins.iter().any(|p| p.name == name),
-        "pack {coordinate} ships no plugin named {name:?}; ux plugin {ux:?} may call only its own pack's plugins"
-    );
-    Ok(coordinate)
-}
-
-pub fn plugin_call_uses_data(home: &std::path::Path, ux: &str, name: &str) -> Result<bool> {
-    let coordinate = plugin_call_target(home, ux, name)?;
-    let (namespace, _) = gents_pack::pack::registry::split_pack_coordinate(&coordinate);
-    Ok(
-        gents_pack::plugin::store::read_record(home, namespace, name)?
-            .data_grant()
-            .is_some(),
-    )
-}
-
-pub fn ux_installing_node(home: &std::path::Path) -> Result<String> {
-    let config = gents_service::home_state::read_init_config(home)?.ok_or_else(|| {
-        anyhow::anyhow!("the local node that installed this app is not initialized")
-    })?;
+pub fn local_home_node_did(home: &std::path::Path) -> Result<String> {
+    let config = gents_service::home_state::read_init_config(home)?
+        .ok_or_else(|| anyhow::anyhow!("the local node home is not initialized"))?;
     let node_did = config.node_did.trim();
-    anyhow::ensure!(
-        !node_did.is_empty(),
-        "the local node that installed this app has no identity"
-    );
+    anyhow::ensure!(!node_did.is_empty(), "the local node home has no identity");
     Ok(node_did.to_owned())
 }
 
-/// Runs the `.afb` plugin `name` of the pack behind the UX plugin listed as
-/// `ux`, with `input`, for that UX plugin's `ctx.plugin` (see
-/// [`plugin_call_target`]). The call is a person's action in the desktop,
-/// so a folder the input names outside the allowed ones is asked of them
-/// (the plugin access prompt) rather than refused, as an interactive chat's
-/// tool call is.
-pub async fn plugin_call(
-    home: PathBuf,
-    ux: String,
-    name: String,
-    input: Value,
-    operator: Option<(gents_store::config_client::ConfigAccess, String)>,
-) -> Result<Value> {
-    let coordinate = plugin_call_target(&home, &ux, &name)?;
-    let (namespace, _) = gents_pack::pack::registry::split_pack_coordinate(&coordinate);
-    tracing::info!(ux = %ux, pack = %coordinate, plugin = %name, "ux plugin call");
-    crate::commands::plugin::call_installed_for_operator(
-        &home,
-        namespace,
-        &name,
-        input,
-        operator,
-        &gents_tools::runtime_context::ToolHostContext {
-            interactive: true,
-            ..Default::default()
-        }
-        .call(),
-    )
-    .await
-}
+/* ---- Pages: a page's data path ---- */
 
-/* ---- UX plugins: a page's data path ---- */
-
-/// Runs one datastore tool the UX plugin listed as `request.ux` declares
-/// (`ux[].data`) on the agent `request.node_did`, through `access`: the
-/// operator's access to that agent's node (see `gents::observe::ux_data`).
+/// Runs one datastore tool the Page document listed as `request.ux` declares
+/// on the agent `request.node_did`, through `access`.
 pub async fn ux_data_call(
-    home: PathBuf,
     access: ConfigAccess,
     request: gents_tools::ux_data::UxDataCall,
 ) -> Result<Value> {
-    gents_tools::ux_data::call(&home, &access, request).await
+    gents_tools::ux_data::call(&access, request).await
 }
 
-/// The surfaces and tools the UX plugin listed as `ux` may call on the
+/// The surfaces and tools the Page document listed as `ux` may call on the
 /// agent `node_did`, as the node has them.
-pub async fn ux_data_surfaces(
-    home: PathBuf,
-    access: ConfigAccess,
-    ux: String,
-    node_did: String,
-) -> Result<Value> {
-    gents_tools::ux_data::surfaces(&home, &access, &ux, &node_did).await
+pub async fn ux_data_surfaces(access: ConfigAccess, ux: String, node_did: String) -> Result<Value> {
+    gents_tools::ux_data::surfaces(&access, &ux, &node_did).await
 }
 
 #[cfg(test)]
@@ -616,9 +515,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ux_plugin_data_uses_the_installing_home_node() {
+    fn local_home_node_did_reads_the_initialized_home_identity() {
         let home = tempfile::tempdir().unwrap();
-        assert!(ux_installing_node(home.path()).is_err());
+        assert!(local_home_node_did(home.path()).is_err());
         gents_service::home_state::write_init_config(
             home.path(),
             &gents_service::state::StoredInitConfig {
@@ -639,96 +538,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(ux_installing_node(home.path()).unwrap(), "did:key:local");
-    }
-
-    /// `ctx.plugin` resolves its pack from the caller's own listing: an
-    /// unknown listing, a plugin outside a pack and a plugin the pack does
-    /// not ship are each refused by name; the pack's own plugin resolves.
-    #[test]
-    fn a_plugin_call_resolves_the_pack_from_the_callers_listing() {
-        use gents_pack::pack::{
-            write_home_install, HomePackInstall, InstalledPackPlugin, PackKind, PackUxPlugin,
-            UxContributions,
-        };
-        let home = tempfile::tempdir().unwrap();
-        let dev = home
-            .path()
-            .join(gents_store::local::home::UX_PLUGINS_DIR_NAME)
-            .join("loose");
-        std::fs::create_dir_all(&dev).unwrap();
-        std::fs::write(
-            dev.join(gents_pack::plugin::ux::DEV_ENTRY),
-            "export default {}",
-        )
-        .unwrap();
-        let assets = "packs/.materialized/examples/board_pack/deadbeef";
-        std::fs::create_dir_all(home.path().join(assets).join("ux/board")).unwrap();
-        std::fs::write(
-            home.path().join(assets).join("ux/board/plugin.js"),
-            "export default {}",
-        )
-        .unwrap();
-        write_home_install(
-            home.path(),
-            &HomePackInstall {
-                coordinate: "examples/board_pack".into(),
-                version: "0.1.0".into(),
-                digest: format!("sha256:{}", "b".repeat(64)),
-                kind: PackKind::Plugins,
-                assets: assets.into(),
-                plugins: vec![InstalledPackPlugin {
-                    name: "board_store".into(),
-                    digest: format!("sha256:{}", "c".repeat(64)),
-                }],
-                dependency_assets: Vec::new(),
-                installed_via: None,
-                source: None,
-                source_history: Vec::new(),
-                installed_at: "2026-01-01T00:00:00Z".into(),
-                ux: vec![PackUxPlugin {
-                    name: "board".into(),
-                    description: "the board".into(),
-                    entry: Some("ux/board/plugin.js".into()),
-                    css: None,
-                    plugin: None,
-                    contributes: UxContributions {
-                        areas: vec!["nav".into()],
-                        directives: vec![],
-                    },
-                    default_enabled: None,
-                    data: vec![],
-                }],
-                created_collections: Vec::new(),
-            },
-        )
-        .unwrap();
-
-        let refused = |ux: &str, name: &str| {
-            format!(
-                "{:#}",
-                plugin_call_target(home.path(), ux, name).unwrap_err()
-            )
-        };
-        assert!(refused("nope", "board_store").contains("no ux plugin \"nope\""));
-        assert!(refused("loose", "board_store").contains("ships in no pack"));
-        let other = refused("examples/board_pack/board", "other");
-        assert!(other.contains("ships no plugin named \"other\""), "{other}");
-        assert!(other.contains("examples/board_pack/board"), "{other}");
-        assert_eq!(
-            plugin_call_target(home.path(), "examples/board_pack/board", "board_store").unwrap(),
-            "examples/board_pack"
-        );
-        let mut record = gents_pack::pack::read_home_install(home.path(), "examples/board_pack")
-            .unwrap()
-            .unwrap();
-        record.kind = PackKind::Documents;
-        write_home_install(home.path(), &record).unwrap();
-        assert_eq!(
-            plugin_call_target(home.path(), "examples/board_pack/board", "board_store").unwrap(),
-            "examples/board_pack"
-        );
-        assert!(refused("examples/board_pack/board", "other").contains("ships no plugin"));
+        assert_eq!(local_home_node_did(home.path()).unwrap(), "did:key:local");
     }
 
     #[tokio::test]

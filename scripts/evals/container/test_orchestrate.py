@@ -218,7 +218,6 @@ class HostileRun(unittest.TestCase):
             "description": "s1",
             "authors": ["test"],
             "tags": ["eval"],
-            "kind": "documents",
             "assets": [
                 "README.md",
                 "pack_config.json",
@@ -703,6 +702,56 @@ class HostileRun(unittest.TestCase):
         run = orchestrate.Run(self.run_dir.parent / "registry-image")
         self.assertEqual(run.config["image"], image)
         self.assertEqual(run.config["image_commit"], head)
+
+    def test_disk_budget_is_split_across_eval_and_workspace_tmpfs(self):
+        eval_disk, workspace_disk = orchestrate.disk_budget_split("2g")
+        self.assertEqual(eval_disk + workspace_disk, orchestrate.size_bytes("2g"))
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        absent = subprocess.CalledProcessError(125, "docker run")
+        with patch.object(run, "docker", return_value=""), patch.object(orchestrate.subprocess, "run") as docker:
+            docker.side_effect = [absent, None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.run_slot(slots[0], run.replicas[0], Mock(), suites["s1"], None)
+        start = docker.call_args_list[0].args[0]
+        tmpfs = [start[i + 1] for i, arg in enumerate(start) if arg == "--tmpfs"]
+        eval_mount = next(spec for spec in tmpfs if spec.startswith("/eval:"))
+        ws_mount = next(spec for spec in tmpfs if spec.startswith("/workspace:"))
+        expected_eval, expected_ws = orchestrate.disk_budget_split(self.config["limits"]["disk"])
+        self.assertIn(f"size={expected_eval},", eval_mount)
+        self.assertIn(f"size={expected_ws},", ws_mount)
+
+    def test_export_retains_workspace_under_the_retained_trial_directory(self):
+        def make_tar(files):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as archive:
+                for name, data in files:
+                    info = tarfile.TarInfo(name=name)
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
+            buf.seek(0)
+            return buf
+
+        run = orchestrate.Run(self.run_dir)
+        eval_tar = make_tar([("home/eval/runs/r1/trials/t1/evidence.json", b"{}")])
+        ws_tar = make_tar([("output.txt", b"hello workspace")])
+
+        class FakeProc:
+            def __init__(self, stream):
+                self.stdout = stream
+            def kill(self):
+                pass
+            def wait(self):
+                return 0
+
+        logs = self.run_dir / "logs" / "slot-1"
+        logs.mkdir(parents=True)
+        dest = self.run_dir / "slots" / "slot-1" / "attempts" / "1"
+        with patch.object(orchestrate.subprocess, "Popen", side_effect=[FakeProc(eval_tar), FakeProc(ws_tar)]):
+            exported = run.export("container-1", dest, logs, self.config["limits"])
+        retained_ws = exported / "home/eval/runs/r1/trials/t1/workspace/output.txt"
+        self.assertTrue(retained_ws.is_file())
+        self.assertEqual(retained_ws.read_bytes(), b"hello workspace")
 
 
 if __name__ == "__main__":

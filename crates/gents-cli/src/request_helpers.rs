@@ -287,10 +287,27 @@ struct CommandFailedWithReport {
     report: Value,
 }
 
+pub(crate) fn pack_change_error_with_report(
+    error: gents_pack::pack::PackChangeError,
+    report: Value,
+) -> gents_pack::pack::PackChangeError {
+    match error {
+        gents_pack::pack::PackChangeError::Other(source) => {
+            gents_pack::pack::PackChangeError::Other(anyhow::Error::new(CommandFailedWithReport {
+                source,
+                report,
+            }))
+        }
+        typed => typed,
+    }
+}
+
+#[cfg(test)]
 pub(crate) trait CaptureReportError: From<anyhow::Error> {
     fn with_captured_report(self, report: Value) -> Self;
 }
 
+#[cfg(test)]
 impl CaptureReportError for anyhow::Error {
     fn with_captured_report(self, report: Value) -> Self {
         Self::new(CommandFailedWithReport {
@@ -300,18 +317,14 @@ impl CaptureReportError for anyhow::Error {
     }
 }
 
+#[cfg(test)]
 impl CaptureReportError for gents_pack::pack::PackChangeError {
     fn with_captured_report(self, report: Value) -> Self {
-        match self {
-            Self::Other(source) => Self::Other(anyhow::Error::new(CommandFailedWithReport {
-                source,
-                report,
-            })),
-            typed => typed,
-        }
+        pack_change_error_with_report(self, report)
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn capture_report<F, E>(command: F) -> Result<Value, E>
 where
     F: std::future::Future<Output = Result<(), E>>,

@@ -28,37 +28,8 @@ pub struct PluginJobSettings {
     #[serde(default = "PluginJobSettings::default_max_wall_secs")]
     pub max_wall_secs: u64,
     /// Operator-only rules for dynamic scripts and trusted packs.
-    #[serde(default, deserialize_with = "policy_without_project_roots")]
+    #[serde(default)]
     pub policy: JobPolicy,
-}
-
-/// Reads a policy, dropping the `project_roots` a 0.21 Tools document may
-/// still carry. Accepted for this release only.
-fn policy_without_project_roots<'de, D>(deserializer: D) -> Result<JobPolicy, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let mut policy = serde_json::Value::deserialize(deserializer)?;
-    if let Some(fields) = policy.as_object_mut() {
-        fields.remove("project_roots");
-    }
-    serde_json::from_value(policy).map_err(serde::de::Error::custom)
-}
-
-/// Adds the key [`policy_without_project_roots`] accepts and drops.
-fn retired_policy_keys(schema: &mut schemars::Schema) {
-    if let Some(properties) = schema
-        .get_mut("properties")
-        .and_then(serde_json::Value::as_object_mut)
-    {
-        properties.insert(
-            "project_roots".into(),
-            serde_json::json!({
-                "description": "Accepted from 0.21 Tools documents and ignored.",
-                "deprecated": true
-            }),
-        );
-    }
 }
 
 impl PluginJobSettings {
@@ -93,7 +64,6 @@ impl PluginJobSettings {
 /// Operator-only job policy; self-config may not edit it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(transform = retired_policy_keys)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct JobPolicy {
     #[serde(default = "JobPolicy::default_dynamic")]

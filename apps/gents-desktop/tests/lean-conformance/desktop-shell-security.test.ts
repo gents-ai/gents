@@ -54,7 +54,6 @@ it("binds plugin loading and message consent to the executable shell model", asy
           {
             id: row.development ? "widget" : "acme/tools/widget",
             door: row.development ? "dev" : "pack",
-            producer: "file",
             file: "/plugins/widget.js",
             defaultEnabled: row.manifest,
           },

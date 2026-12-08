@@ -38,6 +38,7 @@ import {
   DraftActions,
   FactRow,
   MarkdownRow,
+  NumberRow,
   RefRow,
   TagsRow,
   TextRow,
@@ -105,6 +106,7 @@ export function AgentEditor({
     copiedFrom: "",
     ...contextFields(context),
     inferenceProfileId: agent.inferenceProfileId ?? "",
+    requestWorkers: agent.requestWorkers == null ? "" : String(agent.requestWorkers),
   };
   const [confirmUnused, setConfirmUnused] = useState<AgentContext | null>(null);
   const [newProfile, setNewProfile] = useState<((id: string | null) => void) | null>(
@@ -719,6 +721,15 @@ export function AgentEditor({
             })
           }
           onOpen={(profileId) => setConfigure({ kind: "profile", id: profileId })}
+        />
+        <NumberRow
+          id={id("workers")}
+          label="Request workers"
+          description="Requests this agent works on at once per level, 1 to 256."
+          value={d.draft.requestWorkers}
+          onChange={(v) => d.set("requestWorkers", v)}
+          error={errors.requestWorkers}
+          placeholder="Default (16)"
         />
       </Group>
       <ProfileSheet

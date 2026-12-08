@@ -21,6 +21,7 @@ use gents_documents::{
     DatastoreToolSurfaceDocument, DatastoreTools, FileTools, HostTools, InferenceBackend,
     InferenceExecution, InferenceSampling, SurfaceToolDecl, Tools,
 };
+use gents_pack::pack::core_packs::StarterBundle;
 use gents_store::local::home::BOOTSTRAP_CONSUMED_FILE_NAME;
 use gents_store::{
     collection::Collection, identity::load_or_create_macos_keychain_identity,
@@ -76,7 +77,6 @@ You have write-capable local tools. When the user asks you to make a change, you
 
 For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
 
-const ENGINEER_SYSTEM_PROMPT: &str = gents_protocol::ENGINEER_PROMPT;
 const ENGINEER_TARGET_ID: &str = "engineer";
 
 const YOLO_WARNING: &str = "\
@@ -196,18 +196,21 @@ pub(crate) async fn init(args: InitArgs) -> Result<()> {
 pub(crate) async fn init_home(args: InitArgs) -> Result<Value> {
     init_home_with_core_packs(
         args,
+        StarterBundle::embedded(),
         gents_core_packs::archives(),
         default_packs::InitEntryPoint::Cli,
     )
     .await
 }
 
-/// [`init_home`], installing the Engineer's core packs from `core_packs`.
+/// [`init_home`], installing `bundle`'s packs for the Engineer from
+/// `core_packs`.
 /// Normal completion drains the embedded node before releasing its store
 /// claim; aborting background tasks without awaiting them can retain the
 /// database.
 pub(crate) async fn init_home_with_core_packs(
     mut args: InitArgs,
+    bundle: StarterBundle,
     core_packs: gents::core_packs::Archives<'_>,
     entry: default_packs::InitEntryPoint,
 ) -> Result<Value> {
@@ -343,6 +346,7 @@ pub(crate) async fn init_home_with_core_packs(
         return Ok(output);
     }
     default_packs::admit_init(
+        bundle,
         core_packs,
         entry,
         fresh_store,
@@ -405,7 +409,7 @@ pub(crate) async fn init_home_with_core_packs(
     }
     let installs_core_packs = args.engineer && fresh_store && !args.no_default_packs;
     if installs_core_packs {
-        default_packs::record_installing(&home_dir)?;
+        default_packs::record_installing(&home_dir, bundle)?;
     }
 
     gents_store::local::storage_backend::reject_legacy_store(&data_dir)?;
@@ -708,6 +712,7 @@ pub(crate) async fn init_home_with_core_packs(
         output["default_packs"] = default_packs::install(
             &home_dir,
             &engineer,
+            bundle,
             core_packs,
             recorded_registry.as_deref(),
         )
@@ -1764,6 +1769,7 @@ async fn initialize_runtime_home(
         inference_profile_id: inference_profile_id.clone(),
         enabled: true,
         tags,
+        request_workers: None,
         created_at: Some(chrono::Utc::now().to_rfc3339()),
     };
     if let Some(error) = tools
@@ -1960,7 +1966,7 @@ pub(crate) fn default_agent_documents(
         display_name: Some(display_name.to_owned()),
         description: None,
         system_prompt: Some(if args.engineer {
-            ENGINEER_SYSTEM_PROMPT.to_string()
+            gents_core_packs::engineer_prompt().to_string()
         } else {
             standard_system_prompt(tool_package).to_string()
         }),
@@ -2032,12 +2038,8 @@ fn tools_for_package(
                         _ => BashMode::Unrestricted,
                     },
                     execution_mode: match tool_package {
-                        ToolPackageArg::Write if cfg!(target_os = "macos") => {
-                            Some(CommandExecutionMode::WorkspaceWrite)
-                        }
-                        ToolPackageArg::Write | ToolPackageArg::Yolo => {
-                            Some(CommandExecutionMode::Unrestricted)
-                        }
+                        ToolPackageArg::Write => Some(CommandExecutionMode::WorkspaceWrite),
+                        ToolPackageArg::Yolo => Some(CommandExecutionMode::Unrestricted),
                         _ => None,
                     },
                     background_enabled: writes,
@@ -2071,6 +2073,7 @@ fn tools_for_package(
             enable_goal_creation: Some(writes),
             enable_session_history_tool: None,
             enable_memory_tool: None,
+            memory_recall: None,
             enable_external_import_tool: None,
             enable_schema_tool: None,
             enable_p2p_tool: None,

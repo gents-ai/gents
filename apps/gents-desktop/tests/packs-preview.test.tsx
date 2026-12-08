@@ -93,7 +93,6 @@ function preview(overrides: Record<string, unknown> = {}) {
     description: "A documents page",
     digest: DIGEST,
     source: "registry",
-    kind: "documents",
     documents: DOCUMENTS,
     collections: [],
     authority: [{ plugin: "fetcher", asks: "HTTP to example.com" }],

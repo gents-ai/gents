@@ -253,7 +253,7 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
             .and_then(Value::as_bool),
         None
     );
-    let preset: Value = serde_json::from_str(gents_protocol::ENGINEER_SELF_CONFIG_JSON)?;
+    let preset: Value = serde_json::from_str(gents_core_packs::engineer_self_config_json())?;
     for (field, expected) in preset.as_object().context("preset object")? {
         assert_eq!(
             tools.pointer(&format!("/self_config/{field}")),
@@ -1432,16 +1432,11 @@ async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
     )
     .await?;
     let tools = first_graphql_row(&response, "Tools")?;
-    let expected_command_policy = if cfg!(target_os = "macos") {
-        Some("workspace_write")
-    } else {
-        Some("unrestricted")
-    };
     assert_eq!(
         tools
             .pointer("/host/bash/execution_mode")
             .and_then(Value::as_str),
-        expected_command_policy
+        Some("workspace_write")
     );
     assert_eq!(
         tools

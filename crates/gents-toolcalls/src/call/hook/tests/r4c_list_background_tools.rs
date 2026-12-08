@@ -288,8 +288,9 @@ async fn list_background_tools_returns_running_bg_tools() {
         assert_eq!(entry["tool_name"].as_str(), Some("slow_tool"));
         assert_eq!(entry["await_mode"].as_str(), Some("background"));
         assert_eq!(entry["status"].as_str(), Some("running"));
-        assert_eq!(entry["stdout_bytes"].as_u64(), Some(0));
-        assert_eq!(entry["stderr_bytes"].as_u64(), Some(0));
+        assert_eq!(entry["available_bytes"].as_u64(), Some(0));
+        assert!(entry.get("stdout_bytes").is_none());
+        assert!(entry.get("stderr_bytes").is_none());
     }
 }
 
@@ -303,16 +304,8 @@ async fn list_background_tools_reports_running_live_output_bytes() {
         .expect("native tools should build");
     let (_db, hook, _session_id, _request_id) =
         setup_hook("r4c-list-bg-live-output", registry(tools, &["bash"])).await;
-    // Byte semantics under test (explicit contract):
-    // - `stdout_bytes` / `stderr_bytes` are the DEPRECATED COMBINED LEGACY
-    //   fields: they carry the length of the CANONICAL rendering of all
-    //   output observed so far (never per-channel accounting; stderr is
-    //   hard-coded 0). At base 02351da4d the list handler counted exactly
-    //   the same thing (git show 02351da4d:crates/gents/src/tools/background/status.rs
-    //   L171-176: `(output.len() as u64, 0)` over `canonical_tool_output`).
-    // - `available_bytes` / `preview` expose the same canonical evidence
-    //   and coordinate with read_process, which slices the identical
-    //   rendering (agreement asserted below at the mid-run observation).
+    // `available_bytes` / `preview` expose canonical combined output evidence
+    // and coordinate with read_process, which slices the identical rendering.
     // The child prints "live" and then holds its gate until the test removes
     // the hold file, which the tempdir's removal also does if the test fails
     // first. Neither side has a clock: a child-side bounded wait or tool
@@ -408,16 +401,12 @@ async fn list_background_tools_reports_running_live_output_bytes() {
     assert_eq!(entry["tool_name"].as_str(), Some("bash"));
     assert_eq!(entry["status"].as_str(), Some("running"));
     assert_eq!(
-        entry["stdout_bytes"].as_u64(),
+        entry["available_bytes"].as_u64(),
         Some(4),
         "canonical bytes observed while the child is gate-blocked after printing 'live'"
     );
-    assert_eq!(entry["stderr_bytes"].as_u64(), Some(0));
-    assert_eq!(
-        entry["available_bytes"].as_u64(),
-        Some(4),
-        "available_bytes agrees with the deprecated legacy count on the same canonical rendering"
-    );
+    assert!(entry.get("stdout_bytes").is_none());
+    assert!(entry.get("stderr_bytes").is_none());
     assert_eq!(entry["preview"].as_str(), Some("live"));
 
     // Coordinate with read_process on the identical canonical evidence.
@@ -550,7 +539,7 @@ async fn list_background_tools_status_filter() {
     assert_eq!(terminal["entries"].as_array().unwrap().len(), 1);
     assert_eq!(terminal["entries"][0]["status"].as_str(), Some("completed"));
     assert_eq!(
-        terminal["entries"][0]["stdout_bytes"].as_u64(),
+        terminal["entries"][0]["available_bytes"].as_u64(),
         Some("terminal output".len() as u64)
     );
 }

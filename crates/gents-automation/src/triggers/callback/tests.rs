@@ -3156,7 +3156,6 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
         active_tasks: Default::default(),
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
-        agent_executor_queue_capacities: Default::default(),
     });
     let (_tx, rx) = tokio::sync::watch::channel(snapshot);
     let cancel = tokio_util::sync::CancellationToken::new();

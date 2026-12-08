@@ -320,6 +320,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     });
     let resolved_agent = Arc::new(gents_inference::resolved::ResolvedAgent {
         agent_did: agent_did.to_owned(),
+        display_name: None,
         node: runtime_node.clone(),
         agent_identity: agent.clone(),
         configuration: gents_inference::resolved::ResolvedConfiguration::Static,
@@ -348,6 +349,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         max_invalid_tool_calls: gents_loop::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         max_request_retries: gents_documents::inference_defaults::DEFAULT_REQUEST_MAX_RETRIES,
+        request_workers: None,
         stream_batch_ms: 0,
         stream_liveness_timeout: Duration::from_secs(60),
         title_timeout: Duration::from_secs(gents_inference::resolved::DEFAULT_TITLE_TIMEOUT_SECS),
@@ -358,7 +360,7 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         skills: Vec::new(),
         oauth_pool: Vec::new(),
     });
-    let (dispatcher, _executor) = tokio::sync::mpsc::channel(1);
+    let (dispatcher, _executor) = gents_automation::triggers::request_queue::request_queue();
     let snapshot = Arc::new(ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
         placement_bodies: Default::default(),
@@ -386,7 +388,6 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         ))
         .collect(),
         agent_executor_capacities: Default::default(),
-        agent_executor_queue_capacities: Default::default(),
     });
     let readiness = gents_protocol::row::project_node_readiness_source(
         gents_protocol::row::NodeReadinessProcessState::Ready,

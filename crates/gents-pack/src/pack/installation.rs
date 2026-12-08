@@ -17,6 +17,8 @@ mod catalog;
 mod declared_access;
 mod dependencies;
 mod documents;
+#[cfg(test)]
+pub(crate) use documents::InstallationPause;
 mod host_roots;
 pub use host_roots::listed_root_agents;
 mod hosted;
@@ -33,11 +35,12 @@ pub use documents::{
     apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,
     assemble_document_graph_report, document_pack_schema_paths, hosted_document_graph,
     install_prepared_document_graph, install_prepared_document_graph_with_finality,
-    install_prepared_document_pack, installer_tool_root, plugin_data_unique_keys,
-    prepare_document_pack_archive, prepare_document_pack_archive_with_runtime,
-    prepare_document_pack_install, prepare_hosted_document_pack_archive,
-    tools_taking_installer_root, DependencyVariableOverrides, DocumentGraphPolicy,
-    HostedDocumentGraph, HostedPackPreparation, InstallTarget, InstallerRootAgent, PackGraphInputs,
+    install_prepared_document_pack, install_prepared_document_pack_with_options,
+    installer_tool_root, plugin_data_unique_keys, prepare_document_pack_archive,
+    prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
+    prepare_hosted_document_pack_archive, tools_taking_installer_root, DependencyVariableOverrides,
+    DocumentGraphGuard, DocumentGraphPolicy, DocumentPackInstallOptions, HostedDocumentGraph,
+    HostedPackPreparation, InstallTarget, InstallerRootAgent, PackGraphInputs,
     PluginReferenceUnresolved, PreparedDependency, PreparedDocumentPackInstall,
 };
 pub use hosted::{
@@ -387,9 +390,8 @@ async fn dependency_snapshot_in_txn(
 }
 
 impl InstalledDependencySnapshot {
-    fn config(&self, owner: &str) -> Result<PackConfig> {
+    fn config(&self) -> Result<PackConfig> {
         let mut bundle = serde_json::Map::new();
-        bundle.insert("node".into(), json!({"node_did": owner}));
         for ((collection, _), (_, value)) in &self.documents {
             let field = collection
                 .dir_name()
@@ -1309,6 +1311,20 @@ impl PackChangeError {
             refusal => refusal.into(),
         }
     }
+
+    /// This failure of a pack transaction whose plugins were staged, saying
+    /// what became of the stage: restored when the transaction was confirmed
+    /// `rejected`, left published otherwise.
+    pub(crate) fn after_plugin_stage(self, rejected: bool) -> Self {
+        match self {
+            Self::Other(error) => Self::Other(error.context(if rejected {
+                "pack document transaction was rejected; local plugin records were restored"
+            } else {
+                "pack document outcome was not confirmed; local plugins remain published"
+            })),
+            refusal => refusal,
+        }
+    }
 }
 
 impl From<gents_protocol::operations::pack::PackOperationError> for PackChangeError {
@@ -1334,7 +1350,7 @@ impl gents_store::config_client::TransactionFailure for PackChangeError {
         match self {
             Self::Edited { .. }
             | Self::Differing { .. }
-            | Self::Grant(GrantError::Ungranted { .. })
+            | Self::Grant(GrantError::Ungranted { .. } | GrantError::PrivilegedTools { .. })
             | Self::Slots(super::SlotBindingError::Unbound { .. })
             | Self::PluginReference(_)
             | Self::Hosted(_)

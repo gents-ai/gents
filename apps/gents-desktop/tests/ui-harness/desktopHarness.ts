@@ -1894,9 +1894,6 @@ export function createDesktopUiHarness(
     async readUxPluginSource() {
       throw new Error("UX plugin sources are unavailable in this fixture.");
     },
-    async callPackPlugin() {
-      throw new Error("Pack plugin calls are unavailable in this fixture.");
-    },
     async callUxData() {
       throw new Error("UX data calls are unavailable in this fixture.");
     },
@@ -2106,6 +2103,12 @@ export function createDesktopUiHarness(
     },
     async decideRuntimeAccess() {
       throw new Error("No device access request is selected.");
+    },
+    async recoverHome() {
+      throw new Error("This home is not shared with other devices.");
+    },
+    async homeRecoveryAvailable() {
+      return false;
     },
     async requestRuntimeAccess() {
       const request: ClientAccessRequestView = {
@@ -2550,6 +2553,7 @@ export function createDesktopUiHarness(
         enabled: document.enabled ?? true,
         isDefault: agentDid === deployment.node.defaultAgentDid,
         tags: document.tags ?? [],
+        requestWorkers: document.request_workers ?? null,
         createdAt: null,
       };
       deployment = {
@@ -3992,6 +3996,7 @@ function createDeployment(): DeploymentView {
         enabled: true,
         isDefault: true,
         tags: [],
+        requestWorkers: null,
         createdAt: STARTED_AT,
       },
       {
@@ -4005,6 +4010,7 @@ function createDeployment(): DeploymentView {
         enabled: true,
         isDefault: false,
         tags: [],
+        requestWorkers: null,
         createdAt: STARTED_AT,
       },
     ],

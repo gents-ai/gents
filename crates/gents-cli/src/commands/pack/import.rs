@@ -17,7 +17,11 @@ pub(crate) async fn import(args: PackImportArgs) -> Result<()> {
     let checkout;
     let (root, pin) = if is_git_url(&args.source) {
         checkout = tempfile::tempdir().context("creating a checkout directory")?;
-        let pin = clone(&args.source, checkout.path())?;
+        let url = args.source.clone();
+        let into = checkout.path().to_path_buf();
+        let pin = tokio::task::spawn_blocking(move || clone(&url, &into))
+            .await
+            .context("git clone task failed")??;
         (checkout.path().to_path_buf(), Some(pin))
     } else {
         (PathBuf::from(&args.source), None)
@@ -43,7 +47,6 @@ pub(crate) async fn import(args: PackImportArgs) -> Result<()> {
         &out,
         &name,
         &PackScaffoldArgs {
-            kind: None,
             namespace: args.namespace.clone(),
             template: Some(PackTemplate::Assets),
             language: None,
@@ -95,7 +98,7 @@ fn is_git_url(source: &str) -> bool {
 fn clone(url: &str, into: &Path) -> Result<String> {
     let status = gents_session::exec::native_spawn::status_std(
         std::process::Command::new("git")
-            .args(["clone", "--depth", "1", "--quiet", url])
+            .args(["clone", "--depth", "1", "--quiet", "--", url])
             .arg(into),
     )
     .context("running git clone")?;

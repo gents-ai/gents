@@ -51,8 +51,9 @@
 #                            to it (an allowed folder is read-only otherwise)
 # Every documents pack also gets the built-in checks: packs with agents declare
 # inference slots and author no inference documents, no task sets a goal
-# token budget, and each dependency is a sibling pack whose manifest matches
-# and is pre-stored in the install's home.
+# token budget, and each dependency is a pack whose manifest matches (the one
+# STARTER_BUNDLE_SOURCES names, or else a sibling directory) and is pre-stored
+# in the install's home.
 # Every variable the pack's config requires (`${VAR}`, or `${VAR:-}` so pack
 # check accepts it; not the GENTS_PACK_* values gents supplies) names an
 # operator path: the suite sets it to a scratch directory, and a runtime case
@@ -60,6 +61,9 @@
 # Scenarios (experiment.json) need a model endpoint and are not run here.
 #
 # Usage: core-packs/test-pack.sh <pack-dir>    GENTS overrides the gents binary.
+# STARTER_BUNDLE_SOURCES holds one tab-separated "<name> <kind> <directory>" line per pack
+# that is not a sibling directory; `make core-packs-test` sets it to the
+# starter bundle's resolved sources.
 set -euo pipefail
 
 [[ $# -eq 1 && -f "$1/manifest.json" ]] || {
@@ -94,8 +98,8 @@ trap cleanup EXIT
 
 namespace="$(jq -r '.namespace // "gents"' "$dir/manifest.json")"
 name="$(jq -r '.name' "$dir/manifest.json")"
-kind="$(jq -r '.kind' "$dir/manifest.json")"
-[[ "$kind" =~ ^(documents|assets|plugins)$ ]] || fail "kind is $kind, not documents, assets or plugins"
+has_documents="$(jq -r 'if .config != null then "true" else "false" end' "$dir/manifest.json")"
+has_plugins="$(jq -r 'if ((.plugins // []) | length) > 0 then "true" else "false" end' "$dir/manifest.json")"
 pack="$namespace/$name"
 failures=0
 
@@ -109,7 +113,16 @@ export_required() {
 }
 export_required "$work"
 
-pass() { printf 'ok    %s: %s\n' "$pack" "$1"; }
+# Prints the directory of the dependency pack named $1.
+dependency_dir() {
+  local name kind source
+  while IFS=$'\t' read -r name kind source; do
+    [[ "$name" != "$1" ]] || { printf '%s' "$source"; return; }
+  done <<<"${STARTER_BUNDLE_SOURCES:-}"
+  printf '%s' "$(dirname "$dir")/$1"
+}
+
+pass() { printf 'ok   %s: %s\n' "$pack" "$1"; }
 fail() {
   printf 'FAIL  %s: %s\n' "$pack" "$1" >&2
   failures=$((failures + 1))
@@ -135,7 +148,7 @@ by_agent_slot() {
 plugin_retirement_refused() {
   local dep manifests=("$dir/manifest.json")
   while read -r dep; do
-    manifests+=("$(dirname "$dir")/$dep/manifest.json")
+    manifests+=("$(dependency_dir "$dep")/manifest.json")
   done < <(jq -r '.dependencies // [] | .[] | split("/") | last' "$dir/manifest.json")
   jq -es 'map(.plugins // [] | length) | add > 0' "${manifests[@]}" >/dev/null \
     && grep -q 'plugin retirement requires a complete native configuration reference inventory' "$1"
@@ -202,8 +215,8 @@ fi
 show_document() {
   local doc="$work/show-document.json" names="$work/asset-names.txt" path
   [[ -f "$doc" ]] && { printf '%s' "$doc"; return; }
-  # A plugins pack has no configuration to show; its document's config is null.
-  if [[ "$kind" == "plugins" ]]; then
+  # A pack without config has no configuration to show; its document's config is null.
+  if [[ "$has_documents" != "true" ]]; then
     echo '{}' >"$work/show-config.json"
   else
     "$gents" config pack show "$dir" --config --home "$work/show" >"$work/show-config.json"
@@ -223,12 +236,12 @@ show_document() {
   printf '%s' "$doc"
 }
 
-# Pre-stores every dependency pack (a sibling directory) in <home>, so an
+# Pre-stores every dependency pack in <home>, so an
 # install resolves them offline from the home's pack store.
 store_dependencies() {
   local home="$1" dep
   while read -r dep; do
-    "$gents" config pack build "$(dirname "$dir")/$dep" --out "$work/dep-$dep.pack" >/dev/null \
+    "$gents" config pack build "$(dependency_dir "$dep")" --out "$work/dep-$dep.pack" >/dev/null \
       && "$gents" config pack fetch "$work/dep-$dep.pack" --store --home "$home" >/dev/null \
       || fail "could not pre-store dependency $dep"
   done < <(jq -r '.dependencies // [] | .[] | split("/") | last' "$dir/manifest.json")
@@ -237,7 +250,7 @@ store_dependencies() {
 # Checks every pack of a configuration kind must pass; one jq pass.
 builtin_checks() {
   local doc dep
-  [[ "$kind" == "documents" ]] || return 0
+  [[ "$has_documents" == "true" ]] || return 0
   doc="$(show_document)"
   jq -e '((.config.agents // []) | length == 0) or ((.manifest.inference_slots // []) | length > 0)' "$doc" >/dev/null \
     && pass "authored agents declare inference slots" || fail "authors agents without inference slots"
@@ -250,10 +263,10 @@ builtin_checks() {
     local ns=gents name="${dep##*/}"
     [[ "$dep" == */* ]] && ns="${dep%%/*}"
     if jq -e --arg ns "$ns" --arg name "$name" '.name == $name and (.namespace // "gents") == $ns' \
-      "$(dirname "$dir")/$name/manifest.json" >/dev/null 2>&1; then
-      pass "dependency $dep is a sibling pack"
+      "$(dependency_dir "$name")/manifest.json" >/dev/null 2>&1; then
+      pass "dependency $dep is a pack with that coordinate"
     else
-      fail "dependency $dep has no sibling pack directory with that coordinate"
+      fail "dependency $dep has no pack directory with that coordinate in STARTER_BUNDLE_SOURCES or beside this pack; run the suite through make core-packs-test"
     fi
   done < <(jq -r '.dependencies // [] | .[]' "$dir/manifest.json")
 }
@@ -268,13 +281,13 @@ fresh_home() {
 }
 
 # Prints one --inference-slot argument per line, binding every required slot the pack
-# and its dependencies (sibling gents packs) declare to <home>'s own profile.
+# and its dependencies declare to <home>'s own profile.
 slot_args() {
   local home="$1" profile dep slot manifests=("$dir/manifest.json")
   profile="$(jq -r '.inference_profile_id' "$home.json")"
   while read -r dep; do
-    manifests+=("$(dirname "$dir")/$dep/manifest.json")
-  done < <(jq -r '.dependencies // [] | .[]' "$dir/manifest.json")
+    manifests+=("$(dependency_dir "$dep")/manifest.json")
+  done < <(jq -r '.dependencies // [] | .[] | split("/") | last' "$dir/manifest.json")
   while read -r slot; do
     printf -- '--inference-slot\n%s=%s\n' "$slot" "$profile"
   done < <(jq -rs '[.[] | .inference_slots // [] | .[] | select(.optional != true) | .name] | unique | .[]' "${manifests[@]}")
@@ -333,25 +346,6 @@ config_apply_accepts() {
   else
     fail "$label: config apply refused the installed configuration: $(grep -E 'ERROR|Error' "$work/apply-$label.err" | tail -3 | tr '\n' ' ')"
   fi
-}
-
-# External service declarations use the canonical configuration owner; the
-# fixture endpoint is never contacted.
-register_services() {
-  local home="$1" root="$work/service-config"
-  jq -e '(.external_dependencies // []) | length > 0' "$dir/manifest.json" >/dev/null || return 0
-  "$gents" config export --home "$home" --root "$root" --force >/dev/null || return 1
-  jq --slurpfile manifest "$dir/manifest.json" '
-    .tool_service_registries = ((.tool_service_registries // []) +
-      [$manifest[0].external_dependencies[] | {
-        service_id: .service_id, display_name: .service_id,
-        description: "test registration", hostname: "localhost", lan_ip: "127.0.0.1",
-        mcp_port: 9, mcp_path: "/mcp", send_node_did: false, enabled: true
-      }])
-  ' "$root/pack_config.json" >"$root/config-next.json"
-  mv "$root/config-next.json" "$root/pack_config.json"
-  "$gents" config apply --home "$home" --root "$root" >"$work/register.json" 2>"$work/register.err" \
-    || { fail "install: could not register services: $(tail -1 "$work/register.err")"; return 1; }
 }
 
 install_assets() {
@@ -585,15 +579,15 @@ cases=("$dir"/tests/*.json)
 [[ ${#cases[@]} -gt 0 ]] || fail "has no tests/*.json cases"
 for case in "${cases[@]}"; do
   if jq -e '.install | has("documents")' "$case" >/dev/null 2>&1; then
-    [[ "$kind" == "documents" ]] || fail "$(basename "$case"): documents case in a $kind pack"
+    [[ "$has_documents" == "true" ]] || fail "$(basename "$case"): documents case in a pack without config"
     install_documents "$case"
   elif jq -e '.install | has("assets")' "$case" >/dev/null 2>&1; then
-    [[ "$kind" == "assets" ]] || fail "$(basename "$case"): assets case in a $kind pack"
+    [[ "$has_documents" != "true" && "$has_plugins" != "true" ]] || fail "$(basename "$case"): assets case in a pack with config or plugins"
     install_assets "$case"
   elif jq -e 'has("runtime")' "$case" >/dev/null; then
     runtime_case "$case"
   elif jq -e '.install | has("plugins")' "$case" >/dev/null; then
-    [[ "$kind" == "plugins" ]] || fail "$(basename "$case"): plugins case in a $kind pack"
+    [[ "$has_plugins" == "true" ]] || fail "$(basename "$case"): plugins case in a pack without plugins"
     install_plugins "$case"
   elif jq -e 'has("jq")' "$case" >/dev/null; then
     run_jq_case "$case"

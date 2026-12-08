@@ -5,9 +5,9 @@ import Proofs.Session.SessionFork
 
 namespace PromptAssembly.RequestContext
 
-deriving instance Lean.ToJson for Section, HistoryReader
+deriving instance Lean.ToJson for Section, HistoryReader, DisplayNameKind, IdentityPreamble
 
-attribute [conformance_function] sections keepsStoredContext
+attribute [conformance_function] sections keepsStoredContext identityPreamble
 
 end PromptAssembly.RequestContext
 
