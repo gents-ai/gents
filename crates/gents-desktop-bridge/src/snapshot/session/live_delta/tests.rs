@@ -105,6 +105,17 @@ fn generated_live_cursor_contract() {
     });
 }
 
+/// The empty-base decision is the Lean owner `ClientLiveDelta.startsFromEmpty`:
+/// a follower with no prior live text adopts the first cursor while the request
+/// is live, and needs the bounded read once it is finished.
+#[test]
+fn generated_empty_base_contract() {
+    gents_lean_vocab::families::client_live_delta_contracts_empty_base::replay(|i| {
+        let current = i.current.map(|v| v.to_string());
+        starts_from_empty(true, current.as_deref(), i.terminal)
+    });
+}
+
 #[test]
 fn observed_store_can_stay_payload_free_while_scoped_rows_produce_a_verified_suffix() {
     let mut rows = rows();
@@ -483,4 +494,207 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
     assert_eq!(terminal.outcome, "snapshotRequired");
     assert!(core.stores().snapshot(&node_did).output_segments.is_empty());
     Arc::new(core).shutdown().await.unwrap();
+}
+
+/// A follower that has never read this request has no cursor, no text and no
+/// request row in its own store. The first live update must reach it as a
+/// delta, with the cursor it adopts, not as a snapshot or a wrong patch.
+#[test]
+fn an_empty_base_starts_from_the_live_text_before_the_client_knows_the_session() {
+    let rows = rows();
+    let live = ClientStore::from_rows(rows.clone());
+    let live_cursor = cursor(&live);
+    let unknown = ClientStore::default();
+    let empty = LiveDeltaBase {
+        cursor: "",
+        content_byte_len: 0,
+        content_hash: &live_text_hash(""),
+        reasoning_byte_len: 0,
+        reasoning_hash: &live_text_hash(""),
+    };
+    let result = build_session_live_delta_from_store(
+        LiveDeltaStores {
+            request: &unknown,
+            store: &live,
+            revision: StoreProjectionRevision {
+                store_version: 900,
+                provenance_version: 1,
+                request_event_version: 1,
+            },
+        },
+        "session",
+        Some("node"),
+        "logical",
+        empty,
+    );
+    assert_eq!(result.outcome, "delta");
+    assert_eq!(result.live_cursor.as_deref(), Some(live_cursor.as_str()));
+    let patch = result.content.unwrap();
+    // From no text, the whole live text is the patch either way.
+    assert_eq!(patch.mode, "append");
+    assert_eq!(patch.value, "hello");
+    assert_eq!(patch.hash, live_text_hash("hello"));
+
+    // A request with no live text yet answers unchanged, never snapshotRequired.
+    let waiting = ClientStore::from_rows(ClientStoreRows {
+        requests: rows.requests.clone(),
+        ..Default::default()
+    });
+    let unchanged = build_session_live_delta_from_store(
+        LiveDeltaStores {
+            request: &unknown,
+            store: &waiting,
+            revision: StoreProjectionRevision {
+                store_version: 900,
+                provenance_version: 1,
+                request_event_version: 1,
+            },
+        },
+        "session",
+        Some("node"),
+        "logical",
+        LiveDeltaBase {
+            cursor: "",
+            content_byte_len: 0,
+            content_hash: &live_text_hash(""),
+            reasoning_byte_len: 0,
+            reasoning_hash: &live_text_hash(""),
+        },
+    );
+    assert_eq!(unchanged.outcome, "unchanged");
+    assert!(unchanged.live_cursor.is_none());
+
+    // A finished request keeps the snapshot path.
+    let mut completed = rows;
+    completed.requests[0].lifecycle_state = Some(RequestLifecycleState::Completed);
+    let finished = build_session_live_delta_from_store(
+        LiveDeltaStores {
+            request: &unknown,
+            store: &ClientStore::from_rows(completed),
+            revision: StoreProjectionRevision {
+                store_version: 900,
+                provenance_version: 1,
+                request_event_version: 1,
+            },
+        },
+        "session",
+        Some("node"),
+        "logical",
+        LiveDeltaBase {
+            cursor: "",
+            content_byte_len: 0,
+            content_hash: &live_text_hash(""),
+            reasoning_byte_len: 0,
+            reasoning_hash: &live_text_hash(""),
+        },
+    );
+    assert_eq!(finished.outcome, "snapshotRequired");
+}
+
+/// A cursor that is not the live text's still requires a snapshot, even when
+/// the content matches: the cursor is the continuity check.
+#[test]
+fn a_foreign_cursor_still_requires_a_snapshot() {
+    let rows = rows();
+    let store = ClientStore::from_rows(rows);
+    let foreign = LiveDeltaBase {
+        cursor: "some-other-cursor",
+        content_byte_len: 5,
+        content_hash: &live_text_hash("hello"),
+        reasoning_byte_len: 0,
+        reasoning_hash: &live_text_hash(""),
+    };
+    let result = build_session_live_delta_from_store(
+        LiveDeltaStores {
+            request: &store,
+            store: &store,
+            revision: StoreProjectionRevision {
+                store_version: 900,
+                provenance_version: 1,
+                request_event_version: 1,
+            },
+        },
+        "session",
+        Some("node"),
+        "logical",
+        foreign,
+    );
+    assert_eq!(result.outcome, "snapshotRequired");
+}
+
+/// Profile: the first live text for a follower that does not know the session,
+/// as a full session snapshot (before) versus a delta from an empty base
+/// (after). Run with `--ignored --nocapture`.
+#[test]
+#[ignore = "profile: reports measurements rather than asserting them"]
+fn first_live_text_profile() {
+    let mut rows = rows();
+    // A session with history, so a snapshot does real work.
+    for index in 0..200 {
+        rows.output_segments.push(segment(index + 1, " history"));
+    }
+    let store = ClientStore::from_rows(rows);
+    let empty_hash = live_text_hash("");
+    let empty = || LiveDeltaBase {
+        cursor: "",
+        content_byte_len: 0,
+        content_hash: &empty_hash,
+        reasoning_byte_len: 0,
+        reasoning_hash: &empty_hash,
+    };
+    let mut snapshot = Vec::new();
+    let mut delta = Vec::new();
+    for _ in 0..30 {
+        let started = std::time::Instant::now();
+        let _ = super::super::build_session_snapshot_from_store(&store, "session", Some("logical"));
+        snapshot.push(started.elapsed());
+        let started = std::time::Instant::now();
+        let _ = build_session_live_delta_from_store(
+            LiveDeltaStores {
+                request: &store,
+                store: &store,
+                revision: StoreProjectionRevision {
+                    store_version: 900,
+                    provenance_version: 1,
+                    request_event_version: 1,
+                },
+            },
+            "session",
+            Some("node"),
+            "logical",
+            empty(),
+        );
+        delta.push(started.elapsed());
+    }
+    snapshot.sort();
+    delta.sort();
+    let snapshot_json =
+        super::super::build_session_snapshot_from_store(&store, "session", Some("logical"))
+            .unwrap();
+    let snapshot_bytes = serde_json::to_vec(&snapshot_json).unwrap().len();
+    let delta_json = build_session_live_delta_from_store(
+        LiveDeltaStores {
+            request: &store,
+            store: &store,
+            revision: StoreProjectionRevision {
+                store_version: 900,
+                provenance_version: 1,
+                request_event_version: 1,
+            },
+        },
+        "session",
+        Some("node"),
+        "logical",
+        empty(),
+    );
+    let delta_bytes = serde_json::to_vec(&delta_json).unwrap().len();
+    println!(
+        "first_live_text snapshot p50={:?} p90={:?} delta p50={:?} p90={:?} \
+         snapshot_json={snapshot_bytes}B delta_json={delta_bytes}B segments={}",
+        snapshot[15],
+        snapshot[27],
+        delta[15],
+        delta[27],
+        store.output_segments.len()
+    );
 }

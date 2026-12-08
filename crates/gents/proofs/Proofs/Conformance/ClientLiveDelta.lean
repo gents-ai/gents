@@ -23,4 +23,17 @@ def cursor : Family CursorInput CursorOutput where
       [false, true].map fun terminal => { base, current, terminal }
   model := fun i => { accepted := ClientLiveDelta.accepts i.base i.current i.terminal }
 
+structure EmptyBaseInput where
+  current : Option Nat
+  terminal : Bool
+  deriving ToJson
+
+/-- Whether a follower with no prior live text adopts the cursor it is shown. -/
+@[conformance_family]
+def emptyBase : Family EmptyBaseInput Bool where
+  inputs :=
+    [none, some 0, some 1].flatMap fun current =>
+      [false, true].map fun terminal => { current, terminal }
+  model := fun i => ClientLiveDelta.startsFromEmpty true i.current i.terminal
+
 end Conformance.ClientLiveDeltaContracts
