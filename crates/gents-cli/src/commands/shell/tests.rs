@@ -1055,6 +1055,14 @@ fn open(shell: &Shell, session: &str) {
     });
 }
 
+/// The session's row of your message, sent as `request`.
+fn you(text: &str, item: &str, request: &str) -> ChatLine {
+    ChatLine {
+        request: Some(request.to_string()),
+        ..line(text, Tone::You, item)
+    }
+}
+
 fn send(tab: u64, session: Option<&str>, agent: &str, text: &str) -> Intent {
     Intent::Send {
         tab,
@@ -1474,6 +1482,16 @@ async fn a_given_prompt_is_sent_once_as_the_first_tabs_first_message() {
     assert!(matches!(applied[0], Update::Agents(_)), "{applied:?}");
     let sent = intended.try_recv().expect("the prompt goes out");
     assert!(intended.try_recv().is_err(), "the prompt goes out once");
+    let drawn = app.tabs[0]
+        .lines
+        .iter()
+        .map(|line| (line.text.as_str(), line.tone));
+    let drawn: Vec<_> = drawn.collect();
+    assert_eq!(
+        drawn,
+        [("hello", Tone::You), ("", Tone::Plain)],
+        "drawn before any update"
+    );
     assert!(
         matches!(&sent, Intent::Send { tab: 0, session: None, agent, text, .. }
             if *agent == did("b") && text == "hello"),
@@ -1493,7 +1511,8 @@ async fn a_given_prompt_is_sent_once_as_the_first_tabs_first_message() {
     node.text(&request, 0, MessageRole::User, "hello").await;
     shell.apply_through(&mut app, is_item).await;
 
-    assert_eq!(app.tabs[0].lines, [line("hello", Tone::You, "m0"), blank()]);
+    let said = you("hello", "m0", &request.request_id);
+    assert_eq!(app.tabs[0].lines, [said, blank()], "the row took its place");
 }
 
 #[tokio::test]
@@ -1552,11 +1571,11 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
     let opened = Update::Opened {
         session: "s1".to_string(),
         lines: vec![
-            line("hello", Tone::You, "m0"),
+            you("hello", "m0", "t1"),
             blank(),
             line("hi", Tone::Reply, "m1"),
             blank(),
-            line("and now?", Tone::You, "m2"),
+            you("and now?", "m2", "t2"),
             blank(),
         ],
     };
@@ -1982,7 +2001,7 @@ async fn opening_a_subagent_shows_it_and_streams_it() {
 
     let opened = Update::Opened {
         session: "c1".to_string(),
-        lines: vec![line("look into it", Tone::You, "m0"), blank()],
+        lines: vec![you("look into it", "m0", "c1-r2"), blank()],
     };
     assert_eq!(shell.next().await, turn("c1", "c1-r2"));
     assert_eq!(shell.next().await, opened);
@@ -2021,7 +2040,7 @@ async fn a_first_send_starts_a_session_then_a_turn() {
         "it queues after a running turn: the shell has no steer choice"
     );
     node.text(&request, 0, MessageRole::User, "hello").await;
-    let said = item(&session, line("hello", Tone::You, "m0"));
+    let said = item(&session, you("hello", "m0", &request.request_id));
     let read = shell.until(is_item).await;
     assert_eq!(read.last(), Some(&said));
 }

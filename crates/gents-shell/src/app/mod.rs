@@ -212,6 +212,8 @@ pub struct App {
     now: Option<Instant>,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
+    /// The messages this shell sent whose own line shows, while they may still fail.
+    pub(crate) sent: Vec<sent::Sent>,
     next_tab: u64,
     quit: bool,
 }
@@ -330,6 +332,7 @@ impl App {
             selection: None,
             now: None,
             clipboard: None,
+            sent: Vec::new(),
             next_tab: 0,
             quit: false,
         };
@@ -429,9 +432,11 @@ impl App {
             Update::StartFailed { tab, message } => self.start_failed(tab, message),
             Update::Item { session, line } => {
                 let file = self.selected_file();
+                self.observe(std::slice::from_ref(&line));
                 if let Some(tab) = self.showing(&session) {
                     tab.put(line);
                 }
+                self.settle();
                 self.keep_file_selected(file);
             }
             Update::Delta {
@@ -441,6 +446,7 @@ impl App {
                 tone,
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
+                self.replied(&turn, true);
                 if let Some(tab) = self.showing(&session) {
                     tab.turn = Some(turn);
                 }
@@ -590,13 +596,7 @@ impl App {
             first.starting = true;
             first.following = true;
             first.since = Some(Instant::now());
-            let intent = Intent::Send {
-                tab: first.id,
-                session: None,
-                agent: first.agent_id.clone(),
-                text,
-                request: uuid::Uuid::new_v4().to_string(),
-            };
+            let intent = self.compose(0, text);
             self.emit(intent);
         }
     }
@@ -676,12 +676,14 @@ impl App {
     }
 
     fn opened(&mut self, session: &str, lines: Vec<ChatLine>) {
+        self.observe(&lines);
         let Some(tab) = self.showing(session) else {
             return;
         };
         tab.reopen(lines);
         // The source tells the prompts again after each open.
         tab.prompts.clear();
+        self.settle();
         // Opening left an empty tab in input mode; a user who has acted since keeps their mode.
         let active = &self.tabs[self.active];
         let untouched = active.session.as_deref() == Some(session)
@@ -1434,14 +1436,11 @@ impl App {
         // A goal's first request is the runtime's, not a turn this connection started.
         tab.following = !matches!(sending, Sending::Goal);
         tab.since = tab.following.then(Instant::now);
+        tab.starting = tab.session.is_none();
+        tab.input.clear();
+        tab.scroll = 0;
         let intent = match sending {
-            Sending::Text => Intent::Send {
-                tab: id,
-                session,
-                agent,
-                text,
-                request: uuid::Uuid::new_v4().to_string(),
-            },
+            Sending::Text => self.compose(self.active, text),
             Sending::Skill(skill) => Intent::SendSkill {
                 tab: id,
                 session,
@@ -1456,9 +1455,6 @@ impl App {
                 objective: text,
             },
         };
-        tab.starting = tab.session.is_none();
-        tab.input.clear();
-        tab.scroll = 0;
         self.slash = None;
         self.emit(intent);
     }

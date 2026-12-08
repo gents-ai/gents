@@ -1,5 +1,10 @@
 use std::time::{Duration, Instant};
 
+use super::transcript::{blank, own_item, ChatLine};
+use super::App;
+use crate::sample::Tone;
+use crate::source::Intent;
+
 /// The client deadline of one send (Lean `ClientOptimisticSend.timeout`), the desktop's
 /// `CHAT_SEND_DEADLINE_MS`.
 pub const SEND_DEADLINE: Duration = Duration::from_secs(30);
@@ -127,6 +132,83 @@ impl Sent {
         if self.status == Status::Failed {
             self.status = Status::Confirmed;
         }
+    }
+}
+
+/// This shell's own line for the message it sends as `request`.
+fn own(request: &str, text: String) -> ChatLine {
+    ChatLine {
+        text,
+        tone: Tone::You,
+        item: Some(own_item(request)),
+        change: None,
+        under: None,
+        request: None,
+    }
+}
+
+impl App {
+    /// Lean `compose`: picks the message's identity and draws its own line last in tab `at`,
+    /// before the message leaves.
+    pub(super) fn compose(&mut self, at: usize, text: String) -> Intent {
+        let request = uuid::Uuid::new_v4().to_string();
+        let tab = &mut self.tabs[at];
+        tab.lines.extend([own(&request, text.clone()), blank()]);
+        let agent = tab.agent_id.clone();
+        let sent = Sent::compose(
+            request.clone(),
+            tab.id,
+            agent.clone(),
+            text.clone(),
+            Instant::now(),
+        );
+        self.sent.push(sent);
+        Intent::Send {
+            tab: tab.id,
+            session: tab.session.clone(),
+            agent,
+            text,
+            request,
+        }
+    }
+
+    /// Lean `receive`.
+    pub(super) fn replied(&mut self, request: &str, ok: bool) {
+        let sent = self.sent.iter_mut().find(|sent| sent.request == request);
+        if let Some(sent) = sent {
+            sent.reply(ok);
+            self.settle();
+        }
+    }
+
+    /// Lean `observe`: the session's `rows` hold these messages.
+    pub(super) fn observe(&mut self, rows: &[ChatLine]) {
+        let held = |sent: &&mut Sent| {
+            let request = Some(&sent.request);
+            rows.iter().any(|row| row.request.as_ref() == request)
+        };
+        self.sent.iter_mut().filter(held).for_each(Sent::observe);
+    }
+
+    /// Draws each sent message's own line as Lean `ownLine` says, and forgets the messages that
+    /// can no longer fail or whose own line is gone.
+    pub(super) fn settle(&mut self) {
+        let tabs = &mut self.tabs;
+        self.sent.retain(|sent| {
+            let Some(tab) = tabs.iter_mut().find(|tab| tab.id == sent.tab) else {
+                return false;
+            };
+            let Some(at) = tab.item_line(&own_item(&sent.request)) else {
+                return false;
+            };
+            match own_line(sent.status, false) {
+                Some(_) => tab.lines[at].text = sent.text.clone(),
+                None => {
+                    tab.lines.drain(at..(at + 2).min(tab.lines.len()));
+                }
+            }
+            sent.payload()
+        });
     }
 }
 

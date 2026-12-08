@@ -1,4 +1,4 @@
-use super::transcript::{blank, sample_chat, wrap};
+use super::transcript::{blank, own_item, sample_chat, wrap};
 use super::*;
 use crate::draw;
 use crate::draw::theme;
@@ -2650,33 +2650,101 @@ fn item(session: &str, line: ChatLine) -> Update {
     }
 }
 
+/// The tab's own line for the message the app sent as `request`.
+fn own(text: &str, request: &str) -> ChatLine {
+    said(text, Tone::You, &own_item(request))
+}
+
+/// The session's row of the message sent as `request`.
+fn row_of(text: &str, item: &str, request: &str) -> ChatLine {
+    ChatLine {
+        request: Some(request.to_string()),
+        ..said(text, Tone::You, item)
+    }
+}
+
 #[test]
-fn a_connected_tab_sends_an_intent_and_waits() {
+fn a_new_tab_draws_your_line_before_any_update_and_sends_it() {
     let (mut app, intents) = connected();
     type_text(&mut app, "hello");
     press(&mut app, "enter");
-    let sent = intents.try_recv().expect("an intent");
+    let sends = sent(&intents);
     assert!(
-        matches!(&sent, Intent::Send { session: None, text, .. } if text == "hello"),
-        "{sent:?}"
+        matches!(&sends[..], [Intent::Send { session: None, text, .. }] if text == "hello"),
+        "{sends:?}"
     );
-    assert!(app.tabs[0].lines.is_empty());
+    let request = request_of(&sends);
+    assert_eq!(app.tabs[0].session, None, "before Started");
+    assert_eq!(app.tabs[0].lines, [own("hello", &request), blank()]);
     assert!(app.tabs[0].input.is_empty());
 }
 
 #[test]
-fn started_binds_the_tab_and_items_follow() {
-    let (mut app, _intents) = connected();
+fn the_reply_keeps_your_line_and_its_row_takes_its_place() {
+    let (mut app, intents) = connected();
     type_text(&mut app, "hello");
     press(&mut app, "enter");
+    let request = request_of(&sent(&intents));
     let tab = app.tabs[0].id;
     app.apply(Update::Started {
         tab,
         session: "s1".to_string(),
     });
-    app.apply(item("s1", said("hello", Tone::You, "u1")));
+    app.apply(turn(&request));
+    assert_eq!(app.tabs[0].lines, [own("hello", &request), blank()]);
+    app.apply(item("s1", row_of("hello", "m0", &request)));
     assert_eq!(app.tabs[0].session.as_deref(), Some("s1"));
-    assert_eq!(app.tabs[0].lines, [said("hello", Tone::You, "u1"), blank()]);
+    assert_eq!(
+        app.tabs[0].lines,
+        [row_of("hello", "m0", &request), blank()]
+    );
+}
+
+#[test]
+fn two_sends_of_equal_text_keep_two_lines_each_replaced_by_its_own_row() {
+    let (mut app, intents) = connected();
+    app.tabs[0].session = Some("s1".to_string());
+    for _ in 0..2 {
+        type_text(&mut app, "hi");
+        press(&mut app, "enter");
+    }
+    let sends = sent(&intents);
+    let [first, second] = &sends[..] else {
+        panic!("two sends: {sends:?}");
+    };
+    let (first, second) = (
+        request_of(std::slice::from_ref(first)),
+        request_of(std::slice::from_ref(second)),
+    );
+    assert_ne!(first, second);
+    app.apply(item("s1", row_of("hi", "m1", &second)));
+    assert_eq!(
+        app.tabs[0].lines,
+        [
+            own("hi", &first),
+            blank(),
+            row_of("hi", "m1", &second),
+            blank()
+        ]
+    );
+}
+
+#[test]
+fn reopening_keeps_your_lines_the_session_has_not_published() {
+    let (mut app, intents) = connected();
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "next");
+    press(&mut app, "enter");
+    let request = request_of(&sent(&intents));
+    let earlier = said("earlier", Tone::Reply, "m0");
+    app.apply(Update::Opened {
+        session: "s1".to_string(),
+        lines: vec![earlier.clone(), blank()],
+    });
+    assert_eq!(
+        app.tabs[0].lines,
+        [earlier, blank(), own("next", &request), blank()]
+    );
 }
 
 #[test]

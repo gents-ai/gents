@@ -537,6 +537,10 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             objective: text,
             ..
         } => {
+            let request = match intent {
+                Intent::Send { request, .. } => Some(request.clone()),
+                _ => None,
+            };
             let mut updates = Vec::new();
             let session = match session {
                 Some(session) => session.clone(),
@@ -549,14 +553,18 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                     session
                 }
             };
-            for (text, tone) in [(text.as_str(), Tone::You), (SAMPLE_REPLY, Tone::Reply)] {
+            let lines = [
+                (text.as_str(), Tone::You, request),
+                (SAMPLE_REPLY, Tone::Reply, None),
+            ];
+            for (text, tone, request) in lines {
                 let line = ChatLine {
                     text: text.to_string(),
                     tone,
                     item: None,
                     change: None,
                     under: None,
-                    request: None,
+                    request,
                 };
                 updates.push(Update::Item {
                     session: session.clone(),

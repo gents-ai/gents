@@ -504,6 +504,11 @@ mod tests {
         Some(("working…".to_string(), Tone::Label))
     }
 
+    /// The last row of the tab's own lines: nothing shows after them.
+    fn lines_end(app: &App) -> Option<(String, Tone)> {
+        app.tabs[0].wrapped_rows(80).last().cloned()
+    }
+
     fn sent_hello() -> (App, Receiver<Intent>) {
         let (mut app, intended) = connected(Vim, 132, 36);
         app.agents = crate::sample::agents();
@@ -556,7 +561,7 @@ mod tests {
             session: "s1".to_string(),
             turn: "t1".to_string(),
         });
-        assert_eq!(last_row(&app), None);
+        assert_eq!(last_row(&app), lines_end(&app));
     }
 
     #[test]
@@ -567,7 +572,7 @@ mod tests {
             tab,
             message: "turn/start: the session is busy".to_string(),
         });
-        assert_eq!(last_row(&app), None);
+        assert_eq!(last_row(&app), lines_end(&app));
     }
 
     #[test]
