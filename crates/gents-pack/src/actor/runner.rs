@@ -16,11 +16,12 @@ use gents_store::local::pack_kv::{PackKvError, PackKvStore, PackKvWriteOp};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
+use super::rpc::{InboundActorCall, PackActorCallRouter, MAX_ACTOR_CALL_PAYLOAD_BYTES};
 use super::stream::{
     encode_frame, send_encoded_frame, PackStreamRouter, VerifiedPackFrame,
     PACK_STREAM_BULK_PROTOCOL, PACK_STREAM_PROTOCOL,
@@ -41,6 +42,7 @@ const MAX_PEER_SENDERS: usize = 256;
 const PEER_OUTBOX_MAX_BYTES: usize = 16 * 1024 * 1024;
 const P2P_SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const PEER_SENDER_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_PENDING_ACTOR_CALLS: usize = 128;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ActorError {
@@ -92,6 +94,19 @@ enum ActorRequest {
         #[serde(default)]
         fields: Map<String, Value>,
     },
+    CallReply {
+        call_id: String,
+        #[serde(default = "default_true")]
+        ok: bool,
+        #[serde(default)]
+        payload_b64: Option<String>,
+        #[serde(default)]
+        error: Option<String>,
+    },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +152,11 @@ enum ActorEvent {
     CollectionChanged {
         collection: String,
     },
+    Call {
+        call_id: String,
+        caller_did: String,
+        payload_b64: String,
+    },
     Shutdown,
 }
 
@@ -156,6 +176,8 @@ struct ActorContext {
     kv: Option<PackKvStore>,
     stream_rx: Option<mpsc::Receiver<VerifiedPackFrame>>,
     collection_rx: Option<mpsc::Receiver<String>>,
+    call_rx: Option<mpsc::Receiver<InboundActorCall>>,
+    pending_calls: RapidHashMap<String, oneshot::Sender<Result<Vec<u8>, String>>>,
     peer_senders: RapidHashMap<(String, bool), mpsc::Sender<OutboundPeerFrame>>,
     peer_sender_tasks: JoinSet<()>,
     peer_outbox_bytes: Arc<Semaphore>,
@@ -278,6 +300,12 @@ impl ActorContext {
                 self.handle_doc_mutate(action, &collection, doc_id.as_deref(), &fields)
                     .await
             }
+            ActorRequest::CallReply {
+                call_id,
+                ok,
+                payload_b64,
+                error,
+            } => self.handle_call_reply(&call_id, ok, payload_b64.as_deref(), error),
         }
     }
 
@@ -329,9 +357,70 @@ impl ActorContext {
                     None => std::future::pending().await,
                 }
             } => ActorEvent::CollectionChanged { collection },
+            Some(inbound) = async {
+                match self.call_rx.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                self.pending_calls.retain(|_, tx| !tx.is_closed());
+                if self.pending_calls.len() >= MAX_PENDING_ACTOR_CALLS {
+                    let _ = inbound
+                        .reply
+                        .send(Err("actor has too many in-flight calls".to_owned()));
+                    ActorEvent::Tick { now_ms: now_ms() }
+                } else {
+                    let call_id = inbound.call_id;
+                    self.pending_calls.insert(call_id.clone(), inbound.reply);
+                    ActorEvent::Call {
+                        call_id,
+                        caller_did: inbound.caller_did,
+                        payload_b64: B64.encode(&inbound.payload),
+                    }
+                }
+            }
             () = &mut sleep => ActorEvent::Tick { now_ms: now_ms() },
         };
         ok_json(json!({ "ok": true, "event": event }))
+    }
+
+    fn handle_call_reply(
+        &mut self,
+        call_id: &str,
+        ok: bool,
+        payload_b64: Option<&str>,
+        error: Option<String>,
+    ) -> Vec<u8> {
+        let Some(reply_tx) = self.pending_calls.remove(call_id) else {
+            return err_json(format!("unknown or already replied call_id `{call_id}`"));
+        };
+        if ok {
+            let payload = match payload_b64 {
+                Some(b64) => match decode_b64(b64, "payload_b64") {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        let _ = reply_tx.send(Err(e.clone()));
+                        return err_json(e);
+                    }
+                },
+                None => Vec::new(),
+            };
+            if payload.len() > MAX_ACTOR_CALL_PAYLOAD_BYTES {
+                let msg = format!(
+                    "actor call reply exceeds max size ({} bytes > {} bytes)",
+                    payload.len(),
+                    MAX_ACTOR_CALL_PAYLOAD_BYTES
+                );
+                let _ = reply_tx.send(Err(msg.clone()));
+                return err_json(msg);
+            }
+            let _ = reply_tx.send(Ok(payload));
+        } else {
+            let _ = reply_tx.send(Err(
+                error.unwrap_or_else(|| "actor rejected call".to_owned())
+            ));
+        }
+        ok_json(json!({ "ok": true }))
     }
 
     async fn handle_kv_get(&self, key_b64: &str) -> Vec<u8> {
@@ -746,6 +835,7 @@ fn spawn_collection_bridge(
 pub async fn run_actor(
     node: Arc<defra_node::Node>,
     router: Option<Arc<PackStreamRouter>>,
+    call_router: Option<Arc<PackActorCallRouter>>,
     record: InstalledPlugin,
     afb_bytes: Vec<u8>,
     cancel: CancellationToken,
@@ -783,6 +873,18 @@ pub async fn run_actor(
     };
     let collection_rx =
         spawn_collection_bridge(&node, &actor.watch_collections, cancel.child_token());
+    let (call_rx, _call_guard) = if actor.accept_calls {
+        match call_router.as_ref() {
+            Some(call_router) => {
+                let (rx, guard) =
+                    call_router.register(pack_id.clone(), record.owner_pack_coordinate.clone());
+                (Some(rx), Some(guard))
+            }
+            None => (None, None),
+        }
+    } else {
+        (None, None)
+    };
 
     let access = match node.node_identity_did() {
         Some(raw) => Some(ConfigAccess::local_as(
@@ -845,6 +947,8 @@ pub async fn run_actor(
         kv,
         stream_rx,
         collection_rx,
+        call_rx,
+        pending_calls: RapidHashMap::new(),
         peer_senders: RapidHashMap::new(),
         peer_sender_tasks: JoinSet::new(),
         peer_outbox_bytes: Arc::new(Semaphore::new(PEER_OUTBOX_MAX_BYTES)),
@@ -866,6 +970,7 @@ pub async fn run_actor(
         }
     }
     drop(calls_rx);
+    ctx.pending_calls.clear();
     ctx.peer_senders.clear();
     if cancel.is_cancelled() {
         while ctx.peer_sender_tasks.join_next().await.is_some() {}

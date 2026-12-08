@@ -1,5 +1,6 @@
 //! Background WASM pack actor supervision, P2P stream demuxing, and Lean-conformed admission.
 
+pub mod rpc;
 pub mod runner;
 pub mod stream;
 
@@ -15,6 +16,12 @@ use tracing::{debug, info, warn};
 
 use crate::plugin::store::{list_records, read_bytes, InstalledPlugin};
 
+pub use rpc::{
+    decode_actor_payload_b64, encode_actor_payload_b64, route_sibling_actor_call, ActorCallError,
+    ActorCallRegistrationGuard, ActorCallRouteAction, InboundActorCall, PackActorCallRouter,
+    SiblingActorCall, ACTOR_CALL_INBOX_CAPACITY, DEFAULT_ACTOR_CALL_TIMEOUT,
+    MAX_ACTOR_CALL_PAYLOAD_BYTES,
+};
 pub use runner::{run_actor, ActorError};
 pub use stream::{
     encode_frame, route_inbound_stream, send_frame, PackStreamError, PackStreamRouter,
@@ -40,13 +47,22 @@ pub async fn run_pack_actor_supervisor(
     if let Some(ref router) = router {
         router.attach_node(&node);
     }
+    let call_router = node_extension::attached::<PackActorCallRouter>(&node);
 
     let mut running: RapidHashMap<String, RunningActor> = RapidHashMap::new();
     let mut ticker = tokio::time::interval(RECONCILE_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     loop {
-        reconcile_once(&node, router.as_ref(), &plugin_home, &cancel, &mut running).await;
+        reconcile_once(
+            &node,
+            router.as_ref(),
+            call_router.as_ref(),
+            &plugin_home,
+            &cancel,
+            &mut running,
+        )
+        .await;
         tokio::select! {
             () = cancel.cancelled() => break,
             _ = ticker.tick() => {}
@@ -70,6 +86,7 @@ pub async fn run_pack_actor_supervisor(
 async fn reconcile_once(
     node: &Arc<defra_node::Node>,
     router: Option<&Arc<PackStreamRouter>>,
+    call_router: Option<&Arc<PackActorCallRouter>>,
     plugin_home: &Path,
     parent_cancel: &CancellationToken,
     running: &mut RapidHashMap<String, RunningActor>,
@@ -138,10 +155,11 @@ async fn reconcile_once(
         let handle = tokio::spawn({
             let node = Arc::clone(node);
             let router = router.cloned();
+            let call_router = call_router.cloned();
             let cancel = actor_cancel.clone();
             let digest_id = pack_id.clone();
             async move {
-                if let Err(err) = run_actor(node, router, rec, bytes, cancel).await {
+                if let Err(err) = run_actor(node, router, call_router, rec, bytes, cancel).await {
                     warn!(actor = %digest_id, %err, "background WASM pack actor returned error");
                 }
             }
@@ -200,6 +218,20 @@ mod tests {
         });
     }
 
+    #[test]
+    fn route_sibling_actor_call_conforms_to_lean() {
+        gents_lean_vocab::families::pack_plugin_actor_route_sibling_actor_call::replay::<
+            ActorCallRouteAction,
+        >(|i| {
+            route_sibling_actor_call(
+                i.target_declared,
+                i.same_owner_pack,
+                i.actor_running,
+                i.inbox_has_capacity,
+            )
+        });
+    }
+
     #[tokio::test]
     async fn wasm_actor_persists_kv_and_shuts_down_cleanly() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -252,6 +284,7 @@ mod tests {
                     local_kv: true,
                     p2p_protocols: Vec::new(),
                     watch_collections: Vec::new(),
+                    accept_calls: false,
                     tick_ms: Some(25),
                 }),
                 ..PackPlugin::default()
@@ -270,9 +303,16 @@ mod tests {
         record.declaration.validate().expect("valid actor manifest");
 
         let cancel = CancellationToken::new();
-        run_actor(Arc::clone(&store.node), None, record, afb_bytes, cancel)
-            .await
-            .expect("actor ran cleanly");
+        run_actor(
+            Arc::clone(&store.node),
+            None,
+            None,
+            record,
+            afb_bytes,
+            cancel,
+        )
+        .await
+        .expect("actor ran cleanly");
 
         let kv = PackKvStore::for_pack(&store.node, "gents", "test_actor").expect("kv");
         assert_eq!(kv.get(b"k1").await.expect("get"), Some(b"v1".to_vec()));
@@ -443,6 +483,7 @@ mod tests {
                     local_kv: true,
                     p2p_protocols: vec!["raft/v1".into()],
                     watch_collections: Vec::new(),
+                    accept_calls: false,
                     tick_ms: Some(50),
                 }),
                 ..PackPlugin::default()
@@ -468,7 +509,15 @@ mod tests {
         let rec_b = make_record();
         let cancel_b_child = cancel_b.clone();
         let handle_b = tokio::spawn(async move {
-            run_actor(node_b_arc, Some(router_b_arc), rec_b, afb_b, cancel_b_child).await
+            run_actor(
+                node_b_arc,
+                Some(router_b_arc),
+                None,
+                rec_b,
+                afb_b,
+                cancel_b_child,
+            )
+            .await
         });
 
         // Wait deterministically for Node B's actor to bind its inbox on router_b (no sleep!).
@@ -480,6 +529,7 @@ mod tests {
         run_actor(
             Arc::clone(&store_a.node),
             Some(Arc::clone(&router_a)),
+            None,
             make_record(),
             afb_a,
             CancellationToken::new(),
@@ -632,6 +682,7 @@ mod tests {
                     local_kv: false,
                     p2p_protocols: vec!["raft/v1".into()],
                     watch_collections: Vec::new(),
+                    accept_calls: false,
                     tick_ms: Some(50),
                 }),
                 ..PackPlugin::default()
@@ -655,6 +706,7 @@ mod tests {
             run_actor(
                 Arc::clone(&store_a.node),
                 Some(Arc::clone(&router_a)),
+                None,
                 record_a,
                 afb_a,
                 cancel_a.clone(),
@@ -747,6 +799,7 @@ mod tests {
                     local_kv: true,
                     p2p_protocols: Vec::new(),
                     watch_collections: Vec::new(),
+                    accept_calls: false,
                     tick_ms: Some(50),
                 }),
                 ..PackPlugin::default()
@@ -766,6 +819,7 @@ mod tests {
         run_actor(
             Arc::clone(&store.node),
             None,
+            None,
             record,
             build_plugin_afb(&wat),
             CancellationToken::new(),
@@ -780,6 +834,152 @@ mod tests {
             "long-lived actor must replenish fuel across host calls instead of trapping OutOfFuel"
         );
         drop(kv);
+        store.node.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn wasm_actor_handles_sibling_call_and_enforces_pack_isolation() {
+        use gents_store::test_support::STALL_CEILING;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = TestStore::open_at(dir.path(), None, Extensions::none())
+            .await
+            .expect("open store");
+        let call_router = PackActorCallRouter::new();
+
+        // WAT guest: waits for one `ActorEvent::Call` via `next_event`, replies with
+        // `"pong"` (`cG9uZw==`) for `call-1`, and exits cleanly.
+        let next_req = r#"{"op":"next_event","timeout_ms":5000}"#;
+        let reply_req =
+            r#"{"op":"call_reply","call_id":"call-1","ok":true,"payload_b64":"cG9uZw=="}"#;
+        let wat = format!(
+            r#"(module
+                (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
+                (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
+                (memory (export "memory") 2)
+                (data (i32.const 1024) "{next_esc}")
+                (data (i32.const 2048) "{reply_esc}")
+                (func (export "_start")
+                    (drop (call $host_call (i32.const 1024) (i32.const {next_len})))
+                    (drop (call $read_result (i32.const 4096) (i32.const 4096)))
+                    (drop (call $host_call (i32.const 2048) (i32.const {reply_len})))
+                )
+            )"#,
+            next_esc = next_req.replace('"', "\\\""),
+            next_len = next_req.len(),
+            reply_esc = reply_req.replace('"', "\\\""),
+            reply_len = reply_req.len(),
+        );
+
+        let record = InstalledPlugin {
+            namespace: "gents".into(),
+            name: "echo_actor".into(),
+            version: "0.1.0".into(),
+            digest: "3".repeat(64),
+            language: "rust".into(),
+            declaration: PackPlugin {
+                name: "echo_actor".into(),
+                description: "accept_calls test actor".into(),
+                artifact: "plugins/echo_actor.afb".into(),
+                language: "rust".into(),
+                input_schema: json!({"type": "object"}),
+                host_imports: vec![HostImport::HostCall],
+                actor: Some(PluginActorDeclaration {
+                    local_kv: false,
+                    p2p_protocols: Vec::new(),
+                    watch_collections: Vec::new(),
+                    accept_calls: true,
+                    tick_ms: None,
+                }),
+                ..PackPlugin::default()
+            },
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: Some("gents/raft".into()),
+            owner_pack_digest: None,
+            model_binding: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+            gents_version: None,
+            install_variables: Default::default(),
+        };
+        record
+            .declaration
+            .validate()
+            .expect("valid accept_calls-only actor");
+
+        let handle = tokio::spawn({
+            let node = Arc::clone(&store.node);
+            let router = Arc::clone(&call_router);
+            let afb = build_plugin_afb(&wat);
+            async move {
+                run_actor(
+                    node,
+                    None,
+                    Some(router),
+                    record,
+                    afb,
+                    CancellationToken::new(),
+                )
+                .await
+            }
+        });
+
+        while !call_router.has_actor("gents/echo_actor") {
+            tokio::task::yield_now().await;
+        }
+
+        // Cross-pack caller is rejected fail-closed.
+        let cross_pack = call_router
+            .call(SiblingActorCall {
+                target_name: "echo_actor",
+                target_coordinate: "gents/echo_actor",
+                caller_allowed_targets: &["echo_actor".to_owned()],
+                caller_owner_pack: Some("gents/other_pack"),
+                caller_did: "did:key:caller",
+                payload: b"ping".to_vec(),
+                timeout: STALL_CEILING,
+            })
+            .await;
+        assert!(matches!(
+            cross_pack,
+            Err(ActorCallError::DifferentOwnerPack { .. })
+        ));
+
+        // Undeclared target is rejected fail-closed.
+        let undeclared = call_router
+            .call(SiblingActorCall {
+                target_name: "echo_actor",
+                target_coordinate: "gents/echo_actor",
+                caller_allowed_targets: &[],
+                caller_owner_pack: Some("gents/raft"),
+                caller_did: "did:key:caller",
+                payload: b"ping".to_vec(),
+                timeout: STALL_CEILING,
+            })
+            .await;
+        assert!(matches!(
+            undeclared,
+            Err(ActorCallError::UndeclaredTarget { .. })
+        ));
+
+        // Authorized same-pack sibling call succeeds and receives `"pong"`.
+        let reply = call_router
+            .call(SiblingActorCall {
+                target_name: "echo_actor",
+                target_coordinate: "gents/echo_actor",
+                caller_allowed_targets: &["echo_actor".to_owned()],
+                caller_owner_pack: Some("gents/raft"),
+                caller_did: "did:key:caller",
+                payload: b"ping".to_vec(),
+                timeout: STALL_CEILING,
+            })
+            .await
+            .expect("same-pack sibling actor call must succeed");
+        assert_eq!(reply, b"pong");
+
+        handle.await.expect("actor join").expect("actor ran");
         store.node.shutdown().await.expect("shutdown");
     }
 }
