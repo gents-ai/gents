@@ -2,7 +2,8 @@
 
 /**
  * One conversation holds the microphone and speaker together: `open` starts
- * both, `speak` queues speech behind what is already queued, `hush` drops
- * every queued sample at once, and `close` releases both devices.
+ * both, `speak` queues speech behind what is already queued, `pause` fades
+ * playback out and keeps the queue, `resume` plays on from where it paused,
+ * `hush` drops every queued sample at once, and `close` releases both devices.
  */
-export type MediaOperation = { "command": "hello", version: number, } | { "command": "open", token: string, captureRate: number, playbackRate: number, echoCancellation: boolean, } | { "command": "speak", utterance: string, pcm: string, end: boolean, } | { "command": "hush", } | { "command": "close", };
+export type MediaOperation = { "command": "hello", version: number, } | { "command": "open", token: string, captureRate: number, playbackRate: number, echoCancellation: boolean, } | { "command": "speak", utterance: string, pcm: string, end: boolean, } | { "command": "pause", } | { "command": "resume", } | { "command": "hush", } | { "command": "close", };

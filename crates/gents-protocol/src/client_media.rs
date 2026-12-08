@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Wire and payload bounds for one media message, limiting transport memory and
 /// the amount of audio a host must buffer and process per request.
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
@@ -23,8 +23,9 @@ pub struct MediaCall {
 }
 
 /// One conversation holds the microphone and speaker together: `open` starts
-/// both, `speak` queues speech behind what is already queued, `hush` drops
-/// every queued sample at once, and `close` releases both devices.
+/// both, `speak` queues speech behind what is already queued, `pause` fades
+/// playback out and keeps the queue, `resume` plays on from where it paused,
+/// `hush` drops every queued sample at once, and `close` releases both devices.
 #[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(tag = "command", rename_all = "camelCase")]
@@ -49,6 +50,8 @@ pub enum MediaOperation {
         pcm: String,
         end: bool,
     },
+    Pause {},
+    Resume {},
     Hush {},
     Close {},
 }
