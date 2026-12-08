@@ -30,6 +30,8 @@ mod session_history_discovery;
 mod sessions;
 #[path = "stream_processor.rs"]
 mod stream_processor;
+#[path = "transcript_stub_recovery.rs"]
+mod transcript_stub_recovery;
 #[path = "wait_settlement.rs"]
 mod wait_settlement;
 #[cfg(target_os = "macos")]

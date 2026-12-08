@@ -27,6 +27,8 @@ mod plaintext_reasoning_replay;
 mod provider_fixture_redaction;
 #[path = "e2e_runtime/rendered_request_capture.rs"]
 mod rendered_request_capture;
+#[path = "e2e_runtime/request_id_survives_stubbing.rs"]
+mod request_id_survives_stubbing;
 #[path = "e2e_runtime/runtime_observability.rs"]
 mod runtime_observability;
 #[path = "e2e_runtime/schedule_snapshot_reconcile.rs"]
