@@ -115,7 +115,9 @@ pub(crate) fn administer_outcome(
         Err(vera_embedded::Error::Host(HostError::AdministrationRefused(_))) => {
             AdministerOutcome::Refused
         }
-        Err(vera_embedded::Error::Host(HostError::Administration(_))) => AdministerOutcome::Unanswered,
+        Err(vera_embedded::Error::Host(HostError::Administration(_))) => {
+            AdministerOutcome::Unanswered
+        }
         Err(_) => AdministerOutcome::Stopped,
     }
 }

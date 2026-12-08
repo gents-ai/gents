@@ -50,7 +50,10 @@ fn a_nodes_answer_is_read_as_what_the_request_may_have_done() {
             Err(HostError::Administration("no receipt".into()).into()),
             AdministerOutcome::Unanswered,
         ),
-        (Err(HostError::NotRunning.into()), AdministerOutcome::Stopped),
+        (
+            Err(HostError::NotRunning.into()),
+            AdministerOutcome::Stopped,
+        ),
     ] {
         assert_eq!(administer_outcome(&answer), outcome);
     }

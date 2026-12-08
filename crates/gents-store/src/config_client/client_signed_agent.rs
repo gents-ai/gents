@@ -561,14 +561,9 @@ pub(super) async fn execute_batch(
         let query = query::QueryRequest::new(single_mutation)
             .with_variables(serde_json::json!({ "input": input }));
         let exec_fut = tokio::time::timeout(Duration::from_secs(90), async {
-            defra_http::client_signed::execute_with_socket(
-                socket,
-                query,
-                Some(txn_id),
-                &mut graph,
-            )
-            .await
-            .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
+            defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
+                .await
+                .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
         });
 
         let response = if idx + 1 < total {
@@ -661,14 +656,9 @@ pub(super) async fn execute(
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
-        defra_http::client_signed::execute_with_socket(
-            socket,
-            query,
-            Some(txn_id),
-            &mut graph,
-        )
-        .await
-        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
+        defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
+            .await
+            .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentTimeout)??;
@@ -745,14 +735,9 @@ pub(super) async fn execute_update(
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
-        defra_http::client_signed::execute_with_socket(
-            socket,
-            query,
-            Some(txn_id),
-            &mut graph,
-        )
-        .await
-        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
+        defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
+            .await
+            .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentTimeout)??;
@@ -809,14 +794,9 @@ pub(super) async fn execute_delete(
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
-        defra_http::client_signed::execute_with_socket(
-            socket,
-            query,
-            Some(txn_id),
-            &mut graph,
-        )
-        .await
-        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
+        defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
+            .await
+            .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
     })
     .await
     .map_err(ConfigClientError::ClientAgentTimeout)??;

@@ -191,9 +191,11 @@ impl Keyring for WorkerKeyring {
 
 pub(super) fn deployment_differs(error: &defra_node::Error) -> Option<&'static str> {
     match error {
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(vera_embedded::HostError::Start(
-            vera_node::EmbedError::Deployment(vera_node::SoloError::Mismatch(what)),
-        ))) => Some(what),
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(
+            vera_embedded::HostError::Start(vera_node::EmbedError::Deployment(
+                vera_node::SoloError::Mismatch(what),
+            )),
+        )) => Some(what),
         _ => None,
     }
 }
@@ -384,11 +386,15 @@ pub(super) fn set_outcome(error: &defra_node::Error) -> super::device_sync::SetO
     use super::device_sync::SetOutcome;
     use vera_embedded::{DeviceRefusal, HostError};
     match error {
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::DevicesElapsed(_))) => SetOutcome::Elapsed,
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(DeviceRefusal::Stopped))) => {
-            SetOutcome::Stopped
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::DevicesElapsed(
+            _,
+        ))) => SetOutcome::Elapsed,
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(
+            DeviceRefusal::Stopped,
+        ))) => SetOutcome::Stopped,
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(_))) => {
+            SetOutcome::Refused
         }
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(_))) => SetOutcome::Refused,
         _ => SetOutcome::Stopped,
     }
 }
@@ -398,13 +404,17 @@ pub(super) fn devices_refused(error: defra_node::Error) -> super::DocumentAcpErr
     use super::DocumentAcpError;
     use vera_embedded::{DeviceRefusal, HostError};
     match error {
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(refusal))) => match refusal {
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(
+            refusal,
+        ))) => match refusal {
             DeviceRefusal::Capacity { .. } => DocumentAcpError::TooManyDevices,
             DeviceRefusal::Holder(_) | DeviceRefusal::Successor(_) => DocumentAcpError::HomeMoving,
             DeviceRefusal::Stopped => DocumentAcpError::HomeStopped,
             refusal => DocumentAcpError::NotPaired(Box::new(HostError::Devices(refusal))),
         },
-        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::NotRunning)) => DocumentAcpError::HomeStopped,
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::NotRunning)) => {
+            DocumentAcpError::HomeStopped
+        }
         error => DocumentAcpError::NotPaired(Box::new(error)),
     }
 }

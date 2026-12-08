@@ -363,10 +363,9 @@ pub async fn prepare_pack_evidence_from_history(
                 tokio::task::spawn_blocking(move || {
                     let response: query::QueryResponse = serde_json::from_value(history)
                         .map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-                    db::stream::signing::update::snapshot_from_response(&doc_id, &response)
-                        .map_err(|source| {
-                            ConfigClientError::ClientSignedSnapshotHistory(Box::new(source))
-                        })
+                    db::stream::signing::update::snapshot_from_response(&doc_id, &response).map_err(
+                        |source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)),
+                    )
                 })
                 .await??,
             )

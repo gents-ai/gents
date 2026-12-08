@@ -203,8 +203,7 @@ async fn user_signed_node(
     )
     .with_variables(json!({"input": input}));
     let response =
-        defra_http::client_signed::execute_with_socket(socket, query, None, &mut graph)
-            .await?;
+        defra_http::client_signed::execute_with_socket(socket, query, None, &mut graph).await?;
     gents_store::graphql::created_doc_id(&serde_json::to_value(response)?, "Node")
         .map_err(Into::into)
 }
