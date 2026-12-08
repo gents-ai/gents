@@ -1633,7 +1633,9 @@ pub fn atomic_write_with_mode(
     };
     let mut prefix = file_name.to_os_string();
     prefix.push(".incoming.");
-    let mut temporary = tempfile::Builder::new().prefix(&prefix).tempfile_in(parent)?;
+    let mut temporary = tempfile::Builder::new()
+        .prefix(&prefix)
+        .tempfile_in(parent)?;
     use std::io::Write as _;
     temporary.write_all(contents)?;
     #[cfg(unix)]

@@ -74,7 +74,10 @@ impl ClientRuntime {
                             .copied();
                         if previous.is_none_or(|last| last.due_at() <= now) {
                             if previous.is_none()
-                                && saved == Some(gents_protocol::client_access::ClientAccessState::Approved)
+                                && saved
+                                    == Some(
+                                        gents_protocol::client_access::ClientAccessState::Approved,
+                                    )
                                 && status == Some(RuntimeConnectionStatus::Refused)
                             {
                                 core.request_runtime_reconnect(Some(&connection.node_did))

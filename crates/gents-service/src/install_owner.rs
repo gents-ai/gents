@@ -638,7 +638,10 @@ mod tests {
     fn corrupt_or_truncated_json_is_unreadable() {
         let (_root, home, copy) = desktop_fixture();
         let text = marker_json(&sample_marker(&home, &copy));
-        assert_eq!(parse_marker(&text[..text.len() / 2]), MarkerRead::Unreadable);
+        assert_eq!(
+            parse_marker(&text[..text.len() / 2]),
+            MarkerRead::Unreadable
+        );
         assert_eq!(parse_marker("not json at all"), MarkerRead::Unreadable);
         assert_eq!(parse_marker(""), MarkerRead::Unreadable);
         assert_eq!(parse_marker("[1, 2, 3]"), MarkerRead::Unreadable);
