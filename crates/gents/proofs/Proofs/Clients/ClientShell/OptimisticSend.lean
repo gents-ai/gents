@@ -1,7 +1,7 @@
 import Lean
 
 /-!
-Desktop chat submission: a standard optimistic send.
+Desktop and terminal shell chat submission: a standard optimistic send.
 
 The client picks the request identity when the person sends, shows the
 message as pending at once and keeps its payload. It sends one signed create.
@@ -33,7 +33,10 @@ Code owners of each action:
   deadline with the kept payload (`ChatDraft.pendingUntil`), so every window
   derives the same status from the shared draft and a closed or crashed
   window's send also fails at its deadline. A window's in-memory state never
-  decides the status.
+  decides the status. The terminal shell's deadline is `SEND_DEADLINE`
+  (`gents-shell` `app::sent`), held in memory with its send: one shell is the
+  only view of its sends, and its own lines end with it, so no other view
+  derives their status.
 * `receive true` marks the message confirmed before the view applies the
   reply; a failure to update the view is reported as such and never shows a
   confirmed message as failed.
@@ -64,6 +67,12 @@ Decisions (#3538, user):
 TLA `ClientSubmissionContention` checks the same flow with the runtime's
 conflict rebuild, and its REDs show that a retry under a fresh identity
 duplicates the turn and that a failed message without its payload is stuck.
+
+The terminal shell keeps each message as an `app::sent::Sent` and draws its
+own line (`ownLine`) until the session's row of the same identity takes its
+place (`land` is `Tab::put`, `reopen` is `Tab::reopen`); `working` decides
+whether its tab shows the agent working. TLA `ShellOptimisticLine` checks the
+shell's interleavings with its source and the runtime.
 -/
 
 namespace ClientOptimisticSend
@@ -849,9 +858,9 @@ def land (lines : List Line) (line : Line) : List Line :=
   else
     lines.take (waitingFrom lines) ++ line :: lines.drop (waitingFrom lines)
 
-/-- The client reads the session again (`Opened`): its rows replace the transcript, and each
-own line the rows do not hold stays after them, in order, so a sent line never vanishes
-before its row lands (TLA `ShellOptimisticLine`, RED `DropOnReopen`). -/
+/-- The client reads the session again (`Opened`, `Tab::reopen`): its rows replace the
+transcript, and each own line the rows do not hold stays after them, in order, so a sent line
+never vanishes before its row lands (TLA `ShellOptimisticLine`, RED `DropOnReopen`). -/
 def reopen (rows lines : List Line) : List Line :=
   rows ++ lines.filter fun shown =>
     shown.isOwn && !rows.any (fun row => decide (row.replaces = some shown.key))

@@ -1,7 +1,7 @@
 ---- MODULE ShellOptimisticLine ----
 \* lean: none
 \* crates: gents-shell, gents-cli
-\* models: ClientOptimisticSend.step, ClientOptimisticSend.ownLine, ClientOptimisticSend.land, ClientOptimisticSend.reopen
+\* models: ClientOptimisticSend.onReply, ClientOptimisticSend.onObserve, ClientOptimisticSend.ownLine, ClientOptimisticSend.working, ClientOptimisticSend.land, ClientOptimisticSend.reopen
 (***************************************************************************)
 (* The terminal shell's own line for a message it sends, from the key to  *)
 (* the session's row that takes its place.                                *)
@@ -18,7 +18,7 @@
 (*    again. Discard removes a failed line. It applies the source's        *)
 (*    updates one at a time: `Started` binds the tab's session once, the   *)
 (*    reply (`Turn`, or `StartFailed` naming the request) sets the status  *)
-(*    (Lean `ClientOptimisticSend.step`) and the turn the tab follows, a   *)
+(*    (Lean `onReply`) and the turn the tab follows, a                     *)
 (*    published row lands by identity (`land`), and `Opened` replaces the  *)
 (*    lines (`reopen`); a failed message whose row it sees is confirmed    *)
 (*    (`observe`). `Ended` marks the line of a request ended unclaimed     *)
