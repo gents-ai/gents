@@ -623,6 +623,9 @@ impl ConfigClientError {
                     reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
                 )
             })
+            || self
+                .database_failure()
+                .is_some_and(gents_protocol::database_error::GraphqlFailure::is_node_access_refusal)
     }
 
     /// Whether the edge of a Vera home refused this request's identity token

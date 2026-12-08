@@ -659,32 +659,30 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     assert_eq!(codex_ext["cli_version"].as_str(), Some("0.173.0"));
     assert_eq!(codex_ext["originator"].as_str(), Some("codex-tui"));
 
-    // 4. Verify ACP isolation: an unauthorized agent gets zero search hits
+    // 4. Verify ACP isolation: the node refuses an unauthorized agent's search
     let stranger_binding = db.home.provision_agent().await;
     let stranger_sessions = build_session_history_tool(
         db.node.clone(),
         node_did.clone(),
         identity::Did::new(&stranger_binding.agent_did).expect("stranger did"),
     );
-    let stranger_search = call_tool(
-        stranger_sessions.as_ref(),
-        json!({
-            "argv": ["search"],
-            "options": {
-                "query": "payment runner canary health checks",
-                "filter": { "include_archived": true },
-                "limit": 5
-            }
-        }),
-    )
-    .await;
-    assert_eq!(
-        stranger_search["hits"]
-            .as_array()
-            .map(Vec::len)
-            .unwrap_or(0),
-        0,
-        "unauthorized actor must not see imported session hits: {stranger_search}"
+    let stranger_search = stranger_sessions
+        .call(
+            json!({
+                "argv": ["search"],
+                "options": {
+                    "query": "payment runner canary health checks",
+                    "filter": { "include_archived": true },
+                    "limit": 5
+                }
+            })
+            .to_string(),
+            &ToolCallEnvelope::new(None),
+        )
+        .await;
+    assert!(
+        stranger_search.is_err(),
+        "unauthorized actor must not see imported session hits: {stranger_search:?}"
     );
 
     // 5. Idempotent re-run reports 0 new imports and 3 unchanged

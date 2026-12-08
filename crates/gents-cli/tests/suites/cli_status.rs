@@ -586,7 +586,7 @@ async fn status_liveness_progress_counts_completed_tools_and_inference() -> Resu
                 ),
             )
             .await?;
-            doc_id_from_create(&response, "add_AgentRequest")
+            doc_id_from_create(&response, "create_AgentRequest")
         }
     };
     let seed_tool = |request_id: String,

@@ -1139,6 +1139,17 @@ mod tests {
         .unwrap();
         let reader_did =
             identity::Did::new(gents_store::identity::NodeIdentity::did(&reader)).unwrap();
+        // The evaluator reads as an authenticated node reader, so only
+        // document ACP decides whether the request stays available.
+        for permission in [
+            gents_store::config_client::NodePermission::CollectionGet,
+            gents_store::config_client::NodePermission::DocumentRead,
+        ] {
+            owner
+                .grant_node_permission(&reader_did, permission)
+                .await
+                .unwrap();
+        }
         owner
             .add_actor_relationship("AgentRequest", &doc, "reader", &reader_did)
             .await

@@ -91,7 +91,7 @@ async fn seeded_projection_node(
         )
         .await
         .expect("seed projection row");
-    let doc_id = seed["data"]["add_AgentRequest"][0]["_docID"]
+    let doc_id = seed["data"]["create_AgentRequest"][0]["_docID"]
         .as_str()
         .expect("physical ID")
         .to_owned();
@@ -179,7 +179,7 @@ async fn incomplete_or_foreign_edit_projection_keeps_store_and_receipt() {
         )
         .await
         .expect("seed foreign row");
-    let foreign_id = seed["data"]["add_AgentRequest"][0]["_docID"]
+    let foreign_id = seed["data"]["create_AgentRequest"][0]["_docID"]
         .as_str()
         .expect("physical ID")
         .to_owned();

@@ -377,12 +377,16 @@ async fn pack_install_applies_exactly_the_declared_placement_readers() {
         ("other", agent_access(&other)),
     ];
     let readable = |actor: &'static str, access: ConfigAccess| async move {
-        let rows = access
+        // A removed Agent's actor is refused the collection: a native denial.
+        let rows = match access
             .execute("{ RepositoryPlacement { repository_id } }")
             .await
-            .unwrap();
+        {
+            Ok(rows) => rows,
+            Err(error) if error.is_permission_denied() => return false,
+            Err(error) => panic!("{actor}: {error:#}"),
+        };
         assert!(rows.get("errors").is_none(), "{actor}: {rows}");
-        // A removed Agent's actor sees no collection at all: a native denial.
         rows["data"]["RepositoryPlacement"]
             .as_array()
             .is_some_and(|rows| {

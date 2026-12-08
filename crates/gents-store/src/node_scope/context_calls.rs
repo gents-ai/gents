@@ -230,6 +230,10 @@ pub trait ContextCalls {
         doc_ids: &[String],
         identity: Option<Did>,
     ) -> impl Future<Output = defra_node::Result<Vec<query::owners::DocumentOwnerObservation>>> + Send;
+    /// The block `cid` names and its signature, read as `reader`, for tests
+    /// and conformance checks that verify who signed a document. DefraDB
+    /// requires `verify-signature` of every signature read and Gents grants
+    /// it to no identity, so the node's ACP owner grants it to `reader` first.
     fn authorized_signed_block_bytes_by(
         &self,
         cid: &str,
@@ -741,7 +745,17 @@ impl ContextCalls for Node {
         cid: &str,
         reader: &str,
     ) -> defra_node::Result<(Vec<u8>, Vec<u8>)> {
-        self.with_identity(Did::new(reader)?)
+        let reader = Did::new(reader)?;
+        if let Some(owner) = self.nac_manager().owner().await {
+            let owner = RequestContext::default().with_identity(Some(owner.to_string()));
+            self.add_nac_actor_relationship_as(
+                &owner,
+                acp::nac::NodePermission::SignatureVerify.as_str(),
+                reader.as_str(),
+            )
+            .await?;
+        }
+        self.with_identity(reader)
             .authorized_signed_block_bytes(cid)
             .await
     }
