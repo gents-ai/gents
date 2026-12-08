@@ -2222,21 +2222,23 @@ async fn a_scope_holding_a_trigger_caused_request_is_read_with_the_node() {
 }
 
 /// A read of the whole node that fails is read again after the back-off, so the list shows
-/// the node's sessions.
+/// the node's sessions, and a streak of failures is told once.
 #[tokio::test]
 async fn a_failed_node_read_is_read_again() {
     let node = ChatNode::new().await;
     node.session("s1", "a").await;
-    let failed = std::sync::atomic::AtomicBool::new(false);
+    let failed = std::sync::atomic::AtomicUsize::new(0);
     let script = move |query: &str| {
-        let fails =
-            query.contains(NODE_READ) && !failed.swap(true, std::sync::atomic::Ordering::SeqCst);
+        let ordering = std::sync::atomic::Ordering::SeqCst;
+        let fails = query.contains(NODE_READ) && failed.fetch_add(1, ordering) < 2;
         fails.then(|| json!({"errors": [{"message": "the node is restarting"}]}))
     };
     let fake = FakeGraphql::start(node, script).await;
     let shell = open_shell(fake.work());
 
-    shell.until(|update| lists(update, "s1")).await;
+    let told = shell.until(|update| lists(update, "s1")).await;
+    let restarting = |update: &&Update| matches!(update, Update::Notice(notice) if notice.contains("the node is restarting"));
+    assert_eq!(told.iter().filter(restarting).count(), 1, "{told:#?}");
 }
 
 /// A read of the whole node that an opening's newer read overtook publishes nothing, so a turn

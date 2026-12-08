@@ -804,6 +804,8 @@ struct Source {
     chat_again: Option<Stale>,
     /// The reads of the node that failed in a row, which the next one's back-off grows with.
     node_failures: u32,
+    /// The back-off after a failed read of the node is pending (`ObserverResync.Slot.waiting`).
+    node_waiting: bool,
     edits: Edits,
     /// Requests the user stopped: one still running until the runtime stops it is not shown
     /// as the tab's turn again.
@@ -893,6 +895,7 @@ impl Source {
             chatting: false,
             chat_again: None,
             node_failures: 0,
+            node_waiting: false,
             edits: RapidHashMap::new(),
             interrupted: RapidHashSet::new(),
             parents: RapidHashMap::new(),
@@ -1872,10 +1875,14 @@ impl Source {
             Watched::Asked(asked) => self.asked(*asked),
             Watched::Replied(read) => self.replied(read),
             Watched::Chatted(read) => self.chatted(*read),
-            Watched::NodeDue => self.reread_chat(Stale {
-                node: true,
-                ..Default::default()
-            }),
+            Watched::NodeDue => {
+                self.node_waiting = false;
+                let owed = self.chat_again.take().unwrap_or_default();
+                self.reread_chat(owed.and(Stale {
+                    node: true,
+                    ..Default::default()
+                }));
+            }
             Watched::Tree(tree) => {
                 self.reading_tree = false;
                 self.tell(Update::WorkingTree(tree));
@@ -2050,11 +2057,25 @@ impl Source {
     }
 
     /// One reread at a time, off the chat loop, as `reread_work` reads: a change while one is
-    /// out asks for one more, which reads all that the changes since made stale.
-    fn reread_chat(&mut self, stale: Stale) {
+    /// out asks for one more, which reads all that the changes since made stale. While the
+    /// back-off after a failed read of the node is pending, reads of the node and its scopes
+    /// wait for it (`ObserverResync.startable`, `collectionStartable`).
+    fn reread_chat(&mut self, mut stale: Stale) {
         let Ok(work) = self.work.clone() else {
             return;
         };
+        if self.node_waiting && stale.sessions() {
+            let node = std::mem::take(&mut stale.node);
+            let scopes = std::mem::take(&mut stale.scopes);
+            self.owe(Stale {
+                node,
+                scopes,
+                ..Default::default()
+            });
+            if !stale.transcripts && !stale.context {
+                return;
+            }
+        }
         if self.chatting {
             return self.owe(stale);
         }
@@ -2123,30 +2144,36 @@ impl Source {
         }
     }
 
-    /// What the chat read after the one out reads, `stale` with it.
+    /// Adds `stale` to what the next chat read reads.
     fn owe(&mut self, stale: Stale) {
         self.chat_again = Some(self.chat_again.take().unwrap_or_default().and(stale));
     }
 
-    /// Tells a failed read of the node and asks for the read `ObserverResync.retry` names;
-    /// true when it published.
+    /// Tells a failed read of the node once per streak of failures and asks for the read
+    /// `ObserverResync.retry` names; true when it published.
     fn node_settled(&mut self, settled: Settlement, error: Option<String>) -> bool {
-        if let Some(error) = error {
+        let failures = std::mem::take(&mut self.node_failures);
+        let repeated = failures > 0 && settled == Settlement::TransportFailed;
+        if let Some(error) = error.filter(|_| !repeated) {
             self.tell(Update::Notice(error));
         }
-        let failures = std::mem::take(&mut self.node_failures);
         match retry(settled) {
             Retry::Nothing => {}
-            Retry::Now => self.owe(Stale {
+            Retry::Now => self.reread_chat(Stale {
                 node: true,
                 ..Default::default()
             }),
             Retry::Backoff => {
                 self.node_failures = failures.saturating_add(1);
+                self.node_waiting = true;
                 let (due, delay) = (self.watching.clone(), snapshot_retry_delay(failures));
                 self.spawn(async move {
-                    tokio::time::sleep(delay).await;
-                    let _ = due.send(Watched::NodeDue);
+                    tokio::select! {
+                        () = tokio::time::sleep(delay) => {
+                            let _ = due.send(Watched::NodeDue);
+                        }
+                        () = due.closed() => {}
+                    }
                 });
             }
         }
@@ -2330,6 +2357,15 @@ impl Source {
             Ok(fresh) => fresh,
             Err(error) => return self.tell(Update::Notice(format!("{error:#}"))),
         };
+        if !self
+            .store
+            .replace_reloaded_snapshot_at_read(&captured, fresh.clone())
+        {
+            self.reread_chat(Stale {
+                node: true,
+                ..Default::default()
+            });
+        }
         let listed = fresh.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
         let found = listed.find(|row| row.session_id == session);
@@ -2353,15 +2389,6 @@ impl Source {
         let node = &self.principal;
         let read = read_session(&access, node, &fresh, asked, &every, &self.edits).await;
         let turn = turn_of(&fresh, &self.principal, &self.interrupted, &session);
-        if !self
-            .store
-            .replace_reloaded_snapshot_at_read(&captured, fresh)
-        {
-            self.reread_chat(Stale {
-                node: true,
-                ..Default::default()
-            });
-        }
         let transcript = match read.transcript {
             Some(Ok(transcript)) => transcript,
             Some(Err(error)) => return self.tell(Update::Notice(error)),
@@ -3103,6 +3130,47 @@ mod tests {
         );
         let menus = told.lock().unwrap().try_iter().count();
         assert_eq!(menus, 0, "no Update::Menu follows the Ask");
+    }
+
+    /// A read of the node asked during the back-off after a failed one waits for it
+    /// (`ObserverResync.startable`): the source hears the back-off end before any read lands.
+    #[tokio::test]
+    async fn a_node_read_waits_out_the_back_off() {
+        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+        let node = || Stale {
+            node: true,
+            ..Default::default()
+        };
+
+        source.reread_chat(node());
+        let failed = within(watched.recv()).await.unwrap();
+        assert!(matches!(failed, Watched::Chatted(_)), "the read failed");
+        source.watched(failed);
+        source.reread_chat(node());
+
+        let next = within(watched.recv()).await.unwrap();
+        assert!(
+            matches!(next, Watched::NodeDue),
+            "no read before the back-off ends"
+        );
+    }
+
+    /// The back-off's timer ends with the source's loop, so a switch does not wait it out.
+    #[tokio::test]
+    async fn the_back_off_ends_with_the_source() {
+        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+        source.node_failures = 20;
+
+        source.reread_chat(Stale {
+            node: true,
+            ..Default::default()
+        });
+        let failed = within(watched.recv()).await.unwrap();
+        source.watched(failed);
+        drop(watched);
+        source.tasks.close();
+
+        within(source.tasks.wait()).await;
     }
 
     #[tokio::test]
