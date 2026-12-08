@@ -2159,7 +2159,7 @@ impl Source {
         }
         match retry(settled) {
             Retry::Nothing => {}
-            Retry::Now => self.reread_chat(Stale {
+            Retry::Now => self.owe(Stale {
                 node: true,
                 ..Default::default()
             }),
@@ -3155,11 +3155,11 @@ mod tests {
         );
     }
 
-    /// The back-off's timer ends with the source's loop, so a switch does not wait it out.
+    /// The back-off's timer ends with the source's loop, so a switch does not wait it out: on
+    /// a paused clock, a timer still pending would advance it.
     #[tokio::test]
     async fn the_back_off_ends_with_the_source() {
         let (mut source, _told, mut watched, _dirs) = without_runtime().await;
-        source.node_failures = 20;
 
         source.reread_chat(Stale {
             node: true,
@@ -3167,10 +3167,17 @@ mod tests {
         });
         let failed = within(watched.recv()).await.unwrap();
         source.watched(failed);
+        tokio::time::pause();
+        let paused = tokio::time::Instant::now();
         drop(watched);
         source.tasks.close();
+        source.tasks.wait().await;
 
-        within(source.tasks.wait()).await;
+        assert_eq!(
+            tokio::time::Instant::now(),
+            paused,
+            "the back-off was waited out"
+        );
     }
 
     #[tokio::test]
