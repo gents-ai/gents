@@ -1,8 +1,8 @@
 /-! A hands-free voice conversation (gents#4655), owned by `gents-voice`. The
 microphone stays open while the agent speaks. A voiced run becomes the user's
 speech only when it passes the echo gate; a pause ends the user's turn; the
-user talking over the agent hushes the reply and stops the agent's turn; a
-tool approval is asked aloud and the user's next words answer it. Audio
+user talking over the agent hushes the reply, and stops the agent's turn only
+once their words are heard, so a cough leaves the turn running; a tool approval is asked aloud and the user's next words answer it. Audio
 capture, echo cancellation, voice activity detection, transcription and
 speech synthesis are premises: the model sees only their outcomes. -/
 
@@ -76,6 +76,9 @@ inductive Phase where
   | asking
   /-- The user is speaking the answer to the approval question. -/
   | answering
+  /-- The user speaks over the agent's turn, which runs on until their words
+  are heard. -/
+  | interjecting
   deriving DecidableEq, Repr
 
 /-- What the engine observed. -/
@@ -115,6 +118,11 @@ inductive Action where
   | say
   /-- Ask the approval question aloud, behind what is already playing. -/
   | ask
+  /-- Keep the sentence until the user's interjection ends. -/
+  | hold
+  /-- The interjection was noise: say what was held, ask the approval the turn
+  waits on, or end a turn that finished meanwhile. -/
+  | release
   deriving DecidableEq, Repr
 
 structure Transition where
@@ -122,19 +130,19 @@ structure Transition where
   actions : List Action
   deriving DecidableEq, Repr
 
-/-- One step of the conversation. Speech over the agent's turn starts a new
-user turn and stops the old one; speech over an approval question answers it
-and leaves the waiting turn running. An event a phase does not expect leaves
-it unchanged. -/
+/-- One step of the conversation. Speech over the agent's turn hushes it; the
+words of that speech stop the turn and are sent, and noise lets it go on.
+Speech over an approval question answers it and leaves the waiting turn
+running. An event a phase does not expect leaves it unchanged. -/
 def step : Phase → Event → Transition
   | .listening, .speech => ⟨.hearing, []⟩
   | .hearing, .words => ⟨.thinking, [.send]⟩
   | .hearing, .noise => ⟨.listening, []⟩
-  | .thinking, .speech => ⟨.hearing, [.interrupt]⟩
+  | .thinking, .speech => ⟨.interjecting, []⟩
   | .thinking, .sentence => ⟨.speaking, [.say]⟩
   | .thinking, .done => ⟨.listening, []⟩
   | .thinking, .approval => ⟨.asking, [.ask]⟩
-  | .speaking, .speech => ⟨.hearing, [.hush, .interrupt]⟩
+  | .speaking, .speech => ⟨.interjecting, [.hush]⟩
   | .speaking, .sentence => ⟨.speaking, [.say]⟩
   | .speaking, .done => ⟨.listening, []⟩
   | .speaking, .approval => ⟨.asking, [.ask]⟩
@@ -145,10 +153,17 @@ def step : Phase → Event → Transition
   | .answering, .understood => ⟨.thinking, []⟩
   | .answering, .misheard => ⟨.asking, [.ask]⟩
   | .answering, .settled => ⟨.thinking, []⟩
+  | .interjecting, .words => ⟨.thinking, [.interrupt, .send]⟩
+  | .interjecting, .noise => ⟨.thinking, [.release]⟩
+  | .interjecting, .sentence => ⟨.interjecting, [.hold]⟩
   | phase, _ => ⟨phase, []⟩
 
-theorem speech_over_a_reply_hushes_it_and_stops_the_turn :
-    step .speaking .speech = ⟨.hearing, [.hush, .interrupt]⟩ := rfl
+theorem speech_over_a_reply_hushes_it :
+    step .speaking .speech = ⟨.interjecting, [.hush]⟩ := rfl
+
+theorem only_words_stop_the_turn (phase : Phase) (event : Event)
+    (h : .interrupt ∈ (step phase event).actions) : phase = .interjecting ∧ event = .words := by
+  cases phase <;> cases event <;> simp_all [step]
 
 theorem an_answer_never_stops_the_waiting_turn (phase : Phase) (event : Event)
     (h : phase = .asking ∨ phase = .answering) :
@@ -156,13 +171,14 @@ theorem an_answer_never_stops_the_waiting_turn (phase : Phase) (event : Event)
   rcases h with rfl | rfl <;> cases event <;> simp [step]
 
 theorem only_the_users_words_are_sent (phase : Phase) (event : Event)
-    (h : .send ∈ (step phase event).actions) : phase = .hearing ∧ event = .words := by
+    (h : .send ∈ (step phase event).actions) :
+    (phase = .hearing ∨ phase = .interjecting) ∧ event = .words := by
   cases phase <;> cases event <;> simp_all [step]
 
 theorem nothing_is_said_while_the_user_speaks (event : Event) (phase : Phase)
-    (h : phase = .hearing ∨ phase = .answering) :
+    (h : phase = .hearing ∨ phase = .answering ∨ phase = .interjecting) :
     .say ∉ (step phase event).actions := by
-  rcases h with rfl | rfl <;> cases event <;> simp [step]
+  rcases h with rfl | rfl | rfl <;> cases event <;> simp [step]
 
 theorem echo_alone_never_takes_the_turn : userSpeaks .playing .brief = false := rfl
 

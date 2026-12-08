@@ -11,7 +11,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::decide::{self, Action, Answer, Ending, Event, Pause, Phase, Playback, Run};
-use crate::listen::{Listener, RATE};
+use crate::listen::{speech_span, Listener, RATE};
 use crate::media::{Heard, Media};
 use crate::sentences::Sentences;
 use crate::speaker::{Said, Speaker};
@@ -143,6 +143,7 @@ where
         listener: Listener::default(),
         pending_words: None,
         pending_sentence: None,
+        held: Vec::new(),
         transcribing: None,
         transcript: None,
         transcripts: mpsc::channel(4),
@@ -215,6 +216,8 @@ struct Conversation<A> {
     reply: Sentences,
     pending_words: Option<String>,
     pending_sentence: Option<String>,
+    /// Sentences of the reply that arrived while the user spoke over it.
+    held: Vec<String>,
     turn_done: bool,
     utterances: RapidHashMap<String, Utterance>,
     said_order: Vec<String>,
@@ -280,9 +283,9 @@ where
     async fn hear(&mut self, samples: &[i16]) -> Result<(), VoiceError> {
         let observation = self.listener.push(samples);
         let phase = self.phase();
-        let listening = !matches!(phase, Phase::Hearing | Phase::Answering);
+        let listening = !matches!(phase, Phase::Hearing | Phase::Answering | Phase::Interjecting);
         if observation.run_millis > 0 {
-            if listening {
+            if listening && observation.loud {
                 let run = if observation.run_millis >= CONFIRM_MILLIS { Run::Confirmed } else { Run::Brief };
                 if decide::user_speaks(self.playback(), run) {
                     self.listener.open_turn();
@@ -334,8 +337,8 @@ where
     }
 
     fn transcribe(&mut self) {
-        let Some(audio) = self.listener.turn() else { return };
-        let audio = audio.to_vec();
+        let Some(turn) = self.listener.turn() else { return };
+        let audio = speech_span(turn).map(<[i16]>::to_vec);
         let runs = self.listener.runs();
         self.transcribing = Some(runs);
         let services = self.services.clone();
@@ -343,7 +346,10 @@ where
         let language = self.profile.language.clone();
         let results = self.transcripts.0.clone();
         tokio::spawn(async move {
-            let result = services.transcribe(&service, &language, &audio).await;
+            let result = match audio {
+                Some(audio) => services.transcribe(&service, &language, &audio).await,
+                None => Ok(String::new()),
+            };
             let _ = results.send((runs, result)).await;
         });
     }
@@ -352,7 +358,7 @@ where
         if self.transcribing == Some(runs) {
             self.transcribing = None;
         }
-        if runs != self.listener.runs() || !matches!(self.phase(), Phase::Hearing | Phase::Answering) {
+        if runs != self.listener.runs() || !matches!(self.phase(), Phase::Hearing | Phase::Answering | Phase::Interjecting) {
             return Ok(());
         }
         let text = match result {
@@ -409,6 +415,11 @@ where
                     Action::Answer => self.answer().await,
                     Action::Say => self.say_reply().await.map(|()| None)?,
                     Action::Ask => self.ask().await.map(|()| None)?,
+                    Action::Hold => {
+                        self.held.extend(self.pending_sentence.take());
+                        None
+                    }
+                    Action::Release => self.release(),
                 };
                 next = next.or(follows);
             }
@@ -462,6 +473,27 @@ where
         }
         self.reply = Sentences::default();
         self.turn_done = false;
+        self.held.clear();
+    }
+
+    /// The turn goes on after noise: what it said meanwhile is said now, unless
+    /// it waits on an approval, which is asked instead.
+    fn release(&mut self) -> Option<Event> {
+        self.note = None;
+        if self.approval.is_some() {
+            self.held.clear();
+            return Some(Event::Approval);
+        }
+        if !self.held.is_empty() {
+            return Some(Event::Sentence);
+        }
+        let playing = self.utterances.values().any(|utterance| !utterance.spoken);
+        (self.turn_done && !playing).then(|| {
+            self.turn_done = false;
+            self.utterances.clear();
+            self.said_order.clear();
+            Event::Done
+        })
     }
 
     async fn send(&mut self) -> Option<Event> {
@@ -503,8 +535,11 @@ where
     }
 
     async fn say_reply(&mut self) -> Result<(), VoiceError> {
-        let Some(text) = self.pending_sentence.take() else { return Ok(()) };
-        self.say(text, true).await
+        let held = std::mem::take(&mut self.held);
+        for text in held.into_iter().chain(self.pending_sentence.take()) {
+            self.say(text, true).await?;
+        }
+        Ok(())
     }
 
     async fn ask(&mut self) -> Result<(), VoiceError> {

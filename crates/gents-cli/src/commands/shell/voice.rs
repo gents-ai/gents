@@ -102,7 +102,7 @@ pub(super) fn tap(speaking: &mut Option<Speaking>, session: &str, line: &ChatLin
 pub(super) fn state(phase: Phase) -> VoiceState {
     match phase {
         Phase::Listening => VoiceState::Listening,
-        Phase::Hearing => VoiceState::Hearing,
+        Phase::Hearing | Phase::Interjecting => VoiceState::Hearing,
         Phase::Thinking => VoiceState::Thinking,
         Phase::Speaking => VoiceState::Speaking,
         Phase::Asking | Phase::Answering => VoiceState::Asking,
