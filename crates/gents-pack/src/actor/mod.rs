@@ -518,4 +518,165 @@ mod tests {
         store_a.node.shutdown().await.expect("shutdown A");
         store_b.node.shutdown().await.expect("shutdown B");
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn unreachable_peer_does_not_head_of_line_block_live_peer_p2p_send() {
+        use gents_p2p::test_support::transport::{
+            test_p2p_config, wait_for_listen_addr, TestP2pAdmission,
+        };
+        use gents_store::local::home::NodeConfigure;
+        use gents_store::test_support::STALL_CEILING;
+
+        let dir_a = tempfile::tempdir().expect("tempdir a");
+        let dir_b = tempfile::tempdir().expect("tempdir b");
+        let dir_dead = tempfile::tempdir().expect("tempdir dead");
+        let router_a = PackStreamRouter::new();
+        let router_b = PackStreamRouter::new();
+        let router_dead = PackStreamRouter::new();
+
+        let make_configure = |router: &Arc<PackStreamRouter>| -> NodeConfigure {
+            let r = Arc::clone(router);
+            Arc::new(move |path, builder| {
+                let builder =
+                    builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), path));
+                r.register_on(builder)
+            })
+        };
+
+        let store_a = TestStore::open_at(
+            dir_a.path(),
+            Some(make_configure(&router_a)),
+            Extensions::of(Arc::clone(&router_a)),
+        )
+        .await
+        .expect("open store A");
+        let store_b = TestStore::open_at(
+            dir_b.path(),
+            Some(make_configure(&router_b)),
+            Extensions::of(Arc::clone(&router_b)),
+        )
+        .await
+        .expect("open store B");
+        let store_dead = TestStore::open_at(
+            dir_dead.path(),
+            Some(make_configure(&router_dead)),
+            Extensions::of(Arc::clone(&router_dead)),
+        )
+        .await
+        .expect("open store dead");
+
+        router_a.attach_node(&store_a.node);
+        router_b.attach_node(&store_b.node);
+        let addr_b = wait_for_listen_addr(&store_b.node).await;
+        let addr_dead = wait_for_listen_addr(&store_dead.node).await;
+        // Shut down the third peer so `addr_dead` is genuinely unreachable.
+        store_dead
+            .node
+            .shutdown()
+            .await
+            .expect("shutdown dead peer");
+
+        let mut inbox_b = router_b.bind_actor("gents/raft_hol", ["raft/v1".to_owned()], 8);
+
+        // Node A actor WAT sends first to the dead peer, then immediately to live Node B.
+        let send_dead = serde_json::to_string(&json!({
+            "op": "p2p_send",
+            "peer_addr": addr_dead,
+            "protocol": "raft/v1",
+            "payload_b64": "ZGVhZA==",
+        }))
+        .expect("send_dead json");
+        let send_live = serde_json::to_string(&json!({
+            "op": "p2p_send",
+            "peer_addr": addr_b,
+            "protocol": "raft/v1",
+            "payload_b64": "bGl2ZQ==",
+        }))
+        .expect("send_live json");
+        let dead_off = 0usize;
+        let dead_len = send_dead.len();
+        let live_off = 512usize;
+        let live_len = send_live.len();
+        let wat_a = format!(
+            r#"(module
+  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
+  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const {dead_off}) "{dead_esc}")
+  (data (i32.const {live_off}) "{live_esc}")
+  (func (export "_start")
+    (drop (call $host_call (i32.const {dead_off}) (i32.const {dead_len})))
+    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+    (drop (call $host_call (i32.const {live_off}) (i32.const {live_len})))
+    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+  )
+)"#,
+            dead_esc = send_dead.replace('"', "\\\""),
+            live_esc = send_live.replace('"', "\\\""),
+        );
+
+        let record_a = InstalledPlugin {
+            namespace: "gents".into(),
+            name: "raft_hol".into(),
+            version: "0.1.0".into(),
+            digest: "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+                .into(),
+            language: "rust".into(),
+            declaration: PackPlugin {
+                name: "raft_hol".into(),
+                description: "non-blocking p2p outbox test".into(),
+                artifact: "plugins/raft_hol.afb".into(),
+                language: "rust".into(),
+                input_schema: json!({"type": "object"}),
+                host_imports: vec![HostImport::HostCall],
+                actor: Some(PluginActorDeclaration {
+                    local_kv: false,
+                    p2p_protocols: vec!["raft/v1".into()],
+                    watch_collections: Vec::new(),
+                    tick_ms: Some(50),
+                }),
+                ..PackPlugin::default()
+            },
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: Some("gents/raft_hol".into()),
+            owner_pack_digest: None,
+            model_binding: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+            gents_version: None,
+            install_variables: Default::default(),
+        };
+
+        let afb_a = build_plugin_afb(&wat_a);
+        let cancel_a = CancellationToken::new();
+        // Actor A must finish enqueueing both sends without waiting on dead-peer QUIC timeout,
+        // and live peer B must receive the verified frame promptly.
+        tokio::time::timeout(
+            STALL_CEILING,
+            run_actor(
+                Arc::clone(&store_a.node),
+                Some(Arc::clone(&router_a)),
+                record_a,
+                afb_a,
+                cancel_a.clone(),
+            ),
+        )
+        .await
+        .expect("actor A must not stall on dead peer send")
+        .expect("actor A ran");
+
+        let frame = tokio::time::timeout(STALL_CEILING, inbox_b.recv())
+            .await
+            .expect("live peer B must receive frame without waiting on dead peer")
+            .expect("verified frame");
+        assert_eq!(frame.protocol, "raft/v1");
+        assert_eq!(frame.verified_did, store_a.did());
+        assert_eq!(frame.payload, b"live");
+
+        cancel_a.cancel();
+        store_a.node.shutdown().await.expect("shutdown A");
+        store_b.node.shutdown().await.expect("shutdown B");
+    }
 }
