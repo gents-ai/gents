@@ -61,13 +61,23 @@ structure LevelWorkersObservation where
   deriving ToJson
 
 /-- The workers per level and in all that an Agent runs for the count it
-requests: its own count when set, else the default. -/
+requests: its own count when valid, else the default. -/
 @[conformance_family]
 def levelWorkers : Family LevelWorkersInput LevelWorkersObservation where
-  inputs := [⟨none⟩, ⟨some 0⟩, ⟨some 1⟩, ⟨some 16⟩, ⟨some 40⟩]
+  inputs := [⟨none⟩, ⟨some 0⟩, ⟨some 1⟩, ⟨some 16⟩, ⟨some 40⟩, ⟨some 256⟩, ⟨some 257⟩]
   model := fun i =>
     let resolved := WorkerLevels.resolveLevelWorkers i.requested
     { levelWorkers := resolved, workers := WorkerLevels.workers resolved }
+
+structure RequestWorkersInput where
+  requested : Nat
+  deriving ToJson
+
+/-- Whether an Agent may set `requested` request workers per level. -/
+@[conformance_family]
+def requestWorkersValid : Family RequestWorkersInput Bool where
+  inputs := [⟨0⟩, ⟨1⟩, ⟨16⟩, ⟨256⟩, ⟨257⟩, ⟨4294967296⟩]
+  model := fun i => WorkerLevels.requestWorkersValid i.requested
 
 theorem every_case_fills_the_backend :
     heldTurns.inputs.all (fun i => i.backendLimit ≤ admitted i.children) = true := by

@@ -26,14 +26,26 @@ so the whole fan-out of one turn (`MAX_BACKGROUNDED_TOOLS_PER_PARENT`) starts
 at once on the next level. An Agent may set its own count. -/
 def defaultLevelWorkers : Nat := 16
 
-/-- The workers per level an Agent runs: its own count, else the default. -/
+/-- Decision: an Agent may set up to 256 workers per level; more only starves
+the host's threads and database connections without running more at once. -/
+def maxLevelWorkers : Nat := 256
+
+def requestWorkersValid (n : Nat) : Bool := 1 ≤ n && n ≤ maxLevelWorkers
+
+/-- The workers per level an Agent runs: its own count when it is valid, else
+the default. -/
 def resolveLevelWorkers : Option Nat → Nat
-  | some n => if n = 0 then defaultLevelWorkers else n
+  | some n => if requestWorkersValid n then n else defaultLevelWorkers
   | none => defaultLevelWorkers
 
 theorem resolveLevelWorkers_pos (requested : Option Nat) : 0 < resolveLevelWorkers requested := by
-  unfold resolveLevelWorkers defaultLevelWorkers
-  split <;> (try split) <;> omega
+  unfold resolveLevelWorkers requestWorkersValid defaultLevelWorkers
+  split <;> (try split) <;> simp_all <;> omega
+
+theorem resolveLevelWorkers_le_max (requested : Option Nat) :
+    resolveLevelWorkers requested ≤ maxLevelWorkers := by
+  unfold resolveLevelWorkers requestWorkersValid defaultLevelWorkers maxLevelWorkers
+  split <;> (try split) <;> simp_all
 
 def level (hop : Nat) : Nat := min hop (levels - 1)
 

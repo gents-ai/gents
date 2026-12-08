@@ -54,6 +54,14 @@ pub struct Agent {
     pub created_at: Option<String>,
 }
 
+/// Lean `WorkerLevels.maxLevelWorkers`.
+pub const MAX_LEVEL_WORKERS: i64 = 256;
+
+/// Lean `WorkerLevels.requestWorkersValid`.
+pub fn request_workers_valid(workers: i64) -> bool {
+    (1..=MAX_LEVEL_WORKERS).contains(&workers)
+}
+
 impl Agent {
     pub fn identity_binding(&self) -> gents_protocol::agent_identity::AgentIdentityBinding {
         gents_protocol::agent_identity::AgentIdentityBinding {
@@ -64,8 +72,8 @@ impl Agent {
 
     pub fn validate(&self) -> Result<()> {
         anyhow::ensure!(
-            self.request_workers.is_none_or(|workers| workers >= 1),
-            "Agent {} request_workers must be at least 1",
+            self.request_workers.is_none_or(request_workers_valid),
+            "Agent {} request_workers must be between 1 and {MAX_LEVEL_WORKERS}",
             self.agent_did
         );
         Ok(())
@@ -162,4 +170,16 @@ pub(crate) async fn list_agent_records(
     let resp = gents_store::graphql::read_rendered(node, &rendered, "list Agent").await?;
 
     Ok(rows_with_doc_id(resp.data.as_ref(), "Agent"))
+}
+
+#[cfg(test)]
+mod request_workers_tests {
+    use super::*;
+
+    #[test]
+    fn request_workers_validity_matches_lean() {
+        gents_lean_vocab::families::agent_workers_request_workers_valid::replay(|input| {
+            request_workers_valid(i64::try_from(input.requested).unwrap_or(i64::MAX))
+        });
+    }
 }

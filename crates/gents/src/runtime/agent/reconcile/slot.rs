@@ -13,6 +13,7 @@ use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::startup_readiness::{BuildOutcome, BuildStanding};
 use gents_automation::triggers::request_queue::{request_queue, RequestReceiver};
 use gents_automation::triggers::runtime_snapshot::{AgentDispatcher, ResolvedRuntimeSnapshot};
+use gents_documents::request_workers_valid;
 use gents_tools::surface::AgentWithTools;
 use gents_tools::surface::ToolSurface;
 
@@ -35,10 +36,9 @@ impl WorkerLayout {
     pub(super) fn for_agent(request_workers: Option<usize>) -> Self {
         Self {
             levels: 3,
-            level_workers: match request_workers {
-                Some(workers) if workers > 0 => workers,
-                _ => Self::DEFAULT_LEVEL_WORKERS,
-            },
+            level_workers: request_workers
+                .filter(|workers| i64::try_from(*workers).is_ok_and(request_workers_valid))
+                .unwrap_or(Self::DEFAULT_LEVEL_WORKERS),
         }
     }
 

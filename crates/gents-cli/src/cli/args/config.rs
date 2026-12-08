@@ -446,7 +446,8 @@ pub(crate) struct AgentUpsertArgs {
     pub(crate) tags: Vec<String>,
     #[arg(
         long,
-        help = "Requests this agent works on at once per level (default 16)"
+        value_parser = clap::value_parser!(i64).range(1..=gents_documents::MAX_LEVEL_WORKERS),
+        help = "Requests this agent works on at once per level, 1 to 256 (default 16)"
     )]
     pub(crate) request_workers: Option<i64>,
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]

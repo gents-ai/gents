@@ -725,7 +725,7 @@ export function AgentEditor({
         <NumberRow
           id={id("workers")}
           label="Request workers"
-          description="Requests this agent works on at once per level."
+          description="Requests this agent works on at once per level, 1 to 256."
           value={d.draft.requestWorkers}
           onChange={(v) => d.set("requestWorkers", v)}
           error={errors.requestWorkers}
