@@ -148,24 +148,36 @@ where
     async fn publish_steering(
         &self,
         candidates: Vec<crate::loop_stream::FoldedPrompt>,
-    ) -> Result<Vec<crate::loop_stream::FoldedPrompt>> {
+        include_time: bool,
+    ) -> Result<Vec<crate::loop_stream::TaggedMessage>> {
         let mut committed = Vec::new();
         for candidate in candidates {
-            if self
+            let Some(document) = self
                 .stream_writer
                 .try_publish_steering_message(self.lifecycle, &candidate.key, &candidate.message)
                 .await
                 .map_err(StreamProcessorError::writer)?
-                .is_none()
-            {
+            else {
                 break;
+            };
+            let mut tagged = crate::loop_stream::TaggedMessage::unassociated(candidate.message);
+            if include_time {
+                tagged.message_time = self
+                    .stream_writer
+                    .authored_message_time(self.lifecycle, &document)
+                    .await
+                    .map_err(StreamProcessorError::writer)?;
             }
-            committed.push(candidate);
+            committed.push(tagged);
         }
         Ok(committed)
     }
 
-    async fn finish_or_intake(&mut self, text: &str) -> Result<crate::loop_stream::FinishOrIntake> {
+    async fn finish_or_intake(
+        &mut self,
+        text: &str,
+        include_time: bool,
+    ) -> Result<crate::loop_stream::FinishOrIntake> {
         loop {
             self.validate_execution()
                 .await
@@ -179,7 +191,7 @@ where
                 return Ok(crate::loop_stream::FinishOrIntake::Finished);
             };
             if !snapshot.inputs.is_empty() {
-                let committed = self.publish_steering(snapshot.inputs).await?;
+                let committed = self.publish_steering(snapshot.inputs, include_time).await?;
                 if committed.is_empty() {
                     continue;
                 }
@@ -325,12 +337,16 @@ where
                 turn,
                 attempt,
                 message,
+                message_time_reply,
             }) => {
                 let published = self
                     .stream_writer
                     .publish_native_turn(self.lifecycle, turn, attempt, &message)
                     .await
                     .map_err(StreamProcessorError::writer)?;
+                if let Some(reply) = message_time_reply {
+                    let _ = reply.send(published.message_time);
+                }
                 self.stream_writer
                     .flush_pending(self.doc_id)
                     .await
@@ -439,8 +455,12 @@ where
                     .map_err(StreamProcessorError::writer)?;
                 Ok(StreamAction::Continue)
             }
-            Ok(LoopStreamItem::FinishOrIntake { text, reply }) => {
-                let result = self.finish_or_intake(&text).await;
+            Ok(LoopStreamItem::FinishOrIntake {
+                text,
+                include_time,
+                reply,
+            }) => {
+                let result = self.finish_or_intake(&text, include_time).await;
                 let finished = matches!(result, Ok(crate::loop_stream::FinishOrIntake::Finished));
                 let _ = reply.send(result);
                 if finished {
@@ -482,6 +502,7 @@ where
                 context,
                 prompt,
                 folded,
+                include_time,
                 reply,
             }) => {
                 if let Some(context) = context.as_ref() {
@@ -490,7 +511,8 @@ where
                         .await
                         .map_err(StreamProcessorError::writer)?;
                 }
-                self.stream_writer
+                let prompt_doc = self
+                    .stream_writer
                     .publish_authored_message(self.lifecycle, "prompt", &prompt)
                     .await
                     .map_err(StreamProcessorError::writer)?;
@@ -498,13 +520,37 @@ where
                     .into_iter()
                     .map(|(key, message)| crate::loop_stream::FoldedPrompt { key, message })
                     .collect();
-                let result = self.publish_steering(candidates).await;
+                let prompt_time = if include_time {
+                    self.stream_writer
+                        .authored_message_time(self.lifecycle, &prompt_doc)
+                        .await
+                        .map_err(StreamProcessorError::writer)?
+                } else {
+                    None
+                };
+                let result = self
+                    .publish_steering(candidates, include_time)
+                    .await
+                    .map(|folded| crate::loop_stream::AuthoredInputPublication {
+                        prompt_time,
+                        folded,
+                    });
                 let _ = reply.send(result);
                 Ok(StreamAction::Continue)
             }
-            Ok(LoopStreamItem::SteeringBoundary { reply }) => {
+            Ok(LoopStreamItem::SteeringBoundary {
+                include_time,
+                reply,
+            }) => {
                 let result = match self.persistence_hook.pending_steering_inputs().await {
-                    Ok(candidates) => self.publish_steering(candidates).await,
+                    Ok(candidates) => {
+                        self.publish_steering(candidates, include_time)
+                            .await
+                            .map(|folded| crate::loop_stream::AuthoredInputPublication {
+                                prompt_time: None,
+                                folded,
+                            })
+                    }
                     Err(error) => Err(StreamProcessorError::hook(error)),
                 };
                 let _ = reply.send(result);

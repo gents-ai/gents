@@ -43,7 +43,7 @@ export function StatusEnrollmentForm({
             onChange={(event) =>
               discovery.updateServerAddress(event.currentTarget.value)
             }
-            placeholder="100.69.4.79:9191"
+            placeholder="node.example:9191"
             value={discovery.serverAddress}
           />
         </label>

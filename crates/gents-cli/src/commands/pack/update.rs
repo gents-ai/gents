@@ -57,7 +57,14 @@ pub(crate) async fn outdated_packs_on(
                 .and_then(|package| package[field].as_str())
                 .map(str::to_owned)
         };
-        let (description, owner) = (said("description"), said("owner"));
+        let valid_link =
+            |field: &str| said(field).filter(|link| gents_pack::pack::is_valid_pack_link(link));
+        let (description, owner, repository, homepage) = (
+            said("description"),
+            said("owner"),
+            valid_link("repository"),
+            valid_link("homepage"),
+        );
         let (latest, outdated, mut error) = match page {
             Err(error) => (None, None, Some(format!("{error:#}"))),
             Ok(package) => match package["latest"].as_str() {
@@ -88,6 +95,8 @@ pub(crate) async fn outdated_packs_on(
             "outdated": outdated,
             "description": description,
             "owner": owner,
+            "repository": repository,
+            "homepage": homepage,
         });
         let newer = match (&latest, outdated, &error) {
             (Some(latest), Some(true), None) => Some(latest.clone()),
@@ -202,6 +211,27 @@ pub(crate) async fn outdated(args: PackOutdatedArgs) -> Result<()> {
 }
 
 pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> {
+    let (report, error) = update_report(args).await?;
+    crate::print_json(&report)?;
+    match error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+pub(crate) async fn update_value(args: PackUpdateArgs) -> Result<Value, PackChangeError> {
+    let (report, error) = update_report(args).await?;
+    match error {
+        Some(error) => Err(crate::request_helpers::pack_change_error_with_report(
+            error, report,
+        )),
+        None => Ok(report),
+    }
+}
+
+async fn update_report(
+    args: PackUpdateArgs,
+) -> Result<(Value, Option<PackChangeError>), PackChangeError> {
     if !args.move_pin_tools.is_empty() && args.package.is_none() {
         return Err(anyhow::anyhow!("--move-pin-tools requires a named pack").into());
     }
@@ -252,6 +282,14 @@ pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> 
             }));
             continue;
         }
+        // Preserve dependency-only installs as `explicit: false` (so they stay
+        // released with their last dependent) while keeping explicitly installed
+        // packs' `HomePackInstall` records current on disk.
+        let explicit = args.scope.graphql.is_none()
+            && gents_pack::pack::read_home_install(&home, &coordinate)
+                .ok()
+                .flatten()
+                .is_some();
         let install_args = PackInstallArgs {
             package: format!("{coordinate}@{latest}"),
             inference_slots: args.inference_slots.clone(),
@@ -263,14 +301,14 @@ pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> 
             force_rebind_concrete_did: false,
             registry: args.registry.clone(),
             drift: args.drift,
-            grant_authority: false,
+            grant_authority: args.grant_authority,
             wire: Vec::new(),
             expect_digest: None,
             root_agents: None,
             move_pin_tools: args.move_pin_tools.clone(),
-            explicit: false,
+            explicit,
         };
-        match crate::request_helpers::capture_report(super::install(install_args)).await {
+        match super::install_value(install_args).await {
             Ok(_) => updated.push(coordinate),
             Err(error) => {
                 failed.push(json!({ "pack": coordinate, "error": format!("{error:#}") }));
@@ -286,17 +324,19 @@ pub(crate) async fn update(args: PackUpdateArgs) -> Result<(), PackChangeError> 
     if !kept.is_empty() {
         report["kept"] = kept.into();
     }
-    crate::print_json(&report)?;
-    if let Some(error) = own_failure {
-        return Err(error);
-    }
-    if any_failed {
-        return Err(anyhow::anyhow!(
-            "updating failed for at least one pack; see \"failed\" in the report above"
+    let error = if let Some(error) = own_failure {
+        Some(error)
+    } else if any_failed {
+        Some(
+            anyhow::anyhow!(
+                "updating failed for at least one pack; see \"failed\" in the report above"
+            )
+            .into(),
         )
-        .into());
-    }
-    Ok(())
+    } else {
+        None
+    };
+    Ok((report, error))
 }
 
 #[cfg(test)]
@@ -315,7 +355,6 @@ mod tests {
             "description": "A minimal document pack for the update end-to-end test",
             "authors": ["gents-ai contributors"],
             "tags": ["example"],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json"],
             "dependencies": [],
             "config": "pack_config.json",
@@ -326,7 +365,6 @@ mod tests {
         )
         .unwrap();
         let config = json!({
-            "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
             "tools": [{ "tools_id": "demo-tools", "display_name": "No tools" }],
         });
         std::fs::write(root.join("README.md"), "# demo_pack").unwrap();
@@ -417,6 +455,7 @@ mod tests {
             scope,
             registry: Some(registry_b),
             drift: crate::cli::PackDriftArgs::default(),
+            grant_authority: false,
         }))
         .await
         .expect("nothing should fail");
@@ -465,14 +504,12 @@ mod tests {
             );
             if owns_tools {
                 let config_path = "pack_config.json";
-                manifest["kind"] = "documents".into();
                 manifest["config"] = config_path.into();
                 manifest["assets"]
                     .as_array_mut()
                     .unwrap()
                     .push(config_path.into());
                 std::fs::write(directory.path().join(config_path), serde_json::to_vec(&json!({
-                    "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
                     "tools": [{
                         "tools_id": "move-this-pin", "display_name": format!("Pack settings {version}"),
                         "integrations": {"plugins": [{"plugin": "gents/echo", "digest": plugin_digest}]},
@@ -799,6 +836,7 @@ mod tests {
                 scope: scope.clone(),
                 registry: Some(registry),
                 drift: crate::cli::PackDriftArgs::default(),
+                grant_authority: false,
             }));
             async move { format!("{:#}", failed.await.expect_err("the update fails")) }
         };
@@ -921,6 +959,7 @@ mod tests {
                     scope,
                     registry: Some(registry),
                     drift: crate::cli::PackDriftArgs::default(),
+                    grant_authority: false,
                 }))
                 .await
                 .unwrap_or_else(|error| {
@@ -964,6 +1003,63 @@ mod tests {
                 case.check(decision);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn installed_with_access_reads_an_install_without_a_local_home() {
+        use gents_documents::test_support::SignedHome;
+        use gents_pack::pack::{
+            install_pack_documents, load_pack_config, DriftPolicy, PackIdentity, PackInstallOptions,
+        };
+
+        let remote = SignedHome::start("remote-pack-catalog", Default::default()).await;
+        let owner = remote.node_did();
+        let installer = tempfile::tempdir().unwrap();
+        let pack =
+            super::super::test_support::fixture_pack_source("shared_fixture", installer.path());
+        let config = load_pack_config(
+            pack.manifest(),
+            &PackInstallOptions {
+                node_did: owner.to_owned(),
+            },
+            &|path| Ok(pack.asset(path)?.to_vec()),
+            &|_| None,
+        )
+        .unwrap();
+        let identity = PackIdentity::new(pack.manifest(), pack.digest(), Vec::new());
+        install_pack_documents(
+            &remote.user_access,
+            owner,
+            &identity,
+            &config,
+            DriftPolicy::Refuse,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+
+        let (registry, _state) = crate::commands::pack::registry::tests::serve_fake_pack(
+            "shared_fixture",
+            &identity.version,
+            Vec::new(),
+            identity.digest.clone(),
+        )
+        .await;
+        let report = crate::packs::installed_with_access(
+            None,
+            Some(registry),
+            remote.user_access.clone(),
+            owner.to_owned(),
+        )
+        .await
+        .unwrap();
+        let packs = report["packs"].as_array().unwrap();
+        assert_eq!(packs.len(), 1, "{packs:?}");
+        assert_eq!(packs[0]["pack"], identity.coordinate);
+        assert_eq!(packs[0]["installed"], identity.version);
+        assert_eq!(packs[0]["digest"], identity.digest);
+        assert_eq!(packs[0]["description"], "A pack the fake registry serves");
+        remote.node.shutdown().await.unwrap();
     }
 
     #[tokio::test]

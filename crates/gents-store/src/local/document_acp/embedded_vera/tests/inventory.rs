@@ -23,6 +23,7 @@ async fn native_file_inventory_uses_document_ownership() -> anyhow::Result<()> {
         &VeraConnection::default(),
     )
     .await?
+    .0
     .build()
     .await?;
     let ids = HomePolicyIds::embedded_vera();

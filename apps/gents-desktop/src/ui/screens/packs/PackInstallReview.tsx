@@ -25,6 +25,7 @@ import type {
   PackInstallReport,
 } from "@source-inc/gents-desktop-client";
 import { useApp } from "@/app/AppContext";
+import { useUxPluginRecords } from "@/contrib/plugins-store";
 import { errorText } from "../../../lib/errorText";
 import {
   Select,
@@ -249,8 +250,9 @@ export function PackInstallReview({
     ? packAuthorityScope(report, why === "authority" ? refusal : null)
     : null;
   const allow = needsAllow && packReviewApproved(approval, request, authority);
+  const records = useUxPluginRecords();
   const overlaps =
-    report?.documents && node ? overlapsOf(report.documents, node, pack) : [];
+    report?.documents && node ? overlapsOf(report.documents, node, pack, records) : [];
   const yours = overlaps.filter((overlap) => overlap.owner === null);
   const others = overlaps.filter((overlap) => overlap.owner !== null);
   /* a pack already installed shares its own collections */

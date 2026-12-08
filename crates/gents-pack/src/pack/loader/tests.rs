@@ -4,7 +4,7 @@ use serde_json::json;
 fn manifest() -> PackManifest {
     serde_json::from_value(json!({
         "manifest_version":1,"name":"example","version":"1","description":"Example",
-        "kind":"documents","authors":["Example"],
+        "authors":["Example"],
         "assets":["README.md","config/bundle.json","config/prompt.md"],
         "config":"config/bundle.json",
     }))
@@ -29,15 +29,12 @@ fn load(value: Value) -> Result<PackConfig> {
 #[test]
 fn document_loading_applies_scope_defaults_and_literal_sidecars() {
     let value = json!({
-        "node":{"created_by":"did:key:creator"},
         "contexts":[{"context_id":"work","system_prompt":"./prompt.md"}],
         "tasks":[{"task_id":"review","agent_did":"reviewer","prompt_template":"./prompt.md"}],
         "agent_targets":[{"target_id":"remote","name":"remote","target_node_did":"did:key:foreign","agent_did":"worker"}],
         "tools":null
     });
     let document = load(value).unwrap();
-    assert_eq!(document.node.node_did, "did:key:owner");
-    assert_eq!(document.node.created_by.as_deref(), Some("did:key:creator"));
     assert_eq!(document.agent_targets[0].node_did, "did:key:owner");
     assert_eq!(document.agent_targets[0].target_node_did, "did:key:foreign");
     assert_eq!(document.tasks[0].node_did, "did:key:owner");
@@ -55,7 +52,7 @@ fn document_loading_applies_scope_defaults_and_literal_sidecars() {
 
 #[test]
 fn interpolation_cannot_change_json_structure_and_preserves_task_braces() {
-    let config = load(json!({"node":{},"tasks":[{
+    let config = load(json!({"tasks":[{
         "task_id":"review","agent_did":"reviewer",
         "prompt_template":"${TEXT} {{ task.input }} $${LITERAL} ${MISSING:-fallback}"
     }]}))
@@ -64,7 +61,7 @@ fn interpolation_cannot_change_json_structure_and_preserves_task_braces() {
         config.tasks[0].prompt_template,
         "quoted \"value\"\nsecond line {{ task.input }} ${LITERAL} fallback"
     );
-    assert!(load(json!({"node":{"display_name":"${UNSET}"}})).is_err());
+    assert!(load(json!({"contexts":[{"context_id":"work","display_name":"${UNSET}"}]})).is_err());
 }
 
 fn load_with(
@@ -86,7 +83,8 @@ fn load_with(
 
 #[test]
 fn a_typed_field_reads_a_substitution_as_its_scalar_and_refuses_other_text() {
-    let threshold = |value: Value| json!({"node":{},"compactions":[{"compaction_id":"compaction","threshold":value}]});
+    let threshold =
+        |value: Value| json!({"compactions":[{"compaction_id":"compaction","threshold":value}]});
     let load_nothing = |value: Value| load_with(&|_| None, value);
     let defaulted = load_nothing(threshold(json!("${T:-0.3}"))).unwrap();
     assert_eq!(defaulted.compactions[0].threshold, Some(0.3));
@@ -106,29 +104,31 @@ fn a_typed_field_reads_a_substitution_as_its_scalar_and_refuses_other_text() {
 
 #[test]
 fn a_text_field_keeps_a_substituted_digit_string() {
-    let config = load_with(&|_| None, json!({"node":{"display_name":"${NAME:-123}"}})).unwrap();
-    assert_eq!(config.node.display_name.as_deref(), Some("123"));
-    let supplied = load_with(
-        &|_| Some("456".to_owned()),
-        json!({"node":{"display_name":"${NAME:-123}"}}),
+    let config = load_with(
+        &|_| None,
+        json!({"contexts":[{"context_id":"work","display_name":"${NAME:-123}"}]}),
     )
     .unwrap();
-    assert_eq!(supplied.node.display_name.as_deref(), Some("456"));
+    assert_eq!(config.contexts[0].display_name.as_deref(), Some("123"));
+    let supplied = load_with(
+        &|_| Some("456".to_owned()),
+        json!({"contexts":[{"context_id":"work","display_name":"${NAME:-123}"}]}),
+    )
+    .unwrap();
+    assert_eq!(supplied.contexts[0].display_name.as_deref(), Some("456"));
 }
 
 #[test]
 fn explicit_owner_mismatch_and_unknown_authoring_keys_fail() {
     for owner in [json!("did:key:foreign"), json!(null), json!("")] {
-        assert!(load(json!({"node":{"node_did":owner}})).is_err());
-        assert!(
-            load(json!({"node":{},"contexts":[{"node_did":owner,"context_id":"work"}]})).is_err()
-        );
+        assert!(load(json!({"contexts":[{"node_did":owner,"context_id":"work"}]})).is_err());
     }
-    assert!(load(json!({"node":{},"old_tool_selections":[]})).is_err());
-    assert!(load(
-        json!({"node":{},"contexts":[{"context_id":"work","request_context_template":"removed"}]})
-    )
-    .is_err());
+    assert!(load(json!({"node":{}})).is_err());
+    assert!(load(json!({"old_tool_selections":[]})).is_err());
+    assert!(
+        load(json!({"contexts":[{"context_id":"work","request_context_template":"removed"}]}))
+            .is_err()
+    );
 }
 
 #[test]
@@ -140,8 +140,7 @@ fn sidecar_cannot_escape_or_read_undeclared_assets() {
         "./prompt\\other.md",
     ] {
         let error =
-            load(json!({"node":{},"contexts":[{"context_id":"work","system_prompt":path}]}))
-                .unwrap_err();
+            load(json!({"contexts":[{"context_id":"work","system_prompt":path}]})).unwrap_err();
         assert!(
             !format!("{error:#}").contains("unexpected asset"),
             "resolver must not receive forbidden path: {error:#}"
@@ -178,8 +177,6 @@ fn plugin_documents_fixture_loads_slot_authoring_and_literal_prompt_assets() {
     )
     .unwrap();
     let config = &authored_config.documents;
-    assert!(config.inference_backends.is_empty());
-    assert!(config.inference_profiles.is_empty());
     assert_eq!(
         authored_config.value["agents"][0]["inference_profile_id"],
         "gents:inference-slot:coordinator"
@@ -245,14 +242,14 @@ fn every_fixture_pack_that_ships_a_config_loads_it_cleanly() {
 fn eval_manifest(assets: &[&str]) -> PackManifest {
     serde_json::from_value(json!({
         "manifest_version": 1, "name": "example", "version": "1", "description": "Example",
-        "kind": "documents", "authors": ["Example"], "assets": assets,
+        "authors": ["Example"], "assets": assets,
         "config": "config/bundle.json",
     }))
     .unwrap()
 }
 
 fn eval_config(cases: Value) -> Value {
-    json!({"node": {}, "eval_definitions": [{
+    json!({"eval_definitions": [{
         "definition_id": "defn",
         "comparability_version": 1,
         "subject": {"kind": "agent"},
@@ -344,7 +341,6 @@ fn eval_definition_case_sidecars_refuse_undeclared_escaping_bare_and_malformed_p
 #[test]
 fn skill_instructions_load_from_a_literal_sidecar() {
     let config = load(json!({
-        "node":{},
         "skills":[{"skill_id":"review","name":"review","instructions":"./prompt.md"}]
     }))
     .unwrap();
@@ -357,14 +353,70 @@ fn skill_instructions_load_from_a_literal_sidecar() {
 #[test]
 fn a_pack_that_selects_the_default_agent_is_refused() {
     let error = load(json!({
-        "node":{},
         "default_agent_selection":{"node_did":"did:key:owner","default_agent_did":"worker"}
     }))
     .unwrap_err();
     let message = format!("{error:#}");
     assert!(
-        message.contains("must not choose the default agent") && message.contains("worker"),
+        message.contains("unknown field `default_agent_selection`"),
         "{message}"
     );
-    assert!(load(json!({"node":{}})).is_ok());
+    assert!(load(json!({})).is_ok());
+}
+
+#[test]
+fn pack_manifest_refuses_removed_fields() {
+    for (field, value) in [
+        ("kind", json!("documents")),
+        ("ux", json!([])),
+        ("external_dependencies", json!([])),
+    ] {
+        let mut manifest = json!({
+            "manifest_version": 1,
+            "name": "demo",
+            "version": "1.0.0",
+            "description": "Demo",
+            "authors": ["gents-ai"],
+            "assets": ["pack_config.json"],
+            "config": "pack_config.json",
+        });
+        manifest[field] = value;
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let error = crate::pack::PackManifest::from_slice(&bytes).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(
+            message.contains(&format!("unknown field `{field}`")),
+            "expected unknown field refusal for {field}: {message}"
+        );
+    }
+}
+
+#[test]
+fn node_export_schema_and_decoder_accept_materialized_agents() {
+    let schema = super::authored_node_export_config_schema();
+    let agent_def = &schema.as_value()["$defs"]["Agent"];
+    let required = agent_def["required"].as_array().unwrap();
+    assert!(
+        required.iter().any(|field| field == "agent_did")
+            && required.iter().any(|field| field == "creation_nonce")
+            && !required.iter().any(|field| field == "agent_slot"),
+        "node export Agent schema must require agent_did and creation_nonce, not agent_slot: {agent_def}"
+    );
+    let decoded = super::decode_node_export_config(
+        json!({
+            "node": {"node_did": "did:key:owner"},
+            "agents": [{
+                "agent_did": "did:key:worker",
+                "creation_nonce": "nonce-1",
+                "context_id": "ctx",
+                "inference_profile_id": "prof"
+            }]
+        }),
+        None,
+        &|_| None,
+        &|_, _, _| unreachable!(),
+    )
+    .unwrap();
+    assert_eq!(decoded.agents.len(), 1);
+    assert_eq!(decoded.agents[0].agent_did, "did:key:worker");
 }

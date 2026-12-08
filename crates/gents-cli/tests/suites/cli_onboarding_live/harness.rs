@@ -19,8 +19,9 @@ pub(super) const NO_MODEL_ENDPOINT: &str = "http://127.0.0.1:9/v1";
 pub(super) const NO_MODEL_NAME: &str = "no-model";
 /// Passed as `--registry`, so setup never reaches the public pack registry.
 pub(super) const NO_REGISTRY: &str = "http://127.0.0.1:9";
-/// The built-in shell turns on mouse capture once raw mode and the alternate screen are on.
-pub(super) const SHELL_UP: &str = "\x1b[?1006h";
+/// The built-in shell enters the alternate screen once raw mode is on. Onboarding's picker
+/// turns on raw mode, mouse capture and bracketed paste too, but draws inline.
+pub(super) const SHELL_UP: &str = "\x1b[?1049h";
 /// Longer than the 60 s `gents` itself waits for the endpoint.
 pub(super) const RUNTIME_UP: Duration = Duration::from_secs(90);
 pub(super) const EXIT: Duration = Duration::from_secs(10);
@@ -288,7 +289,7 @@ impl Drop for LiveBox {
 }
 
 /// The five queries `write_expect_smoke` answers for a terminal UI's startup.
-const TERMINAL_QUERIES: [(&[u8], &[u8]); 5] = [
+static TERMINAL_QUERIES: [(&[u8], &[u8]); 5] = [
     (b"\x1b[6n", b"\x1b[24;1R"),
     (b"\x1b[?u", b"\x1b[?0u"),
     (b"\x1b[c", b"\x1b[?1;2c"),
@@ -309,6 +310,19 @@ pub(super) struct Terminal {
 
 impl Terminal {
     pub(super) fn spawn(command: &Command, log: &Path) -> Result<Self> {
+        Self::answering(command, log, &TERMINAL_QUERIES)
+    }
+
+    /// `spawn` on a terminal that never reports its cursor position.
+    pub(super) fn spawn_without_cursor_reports(command: &Command, log: &Path) -> Result<Self> {
+        Self::answering(command, log, &TERMINAL_QUERIES[1..])
+    }
+
+    fn answering(
+        command: &Command,
+        log: &Path,
+        queries: &'static [(&'static [u8], &'static [u8])],
+    ) -> Result<Self> {
         let mut builder = CommandBuilder::new(command.get_program());
         builder.args(command.get_args());
         if let Some(directory) = command.get_current_dir() {
@@ -339,7 +353,7 @@ impl Terminal {
         std::thread::Builder::new()
             .name("live-onboarding-terminal".into())
             .spawn(move || {
-                let mut matched = [0_usize; TERMINAL_QUERIES.len()];
+                let mut matched = vec![0_usize; queries.len()];
                 let mut buffer = [0_u8; 8192];
                 loop {
                     let read = match reader.read(&mut buffer) {
@@ -355,7 +369,7 @@ impl Terminal {
                         .extend_from_slice(&buffer[..read]);
                     changed.notify_one();
                     for &byte in &buffer[..read] {
-                        for (index, (query, reply)) in TERMINAL_QUERIES.iter().enumerate() {
+                        for (index, (query, reply)) in queries.iter().enumerate() {
                             if byte != query[matched[index]] {
                                 matched[index] = usize::from(byte == query[0]);
                                 continue;
@@ -440,6 +454,7 @@ impl Terminal {
     pub(super) async fn answer_inference(&mut self, endpoint: &str, model: &str) -> Result<()> {
         self.answer(INFERENCE_QUESTION, LOCAL_PROVIDER).await?;
         self.answer("Server base URL", endpoint).await?;
+        self.expect("Setting up this machine…", PROMPT).await?;
         self.answer("Model", model).await
     }
 

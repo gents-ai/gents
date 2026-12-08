@@ -16,7 +16,6 @@ import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
 import { cn } from "@gents/ui/lib/utils";
 import { inNativeShell, pickFile } from "../../../lib/nativeShell";
-import type { SurfaceContext } from "@/app/surfaces";
 import { seeThrough } from "./seeThrough";
 import {
   activeTab,
@@ -113,7 +112,7 @@ function Tabs({ tabs, active }: { tabs: Tab[]; active: string }) {
   );
 }
 
-export function BrowserSurface(_: SurfaceContext) {
+export function BrowserSurface() {
   const browser = useBrowser();
   const current = activeTab(browser);
   const [address, setAddress] = useState(current.url);

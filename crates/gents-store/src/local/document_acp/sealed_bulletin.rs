@@ -12,8 +12,8 @@ use commonware_codec::{Copying, DecodeExt as _};
 use defra_node::keyring::{self, Keyring};
 use rand::{rngs::OsRng, TryRngCore as _};
 use sha2::{Digest as _, Sha256};
-pub use vera::vera_rs::SealedPost;
 use vera::vera_rs::{DeviceEncryptionKey, SealedBulletinCommand, SealedBulletinError};
+pub use vera::vera_rs::{SealedBulletinFence, SealedBulletinPublication, SealedPost};
 use vera_embedded::{DeviceChange, OperatorApproval, PublicKey, SignedAdministrativeRequest};
 use vera_modules::bulletin::{keys, MAX_NAMESPACE_ID_BYTES};
 pub use vera_modules::bulletin::{sealed::MAX_RECIPIENTS, MAX_POST_PAYLOAD_BYTES};
@@ -62,7 +62,8 @@ impl SoloBulletinSetup {
             matches!(
                 recorded_connection(data)?,
                 Some(VeraConnection::Solo {
-                    sealed_bulletin: true
+                    sealed_bulletin: true,
+                    ..
                 })
             ),
             "encrypted bulletin setup requires a solo Vera home with sealed bulletin enabled"
@@ -162,7 +163,31 @@ impl<'a> SealedBulletinKeys<'a> {
         device: [u8; 32],
         public_key: Option<&[u8; 1216]>,
     ) -> Result<(), BulletinKeyError> {
-        self.submit(SealedBulletinCommand::SetReader {
+        self.set_reader_with_revision(namespace, device, public_key)
+            .await
+            .map(drop)
+    }
+
+    /// Register or withdraw the reader and return the certified revision for publishers.
+    pub async fn set_reader_with_revision(
+        &self,
+        namespace: &str,
+        device: [u8; 32],
+        public_key: Option<&[u8; 1216]>,
+    ) -> Result<u64, BulletinKeyError> {
+        self.set_reader_with_fence(namespace, device, public_key)
+            .await
+            .map(|fence| fence.revision)
+    }
+
+    /// Register or withdraw a reader and return the exact certified revision.
+    pub async fn set_reader_with_fence(
+        &self,
+        namespace: &str,
+        device: [u8; 32],
+        public_key: Option<&[u8; 1216]>,
+    ) -> Result<SealedBulletinFence, BulletinKeyError> {
+        self.submit_with_fence(SealedBulletinCommand::SetReader {
             namespace,
             device,
             public_key,
@@ -178,9 +203,41 @@ impl<'a> SealedBulletinKeys<'a> {
         devices: &[[u8; 32]],
         plaintext: &[u8],
     ) -> Result<SealedPost, BulletinKeyError> {
+        self.prepare_post_at_least(namespace, devices, plaintext, 0)
+            .await
+    }
+
+    /// Seal the body only after verifying the supplied reader-policy revision.
+    pub async fn prepare_post_at_least(
+        &self,
+        namespace: &str,
+        devices: &[[u8; 32]],
+        plaintext: &[u8],
+        minimum_revision: u64,
+    ) -> Result<SealedPost, BulletinKeyError> {
         Ok(self
             .acp
-            .prepare_sealed_bulletin_post(namespace, &self.publisher, devices, plaintext)
+            .prepare_sealed_bulletin_at_least(
+                namespace,
+                &self.publisher,
+                devices,
+                plaintext,
+                minimum_revision,
+            )
+            .await?)
+    }
+
+    /// Seal only if the reader-policy revision survived on the active branch.
+    pub async fn prepare_post_after(
+        &self,
+        namespace: &str,
+        devices: &[[u8; 32]],
+        plaintext: &[u8],
+        fence: &SealedBulletinFence,
+    ) -> Result<SealedPost, BulletinKeyError> {
+        Ok(self
+            .acp
+            .prepare_sealed_bulletin_after(namespace, &self.publisher, devices, plaintext, fence)
             .await?)
     }
 
@@ -189,10 +246,29 @@ impl<'a> SealedBulletinKeys<'a> {
         Ok(self.acp.publish_sealed_bulletin_post(post).await?)
     }
 
+    /// Publish and return the verified revision for another reader to wait for.
+    pub async fn publish_with_revision(
+        &self,
+        post: &SealedPost,
+    ) -> Result<SealedBulletinPublication, BulletinKeyError> {
+        Ok(self.acp.publish_sealed_bulletin_with_revision(post).await?)
+    }
+
     async fn submit(&self, command: SealedBulletinCommand<'_>) -> Result<(), BulletinKeyError> {
-        let receipt = self.acp.submit_sealed_bulletin(command).await?;
+        self.submit_with_fence(command).await.map(drop)
+    }
+
+    async fn submit_with_fence(
+        &self,
+        command: SealedBulletinCommand<'_>,
+    ) -> Result<SealedBulletinFence, BulletinKeyError> {
+        let confirmed = self
+            .acp
+            .submit_sealed_bulletin_with_revision(command)
+            .await?;
+        let receipt = confirmed.receipt;
         if receipt.success() {
-            return Ok(());
+            return Ok(confirmed.fence);
         }
         Err(BulletinKeyError::Refused {
             submission: receipt.tx_hash.to_string(),
@@ -210,11 +286,41 @@ impl<'a> SealedBulletinKeys<'a> {
         device: &[u8; 32],
         version: NonZeroU64,
     ) -> Result<Option<Vec<u8>>, BulletinKeyError> {
+        self.open_post_at_least(namespace, post_id, device, version, 0)
+            .await
+    }
+
+    /// Open only if the exact publication revision survived on the active branch.
+    pub async fn open_post_after(
+        &self,
+        namespace: &str,
+        post_id: &str,
+        device: &[u8; 32],
+        version: NonZeroU64,
+        fence: &SealedBulletinFence,
+    ) -> Result<Option<Vec<u8>>, BulletinKeyError> {
         let name = key_name(self.genesis, namespace, device, version)?;
         let key = encryption_key(&self.keyring.get(&name)?)?;
         Ok(self
             .acp
-            .open_sealed_bulletin_post(namespace, post_id, device, &key)
+            .open_sealed_bulletin_after(namespace, post_id, device, &key, fence)
+            .await?)
+    }
+
+    /// Open at or above a publication height supplied by the publisher.
+    pub async fn open_post_at_least(
+        &self,
+        namespace: &str,
+        post_id: &str,
+        device: &[u8; 32],
+        version: NonZeroU64,
+        minimum_revision: u64,
+    ) -> Result<Option<Vec<u8>>, BulletinKeyError> {
+        let name = key_name(self.genesis, namespace, device, version)?;
+        let key = encryption_key(&self.keyring.get(&name)?)?;
+        Ok(self
+            .acp
+            .open_sealed_bulletin_at_least(namespace, post_id, device, &key, minimum_revision)
             .await?)
     }
 }

@@ -388,6 +388,7 @@ async fn configure_background_bash(
         description: None,
         system_prompt: None,
         tools_id: Some(tools_id),
+        message_time_mode: None,
         compaction_id: None,
         skill_ids: Vec::new(),
         tags: Vec::new(),

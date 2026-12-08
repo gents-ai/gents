@@ -212,28 +212,28 @@ apply_config() {
   fi
 }
 
-PROFILE_ID="$DID:ladder-$TARGET"
+PROFILE_ID="$DID:default"
 INFERENCE="$EVAL_HOME/inference-$TARGET"
-python3 - "$TARGET_FILE" "$DID" "$PER_TRIAL" "$INFERENCE" "$REASONING" "$TEMPERATURE" "$TOP_P" "$DEFAULT_AGENT_DID" "$TARGET" <<'PY'
+python3 - "$TARGET_FILE" "$DID" "$PER_TRIAL" "$INFERENCE" "$REASONING" "$TEMPERATURE" "$TOP_P" "$DEFAULT_AGENT_DID" <<'PY'
 import json, os, sys
-target, did, per_trial, root, reasoning, temperature, top_p, default_agent, name = sys.argv[1:10]
+target, did, per_trial, root, reasoning, temperature, top_p, default_agent = sys.argv[1:9]
 t = json.load(open(target))
 backend = dict(t["inference_backends"][0])
-backend.update(backend_id=f"{did}:ladder-{name}", node_did=did)
+backend.update(backend_id=f"{did}:default", node_did=did, name="Default")
 backend.pop("max_concurrent", None)
 if per_trial:
     backend["max_concurrent"] = int(per_trial)
-sampling = {"sampling_id": f"{did}:ladder-{name}-sampling", "node_did": did, "display_name": f"Ladder {name}"}
+sampling = {"sampling_id": f"{did}:default-sampling", "node_did": did, "display_name": "Default"}
 sampling.update({key: float(value) for key, value in [("temperature", temperature), ("top_p", top_p)] if value})
-profile = {"profile_id": f"{did}:ladder-{name}", "node_did": did, "display_name": f"Ladder {name}",
+profile = {"profile_id": f"{did}:default", "node_did": did, "display_name": "Default",
            "backend_id": backend["backend_id"], "model_name": t["inference_profiles"][0]["model_name"],
            "reasoning_effort": reasoning, "sampling_id": sampling["sampling_id"],
-           "execution_id": f"{did}:ladder-{name}-execution"}
-execution = {"execution_id": profile["execution_id"], "node_did": did, "display_name": f"Ladder {name}"}
+           "execution_id": f"{did}:default-execution"}
+execution = {"execution_id": profile["execution_id"], "node_did": did, "display_name": "Default"}
 os.makedirs(root, exist_ok=True)
-json.dump({"manifest_version": 1, "name": "ladder_inference", "version": "0.1.0",
-           "description": "The ladder's trial inference binding", "authors": ["gents-ai contributors"],
-           "tags": ["eval"], "kind": "documents", "assets": ["pack_config.json"], "config": "pack_config.json"},
+json.dump({"manifest_version": 1, "name": "default_inference", "version": "0.1.0",
+           "description": "Default inference configuration", "authors": ["gents-ai contributors"],
+           "tags": [], "assets": ["pack_config.json"], "config": "pack_config.json"},
           open(f"{root}/manifest.json", "w"))
 json.dump({"node": {"node_did": did}, "default_agent_selection": {"node_did": did, "default_agent_did": default_agent}, "inference_backends": [backend], "inference_sampling": [sampling],
            "inference_execution": [execution], "inference_profiles": [profile]}, open(f"{root}/pack_config.json", "w"), indent=2)

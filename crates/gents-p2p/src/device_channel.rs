@@ -1,0 +1,49 @@
+//! The channel between a shared home's devices: one device asks another,
+//! over the peer transport their nodes share, and the other answers
+//! (`DeviceChannel` in the Lean model, `tla/DeviceChannel.tla`).
+//!
+//! A letter is signed with the sender's transport key, the key the home's
+//! Vera state lists the device by, and names the home, the device it is
+//! for, a fresh nonce and the time it was written. A device acts only on a
+//! letter a listed device signed for it within the window, under a nonce it
+//! has not accepted before, and approves or takes over only for a change or
+//! certificate that names the sender or itself as the holder. An answer
+//! names the letter it answers and is signed by the device asked.
+//!
+//! Devices ask each other where they stand, request term approval or a
+//! takeover, and announce updated addresses for this channel; the answer to
+//! an announcement relays the addresses the device asked holds of the
+//! others.
+
+use std::time::Duration;
+
+use defra_node::defra_pinc::{Priority, StreamProtocol};
+
+mod admission;
+mod announce;
+mod desk;
+mod letter;
+mod remote;
+mod serve;
+
+pub use admission::{admit, fresh, remembered, takes_answer, AskKind, Verdict};
+pub use announce::announce_peer_address;
+pub use desk::Desk;
+pub use letter::{Answer, Ask};
+pub use remote::{ChannelError, RemoteDevice};
+pub use serve::DeviceChannelHandler;
+
+/// The largest letter either side reads: a term certificate is at most 32
+/// KiB, and the letter around it and its signature are far less.
+pub const MAX_LETTER: usize = 64 * 1024;
+
+/// The stream protocol the channel's letters travel on.
+pub const PROTOCOL: StreamProtocol = StreamProtocol {
+    tag: b"/gents/device/1",
+    priority: Priority::Control,
+    max_message: MAX_LETTER,
+    deadline: Duration::from_secs(90),
+};
+
+#[cfg(test)]
+mod tests;

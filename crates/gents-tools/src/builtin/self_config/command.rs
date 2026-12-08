@@ -545,7 +545,7 @@ impl Tool for ConfigCommandTool {
         }
         ToolDefinition {
             name: Self::NAME.to_owned(),
-            description: r#"Read/change Gents config via native API (not a shell; schemas use schema, data uses query/write).
+            description: r#"Read/change Gents config via native API (not a shell; schemas and data use db).
 argv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediately; Preview writes nothing. ["validate"] audits saved configuration.
 Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] shows fields."#.to_owned(),
             parameters: json!({

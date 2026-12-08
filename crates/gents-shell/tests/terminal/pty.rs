@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use tui_test::{
     AutomaticRecording, AutomaticRecordingMode, CellColor, ExecutionContext, LocatorExpectOptions,
-    LocatorQuery, OpenOptions, Operation, OperationResult, RunOptions, Session, TextStyle,
-    Timeouts, TraceMode, TraceOptions, TuiTestError,
+    LocatorQuery, MouseAction, OpenOptions, Operation, OperationResult, RunOptions, Session,
+    TextStyle, Timeouts, TraceMode, TraceOptions, TuiTestError,
 };
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -144,6 +144,27 @@ impl Shell {
     pub fn send(&self, text: &str) {
         let data = text.to_string();
         self.ok("send", self.session.execute(Operation::Write { data }));
+    }
+
+    pub fn drag_across(&self, text: &str) {
+        let found = self.ok(text, self.session.get_by_text(text).location());
+        let drag = Operation::Mouse {
+            action: MouseAction::Drag {
+                x1: found.start.column,
+                y1: u16::try_from(found.start.row).unwrap(),
+                x2: found.end.column - 1,
+                y2: u16::try_from(found.end.row).unwrap(),
+                options: Default::default(),
+            },
+        };
+        self.ok("drag over text", self.session.execute(drag));
+    }
+
+    pub fn clipboard(&self) -> String {
+        match self.session.execute(Operation::GetClipboard) {
+            Ok(OperationResult::Clipboard(text)) => text,
+            other => panic!("GetClipboard returned {other:?}"),
+        }
     }
 
     /// Waits on one operation the tool bounds and polls, and fails with the screen.

@@ -638,7 +638,7 @@ async fn user_signed_configuration_cannot_grant_schema_to_foreign_identity() -> 
     let view = txn.datastore()?.with_projection_context(
         &defra_core::RequestContext::default().with_identity(Some(runtime.did().to_owned())),
     );
-    view.project_host_source_change().await?;
+    db::document_projection::project_host_source_change(&view).await?;
     drop(view);
     txn.commit().await?;
     assert!(

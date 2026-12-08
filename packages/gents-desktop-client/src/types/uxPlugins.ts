@@ -1,41 +1,35 @@
-/* What the bridge answers about UX plugins: the inventory the doors scan,
-   one plugin's produced module, and a call into a pack's own .afb plugin
-   under the calling UX plugin's listing. */
+/* What the bridge answers about UX pages: the inventory on the selected node
+   and one page's module. */
 
-/** What a plugin declares it may contribute; the host refuses the rest. */
+/** What a page declares it may contribute; the host refuses the rest. */
 export interface UxDeclaredContributions {
   areas: string[];
   directives: string[];
 }
 
 export interface UxPluginListing {
-  /** `<name>` for a dev plugin, `<ns>/<pack>/<name>` for a pack one,
-      `page/<page_id>` for a page document on the selected node */
+  /** `page/<page_id>` for a page document on the selected node */
   id: string;
   door: "dev" | "pack" | "document";
-  producer: "file" | "afb";
   file: string;
+  /** the pack that installed the page, when one did */
   pack?: string | null;
   description?: string | null;
   contributes?: UxDeclaredContributions | null;
   defaultEnabled?: boolean | null;
-  /** a page document's content digest, or the digest of the archive a pack
-      plugin was installed from: a changed digest is an edit or a reinstall */
+  /** a page document's content digest: a changed digest triggers reload */
   digest?: string | null;
+}
+
+export interface UxPluginInventory {
+  plugins: UxPluginListing[];
+  pagesError?: string | null;
 }
 
 export interface UxPluginSource {
   source: string;
   css?: string | null;
   digest: string;
-}
-
-export interface PackPluginCallRequest {
-  /** the calling UX plugin's runtime listing id; the pack is resolved from it */
-  ux: string;
-  /** one of that pack's .afb plugins */
-  name: string;
-  input?: unknown;
 }
 
 /** one data call a plugin's page makes: a declared tool of a declared

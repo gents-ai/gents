@@ -295,7 +295,7 @@ async fn every_installed_trial_agent_can_read_its_operational_collections() {
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "two_agents", "version": "1.0.0",
             "description": "An Engineer and a partner agent sharing its Context.",
-            "authors": ["gents-ai contributors"], "kind": "documents",
+            "authors": ["gents-ai contributors"],
             "assets": ["README.md", "pack_config.json"], "config": "pack_config.json",
             "inference_slots": [{"name": "engineer", "description": "Runs both agents.",
                 "agents": ["engineer", "partner"]}],
@@ -306,7 +306,6 @@ async fn every_installed_trial_agent_can_read_its_operational_collections() {
     std::fs::write(
         pack_dir.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [
                 {"agent_slot": "engineer", "display_name": "The Engineer",
                     "context_id": "engineer-context",
@@ -399,7 +398,7 @@ fn the_trial_seed_is_sampled_only_on_a_wire_that_takes_one() {
         let mut binding = frozen_binding(json!("frozen-profile"));
         binding.backend["provider_kind"] = json!(provider);
         binding.backend["openai_wire_api"] = json!(wire);
-        let plan = inference_plan(&binding, "t1", "did:key:trial").unwrap();
+        let plan = inference_plan(&binding, "did:key:trial").unwrap();
         let sampling = plan
             .documents()
             .iter()

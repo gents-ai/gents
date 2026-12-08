@@ -3,6 +3,12 @@ use crate::test_support::pack_fixture_dir;
 
 const NODE: &str = "did:key:zRemotePackInstallNode";
 
+fn decode_request(body: &[u8], node_did: &str) -> Result<Received> {
+    let request: InstallRequest =
+        serde_json::from_slice(body).context("decoding pack install request")?;
+    decode_install_request(request, node_did)
+}
+
 fn archive(name: &str) -> Arc<PackArchive> {
     let (bytes, _) = gents_pack::pack::archive::pack_dir(&pack_fixture_dir(name)).unwrap();
     Arc::new(PackArchive::from_bytes(&bytes).unwrap())
@@ -213,70 +219,4 @@ fn archive_bytes_over_the_shared_pack_bound_are_refused_by_name() {
         MAX_BODY >= base64::encoded_len(MAX_ARCHIVE_BYTES, true).unwrap() + MAX_FIELD_BYTES,
         "the request body admits every archive closure within the shared bound"
     );
-}
-
-/// Install over a runtime of `document_acp` whose store does not answer, as
-/// a User asking to wire the pack into an agent.
-async fn install_wiring(
-    document_acp: gents_store::local::document_acp::DocumentAcp,
-    home: &std::path::Path,
-) -> (StatusCode, serde_json::Value) {
-    let state = RuntimeHttpState {
-        home: Some(home.display().to_string()),
-        document_acp,
-        ..crate::http::router::tests::state()
-    };
-    let node_did = state.node_did.clone();
-    let app = axum::Router::new()
-        .route(PATH, axum::routing::post(install_handler))
-        .with_state(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
-    let user =
-        tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("wiring-user"))
-            .await
-            .unwrap();
-    let endpoint =
-        crate::test_support::user_endpoint(&format!("http://{address}/api/v0/graphql"), &user);
-    let body = body_wiring(
-        &archive("documents_fixture"),
-        &[],
-        &node_did,
-        vec!["did:key:zAgentToWire".to_owned()],
-    );
-    let response = endpoint
-        .authorize(reqwest::Client::new().post(format!("http://{address}{PATH}")))
-        .unwrap()
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(body)
-        .send()
-        .await
-        .unwrap();
-    let status = response.status();
-    (status, response.json().await.unwrap())
-}
-
-#[tokio::test]
-async fn a_remote_install_carries_no_wiring_on_any_home() {
-    for document_acp in [
-        gents_store::local::document_acp::DocumentAcp::Vera,
-        gents_store::local::document_acp::DocumentAcp::Local,
-    ] {
-        let home = tempfile::tempdir().unwrap();
-        let (status, body) = install_wiring(document_acp, home.path()).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{document_acp:?}: {body}");
-        assert_eq!(
-            body,
-            serde_json::json!({"class": "invalid_request", "outcome": "not_installed", "detail": null}),
-            "{document_acp:?}: the refusal is its class, never runtime text"
-        );
-        assert_eq!(
-            std::fs::read_dir(home.path()).unwrap().count(),
-            0,
-            "{document_acp:?}: nothing was read from or written to the runtime's home"
-        );
-    }
 }

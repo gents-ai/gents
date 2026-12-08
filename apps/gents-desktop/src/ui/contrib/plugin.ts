@@ -100,12 +100,7 @@ export type UxHostShell = Omit<UxShell, "send"> & {
 
 export interface UxHost {
   shell: UxHostShell;
-  /** run a pack's .afb plugin `name`, keyed by the runtime listing
-      (`<ns>/<pack>/<name>`) of the UX plugin calling; the bridge resolves
-      the pack from the listing. Absent where no runtime is reachable. */
-  plugin?: (listing: string, name: string, input: unknown) => Promise<unknown>;
-  /** the data door: a declared tool of a declared surface, on the selected
-      node, under the calling plugin's listing; the bridge checks all three */
+  /** the calling plugin's declared tool and surface on its data node */
   data?: {
     call: (
       listing: string,
@@ -150,8 +145,6 @@ export interface UxContext {
     listener: EventListenerOrEventListenerObject,
     options?: AddEventListenerOptions | boolean,
   ) => () => void;
-  /** one of this pack's .afb plugins by name; rejects for a plugin outside a pack */
-  plugin: (name: string, input: unknown) => Promise<unknown>;
   /** posts `content` as the user's next turn in the selected session,
    *  visibly and in the user's name; the reverse channel of a transcript
    *  directive. Rejects without a selected session or outside a user
@@ -431,15 +424,6 @@ export function createUxContext(
     onDispose: (fn) => void track(fn),
     onEvent: (type, listener) => track(onUxEvent(type, listener)),
     ...lifetime,
-    plugin: (name, input) => {
-      const h = host();
-      if (!options.listing || !h.plugin) {
-        return Promise.reject(
-          new Error(`${pluginId}: ctx.plugin needs a pack; this plugin ships in none`),
-        );
-      }
-      return h.plugin(options.listing, name, input);
-    },
     send,
     notify,
     get shell(): UxShell {
@@ -479,9 +463,11 @@ export function createUxContext(
           );
         }
         if (!nodeDid)
-          return Promise.reject(new Error(`${pluginId}: no node is selected`));
+          return Promise.reject(
+            new Error(`${pluginId}: this app’s data node is unavailable`),
+          );
         if (expectedNodeDid !== undefined && nodeDid !== expectedNodeDid)
-          return Promise.reject(new Error(`${pluginId}: the selected runtime changed`));
+          return Promise.reject(new Error(`${pluginId}: the app’s data node changed`));
         return h.data.call(options.listing, nodeDid, surface, tool, args ?? {});
       },
       surfaces: () => {
@@ -493,7 +479,9 @@ export function createUxContext(
           );
         }
         if (!nodeDid)
-          return Promise.reject(new Error(`${pluginId}: no node is selected`));
+          return Promise.reject(
+            new Error(`${pluginId}: this app’s data node is unavailable`),
+          );
         return h.data.surfaces(options.listing, nodeDid);
       },
     },

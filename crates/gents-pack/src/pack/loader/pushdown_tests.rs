@@ -14,7 +14,7 @@ fn lsp_pack_prompt_follows_agent_context_sidecar_reference() {
         root.path().join("manifest.json"),
         serde_json::to_vec(&serde_json::json!({
             "manifest_version":1,"name":"lsp_test","version":"1",
-            "description":"Fixture","kind":"documents","authors":["Test"],
+            "description":"Fixture","authors":["Test"],
             "assets":["README.md","pack_config.json","custom_assets/prompt.md"],
             "config":"pack_config.json",
             "inference_slots":[{"name":"coder","description":"Fixture coder","agents":["lsp-coder"]}]
@@ -25,8 +25,7 @@ fn lsp_pack_prompt_follows_agent_context_sidecar_reference() {
     std::fs::write(
         root.path().join("pack_config.json"),
         serde_json::to_vec(&serde_json::json!({
-            "node":{},
-            "agents":[{"agent_did":"lsp-coder","creation_nonce":"lsp-coder-nonce","context_id":"distinct-context","inference_profile_id":"gents:inference-slot:coder"}],
+"agents":[{"agent_did":"lsp-coder","creation_nonce":"lsp-coder-nonce","context_id":"distinct-context","inference_profile_id":"gents:inference-slot:coder"}],
             "contexts":[{"context_id":"distinct-context","system_prompt":"./custom_assets/prompt.md"}]
         })).unwrap(),
     ).unwrap();

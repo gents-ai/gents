@@ -1,10 +1,9 @@
 import type { JsonValue } from "../generated/serde_json/JsonValue.js";
 import type {
-  PackPluginCallRequest,
   UxDataCallRequest,
   UxDataCallResult,
   UxDataSurfacesRequest,
-  UxPluginListing,
+  UxPluginInventory,
   UxPluginSource,
 } from "../types/uxPlugins.js";
 import type { createDesktopInvoker } from "./invoke.js";
@@ -19,18 +18,12 @@ export function createUxPluginCommands(
 ): Pick<DesktopApiAdapter, UxPluginCommand> {
   return {
     listUxPlugins: (nodeDid?: string | null) =>
-      shaped<{ plugins: UxPluginListing[]; pagesError?: string | null }>(
+      shaped<UxPluginInventory>(
         invokeDesktop("desktop_ux_plugins_list", { nodeDid: nodeDid ?? null }),
       ),
     readUxPluginSource: (id: string, nodeDid?: string | null) =>
       shaped<UxPluginSource>(
         invokeDesktop("desktop_ux_plugin_source", { id, nodeDid: nodeDid ?? null }),
-      ),
-    callPackPlugin: (request: PackPluginCallRequest) =>
-      shaped<{ output: unknown }>(
-        invokeDesktop("desktop_plugin_call", {
-          request: { ...request, input: (request.input ?? null) as JsonValue },
-        }),
       ),
     callUxData: (request: UxDataCallRequest) =>
       shaped<UxDataCallResult>(

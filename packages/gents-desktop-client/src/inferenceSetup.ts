@@ -12,7 +12,7 @@ import type {
   InferenceDiscoveryResult,
   InferenceModelRecommendation,
   InferenceProviderId,
-  PackConfig,
+  NodeExportConfig,
   ReasoningEffort,
 } from "./types.js";
 import { backendIsConfigured, shouldRebindSetupDefault } from "./firstRun.js";
@@ -48,7 +48,7 @@ export function buildInferenceSetupPlan({
   recommendation: InferenceModelRecommendation;
   settings: InferenceSetupSettings;
   purpose?: "onboarding" | "add-backend" | "select-model";
-}): { document: PackConfig; profileId: string; defaultAgentDid: string | null } {
+}): { document: NodeExportConfig; profileId: string; defaultAgentDid: string | null } {
   const addingBackend = purpose === "add-backend";
   const normalizedEndpoint = (endpoint: string | null) =>
     endpoint?.trim().replace(/\/+$/, "") ?? "";

@@ -309,9 +309,9 @@ impl<'de> Deserialize<'de> for QueryToolDecl {
         let raw = Raw::deserialize(deserializer)?;
         if let Some(kind) = raw.kind.as_deref() {
             let kind = kind.trim();
-            if !kind.is_empty() && !matches!(kind, "query" | "read") {
+            if !kind.is_empty() && kind != "query" {
                 return Err(serde::de::Error::custom(format!(
-                    "query tool kind must be \"query\" (or \"read\"), got {kind:?}"
+                    "query tool kind must be \"query\", got {kind:?}"
                 )));
             }
         }
@@ -410,7 +410,7 @@ impl schemars::JsonSchema for SurfaceToolDecl {
         let padded_query = super::noted(
             serde_json::json!({
                 "type": "string",
-                "pattern": format!("^{space}*(query|read){space}*$")
+                "pattern": format!("^{space}*query{space}*$")
             }),
             "Surrounding whitespace is trimmed.",
         );
@@ -440,7 +440,7 @@ impl schemars::JsonSchema for SurfaceToolDecl {
                 {
                     "allOf": [query],
                     "properties": { "kind": { "anyOf": [
-                        { "enum": ["query", "read"] },
+                        { "enum": ["query"] },
                         padded_query
                     ] } },
                     "required": ["kind"]
@@ -522,7 +522,7 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
             .unwrap_or("create")
             .to_owned();
         match kind.as_str() {
-            "query" | "read" => Ok(Self::Query(
+            "query" => Ok(Self::Query(
                 serde_json::from_value(value).map_err(serde::de::Error::custom)?,
             )),
             kind @ ("create" | "write" | "upsert") => {

@@ -53,7 +53,6 @@ const host: UxHost = {
 const clock = (id: string): UxPluginListing => ({
   id,
   door: "dev",
-  producer: "file",
   file: `/home/ux-plugins/${id}/plugin.js`,
 });
 
@@ -108,13 +107,13 @@ const chips = () => registry.getArea(SESSION_HEADER_ACTIONS_AREA).map((c) => c.i
 const packed = (name: string, defaultEnabled: boolean | null): UxPluginListing => ({
   id: `acme/tools/${name}`,
   door: "pack",
-  producer: "afb",
   file: `/home/packs/acme/tools/plugins/${name}_ui.afb`,
   pack: "acme/tools",
   description: `${name} from a pack`,
   contributes: { areas: [SESSION_HEADER_ACTIONS_AREA], directives: [] },
   defaultEnabled,
 });
+
 const reads = () =>
   call.mock.calls.filter(([command]) => command === "desktop_ux_plugin_source");
 
@@ -258,7 +257,6 @@ describe("discovery runs nothing that is off", () => {
     expect(uxPluginRecords().widget).toMatchObject({
       status: "disabled",
       door: "pack",
-      producer: "afb",
       pack: "acme/tools",
       description: "widget from a pack",
     });
@@ -395,7 +393,6 @@ describe("one owner per plugin id", () => {
   ): UxPluginListing => ({
     id: `${pack}/${name}`,
     door: "pack",
-    producer: "file",
     file: `/home/packs/${pack}/ux/${name}/plugin.js`,
     pack,
     contributes: { areas: [SESSION_HEADER_ACTIONS_AREA], directives: [] },
@@ -493,7 +490,6 @@ describe("one owner per plugin id", () => {
 const pageDoc = (name: string, digest: string, enabled = true): UxPluginListing => ({
   id: `page/${name}`,
   door: "document",
-  producer: "file",
   file: `Page/${name}`,
   description: `${name} on this node`,
   contributes: { areas: [SESSION_HEADER_ACTIONS_AREA], directives: [] },

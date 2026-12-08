@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use tui_test::CellColor;
+use tui_test::{CellColor, Operation};
 
 use super::assert_restored;
 use super::pty::{cursor_at, cursor_hidden, text_on_background, Shell};
@@ -18,8 +18,8 @@ fn resize_through_too_small(s: &Shell) {
     s.resize(20, 70);
     s.wait_gone("Sessions");
     s.wait_for_all(&["sample data"]);
-    s.resize(20, 40);
-    s.wait_for_all(&["Window too small: need at least 60 by 16"]);
+    s.resize(15, 40);
+    s.wait_for_all(&["Window too small: need at least 40 by 16"]);
     s.wait_gone("sample data");
     s.resize(36, 132);
     s.wait_for_all(&["Sessions", "sample data"]);
@@ -68,6 +68,27 @@ fn a_bracketed_paste_is_one_message() {
     assert_restored(&s.finish());
 }
 
+#[test]
+fn a_reply_selection_reaches_the_terminal_clipboard_and_can_be_pasted() {
+    let s = Shell::start(&[], 36, 132);
+    s.wait_for_all(&["sample data", "Message Engineer"]);
+    s.send("hello\r");
+    let reply = "sample reply: nothing is wired to an agent yet.";
+    s.wait_for_all(&[reply, "Message Engineer"]);
+
+    s.drag_across(reply);
+    s.wait_until("copied reply", Operation::wait_clipboard_match(reply, None));
+    let copied = s.clipboard();
+    assert_eq!(copied, reply);
+
+    s.send(&format!("\x1b[200~{copied}\x1b[201~"));
+    s.wait_for_all(&[&format!("> {reply}")]);
+    s.send("\x11");
+    let e = s.finish();
+    assert_eq!(e.code, 0);
+    assert_restored(&e);
+}
+
 /// Each word on a row of the box of its own, under the box's left edge: a key that broke no
 /// line, or sent, leaves `> alphabravo` or `> bravo` instead.
 const BOX_LINES: [&str; 4] = ["> alpha ", "│   bravo ", "│   charlie ", "│   delta "];
@@ -81,7 +102,7 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     s.wait_for_all(&[
         "sample data",
         "INPUT",
-        "ctrl-o next pane",
+        "ctrl-o sessions",
         "Message Engineer",
     ]);
     s.send("?");

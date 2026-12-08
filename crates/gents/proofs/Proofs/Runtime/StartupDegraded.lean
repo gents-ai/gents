@@ -79,26 +79,31 @@ while the pack's agents are not active, ready once enabled. -/
 def packAgentReason (wiring : Pack.CorePacks.Wiring) : Option Reason :=
   if !wiring.agentsActive then some .agentDisabled else none
 
-def initAgentReason (corePack : Pack.CorePacks.CorePack) : Option Reason :=
-  packAgentReason (Pack.CorePacks.initWiring corePack)
+def initAgentReason (profile : Pack.CorePacks.StarterProfile) : Option Reason :=
+  packAgentReason (Pack.CorePacks.initWiring profile)
 
-def enabledAgentReason (corePack : Pack.CorePacks.CorePack) : Option Reason :=
-  packAgentReason (Pack.CorePacks.enabledWiring corePack)
+def enabledAgentReason (profile : Pack.CorePacks.StarterProfile) : Option Reason :=
+  packAgentReason (Pack.CorePacks.enabledWiring profile)
 
-/-- A node `init` makes is ready: no agent of any core pack it installs
-degrades it, whatever tools that agent runs. -/
-theorem init_leaves_the_node_ready :
-    nodeReady (Pack.CorePacks.all.filterMap fun pack => initAgentReason pack) = true := by
-  decide
+/-- A node `init` makes is ready whatever starter bundle its release carries:
+no agent of any pack it installs degrades it, whatever tools that agent runs. -/
+theorem init_leaves_the_node_ready (bundle : List Pack.CorePacks.StarterProfile) :
+    nodeReady (bundle.filterMap initAgentReason) = true := by
+  induction bundle with
+  | nil => rfl
+  | cons profile rest ih =>
+    cases profile <;>
+      simpa [nodeReady, List.filterMap_cons, initAgentReason, packAgentReason,
+        Pack.CorePacks.initWiring, degradesNode] using ih
 
 /-- One enable makes every agent of the pack ready: it is enabled with the
 reader its host tools need, never enabled without it. -/
-theorem enabling_activates (corePack : Pack.CorePacks.CorePack) :
-    enabledAgentReason corePack = none := by
-  cases corePack <;> rfl
+theorem enabling_activates (profile : Pack.CorePacks.StarterProfile) :
+    enabledAgentReason profile = none := by
+  cases profile <;> rfl
 
-/-- What init leaves of dynamic workflows is off, not broken. -/
+/-- What init leaves of an `optInDynamic` pack is off, not broken. -/
 theorem not_enabled_pack_agents_are_off :
-    initAgentReason .dynamicWorkflows = some .agentDisabled := rfl
+    initAgentReason .optInDynamic = some .agentDisabled := rfl
 
 end Runtime.StartupDegraded

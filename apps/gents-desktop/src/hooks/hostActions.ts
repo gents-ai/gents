@@ -7,7 +7,6 @@ import type {
   PackWireRequest,
   PluginApprovalDecision,
   WorkflowPromoteRequest,
-  PackPluginCallRequest,
   UxDataCallRequest,
   UxDataSurfacesRequest,
 } from "@source-inc/gents-desktop-client";
@@ -17,7 +16,7 @@ import { inNativeShell } from "../lib/nativeShell";
 
 export function createHostActions({ api }: { api: DesktopApiAdapter }) {
   return {
-    listInstalledPacks: () => api.listInstalledPacks(),
+    listInstalledPacks: (nodeDid?: string) => api.listInstalledPacks(nodeDid),
     listPackPluginSlots: () => api.listPackPluginSlots(),
     readPackAccount: () => api.readPackAccount(),
     searchPacks: (query: string, page: number) => api.searchPacks(query, page),
@@ -52,7 +51,6 @@ export function createHostActions({ api }: { api: DesktopApiAdapter }) {
     listUxPlugins: (nodeDid?: string | null) => api.listUxPlugins(nodeDid),
     readUxPluginSource: (id: string, nodeDid?: string | null) =>
       api.readUxPluginSource(id, nodeDid),
-    callPackPlugin: (request: PackPluginCallRequest) => api.callPackPlugin(request),
     callUxData: (request: UxDataCallRequest) => api.callUxData(request),
     watchUxData: (
       request: UxDataCallRequest,

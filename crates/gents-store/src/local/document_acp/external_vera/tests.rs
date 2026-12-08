@@ -10,9 +10,9 @@ use super::{
     validate_consensus_key, VeraNodeStatus, CONSENSUS_KEY_BYTES, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
 use crate::local::document_acp::{
-    accepts_deployment, policy_ids_for_connection, record, recorded_connection,
-    recorded_deployment, Deployment, DocumentAcpError, VeraClusterTrust, VeraConnection,
-    VeraDeploymentAnchor,
+    policy_ids_for_connection, record, recorded_connection, recorded_deployment, Deployment,
+    DocumentAcpError, SharedDevice, VeraClusterTrust, VeraConnection, VeraDeploymentAnchor,
+    DEPLOYMENT_RECORD,
 };
 
 /// Valid 96-byte BLS12-381 G2 consensus public key (192 hex chars).
@@ -200,89 +200,147 @@ fn cluster_trust_validation_enforces_chain_id_and_96_byte_bls_key() {
     }
 }
 
+fn external_host(rpc_urls: Vec<String>, consensus_key: String) -> VeraConnection {
+    VeraConnection::Shared {
+        account: sample_did(),
+        device: SharedDevice::ExternalHost {
+            rpc_urls,
+            deployment: 42,
+            consensus_key,
+            finality_transition: None,
+        },
+    }
+}
+
+fn external_deployment(connection: VeraConnection) -> Deployment {
+    Deployment {
+        consensus_key: VALID_CONSENSUS_KEY.to_owned(),
+        keys: None,
+        connection,
+        transport: None,
+        listen: None,
+        interface: None,
+        dialable: None,
+        devices: Vec::new(),
+        membership: None,
+        pending: None,
+        pending_handover: None,
+    }
+}
+
 #[test]
-fn external_connection_serde_round_trips_and_supports_legacy_single_rpc_url() {
+fn an_external_cluster_is_a_shared_home_part_that_round_trips() {
     let urls = vec![
         "http://minisforum-1:9845".to_owned(),
         "http://minisforum-2:9845".to_owned(),
         "http://workstation-1:9845".to_owned(),
         "http://workstation-2:9845".to_owned(),
     ];
-    let host = VeraConnection::ExternalHost {
-        rpc_urls: urls.clone(),
-        account: sample_did(),
-        deployment: 42,
-        consensus_key: VALID_CONSENSUS_KEY.to_owned(),
-        finality_transition: None,
-    };
+    let host = external_host(urls.clone(), VALID_CONSENSUS_KEY.to_owned());
     let encoded = serde_json::to_value(&host).unwrap();
-    assert_eq!(encoded["role"], "externalhost");
-    assert_eq!(encoded["rpc_urls"], json!(urls));
+    assert_eq!(encoded["role"], "shared");
+    assert_eq!(encoded["device"]["part"], "externalhost");
+    assert_eq!(encoded["device"]["rpc_urls"], json!(urls));
     let decoded: VeraConnection = serde_json::from_value(encoded).unwrap();
     assert_eq!(decoded, host);
+    assert!(host.is_external());
+    assert!(host.is_creator());
 
-    let legacy_host_json = json!({
-        "role": "externalhost",
-        "rpc_url": "http://minisforum-1:9845",
-        "account": sample_did().as_str(),
-        "deployment": 42,
-        "consensus_key": VALID_CONSENSUS_KEY,
-    });
-    let legacy_host: VeraConnection = serde_json::from_value(legacy_host_json).unwrap();
-    assert_eq!(
-        legacy_host.rpc_urls(),
-        Some(&["http://minisforum-1:9845".to_owned()][..])
-    );
-
-    let legacy_follower_json = json!({
-        "role": "externalfollower",
-        "rpc_url": "http://minisforum-1:9845",
-        "anchor": {
-            "host_node": "node-host-1",
-            "group": "group-1",
-            "account": sample_did().as_str(),
-            "deployment": 42,
-            "consensus_key": VALID_CONSENSUS_KEY,
-            "genesis_id": vec![0xab_u8; 32],
+    let follower = VeraConnection::Shared {
+        account: sample_did(),
+        device: SharedDevice::ExternalFollower {
+            rpc_urls: urls,
+            anchor: Box::new(sample_anchor(Vec::new())),
+            device_registration: None,
         },
-        "device_registration": null,
-    });
-    let legacy_follower: VeraConnection = serde_json::from_value(legacy_follower_json).unwrap();
-    assert_eq!(
-        legacy_follower.rpc_urls(),
-        Some(&["http://minisforum-1:9845".to_owned()][..])
-    );
-    assert!(legacy_follower.is_external());
-    assert!(legacy_follower.is_follower());
+    };
+    let decoded: VeraConnection =
+        serde_json::from_value(serde_json::to_value(&follower).unwrap()).unwrap();
+    assert_eq!(decoded, follower);
+    assert!(follower.is_external());
+    assert!(!follower.is_creator());
 
     let empty_urls_json = json!({
-        "role": "externalhost",
-        "rpc_urls": [],
+        "role": "shared",
         "account": sample_did().as_str(),
-        "deployment": 42,
-        "consensus_key": VALID_CONSENSUS_KEY,
+        "device": {
+            "part": "externalhost",
+            "rpc_urls": [],
+            "deployment": 42,
+            "consensus_key": VALID_CONSENSUS_KEY,
+        },
     });
     assert!(serde_json::from_value::<VeraConnection>(empty_urls_json).is_err());
 
-    let duplicate_field_json = json!({
-        "role": "externalhost",
-        "rpc_url": "http://minisforum-1:9845",
-        "rpc_urls": ["http://minisforum-2:9845"],
-        "account": sample_did().as_str(),
-        "deployment": 42,
-        "consensus_key": VALID_CONSENSUS_KEY,
-    });
-    assert!(serde_json::from_value::<VeraConnection>(duplicate_field_json).is_err());
-
     let unknown_field_json = json!({
-        "role": "externalhost",
-        "rpc_urls": ["http://minisforum-1:9845"],
+        "role": "shared",
         "account": sample_did().as_str(),
-        "deployment": 42,
-        "consensus_key": VALID_CONSENSUS_KEY,
-        "extra": true,
+        "device": {
+            "part": "externalhost",
+            "rpc_urls": ["http://minisforum-1:9845"],
+            "deployment": 42,
+            "consensus_key": VALID_CONSENSUS_KEY,
+            "extra": true,
+        },
     });
     assert!(serde_json::from_value::<VeraConnection>(unknown_field_json).is_err());
+
+    let other_account = VeraConnection::Shared {
+        account: identity::Did::new("did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")
+            .unwrap(),
+        device: SharedDevice::ExternalFollower {
+            rpc_urls: vec!["http://minisforum-1:9845".to_owned()],
+            anchor: Box::new(sample_anchor(Vec::new())),
+            device_registration: None,
+        },
+    };
+    assert!(matches!(
+        other_account.validate(),
+        Err(DocumentAcpError::InvalidClusterTrust { .. })
+    ));
+}
+
+/// A home on an external cluster runs no node: it lists no devices, so no
+/// device is paired with it or listed in it.
+#[test]
+fn a_home_on_an_external_cluster_lists_and_takes_no_devices() {
+    let dir = tempfile::tempdir().unwrap();
+    record(
+        dir.path(),
+        &external_deployment(external_host(
+            vec!["http://minisforum-1:9845".to_owned()],
+            VALID_CONSENSUS_KEY.to_owned(),
+        )),
+    )
+    .unwrap();
+    assert!(crate::local::document_acp::recorded_devices(dir.path())
+        .unwrap()
+        .is_empty());
+    assert!(crate::local::document_acp::listed_hubs(dir.path())
+        .unwrap()
+        .is_empty());
+    assert!(crate::local::document_acp::home_reach(dir.path())
+        .unwrap()
+        .is_none());
+    assert!(matches!(
+        crate::local::document_acp::list_own_hub(dir.path(), "did:key:z6MkOwn", None),
+        Err(DocumentAcpError::OnExternalCluster)
+    ));
+    let before = std::fs::read(dir.path().join(DEPLOYMENT_RECORD)).unwrap();
+    crate::local::document_acp::state_reach(
+        dir.path(),
+        "did:key:z6MkOwn",
+        crate::local::document_acp::StatedReach {
+            interface: Some("100.64.0.7".parse().unwrap()),
+            address: Some("203.0.113.9:7400".parse().unwrap()),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(dir.path().join(DEPLOYMENT_RECORD)).unwrap(),
+        before,
+        "a home on an external cluster keeps no reach"
+    );
 }
 
 #[test]
@@ -304,6 +362,80 @@ fn deployment_anchor_omits_empty_rpc_urls_and_preserves_external_rpc_urls() {
     );
     let parsed_external: VeraDeploymentAnchor = serde_json::from_value(external_json).unwrap();
     assert_eq!(parsed_external, external_anchor);
+}
+
+/// A record the earlier external cluster mode wrote is refused as that,
+/// naming the flags that set the home up again, and not as a damaged one.
+#[test]
+fn a_record_of_the_earlier_external_cluster_mode_is_refused_as_that() {
+    use gents_protocol::operations::install_repair::IncompatibleStoreKind;
+
+    let host = json!({
+        "consensus_key": VALID_CONSENSUS_KEY,
+        "connection": {
+            "role": "externalhost",
+            "rpc_url": "http://minisforum-1:9845",
+            "account": sample_did().as_str(),
+            "deployment": 42,
+            "consensus_key": VALID_CONSENSUS_KEY,
+        },
+    });
+    let follower = json!({
+        "consensus_key": VALID_CONSENSUS_KEY,
+        "connection": {
+            "role": "externalfollower",
+            "rpc_urls": ["http://minisforum-1:9845"],
+            "anchor": serde_json::to_value(sample_anchor(Vec::new())).unwrap(),
+            "device_registration": null,
+        },
+    });
+    for (record, expected_follower, flag) in [
+        (host, false, "--vera-cluster-trust"),
+        (follower, true, "--vera-anchor"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(DEPLOYMENT_RECORD),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+        let refused = recorded_deployment(dir.path()).unwrap_err();
+        let DocumentAcpError::OldExternalCluster { path, follower } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(path, &dir.path().join(DEPLOYMENT_RECORD));
+        assert_eq!(*follower, expected_follower);
+        let message = refused.to_string();
+        assert!(message.contains("earlier version"), "{message}");
+        assert!(message.contains("--vera-rpc-url"), "{message}");
+        assert!(message.contains(flag), "{message}");
+        assert!(!message.contains("backup"), "{message}");
+        assert_eq!(
+            refused.refusal(),
+            Some(IncompatibleStoreKind::OtherVersionSchema)
+        );
+    }
+
+    for unreadable in [
+        b"{".to_vec(),
+        serde_json::to_vec(&json!({
+            "consensus_key": VALID_CONSENSUS_KEY,
+            "connection": { "role": "elsewhere" },
+        }))
+        .unwrap(),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(DEPLOYMENT_RECORD), unreadable).unwrap();
+        let refused = recorded_deployment(dir.path()).unwrap_err();
+        assert!(
+            matches!(refused, DocumentAcpError::Record { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(
+            refused.refusal(),
+            Some(IncompatibleStoreKind::UnsupportedOrCorrupt)
+        );
+    }
 }
 
 #[test]
@@ -330,17 +462,22 @@ fn inconsistent_finality_pins_are_refused_for_hosts_and_followers() {
             consensus_key: anchor.consensus_key.clone(),
             finality_transition: Some(transition.clone()),
         };
-        let host = VeraConnection::ExternalHost {
-            rpc_urls: urls.clone(),
+        let host = VeraConnection::Shared {
             account: anchor.account.clone(),
-            deployment: anchor.deployment,
-            consensus_key: anchor.consensus_key.clone(),
-            finality_transition: Some(transition),
+            device: SharedDevice::ExternalHost {
+                rpc_urls: urls.clone(),
+                deployment: anchor.deployment,
+                consensus_key: anchor.consensus_key.clone(),
+                finality_transition: Some(transition),
+            },
         };
-        let follower = VeraConnection::ExternalFollower {
-            rpc_urls: urls,
-            anchor,
-            device_registration: None,
+        let follower = VeraConnection::Shared {
+            account: anchor.account.clone(),
+            device: SharedDevice::ExternalFollower {
+                rpc_urls: urls,
+                anchor: Box::new(anchor),
+                device_registration: None,
+            },
         };
         for result in [
             trust.validate(),
@@ -369,21 +506,19 @@ fn persisted_deployment_preserves_external_connection_and_shared_account_on_reop
         epoch_length: 32.try_into().unwrap(),
         required_through: 4.try_into().unwrap(),
     };
-    let connection = VeraConnection::ExternalHost {
-        rpc_urls: urls.clone(),
+    let connection = VeraConnection::Shared {
         account: sample_did(),
-        deployment: 42,
-        consensus_key: VALID_CONSENSUS_KEY.to_owned(),
-        finality_transition: Some(super::super::VeraClusterTransition {
-            genesis_id: [0xab; 32],
-            checkpoint: checkpoint.clone(),
-        }),
+        device: SharedDevice::ExternalHost {
+            rpc_urls: urls.clone(),
+            deployment: 42,
+            consensus_key: VALID_CONSENSUS_KEY.to_owned(),
+            finality_transition: Some(super::super::VeraClusterTransition {
+                genesis_id: [0xab; 32],
+                checkpoint: checkpoint.clone(),
+            }),
+        },
     };
-    let deployment = Deployment {
-        consensus_key: VALID_CONSENSUS_KEY.to_owned(),
-        connection: connection.clone(),
-        transport: None,
-    };
+    let deployment = external_deployment(connection.clone());
     record(dir.path(), &deployment).unwrap();
 
     let reloaded = recorded_deployment(dir.path()).unwrap().unwrap();
@@ -398,10 +533,13 @@ fn persisted_deployment_preserves_external_connection_and_shared_account_on_reop
 
     let mut anchor = sample_anchor(Vec::new());
     anchor.finality_transition = Some(checkpoint);
-    let follower = VeraConnection::ExternalFollower {
-        rpc_urls: urls,
-        anchor,
-        device_registration: None,
+    let follower = VeraConnection::Shared {
+        account: sample_did(),
+        device: SharedDevice::ExternalFollower {
+            rpc_urls: urls,
+            anchor: Box::new(anchor),
+            device_registration: None,
+        },
     };
     let restored: VeraConnection =
         serde_json::from_slice(&serde_json::to_vec(&follower).unwrap()).unwrap();
@@ -411,10 +549,6 @@ fn persisted_deployment_preserves_external_connection_and_shared_account_on_reop
         policy_ids_for_connection(Some(&follower)),
         gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2()
     );
-
-    // External modes never accept an embedded Vera validator (`hosted = true`).
-    assert!(accepts_deployment(true, false, true));
-    assert!(!accepts_deployment(true, true, true));
 }
 
 #[tokio::test]
@@ -699,26 +833,20 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
     let (dead, h_dead) = spawn_closing_server().await;
     let (healthy, handle) = spawn_mock_rpc(|_| status_ok(42, Some(10), Some(10), false)).await;
 
-    let connection = VeraConnection::ExternalHost {
-        rpc_urls: vec![dead.clone(), healthy.clone()],
-        account: sample_did(),
-        deployment: 42,
-        consensus_key: VALID_CONSENSUS_KEY.to_owned(),
-        finality_transition: None,
-    };
+    let connection = external_host(
+        vec![dead.clone(), healthy.clone()],
+        VALID_CONSENSUS_KEY.to_owned(),
+    );
 
     let data = dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
 
     // Fresh configure succeeds via failover to healthy endpoint without creating embedded vera/node.
     // Also exercises canonicalization of an uppercase 0X-prefixed consensus_key.
-    let uncanonical = VeraConnection::ExternalHost {
-        rpc_urls: vec![dead.clone(), healthy.clone()],
-        account: sample_did(),
-        deployment: 42,
-        consensus_key: format!(" 0X{} ", VALID_CONSENSUS_KEY.to_uppercase()),
-        finality_transition: None,
-    };
+    let uncanonical = external_host(
+        vec![dead.clone(), healthy.clone()],
+        format!(" 0X{} ", VALID_CONSENSUS_KEY.to_uppercase()),
+    );
     configure_fresh(
         defra_node::Node::builder(),
         &data,
@@ -733,15 +861,7 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
 
     // Persist deployment record (as FreshBackendStore does) and verify reopen (preflight + serve)
     // works with no embedded vera/node directory and fails over past the dead endpoint.
-    record(
-        &data,
-        &Deployment {
-            consensus_key: VALID_CONSENSUS_KEY.to_owned(),
-            connection,
-            transport: None,
-        },
-    )
-    .unwrap();
+    record(&data, &external_deployment(connection)).unwrap();
 
     configure_preflight(
         defra_node::Node::builder(),

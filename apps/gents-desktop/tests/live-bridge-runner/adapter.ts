@@ -73,6 +73,8 @@ export function createBridgeHttpAdapter(
       client.postJson("/desktop/runtime/access/list", { nodeDid }),
     decideRuntimeAccess: (request) =>
       client.postJson("/desktop/runtime/access/decide", request),
+    recoverHome: unsupported("recoverHome"),
+    homeRecoveryAvailable: async () => false,
     removeRuntime: (nodeDid) => client.postJson("/desktop/runtime/remove", { nodeDid }),
     renameRuntime: (nodeDid, label) =>
       client.postJson("/desktop/runtime/rename", { nodeDid, label }),
@@ -104,7 +106,10 @@ export function createBridgeHttpAdapter(
     cancelGrokLogin: unsupported("cancelGrokLogin"),
     claudeLogin: unsupported("claudeLogin"),
     cancelClaudeLogin: unsupported("cancelClaudeLogin"),
-    listInstalledPacks: () => client.getJson("/desktop/packs/installed"),
+    listInstalledPacks: (nodeDid) =>
+      nodeDid
+        ? client.postJson("/desktop/packs/installed", { nodeDid })
+        : client.getJson("/desktop/packs/installed"),
     listPackPluginSlots: () => client.getJson("/desktop/packs/plugin-slots"),
     readPackAccount: () => client.getJson("/desktop/packs/account"),
     searchPacks: (query, page) =>
@@ -133,7 +138,6 @@ export function createBridgeHttpAdapter(
     decidePluginApproval: unsupported("decidePluginApproval"),
     listUxPlugins: () => client.getJson("/desktop/ux/plugins"),
     readUxPluginSource: (id) => client.postJson("/desktop/ux/source", { id }),
-    callPackPlugin: (request) => client.postJson("/desktop/ux/plugin-call", request),
     callUxData: (request) =>
       client.postJson("/desktop/ux/data", { ...request, args: request.args ?? {} }),
     listUxDataSurfaces: (request) => client.postJson("/desktop/ux/surfaces", request),

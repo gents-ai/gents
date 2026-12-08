@@ -4,14 +4,21 @@
   "version": "0.1.0",
   "description": "The board's documents: a BoardTask and a BoardMove collection, and the `board` surface whose four tools are the only way a page or a model reads and writes them.",
   "namespace": "examples",
-  "authors": ["gents"],
-  "tags": ["example", "ux", "board"],
-  "kind": "documents",
+  "authors": [
+    "gents"
+  ],
+  "tags": [
+    "example",
+    "ux",
+    "board"
+  ],
   "assets": [
     "README.md",
     "pack_config.json",
     "schemas/board.graphql"
   ],
   "config": "pack_config.json",
-  "schemas": ["schemas/board.graphql"]
+  "schemas": [
+    "schemas/board.graphql"
+  ]
 }

@@ -1,0 +1,3 @@
+---- MODULE MCSessionSearchIndexerNoWatermarkFence ----
+EXTENDS SessionSearchIndexer
+====

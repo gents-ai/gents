@@ -70,6 +70,10 @@ pub enum Action {
     EnterInput,
     MoveFocus(Dir),
     NextPane,
+    /// The jump bar with only its sessions.
+    SwitchSession,
+    /// The Mailbox list takes the keys, as the jump bar's Mailbox entry gives them.
+    OpenMailbox,
     NextTab,
     PrevTab,
     NewTab,
@@ -182,6 +186,7 @@ impl Keymap {
                 KeyCode::Char('x') if self.set == KeySet::Emacs => Action::OpenBar,
                 KeyCode::Char('<') if self.set == KeySet::Emacs => Action::Top,
                 KeyCode::Char('>') if self.set == KeySet::Emacs => Action::Bottom,
+                KeyCode::Char('o') if self.set == KeySet::Regular => Action::NextPane,
                 KeyCode::Char('b') | KeyCode::Left if in_line(ctx) => Action::WordLeft,
                 KeyCode::Char('f') | KeyCode::Right if in_line(ctx) => Action::WordRight,
                 KeyCode::Backspace if in_line(ctx) => Action::DeleteWord,
@@ -233,6 +238,8 @@ impl Keymap {
                 't' => Action::NextTab,
                 'T' => Action::PrevTab,
                 'g' => Action::Top,
+                's' => Action::SwitchSession,
+                'm' => Action::OpenMailbox,
                 _ => Action::None,
             },
             Prefix::CtrlW => match c {
@@ -243,10 +250,13 @@ impl Keymap {
                 'q' => Action::ClosePane,
                 '[' => Action::ToggleSessions,
                 ']' => Action::ToggleSidebar,
+                'w' => Action::NextPane,
                 _ => Action::None,
             },
             Prefix::CtrlX => match c {
                 'o' => Action::NextPane,
+                'b' => Action::SwitchSession,
+                'm' => Action::OpenMailbox,
                 'n' => Action::NextTab,
                 'p' => Action::PrevTab,
                 't' => Action::NewTab,
@@ -297,7 +307,8 @@ impl Keymap {
             's' if emacs && ctx == KeyCtx::SearchLine => Action::SearchNext,
             'r' if emacs && ctx == KeyCtx::SearchLine => Action::SearchPrev,
             'f' if regular && ctx == KeyCtx::Input => Action::OpenSearch,
-            'o' if regular => Action::NextPane,
+            'o' if regular => Action::SwitchSession,
+            'y' if regular => Action::OpenMailbox,
             't' if regular => Action::NewTab,
             'b' if regular => Action::ToggleSessions,
             'r' if regular => Action::ToggleSidebar,
@@ -421,6 +432,7 @@ mod tests {
         (Normal, "shift-enter", A::Submit), (Normal, "ctrl-j", A::None), (Normal, "alt-left", A::None), (Normal, "super-left", A::None), (Normal, "ctrl-bs", A::None),
         (Normal, "g g", A::Top), (Normal, "G", A::Bottom), (Input, "G", A::Insert('G')), (Menu, "G", A::None),
         (Normal, "ctrl-l", A::ToggleNewest),
+        (Normal, "g s", A::SwitchSession), (Normal, "g m", A::OpenMailbox), (Normal, "ctrl-w w", A::NextPane), (Menu, "ctrl-w w", A::NextPane), (Filter, "ctrl-w w", A::NextPane),
     ];
 
     /// The message box's line breaks, every line's text-editing keys and the fold key, the same in
@@ -460,6 +472,8 @@ mod tests {
         (Input, "alt-b", A::WordLeft), (Input, "alt-f", A::WordRight), (Filter, "alt-b", A::WordLeft), (Filter, "alt-f", A::WordRight), (SearchLine, "alt-b", A::WordLeft), (SearchLine, "alt-f", A::WordRight),
         (Menu, "ctrl-u", A::None), (Menu, "alt-b", A::None), (Menu, "alt-f", A::None),
         (Input, "alt-<", A::Top), (Input, "alt->", A::Bottom), (Input, "<", A::Insert('<')),
+        (Input, "ctrl-x b", A::SwitchSession), (Menu, "ctrl-x b", A::SwitchSession), (Filter, "ctrl-x b", A::SwitchSession),
+        (Input, "ctrl-x m", A::OpenMailbox), (Menu, "ctrl-x m", A::OpenMailbox), (Filter, "ctrl-x m", A::OpenMailbox),
     ];
 
     #[rustfmt::skip]
@@ -468,7 +482,9 @@ mod tests {
         (Input, "ctrl-p", A::Palette), (Menu, "ctrl-p", A::OpenBar), (Filter, "ctrl-p", A::Prev), (Filter, "ctrl-n", A::Next),
         (Input, "ctrl-f", A::OpenSearch), (Menu, "ctrl-f", A::None),
         (SearchLine, "down", A::SearchNext), (SearchLine, "up", A::SearchPrev), (SearchLine, "enter", A::Submit), (SearchLine, "esc", A::Back), (SearchLine, "x", A::Insert('x')),
-        (Input, "ctrl-o", A::NextPane), (Menu, "ctrl-o", A::NextPane), (Filter, "ctrl-o", A::NextPane),
+        (Input, "ctrl-o", A::SwitchSession), (Menu, "ctrl-o", A::SwitchSession), (Filter, "ctrl-o", A::SwitchSession),
+        (Input, "ctrl-y", A::OpenMailbox), (Menu, "ctrl-y", A::OpenMailbox), (Filter, "ctrl-y", A::OpenMailbox),
+        (Input, "alt-o", A::NextPane), (Menu, "alt-o", A::NextPane), (Filter, "alt-o", A::NextPane),
         (Input, "ctrl-t", A::NewTab), (Input, "ctrl-pgdn", A::NextTab), (Input, "ctrl-pgup", A::PrevTab), (Menu, "ctrl-pgdn", A::NextTab),
         (Input, "ctrl-b", A::ToggleSessions), (Input, "ctrl-r", A::ToggleSidebar), (Menu, "ctrl-b", A::ToggleSessions), (Menu, "ctrl-r", A::ToggleSidebar),
         (Input, "ctrl-q", A::Quit), (Menu, "ctrl-q", A::Quit), (Filter, "ctrl-q", A::Quit),

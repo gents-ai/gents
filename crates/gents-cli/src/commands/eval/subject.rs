@@ -292,7 +292,6 @@ pub(crate) fn engineer_subject(command_execution: CommandExecutionArg) -> Result
     let mut context = document(&context)?;
     context["system_prompt"] = json!(format!("./{PROMPT_PATH}"));
     let config = json!({
-        "node": {},
         "agents": [{
             "agent_slot": SLOT,
             "display_name": display_name,
@@ -311,10 +310,9 @@ pub(crate) fn engineer_subject(command_execution: CommandExecutionArg) -> Result
         "manifest_version": 1,
         "name": "engineer",
         "version": "0.1.0",
-        "description": "The Engineer `gents init --engineer` makes on a fresh home, as an eval subject. A trial installs the definition's core packs on it as init does.",
+        "description": "The default Engineer configuration created by `gents init --engineer`.",
         "authors": ["gents-ai contributors"],
-        "tags": ["eval"],
-        "kind": "documents",
+        "tags": ["engineer"],
         "assets": [README, PROMPT_PATH, CONFIG],
         "config": CONFIG,
         "inference_slots": [{

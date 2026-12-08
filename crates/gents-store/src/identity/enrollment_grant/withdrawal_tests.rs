@@ -255,13 +255,14 @@ async fn a_vera_home_reads_only_its_own_certified_assignments() -> anyhow::Resul
         subject: home.owner.did().into(),
         ..query.clone()
     };
+    let Err(crate::config_client::assignments::AssignmentReadError::Provider(refusal)) =
+        access.certified_assignments(other).await
+    else {
+        panic!("another subject's assignments were read");
+    };
     assert!(matches!(
-        access.certified_assignments(other).await,
-        Err(
-            crate::config_client::assignments::AssignmentReadError::Provider(
-                defra_node::Error::DacPolicy(db::DacPolicyError::AssignmentSubject)
-            )
-        )
+        crate::config_client::assignment_receiver::dac_policy_error(&refusal),
+        Some(db::DacPolicyError::AssignmentSubject)
     ));
     let owner_access = ConfigAccess::Graphql(home.owner_endpoint.clone());
     let input = json!({"node_did": home.owner.did(), "enabled": true});
@@ -479,6 +480,7 @@ fn vera(
     runtime: &crate::identity::KeyIdentity,
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
+        transport: defra_node::EmbeddedVeraTransport::default(),
         device: defra_node::EmbeddedVeraDevice::Alone,
         dialable: None,
         data_dir: directory.join("vera"),

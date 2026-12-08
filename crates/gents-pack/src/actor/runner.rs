@@ -1,0 +1,737 @@
+//! Persistent background WASM actor runner built on `host_imports::run_with_imports`
+//! and `host_bridge::Bridge`.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use afterburner::afb_run::AfbRunRequest;
+use afterburner::wasi::embedder_vm::NanMode;
+use afterburner_core::manifold::Manifold;
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine as _;
+use gents_protocol::graphql::escape_graphql_string;
+use gents_store::config_client::ConfigAccess;
+use gents_store::local::pack_kv::{PackKvError, PackKvStore, PackKvWriteOp};
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, info, warn};
+
+use super::stream::{send_frame, PackStreamRouter, VerifiedPackFrame};
+use crate::pack::{PluginActorDeclaration, MIN_ACTOR_TICK_MS};
+use crate::plugin::host_bridge::{Bridge, Call, Stop, StopOnDrop};
+use crate::plugin::host_imports::{run_with_imports, ImportSession};
+use crate::plugin::store::InstalledPlugin;
+use crate::plugin::{wasi_runtime, PluginBudget};
+
+const ACTOR_SLICE_DURATION: Duration = Duration::from_secs(30);
+const ACTOR_INBOX_CAPACITY: usize = 256;
+const MAX_NEXT_EVENT_MS: u64 = 60_000;
+const DEFAULT_DOC_QUERY_LIMIT: u32 = 256;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ActorError {
+    #[error("plugin `{plugin}` has no actor declaration")]
+    NotAnActor { plugin: String },
+    #[error("failed decoding actor .afb artifact: {0}")]
+    Artifact(String),
+    #[error("pack local KV error: {0}")]
+    Kv(#[from] PackKvError),
+    #[error("invalid node identity DID: {0}")]
+    NodeIdentity(String),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum ActorRequest {
+    NodeInfo,
+    NextEvent {
+        timeout_ms: Option<u64>,
+    },
+    KvGet {
+        key_b64: String,
+    },
+    KvScan {
+        prefix_b64: String,
+        limit: Option<usize>,
+    },
+    KvBatch {
+        ops: Vec<KvBatchOpWire>,
+    },
+    P2pSend {
+        peer_addr: String,
+        protocol: String,
+        payload_b64: String,
+        #[serde(default)]
+        bulk: bool,
+    },
+    DocQuery {
+        collection: String,
+        fields: Vec<String>,
+        #[serde(default)]
+        filter: Option<Value>,
+        limit: Option<u32>,
+    },
+    DocMutate {
+        action: DocMutateAction,
+        collection: String,
+        doc_id: Option<String>,
+        #[serde(default)]
+        fields: Map<String, Value>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum KvBatchOpWire {
+    Put {
+        key_b64: String,
+        value_b64: String,
+    },
+    Delete {
+        key_b64: String,
+    },
+    DeletePrefix {
+        prefix_b64: String,
+    },
+    DeleteRange {
+        prefix_b64: String,
+        start_b64: Option<String>,
+        end_b64: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum DocMutateAction {
+    Create,
+    Update,
+    Delete,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ActorEvent {
+    Tick {
+        now_ms: u64,
+    },
+    P2p {
+        protocol: String,
+        peer_id: String,
+        from_did: String,
+        payload_b64: String,
+    },
+    CollectionChanged {
+        collection: String,
+    },
+    Shutdown,
+}
+
+struct ActorContext {
+    pack_id: String,
+    node: Arc<defra_node::Node>,
+    access: Option<ConfigAccess>,
+    actor: PluginActorDeclaration,
+    allowed_protocols: RapidHashSet<String>,
+    allowed_fields: RapidHashMap<String, RapidHashSet<String>>,
+    kv: Option<PackKvStore>,
+    stream_rx: Option<mpsc::Receiver<VerifiedPackFrame>>,
+    collection_rx: Option<mpsc::Receiver<String>>,
+    cancel: CancellationToken,
+    stop: Arc<Stop>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn ok_json(val: Value) -> Vec<u8> {
+    serde_json::to_vec(&val).unwrap_or_else(|_| br#"{"ok":false,"error":"encode error"}"#.to_vec())
+}
+
+fn err_json(msg: impl AsRef<str>) -> Vec<u8> {
+    ok_json(json!({ "ok": false, "error": msg.as_ref() }))
+}
+
+fn decode_b64(s: &str, field: &str) -> Result<Vec<u8>, String> {
+    B64.decode(s)
+        .map_err(|err| format!("invalid base64 in `{field}`: {err}"))
+}
+
+fn render_gql_value(val: &Value) -> Result<String, String> {
+    match val {
+        Value::Null => Ok("null".to_owned()),
+        Value::Bool(b) => Ok(if *b { "true" } else { "false" }.to_owned()),
+        Value::Number(n) => Ok(n.to_string()),
+        Value::String(s) => Ok(format!(r#""{}""#, escape_graphql_string(s))),
+        Value::Object(map) => {
+            let mut parts = Vec::with_capacity(map.len());
+            for (k, v) in map {
+                validate_ident(k)?;
+                parts.push(format!("{k}: {}", render_gql_value(v)?));
+            }
+            Ok(format!("{{ {} }}", parts.join(", ")))
+        }
+        Value::Array(arr) => {
+            if arr.is_empty() {
+                return Ok("null".to_owned());
+            }
+            let mut parts = Vec::with_capacity(arr.len());
+            for item in arr {
+                parts.push(render_gql_value(item)?);
+            }
+            Ok(format!("[{}]", parts.join(", ")))
+        }
+    }
+}
+
+fn validate_ident(ident: &str) -> Result<(), String> {
+    if !ident.is_empty()
+        && ident
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        Ok(())
+    } else {
+        Err(format!("invalid GraphQL identifier `{ident}`"))
+    }
+}
+
+impl ActorContext {
+    fn check_collection_fields(&self, collection: &str, fields: &[&str]) -> Result<(), String> {
+        let Some(allowed) = self.allowed_fields.get(collection) else {
+            return Err(format!(
+                "collection `{collection}` is not in this actor's declared data collections"
+            ));
+        };
+        for &field in fields {
+            if field == "_docID" {
+                continue;
+            }
+            if !allowed.contains(field) {
+                return Err(format!(
+                    "field `{field}` is not declared on collection `{collection}`"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    async fn handle_call(&mut self, bytes: Vec<u8>) -> Vec<u8> {
+        let req: ActorRequest = match serde_json::from_slice(&bytes) {
+            Ok(req) => req,
+            Err(err) => return err_json(format!("invalid actor host_call JSON: {err}")),
+        };
+        match req {
+            ActorRequest::NodeInfo => self.handle_node_info().await,
+            ActorRequest::NextEvent { timeout_ms } => self.handle_next_event(timeout_ms).await,
+            ActorRequest::KvGet { key_b64 } => self.handle_kv_get(&key_b64).await,
+            ActorRequest::KvScan { prefix_b64, limit } => {
+                self.handle_kv_scan(&prefix_b64, limit).await
+            }
+            ActorRequest::KvBatch { ops } => self.handle_kv_batch(ops).await,
+            ActorRequest::P2pSend {
+                peer_addr,
+                protocol,
+                payload_b64,
+                bulk,
+            } => {
+                self.handle_p2p_send(&peer_addr, &protocol, &payload_b64, bulk)
+                    .await
+            }
+            ActorRequest::DocQuery {
+                collection,
+                fields,
+                filter,
+                limit,
+            } => {
+                self.handle_doc_query(&collection, &fields, filter, limit)
+                    .await
+            }
+            ActorRequest::DocMutate {
+                action,
+                collection,
+                doc_id,
+                fields,
+            } => {
+                self.handle_doc_mutate(action, &collection, doc_id.as_deref(), &fields)
+                    .await
+            }
+        }
+    }
+
+    async fn handle_node_info(&self) -> Vec<u8> {
+        let self_did = self.node.node_identity_did().unwrap_or("").to_owned();
+        let listen_addrs = match gents_p2p::node_access::operations(&self.node) {
+            Some(p2p) => p2p.listen_addresses().await.unwrap_or_default(),
+            None => Vec::new(),
+        };
+        ok_json(json!({
+            "ok": true,
+            "pack_id": self.pack_id,
+            "self_did": self_did,
+            "listen_addrs": listen_addrs,
+        }))
+    }
+
+    async fn handle_next_event(&mut self, timeout_ms: Option<u64>) -> Vec<u8> {
+        if self.cancel.is_cancelled() {
+            self.stop.stopped.store(true, Ordering::Release);
+            return ok_json(json!({ "ok": true, "event": ActorEvent::Shutdown }));
+        }
+        let wait_ms = timeout_ms
+            .or(self.actor.tick_ms)
+            .unwrap_or(1_000)
+            .clamp(MIN_ACTOR_TICK_MS, MAX_NEXT_EVENT_MS);
+        let sleep = tokio::time::sleep(Duration::from_millis(wait_ms));
+        tokio::pin!(sleep);
+
+        let event = tokio::select! {
+            () = self.cancel.cancelled() => {
+                self.stop.stopped.store(true, Ordering::Release);
+                ActorEvent::Shutdown
+            }
+            Some(frame) = async {
+                match self.stream_rx.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => ActorEvent::P2p {
+                protocol: frame.protocol,
+                peer_id: frame.peer_id,
+                from_did: frame.verified_did,
+                payload_b64: B64.encode(&frame.payload),
+            },
+            Some(collection) = async {
+                match self.collection_rx.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => ActorEvent::CollectionChanged { collection },
+            () = &mut sleep => ActorEvent::Tick { now_ms: now_ms() },
+        };
+        ok_json(json!({ "ok": true, "event": event }))
+    }
+
+    async fn handle_kv_get(&self, key_b64: &str) -> Vec<u8> {
+        let Some(kv) = &self.kv else {
+            return err_json("actor does not declare `local_kv: true`");
+        };
+        let key = match decode_b64(key_b64, "key_b64") {
+            Ok(k) => k,
+            Err(e) => return err_json(e),
+        };
+        match kv.get(&key).await {
+            Ok(val) => ok_json(json!({
+                "ok": true,
+                "value_b64": val.map(|v| B64.encode(v)),
+            })),
+            Err(err) => err_json(err.to_string()),
+        }
+    }
+
+    async fn handle_kv_scan(&self, prefix_b64: &str, limit: Option<usize>) -> Vec<u8> {
+        let Some(kv) = &self.kv else {
+            return err_json("actor does not declare `local_kv: true`");
+        };
+        let prefix = match decode_b64(prefix_b64, "prefix_b64") {
+            Ok(p) => p,
+            Err(e) => return err_json(e),
+        };
+        match kv.scan_prefix(&prefix, limit).await {
+            Ok(pairs) => {
+                let entries: Vec<[String; 2]> = pairs
+                    .into_iter()
+                    .map(|(k, v)| [B64.encode(k), B64.encode(v)])
+                    .collect();
+                ok_json(json!({ "ok": true, "entries": entries }))
+            }
+            Err(err) => err_json(err.to_string()),
+        }
+    }
+
+    async fn handle_kv_batch(&self, ops: Vec<KvBatchOpWire>) -> Vec<u8> {
+        let Some(kv) = &self.kv else {
+            return err_json("actor does not declare `local_kv: true`");
+        };
+        let mut decoded = Vec::with_capacity(ops.len());
+        for op in ops {
+            let item = match op {
+                KvBatchOpWire::Put { key_b64, value_b64 } => {
+                    match (
+                        decode_b64(&key_b64, "key_b64"),
+                        decode_b64(&value_b64, "value_b64"),
+                    ) {
+                        (Ok(key), Ok(value)) => PackKvWriteOp::Put { key, value },
+                        (Err(e), _) | (_, Err(e)) => return err_json(e),
+                    }
+                }
+                KvBatchOpWire::Delete { key_b64 } => match decode_b64(&key_b64, "key_b64") {
+                    Ok(key) => PackKvWriteOp::Delete { key },
+                    Err(e) => return err_json(e),
+                },
+                KvBatchOpWire::DeletePrefix { prefix_b64 } => {
+                    match decode_b64(&prefix_b64, "prefix_b64") {
+                        Ok(prefix) => PackKvWriteOp::DeletePrefix { prefix },
+                        Err(e) => return err_json(e),
+                    }
+                }
+                KvBatchOpWire::DeleteRange {
+                    prefix_b64,
+                    start_b64,
+                    end_b64,
+                } => {
+                    let prefix = match decode_b64(&prefix_b64, "prefix_b64") {
+                        Ok(p) => p,
+                        Err(e) => return err_json(e),
+                    };
+                    let start = match start_b64
+                        .as_deref()
+                        .map(|s| decode_b64(s, "start_b64"))
+                        .transpose()
+                    {
+                        Ok(s) => s,
+                        Err(e) => return err_json(e),
+                    };
+                    let end = match end_b64
+                        .as_deref()
+                        .map(|s| decode_b64(s, "end_b64"))
+                        .transpose()
+                    {
+                        Ok(e) => e,
+                        Err(e) => return err_json(e),
+                    };
+                    PackKvWriteOp::DeleteRange { prefix, start, end }
+                }
+            };
+            decoded.push(item);
+        }
+        match kv.write_batch(decoded).await {
+            Ok(()) => ok_json(json!({ "ok": true })),
+            Err(err) => err_json(err.to_string()),
+        }
+    }
+
+    async fn handle_p2p_send(
+        &self,
+        peer_addr: &str,
+        protocol: &str,
+        payload_b64: &str,
+        bulk: bool,
+    ) -> Vec<u8> {
+        if !self.allowed_protocols.contains(protocol) {
+            return err_json(format!(
+                "protocol `{protocol}` is not declared in actor.p2p_protocols"
+            ));
+        }
+        let payload = match decode_b64(payload_b64, "payload_b64") {
+            Ok(p) => p,
+            Err(e) => return err_json(e),
+        };
+        match send_frame(
+            &self.node,
+            peer_addr,
+            &self.pack_id,
+            protocol,
+            &payload,
+            bulk,
+        )
+        .await
+        {
+            Ok(()) => ok_json(json!({ "ok": true })),
+            Err(err) => err_json(err.to_string()),
+        }
+    }
+
+    async fn handle_doc_query(
+        &self,
+        collection: &str,
+        fields: &[String],
+        filter: Option<Value>,
+        limit: Option<u32>,
+    ) -> Vec<u8> {
+        let Some(access) = &self.access else {
+            return err_json("node has no signing DID for document access");
+        };
+        if fields.is_empty() {
+            return err_json("doc_query requires at least one field");
+        }
+        let field_refs: Vec<&str> = fields.iter().map(String::as_str).collect();
+        if let Err(e) = self.check_collection_fields(collection, &field_refs) {
+            return err_json(e);
+        }
+        let mut args = vec![format!(
+            "limit: {}",
+            limit
+                .unwrap_or(DEFAULT_DOC_QUERY_LIMIT)
+                .clamp(1, DEFAULT_DOC_QUERY_LIMIT)
+        )];
+        if let Some(filt) = filter.filter(|v| !v.is_null()) {
+            match render_gql_value(&filt) {
+                Ok(rendered) => args.push(format!("filter: {rendered}")),
+                Err(e) => return err_json(e),
+            }
+        }
+        let query = format!(
+            "query {{ {collection}({}) {{ {} }} }}",
+            args.join(", "),
+            field_refs.join(" ")
+        );
+        match access.execute(&query).await {
+            Ok(resp) => {
+                let rows = resp
+                    .get("data")
+                    .and_then(|d| d.get(collection))
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(Vec::new()));
+                ok_json(json!({ "ok": true, "rows": rows }))
+            }
+            Err(err) => err_json(err.to_string()),
+        }
+    }
+
+    async fn handle_doc_mutate(
+        &self,
+        action: DocMutateAction,
+        collection: &str,
+        doc_id: Option<&str>,
+        fields: &Map<String, Value>,
+    ) -> Vec<u8> {
+        let Some(access) = &self.access else {
+            return err_json("node has no signing DID for document access");
+        };
+        if gents_store::schema::catalog::is_runtime_collection(collection) {
+            return err_json(format!(
+                "pack actor cannot mutate runtime collection `{collection}`"
+            ));
+        }
+        let field_refs: Vec<&str> = fields.keys().map(String::as_str).collect();
+        if let Err(e) = self.check_collection_fields(collection, &field_refs) {
+            return err_json(e);
+        }
+        let mutation = match action {
+            DocMutateAction::Create => {
+                let input = match render_gql_value(&Value::Object(fields.clone())) {
+                    Ok(rendered) => rendered,
+                    Err(e) => return err_json(e),
+                };
+                format!("mutation {{ create_{collection}(input: {input}) {{ _docID }} }}")
+            }
+            DocMutateAction::Update => {
+                let Some(id) = doc_id.filter(|s| !s.is_empty()) else {
+                    return err_json("doc_mutate update requires non-empty `doc_id`");
+                };
+                let input = match render_gql_value(&Value::Object(fields.clone())) {
+                    Ok(rendered) => rendered,
+                    Err(e) => return err_json(e),
+                };
+                format!(
+                    r#"mutation {{ update_{collection}(docID: "{}", input: {input}) {{ _docID }} }}"#,
+                    escape_graphql_string(id)
+                )
+            }
+            DocMutateAction::Delete => {
+                let Some(id) = doc_id.filter(|s| !s.is_empty()) else {
+                    return err_json("doc_mutate delete requires non-empty `doc_id`");
+                };
+                format!(
+                    r#"mutation {{ delete_{collection}(docID: "{}") {{ _docID }} }}"#,
+                    escape_graphql_string(id)
+                )
+            }
+        };
+        match access.write("pack.actor.doc_mutate", &mutation).await {
+            Ok(data) => ok_json(json!({ "ok": true, "data": data })),
+            Err(err) => err_json(err.to_string()),
+        }
+    }
+}
+
+fn spawn_collection_bridge(
+    node: &Arc<defra_node::Node>,
+    watched: &[String],
+    cancel: CancellationToken,
+) -> Option<mpsc::Receiver<String>> {
+    if watched.is_empty() {
+        return None;
+    }
+    let mut id_to_name = RapidHashMap::new();
+    let mut ids = Vec::new();
+    for name in watched {
+        if let Ok(Some(col)) = node.get_collection(name) {
+            ids.push(col.collection_id.clone());
+            id_to_name.insert(col.collection_id, name.clone());
+        }
+    }
+    if ids.is_empty() {
+        return None;
+    }
+    let mut sub = gents_store::subscription_source::subscribe(node, ids);
+    let (tx, rx) = mpsc::channel(64);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                maybe_batch = sub.recv() => {
+                    let Some(batch) = maybe_batch else { break };
+                    if batch.resync_required {
+                        for name in id_to_name.values() {
+                            let _ = tx.try_send(name.clone());
+                        }
+                    } else {
+                        for change in batch.changes {
+                            if let Some(name) = id_to_name.get(&change.collection_id) {
+                                let _ = tx.try_send(name.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    Some(rx)
+}
+
+/// Runs one installed background WASM actor until `cancel` triggers or the guest exits.
+pub async fn run_actor(
+    node: Arc<defra_node::Node>,
+    router: Option<Arc<PackStreamRouter>>,
+    record: InstalledPlugin,
+    afb_bytes: Vec<u8>,
+    cancel: CancellationToken,
+) -> Result<(), ActorError> {
+    let pack_id = format!("{}/{}", record.namespace, record.name);
+    let actor = record
+        .declaration
+        .actor
+        .clone()
+        .ok_or_else(|| ActorError::NotAnActor {
+            plugin: pack_id.clone(),
+        })?;
+    let afb = afterburner_afb::Afb::from_bytes(&afb_bytes)
+        .map_err(|err| ActorError::Artifact(err.to_string()))?;
+
+    let kv = if actor.local_kv {
+        Some(PackKvStore::for_pack(
+            &node,
+            &record.namespace,
+            &record.name,
+        )?)
+    } else {
+        None
+    };
+    let stream_rx = if !actor.p2p_protocols.is_empty() {
+        router.as_ref().map(|r| {
+            r.bind_actor(
+                &pack_id,
+                actor.p2p_protocols.iter().cloned(),
+                ACTOR_INBOX_CAPACITY,
+            )
+        })
+    } else {
+        None
+    };
+    let collection_rx =
+        spawn_collection_bridge(&node, &actor.watch_collections, cancel.child_token());
+
+    let access = match node.node_identity_did() {
+        Some(raw) => Some(ConfigAccess::local_as(
+            Arc::clone(&node),
+            raw.parse::<identity::Did>()
+                .map_err(|err| ActorError::NodeIdentity(err.to_string()))?,
+        )),
+        None => None,
+    };
+
+    let mut allowed_protocols = RapidHashSet::new();
+    allowed_protocols.extend(actor.p2p_protocols.iter().cloned());
+    let mut allowed_fields = RapidHashMap::new();
+    for (col, cols_fields) in &record.data_collection_fields {
+        let mut set = RapidHashSet::new();
+        set.extend(cols_fields.iter().cloned());
+        allowed_fields.insert(col.clone(), set);
+    }
+
+    let (calls_tx, mut calls_rx) = mpsc::channel::<Call>(16);
+    let stop = Arc::new(Stop {
+        stopped: AtomicBool::new(false),
+        revoked: AtomicBool::new(false),
+        deadline: Instant::now() + Duration::from_secs(365 * 86_400),
+        slice: ACTOR_SLICE_DURATION,
+    });
+    let _stop_on_drop = StopOnDrop(Arc::clone(&stop));
+
+    let budget = PluginBudget::for_plugin(&afb, &record.declaration);
+    let session = Arc::new(Mutex::new(ImportSession {
+        script: None,
+        plugin: pack_id.clone(),
+        budget,
+        started: Instant::now(),
+        stored: Vec::new(),
+        failure: None,
+        host: Some(Bridge {
+            calls: calls_tx,
+            stop: Arc::clone(&stop),
+        }),
+    }));
+    let request = AfbRunRequest {
+        stdin: Vec::new(),
+        args: Vec::new(),
+        manifold: record.granted.clone().unwrap_or_else(Manifold::sealed),
+        fuel: None,
+        memory_bytes: Some(budget.memory_bytes),
+        timeout: Some(ACTOR_SLICE_DURATION),
+        nan_mode: NanMode::Native,
+    };
+
+    let mut ctx = ActorContext {
+        pack_id: pack_id.clone(),
+        node: Arc::clone(&node),
+        access,
+        actor,
+        allowed_protocols,
+        allowed_fields,
+        kv,
+        stream_rx,
+        collection_rx,
+        cancel: cancel.clone(),
+        stop: Arc::clone(&stop),
+    };
+
+    info!(actor = %pack_id, digest = %record.digest, "starting background WASM pack actor");
+    let worker = tokio::task::spawn_blocking(move || {
+        let _runtime = wasi_runtime::enter();
+        run_with_imports(&afb, request, session, false, true)
+    });
+
+    while let Some(call) = calls_rx.recv().await {
+        let answer = ctx.handle_call(call.bytes).await;
+        let _ = call.reply.send(answer);
+        if ctx.stop.stopped.load(Ordering::Acquire) {
+            break;
+        }
+    }
+    drop(calls_rx);
+
+    if let Some(router) = router {
+        router.unbind_actor(&pack_id);
+    }
+
+    match worker.await {
+        Ok(Ok(output)) => {
+            debug!(actor = %pack_id, outcome = ?output.outcome, "background WASM pack actor exited");
+        }
+        Ok(Err(err)) => {
+            warn!(actor = %pack_id, %err, "background WASM pack actor failed");
+        }
+        Err(err) => {
+            warn!(actor = %pack_id, %err, "background WASM pack actor worker panicked");
+        }
+    }
+    Ok(())
+}

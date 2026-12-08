@@ -195,4 +195,38 @@ theorem an_unbound_root_is_not_supplied (previouslySupplied matchesInstaller : B
     hostRootSupplied .unbound previouslySupplied matchesInstaller = false := by
   cases matchesInstaller <;> simp [hostRootSupplied]
 
+/-- Whether an installed pack archive comes from the binary's embedded release
+bundle or from any other source (registry, local path, third-party). -/
+inductive PackOrigin | release | other
+  deriving DecidableEq, Repr
+
+/-- Whether a pack's `Tools` documents that request privileged control-plane or
+plugin-composition fields (`tools.self_config`, `enable_pack_install`,
+`enable_pack_authority`, `built_ins.{enable_schema_tool,enable_p2p_tool,
+enable_p2p_mutations}`, or `integrations.plugins[].tool_calls`) are admitted. -/
+inductive PrivilegedToolsAdmission | admitted | consentRequired
+  deriving DecidableEq, Repr
+
+/-- Third-party (`other`) packs cannot ship privileged `Tools` fields without
+explicit operator consent and itemized review. Embedded `release` packs and
+packs without privileged `Tools` fields are admitted. -/
+def admitPrivilegedPackTools (origin : PackOrigin)
+    (operatorConsented requestsPrivileged : Bool) : PrivilegedToolsAdmission :=
+  if requestsPrivileged && origin = .other && !operatorConsented then .consentRequired
+  else .admitted
+
+theorem unprivileged_pack_tools_always_admitted (origin : PackOrigin) (consented : Bool) :
+    admitPrivilegedPackTools origin consented false = .admitted := by
+  cases origin <;> cases consented <;> rfl
+
+theorem release_pack_privileged_tools_admitted (consented requestsPrivileged : Bool) :
+    admitPrivilegedPackTools .release consented requestsPrivileged = .admitted := by
+  cases consented <;> cases requestsPrivileged <;> rfl
+
+theorem third_party_privileged_tools_require_operator_consent :
+    admitPrivilegedPackTools .other false true = .consentRequired := rfl
+
+theorem consented_third_party_privileged_tools_admitted :
+    admitPrivilegedPackTools .other true true = .admitted := rfl
+
 end Pack.Operations

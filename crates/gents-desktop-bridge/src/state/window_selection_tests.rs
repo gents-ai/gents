@@ -294,7 +294,6 @@ fn two_windows_on_two_nodes_resolve_through_their_own_selection() {
         "a named node wins: {named}"
     );
 
-    // What `desktop_ux_data_watch` registers for each window's own node.
     let main_watch = state.ux_watches.insert("main", "pack-a").unwrap();
     let second_watch = state.ux_watches.insert("second", "pack-b").unwrap();
     invoke(

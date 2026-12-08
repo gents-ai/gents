@@ -31,7 +31,7 @@ function lineBoundsAt(
   return { start, end: lineBreak === -1 ? draft.length : lineBreak };
 }
 
-const SELECTOR_LINE = /^\s*\/[\w.-]*\s*$/;
+const SELECTOR_LINE = /^\s*\/[A-Za-z0-9_.-]+(?::+[A-Za-z0-9_.-]+)*\s*$/;
 
 /** The slash word being typed at the caret, on a line that only selectors
     precede, or null. */
@@ -41,7 +41,8 @@ export function slashQueryAt(
 ): { query: string; lineStart: number; lineEnd: number } | null {
   const { start, end } = lineBoundsAt(draft, caret);
   const line = draft.slice(start, end);
-  const match = /^\s*\/([\w.-]*)$/.exec(line.slice(0, caret - start));
+  const beforeCaret = line.slice(0, caret - start);
+  const match = /^\s*\/([\w.:-]*)$/.exec(beforeCaret);
   if (!match) {
     return null;
   }
@@ -52,7 +53,9 @@ export function slashQueryAt(
     }
   }
 
-  return { query: match[1].toLowerCase(), lineStart: start, lineEnd: end };
+  const tailMatch = /^[\w.:-]*/.exec(line.slice(caret - start));
+  const wordEnd = caret + (tailMatch ? tailMatch[0].length : 0);
+  return { query: match[1].toLowerCase(), lineStart: start, lineEnd: wordEnd };
 }
 
 export function slashSkillSuggestion(
@@ -86,7 +89,8 @@ export function applySkillSelection(
   skillId: string,
 ): { draft: string; caret: number } {
   const selector = `/${skillId}`;
-  const after = draft.slice(suggestion.lineEnd);
+  const rawAfter = draft.slice(suggestion.lineEnd);
+  const after = rawAfter.startsWith("\n") ? rawAfter : rawAfter.replace(/^[ \t]+/, "");
   const next =
     draft.slice(0, suggestion.lineStart) +
     selector +

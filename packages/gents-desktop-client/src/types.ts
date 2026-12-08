@@ -202,11 +202,11 @@ export type {
   PluginApprovalRequest,
 } from "./types/hostAccess.js";
 export type {
-  PackPluginCallRequest,
   UxDataCallRequest,
   UxDataCallResult,
   UxDataSurfacesRequest,
   UxDeclaredContributions,
+  UxPluginInventory,
   UxPluginListing,
   UxPluginSource,
 } from "./types/uxPlugins.js";
@@ -249,7 +249,7 @@ export type { InferenceProfile } from "./generated/InferenceProfile.js";
 export type { InferenceSampling } from "./generated/InferenceSampling.js";
 export type { InferenceExecution } from "./generated/InferenceExecution.js";
 export type { InferenceRetryPolicy } from "./generated/InferenceRetryPolicy.js";
-export type { PackConfig } from "./generated/PackConfig.js";
+export type { NodeExportConfig } from "./generated/NodeExportConfig.js";
 export type { Agent } from "./generated/Agent.js";
 export type { AgentContext } from "./generated/AgentContext.js";
 export type { CompactionConfig } from "./generated/CompactionConfig.js";

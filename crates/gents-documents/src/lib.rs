@@ -114,10 +114,10 @@ pub use lsp_catalog::{builtin_catalog, CatalogServer};
 pub use lsp_config::{apply_overrides, LspConfigDocument};
 pub use node_document_publication::publish_node_child_in_txn;
 pub use node_document_publication::publish_secret_configuration_in_txn;
-pub use pack_config::PackConfig;
+pub use pack_config::{NodeExportConfig, PackConfig};
 pub use references::references_of;
 pub(crate) use references::RequiredReference;
-pub use references::{ConfigReferences, MissingReference};
+pub use references::{ApplicationCollectionUsers, ConfigReferences, MissingReference};
 pub use unattended_admission::observe_unattended_agent_in_txn;
 
 pub use behavior::load_agent_record;

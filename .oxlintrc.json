@@ -1,0 +1,26 @@
+{
+  "plugins": ["react", "import", "typescript"],
+  "categories": { "correctness": "warn" },
+  "ignorePatterns": ["**/dist/**", "**/gen/**"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "import/no-cycle": "warn",
+    "no-unused-vars": "warn",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/use-memo": "off",
+    "react/incompatible-library": "off",
+    "react/static-components": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/globals": "off"
+  },
+  "overrides": [
+    {
+      "files": ["apps/gents-desktop/tests/playwright/**"],
+      "rules": { "react/rules-of-hooks": "off", "no-empty-pattern": "off" }
+    }
+  ]
+}

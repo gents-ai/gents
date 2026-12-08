@@ -107,6 +107,6 @@ RUN test -n "$GENTS_COMMIT" \
     && version_output="$(gents runtime version)" \
     && printf '%s\n' "$version_output" \
     && printf '%s\n' "$version_output" | grep -F "$GENTS_COMMIT" >/dev/null \
-    && mkdir -p /opt/gents/src/crates/gents/tests/fixtures/configurator_evals /etc/gents \
+    && mkdir -p /workspace /home/user /opt/gents/src/crates/gents/tests/fixtures/configurator_evals /etc/gents \
     && printf '%s\n' "$GENTS_COMMIT" > /etc/gents/eval-container
 WORKDIR /eval

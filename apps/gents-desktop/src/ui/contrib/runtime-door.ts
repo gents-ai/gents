@@ -6,7 +6,11 @@
    document or pack plugin is re-read whenever its listed digest changes, so
    an edit on the node or a pack reinstalled from the CLI reaches the app
    without a restart. Rust owns the scan; this owns the lifecycle. */
-import type { UxPluginListing, UxPluginSource } from "@source-inc/gents-desktop-client";
+import type {
+  UxPluginInventory,
+  UxPluginListing,
+  UxPluginSource,
+} from "@source-inc/gents-desktop-client";
 import { loadRuntimeUxPlugin, retireRuntimeUxPlugin } from "./loader";
 import {
   publishUxPlugin,
@@ -37,6 +41,7 @@ interface Known {
   /* the loaded plugin id; null while broken or shadowed */
   loaded: string | null;
   document: boolean;
+  node: string | null;
 }
 
 /* live runtime plugins by listing key */
@@ -60,9 +65,7 @@ let nodeEpoch = 0;
    client adapter: the inventory on disk and one plugin's module, each read
    for the node the door names, and the node selected now */
 export interface UxDoorApi {
-  list: (
-    nodeDid: string | null,
-  ) => Promise<{ plugins: UxPluginListing[]; pagesError?: string | null }>;
+  list: (nodeDid: string | null) => Promise<UxPluginInventory>;
   source: (id: string, nodeDid: string | null) => Promise<UxPluginSource>;
   node?: () => string | null;
   /** The one plugin this window runs, for a plugin's own window: its page's
@@ -171,7 +174,10 @@ const tracksDigest = (entry: Scanned) =>
    disabled since it was loaded or listed */
 function contentChanged(entry: Scanned): boolean {
   if (entry.door === "pack")
-    return entry.digest != null && digests.get(entry.key) !== entry.digest;
+    return (
+      known.get(entry.key)?.node !== entry.node ||
+      (entry.digest != null && digests.get(entry.key) !== entry.digest)
+    );
   if (!isDocument(entry) || !digests.has(entry.key)) return false;
   const loaded =
     uxPluginRecords()[known.get(entry.key)?.loaded ?? ""]?.status === "loaded";
@@ -186,7 +192,12 @@ function noteDigest(entry: Scanned): void {
 }
 
 function note(entry: Scanned, loaded: string | null): void {
-  known.set(entry.key, { listing: entry.id, loaded, document: isDocument(entry) });
+  known.set(entry.key, {
+    listing: entry.id,
+    loaded,
+    document: isDocument(entry),
+    node: entry.node,
+  });
 }
 
 /* a pack page and a page document carry grants: the frame is told its
@@ -259,7 +270,6 @@ function publishShadowed(entry: Scanned, owner: string): void {
     description: error,
     door: entry.door,
     file: entry.file,
-    producer: entry.producer,
     pack: entry.pack ?? undefined,
     declared: entry.contributes ?? undefined,
   };
@@ -289,7 +299,6 @@ function publishListed(entry: Scanned): void {
       description: entry.description ?? undefined,
       door: entry.door,
       file: entry.file,
-      producer: entry.producer,
       pack: entry.pack ?? undefined,
       declared: entry.contributes ?? undefined,
       scope: scopeOf(entry),
@@ -306,6 +315,7 @@ function publishListed(entry: Scanned): void {
               description: "Disabled on its node; enable the page document there.",
               door: entry.door,
               file: entry.file,
+              pack: entry.pack ?? undefined,
               declared: entry.contributes ?? undefined,
               scope: scopeOf(entry),
               status: "disabled",
@@ -354,10 +364,9 @@ async function loadListing(entry: Scanned): Promise<void> {
       expectId: declaredPluginId(entry),
       door: entry.door,
       file: entry.file,
-      producer: entry.producer,
       pack: entry.pack ?? undefined,
       listing: carriesGrants(entry) ? entry.id : undefined,
-      dataNodeDid: isDocument(entry) ? entry.node : undefined,
+      dataNodeDid: carriesGrants(entry) ? entry.node : undefined,
       declared: entry.contributes ?? undefined,
       defaultEnabled: listingDefaultEnabled(entry),
       scope: scopeOf(entry),

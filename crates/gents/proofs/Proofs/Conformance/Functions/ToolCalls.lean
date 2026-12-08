@@ -47,10 +47,11 @@ attribute [conformance_function]
   Background.ProcessControl.retireStopReceipt
   Background.ProcessControl.settleLiveCancel
   Background.ProcessControl.maySettleTerminal
-  PluginJob.documentUxAllowed
   Recovery.pluginJobStepInvocationAllowed
   Recovery.sessionMessageSettlementReason
   Recovery.CausedTerminal.settledState
+  PluginJob.pageLoadable
+  PluginJob.pageDataCallAllowed
 
 namespace Background.ProcessControl
 deriving instance Lean.ToJson for StopAction

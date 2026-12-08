@@ -63,9 +63,8 @@ pub(super) struct Opening {
     pub(super) unrestricted_agent: Option<String>,
     pub(super) work: Result<Work, String>,
     pub(super) home: PathBuf,
-    /// Where the branch is read.
-    pub(super) cwd: Option<PathBuf>,
-    /// Where the Working Tree is read: the home's tool root, else `cwd`.
+    /// Where the Working Tree and the branch are read: the home's tool root, else the start
+    /// folder.
     pub(super) tree: Option<PathBuf>,
 }
 
@@ -93,7 +92,6 @@ pub(super) async fn run(
         unrestricted_agent,
         work,
         home,
-        cwd,
         tree,
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
@@ -128,10 +126,10 @@ pub(super) async fn run(
     }
     // Read beside startup, never ahead of it: git may hang for its timeout. Once only, so a
     // checkout during the session shows at the next start.
-    if let Some(cwd) = cwd {
+    if let Some(tree) = source.tree.clone() {
         let updates = source.updates.clone();
         source.spawn(async move {
-            if let Some(branch) = git::branch(&cwd).await {
+            if let Some(branch) = git::branch(&tree).await {
                 let _ = updates.send(Input::Runtime(Update::Branch(branch)));
             }
         });
@@ -203,6 +201,9 @@ async fn runnable(access: &ConfigAccess, node: &str) -> Result<Runnable, String>
     let readiness = crate::commands::start::node_readiness(access, node).await;
     let readiness = readiness.map_err(|error| format!("{error:#}"))?;
     let unready = unready(&views, readiness.as_ref());
+    // A node whose request router failed runs no agent until it restarts, whatever its
+    // entries say.
+    let readiness = readiness.filter(|snapshot| !snapshot.router_failed);
     let ready = readiness.into_iter().flat_map(|snapshot| snapshot.agents);
     let ready = ready.filter(|entry| entry.state == AgentReadinessState::Ready);
     let ready: Vec<_> = ready.map(|entry| entry.agent_did).collect();
@@ -221,6 +222,9 @@ pub(super) fn unready(
     readiness: Option<&NodeReadinessSnapshot>,
 ) -> Option<String> {
     use AgentReadinessUnavailableReason::BackendTemporarilyUnavailable as Unreachable;
+    if readiness.is_some_and(|snapshot| snapshot.router_failed) {
+        return Some(crate::commands::start::ROUTER_FAILED_LINE.to_string());
+    }
     let default = match readiness {
         Some(snapshot) => views
             .iter()

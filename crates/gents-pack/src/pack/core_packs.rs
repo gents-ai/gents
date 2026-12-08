@@ -5,46 +5,41 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Lean `Pack.CorePacks.CorePack`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CorePack {
-    PackBuilder,
-    Web,
-    DynamicWorkflows,
-    Charts,
-    DataTables,
-    Script,
+pub use gents_core_packs::{StarterPack, StarterProfile};
+
+/// The packs a release carries for the Engineer, in the order init installs
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StarterBundle {
+    packs: &'static [StarterPack],
 }
 
-impl CorePack {
-    /// Lean `Pack.CorePacks.all`, in the order init installs them.
-    pub const ALL: [Self; 6] = [
-        Self::PackBuilder,
-        Self::Web,
-        Self::DynamicWorkflows,
-        Self::Charts,
-        Self::DataTables,
-        Self::Script,
-    ];
-
-    pub const fn coordinate(self) -> &'static str {
-        match self {
-            Self::PackBuilder => "gents/pack_builder",
-            Self::Web => "gents/web",
-            Self::DynamicWorkflows => "gents/dynamic_workflows",
-            Self::Charts => "gents/charts",
-            Self::DataTables => "gents/data_tables",
-            Self::Script => "gents/script",
-        }
+impl StarterBundle {
+    pub const fn new(packs: &'static [StarterPack]) -> Self {
+        Self { packs }
     }
 
-    /// The core pack a coordinate names, written `ns/name` or `name`.
-    pub fn of_coordinate(coordinate: &str) -> Option<Self> {
-        let (namespace, name) = crate::pack::registry::split_pack_coordinate(coordinate);
-        Self::ALL
-            .into_iter()
-            .find(|pack| pack.coordinate() == format!("{namespace}/{name}"))
+    /// The bundle this build carries: what `release/starter-bundle.json`
+    /// listed when the build was made.
+    pub const fn embedded() -> Self {
+        Self::new(gents_core_packs::manifest())
+    }
+
+    pub fn packs(self) -> &'static [StarterPack] {
+        self.packs
+    }
+
+    pub fn coordinates(self) -> Vec<&'static str> {
+        self.packs.iter().map(|pack| pack.coordinate).collect()
+    }
+
+    /// The pack a coordinate names, written `ns/name` or `name`.
+    pub fn by_coordinate(self, coordinate: &str) -> Option<StarterPack> {
+        let named = crate::pack::registry::split_pack_coordinate(coordinate);
+        self.packs
+            .iter()
+            .find(|pack| pack.coordinate.split_once('/') == Some(named))
+            .copied()
     }
 }
 
@@ -68,7 +63,7 @@ pub fn refuse_init(fresh: bool, engineer: bool, defaults: bool, all_archives: bo
     fresh && engineer && defaults && !all_archives
 }
 
-/// Lean `Pack.CorePacks.Wiring`: what one core pack leaves on the Engineer.
+/// Lean `Pack.CorePacks.Wiring`: what one starter pack leaves on the Engineer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wiring {
     pub wired: bool,
@@ -79,23 +74,23 @@ pub struct Wiring {
 }
 
 /// Lean `Pack.CorePacks.initWiring`.
-pub fn init_wiring(pack: CorePack) -> Wiring {
-    match pack {
-        CorePack::DynamicWorkflows => Wiring {
+pub fn init_wiring(profile: StarterProfile) -> Wiring {
+    match profile {
+        StarterProfile::OptInDynamic => Wiring {
             wired: false,
             tool_calls: false,
             consent_dynamic: false,
             root_readers: false,
             agents_active: false,
         },
-        CorePack::Script => Wiring {
+        StarterProfile::ToolCaller => Wiring {
             wired: true,
             tool_calls: true,
             consent_dynamic: false,
             root_readers: true,
             agents_active: true,
         },
-        _ => Wiring {
+        StarterProfile::Standard => Wiring {
             wired: true,
             tool_calls: false,
             consent_dynamic: false,
@@ -107,16 +102,16 @@ pub fn init_wiring(pack: CorePack) -> Wiring {
 
 /// Lean `Pack.CorePacks.enabledWiring`: what the user's explicit enable
 /// operation leaves.
-pub fn enabled_wiring(pack: CorePack) -> Wiring {
-    match pack {
-        CorePack::DynamicWorkflows => Wiring {
+pub fn enabled_wiring(profile: StarterProfile) -> Wiring {
+    match profile {
+        StarterProfile::OptInDynamic => Wiring {
             wired: true,
             tool_calls: false,
             consent_dynamic: true,
             root_readers: true,
             agents_active: true,
         },
-        pack => init_wiring(pack),
+        StarterProfile::ToolCaller | StarterProfile::Standard => init_wiring(profile),
     }
 }
 
@@ -505,6 +500,27 @@ mod conformance {
     use super::*;
 
     #[test]
+    fn the_embedded_bundle_finds_each_pack_by_either_spelling_of_its_coordinate() {
+        let bundle = StarterBundle::embedded();
+        assert!(!bundle.packs().is_empty());
+        for pack in bundle.packs() {
+            let (namespace, name) = pack.coordinate.split_once('/').unwrap();
+            assert!(
+                gents_documents::pack_spec::is_valid_pack_name(namespace)
+                    && gents_documents::pack_spec::is_valid_pack_name(name),
+                "{} would be refused by a home's install record",
+                pack.coordinate
+            );
+            assert_eq!(bundle.by_coordinate(pack.coordinate), Some(*pack));
+            if namespace == gents_documents::pack_spec::DEFAULT_NAMESPACE {
+                assert_eq!(bundle.by_coordinate(name), Some(*pack));
+            }
+            assert_eq!(bundle.by_coordinate(&format!("other/{name}")), None);
+        }
+        assert_eq!(bundle.by_coordinate("gents/not_a_starter_pack"), None);
+    }
+
+    #[test]
     fn approval_required_matches_the_lean_model() {
         families::pack_core_packs_approval_required::replay(|input| {
             approval_required(input.origin, input.grants)
@@ -556,7 +572,6 @@ mod conformance {
                     "version": "1.0.0",
                     "description": "A manifest declaring the release it was built for",
                     "namespace": "fixture",
-                    "kind": "assets",
                     "authors": ["gents-ai contributors"],
                     "assets": [],
                 })

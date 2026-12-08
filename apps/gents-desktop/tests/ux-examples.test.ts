@@ -45,7 +45,6 @@ const EXAMPLES = {
   focus_timer: "examples/ux-plugins/focus_timer/plugin.js",
   board: "examples/ux-plugins/board_pack/ux/board/plugin.js",
   dashboard: "examples/ux-plugins/board_dashboard/ux/dashboard/plugin.js",
-  badge: "crates/gents/tests/fixtures/packs/ux_fixture/ux/badge/plugin.js",
 };
 
 const host: UxHost = {
@@ -57,7 +56,6 @@ const host: UxHost = {
     selectedSessionId: () => null,
     send: async () => {},
   },
-  plugin: async () => ({ tasks: [] }),
   os: {
     openExternal: async () => true,
     revealPath: async () => true,
@@ -149,17 +147,19 @@ describe("example plugins", () => {
     expect(uxPluginRecords().focus_timer?.status).toBe("loaded");
   });
 
-  it("board ships off, then loads under its declared gate and claims the ::board directive", async () => {
+  it("board loads as a Page document under the Page area gate", async () => {
     const id = await loadRuntimeUxPlugin(
       { source: read(EXAMPLES.board) },
       {
-        origin: "examples/board_pack/board",
-        door: "pack",
-        pack: "examples/board_pack",
+        origin: "page/board",
+        expectId: "board",
+        door: "document",
+        listing: "page/board",
         declared: {
-          areas: [NAV_AREA, PLUGIN_PAGE_AREA, TRANSCRIPT_DIRECTIVE_AREA],
-          directives: ["board"],
+          areas: [NAV_AREA, PLUGIN_PAGE_AREA],
+          directives: [],
         },
+        defaultEnabled: false,
       },
     );
     expect(id).toBe("board");
@@ -168,28 +168,27 @@ describe("example plugins", () => {
     expect(uxPluginRecords().board?.status).toBe("loaded");
     /* the nav row opens the plugin's own page, never the agent's configuration */
     const nav = registry.getArea(NAV_AREA).find((c) => c.id === "board:nav");
-    const to = (nav?.data as { to: (ctx: unknown) => unknown }).to;
+    const to = (nav!.data as { to: (ctx: unknown) => unknown }).to;
     expect(to({ mailboxCount: 0, selectedNodeDid: null })).toEqual({
       name: "plugin",
       pluginId: "board",
     });
     expect(registry.getArea(PLUGIN_PAGE_AREA).map((c) => c.id)).toEqual(["board:page"]);
     expect(registry.getArea(AGENT_SECTIONS_AREA)).toEqual([]);
-    const directive = registry
-      .getArea(TRANSCRIPT_DIRECTIVE_AREA)
-      .find((c) => c.id === "board:directive");
-    expect((directive?.data as { name: string }).name).toBe("board");
+    expect(registry.getArea(TRANSCRIPT_DIRECTIVE_AREA)).toEqual([]);
   });
 
-  it("board is refused when its pack declares less than it registers", async () => {
+  it("board is refused when its declared areas omit one it registers", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await loadRuntimeUxPlugin(
       { source: read(EXAMPLES.board) },
       {
-        origin: "examples/board_pack/board",
-        door: "pack",
-        pack: "examples/board_pack",
+        origin: "page/board",
+        expectId: "board",
+        door: "document",
+        listing: "page/board",
         declared: { areas: [NAV_AREA], directives: [] },
+        defaultEnabled: false,
       },
     );
     await setUxPluginEnabled("board", true);
@@ -199,15 +198,16 @@ describe("example plugins", () => {
   });
 
   it("board reads and writes only through the surface and tools its manifest declares", async () => {
-    /* the pack's own declaration is what the host enforces */
-    const manifest = JSON.parse(
-      read("examples/ux-plugins/board_pack/manifest.json"),
+    /* the pack's own Page declaration is what the host enforces */
+    const config = JSON.parse(
+      read("examples/ux-plugins/board_pack/pack_config.json"),
     ) as {
-      kind: string;
-      ux: Array<{ name: string; data: Array<{ surface: string; tools: string[] }> }>;
+      pages: Array<{
+        page_id: string;
+        data: Array<{ surface: string; tools: string[] }>;
+      }>;
     };
-    expect(manifest.kind).toBe("assets");
-    expect(manifest.ux[0]?.data).toEqual([
+    expect(config.pages[0]?.data).toEqual([
       {
         surface: "board",
         tools: ["list_tasks", "list_moves", "add_task", "move_task"],
@@ -298,25 +298,26 @@ describe("example plugins", () => {
     await loadRuntimeUxPlugin(
       { source: read(EXAMPLES.board) },
       {
-        origin: "examples/board_pack/board",
-        door: "pack",
-        pack: "examples/board_pack",
-        listing: "examples/board_pack/board",
+        origin: "page/board",
+        expectId: "board",
+        door: "document",
+        listing: "page/board",
         declared: {
-          areas: [NAV_AREA, PLUGIN_PAGE_AREA, TRANSCRIPT_DIRECTIVE_AREA],
-          directives: ["board"],
+          areas: [NAV_AREA, PLUGIN_PAGE_AREA],
+          directives: [],
         },
+        defaultEnabled: false,
       },
     );
     await setUxPluginEnabled("board", true);
     const page = registry.getArea(PLUGIN_PAGE_AREA)[0]!;
     const view = render(createElement(Fragment, null, page.render!()));
     await settle();
-    const mount = frameMount("examples/board_pack/board")!;
+    const mount = frameMount("page/board")!;
     expect(calls.map((c) => c.slice(0, 4))).toEqual([
-      ["examples/board_pack/board", "did:key:n", "board", "list_tasks"],
-      ["examples/board_pack/board", "did:key:n", "board", "list_moves"],
-      ["examples/board_pack/board", "did:key:n", "board", "list_moves"],
+      ["page/board", "did:key:n", "board", "list_tasks"],
+      ["page/board", "did:key:n", "board", "list_moves"],
+      ["page/board", "did:key:n", "board", "list_moves"],
     ]);
     expect(calls.map((c) => c[4])).toEqual([{}, {}, { offset: 2 }]);
     const lane = (name: string) =>
@@ -351,13 +352,19 @@ describe("example plugins", () => {
   });
 
   it("the dashboard is assembled from blocks over the surface its manifest declares", async () => {
-    const manifest = JSON.parse(
-      read("examples/ux-plugins/board_dashboard/manifest.json"),
+    const config = JSON.parse(
+      read("examples/ux-plugins/board_dashboard/pack_config.json"),
     ) as {
-      ux: Array<{ css?: string; data: Array<{ surface: string; tools: string[] }> }>;
+      pages: Array<{
+        page_id: string;
+        css?: string;
+        data: Array<{ surface: string; tools: string[] }>;
+      }>;
     };
-    expect(manifest.ux[0]?.css).toBeUndefined();
-    expect(manifest.ux[0]?.data).toEqual([
+    const dashboardPage = config.pages[0]!;
+    expect(dashboardPage.page_id).toBe("board_dashboard");
+    expect(dashboardPage.css).toBeUndefined();
+    expect(dashboardPage.data).toEqual([
       { surface: "board", tools: ["list_tasks", "list_moves"] },
     ]);
     expect(read(EXAMPLES.dashboard)).not.toMatch(/\bstyle:|\bclassName:/);
@@ -386,14 +393,16 @@ describe("example plugins", () => {
         surfaces: async () => [],
       },
     });
+    const listingId = `page/${dashboardPage.page_id}`;
     await loadRuntimeUxPlugin(
       { source: read(EXAMPLES.dashboard) },
       {
-        origin: "examples/board_dashboard/dashboard",
-        door: "pack",
-        pack: "examples/board_dashboard",
-        listing: "examples/board_dashboard/dashboard",
+        origin: listingId,
+        expectId: dashboardPage.page_id,
+        door: "document",
+        listing: listingId,
         declared: { areas: [NAV_AREA, PLUGIN_PAGE_AREA], directives: [] },
+        defaultEnabled: true,
       },
     );
     expect(uxPluginRecords().board_dashboard?.status).toBe("loaded");
@@ -402,7 +411,7 @@ describe("example plugins", () => {
     );
     await settle();
     expect([...new Set(calls)].sort()).toEqual(["list_moves", "list_tasks"]);
-    const mount = frameMount("examples/board_dashboard/dashboard")!;
+    const mount = frameMount(listingId)!;
     const stats = [...mount.querySelectorAll('[data-slot="stat"]')].map(
       (el) => el.textContent,
     );
@@ -444,19 +453,5 @@ describe("example plugins", () => {
     /* newest first, by the default sort */
     expect(rows()).toEqual(["four", "three", "one", "two"]);
     view.unmount();
-  });
-
-  it("the fixture pack's badge loads from its file form", async () => {
-    const id = await loadRuntimeUxPlugin(
-      { source: read(EXAMPLES.badge) },
-      {
-        origin: "fixture/ux_fixture/badge",
-        door: "pack",
-        pack: "fixture/ux_fixture",
-        declared: { areas: [SESSION_HEADER_ACTIONS_AREA], directives: [] },
-      },
-    );
-    expect(id).toBe("badge");
-    expect(uxPluginRecords().badge?.status).toBe("loaded");
   });
 });

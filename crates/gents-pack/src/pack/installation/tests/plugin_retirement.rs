@@ -17,7 +17,7 @@ fn build_multi_plugin_pack(
     namespace: &str,
     pack_name: &str,
     version: &str,
-    kind: &str,
+    _kind: &str,
     plugins: &[(&str, &[u8])],
     config: Option<Value>,
 ) -> (tempfile::TempDir, PackArchive) {
@@ -56,7 +56,6 @@ fn build_multi_plugin_pack(
         "description": "Multi-plugin retirement test fixture",
         "authors": [namespace],
         "tags": [],
-        "kind": kind,
         "assets": assets,
         "plugins": manifest_plugins,
     });
@@ -502,8 +501,7 @@ async fn plugin_update_retirement_conforms_to_lean() {
                     .collect();
                 let decision = if next_specs.is_empty() {
                     let doc_config = json!({
-                        "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
-                        "tools": [{"tools_id": "suite-tools", "display_name": "Suite"}],
+                    "tools": [{"tools_id": "suite-tools", "display_name": "Suite"}],
                     });
                     let (_d1, prev_archive) = build_multi_plugin_pack(
                         "acme",
@@ -886,8 +884,7 @@ async fn documents_pack_update_retires_dropped_plugins_or_refuses_when_selected(
     let home = tempfile::tempdir().unwrap();
     let writer = crate::plugin::store::StoreWriter::Offline(home.path().to_owned());
     let config = json!({
-        "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
-        "tools": [{"tools_id": "pack-tools", "display_name": "Pack tools"}],
+    "tools": [{"tools_id": "pack-tools", "display_name": "Pack tools"}],
     });
     let (_d1, v1) = build_multi_plugin_pack(
         "acme",

@@ -36,6 +36,19 @@ a window only while it selects that node. -/
 def delivers (s : Selections) (window node : Nat) : Bool :=
   decide ((s window).join = some node)
 
+/-- An observation starts only for a registered window that selects the
+node it reads. Every observation is tied to the selection: a selection change
+and native destruction both retire all of the window's observations. -/
+def startsUxWatch (registered selected : Bool) : Bool :=
+  registered && selected
+
+theorem unregistered_cannot_watch (selected : Bool) :
+    startsUxWatch false selected = false := rfl
+
+theorem unselected_cannot_watch (registered : Bool) :
+    startsUxWatch registered false = false := by
+  simp [startsUxWatch]
+
 theorem select_preserves_other_windows (s : Selections) (window other : Nat)
     (node : Option Nat) (explicit : Option Nat) (h : other ≠ window) :
     commandNode (select s window node) other explicit = commandNode s other explicit := by

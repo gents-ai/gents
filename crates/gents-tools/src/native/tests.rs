@@ -158,11 +158,32 @@ async fn workspace_write_bash_names_its_process_limits() {
     let description = gents_loop::tool::Tool::definition(&tool, String::new())
         .await
         .description;
-    assert!(
-        description
-            .contains("ps and kill cannot see or signal processes this command did not start"),
-        "{description}"
-    );
+    match gents_session::workspace::sandbox::host_sandbox_backend() {
+        gents_session::workspace::sandbox::SandboxBackend::MacosSeatbelt => {
+            assert!(
+                description.contains(
+                    "ps and kill cannot see or signal processes this command did not start"
+                ),
+                "{description}"
+            );
+        }
+        gents_session::workspace::sandbox::SandboxBackend::LinuxLandlock => {
+            assert!(
+                description.contains("workspace_write policy (sandbox confines writes to root)"),
+                "{description}"
+            );
+            assert!(
+                !description.contains("ps and kill"),
+                "Linux Landlock must not promise Seatbelt process isolation: {description}"
+            );
+        }
+        gents_session::workspace::sandbox::SandboxBackend::None => {
+            assert!(
+                description.contains("requires a host kernel sandbox"),
+                "{description}"
+            );
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         let output = gents_loop::tool::Tool::call(
@@ -751,12 +772,81 @@ async fn read_file_reports_truncation_in_compact_metadata() {
 
     let meta = compact_meta(&output);
     assert_eq!(meta["truncated"], true);
-    assert_eq!(meta["returned_count"], 3);
+    assert_eq!(meta["returned_count"], 1);
+    assert_eq!(meta["start_line"], 1);
+    assert_eq!(meta["end_line"], 1);
     assert_eq!(meta["total_count"], 3);
     assert!(
         output.contains("[Showing lines 1-1 of 3 (28 bytes total)]"),
         "{output}"
     );
+}
+
+#[tokio::test]
+async fn read_file_rejects_binary_flags_lossy_utf8_and_reports_empty_truncated_range() {
+    let root = temp_root("gents-read-file-binary");
+    std::fs::write(
+        root.join("image.png"),
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+    )
+    .unwrap();
+    std::fs::write(root.join("latin1.txt"), b"caf\xe9\n").unwrap();
+    std::fs::write(root.join("multibyte.txt"), "界\nnext\n").unwrap();
+    let tool = ReadFileTool::new(
+        ToolContext::new(root, false).unwrap(),
+        DEFAULT_MAX_FILE_CHARS,
+    );
+
+    let binary_err = gents_loop::tool::Tool::call(
+        &tool,
+        ReadFileArgs {
+            path: "image.png".to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: None,
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect_err("binary file with NUL bytes should be rejected");
+    let binary_msg = binary_err.to_string();
+    assert!(binary_msg.contains("binary file"), "{binary_msg}");
+    assert!(binary_msg.contains("content_hash="), "{binary_msg}");
+
+    let latin1_out = gents_loop::tool::Tool::call(
+        &tool,
+        ReadFileArgs {
+            path: "latin1.txt".to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: None,
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect("non-NUL Latin-1 text should remain readable with lossy flag");
+    let latin1_meta = compact_meta(&latin1_out);
+    assert_eq!(latin1_meta["lossy_utf8"], true, "{latin1_out}");
+
+    let tiny_out = gents_loop::tool::Tool::call(
+        &tool,
+        ReadFileArgs {
+            path: "multibyte.txt".to_string(),
+            start_line: None,
+            end_line: None,
+            max_chars: Some(1),
+            raw_json: true,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .expect("1-byte cap on multibyte char succeeds with empty range");
+    let tiny_meta: serde_json::Value = serde_json::from_str(&tiny_out).unwrap();
+    assert_eq!(tiny_meta["truncated"], true, "{tiny_out}");
+    assert_eq!(tiny_meta["returned_count"], 0, "{tiny_out}");
+    assert_eq!(tiny_meta["end_line"], 0, "{tiny_out}");
 }
 
 #[tokio::test]
@@ -1337,14 +1427,183 @@ async fn unrestricted_bash_runs_shell_command_strings() {
     let meta = compact_exec_meta(&output);
     assert_eq!(meta["ok"], true);
     assert_eq!(meta["exit_code"], 0);
-    assert_eq!(meta["timed_out"], false);
-    assert_eq!(meta["stdout_capture_incomplete"], false);
-    assert_eq!(meta["stderr_capture_incomplete"], false);
-    assert_eq!(meta["argv"][0], "/bin/sh");
-    assert_eq!(meta["stdout_truncation"]["total_bytes"], 2);
-    assert_eq!(meta["stderr_truncation"]["total_bytes"], 3);
+    assert!(meta.get("command").is_none(), "{output}");
+    assert!(meta.get("argv").is_none(), "{output}");
+    assert!(meta.get("timed_out").is_none(), "{output}");
+    assert!(meta.get("duration_ms").is_none(), "{output}");
+    assert!(meta.get("timeout_ms").is_none(), "{output}");
+    assert!(meta.get("sandbox").is_none(), "{output}");
+    assert!(meta.get("stdout_capture_incomplete").is_none(), "{output}");
+    assert!(meta.get("stderr_capture_incomplete").is_none(), "{output}");
+    assert!(meta.get("stdout_truncation").is_none(), "{output}");
+    assert!(meta.get("stderr_truncation").is_none(), "{output}");
     assert!(output.contains("stdout:\nOK"));
     assert!(output.contains("stderr:\nERR"));
+
+    let raw_output = gents_loop::tool::Tool::call(
+        &tool,
+        BashArgs {
+            command: "printf OK && printf ERR >&2".to_string(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: true,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let raw_meta: serde_json::Value = serde_json::from_str(&raw_output).unwrap();
+    assert_eq!(raw_meta["ok"], true);
+    assert_eq!(raw_meta["exit_code"], 0);
+    assert_eq!(raw_meta["timed_out"], false);
+    assert_eq!(raw_meta["stdout_capture_incomplete"], false);
+    assert_eq!(raw_meta["stderr_capture_incomplete"], false);
+    assert_eq!(
+        raw_meta["argv"][0],
+        super::bash_tools::resolve_default_unrestricted_shell()
+    );
+    assert_eq!(raw_meta["stdout_truncation"]["total_bytes"], 2);
+    assert_eq!(raw_meta["stderr_truncation"]["total_bytes"], 3);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unrestricted_bash_supports_bash_syntax_when_bash_is_present() {
+    if super::bash_tools::resolve_default_unrestricted_shell() != "/bin/bash" {
+        return;
+    }
+    let root = temp_root("gents-unrestricted-bashism");
+    let tool = UnrestrictedBashTool::new(
+        ToolContext::new(root, false).unwrap(),
+        Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
+    );
+    let output = gents_loop::tool::Tool::call(
+        &tool,
+        BashArgs {
+            command: r#"[[ "hello" == h* ]] && cat <(printf bash-ok)"#.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let meta = compact_exec_meta(&output);
+    assert_eq!(meta["ok"], true, "{output}");
+    assert!(output.contains("stdout:\nbash-ok"), "{output}");
+}
+
+#[tokio::test]
+async fn compact_exec_envelope_omits_command_echo_and_preserves_stream_split_safety() {
+    let root = temp_root("gents-compact-exec-envelope");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    let tool = UnrestrictedBashTool::new(
+        ToolContext::new(root, false).unwrap(),
+        Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
+    );
+
+    let long_comment = "# ".to_string() + &"x".repeat(1200);
+    let output = gents_loop::tool::Tool::call(
+        &tool,
+        BashArgs {
+            command: format!("{long_comment}\nprintf done"),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let first_line = output.lines().next().unwrap();
+    assert_eq!(first_line, r#"gents_exec: {"ok":true,"exit_code":0}"#);
+    assert!(!output.contains("xxxxxxxx"), "{output}");
+
+    let sub_output = gents_loop::tool::Tool::call(
+        &tool,
+        BashArgs {
+            command: r#"printf 'line1\nstderr:\nfake' && printf real_err >&2"#.to_string(),
+            args: Vec::new(),
+            cwd: Some("sub".to_string()),
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let meta = compact_exec_meta(&sub_output);
+    assert_eq!(meta["cwd"], "sub");
+    assert_eq!(meta["stdout_truncation"]["returned_bytes"], 18);
+    let body = sub_output
+        .split_once('\n')
+        .map(|(_, rest)| rest)
+        .unwrap_or("");
+    let streams = crate::rendering::command_streams(body, meta.as_object());
+    assert_eq!(streams.stdout, "line1\nstderr:\nfake");
+    assert_eq!(streams.stderr, "real_err");
+
+    // Trailing `\nstderr:` (without trailing newline) also requires stream
+    // lengths so the separator newline does not create a false boundary.
+    let trailing_output = gents_loop::tool::Tool::call(
+        &tool,
+        BashArgs {
+            command: r#"printf 'head\nstderr:' && printf tail_err >&2"#.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let trailing_meta = compact_exec_meta(&trailing_output);
+    let trailing_body = trailing_output
+        .split_once('\n')
+        .map(|(_, rest)| rest)
+        .unwrap_or("");
+    let trailing_streams =
+        crate::rendering::command_streams(trailing_body, trailing_meta.as_object());
+    assert_eq!(trailing_streams.stdout, "head\nstderr:");
+    assert_eq!(trailing_streams.stderr, "tail_err");
+
+    // Truncated stdout containing `\nstderr:\n` with untruncated stderr still
+    // splits cleanly using stderr_truncation from the tail.
+    let small_tool = UnrestrictedBashTool::with_policy(
+        ToolContext::new(temp_root("gents-compact-exec-trunc-split"), false).unwrap(),
+        Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
+        Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
+        64,
+        CommandExecutionPolicy::write_capable(),
+    );
+    let trunc_output = gents_loop::tool::Tool::call(
+        &small_tool,
+        BashArgs {
+            command: r#"printf 'prefix\nstderr:\n%080d' 0 && printf actual_err >&2"#.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
+            raw_json: false,
+        },
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap();
+    let trunc_meta = compact_exec_meta(&trunc_output);
+    assert_eq!(trunc_meta["stdout_truncation"]["truncated"], true);
+    assert_eq!(trunc_meta["stderr_truncation"]["returned_bytes"], 10);
+    let trunc_body = trunc_output
+        .split_once('\n')
+        .map(|(_, rest)| rest)
+        .unwrap_or("");
+    let trunc_streams = crate::rendering::command_streams(trunc_body, trunc_meta.as_object());
+    assert!(trunc_streams.stdout.starts_with("prefix\nstderr:\n"));
+    assert_eq!(trunc_streams.stderr, "actual_err");
 }
 
 #[cfg(unix)]
@@ -1395,7 +1654,7 @@ async fn unrestricted_bash_reports_descendant_bounded_capture() {
     let meta = compact_exec_meta(&output);
     assert_eq!(meta["ok"], true);
     assert_eq!(meta["exit_code"], 0);
-    assert_eq!(meta["stdout_capture_incomplete"], false);
+    assert!(meta.get("stdout_capture_incomplete").is_none(), "{output}");
     assert_eq!(meta["stderr_capture_incomplete"], true);
     assert!(output.contains("stderr:\nERR"));
 }
@@ -1420,14 +1679,14 @@ async fn command_policy_explicit_unrestricted_reports_unsandboxed_metadata() {
             args: vec!["ok".to_string()],
             cwd: None,
             timeout_secs: Some(DEFAULT_COMMAND_TIMEOUT_SECS),
-            raw_json: false,
+            raw_json: true,
         },
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
     .unwrap();
 
-    let meta = compact_exec_meta(&output);
+    let meta: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(meta["ok"], true);
     assert_eq!(meta["execution_mode"], "unrestricted");
     assert_eq!(meta["sandbox"], "unsandboxed_unrestricted");
@@ -1682,7 +1941,7 @@ async fn unrestricted_bash_timeout_keeps_output_printed_before_the_timeout() {
     assert_eq!(meta["status"], "timeout");
     assert_eq!(meta["timed_out"], true);
     assert!(meta["exit_code"].is_null());
-    assert!(meta["duration_ms"].as_u64().unwrap() >= 1000, "{output}");
+    assert!(meta.get("duration_ms").is_none(), "{output}");
     assert!(
         output.contains("compiled-pkg-one\ncompiled-pkg-two"),
         "{output}"
@@ -1808,6 +2067,7 @@ async fn workspace_write_bash_contains_writes_to_tool_root() {
         serde_json::json!({
             "command": shell,
             "timeout_secs": DEFAULT_COMMAND_TIMEOUT_SECS,
+            "raw_json": true,
         })
         .to_string(),
         &gents_loop::tool::ToolCallEnvelope::default(),
@@ -1822,7 +2082,7 @@ async fn workspace_write_bash_contains_writes_to_tool_root() {
         panic!("seatbelt denial must be typed failed, got {outcome:?}");
     };
 
-    let meta = compact_exec_meta(&output);
+    let meta: serde_json::Value = serde_json::from_str(&output).unwrap();
     let expected_sandbox = if cfg!(target_os = "macos") {
         "macos_seatbelt"
     } else {
@@ -1862,6 +2122,7 @@ async fn workspace_write_bash_cannot_signal_a_process_outside_its_sandbox() {
         serde_json::json!({
             "command": shell,
             "timeout_secs": DEFAULT_COMMAND_TIMEOUT_SECS,
+            "raw_json": true,
         })
         .to_string(),
         &gents_loop::tool::ToolCallEnvelope::default(),
@@ -1878,7 +2139,7 @@ async fn workspace_write_bash_cannot_signal_a_process_outside_its_sandbox() {
     else {
         panic!("a refused signal must fail the command, got {outcome:?}");
     };
-    let meta = compact_exec_meta(&output);
+    let meta: serde_json::Value = serde_json::from_str(&output).unwrap();
     let expected_sandbox = if cfg!(target_os = "macos") {
         "macos_seatbelt"
     } else {
@@ -1922,7 +2183,7 @@ async fn read_only_bash_in(
     let boxed: Box<dyn gents_loop::tool::ToolDyn> = Box::new(tool);
     match crate::runtime_context::call_tool_managed(
         boxed.as_ref(),
-        serde_json::json!({ "command": command, "args": args }).to_string(),
+        serde_json::json!({ "command": command, "args": args, "raw_json": true }).to_string(),
         call,
     )
     .await
@@ -1964,7 +2225,7 @@ async fn read_only_bash_cannot_read_a_protected_credential() {
     );
 
     let ordinary = read_only_bash_in(&root, &call, "cat", &["ordinary.txt"]).await;
-    let meta = compact_exec_meta(&ordinary);
+    let meta: serde_json::Value = serde_json::from_str(&ordinary).unwrap();
     assert_eq!(meta["sandbox"], expected_sandbox, "{ordinary}");
     assert_eq!(meta["exit_code"].as_i64(), Some(0), "{ordinary}");
     assert!(ordinary.contains("ordinary content"), "{ordinary}");
@@ -1972,7 +2233,7 @@ async fn read_only_bash_cannot_read_a_protected_credential() {
     let credential = keys.join("identity");
     let relative = credential.strip_prefix(&root).unwrap().to_str().unwrap();
     let output = read_only_bash_in(&root, &call, "cat", &[relative]).await;
-    let meta = compact_exec_meta(&output);
+    let meta: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(meta["sandbox"], expected_sandbox, "{output}");
     assert_ne!(meta["exit_code"].as_i64(), Some(0), "{output}");
     assert!(!output.contains("fixture credential"), "{output}");
@@ -2028,7 +2289,7 @@ async fn read_only_bash_git_runs_under_the_read_only_profile() {
     std::fs::write(root.join("a.txt"), "hello\nchanged\n").unwrap();
 
     let output = read_only_bash(&root, "git", &["diff"]).await;
-    let meta = compact_exec_meta(&output);
+    let meta: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(meta["sandbox"], expected_sandbox, "{output}");
     assert!(
         !marker.exists(),
@@ -2909,7 +3170,7 @@ async fn backgrounded_bash_is_exempt_from_foreground_ceiling() {
         meta["ok"], true,
         "a backgrounded command must not be killed by the 1s foreground ceiling: {output}"
     );
-    assert_eq!(meta["timed_out"], false);
+    assert!(meta.get("timed_out").is_none(), "{output}");
 }
 
 #[tokio::test]

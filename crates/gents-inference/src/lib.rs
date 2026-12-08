@@ -2,6 +2,9 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Inference/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
+// The recovery tests hold a home whose DefraDB node nests deeper than the default limit.
+#![recursion_limit = "256"]
+
 pub mod admission;
 pub mod auth;
 pub mod backends;

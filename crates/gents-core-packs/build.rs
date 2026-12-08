@@ -1,23 +1,50 @@
-//! Embeds the core pack archives `make core-packs` builds into
-//! `target/core-packs/` (or `GENTS_CORE_PACKS_DIR`). A build without them
-//! carries none, which init reports; `GENTS_REQUIRE_CORE_PACKS=1`, set by
-//! release builds, refuses a build missing any of them.
+//! Embeds the release's starter bundle: the manifest
+//! `release/starter-bundle.json` (or `GENTS_STARTER_BUNDLE_MANIFEST`, which
+//! `make core-packs` reads too; a relative path is taken from the workspace
+//! root) and, for each pack it lists, the archive `make core-packs` builds
+//! into `target/core-packs/` (or `GENTS_CORE_PACKS_DIR`). A build without the
+//! archives carries none, which init reports; `GENTS_REQUIRE_CORE_PACKS=1`,
+//! set by release builds, refuses a build missing any of them.
 
 use std::path::PathBuf;
 
-const CORE_PACKS: [&str; 6] = [
-    "pack_builder",
-    "web",
-    "dynamic_workflows",
-    "charts",
-    "data_tables",
-    "script",
-];
+const PROFILES: [&str; 3] = ["standard", "tool_caller", "opt_in_dynamic"];
+
+/// External premise: `.github/scripts/fetch-release-core-packs.sh` downloads
+/// only archives named `gents.<name>.pack`, so a release leg can embed no
+/// pack of another namespace.
+const NAMESPACE: &str = "gents";
+
+/// External premise: `gents_documents::pack_spec::is_valid_pack_name`, which
+/// the home's install record applies to both halves of a coordinate; a build
+/// script below that crate cannot call it.
+fn is_valid_pack_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
+        && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
 
 fn main() {
     println!("cargo:rerun-if-env-changed=GENTS_CORE_PACKS_DIR");
     println!("cargo:rerun-if-env-changed=GENTS_REQUIRE_CORE_PACKS");
+    println!("cargo:rerun-if-env-changed=GENTS_STARTER_BUNDLE_MANIFEST");
     let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    let workspace = manifest_dir.join("../..");
+    let manifest_path = workspace.join(
+        std::env::var_os("GENTS_STARTER_BUNDLE_MANIFEST")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("release/starter-bundle.json")),
+    );
+    println!("cargo:rerun-if-changed={}", manifest_path.display());
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&manifest_path)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", manifest_path.display())),
+    )
+    .unwrap_or_else(|error| panic!("{} is not JSON: {error}", manifest_path.display()));
+    let packs = manifest["packs"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{} has no \"packs\" array", manifest_path.display()));
+
     let dir = std::env::var_os("GENTS_CORE_PACKS_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest_dir.join("../../target/core-packs"));
@@ -28,15 +55,74 @@ fn main() {
     std::fs::create_dir_all(&dir).expect("create the core packs directory");
     println!("cargo:rerun-if-changed={}", dir.display());
     let required = std::env::var("GENTS_REQUIRE_CORE_PACKS").is_ok_and(|value| value == "1");
-    let mut entries = Vec::new();
+
+    let mut coordinates = Vec::new();
+    let mut archives = Vec::new();
+    let mut metas = Vec::new();
     let mut missing = Vec::new();
-    for name in CORE_PACKS {
-        let path = dir.join(format!("gents.{name}.pack"));
+    for pack in packs {
+        let field = |name: &str| {
+            pack[name]
+                .as_str()
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{}: a pack needs a non-empty string \"{name}\": {pack}",
+                        manifest_path.display()
+                    )
+                })
+        };
+        let coordinate = field("coordinate");
+        let profile = field("profile");
+        let name = coordinate
+            .strip_prefix(NAMESPACE)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .filter(|name| is_valid_pack_name(name))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{}: coordinate {coordinate:?} is not written {NAMESPACE}/<name> with a snake_case name",
+                    manifest_path.display()
+                )
+            });
+        let source = pack["source"]["local"].as_str().unwrap_or_else(|| {
+            panic!(
+                "{}: {coordinate} needs a string \"source\".\"local\"",
+                manifest_path.display()
+            )
+        });
+        let source_dir = workspace.join(source);
+        assert!(
+            source_dir.is_dir() && source_dir.file_name().is_some_and(|base| base == name),
+            "{}: {coordinate} has source.local {source:?}, which is not a directory named {name} in the workspace",
+            manifest_path.display()
+        );
+        assert!(
+            !coordinates.contains(&coordinate),
+            "{}: {coordinate} is listed twice",
+            manifest_path.display()
+        );
+        let profile_variant = match profile {
+            "standard" => "crate::StarterProfile::Standard",
+            "tool_caller" => "crate::StarterProfile::ToolCaller",
+            "opt_in_dynamic" => "crate::StarterProfile::OptInDynamic",
+            other => panic!(
+                "{}: {coordinate} has profile {other:?}, not one of {}",
+                manifest_path.display(),
+                PROFILES.join(", ")
+            ),
+        };
+        coordinates.push(coordinate);
+        metas.push(format!(
+            "    crate::StarterPack {{ coordinate: {coordinate:?}, profile: {profile_variant}, purpose: {:?}, without: {:?} }},\n",
+            field("purpose"),
+            field("without"),
+        ));
+        let path = dir.join(format!("{}.pack", coordinate.replace('/', ".")));
         if path.is_file() {
             println!("cargo:rerun-if-changed={}", path.display());
             let path = path.canonicalize().expect("canonical core pack path");
-            entries.push(format!(
-                "    (\"gents/{name}\", include_bytes!({:?})),\n",
+            archives.push(format!(
+                "    ({coordinate:?}, include_bytes!({:?})),\n",
                 path.display().to_string()
             ));
         } else {
@@ -52,8 +138,9 @@ fn main() {
     std::fs::write(
         out,
         format!(
-            "pub static ARCHIVES: &[(&str, &[u8])] = &[\n{}];\n",
-            entries.concat()
+            "pub static ARCHIVES: &[(&str, &[u8])] = &[\n{}];\npub static MANIFEST: &[crate::StarterPack] = &[\n{}];\n",
+            archives.concat(),
+            metas.concat()
         ),
     )
     .expect("write archives.rs");

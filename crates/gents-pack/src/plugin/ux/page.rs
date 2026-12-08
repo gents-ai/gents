@@ -10,7 +10,7 @@
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 
-use super::{digest_of, UxContributions, UxDoor, UxListing, UxModule, UxProducer};
+use super::{digest_of, UxContributions, UxDoor, UxListing, UxModule};
 use gents_documents::{is_snake_case_name, list_pages, PageDocument, PAGE_AREAS};
 use gents_store::config_client::ConfigAccess;
 
@@ -56,13 +56,16 @@ fn content_digest(page: &PageDocument) -> Result<String> {
 
 /// The listing of one page document. `default_enabled` carries the
 /// document's `enabled`: the document, not a per-window choice, decides.
+/// `pack` is the pack that installed it, from its origin tag.
 pub fn listing(page: &PageDocument) -> Result<UxListing> {
     Ok(UxListing {
         id: listing_id(&page.page_id),
         door: UxDoor::Document,
-        producer: UxProducer::File,
         file: format!("Page/{}", page.page_id),
-        pack: None,
+        pack: crate::pack::pack_origin_from_tags(&page.tags)
+            .ok()
+            .flatten()
+            .map(str::to_owned),
         description: page
             .description
             .clone()
@@ -83,6 +86,17 @@ pub fn module(page: &PageDocument) -> UxModule {
     }
 }
 
+/// The module a client loads for one page document: a disabled page has
+/// none (Lean `PluginJob.pageLoadable`).
+pub fn load(page: &PageDocument) -> Result<UxModule> {
+    anyhow::ensure!(
+        page.enabled,
+        "page {:?} is disabled; enable the page document to load it",
+        page.page_id
+    );
+    Ok(module(page))
+}
+
 /// Every page document of `node_did` the reader may read, as listings.
 pub async fn list(access: &ConfigAccess, node_did: &str) -> Result<Vec<UxListing>> {
     list_pages(access, node_did)
@@ -92,14 +106,26 @@ pub async fn list(access: &ConfigAccess, node_did: &str) -> Result<Vec<UxListing
         .collect()
 }
 
+/// The page document a document listing id names on `node_did`, if present.
+pub async fn find_optional(
+    access: &ConfigAccess,
+    node_did: &str,
+    listing_id: &str,
+) -> Result<Option<PageDocument>> {
+    let id = page_id(listing_id)
+        .with_context(|| format!("{listing_id:?} is not a page document listing"))?;
+    Ok(list_pages(access, node_did)
+        .await?
+        .into_iter()
+        .find(|page| page.page_id == id))
+}
+
 /// The page document a document listing id names on `node_did`.
 pub async fn find(access: &ConfigAccess, node_did: &str, listing_id: &str) -> Result<PageDocument> {
     let id = page_id(listing_id)
         .with_context(|| format!("{listing_id:?} is not a page document listing"))?;
-    list_pages(access, node_did)
+    find_optional(access, node_did, listing_id)
         .await?
-        .into_iter()
-        .find(|page| page.page_id == id)
         .with_context(|| format!("no page {id:?} on node {node_did}"))
 }
 
@@ -127,6 +153,13 @@ mod tests {
         assert_eq!(listing.door, UxDoor::Document);
         assert_eq!(page_id(&listing.id), Some("board"));
         assert_eq!(listing.data[0].tools, ["list_cards"]);
+        assert_eq!(listing.pack, None);
+        let mut shipped = page("export default {}");
+        shipped.tags = vec![crate::pack::pack_origin_tag("acme/kit").unwrap()];
+        assert_eq!(
+            super::listing(&shipped).unwrap().pack.as_deref(),
+            Some("acme/kit")
+        );
         for other in ["board", "acme/kit/board", "page/Not Snake", "page/"] {
             assert_eq!(page_id(other), None, "{other}");
         }

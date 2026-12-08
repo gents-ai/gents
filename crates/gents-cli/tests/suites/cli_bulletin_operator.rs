@@ -43,14 +43,18 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
     ])?;
     call(&["register", "inbox"])?;
     call(&["enable", "inbox"])?;
-    call(&[
+    let grant = call(&[
         "set-reader",
         "inbox",
         "--device",
         &device,
         "--public-key",
         public.trim(),
+        "--details",
     ])?;
+    let grant: serde_json::Value = serde_json::from_str(&grant)?;
+    let grant_fence = grant["fence"].to_string();
+    assert_eq!(grant["revision"], grant["fence"]["revision"]);
 
     let input = temp.path().join("input");
     let envelope = temp.path().join("saved.vsb");
@@ -65,14 +69,19 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
         "inbox",
         "--recipient",
         &device,
+        "--after",
+        &grant_fence,
         "--input",
         input,
         "--output",
         envelope,
     ])?;
     assert!(fs::read(envelope)?.starts_with(b"VSB1"));
-    let published = call(&["publish", envelope])?;
-    let id = published.trim();
+    let published: serde_json::Value =
+        serde_json::from_str(&call(&["publish", envelope, "--details"])?)?;
+    let id = published["id"].as_str().context("certified post id")?;
+    let published_fence = published["fence"].to_string();
+    assert_eq!(published["revision"], published["fence"]["revision"]);
     let mut digest = [0; 32];
     hex::decode_to_slice(id, &mut digest)?;
     assert_eq!(call(&["publish", envelope])?.trim(), id);
@@ -84,6 +93,8 @@ fn local_operator_round_trips_a_hybrid_signed_bulletin_across_processes() -> Res
         &device,
         "--version",
         "1",
+        "--after",
+        &published_fence,
         "--output",
         output,
     ])?;

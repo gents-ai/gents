@@ -1,16 +1,21 @@
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Margin, Position, Rect};
+use ratatui::text::Span;
 
 use super::layers::LayerKind;
 use super::selection::Selection;
 use super::{App, Pane};
-use crate::draw::agent::{chip_at, first_line, message_box_area, slash_area, slash_rows, ChipHit};
-use crate::draw::layers::{list_area, list_start};
-use crate::draw::sidebar::{first_diff_row, scope_at};
+use crate::draw::agent::{
+    chip_at, first_line, message_box_area, slash_area, slash_items, slash_rows, ChipHit,
+};
+use crate::draw::layers::{jump_rows, list_area};
+use crate::draw::list::{self, row_at};
+use crate::draw::sessions::mailbox_lines;
+use crate::draw::sidebar::{self, first_diff_row, scope_at};
 use crate::draw::status::node_at;
 use crate::keys::Action;
-use crate::layout::{left_boxes, running_area, sidebar_rows_area, Right};
-use crate::sample::{MenuId, SidebarRow, Tone, View};
+use crate::layout::{running_area, sidebar_rows_area, Right};
+use crate::sample::{MenuId, Tone, View};
 
 impl App {
     pub(super) fn handle_mouse(&mut self, mouse: MouseEvent) {
@@ -78,9 +83,9 @@ impl App {
         let Some(top) = self.layers.last().filter(|_| list.contains(at)) else {
             return;
         };
-        let first = list_start(top.selected, usize::from(list.height));
-        let index = first + usize::from(at.y - list.y);
-        if index < self.picker_matches(top.filter.text()).len() {
+        let agents = self.picker_matches(top.filter.text());
+        let texts: Vec<&str> = agents.iter().map(|agent| agent.text.as_str()).collect();
+        if let Some(index) = row_at(&texts, list, Some(top.selected), at.y) {
             if let Some(top) = self.layers.last_mut() {
                 top.selected = index;
             }
@@ -94,9 +99,8 @@ impl App {
         let Some(top) = self.layers.last_mut().filter(|_| list.contains(at)) else {
             return;
         };
-        let first = list_start(top.selected, usize::from(list.height));
-        let index = first + usize::from(at.y - list.y);
-        if rows.get(index).is_some_and(SidebarRow::selectable) {
+        let index = row_at(&rows, list, Some(top.selected), at.y);
+        if let Some(index) = index.filter(|&index| rows[index].selectable()) {
             top.selected = index;
             self.submit_layer();
         }
@@ -105,25 +109,16 @@ impl App {
     /// Follows `draw_jump`: a group's header takes a row of its own.
     fn click_jump(&mut self, rect: Rect, at: Position) {
         let list = list_area(LayerKind::Jump, rect);
-        if !list.contains(at) {
+        let Some(top) = self.layers.last().filter(|_| list.contains(at)) else {
             return;
-        }
-        let items = self.jump_items();
-        let selected = self.layers.last().map_or(0, |top| top.selected);
-        let (mut rows, mut selected_row) = (Vec::new(), 0);
-        for (index, item) in items.iter().enumerate() {
-            if index == 0 || items[index - 1].group != item.group {
-                rows.push(None);
-            }
-            if index == selected {
-                selected_row = rows.len();
-            }
-            rows.push(Some(index));
-        }
-        let first = list_start(selected_row, usize::from(list.height));
-        if let Some(Some(index)) = rows.get(first + usize::from(at.y - list.y)) {
+        };
+        let rows = jump_rows(self, top.only, top.filter.text());
+        let selected = rows.iter().position(|row| row.2 == Some(top.selected));
+        let texts: Vec<&str> = rows.iter().map(|(text, ..)| text.as_str()).collect();
+        let row = row_at(&texts, list, selected, at.y);
+        if let Some(index) = row.and_then(|row| rows[row].2) {
             if let Some(top) = self.layers.last_mut() {
-                top.selected = *index;
+                top.selected = index;
             }
             self.submit_layer();
         }
@@ -131,23 +126,23 @@ impl App {
 
     /// Follows `sessions::draw`: each box's rows scroll with its selection.
     fn click_sessions(&mut self, rect: Rect, at: Position) {
-        let (sessions, mailbox) = left_boxes(rect, self.mailbox.len());
+        let (sessions, mailbox) = self.left_boxes(rect);
         let rows = mailbox.inner(Margin::new(1, 1));
         if rows.contains(at) {
-            let first = list_start(self.mailbox_sel.unwrap_or(0), usize::from(rows.height));
-            return self.show_item(first + usize::from(at.y - rows.y));
+            let lines = mailbox_lines(&self.mailbox_rows(), rows.width);
+            let shown = list::shown(&lines, rows.height, self.mailbox_sel);
+            if let Some(line) = shown.get(usize::from(at.y - rows.y)) {
+                self.show_item(line.row);
+            }
+            return;
         }
         let rows = self.visible_rows(Pane::Sessions, sessions.inner(Margin::new(1, 1)));
         if !rows.contains(at) {
             return;
         }
-        let first = list_start(self.sessions_sel, usize::from(rows.height));
-        let row = first + usize::from(at.y - rows.y);
-        if self
-            .session_rows()
-            .get(row)
-            .is_some_and(SidebarRow::selectable)
-        {
+        let session_rows = self.session_rows();
+        let row = row_at(&session_rows, rows, Some(self.sessions_sel), at.y);
+        if let Some(row) = row.filter(|&row| session_rows[row].selectable()) {
             self.mailbox_sel = None;
             self.sessions_sel = row;
             self.activate_session_row();
@@ -165,18 +160,21 @@ impl App {
         if !rows.contains(at) {
             return;
         }
-        let row = usize::from(at.y - rows.y);
+        if self.view == View::Mailbox {
+            return self.click_pick(self.visible_rows(Pane::Sidebar, rows), at);
+        }
         if let Some(file) = self.diff {
+            let row = usize::from(at.y - rows.y);
             let height = self.visible_rows(Pane::Sidebar, rows).height;
             let total = self.diff_rows(file).len();
             if first_diff_row(self.diff_scroll, total, height) + row == total - 1 {
                 self.diff = None;
             }
-        } else if self
-            .view_rows(self.view)
-            .get(row)
-            .is_some_and(SidebarRow::selectable)
-        {
+            return;
+        }
+        let shown = self.view_rows(self.view);
+        let row = row_at(&shown, rows, sidebar::selected(self, &shown), at.y);
+        if let Some(row) = row.filter(|&row| shown[row].selectable()) {
             self.view_sel[self.view as usize] = row;
             self.activate_view_row();
         }
@@ -239,12 +237,21 @@ impl App {
         }
         let width = self.conversation_area(panes.agent).width;
         let mut rows = self.conversation_rows(width);
+        let whole = self.conversation_text(width);
+        let (anchor, mut end) = selection.ordered();
         for at in self.tabs[self.active].mark_rows(width) {
-            let row = &mut rows[at].0;
-            if let Some(mark) = row.rfind(['▸', '▾']) {
-                row.truncate(row[..mark].trim_end().len());
+            let shown = without_mark(&rows[at].0).to_string();
+            let all = without_mark(&whole[at]);
+            // A closed run's `…` stands for the rest of its first line: a selection over it copies that.
+            let clip = Span::raw(shown.as_str()).width().saturating_sub(1);
+            let clip = (at, u16::try_from(clip).unwrap_or(u16::MAX));
+            let through = shown != all && anchor <= clip && clip <= end;
+            if through && at == end.0 {
+                end.1 = u16::MAX - 1;
             }
+            rows[at].0 = if through { all.to_string() } else { shown };
         }
+        let selection = Selection { anchor, end };
         let text = selection.text(&rows, &self.conversation_joins(width));
         if text.trim().is_empty() {
             self.selection = None;
@@ -272,9 +279,7 @@ impl App {
         let Some(selected) = self.slash.filter(|_| list.contains(at)) else {
             return;
         };
-        let first = list_start(selected, usize::from(list.height));
-        let index = first + usize::from(at.y - list.y);
-        if index < self.slash_matches().len() {
+        if let Some(index) = row_at(&slash_items(self), list, Some(selected), at.y) {
             self.slash = Some(index);
             self.run_slash();
         }
@@ -328,6 +333,12 @@ impl App {
             self.step_sidebar(down);
         }
     }
+}
+
+/// A row without the open or closed mark that ends it.
+fn without_mark(row: &str) -> &str {
+    row.rfind(['▸', '▾'])
+        .map_or(row, |mark| row[..mark].trim_end())
 }
 
 #[cfg(test)]
@@ -896,22 +907,63 @@ mod tests {
     }
 
     #[test]
-    fn a_fold_label_wraps_with_its_mark() {
+    fn a_closed_run_keeps_to_one_row_and_an_open_one_shows_it_all() {
         let mut app = session_app(132, 36);
         command_tab(&mut app);
-        let shown = app.tabs[0].wrapped_rows(26);
-        let rows = shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+        let rows = |app: &App| {
+            let shown = app.tabs[0].wrapped_rows(26);
+            shown.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+        };
         assert_eq!(
-            rows,
-            [
-                "  ✓ run   cargo check",
-                "▸\u{a0}1\u{a0}line",
-                "",
-                "All good.",
-                ""
-            ]
+            rows(&app),
+            ["  ✓ run   cargo…  ▸\u{a0}1\u{a0}line", "", "All good.", ""]
         );
+        assert_eq!(app.tabs[0].mark_rows(26), [0]);
+        app.tabs[0].toggle("c1".to_string());
+        assert_eq!(rows(&app)[..2], ["  ✓ run   cargo check", "▾\u{a0}hide"]);
         assert_eq!(app.tabs[0].mark_rows(26), [1]);
+    }
+
+    #[test]
+    fn a_closed_run_is_searched_and_copied_by_its_whole_first_line() {
+        use crate::app::search::matches;
+        use crate::draw::theme;
+        use crate::testing::{buffer, type_text};
+        let mut app = session_app(132, 36);
+        command_tab(&mut app);
+        let at = app.tabs[0].item_line("c1").expect("the run");
+        let long = format!("  ✓ run   cargo test {}", "x".repeat(200));
+        app.tabs[0].lines[at].text = long.clone();
+        let shown = screen(&app);
+        let start = find(&shown, "✓ run").expect("the run");
+        let clip = shown[usize::from(start.0)].chars().position(|c| c == '…');
+        let clip = u16::try_from(clip.expect("the command is clipped")).expect("a column");
+        let kept = usize::from(clip - (start.1 - 2));
+        let hidden: String = long.chars().take(kept).chain("needle".chars()).collect();
+        let command = format!("{hidden} {}", "y".repeat(100));
+        app.tabs[0].lines[at].text = command.clone();
+
+        let (row, column) = find(&shown, "All good.").expect("the reply");
+        let reply = (row, column + 8);
+        drag(&mut app, reply, start);
+        let whole = format!("{}\n\nAll good.", command.trim_start());
+        assert_eq!(app.take_clipboard(), Some(whole));
+        drag(&mut app, reply, (start.0, clip + 2));
+        assert_eq!(
+            app.take_clipboard().as_deref(),
+            Some("\n\nAll good."),
+            "a selection from past the `…` takes none of the command"
+        );
+
+        press(&mut app, "/");
+        type_text(&mut app, "needle");
+        let lines = app.search_lines(Pane::Agent);
+        assert_eq!(matches(&lines, "needle").len(), 1);
+        assert_ne!(
+            buffer(&app)[(clip, start.0)].bg,
+            theme::MATCH,
+            "the clip hides the match, so its `…` is not lit"
+        );
     }
 
     #[test]

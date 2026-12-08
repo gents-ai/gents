@@ -231,7 +231,7 @@ fn scenario_refuses_a_pack_that_selects_the_default_agent() {
         validate_scenario_defaults(authored_pack.path()).unwrap_err()
     );
     assert!(
-        error.contains("must not choose the default agent"),
+        error.contains("unknown field `default_agent_selection`"),
         "{error}"
     );
 }
@@ -283,11 +283,13 @@ async fn documents_fixture_staging_installs_its_declared_schemas() {
         .await
         .unwrap();
     let access = ConfigAccess::local(node.clone());
-    let phase =
-        gents_pack::pack::schema_apply::apply_pack_schemas_if_present(&access, staged.path())
-            .await
-            .unwrap()
-            .expect("staged pack must have schemas");
+    let phase = gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(
+        &access,
+        staged.path(),
+    )
+    .await
+    .unwrap()
+    .expect("staged pack must have schemas");
     assert_eq!(phase.schema_files.len(), schema_assets.len());
 
     let config = gents_pack::pack::load_pack_authoring_config(
@@ -299,10 +301,12 @@ async fn documents_fixture_staging_installs_its_declared_schemas() {
         &|_| None,
     )
     .unwrap();
-    let errors =
-        crate::desired_state::validate::validate_manifest_against_live(&config.documents, &access)
-            .await
-            .unwrap();
+    let mut export = serde_json::to_value(&config.documents).unwrap();
+    export["node"] = serde_json::json!({ "node_did": "did:key:scenario-owner" });
+    let export: gents_documents::NodeExportConfig = serde_json::from_value(export).unwrap();
+    let errors = crate::desired_state::validate::validate_manifest_against_live(&export, &access)
+        .await
+        .unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     node.shutdown().await.expect("node shutdown");
 }

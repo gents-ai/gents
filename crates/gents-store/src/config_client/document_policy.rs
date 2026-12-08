@@ -295,6 +295,7 @@ mod vera_policy_tests {
                 &VeraConnection::default(),
             )
             .await?
+            .0
             .build()
             .await?,
         );

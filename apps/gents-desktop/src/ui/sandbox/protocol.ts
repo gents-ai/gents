@@ -48,6 +48,7 @@ export type HostToFrame =
       css?: string | null;
       storage: Record<string, unknown>;
       shell: ShellSnapshot;
+      dataNodeDid?: string | null;
       theme: "light" | "dark";
     }
   | { t: "activate" }
@@ -55,7 +56,7 @@ export type HostToFrame =
   | { t: "hide"; surface: string }
   | { t: "event"; type: string; payload: unknown }
   | { t: "data-watch"; id: string; value: unknown }
-  | { t: "data-watch-closed"; id: string }
+  | { t: "data-watch-closed"; id: string; reason?: string }
   | { t: "shell"; shell: ShellSnapshot }
   | { t: "theme"; theme: "light" | "dark" }
   | { t: "invoke"; callback: string; args: unknown[] }
@@ -76,7 +77,6 @@ export type FrameToHost =
 /** the verbs a frame may call on the host; every one is scoped to the
     plugin the port belongs to, so the list is the plugin's whole reach */
 export const RPC_VERBS = [
-  "plugin",
   "send",
   "notify",
   "navigate",

@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn watch_start_matches_lean() {
+    gents_lean_vocab::families::client_window_scope_starts_ux_watch::replay(|input| {
+        can_start(input.registered, input.selected)
+    });
+}
+
+#[test]
 fn cancellation_is_scoped_to_the_window_and_observation() {
     let registry = UxWatchRegistry::default();
     let a = registry.insert("one", "a").unwrap();

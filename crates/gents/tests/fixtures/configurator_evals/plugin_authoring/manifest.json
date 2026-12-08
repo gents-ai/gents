@@ -7,7 +7,6 @@
   "authors": [
     "gents contributors"
   ],
-  "kind": "documents",
   "config": "pack_config.json",
   "assets": [
     "README.md",

@@ -75,7 +75,7 @@ pub(crate) struct ConfigExportBundle {
     pub(crate) exported_at: String,
     pub(crate) access_mode: String,
     #[serde(flatten)]
-    pub(crate) config: gents_documents::PackConfig,
+    pub(crate) config: gents_documents::NodeExportConfig,
 }
 
 impl ConfigExportBundle {
@@ -116,7 +116,7 @@ impl Serialize for ConfigApplyCounts {
 }
 
 impl ConfigApplyCounts {
-    pub(crate) fn from_config(config: &gents_documents::PackConfig) -> anyhow::Result<Self> {
+    pub(crate) fn from_config(config: &gents_documents::NodeExportConfig) -> anyhow::Result<Self> {
         let value = serde_json::to_value(config)?;
         let mut counts = Self::default();
         for collection in Collection::ALL {
@@ -177,7 +177,7 @@ pub(crate) struct ConfigApplyReport {
     pub(crate) access_mode: String,
     pub(crate) node_did: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) schemas: Option<gents_pack::pack::schema_apply::PackSchemaPhase>,
+    pub(crate) schemas: Option<gents_pack::pack::collection_ownership::PackSchemaPhase>,
     pub(crate) planned: desired_state::DesiredStateDiffCollectionsCounts,
     pub(crate) applied: ConfigApplyCounts,
     pub(crate) pruned: ConfigApplyCounts,

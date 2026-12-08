@@ -5,7 +5,7 @@ use gents_protocol::job::JobOrigin;
 
 use crate::background::job::admit::Refusal;
 use gents_pack::pack::home_install::recorded_provenance;
-use gents_pack::pack::{read_home_install, InstalledVia, PackKind};
+use gents_pack::pack::{read_home_install, InstalledVia};
 use gents_pack::plugin::store::InstalledPlugin;
 
 /// Lean `callOrigin`: a call with a non-empty `script` is `dynamic`; any other
@@ -25,10 +25,7 @@ pub fn engine_guard(home: &Path, plugin: &InstalledPlugin) -> Result<(), Refusal
         .owner_pack_coordinate
         .as_deref()
         .and_then(|pack| read_home_install(home, pack).ok().flatten());
-    let kind = record
-        .as_ref()
-        .map_or(PackKind::Documents, |record| record.kind.clone());
-    let via = recorded_provenance(kind, record.map(|record| record.installed_via));
+    let via = recorded_provenance(record.and_then(|record| record.installed_via));
     if via == InstalledVia::Operator {
         Ok(())
     } else {

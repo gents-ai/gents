@@ -104,6 +104,7 @@ describe("live bridge runner startup/config adapter", () => {
     const postJson = vi.fn().mockResolvedValue({});
     const adapter = createBridgeHttpAdapter({ getJson, postJson });
     await adapter.listInstalledPacks();
+    await adapter.listInstalledPacks("did:test:node");
     await adapter.listPackPluginSlots();
     await adapter.listPackWireSources();
     await adapter.readPackAccount();
@@ -119,8 +120,6 @@ describe("live bridge runner startup/config adapter", () => {
     await adapter.listUxDataSurfaces(surfaces);
     const data = { ...surfaces, surface: "board", tool: "move", args: { cell: 3 } };
     await adapter.callUxData(data);
-    const plugin = { ux: "demo/game/board", name: "game", input: { cell: 3 } };
-    await adapter.callPackPlugin(plugin);
     expect(getJson.mock.calls).toEqual([
       ["/desktop/packs/installed"],
       ["/desktop/packs/plugin-slots"],
@@ -129,13 +128,13 @@ describe("live bridge runner startup/config adapter", () => {
       ["/desktop/ux/plugins"],
     ]);
     expect(postJson.mock.calls).toEqual([
+      ["/desktop/packs/installed", { nodeDid: "did:test:node" }],
       ["/desktop/packs/search", { query: "game", page: 2 }],
       ["/desktop/packs/info", { package: "demo/game" }],
       ["/desktop/packs/install", install, 300_000],
       ["/desktop/ux/source", { id: "demo/game/board" }],
       ["/desktop/ux/surfaces", surfaces],
       ["/desktop/ux/data", data],
-      ["/desktop/ux/plugin-call", plugin],
     ]);
   });
 });

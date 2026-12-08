@@ -18,33 +18,48 @@ const WATCH_LIFETIME: Duration = Duration::from_secs(30);
 
 pub(super) async fn watch(
     State(state): State<RuntimeHttpState>,
+    identity: defra_http::ExtractIdentity,
+    headers: axum::http::HeaderMap,
     Json(request): Json<gents_tools::ux_data::UxDataCall>,
 ) -> Response {
+    let reader =
+        match crate::http::private_reader::authorize_private_reader(&state, &identity, &headers)
+            .await
+        {
+            Ok(reader) => reader,
+            Err(refused) => return *refused,
+        };
     let Ok(permit) = state.pack_watch_slots.clone().try_acquire_owned() else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Too many pack observations.",
-        )
-            .into_response();
+        return crate::http::private_reader::private(
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Too many pack observations.",
+            )
+                .into_response(),
+        );
     };
     let Some(runtime) = state.activation_runtime.get() else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "Runtime is not ready.").into_response();
+        return crate::http::private_reader::private(
+            (StatusCode::SERVICE_UNAVAILABLE, "Runtime is not ready.").into_response(),
+        );
     };
-    let Some(home) = state.home.as_deref() else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "Pack home is unavailable.").into_response();
-    };
+    let access = gents_store::config_client::ConfigAccess::Graphql(reader);
     let watcher = match tokio::time::timeout(
         Duration::from_secs(10),
-        runtime.watch_ux_data(std::path::Path::new(home), request),
+        runtime.watch_ux_data(access, request),
     )
     .await
     {
         Ok(Ok(watcher)) => watcher,
         Ok(Err(_)) => {
-            return (StatusCode::BAD_REQUEST, "Pack query is unavailable.").into_response()
+            return crate::http::private_reader::private(
+                (StatusCode::BAD_REQUEST, "Pack query is unavailable.").into_response(),
+            )
         }
         Err(_) => {
-            return (StatusCode::SERVICE_UNAVAILABLE, "Pack query timed out.").into_response()
+            return crate::http::private_reader::private(
+                (StatusCode::SERVICE_UNAVAILABLE, "Pack query timed out.").into_response(),
+            )
         }
     };
     let initial = watcher.initial().to_string();
@@ -75,5 +90,5 @@ pub(super) async fn watch(
         )
         .chain(updates)
         .take_until(tokio::time::sleep(WATCH_LIFETIME));
-    Sse::new(stream).into_response()
+    crate::http::private_reader::private(Sse::new(stream).into_response())
 }

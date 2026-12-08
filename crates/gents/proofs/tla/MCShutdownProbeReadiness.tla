@@ -1,0 +1,4 @@
+---- MODULE MCShutdownProbeReadiness ----
+EXTENDS ShutdownProbeReadiness
+
+====

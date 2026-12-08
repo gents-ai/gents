@@ -268,6 +268,7 @@ pub(super) fn integration_test_agent(behavior_name: &str) -> Arc<ResolvedAgent> 
         skills: Vec::new(),
         oauth_pool: Vec::new(),
         agent_did,
+        display_name: None,
         agent_identity,
         node: principal,
         backend_id: Some("backend-it".to_string()),
@@ -279,12 +280,14 @@ pub(super) fn integration_test_agent(behavior_name: &str) -> Arc<ResolvedAgent> 
         backend_auth: gents_documents::BackendAuth::Unauthenticated,
         model_name: gents_inference::resolved::DEFAULT_MODEL_NAME.to_string(),
         service_tier: None,
+        replay_plaintext_reasoning: false,
         resolved_reasoning_efforts: None,
         context_window: gents_inference::resolved::DEFAULT_CONTEXT_WINDOW,
         max_output_tokens: gents_inference::resolved::DEFAULT_MAX_OUTPUT_TOKENS,
         max_turns: gents_inference::resolved::DEFAULT_MAX_TURNS,
         max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
         system_prompt: String::new(),
+        message_time_mode: Default::default(),
         compaction: None,
         compaction_inference: None,
         max_total_tokens: None,
@@ -360,11 +363,11 @@ pub(super) fn agent_access(
 /// the document identity of `trigger_id`.
 pub(super) async fn apply_user_config(
     client: &gents_store::config_client::ConfigAccess,
-    config: &gents_documents::PackConfig,
+    config: &gents_documents::NodeExportConfig,
     trigger_id: &str,
 ) -> String {
     let owner = config.node.node_did.clone();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(config).unwrap();
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(config).unwrap();
     client
         .transact_write("test.trigger_config", |txn| {
             let plan = &plan;

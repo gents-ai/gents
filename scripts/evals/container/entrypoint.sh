@@ -47,8 +47,9 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
-mkdir -p "$HOME"
+mkdir -p "$HOME" /workspace
 export GENTS_BIN=$GENTS GENTS_EVAL_TARGET_FILE=$TARGET_FILE GENTS_EVAL_HOME=$EVAL/home \
+  GENTS_EVAL_TRIAL_WORKSPACE=/workspace \
   GENTS_EVAL_PORT=9494 GENTS_EVAL_SPLITS=$SPLIT GENTS_EVAL_WATCH=0 \
   GENTS_EVAL_SHA=${GENTS_IMAGE_COMMIT:0:10} GENTS_EVAL_CASES=$CASE GENTS_EVAL_SEED_BASE=$SEED_BASE
 [ ! -d /overrides/subject ] || export GENTS_EVAL_SUBJECT=/overrides/subject

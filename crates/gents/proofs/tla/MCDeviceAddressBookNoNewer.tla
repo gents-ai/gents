@@ -1,0 +1,3 @@
+---- MODULE MCDeviceAddressBookNoNewer ----
+EXTENDS DeviceAddressBook
+====

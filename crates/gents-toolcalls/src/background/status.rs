@@ -157,8 +157,6 @@ pub(crate) async fn handle_list_background_tools_with_access(
             available_bytes: evidence.total_bytes,
             preview: evidence.preview,
             preview_truncated: evidence.preview_truncated,
-            stdout_bytes: evidence.total_bytes,
-            stderr_bytes: 0,
         });
     }
 

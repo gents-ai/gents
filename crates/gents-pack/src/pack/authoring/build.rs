@@ -25,8 +25,8 @@ pub struct BuildReport {
     pub size_bytes: u64,
     pub out: PathBuf,
     pub plugins: Vec<PluginReport>,
-    /// The pack's UX plugins, by name.
-    pub ux: Vec<String>,
+    /// The pack's Page documents, by id.
+    pub pages: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -141,23 +141,24 @@ fn pack_directory(
     out: &Located,
     shown: PathBuf,
 ) -> Result<BuildReport> {
-    // A file-produced UX plugin the webview would refuse never gets packed;
-    // an .afb-produced one is linted when its producer runs.
-    let refused: Vec<String> = crate::plugin::ux::lint_pack_dir(dir, &manifest.metadata.ux)?
-        .into_iter()
+    // A Page document the webview would refuse never gets packed.
+    let linted = super::check::lint_pack_pages(dir, manifest)?;
+    let refused: Vec<String> = linted
+        .iter()
         .filter(|(_, findings)| !findings.is_empty())
         .map(|(name, findings)| {
             format!(
-                "ux plugin {name:?}: {}",
-                crate::plugin::ux::lint::describe(&findings)
+                "page {name:?}: {}",
+                crate::plugin::ux::lint::describe(findings)
             )
         })
         .collect();
     anyhow::ensure!(
         refused.is_empty(),
-        "the static lint refuses the pack's ux plugins:\n{}",
+        "the static lint refuses the pack's pages:\n{}",
         refused.join("\n")
     );
+    let pages: Vec<String> = linted.into_iter().map(|(name, _)| name).collect();
 
     let mut packed = None;
     out.replace_with(|file| -> Result<()> {
@@ -193,12 +194,7 @@ fn pack_directory(
                 artifact: plugin.artifact.clone(),
             })
             .collect(),
-        ux: manifest
-            .metadata
-            .ux
-            .iter()
-            .map(|page| page.name.clone())
-            .collect(),
+        pages,
     })
 }
 
@@ -410,7 +406,6 @@ mod tests {
             "description": "A plain pack with no plugins",
             "authors": ["gents-ai contributors"],
             "tags": ["example"],
-            "kind": "assets",
             "assets": ["README.md"],
             "dependencies": [],
         });
@@ -431,7 +426,6 @@ mod tests {
             "description": "A pack that is nothing but capabilities",
             "authors": ["gents-ai contributors"],
             "tags": ["plugins"],
-            "kind": "plugins",
             "assets": ["README.md", plugin["artifact"]],
             "plugins": [plugin],
         });

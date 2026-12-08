@@ -43,21 +43,8 @@ pub(crate) enum PackTemplate {
     Workflow,
 }
 
-#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PackKindArg {
-    Documents,
-    Assets,
-    Plugins,
-}
-
 #[derive(clap::Args, Clone, Debug)]
 pub(crate) struct PackScaffoldArgs {
-    #[arg(
-        long,
-        value_enum,
-        help = "Pack kind; picks the template when --template is absent"
-    )]
-    pub(crate) kind: Option<PackKindArg>,
     #[arg(
         long,
         default_value = "gents",
@@ -73,7 +60,7 @@ pub(crate) struct PackScaffoldArgs {
     pub(crate) language: Option<String>,
     #[arg(
         long,
-        help = "Also scaffold a UX plugin (ux/<name>/plugin.js): a nav row, an agent section and a ::<name> directive"
+        help = "Also scaffold a Page document (pages/<name>/page.js) in pack_config.json"
     )]
     pub(crate) ux: bool,
 }

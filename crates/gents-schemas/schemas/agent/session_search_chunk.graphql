@@ -1,0 +1,25 @@
+# Unified BM25 + DiskANN search projection for native and imported sessions.
+# Parented to AgentSession under `children` so ACP visibility matches the
+# session's `read` permission.
+type SessionSearchChunk
+  @policy(id: "$household", resource: "children")
+  @index(fields: ["node_did", "session_id", "chunk_index"], unique: true)
+  @index(fields: ["node_did", "session_id", "content_hash"]) {
+    chunk_key: String @index @immutable
+    session_id: String @index @immutable
+    session_doc_id: String @index @immutable
+    node_did: String @index @immutable
+    agent_did: String @index @immutable
+    requester_did: String @index @immutable
+    creator_did: String @index @immutable
+    parent_linked: Boolean @index
+    chunk_index: Int @index @immutable
+    turn_start: Int @immutable
+    turn_end: Int @immutable
+    text: String @fulltext
+    embedding: [Float32!] @index(vector: {dimensions: 256, diskann: {R: 64, lBuild: 100, lSearch: 100, alphaPercent: 120, sampleBytes: 134217728, residentCodes: true}})
+    embed_model_id: String
+    content_hash: String @index
+    created_at: String @index
+    superseded_at: String
+}

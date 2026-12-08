@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Approvals, ApprovalsError, PackApproval, APPROVALS_FILE, MAX_APPROVALS_BYTES};
 use crate::pack::wire_subject::WireSubject;
-use crate::pack::{PackKind, PackPlugin};
+use crate::pack::PackPlugin;
 
 fn subject(digest: &str, coordinate: &str) -> WireSubject {
     WireSubject {
@@ -28,7 +28,6 @@ fn approval(digest: &str, subjects: Vec<WireSubject>) -> PackApproval {
         digest: format!("sha256:{digest}"),
         coordinate: "acme/demo".into(),
         version: "1.0.0".into(),
-        kind: PackKind::Plugins,
         approved_at: "2026-11-19T00:00:00Z".into(),
         subjects,
         yields: None,

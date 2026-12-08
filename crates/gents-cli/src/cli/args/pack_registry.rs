@@ -220,6 +220,11 @@ pub(crate) struct PackUpdateArgs {
     pub(crate) registry: Option<String>,
     #[command(flatten)]
     pub(crate) drift: PackDriftArgs,
+    #[arg(
+        long,
+        help = "Authorize any capability or privileged Tools grant the updated pack requests"
+    )]
+    pub(crate) grant_authority: bool,
 }
 
 #[derive(clap::Args)]

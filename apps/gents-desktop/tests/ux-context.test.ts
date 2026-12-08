@@ -41,7 +41,6 @@ function fakeHost(): UxHost & {
         callers.push(caller);
       },
     },
-    plugin: async (listing, name, input) => ({ listing, name, input }),
     os: {
       openExternal: async () => true,
       revealPath: async () => true,
@@ -82,7 +81,7 @@ describe("ux plugin context", () => {
     expect(ctx.data.supportsExpectedNode).toBe(true);
     node = "did:key:b";
     await expect(ctx.data.call("docs", "save", {}, "did:key:a")).rejects.toThrow(
-      "selected runtime changed",
+      "app’s data node changed",
     );
     expect(call).not.toHaveBeenCalled();
     await ctx.data.call("docs", "save", {}, "did:key:b");
@@ -266,18 +265,13 @@ describe("ux plugin context", () => {
     ).not.toThrow();
   });
 
-  it("routes send and plugin through the installed host, plugin under its listing", async () => {
+  it("routes send through the installed host", async () => {
     const ctx = createUxContext("acme", {
       onDispose: (d) => collected.push(d),
-      listing: "ns/pack/acme",
+      listing: "page/acme",
     });
     await ctx.send("hi");
     expect(host.sent).toEqual(["hi"]);
-    await expect(ctx.plugin("tool", { x: 1 })).resolves.toEqual({
-      listing: "ns/pack/acme",
-      name: "tool",
-      input: { x: 1 },
-    });
   });
 
   it("sends as the plugin it was made for, through ctx.send and ctx.shell.send alike", async () => {
@@ -304,7 +298,6 @@ describe("ux plugin context", () => {
         "onDispose",
         "onEvent",
         "os",
-        "plugin",
         "pluginId",
         "register",
         "registerMany",
@@ -316,11 +309,6 @@ describe("ux plugin context", () => {
         "storage",
       ].sort(),
     );
-  });
-
-  it("rejects ctx.plugin for a plugin that ships in no pack", async () => {
-    const ctx = createUxContext("loose", { onDispose: (d) => collected.push(d) });
-    await expect(ctx.plugin("tool", {})).rejects.toThrow(/needs a pack/);
   });
 
   it("admits only a snake_case plugin id, as a pack name", () => {

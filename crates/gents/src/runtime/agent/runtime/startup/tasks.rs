@@ -402,6 +402,25 @@ pub(super) fn spawn_node_tasks(
         )
     });
 
+    let indexer_node = agent.node.clone();
+    let indexer_node_did = agent.node_did().to_string();
+    let indexer_agents =
+        gents_automation::triggers::runtime_snapshot::ActiveSnapshotAgentIdentities::boxed(
+            active_snapshot_rx.clone(),
+        );
+    let indexer_cancel = cancel.child_token();
+    background_tasks.spawn(async move {
+        BackgroundTaskResult::SessionSearchIndexer(
+            crate::runtime::session_search_indexer::run_session_search_indexer(
+                indexer_node,
+                indexer_node_did,
+                indexer_agents,
+                indexer_cancel,
+            )
+            .await,
+        )
+    });
+
     let enrollment_node = agent.node.clone();
     let enrollment_identity = agent.runtime_node_arc().identity.clone();
     let enrollment_cancel = cancel.child_token();
@@ -490,12 +509,23 @@ pub(super) fn spawn_node_tasks(
             .await,
         )
     });
+
+    if let Some(plugin_home) = agent.plugins().home().map(std::path::Path::to_path_buf) {
+        let actors_node = agent.node.clone();
+        let actors_cancel = cancel.child_token();
+        background_tasks.spawn(async move {
+            gents_pack::actor::run_pack_actor_supervisor(actors_node, plugin_home, actors_cancel)
+                .await;
+            BackgroundTaskResult::PackActors(Ok(()))
+        });
+    }
 }
 
 pub(super) fn spawn_request_tasks(
     startup: StartupTasks<'_>,
     background_tasks: &mut JoinSet<BackgroundTaskResult>,
     admission_gate: &super::super::router::RuntimeAdmissionGate,
+    lifecycle: &Arc<RuntimeLifecycleCoordinator>,
 ) {
     let StartupTasks {
         agent,
@@ -553,21 +583,45 @@ pub(super) fn spawn_request_tasks(
     let router_runtime_snapshot_observer = agent.runtime_snapshot_observer.clone();
     let router_backend_health = agent.backend_health.clone();
     #[cfg(test)]
-    let router_stopped = agent.router_stopped_probe.clone();
+    let mut router_stopped = agent.router_stopped_probe.clone();
+    let supervised_shutdown = router_shutdown.clone();
+    let supervised_lifecycle = lifecycle.clone();
+    let supervised_failures = router_runtime_status.clone();
+    #[cfg(test)]
+    let router_restart_policy = agent
+        .router_restart_policy
+        .unwrap_or(super::super::router::supervision::ROUTER_RESTART_POLICY);
+    #[cfg(not(test))]
+    let router_restart_policy = super::super::router::supervision::ROUTER_RESTART_POLICY;
     background_tasks.spawn(async move {
         BackgroundTaskResult::Router(
-            super::super::router::run_router(super::super::router::RouterConfig {
-                node: router_node,
-                node_did: router_node_did,
-                active_snapshot_rx: router_active_snapshot_rx,
-                shutdown: router_shutdown,
-                admission_gate: router_admission_gate,
-                runtime_status: router_runtime_status,
-                runtime_snapshot_observer: router_runtime_snapshot_observer,
-                backend_health: router_backend_health,
-                #[cfg(test)]
-                router_stopped,
-            })
+            super::super::router::supervision::supervise_router(
+                move |serving| {
+                    super::super::router::run_router(super::super::router::RouterConfig {
+                        node: router_node.clone(),
+                        node_did: router_node_did.clone(),
+                        active_snapshot_rx: router_active_snapshot_rx.clone(),
+                        shutdown: router_shutdown.clone(),
+                        admission_gate: router_admission_gate.clone(),
+                        runtime_status: router_runtime_status.clone(),
+                        runtime_snapshot_observer: router_runtime_snapshot_observer.clone(),
+                        backend_health: router_backend_health.clone(),
+                        serving,
+                        #[cfg(test)]
+                        router_stopped: router_stopped.take(),
+                    })
+                },
+                supervised_shutdown,
+                move || {
+                    let lifecycle = supervised_lifecycle.clone();
+                    async move { lifecycle.reopen_admission_for_router_restart().await }
+                },
+                move |summary: String| {
+                    let status = supervised_failures.clone();
+                    async move { status.publish_router_failed(&summary).await }
+                },
+                router_restart_policy,
+            )
             .await,
         )
     });

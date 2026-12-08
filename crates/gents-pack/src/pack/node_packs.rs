@@ -15,8 +15,8 @@ use super::resolve::{ResolvedFrom, ResolvedNamedPack};
 use super::store::PackStore;
 use super::{
     authoring, local, plugin_lifecycle, registry, resolve, HomePackInstall, InstallReport,
-    InstalledVia, PackInferenceBindingPreview, PackInferenceBindings, PackKind, PackManifest,
-    PackSource, PreparedDocumentPackInstall, RemoveReport,
+    InstalledVia, PackInferenceBindingPreview, PackInferenceBindings, PackManifest, PackSource,
+    PreparedDocumentPackInstall, RemoveReport,
 };
 use gents_documents::ConfigurationNodeBinding;
 use gents_protocol::operations::pack::{PackActor, PackChangeInput};
@@ -89,7 +89,7 @@ impl Distribution {
     /// Whether this is a documents pack; otherwise it installs into the home
     /// as a plugins or assets pack.
     pub fn is_documents(&self) -> bool {
-        self.manifest().metadata.kind == PackKind::Documents
+        self.manifest().has_documents()
     }
 
     pub fn digest(&self) -> &str {
@@ -318,7 +318,7 @@ impl<'a> NodePacks<'a> {
     /// The installation record of `manifest`'s pack, when it is installed.
     pub async fn status(&self, manifest: &PackManifest) -> Result<Option<Value>> {
         let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
-        if manifest.metadata.kind != PackKind::Documents {
+        if !manifest.has_documents() {
             return self
                 .home()
                 .map(|home| super::read_home_install(home, &coordinate))
@@ -351,8 +351,9 @@ impl<'a> NodePacks<'a> {
     /// The home record of `coordinate` when it is an assets or plugins pack.
     pub fn home_pack(&self, coordinate: &str) -> Result<Option<HomePackInstall>> {
         Ok(match self.home() {
-            Some(home) => super::read_home_install(home, coordinate)?
-                .filter(|record| record.kind != PackKind::Documents),
+            Some(home) => {
+                super::read_home_install(home, coordinate)?.filter(|record| !record.has_documents)
+            }
             None => None,
         })
     }
@@ -404,6 +405,16 @@ impl<'a> NodePacks<'a> {
                 dependency.resolved_variables(),
             )?);
         }
+        let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
+        for entry in
+            crate::operations::pack::privileged_tools_in_prepared(&coordinate, "", prepared)
+        {
+            asked.push(json!({
+                "coordinate": entry.coordinate,
+                "tools": entry.tools_id,
+                "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
+            }));
+        }
         Ok(asked)
     }
 
@@ -417,6 +428,7 @@ impl<'a> NodePacks<'a> {
     pub fn install_blockers_for_prepared(
         &self,
         manifest: &PackManifest,
+        pack_digest: &str,
         prepared: &PreparedDocumentPackInstall,
     ) -> Vec<Value> {
         let mut blockers = plugin_lifecycle::install_blockers_with_variables(
@@ -434,6 +446,20 @@ impl<'a> NodePacks<'a> {
                     self.grants_authority,
                 ));
             }
+        }
+        let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
+        for entry in crate::operations::pack::unadmitted_privileged_tools(
+            &coordinate,
+            pack_digest,
+            prepared,
+            self.grants_authority,
+        ) {
+            blockers.push(json!({
+                "coordinate": entry.coordinate,
+                "tools": entry.tools_id,
+                "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
+                "reason": "privileged Tools fields require operator authorization (pack authority grant)",
+            }));
         }
         blockers
     }
@@ -624,7 +650,27 @@ impl<'a> NodePacks<'a> {
         edited: DriftPolicy,
         profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
     ) -> Result<(InstallReport, Value)> {
-        let receipt = super::install_prepared_document_pack(
+        self.install_documents_with_guard(
+            distribution,
+            dependencies,
+            prepared,
+            edited,
+            profile_policy,
+            None,
+        )
+        .await
+    }
+
+    pub async fn install_documents_with_guard(
+        &self,
+        distribution: &Distribution,
+        dependencies: &[Distribution],
+        prepared: &PreparedDocumentPackInstall,
+        edited: DriftPolicy,
+        profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
+        guard: Option<std::sync::Arc<dyn super::DocumentGraphGuard>>,
+    ) -> Result<(InstallReport, Value)> {
+        let receipt = super::install_prepared_document_pack_with_options(
             &crate::pack::InstallTarget {
                 access: self.access,
                 owner: self.node_did,
@@ -636,11 +682,14 @@ impl<'a> NodePacks<'a> {
                 .map(Distribution::archive)
                 .collect::<Vec<_>>(),
             prepared,
-            self.grants_authority,
-            InstalledVia::SelfConfig,
-            crate::pack::DocumentGraphPolicy {
-                drift: edited,
-                profiles: profile_policy,
+            super::DocumentPackInstallOptions {
+                grant_authority: self.grants_authority,
+                installed_via: InstalledVia::SelfConfig,
+                policy: crate::pack::DocumentGraphPolicy {
+                    drift: edited,
+                    profiles: profile_policy,
+                },
+                guard,
             },
         )
         .await?;
@@ -690,10 +739,18 @@ impl<'a> NodePacks<'a> {
         let mut blockers = self.install_blockers(manifest);
         if let Some(previous) = &installed {
             anyhow::ensure!(
-                previous.kind == manifest.metadata.kind,
-                "the existing home install of {coordinate} is a {:?} pack, not {:?}",
-                previous.kind,
-                manifest.metadata.kind
+                previous.has_documents == manifest.has_documents(),
+                "the existing home install of {coordinate} {} documents, while the new version {}",
+                if previous.has_documents {
+                    "carries"
+                } else {
+                    "carries no"
+                },
+                if manifest.has_documents() {
+                    "does"
+                } else {
+                    "does not"
+                },
             );
             let previous_plugins: Vec<String> = previous
                 .plugins
@@ -870,9 +927,9 @@ impl<'a> NodePacks<'a> {
                 Ok(None) => (None, None),
                 Err(error) => (None, Some(stored_archive_open_error(error))),
             };
-            let kind = current
-                .map(|entry| &entry.kind)
-                .or_else(|| manifest.map(|manifest| &manifest.metadata.kind));
+            let has_documents = current
+                .map(|entry| entry.has_documents)
+                .or_else(|| manifest.map(PackManifest::has_documents));
             let installable = manifest.is_some();
             items.push(json!({
                 "name": coordinate,
@@ -881,7 +938,9 @@ impl<'a> NodePacks<'a> {
                 "available_version": preferred.map(|entry| &entry.version),
                 "other_stored_versions": listing.other_stored.iter().map(|entry| json!({"version": entry.version, "digest": entry.digest})).collect::<Vec<_>>(),
                 "description": manifest.map(|manifest| &manifest.description),
-                "kind": kind,
+                "repository": manifest.and_then(|manifest| manifest.metadata.repository.as_ref()),
+                "homepage": manifest.and_then(|manifest| manifest.metadata.homepage.as_ref()),
+                "has_documents": has_documents,
                 "artifact_digest": display.map(|entry| &entry.digest),
                 "installed_digest": listing.installed.as_ref().map(|entry| &entry.digest),
                 "inference_slots": manifest.map(|manifest| &manifest.metadata.inference_slots),

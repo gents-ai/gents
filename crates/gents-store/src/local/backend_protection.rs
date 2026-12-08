@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use futures::FutureExt as _;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use tokio::io::AsyncWriteExt;
@@ -88,6 +89,18 @@ pub enum BackendProtectionError {
     Io(#[from] std::io::Error),
     #[error("backend protection native operation failed")]
     Node(#[from] defra_node::Error),
+    /// This program does not register the custom field CRDT type `name`, and
+    /// the store holds values of it. The store is whole: the program that
+    /// registers the type reads it. Reported in the operator's terms instead
+    /// of the node build's, which addresses a developer
+    /// (`CustomCrdts.a_store_needing_an_unregistered_type_is_refused`,
+    /// `CustomCrdts.this_refusal_never_offers_a_fresh_start`).
+    #[error(
+        "this home's store holds values of the custom CRDT type '{name}', which this program \
+         does not register. Nothing in it was changed; open it with the program that registers \
+         that type"
+    )]
+    UnregisteredStoredCrdt { name: String },
     #[error(transparent)]
     Home(#[from] super::home::HomeError),
     #[error("backend protection schema initialization failed")]
@@ -195,6 +208,27 @@ fn node_did(node: &Arc<dyn NodeIdentity>) -> Result<String> {
     Ok(did.to_owned())
 }
 
+/// The account's `registration` of this device's Node names the Node the
+/// home's transport records are published under.
+fn ensure_registered(
+    node: &defra_node::Node,
+    registration: serde_json::Value,
+    account: &identity::Did,
+    scope: &crate::schema::catalog::SharedTransportHome,
+) -> Result<()> {
+    let device = identity::Did::new(
+        node.node_identity_did()
+            .ok_or(BackendProtectionError::WrongNode)?,
+    )
+    .map_err(|_| BackendProtectionError::WrongNode)?;
+    let registered = crate::config_client::verified_publisher_node(registration, &device, account)
+        .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+    if registered != scope.device_node {
+        return Err(BackendProtectionError::InvalidProvenance);
+    }
+    Ok(())
+}
+
 /// Builds the node over the store at `data`, whose lock the caller holds,
 /// once the engine of any node it built there before has released the
 /// directory (`home::wait_for_engine_release`).
@@ -213,46 +247,48 @@ pub async fn build_configured(
         let mut extensions =
             crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
         if let Some(record) = record {
-            use document_acp::VeraConnection;
-            match (record.connection, record.transport) {
-                (VeraConnection::Solo { .. }, None) => {}
+            use document_acp::{SharedDevice, VeraConnection};
+            match (record.connection, record.transport, record.membership) {
+                (VeraConnection::Solo { .. }, None, None) => {}
                 (
-                    VeraConnection::Host { account, .. }
-                    | VeraConnection::ExternalHost { account, .. },
+                    VeraConnection::Shared {
+                        account,
+                        device: SharedDevice::ExternalHost { .. },
+                    },
                     Some(scope),
+                    None,
                 ) if scope.account == account && scope.host_node == scope.device_node => {
                     extensions.attach(Arc::new(scope))?;
                 }
                 (
-                    VeraConnection::Follower {
-                        anchor,
-                        device_registration: Some(evidence),
-                        ..
-                    }
-                    | VeraConnection::ExternalFollower {
-                        anchor,
-                        device_registration: Some(evidence),
-                        ..
+                    VeraConnection::Shared {
+                        account,
+                        device: SharedDevice::Active | SharedDevice::Backup { .. },
                     },
                     Some(scope),
-                ) if scope.account == anchor.account
+                    Some(membership),
+                ) if scope.account == account => {
+                    ensure_registered(&node, membership.registration, &account, &scope)?;
+                    extensions.attach(Arc::new(scope))?;
+                }
+                (
+                    VeraConnection::Shared {
+                        account,
+                        device:
+                            SharedDevice::ExternalFollower {
+                                anchor,
+                                device_registration: Some(registration),
+                                ..
+                            },
+                    },
+                    Some(scope),
+                    None,
+                ) if scope.account == account
+                    && scope.account == anchor.account
                     && scope.host_node == anchor.host_node
                     && scope.group == anchor.group =>
                 {
-                    let device = identity::Did::new(
-                        node.node_identity_did()
-                            .ok_or(BackendProtectionError::WrongNode)?,
-                    )
-                    .map_err(|_| BackendProtectionError::WrongNode)?;
-                    let registered = crate::config_client::verified_publisher_node(
-                        evidence,
-                        &device,
-                        &anchor.account,
-                    )
-                    .map_err(|error| BackendProtectionError::Schema(error.into()))?;
-                    if registered != scope.device_node {
-                        return Err(BackendProtectionError::InvalidProvenance);
-                    }
+                    ensure_registered(&node, registration, &account, &scope)?;
                     extensions.attach(Arc::new(scope))?;
                 }
                 _ => return Err(BackendProtectionError::InvalidProvenance),
@@ -265,6 +301,13 @@ pub async fn build_configured(
         let _ = close_temporary_node(node, data).await;
         return Err(error);
     }
+    #[cfg(feature = "vera")]
+    if let Err(error) = document_acp::keep_bound(data, &node).await {
+        let _ = close_temporary_node(node, data).await;
+        return Err(error.into());
+    }
+    #[cfg(feature = "vera")]
+    document_acp::keep_moved_active(&node);
     Ok(node)
 }
 
@@ -278,13 +321,85 @@ async fn close_temporary_node(node: Arc<defra_node::Node>, data: &Path) -> Resul
     Ok(())
 }
 
+/// A temporary node makes its own pool the process default and stops it
+/// through that default. Keep an earlier default registered across the node,
+/// then stop it without using the default path that started this behavior.
+pub(crate) fn with_default_pool_held<'a, T, E>(
+    operation: futures::future::BoxFuture<'a, std::result::Result<T, E>>,
+    pool_error: impl Fn(defra_node::Error) -> E + Send + 'a,
+    join_error: impl Fn(tokio::task::JoinError) -> E + Send + 'a,
+) -> futures::future::BoxFuture<'a, std::result::Result<T, E>>
+where
+    T: Send + 'a,
+    E: Send + 'a,
+{
+    async move {
+        let default_pool = storage::start_pool(Default::default(), None)
+            .map_err(|error| pool_error(defra_node::Error::WorkerPoolStart(error)))?;
+        let outcome = operation.await;
+        let stopped = tokio::task::spawn_blocking(move || {
+            default_pool
+                .shutdown_blocking()
+                .map_err(|error| defra_node::Error::WorkerPoolStart(error.into()))
+        })
+        .await
+        .map_err(join_error)?;
+        match stopped {
+            Ok(()) => outcome,
+            Err(_) if outcome.is_err() => outcome,
+            Err(error) => Err(pool_error(error)),
+        }
+    }
+    .boxed()
+}
+
+/// The name the store's error reports for "this store holds values of a custom
+/// field CRDT type this build does not register".
+///
+/// This is the node build's own sentence, which tells a developer to call
+/// `NodeBuilder::with_crdt`; the operator needs the store-whole, open-it-with-
+/// that-program text this module's `UnregisteredStoredCrdt` carries. The
+/// variant that says it is private to defradb.rs, so the fact is read from the
+/// text of the error that refused the build, and only when it carries the
+/// marker; the name is the backticked word that sentence puts first.
+///
+/// External premise: defradb.rs's `db::Error::UnregisteredStoredCrdt` display
+/// keeps the phrase "register it with `NodeBuilder::with_crdt`" and names the
+/// type in backticks; `a_store_holding_a_custom_value_opens_only_with_its_type`
+/// fails if a build's own refusal stops matching.
+pub fn unregistered_stored_crdt(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+    if let Some(name) = super::store_compat::StoreCompatibilityError::unregistered_crdt(error) {
+        return Some(name);
+    }
+    gents_protocol::error_chain::find_map_source(error, |cause| {
+        if let Some(BackendProtectionError::UnregisteredStoredCrdt { name }) =
+            gents_protocol::error_chain::as_owner::<BackendProtectionError>(cause)
+        {
+            return Some(name.clone());
+        }
+        let text = cause.to_string();
+        (text.contains(UNREGISTERED_STORED_CRDT_MARKER) && text.contains("`"))
+            .then(|| text.split('`').nth(1).map(str::to_owned))
+            .flatten()
+    })
+}
+
+const UNREGISTERED_STORED_CRDT_MARKER: &str =
+    "which this node does not register: register it with `NodeBuilder::with_crdt`";
+
 async fn start(builder: defra_node::NodeBuilder) -> Result<defra_node::Node> {
     builder
         .build()
         .await
-        .map_err(|error| match document_acp::refused(&error) {
-            Some(refused) => refused.into(),
-            None => error.into(),
+        .map_err(|error| match unregistered_stored_crdt(&error) {
+            // The node build's own text tells a developer to call
+            // `NodeBuilder::with_crdt`; the operator needs to know the store is
+            // whole and which program opens it.
+            Some(name) => BackendProtectionError::UnregisteredStoredCrdt { name },
+            None => match document_acp::refused(&error) {
+                Some(refused) => refused.into(),
+                None => error.into(),
+            },
         })
 }
 
@@ -384,14 +499,35 @@ impl<'a> FreshBackendStore<'a> {
         if nac_owner.as_str() == did {
             return Err(BackendProtectionError::NodeOwnedNodeAcp);
         }
-        if matches!(
-            connection,
-            document_acp::VeraConnection::Host { account, .. }
-                | document_acp::VeraConnection::ExternalHost { account, .. }
-                if account != nac_owner
-        ) {
+        if connection.is_creator() && connection.shared_account() != Some(nac_owner) {
             return Err(BackendProtectionError::WrongVeraAccount);
         }
+        with_default_pool_held(
+            self.initialize_with_connection_held(
+                key,
+                node,
+                nac_owner,
+                document_acp,
+                connection,
+                account_key,
+            )
+            .boxed(),
+            BackendProtectionError::Node,
+            BackendProtectionError::Join,
+        )
+        .await
+    }
+
+    async fn initialize_with_connection_held(
+        self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        nac_owner: &identity::Did,
+        document_acp: DocumentAcp,
+        connection: &document_acp::VeraConnection,
+        account_key: Option<crate::config_client::ClientSigningCapability>,
+    ) -> Result<()> {
+        let did = node_did(node)?;
         let builder = super::store_key::persistent_builder(
             &self.data,
             key,
@@ -401,32 +537,34 @@ impl<'a> FreshBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
-        let builder =
+        let (builder, new_device) =
             document_acp::configure_fresh(builder, &self.data, key, document_acp, node, connection)
                 .await?;
-        let (builder, host_setup) =
-            if let document_acp::VeraConnection::Host { account, .. }
-            | document_acp::VeraConnection::ExternalHost { account, .. } = connection
-            {
-                let signer = account_key
-                    .filter(|key| key.did() == account.as_str())
-                    .ok_or(BackendProtectionError::WrongVeraAccount)?;
-                let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-                let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
-                let route = crate::config_client::OwnerStagedRoute::new();
-                let fence_route = route.clone();
-                let http = defra_node::HttpConfig::with_listener(listener)?
-                    .with_authenticated_routes(route.router())
-                    .with_router_transform(Arc::new(move |router| {
-                        fence_route.wrap_relationship_fence(router)
-                    }));
-                (
-                    builder.with_http(http),
-                    Some((url, signer, route, node.clone())),
-                )
-            } else {
-                (builder, None)
-            };
+        let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
+            account,
+            device:
+                document_acp::SharedDevice::Active | document_acp::SharedDevice::ExternalHost { .. },
+        } = connection
+        {
+            let signer = account_key
+                .filter(|key| key.did() == account.as_str())
+                .ok_or(BackendProtectionError::WrongVeraAccount)?;
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+            let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+            let route = crate::config_client::OwnerStagedRoute::new();
+            let fence_route = route.clone();
+            let http = defra_node::HttpConfig::with_listener(listener)?
+                .with_authenticated_routes(route.router())
+                .with_router_transform(Arc::new(move |router| {
+                    fence_route.wrap_relationship_fence(router)
+                }));
+            (
+                builder.with_http(http),
+                Some((url, signer, route, node.clone())),
+            )
+        } else {
+            (builder, None)
+        };
         let node = Arc::new(start(builder).await?);
         let result: Result<_> = async {
             let ids = document_acp::policy_ids_for_connection(
@@ -436,10 +574,14 @@ impl<'a> FreshBackendStore<'a> {
                 &node,
                 &crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids))),
             )?;
-            let mut deployment = document_acp::created(&node, document_acp, connection)?;
+            let mut deployment =
+                document_acp::created(&node, document_acp, connection, &self.data, key, new_device)
+                    .await?;
             grant_node_runtime(&node, nac_owner, &did).await?;
-            if let document_acp::VeraConnection::Follower { anchor, .. }
-            | document_acp::VeraConnection::ExternalFollower { anchor, .. } = connection
+            if let document_acp::VeraConnection::Shared {
+                device: document_acp::SharedDevice::ExternalFollower { anchor, .. },
+                ..
+            } = connection
             {
                 require_device_group(&node, &did, &anchor.account).await?;
             }
@@ -449,26 +591,45 @@ impl<'a> FreshBackendStore<'a> {
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
                 let scope = match (connection, host_setup) {
                     (
-                        document_acp::VeraConnection::Host { account, .. }
-                        | document_acp::VeraConnection::ExternalHost { account, .. },
+                        document_acp::VeraConnection::Shared { account, device },
                         Some((url, signer, route, runtime)),
                     ) => {
                         route.serve(&node, runtime);
-                        Box::pin(crate::schema::catalog::SharedTransportHome::create_host(
-                            &node, url, signer, account,
-                        ))
-                        .await
-                        .map_err(|error| BackendProtectionError::Schema(error.into()))?
+                        let account_signer = signer.clone();
+                        let scope =
+                            Box::pin(crate::schema::catalog::SharedTransportHome::create_host(
+                                &node, url, signer, account,
+                            ))
+                            .await
+                            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+                        #[cfg(feature = "vera")]
+                        if matches!(device, document_acp::SharedDevice::Active) {
+                            let registration = crate::config_client::registration_evidence(
+                                account_signer,
+                                &identity::Did::new(&did)
+                                    .map_err(|_| BackendProtectionError::WrongNode)?,
+                                &scope.device_node,
+                            )
+                            .await
+                            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+                            deployment
+                                .as_mut()
+                                .ok_or(BackendProtectionError::InvalidProvenance)?
+                                .membership =
+                                Some(document_acp::membership_of(&node, registration).await?);
+                        }
+                        #[cfg(not(feature = "vera"))]
+                        let _ = (account_signer, device);
+                        scope
                     }
                     (
-                        document_acp::VeraConnection::Follower {
-                            anchor,
-                            device_registration,
-                            ..
-                        }
-                        | document_acp::VeraConnection::ExternalFollower {
-                            anchor,
-                            device_registration,
+                        document_acp::VeraConnection::Shared {
+                            device:
+                                document_acp::SharedDevice::ExternalFollower {
+                                    anchor,
+                                    device_registration,
+                                    ..
+                                },
                             ..
                         },
                         None,
@@ -491,7 +652,7 @@ impl<'a> FreshBackendStore<'a> {
                 deployment
                     .as_mut()
                     .ok_or(BackendProtectionError::InvalidProvenance)?
-                    .transport = Some(scope.clone());
+                    .keep_transport(&did, scope.clone());
                 crate::node_extension::attach_all(
                     &node,
                     &crate::node_extension::Extensions::of(Arc::new(scope)),
@@ -507,6 +668,86 @@ impl<'a> FreshBackendStore<'a> {
         let closed = close_temporary_node(node, &self.data).await;
         let (deployment, ids) = result?;
         closed?;
+        self.finish(key, deployment, ids, document_acp).await
+    }
+
+    /// The home of a device paired with a shared home, created from what
+    /// the active device's `pairing` gave it: the same store, schema and
+    /// records as any new home, with this device following the active one.
+    /// The pairing's registration of `node` is checked against its account
+    /// before anything is kept, and the home's node starts once as a backup,
+    /// catching up with the active device, before the home is recorded.
+    #[cfg(feature = "vera")]
+    pub async fn initialize_paired(
+        self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        pairing: document_acp::Pairing,
+    ) -> Result<()> {
+        let did = node_did(node)?;
+        let account = pairing.account().clone();
+        if account.as_str() == did {
+            return Err(BackendProtectionError::NodeOwnedNodeAcp);
+        }
+        let paired = document_acp::paired_home(&self.data, pairing, &did)?;
+        let scope = paired
+            .deployment()
+            .transport
+            .clone()
+            .ok_or(BackendProtectionError::InvalidProvenance)?;
+        let ids = document_acp::policy_ids_for_connection(Some(&paired.deployment().connection));
+        let builder = super::store_key::persistent_builder(
+            &self.data,
+            key,
+            crate::local::storage_backend::StoreMemory::SERVER,
+        )
+        .map_err(|error| BackendProtectionError::Schema(error.into()))?
+        .with_storage_durability(self.durability)
+        .with_node_identity_did(did.clone())
+        .with_node_acp_owner(account.as_str());
+        let builder = document_acp::configure_paired(
+            builder,
+            &self.data,
+            key,
+            node,
+            paired.deployment(),
+            paired.device(),
+        )
+        .await?;
+        let started = Arc::new(start(builder).await?);
+        let result: Result<_> = async {
+            let deployment = paired.keep(&self.data, key, &started).await?;
+            let mut extensions =
+                crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids)));
+            extensions.attach(Arc::new(scope))?;
+            crate::node_extension::attach_all(&started, &extensions)?;
+            grant_node_runtime(&started, &account, &did).await?;
+            crate::schema::catalog::ensure_admission_schema(&started)
+                .await
+                .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+            crate::schema::ensure_runtime_schemas(&started)
+                .await
+                .map_err(BackendProtectionError::Schema)?;
+            validate_binding(&started).await?;
+            Ok(deployment)
+        }
+        .await;
+        let closed = close_temporary_node(started, &self.data).await;
+        let deployment = result?;
+        closed?;
+        self.finish(key, Some(deployment), ids, DocumentAcp::Vera)
+            .await
+    }
+
+    /// Record a new home once its node has closed: its deployment, its
+    /// compatibility stamp, its manifest and, last, its lineage marker.
+    async fn finish(
+        self,
+        key: &StoreKey,
+        deployment: Option<document_acp::Deployment>,
+        ids: &'static gents_protocol::schemas::HomePolicyIds,
+        document_acp: DocumentAcp,
+    ) -> Result<()> {
         if let Some(deployment) = deployment {
             let data = self.data.clone();
             tokio::task::spawn_blocking(move || document_acp::record(&data, &deployment)).await??;
@@ -643,55 +884,111 @@ impl<'a> ProtectedBackendStore<'a> {
                 super::store_compat::check_copy(&self.data, key, ids).await,
             )?;
         }
-        let builder = super::store_key::persistent_builder(
-            &self.data,
-            key,
-            crate::local::storage_backend::StoreMemory::SERVER,
-        )
-        .map_err(|error| BackendProtectionError::Schema(error.into()))?
-        .with_storage_durability(self.durability)
-        .with_node_identity_did(did.clone())
-        .with_node_acp_enabled();
-        let builder =
-            document_acp::configure_preflight(builder, &self.data, key, document_acp, node).await?;
-        let node = build_configured(builder, &self.data, document_acp).await?;
-        let checked = async {
-            validate_binding(&node).await?;
-            match account {
-                None => Ok(None),
-                Some(account) => {
-                    let group = require_device_group(&node, &did, account).await?;
-                    if shared_account.is_some() {
-                        crate::schema::catalog::verify_installed_transport(&node)
-                            .await
-                            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+        let operation = async {
+            let node = self.start_preflight(key, node, &did, document_acp).await?;
+            let checked = async {
+                validate_binding(&node).await?;
+                match account {
+                    None => Ok(None),
+                    Some(account) => {
+                        let group = require_device_group(&node, &did, account).await?;
+                        if shared_account.is_some() {
+                            crate::schema::catalog::verify_installed_transport(&node)
+                                .await
+                                .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+                        }
+                        Ok(Some(group))
                     }
-                    Ok(Some(group))
                 }
             }
+            .await;
+            let closed = close_temporary_node(node, &self.data).await;
+            let transport_replica = checked.map_err(|error| match error {
+                BackendProtectionError::InvalidBinding => BackendProtectionError::Incompatible(
+                    gents_protocol::operations::install_repair::IncompatibleStore {
+                        kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::OtherVersionSchema,
+                        data_path: self.data.clone(),
+                    },
+                ),
+                error => error,
+            })?;
+            closed?;
+            if !stamped {
+                super::store_compat::record_compatible(&self.data, ids)?;
+            }
+            Ok::<_, BackendProtectionError>(PreflightProtectedBackendStore {
+                store: self,
+                transport_replica,
+                node_did: did,
+                document_acp,
+                memory: crate::local::storage_backend::StoreMemory::SERVER,
+            })
         }
-        .await;
-        let closed = close_temporary_node(node, &self.data).await;
-        let transport_replica = checked.map_err(|error| match error {
-            BackendProtectionError::InvalidBinding => BackendProtectionError::Incompatible(
-                gents_protocol::operations::install_repair::IncompatibleStore {
-                    kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::OtherVersionSchema,
-                    data_path: self.data.clone(),
-                },
-            ),
-            error => error,
-        })?;
-        closed?;
-        if !stamped {
-            super::store_compat::record_compatible(&self.data, ids)?;
+        .boxed();
+        with_default_pool_held(
+            operation,
+            BackendProtectionError::Node,
+            BackendProtectionError::Join,
+        )
+        .await
+    }
+}
+
+impl ProtectedBackendStore<'_> {
+    /// The preflight node of the home, started in the part its record
+    /// names. A shared home whose node refuses that part for the term it
+    /// holds has its record settled and starts once more in the part it
+    /// then names (`DeviceRole.settle`).
+    #[cfg_attr(
+        not(feature = "vera"),
+        expect(
+            clippy::never_loop,
+            reason = "only a Vera home starts again in a settled part"
+        )
+    )]
+    async fn start_preflight(
+        &self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        did: &str,
+        document_acp: DocumentAcp,
+    ) -> Result<Arc<defra_node::Node>> {
+        #[cfg(feature = "vera")]
+        let mut settled = false;
+        loop {
+            let builder = super::store_key::persistent_builder(
+                &self.data,
+                key,
+                crate::local::storage_backend::StoreMemory::SERVER,
+            )
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?
+            .with_storage_durability(self.durability)
+            .with_node_identity_did(did.to_owned())
+            .with_node_acp_enabled();
+            #[cfg(feature = "vera")]
+            document_acp::await_port(&self.data, did).await?;
+            let builder =
+                document_acp::configure_preflight(builder, &self.data, key, document_acp, node)
+                    .await?;
+            match build_configured(builder, &self.data, document_acp).await {
+                #[cfg(feature = "vera")]
+                Err(BackendProtectionError::Node(error))
+                    if !settled
+                        && document_acp::settle_refused(&self.data, key, node, &error).await? =>
+                {
+                    settled = true;
+                }
+                Ok(started) => {
+                    #[cfg(feature = "vera")]
+                    if let Err(error) = document_acp::settle_started(&self.data) {
+                        let _ = close_temporary_node(started, &self.data).await;
+                        return Err(error.into());
+                    }
+                    return Ok(started);
+                }
+                Err(error) => return Err(error),
+            }
         }
-        Ok(PreflightProtectedBackendStore {
-            store: self,
-            transport_replica,
-            node_did: did,
-            document_acp,
-            memory: crate::local::storage_backend::StoreMemory::SERVER,
-        })
     }
 }
 
@@ -704,6 +1001,25 @@ pub struct PreflightProtectedBackendStore<'a> {
 }
 
 impl PreflightProtectedBackendStore<'_> {
+    #[cfg(feature = "vera")]
+    pub fn device_desk(&self, key: &StoreKey) -> Result<Option<document_acp::HomeDesk>> {
+        if self.document_acp != DocumentAcp::Vera {
+            return Ok(None);
+        }
+        Ok(document_acp::HomeDesk::open(&self.store.data, key)?)
+    }
+
+    #[cfg(feature = "vera")]
+    pub async fn device_desk_async(
+        &self,
+        key: &StoreKey,
+    ) -> Result<Option<document_acp::HomeDesk>> {
+        if self.document_acp != DocumentAcp::Vera {
+            return Ok(None);
+        }
+        Ok(document_acp::HomeDesk::open_async(self.store.data.clone(), key.duplicate()).await?)
+    }
+
     /// Size the served node's store memory; the preflight check itself
     /// always opens with the server preset.
     #[must_use]
@@ -769,6 +1085,8 @@ impl PreflightProtectedBackendStore<'_> {
             .with_document_projector(projection)
             .with_node_identity_did(self.node_did)
             .with_node_acp_enabled();
+        #[cfg(feature = "vera")]
+        document_acp::await_port(&self.store.data, runtime.did()).await?;
         let builder =
             document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)
                 .await?;

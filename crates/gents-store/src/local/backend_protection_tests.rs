@@ -165,6 +165,9 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
 
     let first = open().await?;
     let hosted = first.embedded_vera().context("solo home hosts Vera")?;
+    let deployed = hosted.export().await?;
+    let genesis: serde_json::Value = serde_json::from_slice(deployed.record())?;
+    assert_eq!(genesis["sealed_bulletin"], serde_json::Value::Bool(true));
     let expires_at = unreached_deadline_at().timestamp().try_into()?;
     let request = hosted
         .device_request(DeviceChange::Add(transport_key.clone()), expires_at)
@@ -209,6 +212,12 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     drop(first);
 
     let reopened = open().await?;
+    let restarted = reopened
+        .embedded_vera()
+        .context("reopened hybrid Vera home")?
+        .export()
+        .await?;
+    assert_eq!(restarted.record(), deployed.record());
     let keys = SealedBulletinKeys::for_home(&reopened, &store.data, &store.key)?;
     assert_eq!(keys.stage_reader("inbox", device, version)?, public);
     let prepared = SealedPost::decode(&std::fs::read(&prepared_path)?)?;
@@ -307,6 +316,160 @@ async fn solo_vera_worker_writes_after_operator_enrollment_and_reopen() -> anyho
     crate::graphql::created_doc_id(&written, "ToolFileInventory")?;
     rotated.shutdown().await?;
     Ok(())
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+const IDLE_DEFAULT_POOL_CHILD: &str = "GENTS_STORE_IDLE_DEFAULT_POOL_CHILD";
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+const IDLE_DEFAULT_POOL_TEST: &str =
+    "local::backend_protection_tests::temporary_store_nodes_leave_no_idle_default_pool";
+
+/// Process-wide default-pool state is what the temporary nodes leak, so the
+/// observation runs in a child process where no other test can start one.
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+#[tokio::test]
+async fn temporary_store_nodes_leave_no_idle_default_pool() -> anyhow::Result<()> {
+    let directory = match std::env::var_os(IDLE_DEFAULT_POOL_CHILD) {
+        Some(home) => {
+            let store = locked_fresh_store(
+                std::path::Path::new(&home),
+                DocumentAcp::Local,
+                &VeraConnection::default(),
+            )
+            .await?;
+            assert_no_idle_default_pool("fresh-store initialization");
+            let ids = super::document_acp::recorded_policy_ids(&store.data)?;
+            assert_eq!(
+                super::store_compat::check_copy(&store.data, &store.key, ids).await?,
+                None
+            );
+            assert_no_idle_default_pool("copy check");
+            super::storage_backend::refuse_other_version_schema(&store.data, Some(&store.key))
+                .await?;
+            assert_no_idle_default_pool("other-version schema inspection");
+            ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
+                .await?
+                .preflight(
+                    &store.key,
+                    &store.node,
+                    super::document_acp::DocumentAcp::Local,
+                )
+                .await?;
+            assert_no_idle_default_pool("preflight");
+            return Ok(());
+        }
+        None => tempfile::tempdir()?,
+    };
+    let output = tokio::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", IDLE_DEFAULT_POOL_TEST, "--nocapture"])
+        .env(IDLE_DEFAULT_POOL_CHILD, directory.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?
+        .wait_with_output()
+        .await?;
+    assert!(
+        output.status.success(),
+        "child failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn idle_default_pool_threads() -> Vec<String> {
+    std::fs::read_dir("/proc/self/task")
+        .expect("read the process's thread directory")
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = std::fs::read(entry.path().join("comm")).ok()?;
+            let name = String::from_utf8_lossy(&name).trim().to_owned();
+            name.starts_with("defra-default").then_some(name)
+        })
+        .collect()
+}
+
+#[cfg(target_vendor = "apple")]
+fn idle_default_pool_threads() -> Vec<String> {
+    const PROC_PIDLISTTHREADS: libc::c_int = 6;
+
+    let pid = libc::c_int::try_from(std::process::id()).unwrap();
+    let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
+    let task_size = libc::c_int::try_from(std::mem::size_of::<libc::proc_taskinfo>()).unwrap();
+    // SAFETY: `task` is a writable buffer of exactly `task_size` bytes, the
+    // layout PROC_PIDTASKINFO fills.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTASKINFO,
+            0,
+            task.as_mut_ptr().cast(),
+            task_size,
+        )
+    };
+    assert_eq!(written, task_size, "proc_pidinfo(PROC_PIDTASKINFO)");
+    // SAFETY: the call above filled the whole struct.
+    let count = usize::try_from(unsafe { task.assume_init() }.pti_threadnum).unwrap();
+
+    let mut thread_ids = vec![0_u64; count.saturating_add(16)];
+    let bytes = libc::c_int::try_from(std::mem::size_of_val(thread_ids.as_slice())).unwrap();
+    // SAFETY: `thread_ids` is a writable buffer of exactly `bytes` bytes.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            PROC_PIDLISTTHREADS,
+            0,
+            thread_ids.as_mut_ptr().cast(),
+            bytes,
+        )
+    };
+    assert!(
+        written >= 0 && written <= bytes,
+        "proc_pidinfo(PROC_PIDLISTTHREADS)"
+    );
+    thread_ids.truncate(usize::try_from(written).unwrap() / std::mem::size_of::<u64>());
+    thread_ids
+        .into_iter()
+        .filter_map(|thread_id| {
+            let mut info = std::mem::MaybeUninit::<libc::proc_threadinfo>::zeroed();
+            let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_threadinfo>()).unwrap();
+            // SAFETY: `info` is a writable buffer of exactly `size` bytes.
+            let written = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    libc::PROC_PIDTHREADINFO,
+                    thread_id,
+                    info.as_mut_ptr().cast(),
+                    size,
+                )
+            };
+            if written != size {
+                return None;
+            }
+            // SAFETY: the call above filled the whole struct.
+            let info = unsafe { info.assume_init() };
+            let bytes = info
+                .pth_name
+                .iter()
+                .take_while(|byte| **byte != 0)
+                .map(|byte| *byte as u8)
+                .collect::<Vec<_>>();
+            let name = String::from_utf8_lossy(&bytes).into_owned();
+            name.starts_with("defra-default").then_some(name)
+        })
+        .collect()
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+fn assert_no_idle_default_pool(stage: &str) {
+    let threads = idle_default_pool_threads();
+    assert!(
+        threads.is_empty(),
+        "{stage} left an idle default worker pool: {threads:?}"
+    );
 }
 
 /// Notified when a node build starts waiting for a stopped node's engine.

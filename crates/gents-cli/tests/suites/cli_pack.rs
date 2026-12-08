@@ -414,7 +414,6 @@ fn wire_fixture_with(reviewed_job: bool, init_extra: &[&str]) -> Result<WireFixt
     }
     edit_pack_config(&job_pack, |config| {
         *config = serde_json::json!({
-            "node": {},
             "agent_targets": [wire_target("wf-fixture")],
             "tools": [{
                 "tools_id": "job-fixture-caller",
@@ -934,7 +933,6 @@ fn pack_install_preview_reports_the_review_and_writes_nothing() -> Result<()> {
     anyhow::ensure!(
         preview["coordinate"] == "fixture/documents_fixture"
             && preview["version"] == "1.0.0"
-            && preview["kind"] == "documents"
             && preview["would_write"] == false
             && preview["collections"] == serde_json::json!(["FixtureJob"])
             && preview["authority"] == serde_json::json!([])
@@ -991,6 +989,81 @@ fn pack_install_preview_names_variables_without_their_values() -> Result<()> {
         &[("PACK_PREVIEW_SECRET", secret)],
     )?;
     assert_preview_hides_the_secret(&preview, secret)
+}
+
+#[test]
+fn dependency_preview_reports_the_prepared_variable_source() -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let dependee = scratch.path().join("dependee_fixture");
+    copy_dir_all(&fixture_pack_dir("dependee_fixture"), &dependee)?;
+    let config_path = dependee.join("pack_config.json");
+    let mut config = read_json_file(&config_path)?;
+    config["tools"][0]["display_name"] = serde_json::json!(concat!(
+        "${PACK_DEPENDENCY_PREVIEW_LABEL:-default label} ",
+        "${PACK_DEPENDENCY_PREVIEW_SUFFIX:-default suffix}"
+    ));
+    std::fs::write(config_path, serde_json::to_vec(&config)?)?;
+
+    let setup = DependentHome::with_dependee("pack-preview-dependency", &dependee)?;
+    let mut args = setup.install_args();
+    run_cli_json_with_env(
+        setup.tempdir.path(),
+        &args,
+        &[
+            ("PACK_DEPENDENCY_PREVIEW_LABEL", ""),
+            ("PACK_DEPENDENCY_PREVIEW_SUFFIX", "installed-suffix"),
+        ],
+    )?;
+    args.push("--preview");
+
+    fn dependency_variable(preview: &serde_json::Value) -> Option<&serde_json::Value> {
+        preview["install_variables"]
+            .as_array()?
+            .iter()
+            .find(|pack| pack["pack"] == "fixture/dependee_fixture")?["uses"]
+            .as_array()?
+            .iter()
+            .find(|entry| entry["path"] == "/tools/0/display_name")
+    }
+
+    let preview = run_cli_json_with_env(
+        setup.tempdir.path(),
+        &args,
+        &[
+            ("PACK_DEPENDENCY_PREVIEW_LABEL", "ignored-ambient-label"),
+            ("PACK_DEPENDENCY_PREVIEW_SUFFIX", "ignored-ambient-suffix"),
+        ],
+    )?;
+    let entry = dependency_variable(&preview).context("preview has no dependency variable")?;
+    assert_eq!(
+        entry["variables"],
+        serde_json::json!([
+            {"name": "PACK_DEPENDENCY_PREVIEW_LABEL", "source": "default", "present": false},
+            {"name": "PACK_DEPENDENCY_PREVIEW_SUFFIX", "source": "installed", "present": true},
+        ])
+    );
+    assert_eq!(
+        entry["document"],
+        serde_json::json!({"collection": "Tools", "id": "fixture-dependee-tools"})
+    );
+
+    assert!(!preview.to_string().contains("installed-suffix"));
+
+    args.extend([
+        "--dependency-variable",
+        "fixture/dependee_fixture:PACK_DEPENDENCY_PREVIEW_LABEL=explicit-preview-label",
+    ]);
+    let preview = run_cli_json(setup.tempdir.path(), &args)?;
+    let entry = dependency_variable(&preview).context("preview has no dependency override")?;
+    assert_eq!(
+        entry["variables"],
+        serde_json::json!([
+            {"name": "PACK_DEPENDENCY_PREVIEW_LABEL", "source": "provided", "present": true},
+            {"name": "PACK_DEPENDENCY_PREVIEW_SUFFIX", "source": "installed", "present": true},
+        ])
+    );
+    assert!(!preview.to_string().contains("explicit-preview-label"));
+    Ok(())
 }
 
 /// `dependee_fixture` copied to `dir` with a second required slot, `checker`,
@@ -1292,7 +1365,6 @@ fn uninstalled_reviewed_job_pack(authored: bool) -> Result<WireFixture> {
     let fixture = uninstalled_job_pack()?;
     let pack = fixture.job_pack();
     let mut config = serde_json::json!({
-        "node": {},
         "agent_targets": [wire_target("wf-fixture")],
         "tools": [{
             "tools_id": "job-fixture-caller",
@@ -1522,7 +1594,6 @@ fn release_starter_fixture(
     write_json_file(&manifest_path, &manifest)?;
     let mut selection = serde_json::json!({"plugin": format!("gents/{plugin}")});
     let mut config = serde_json::json!({
-        "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
         "skills": [{
             "skill_id": format!("starter-{name}"), "node_did": "${GENTS_PACK_NODE_DID}",
             "name": name, "description": "A starter skill.", "instructions": "Use it.",

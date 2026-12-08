@@ -118,7 +118,6 @@
   "config": "pack_config.json",
   "dependencies": [],
   "description": "Web research and browser interaction: Rust search, extraction and crawl, with managed or user-connected Chrome sessions.",
-  "kind": "documents",
   "manifest_version": 1,
   "name": "web",
   "namespace": "gents",

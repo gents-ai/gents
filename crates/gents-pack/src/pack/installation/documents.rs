@@ -348,7 +348,6 @@ impl PreparedDocumentPackInstall {
 pub struct HostedPackPreparation {
     pub agent_bindings: BTreeMap<String, super::super::PackAgentBindings>,
     pub plugin_digests: BTreeMap<String, String>,
-    pub operator_ux_digests: BTreeMap<String, String>,
 }
 
 impl PreparedDocumentPackInstall {
@@ -362,21 +361,11 @@ impl PreparedDocumentPackInstall {
             format!("{}/{}", root.metadata.namespace, root.name),
             self.agent_bindings.clone(),
         );
-        let mut operator_ux_digests = BTreeMap::new();
         for dependency in &self.dependencies {
             agent_bindings.insert(
                 dependency.coordinate.clone(),
                 dependency.agent_bindings.clone(),
             );
-            if !dependency.manifest.metadata.ux.is_empty() {
-                let record = super::super::read_home_install(home, &dependency.coordinate)?
-                    .context("dependency with UX has no operator installation")?;
-                anyhow::ensure!(
-                    record.installed_via == Some(InstalledVia::Operator),
-                    "dependency UX was not installed by an operator"
-                );
-                operator_ux_digests.insert(dependency.coordinate.clone(), record.digest);
-            }
         }
         let shipped = std::iter::once(root)
             .chain(self.dependencies.iter().map(|d| &d.manifest))
@@ -411,7 +400,6 @@ impl PreparedDocumentPackInstall {
         Ok(HostedPackPreparation {
             agent_bindings,
             plugin_digests,
-            operator_ux_digests,
         })
     }
 }
@@ -419,12 +407,6 @@ impl PreparedDocumentPackInstall {
 impl PreparedDocumentPackInstall {
     pub fn preserves_root_values(&self) -> bool {
         self.root_snapshot.is_some()
-    }
-    pub fn reused_dependency_config(&self, coordinate: &str) -> Option<&PackConfig> {
-        self.dependencies
-            .iter()
-            .find(|dependency| dependency.coordinate == coordinate && dependency.snapshot.is_some())
-            .map(|dependency| &dependency.config)
     }
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
@@ -434,6 +416,9 @@ impl PreparedDocumentPackInstall {
 impl PreparedDependency {
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
+    }
+    pub(crate) fn was_installed(&self) -> bool {
+        self.snapshot.is_some()
     }
     pub(crate) fn installs_plugins(&self) -> bool {
         self.snapshot.is_none() || self.reconfigure
@@ -506,30 +491,6 @@ pub(super) fn installed_dependency_bindings(
         }
     }
     Ok(bindings)
-}
-
-pub(super) fn document_ux_install_allowed(has_ux: bool, has_home: bool) -> bool {
-    !has_ux || has_home
-}
-
-pub(super) fn require_installed_dependency_ux(
-    manifest: &super::super::PackManifest,
-    digest: &str,
-    home: Option<&Path>,
-) -> Result<()> {
-    if manifest.metadata.ux.is_empty() {
-        return Ok(());
-    }
-    let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
-    let home =
-        home.context("a dependency with UX must first be installed in the node's local home")?;
-    let record = super::super::read_home_install(home, &coordinate)?
-        .context("a dependency with UX must first be installed")?;
-    anyhow::ensure!(
-        record.digest == digest,
-        "dependency {coordinate} with UX must first be installed explicitly at the same digest"
-    );
-    Ok(())
 }
 
 /// The node a pack installs on: its configuration store `access`, its DID
@@ -628,10 +589,10 @@ pub async fn prepare_document_pack_archive(
 /// Prepare a local operator install with the held Node identity used for slots.
 fn require_documents_dependency(dependency: &super::super::PackManifest) -> Result<()> {
     anyhow::ensure!(
-        matches!(dependency.metadata.kind, super::super::PackKind::Documents),
-        "dependency {}/{} is a {:?} pack, which cannot be installed as a dependency; \
+        dependency.has_documents(),
+        "dependency {}/{} carries no config documents and cannot be installed as a dependency; \
          install it with `gents config pack install` or `gents config pack plugin install`, then remove it from `dependencies`",
-        dependency.metadata.namespace, dependency.name, dependency.metadata.kind
+        dependency.metadata.namespace, dependency.name
     );
     anyhow::ensure!(
         dependency.metadata.dependencies.is_empty(),
@@ -1093,7 +1054,7 @@ async fn load_dependency(
         return Ok(LoadedDependency {
             bound: super::super::BoundPackConfig {
                 installation_doc_id: snapshot.record.doc_id.clone(),
-                config: snapshot.config(owner)?,
+                config: snapshot.config()?,
                 agent_bindings: snapshot.record.agent_bindings.clone(),
             },
             variables: snapshot.record.variables.clone(),
@@ -1206,39 +1167,7 @@ async fn prepare_document_pack_install_inner(
             );
         }
     }
-    if !document_ux_install_allowed(
-        !manifest.metadata.ux.is_empty(),
-        plugin_home.is_some() || hosted.is_some(),
-    ) {
-        return Err(anyhow::anyhow!(
-            "document packs with UX need the node's local home, where the desktop reads their pages"
-        )
-        .into());
-    }
     for dependency in dependencies {
-        if let Some(hosted) = hosted {
-            if !dependency.manifest().metadata.ux.is_empty() {
-                let coordinate = format!(
-                    "{}/{}",
-                    dependency.manifest().metadata.namespace,
-                    dependency.manifest().name
-                );
-                if hosted
-                    .operator_ux_digests
-                    .get(&coordinate)
-                    .map(String::as_str)
-                    != Some(dependency.digest())
-                {
-                    return Err(anyhow::anyhow!("dependency {coordinate} with UX must be operator installed at the reviewed digest").into());
-                }
-            }
-        } else {
-            require_installed_dependency_ux(
-                dependency.manifest(),
-                dependency.digest(),
-                plugin_home,
-            )?;
-        }
         require_documents_dependency(dependency.manifest())?;
     }
     validate_dependency_overrides(dependencies, overrides)?;
@@ -1316,7 +1245,7 @@ async fn prepare_document_pack_install_inner(
             let bindings = installed_dependency_bindings(
                 archive.manifest(),
                 &snapshot.record.agent_bindings,
-                &snapshot.config(owner)?,
+                &snapshot.config()?,
                 plugin_home,
                 owner,
             )?;
@@ -1404,22 +1333,16 @@ async fn prepare_document_pack_install_inner(
         prepared_dependencies.push(prepared);
     }
     let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
-    let shipped: Vec<(String, &PackConfig)> = std::iter::once((coordinate.clone(), &config))
-        .chain(
-            prepared_dependencies
-                .iter()
-                .map(|dependency| (dependency.coordinate.clone(), &dependency.config)),
-        )
+    let graph: Vec<_> = std::iter::once((coordinate.as_str(), &manifest.metadata, &config))
+        .chain(prepared_dependencies.iter().map(|dependency| {
+            (
+                dependency.coordinate.as_str(),
+                &dependency.manifest.metadata,
+                &dependency.config,
+            )
+        }))
         .collect();
-    for tools in &config.tools {
-        crate::pack::job_admission::pack_job_block_admissible(
-            tools,
-            &manifest.metadata,
-            &coordinate,
-            &shipped,
-            recorded_via,
-        )?;
-    }
+    crate::pack::job_admission::graph_job_blocks_admissible(&graph, recorded_via)?;
     let mut shipped_digests = BTreeMap::new();
     let pinned = std::iter::once(&config)
         .chain(
@@ -1676,6 +1599,23 @@ fn plugin_references_resolve(
     Ok(Ok(()))
 }
 
+/// Pre-commit validation hook executed inside the document-graph publication
+/// transaction (including on conflict rebuilds).
+pub trait DocumentGraphGuard: Send + Sync {
+    fn check_in_txn<'a>(
+        &'a self,
+        txn: &'a gents_store::config_client::ConfigApplyTxn<'a>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>>;
+}
+
+/// Options controlling an install of a prepared document pack graph.
+pub struct DocumentPackInstallOptions {
+    pub grant_authority: bool,
+    pub installed_via: InstalledVia,
+    pub policy: DocumentGraphPolicy,
+    pub guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
+}
+
 pub async fn install_prepared_document_pack(
     target: &InstallTarget<'_>,
     archive: &PackArchive,
@@ -1685,34 +1625,59 @@ pub async fn install_prepared_document_pack(
     installed_via: InstalledVia,
     policy: DocumentGraphPolicy,
 ) -> Result<InstallReport> {
+    install_prepared_document_pack_with_options(
+        target,
+        archive,
+        dependency_archives,
+        prepared,
+        DocumentPackInstallOptions {
+            grant_authority,
+            installed_via,
+            policy,
+            guard: None,
+        },
+    )
+    .await
+}
+
+pub async fn install_prepared_document_pack_with_options(
+    target: &InstallTarget<'_>,
+    archive: &PackArchive,
+    dependency_archives: &[&PackArchive],
+    prepared: &PreparedDocumentPackInstall,
+    options: DocumentPackInstallOptions,
+) -> Result<InstallReport> {
+    let DocumentPackInstallOptions {
+        grant_authority,
+        installed_via,
+        policy,
+        guard,
+    } = options;
     let InstallTarget {
         access,
         owner,
         plugin_home,
     } = *target;
     let plugin_home = plugin_home.map(crate::plugin::store::StoreWriter::home);
+    let coordinate = format!(
+        "{}/{}",
+        archive.manifest().metadata.namespace,
+        archive.manifest().name
+    );
     crate::pack::command_authority::require_command_task_grant(
         access,
         owner,
-        &format!(
-            "{}/{}",
-            archive.manifest().metadata.namespace,
-            archive.manifest().name
-        ),
+        &coordinate,
         prepared,
         grant_authority,
     )
     .await?;
-    anyhow::ensure!(
-        document_ux_install_allowed(
-            !archive.manifest().metadata.ux.is_empty(),
-            plugin_home.is_some()
-        ),
-        "document packs with UX need the node's local home, where the desktop reads their pages"
-    );
-    for dependency in &prepared.dependencies {
-        require_installed_dependency_ux(&dependency.manifest, &dependency.digest, plugin_home)?;
-    }
+    crate::operations::pack::require_privileged_tools_grant(
+        &coordinate,
+        archive.digest(),
+        prepared,
+        grant_authority,
+    )?;
     for plugin in &archive.manifest().metadata.plugins {
         plugin_data_unique_keys(archive.manifest(), plugin, &|path| archive.asset(path))?;
     }
@@ -1798,13 +1763,12 @@ pub async fn install_prepared_document_pack(
         }
     }
     let (reports, plugins) = match install_document_graph_with_finality(
-        target.access,
-        target.owner,
+        target,
         stages,
         policy,
-        target.plugin_home,
         grant_authority,
         prepared.node_binding.clone(),
+        guard,
     )
     .await
     {
@@ -1886,11 +1850,10 @@ pub(super) fn record_home_install(
             coordinate: identity.coordinate.clone(),
             version: identity.version.clone(),
             digest: identity.digest.clone(),
-            kind: manifest.metadata.kind.clone(),
+            has_documents: manifest.has_documents(),
             assets,
             dependency_assets,
             plugins: identity.plugins.clone(),
-            ux: manifest.metadata.ux.clone(),
             installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             installed_via: Some(installed_via),
             source: None,
@@ -1972,16 +1935,26 @@ pub async fn install_prepared_document_graph_with_finality(
     (InstallReport, Vec<crate::plugin::store::InstalledPlugin>),
     (Box<PackChangeError>, bool),
 > {
+    crate::operations::pack::require_privileged_tools_grant(
+        &format!(
+            "{}/{}",
+            archive.manifest().metadata.namespace,
+            archive.manifest().name
+        ),
+        archive.digest(),
+        prepared,
+        consent,
+    )
+    .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
     let stages = document_graph_stages(archive, prepared, explicit)
         .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
     let (reports, plugins) = install_document_graph_with_finality(
-        target.access,
-        target.owner,
+        target,
         stages,
         policy,
-        target.plugin_home,
         consent,
         prepared.node_binding.clone(),
+        None,
     )
     .await?;
     let report = assemble_document_graph_report(prepared, reports)
@@ -2174,12 +2147,9 @@ pub(super) fn hosted_document_graph_from_stages(
         documents,
         records,
         node_binding: prepared.node_binding.clone(),
-        plugin_root: stages.last().is_some_and(|stage| {
-            matches!(
-                stage.manifest.metadata.kind,
-                super::super::PackKind::Plugins | super::super::PackKind::Assets
-            )
-        }),
+        plugin_root: stages
+            .last()
+            .is_some_and(|stage| !stage.manifest.has_documents()),
     })
 }
 
@@ -2414,19 +2384,29 @@ pub(super) async fn install_document_graph(
     ),
     PackChangeError,
 > {
-    install_document_graph_with_finality(access, owner, stages, policy, home, consent, node_binding)
-        .await
-        .map_err(|(error, _)| *error)
+    install_document_graph_with_finality(
+        &InstallTarget {
+            access,
+            owner,
+            plugin_home: home,
+        },
+        stages,
+        policy,
+        consent,
+        node_binding,
+        None,
+    )
+    .await
+    .map_err(|(error, _)| *error)
 }
 
 pub(super) async fn install_document_graph_with_finality(
-    access: &ConfigAccess,
-    owner: &str,
+    target: &InstallTarget<'_>,
     stages: Vec<DocumentPackStage>,
     policy: DocumentGraphPolicy,
-    home: Option<&crate::plugin::store::StoreWriter>,
     consent: bool,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
+    guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
 ) -> std::result::Result<
     (
         Vec<InstallReport>,
@@ -2434,9 +2414,9 @@ pub(super) async fn install_document_graph_with_finality(
     ),
     (Box<PackChangeError>, bool),
 > {
-    let access = access.clone();
-    let owner = owner.to_owned();
-    let home = home.cloned();
+    let access = target.access.clone();
+    let owner = target.owner.to_owned();
+    let home = target.plugin_home.cloned();
     tokio::spawn(async move {
         let documents = stages
             .iter()
@@ -2547,7 +2527,11 @@ pub(super) async fn install_document_graph_with_finality(
                 let node_binding = node_binding.clone();
                 let reused_plugins = reused_plugins.clone();
                 let node_owner = owner.to_owned();
+                let guard = guard.clone();
                 Box::pin(async move {
+                    if let Some(guard) = &guard {
+                        guard.check_in_txn(txn).await?;
+                    }
                     txn.stage_plugin_delete_roots(
                         &previous_plugins
                             .iter()
@@ -2701,16 +2685,4 @@ pub async fn install_documents_with_plugins(
         reports.pop().context("pack graph has no root report")?,
         plugins,
     ))
-}
-
-#[cfg(test)]
-mod conformance {
-    use super::*;
-
-    #[test]
-    fn document_ux_allowed_matches_lean() {
-        gents_lean_vocab::families::plugin_job_document_ux_allowed::replay(|i| {
-            document_ux_install_allowed(i.has_ux, i.has_local_home)
-        });
-    }
 }

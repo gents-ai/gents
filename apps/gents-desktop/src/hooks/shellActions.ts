@@ -47,6 +47,12 @@ export function createShellActions({
     readSnapshot: () => api.fetchDesktopSnapshot(),
     listRuntimeAccess: api.listRuntimeAccess,
     decideRuntimeAccess: api.decideRuntimeAccess,
+    recoverHome: async (nodeDid: string) => {
+      if (!api.recoverHome) throw new Error("This app cannot recover a home.");
+      await api.recoverHome(nodeDid);
+    },
+    homeRecoveryAvailable: async (nodeDid: string) =>
+      (await api.homeRecoveryAvailable?.(nodeDid)) ?? false,
     fetchOperationsSnapshot: (request: DesktopOperationsSnapshotRequest) =>
       api.fetchOperationsSnapshot(request),
     canOpenDbExplorer: Boolean(api.openDbExplorer),

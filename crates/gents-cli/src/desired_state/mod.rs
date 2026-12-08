@@ -16,7 +16,7 @@ pub(crate) use write::write_manifest_root;
 use gents_store::collection::Collection;
 use serde::Serialize;
 
-pub(crate) use gents_documents::{Node as DesiredNode, PackConfig as DesiredStateManifest};
+pub(crate) use gents_documents::{Node as DesiredNode, NodeExportConfig as DesiredStateManifest};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DocRef {

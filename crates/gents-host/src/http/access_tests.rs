@@ -696,31 +696,14 @@ async fn runtime_http_routes_enforce_authentication_and_host_authority() {
         assert_eq!(response.status(), StatusCode::MISDIRECTED_REQUEST, "{path}");
     }
 
-    let install_body = serde_json::json!({
-        "node_did": f.owner.did(), "root": "", "dependencies": [],
-        "inference_slots": [], "overwrite": false, "keep": false,
-        "preview": false, "force_rebind": false, "grant_authority": false,
-        "explicit": true, "wire": []
-    });
-    // An authenticated caller reaches request decoding, which refuses this
-    // archive-less body before any database work.
-    for (identity, expected) in [
-        (None, StatusCode::UNAUTHORIZED),
-        (Some(&f.other), StatusCode::BAD_REQUEST),
-        (Some(&f.owner), StatusCode::BAD_REQUEST),
-    ] {
-        let mut request = f
-            .client
-            .post(format!("{}/packs/install", f.endpoint))
-            .json(&install_body);
-        if let Some(identity) = identity {
-            request = principal_endpoint(format!("{}/api/v0/graphql", f.endpoint), identity)
-                .authorize_runtime(request)
-                .await
-                .unwrap();
-        }
-        assert_eq!(request.send().await.unwrap().status(), expected);
-    }
+    let response = f
+        .client
+        .post(format!("{}/packs/install", f.endpoint))
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
     let identity_url = format!(
         "{}{}",

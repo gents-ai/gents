@@ -8,7 +8,8 @@ import type { ComposerPart } from "@gents/ui/conversation";
    accepts for any id. Each skill chip in the message gets such a line: it
    runs wherever the chip sits, and the text reads as written. */
 
-const SKILL_LINE = /^\/skill ([A-Za-z0-9_.-]+)$/;
+export const SKILL_ID_PATTERN = "[A-Za-z0-9_.-]+(?::+[A-Za-z0-9_.-]+)*";
+const SKILL_LINE = new RegExp(`^/skill (${SKILL_ID_PATTERN})$`);
 
 /** the skills the message's chips name, in order, once each */
 export function chipSkills(parts: readonly ComposerPart[], offered: readonly string[]) {

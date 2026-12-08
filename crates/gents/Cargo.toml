@@ -23,7 +23,7 @@ default = [
     "defra-node/p2p",
     "defra-node/wasmtime-runtime",
 ]
-vera = ["gents-store/vera"]
+vera = ["gents-store/vera", "gents-p2p/vera", "dep:objc2-core-foundation", "dep:objc2-io-kit", "dep:zbus"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript", "gents-p2p/typescript", "gents-pack/typescript", "gents-session/typescript", "gents-tools/typescript", "gents-toolcalls/typescript", "gents-automation/typescript", "gents-observe/typescript"]
 # Gates the optional live-inference collection out of default builds.
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e", "gents-p2p/live-e2e", "gents-pack/live-e2e", "gents-session/live-e2e", "gents-tools/live-e2e", "gents-toolcalls/live-e2e", "gents-automation/live-e2e", "gents-observe/live-e2e"]
@@ -90,12 +90,15 @@ tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFRunLoop"], optional = true }
+objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "pwr_mgt"], optional = true }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 tracing-oslog = "0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tracing-journald = "0.3"
+zbus = { version = "5.9", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [

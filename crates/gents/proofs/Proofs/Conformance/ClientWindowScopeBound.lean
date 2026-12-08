@@ -30,4 +30,7 @@ def delivers (selected : Selection) (node : Node) : Bool :=
 
 attribute [conformance_function] delivers
 
+open ClientWindowScope in
+attribute [conformance_function] startsUxWatch
+
 end ClientWindowScope.Bound

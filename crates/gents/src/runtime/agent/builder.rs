@@ -298,6 +298,8 @@ impl GentsBuilder {
             router_dispatch_probe: None,
             #[cfg(test)]
             router_stopped_probe: None,
+            #[cfg(test)]
+            router_restart_policy: None,
             rendered_request_capture_factory: self.rendered_request_capture_factory,
             enrollment_authority: Arc::default(),
             operator_tool_root: self.tool_ceiling.root().map(std::path::PathBuf::from),
@@ -686,6 +688,8 @@ impl PendingAgent {
             configuration: gents_inference::resolved::ResolvedConfiguration::Static,
             profile_id: None,
             agent_did: binding.agent_did.clone(),
+            display_name: (!agent_name.trim().is_empty() && !agent_name.starts_with("did:"))
+                .then(|| agent_name.clone()),
             agent_identity,
             node: principal,
             backend_id: backend_fields.backend_id,
@@ -697,6 +701,7 @@ impl PendingAgent {
             client_version: backend_fields.client_version,
             model_name: self.model_name,
             service_tier: None,
+            replay_plaintext_reasoning: false,
             resolved_reasoning_efforts: None,
             context_window: self.context_window,
             max_output_tokens: self.max_output_tokens,
@@ -706,6 +711,7 @@ impl PendingAgent {
             } else {
                 gents_inference::resolved::MaxTurnsProvenance::Default
             },
+            message_time_mode: Default::default(),
             system_prompt: self.system_prompt,
             compaction: Some(compaction),
             compaction_inference: None,

@@ -202,6 +202,7 @@ export interface SandboxHostOptions {
   pluginId: string;
   css?: string | null;
   listing?: string;
+  dataNodeDid?: string | null;
   declared?: UxDeclaredContributions;
   /** what the shell keeps its storage under; its id when absent */
   scope?: string;
@@ -241,6 +242,7 @@ export class SandboxHost {
     string,
     { node: string; cancelled: boolean; stop?: () => void }
   >();
+  private dataNodeAvailable: boolean | null = null;
   private loadedMeta: LoadedPlugin | null = null;
   private kinds: UxNotificationKind[] = [];
   private waiting: {
@@ -261,7 +263,7 @@ export class SandboxHost {
     this.transport?.post(message);
   }
 
-  private closeWatch(id: string): void {
+  private closeWatch(id: string, reason?: string): void {
     const watch = this.watches.get(id);
     if (!watch) return;
     this.watches.delete(id);
@@ -274,24 +276,42 @@ export class SandboxHost {
         error,
       );
     }
-    this.post({ t: "data-watch-closed", id });
+    this.post(
+      reason ? { t: "data-watch-closed", id, reason } : { t: "data-watch-closed", id },
+    );
   }
 
-  /** closes the watches of a node another node replaced as the selection,
-      or of a node this desktop no longer keeps (`knownNodes`, null while
-      unread). A snapshot rebuild can leave the selection briefly empty; a
-      watch on a node still kept outlives that, so it is not closed and
-      reopened (each reopen costs the node a read). */
+  /** A fixed data source outlives a selection change. A temporarily empty
+      selection also keeps watches on nodes the desktop still knows. */
   selectionChanged(
     shell: ShellSnapshot,
     knownNodes: readonly string[] | null = null,
   ): void {
     const node = (shell.selectedDeployment as { nodeDid?: string } | null)?.nodeDid;
     for (const [id, watch] of this.watches) {
-      const gone = node
-        ? watch.node !== node
-        : knownNodes !== null && !knownNodes.includes(watch.node);
-      if (gone) this.closeWatch(id);
+      const gone =
+        this.options.dataNodeDid === undefined && node
+          ? watch.node !== node
+          : knownNodes !== null && !knownNodes.includes(watch.node);
+      if (gone) {
+        this.closeWatch(
+          id,
+          this.options.dataNodeDid !== undefined
+            ? "this app’s data node is unavailable"
+            : undefined,
+        );
+      }
+    }
+    if (typeof this.options.dataNodeDid === "string" && knownNodes !== null) {
+      const available = knownNodes.includes(this.options.dataNodeDid);
+      if (this.dataNodeAvailable === false && available) {
+        this.post({
+          t: "event",
+          type: "data-node-available",
+          payload: { nodeDid: this.options.dataNodeDid },
+        });
+      }
+      this.dataNodeAvailable = available;
     }
   }
 
@@ -354,6 +374,7 @@ export class SandboxHost {
           this.options.scope ?? this.options.pluginId,
         ),
         shell: snapshot(host),
+        dataNodeDid: this.options.dataNodeDid,
         theme: currentTheme(),
       });
     });
@@ -628,8 +649,6 @@ export class SandboxHost {
     if (!isRpcVerb(verb)) return refuse(new Error(`unknown verb "${verb}"`));
     try {
       switch (verb) {
-        case "plugin":
-          return reply(await ctx.plugin(String(args[0]), args[1]));
         case "send":
           await ctx.send(String(args[0]));
           return reply(undefined);
@@ -685,7 +704,7 @@ export class SandboxHost {
           )
             throw new Error("invalid data watch id");
           const node = ctx.data.nodeDid;
-          if (!node) throw new Error("no node is selected");
+          if (!node) throw new Error("this app’s data node is unavailable");
           const watch = {
             node,
             cancelled: false,

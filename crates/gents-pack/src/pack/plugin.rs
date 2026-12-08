@@ -44,6 +44,12 @@ pub struct PackPlugin {
     /// restricted to job plugins; `host_call` delegates to the caller's tools.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub host_imports: Vec<HostImport>,
+    /// Optional background WASM actor declaration. When present, the node
+    /// supervises a persistent WASM instance over `gents::host_call` with
+    /// optional pack-scoped local KV, multiplexed P2P streams, watched
+    /// collections, and timer ticks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor: Option<PluginActorDeclaration>,
 }
 
 /// A host function a plugin artifact may import (wasm module `gents`).
@@ -66,6 +72,65 @@ impl PackPlugin {
     pub fn imports_host_call(&self) -> bool {
         self.host_imports.contains(&HostImport::HostCall)
     }
+
+    pub fn is_actor(&self) -> bool {
+        self.actor.is_some()
+    }
+}
+
+/// Minimum allowed timer tick period for a background WASM pack actor.
+pub const MIN_ACTOR_TICK_MS: u64 = 10;
+
+/// Background WASM actor capabilities declared by a pack plugin.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginActorDeclaration {
+    /// Grants atomic durable local KV under `x/pack/<namespace>/<pack>/`.
+    #[serde(default)]
+    pub local_kv: bool,
+    /// Multiplexed P2P protocol names this actor may receive and send on
+    /// `/gents/pack-stream/1` (and bulk).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub p2p_protocols: Vec<String>,
+    /// Pack-owned DefraDB collections whose mutations wake this actor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watch_collections: Vec<String>,
+    /// Optional default wake interval in milliseconds (`>= 10` when set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_ms: Option<u64>,
+}
+
+/// Validates one actor protocol identifier (1..=64 ASCII `[a-z0-9_/-]`).
+pub fn is_valid_actor_protocol(protocol: &str) -> bool {
+    (1..=64).contains(&protocol.len())
+        && protocol.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'/')
+        })
+}
+
+/// Inputs to `Pack.PluginActor.admitDeclaration`.
+#[derive(Clone, Copy, Debug)]
+pub struct ActorAdmissionInput {
+    pub imports_host_call: bool,
+    pub other_host_imports: bool,
+    pub is_job: bool,
+    pub has_service: bool,
+    pub has_model_slot: bool,
+    pub protocols_valid: bool,
+    pub tick_interval_valid: bool,
+    pub has_any_capability: bool,
+}
+
+/// Lean owner: `Pack.PluginActor.admitDeclaration`.
+pub fn admit_actor_declaration(input: ActorAdmissionInput) -> bool {
+    input.imports_host_call
+        && !input.other_host_imports
+        && !input.is_job
+        && !input.has_service
+        && !input.has_model_slot
+        && input.protocols_valid
+        && input.tick_interval_valid
+        && input.has_any_capability
 }
 
 /// For literals that set only the fields they need.
@@ -87,6 +152,7 @@ impl Default for PackPlugin {
             job: undeclared_job(),
             data: None,
             host_imports: Vec::new(),
+            actor: None,
         }
     }
 }

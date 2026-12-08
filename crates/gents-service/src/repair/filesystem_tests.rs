@@ -408,3 +408,68 @@ async fn stale_store_refusal_is_dropped_only_when_home_store_is_absent() {
         Some(incompatible)
     );
 }
+
+/// The conformance replay of `CustomCrdts.disposition`. Whether a fresh start
+/// is offered is observed from repair itself: a home whose service last exited
+/// with the unregistered-CRDT code is read the way repair reads it, and the
+/// offer is whether that reading sets the store aside.
+#[tokio::test]
+async fn custom_crdts_disposition_matches_lean_model() {
+    use crate::native_service::{ServiceExit, UNREGISTERED_STORE_CRDT_EXIT_CODE};
+    use gents_lean_vocab::families;
+    use gents_store::local::backend_protection::BackendProtectionError;
+    use gents_store::local::crdt_extension::{unregistered_stored_crdt, StoreDisposition};
+
+    async fn offers_fresh_start(home: &Path, exit: Option<ServiceExit>) -> bool {
+        match super::home_from_files_and_exit(home, exit, false)
+            .await
+            .unwrap()
+        {
+            Ok((state, _)) => super::planning::needs_archive(state),
+            Err(_) => false,
+        }
+    }
+    fn settled_home(root: &Path) -> std::path::PathBuf {
+        let home = root.join(".gents");
+        complete(&home);
+        fs::create_dir_all(home.join("keys")).unwrap();
+        fs::write(home.join("keys/local.key"), b"node key").unwrap();
+        fs::set_permissions(
+            home.join("keys/local.key"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o600),
+        )
+        .unwrap();
+        fs::write(home.join("data/wal_000019.log"), b"wal").unwrap();
+        home
+    }
+
+    // Control: the same reading does set aside a store it finds corrupt, so
+    // the observation below can come out true.
+    let control = tempfile::tempdir().unwrap();
+    let corrupt = settled_home(control.path());
+    fs::write(corrupt.join("data/MANIFEST"), b"not a regolith manifest").unwrap();
+    assert!(offers_fresh_start(&corrupt, None).await);
+
+    for case in families::custom_crdts_disposition::cases::<StoreDisposition>() {
+        let named = case.input.missing.as_ref().and_then(|name| {
+            let error = anyhow::Error::new(BackendProtectionError::UnregisteredStoredCrdt {
+                name: name.clone(),
+            });
+            unregistered_stored_crdt(error.as_ref())
+        });
+        let temp = tempfile::tempdir().unwrap();
+        let home = settled_home(temp.path());
+        let exit = case.input.missing.as_ref().map(|_| ServiceExit {
+            reason: format!("exited with code {UNREGISTERED_STORE_CRDT_EXIT_CODE}"),
+            restarts: 0,
+            clean: false,
+            code: Some(UNREGISTERED_STORE_CRDT_EXIT_CODE),
+        });
+        let offered = offers_fresh_start(&home, exit).await;
+        case.check(families::custom_crdts_disposition::DispositionOutput {
+            disposition: StoreDisposition::of(named.as_deref()),
+            named,
+            offers_fresh_start: offered,
+        });
+    }
+}

@@ -58,6 +58,7 @@ pub(crate) fn state() -> RuntimeHttpState {
         enrollment_offer_issuer: crate::http::enrollment::empty_issuer_handle(),
         enrollment_decisions: crate::http::enrollment::empty_decision_service_handle(),
         activation_runtime,
+        observation_node: Default::default(),
         activation_observation,
         replicated_schema: Default::default(),
         serve_lifecycle: Default::default(),
@@ -397,7 +398,6 @@ fn demo_approval(
         digest: digest.into(),
         coordinate: "acme/demo".into(),
         version: version.into(),
-        kind: gents_pack::pack::PackKind::Plugins,
         approved_at: "2026-11-19T00:00:00Z".into(),
         subjects: plugins
             .iter()
@@ -588,7 +588,7 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
     let owner = identity.did().to_owned();
     let binding = home.agent("fixture").await;
     home.mark_backend_healthy(&binding).await;
-    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+    let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
         "node": {"node_did": owner},
         "tools": [{"node_did": owner, "tools_id": "client-wire-tools"}],
         "contexts": [{"node_did": owner, "context_id": "client-wire-context", "tools_id": "client-wire-tools"}],
@@ -597,7 +597,8 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
             "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
     }))
     .unwrap();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    let plan =
+        gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration).unwrap();
     home.access
         .transact_write("test.client_wire.context", |txn| {
             let plan = &plan;
@@ -740,7 +741,6 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
                 digest: subject.owner_pack_digest.clone(),
                 coordinate: subject.owner_pack_coordinate.clone(),
                 version: subject.version.clone(),
-                kind: gents_pack::pack::PackKind::Plugins,
                 approved_at: "2026-11-19T00:00:00Z".into(),
                 subjects: vec![subject],
                 yields: Some(Default::default()),
@@ -1169,6 +1169,7 @@ fn readiness(default_agent_did: &str) -> NodeReadinessRow {
                 reason: None,
                 effective_inference: None,
             }],
+            router_failed: false,
         })
         .unwrap(),
         updated_at: "2026-06-04T00:00:00Z".to_string(),
@@ -1577,7 +1578,7 @@ async fn hosted_documents_release_conforms_to_lean() {
         } else {
             json!({"plugins": [{"plugin": "acme/hosted_tool"}]})
         };
-        let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+        let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
             "node": {"node_did": owner},
             "tools": [{"node_did": owner, "tools_id": "hosted-release-tools", "integrations": plugins_selection}],
             "contexts": [{"node_did": owner, "context_id": "hosted-release-ctx", "tools_id": "hosted-release-tools"}],
@@ -1586,8 +1587,8 @@ async fn hosted_documents_release_conforms_to_lean() {
                 "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
         }))
         .unwrap();
-        let plan =
-            gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+        let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration)
+            .unwrap();
         home.access
             .transact_write("test.hosted_release.seed", |txn| {
                 let plan = &plan;
@@ -1813,7 +1814,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     home.mark_backend_healthy(&binding).await;
 
     // Create an external agent selecting acme/hosted_plug so removal is initially refused.
-    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+    let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
         "node": {"node_did": owner},
         "tools": [{"node_did": owner, "tools_id": "external-tools", "integrations": {"plugins": [{"plugin": "acme/hosted_plug"}]}}],
         "contexts": [{"node_did": owner, "context_id": "external-ctx", "tools_id": "external-tools"}],
@@ -1822,7 +1823,8 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
     }))
     .unwrap();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    let plan =
+        gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration).unwrap();
     home.access
         .transact_write("test.hosted_remove.seed", |txn| {
             let plan = &plan;
@@ -1852,7 +1854,6 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
             "tools": [{"tools_id": "pack-owned-tools", "display_name": "Pack owned"}],
         }))
         .unwrap(),
@@ -1868,7 +1869,6 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             "description": "Hosted documents pack with plugin and assets",
             "authors": ["acme"],
             "tags": [],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json", "plugins/hosted_plug.afb", "templates/note.txt"],
             "config": "pack_config.json",
             "plugins": [{
@@ -2115,11 +2115,10 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             coordinate: "acme/live_assets".into(),
             version: "1.0.0".into(),
             digest: assets_digest.clone(),
-            kind: gents_pack::pack::PackKind::Assets,
+            has_documents: false,
             assets: assets_rel.clone(),
             dependency_assets: Default::default(),
             plugins: Vec::new(),
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: None,
@@ -2176,14 +2175,13 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             coordinate: "acme/reinstalled_doc".into(),
             version: "2.0.0".into(),
             digest: v2_digest.clone(),
-            kind: gents_pack::pack::PackKind::Documents,
+            has_documents: true,
             assets: v2_assets_rel.clone(),
             dependency_assets: Default::default(),
             plugins: vec![gents_pack::pack::InstalledPackPlugin {
                 name: "reinstalled_tool".into(),
                 digest: v2_installed.digest.clone(),
             }],
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: None,
@@ -2196,7 +2194,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
     // Seed a third Documents pack whose plugin is selected on the node, so we
     // can test that omitting `spec.plugins` still inspects disk plugins.
     let selected_digest = format!("sha256:{}", "c".repeat(64));
-    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+    let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
         "node": {"node_did": owner},
         "tools": [{"node_did": owner, "tools_id": "disk-guard-tools", "integrations": {"plugins": [{"plugin": "acme/disk_only_plug"}]}}],
         "contexts": [{"node_did": owner, "context_id": "disk-guard-ctx", "tools_id": "disk-guard-tools"}],
@@ -2205,7 +2203,8 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
     }))
     .unwrap();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    let plan =
+        gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration).unwrap();
     home.access
         .transact_write("test.hosted_release_guards.seed", |txn| {
             let plan = &plan;
@@ -2226,14 +2225,13 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             coordinate: "acme/disk_guard_doc".into(),
             version: "1.0.0".into(),
             digest: selected_digest.clone(),
-            kind: gents_pack::pack::PackKind::Documents,
+            has_documents: true,
             assets: String::new(),
             dependency_assets: Default::default(),
             plugins: vec![gents_pack::pack::InstalledPackPlugin {
                 name: "disk_only_plug".into(),
                 digest: format!("sha256:{}", "e".repeat(64)),
             }],
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: None,
@@ -2400,4 +2398,135 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             .is_some(),
         "home install with selected disk plugin must not be released"
     );
+}
+
+/// The `readiness` fixture row (Ready, aligned, its agent ready) with the
+/// router failed: only `router_failed` keeps it from admitting work.
+fn router_failed_readiness(default_agent_did: &str) -> NodeReadinessRow {
+    let mut row = readiness(default_agent_did);
+    let mut snapshot: NodeReadinessSnapshot = serde_json::from_str(&row.snapshot_json).unwrap();
+    snapshot.router_failed = true;
+    row.snapshot_json = serde_json::to_string(&snapshot).unwrap();
+    row
+}
+
+/// D2 = A through the handlers: /healthz answers 503 with the runtime
+/// check's reason `router_failed`. /status is private status and answers 200
+/// by design; its body reports the node unhealthy (`ok: false`).
+#[tokio::test]
+async fn healthz_and_status_report_a_failed_router() {
+    let database = gents_store::test_support::wire_database::WireDatabase::spawn(
+        json!({
+            "NodeRuntime": [serde_json::to_value(runtime()).unwrap()],
+            "NodeReadiness": [serde_json::to_value(router_failed_readiness("default")).unwrap()],
+        }),
+        std::sync::Arc::new(|_collection| Box::pin(async move { Ok(()) })),
+    )
+    .await;
+    let mut state = state();
+    state.graphql = database.reader();
+    state.p2p_graphql = state.graphql.clone();
+
+    let (status, healthz) = health_body(healthz_handler(State(state.clone())).await).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{healthz}");
+    assert_eq!(healthz["ok"], json!(false), "{healthz}");
+    assert_eq!(healthz["status"], json!("unhealthy"), "{healthz}");
+    assert_eq!(
+        healthz.pointer("/checks/runtime/reason"),
+        Some(&json!("router_failed")),
+        "{healthz}"
+    );
+
+    let (status, body) =
+        health_body(status_handler(State(state.clone()), &state.p2p_graphql, None).await).await;
+    assert_eq!(status, StatusCode::OK, "/status always answers 200: {body}");
+    assert_eq!(body["ok"], json!(false), "{body}");
+    assert_eq!(body["status"], json!("unhealthy"), "{body}");
+}
+
+/// The activation acknowledgement through its handler, not only its helper:
+/// the runtime's configuration is acknowledged at generation 1, so only the
+/// readiness row decides. A Ready, aligned row whose router failed gets 503
+/// and no fence; the same row without the flag gets the fence (200).
+#[tokio::test]
+async fn activation_handler_refuses_a_failed_router_and_fences_a_ready_one() {
+    let home = crate::test_support::ClientHome::new().await;
+    let identity = home.home.node_identity.clone();
+    let node = home.node().clone();
+    let binding = home.agent("fixture").await;
+    home.mark_backend_healthy(&binding).await;
+    // Built from the home's documents, as `gents serve` builds it: only such a
+    // runtime has the configuration fingerprint the handler fences on.
+    let runtime = gents::Gents::from_default_agent_documents(
+        node.clone(),
+        identity.clone(),
+        gents::DocumentRuntimeOptions {
+            backend_admission: Some(home.home.backend_admission()),
+            tool_ceiling: gents_tools::surface::ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let fingerprint = runtime
+        .document_runtime_configuration_fingerprint()
+        .await
+        .unwrap();
+    let acknowledged = RuntimeActivationObservation {
+        event: Some((1, fingerprint.clone(), Ok(()))),
+        router: Some((1, fingerprint.clone())),
+    };
+    assert!(acknowledged.successful_for(1, &fingerprint));
+
+    for (row, expected) in [
+        (
+            router_failed_readiness("default"),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (readiness("default"), StatusCode::OK),
+    ] {
+        let database = gents_store::test_support::wire_database::WireDatabase::spawn(
+            json!({ "NodeReadiness": [serde_json::to_value(row).unwrap()] }),
+            std::sync::Arc::new(|_collection| Box::pin(async move { Ok(()) })),
+        )
+        .await;
+        let mut state = state();
+        state.p2p_graphql = database.reader();
+        assert!(state.activation_runtime.set(runtime.clone()).is_ok());
+        let (_observation, observed) = watch::channel(acknowledged.clone());
+        state.activation_observation = observed;
+
+        let (status, body) = health_body(activation_handler(State(state)).await).await;
+        assert_eq!(status, expected, "{body}");
+        if expected == StatusCode::OK {
+            assert_eq!(body["generation"], json!(1), "{body}");
+            assert_eq!(body["fingerprint"], json!(fingerprint), "{body}");
+        } else {
+            assert_eq!(
+                body["error"],
+                json!("runtime readiness is not current for activated generation"),
+                "{body}"
+            );
+            assert!(body.get("fingerprint").is_none(), "no fence: {body}");
+        }
+    }
+}
+
+/// The activation acknowledgement hands out a configuration fence only for
+/// a generation the runtime admits work on; a failed router admits none.
+#[test]
+fn activation_acknowledgement_refuses_a_failed_router() {
+    let ready: NodeReadinessSnapshot =
+        serde_json::from_str(&readiness("default").snapshot_json).unwrap();
+    let failed: NodeReadinessSnapshot =
+        serde_json::from_str(&router_failed_readiness("default").snapshot_json).unwrap();
+    assert_eq!((ready.active_generation, ready.router_generation), (1, 1));
+
+    assert!(super::activated_generation_is_ready(Some(&ready), 1));
+    assert!(
+        !super::activated_generation_is_ready(Some(&failed), 1),
+        "a Ready, aligned row whose router failed must not acknowledge activation"
+    );
+    assert!(!super::activated_generation_is_ready(Some(&ready), 2));
+    assert!(!super::activated_generation_is_ready(None, 1));
 }

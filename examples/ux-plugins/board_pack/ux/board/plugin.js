@@ -1,10 +1,8 @@
 // Board: the shape of hermes-agent's kanban plugin on Gents, on documents.
-// The plugin's own page (PLUGIN_PAGE_AREA stands in for ROUTES_AREA), a nav
-// row that opens it (NAV_AREA for SIDEBAR_NAV_AREA), a ::board{id} card the
-// agent can emit (TRANSCRIPT_DIRECTIVE_AREA, as in Hermes), and the `board`
-// surface of ../../../board_docs as the data half: ctx.data where Hermes
-// uses ctx.rest(). The page observes documents and writes documents; it
-// owns no processing. Plain ESM, lint-clean, no build.
+// The plugin's own page (PLUGIN_PAGE_AREA), a nav row that opens it (NAV_AREA),
+// and the `board` surface of ../../../board_docs as the data half: ctx.data
+// where Hermes uses ctx.rest(). The page observes documents and writes
+// documents; it owns no processing. Plain ESM, lint-clean, no build.
 import {
   Button,
   Group,
@@ -12,7 +10,6 @@ import {
   NAV_AREA,
   PLUGIN_PAGE_AREA,
   Row,
-  TRANSCRIPT_DIRECTIVE_AREA,
   toast,
   useQuery,
   useWrite,
@@ -20,18 +17,12 @@ import {
 import { useMemo, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
-/* the surface and tools this plugin's manifest declares; the desktop
+/* the surface and tools this page's document declares; the desktop
    refuses any other pair, so these names are the whole data contract */
 const SURFACE = 'board'
 const LANES = ['triage', 'ready', 'running', 'done']
 /* a move here takes a task off the board; the document stays */
 const ARCHIVED = 'archived'
-/* what a ::board{id} card may name: the attrs are model output */
-const TASK_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/
-
-/* the task a ::board{id} card points at: set by the card's click, read by
-   the page it opens, cleared once drawn */
-let highlightTask = null
 
 const now = () => new Date().toISOString()
 const mintId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -114,12 +105,7 @@ function Lane({ lane, tasks, highlight, onMove }) {
 
 function BoardPage({ ctx }) {
   const board = useBoard(ctx)
-  /* the task a card deep-linked to, drawn highlighted when the board has it */
-  const [highlight] = useState(() => {
-    const id = highlightTask
-    highlightTask = null
-    return id
-  })
+  const highlight = null
   const [title, setTitle] = useState('')
   const add = async () => {
     if (!title.trim()) return
@@ -202,21 +188,6 @@ export default {
         id: 'page',
         area: PLUGIN_PAGE_AREA,
         render: () => jsx(BoardPage, { ctx }),
-      },
-      {
-        /* the ::board{id="…"} card: a chip the agent drops into chat that
-           opens the page on that task; the id is model output, validated
-           before it can select anything */
-        id: 'directive',
-        area: TRANSCRIPT_DIRECTIVE_AREA,
-        data: {
-          name: 'board',
-          label: 'Board · task #{id}',
-          onClick: (attrs) => {
-            highlightTask = TASK_ID.test(attrs.id ?? '') ? attrs.id : null
-            ctx.shell.navigate({ name: 'plugin', pluginId: 'board' })
-          },
-        },
       },
     ])
     ctx.onDispose(() => toast('Board plugin unloaded'))

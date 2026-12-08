@@ -361,6 +361,11 @@ pub const CLIENT_CONFIG_FILE_NAME: &str = "client.json";
 /// The built-in shell's own client-local choices, such as its key set.
 pub const SHELL_CONFIG_FILE_NAME: &str = "shell.json";
 pub const P2P_SECRET_KEY_FILE_NAME: &str = "p2p-secret-key";
+pub const P2P_SECRET_KEY_TMP_FILE_NAME: &str = "p2p-secret-key.tmp";
+/// The key of the hub an always-on device runs for its account's other
+/// devices (`gents server --always-on`).
+pub const HUB_SECRET_KEY_FILE_NAME: &str = "hub-secret-key";
+pub const HUB_SECRET_KEY_TMP_FILE_NAME: &str = "hub-secret-key.tmp";
 pub const PACKS_DIR_NAME: &str = "packs";
 pub const ALLOWED_DIRS_FILE_NAME: &str = "allowed-dirs.json";
 pub const ALLOWED_DIRS_LOCK_FILE_NAME: &str = "allowed-dirs.lock";
@@ -377,9 +382,6 @@ pub const CODEX_UI_DIR_NAME: &str = "codex-ui";
 pub const SERVICE_UPDATES_DIR_NAME: &str = "service-updates";
 pub const EVAL_DIR_NAME: &str = "eval";
 pub const PACK_INSTALLS_DIR_NAME: &str = "pack-installs";
-/// UX plugins dropped in by hand for development (`<id>/plugin.js`); the
-/// desktop's dev door. Installed packs keep theirs in the pack store.
-pub const UX_PLUGINS_DIR_NAME: &str = "ux-plugins";
 /// Scratch pack directories `config plugin build` materializes from
 /// `PluginSource` documents, one per plugin; each is its build's sandbox root.
 pub const PLUGIN_BUILDS_DIR_NAME: &str = "plugin-builds";
@@ -417,6 +419,9 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     CLIENT_CONFIG_FILE_NAME,
     SHELL_CONFIG_FILE_NAME,
     P2P_SECRET_KEY_FILE_NAME,
+    P2P_SECRET_KEY_TMP_FILE_NAME,
+    HUB_SECRET_KEY_FILE_NAME,
+    HUB_SECRET_KEY_TMP_FILE_NAME,
     PACKS_DIR_NAME,
     PLUGINS_DIR_NAME,
     PLUGIN_SERVICES_DIR_NAME,
@@ -428,7 +433,6 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     CODEX_UI_DIR_NAME,
     EVAL_DIR_NAME,
     PACK_INSTALLS_DIR_NAME,
-    UX_PLUGINS_DIR_NAME,
     PLUGIN_BUILDS_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
 ];

@@ -1,5 +1,5 @@
 ---- MODULE PackUxWatch ----
-\* lean: none
+\* lean: ClientWindowScope.startsUxWatch
 \* crates: gents-desktop-core, gents-desktop-bridge
 \* models: ClientShell.PackWatch.fail, ClientShell.PackWatch.retryBudget
 \* A pack page's live data watch and the desktop state that races it.
@@ -19,8 +19,8 @@
 \* registry entry.
 \*
 \* Reader. The window shows what the channel delivered (`shown`); a delivery
-\* is for node A, the watched node, so it is cross-node when the window then
-\* selects anything else.
+\* is for node A, the watched node. A watch crosses nodes if the window has
+\* since left A.
 \*
 \* Hazards, each an unfair one-shot environment action: `stop` (the runtime
 \* stops for good), `revoke` (it refuses the User's credentials), `broken`
@@ -46,7 +46,7 @@
 \* across both of its steps (so Start and Destroy, which take it, wait), but
 \* the registry lock only for the cancellation, so a delivery can run between
 \* them.
-EXTENDS Integers
+EXTENDS Integers, LeanDecision_ClientWindowScope
 
 CONSTANTS
   RetryTransient,
@@ -109,7 +109,7 @@ VARIABLES
   sent,       \* latest revision delivered to the window, or None
   shown,      \* what the page shows: "none", "live", "reconnecting", "unavailable"
   faults,
-  cross       \* a delivery of A reached a window that no longer selects A
+  cross       \* a delivery of A reached a page that no longer selects A
 
 win == <<sel, selecting, selects, left, unwatched>>
 task == <<phase, failures, reason, notice, used, seen, pending, checked>>
@@ -165,13 +165,14 @@ Fail ==
 \* The task is at an await point: it owes the page nothing.
 Ready == notice = "none" /\ ~checked
 
-\* The watch command: gated on the window selecting A, under the bridge lock.
+\* The watch command checks its selection under the bridge lock.
 Start ==
-  /\ phase = "idle" /\ sel = "A" /\ selecting = "none"
+  /\ phase = "idle" /\ startsUxWatch(sel # "destroyed", sel = "A") /\ selecting = "none"
   /\ phase' = "starting" /\ registered' = TRUE /\ used' = epoch
   /\ UNCHANGED <<win, failures, reason, notice, seen, pending, checked, env, page>>
 
-CancelWindow == registered' = IF CancelOnSelect THEN FALSE ELSE registered
+CancelWindow ==
+  registered' = IF CancelOnSelect THEN FALSE ELSE registered
 
 \* The first step of a selection change, under the bridge lock.
 BeginSelect(n) ==
@@ -245,7 +246,7 @@ Emit ==
 
 Deliver ==
   /\ sent' = pending /\ pending' = None /\ shown' = "live"
-  /\ cross' = (cross \/ sel # "A")
+  /\ cross' = (cross \/ ~startsUxWatch(TRUE, sel = "A"))
 
 \* A closed channel (destroyed window) or a refused check ends the task.
 Drop ==
@@ -279,7 +280,7 @@ Notify ==
   /\ notice # "none"
   /\ notice' = "none"
   /\ IF registered /\ sel # "destroyed"
-     THEN /\ shown' = notice /\ cross' = (cross \/ sel # "A")
+     THEN /\ shown' = notice /\ cross' = (cross \/ ~startsUxWatch(TRUE, sel = "A"))
           /\ UNCHANGED <<phase, registered, sent>>
      ELSE IF registered /\ phase = "backoff"
           THEN phase' = "cancelled" /\ registered' = FALSE /\ UNCHANGED page

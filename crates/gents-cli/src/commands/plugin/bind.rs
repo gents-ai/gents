@@ -6,7 +6,7 @@ use serde_json::json;
 use super::store;
 use crate::cli::args::{PluginBindArgs, PluginUnbindArgs};
 
-pub(super) async fn bind(args: PluginBindArgs) -> Result<()> {
+pub(crate) async fn bind_value(args: PluginBindArgs) -> Result<serde_json::Value> {
     anyhow::ensure!(
         args.scope.graphql.is_none(),
         "plugin model bindings run on the local host; bind there with --home instead of --graphql"
@@ -30,15 +30,23 @@ pub(super) async fn bind(args: PluginBindArgs) -> Result<()> {
         .await
         .with_context(|| format!("profile {:?} cannot serve {coordinate}", binding.profile_id))?;
     let record = set_model_binding(&home, &coordinate, Some(binding))?;
-    crate::print_json(&json!({ "bound": record.model_binding, "plugin": coordinate }))
+    Ok(json!({ "bound": record.model_binding, "plugin": coordinate }))
 }
 
-pub(super) fn unbind(args: PluginUnbindArgs) -> Result<()> {
+pub(super) async fn bind(args: PluginBindArgs) -> Result<()> {
+    crate::print_json(&bind_value(args).await?)
+}
+
+pub(crate) fn unbind_value(args: PluginUnbindArgs) -> Result<serde_json::Value> {
     let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(&args.name);
     let coordinate = format!("{namespace}/{name}");
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     set_model_binding(&home, &coordinate, None)?;
-    crate::print_json(&json!({ "bound": null, "plugin": coordinate }))
+    Ok(json!({ "bound": null, "plugin": coordinate }))
+}
+
+pub(super) fn unbind(args: PluginUnbindArgs) -> Result<()> {
+    crate::print_json(&unbind_value(args)?)
 }
 
 #[cfg(test)]

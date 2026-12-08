@@ -61,7 +61,8 @@ refusal, an oversized (8 MiB) or undecodable event, a runtime record this
 desktop cannot reach (`LocalHomeAccessError`), or a local signing failure.
 
 `cancel` is the page's unwatch, the window's destruction, a closed channel,
-or the window selecting another node. The task cannot tell these apart and
+or the window selecting another node.
+The task cannot tell these apart and
 does not need to; the ordering that keeps a selection change from delivering
 the old node's data is TLA `PackUxWatch` `CancelBeforeSelect`. `retry` is the
 backoff timer. -/
@@ -119,7 +120,7 @@ inductive NextAction where
 
 /-- What the pack page shows. A snapshot makes the page live; `closed` sends
 nothing: the page unwatched, its window is gone, or the shell changed node,
-and the page itself receives `shell-changed` with the new node and decides
+and a selection-bound page receives `shell-changed` with the new node and decides
 whether to watch it. -/
 inductive View where
   | connecting

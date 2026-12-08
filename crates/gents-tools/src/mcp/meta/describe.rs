@@ -172,7 +172,7 @@ fn describe_tool_result(
         .find(|tool| tool.name == requested_tool_name);
 
     match tool {
-        Some(tool) => Ok(format_tool_description(service_id, tool, raw_schema)),
+        Some(tool) => Ok(format_tool_description(tool, raw_schema)),
         None => {
             let available_tools = list_result
                 .tools
@@ -188,7 +188,7 @@ fn describe_tool_result(
     }
 }
 
-fn format_tool_description(service_id: &str, tool: &McpTool, raw_schema: bool) -> String {
+fn format_tool_description(tool: &McpTool, raw_schema: bool) -> String {
     let desc = tool.description.as_deref().unwrap_or("(no description)");
     let schema_json = serde_json::to_string_pretty(tool.input_schema.as_ref()).unwrap_or_default();
 
@@ -205,10 +205,10 @@ fn format_tool_description(service_id: &str, tool: &McpTool, raw_schema: bool) -
         );
     }
 
-    format_tool_contract(service_id, tool, desc, &schema_json)
+    format_tool_contract(tool, desc, &schema_json)
 }
 
-fn format_tool_contract(service_id: &str, tool: &McpTool, desc: &str, schema_json: &str) -> String {
+fn format_tool_contract(tool: &McpTool, desc: &str, schema_json: &str) -> String {
     let schema = tool.input_schema.as_ref();
     let fields = collect_argument_fields(schema);
     let top_level_fields = fields
@@ -258,7 +258,7 @@ fn format_tool_contract(service_id: &str, tool: &McpTool, desc: &str, schema_jso
         out.push_str("\n```\n\n");
     }
 
-    let mistakes = common_mistakes(service_id, tool, schema, &fields);
+    let mistakes = common_mistakes(schema, &fields);
     if !mistakes.is_empty() {
         out.push_str("Common mistakes:\n");
         for mistake in mistakes {
@@ -632,12 +632,7 @@ fn example_for_schema(schema: &Value) -> Value {
     }
 }
 
-fn common_mistakes(
-    service_id: &str,
-    tool: &McpTool,
-    schema: &Map<String, Value>,
-    fields: &[ArgumentField],
-) -> Vec<String> {
+fn common_mistakes(schema: &Map<String, Value>, fields: &[ArgumentField]) -> Vec<String> {
     let mut mistakes = vec![
         "Put these fields inside `call_tool.arguments`; do not pass them beside `service_id` or `tool_name`.".to_string(),
         "Use the exact field names and JSON types shown above.".to_string(),
@@ -655,24 +650,6 @@ fn common_mistakes(
     {
         mistakes.push(
             "Use JSON arrays for array fields; do not pass comma-separated strings.".to_string(),
-        );
-    }
-    if service_id.contains("coding-session-store")
-        || tool.name.as_ref().contains("coding_")
-        || tool.name.as_ref().contains("coding")
-    {
-        mistakes.push(
-            "For coding-session-store tools, do not invent generic fields like `limit`; use `top_n`, `repo_name`, or `path_contains` only when listed."
-                .to_string(),
-        );
-    }
-    if service_id.contains("x-data")
-        || tool.name.as_ref().contains("search")
-        || tool.name.as_ref().contains("x_")
-    {
-        mistakes.push(
-            "For search tools, put the search text in `query` only when that field is listed; keep result limits within the documented constraints."
-                .to_string(),
         );
     }
 

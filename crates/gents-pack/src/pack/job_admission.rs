@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use gents_protocol::job::DynamicMode;
 
 use crate::pack::{InstalledVia, PackMetadata};
@@ -33,7 +35,7 @@ pub fn pack_job_block_admissible(
     installed_via: InstalledVia,
 ) -> anyhow::Result<()> {
     let closure: Vec<String> = std::iter::once(coordinate.to_owned())
-        .chain(pack.dependencies.iter().cloned())
+        .chain(dependency_coordinates(pack))
         .chain(shipped.iter().map(|(shipper, _)| shipper.clone()))
         .collect();
     let plugins = tools_doc
@@ -74,6 +76,51 @@ pub fn pack_job_block_admissible(
              the pack and install the rest",
             plugin.plugin
         );
+    }
+    Ok(())
+}
+
+/// A pack's dependencies as full coordinates: a bare name is in the default
+/// namespace, as the resolver reads it.
+fn dependency_coordinates(pack: &PackMetadata) -> impl Iterator<Item = String> + '_ {
+    pack.dependencies.iter().map(|dependency| {
+        let (namespace, name) = crate::pack::registry::split_pack_coordinate(dependency);
+        format!("{namespace}/{name}")
+    })
+}
+
+/// Decides the job blocks of every pack of an install graph, each against the
+/// packs its own dependencies reach.
+pub fn graph_job_blocks_admissible(
+    graph: &[(&str, &PackMetadata, &PackConfig)],
+    installed_via: InstalledVia,
+) -> anyhow::Result<()> {
+    let dependencies: BTreeMap<&str, Vec<String>> = graph
+        .iter()
+        .map(|(coordinate, pack, _)| (*coordinate, dependency_coordinates(pack).collect()))
+        .collect();
+    for (coordinate, pack, config) in graph {
+        let mut reachable = BTreeSet::new();
+        let mut stack = vec![*coordinate];
+        while let Some(next) = stack.pop() {
+            if reachable.insert(next) {
+                stack.extend(
+                    dependencies
+                        .get(next)
+                        .into_iter()
+                        .flatten()
+                        .map(String::as_str),
+                );
+            }
+        }
+        let shipped: Vec<(String, &PackConfig)> = graph
+            .iter()
+            .filter(|(shipper, _, _)| reachable.contains(shipper))
+            .map(|(shipper, _, config)| ((*shipper).to_owned(), *config))
+            .collect();
+        for tools in &config.tools {
+            pack_job_block_admissible(tools, pack, coordinate, &shipped, installed_via)?;
+        }
     }
     Ok(())
 }

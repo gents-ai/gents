@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 /// The skill a help page or failure text names, as the model reads it.
 fn named(text: &str) -> Option<String> {
-    let (_, rest) = text.split_once("First load `")?;
+    let (_, rest) = text.split_once("Skill `")?;
     rest.split_once('`').map(|(name, _)| name.to_owned())
 }
 
@@ -145,14 +145,12 @@ async fn every_engineer_help_page_names_its_covering_skill() {
             .await
             .unwrap_or_else(|error| panic!("config help {resource}: {error}"));
         let expected = match resource {
-            "datastore" => Some("design-data"),
-            "agent-target" => Some("use-helpers"),
-            "mcp-service" => Some("import-data"),
-            "task" | "trigger" | "schedule" | "event-source" | "automation" => Some("automate"),
-            "pack" => Some("package-or-install"),
-            "page" | "ux" => Some("design-page"),
-            "plugin" | "plugin-source" => Some("exact-rules"),
-            "policy" => Some("control-access"),
+            "task" | "trigger" | "schedule" | "event-source" | "automation" => {
+                Some("gents::automation")
+            }
+            "pack" => Some("gents::packs"),
+            "page" | "ux" => Some("gents::pages"),
+            "plugin" | "plugin-source" => Some("gents::plugins"),
             _ => None,
         };
         assert_eq!(
@@ -163,12 +161,18 @@ async fn every_engineer_help_page_names_its_covering_skill() {
     }
 
     for (argv, expected) in [
-        (vec!["ux", "preview", "--help"], Some("design-page")),
-        (vec!["agent", "create", "--help"], Some("use-helpers")),
-        (vec!["agent", "clone", "--help"], Some("use-helpers")),
+        (vec!["ux", "preview", "--help"], Some("gents::pages")),
+        (vec!["agent", "create", "--help"], None),
+        (vec!["agent", "clone", "--help"], None),
         (vec!["agent", "get", "--help"], None),
-        (vec!["help", "trigger", "explain"], Some("troubleshoot")),
-        (vec!["trigger", "explain", "--help"], Some("troubleshoot")),
+        (
+            vec!["help", "trigger", "explain"],
+            Some("gents::automation"),
+        ),
+        (
+            vec!["trigger", "explain", "--help"],
+            Some("gents::automation"),
+        ),
     ] {
         let page = config_tool
             .call(json!({"argv": argv}).to_string(), &envelope)
@@ -200,14 +204,9 @@ async fn every_engineer_help_page_names_its_covering_skill() {
         let page = ToolDyn::call(&db_tool, json!({"argv": argv}).to_string(), &envelope)
             .await
             .unwrap_or_else(|error| panic!("db help schema {path}: {error}"));
-        let expected = if *path == "collections policy" {
-            Some("control-access")
-        } else {
-            Some("design-data")
-        };
         assert_eq!(
             named(&page).as_deref(),
-            expected,
+            None,
             "db help schema {path} pointer mismatch"
         );
     }

@@ -662,8 +662,8 @@ async fn configure(client: &mut Attachment, id: &mut u32, inputs: Configure<'_>)
     }
     // Decoded through the contract type, so a stale fixture field fails here
     // with the field's name rather than as the runtime's refusal.
-    let document: gents_documents::PackConfig = serde_json::from_value(document)
-        .context("live fixture configuration differs from the PackConfig contract")?;
+    let document: gents_documents::NodeExportConfig = serde_json::from_value(document)
+        .context("live fixture configuration differs from the NodeExportConfig contract")?;
     client
         .try_call(
             *id,

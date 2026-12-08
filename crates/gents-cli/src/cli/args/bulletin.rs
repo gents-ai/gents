@@ -1,6 +1,7 @@
 use std::{num::NonZeroU64, path::PathBuf};
 
 use clap::{Args, Subcommand};
+use gents_store::local::document_acp::sealed_bulletin::SealedBulletinFence;
 
 #[derive(Args)]
 pub(crate) struct BulletinArgs {
@@ -46,6 +47,9 @@ pub(crate) enum BulletinCommand {
         /// Staged reader public key in hexadecimal.
         #[arg(long, value_parser = parse_public_key)]
         public_key: Box<[u8; 1216]>,
+        /// Print the certified reader-policy revision and branch fence as JSON.
+        #[arg(long)]
+        details: bool,
     },
     /// Withdraw the device's reader grant for future posts.
     RevokeReader {
@@ -53,6 +57,9 @@ pub(crate) enum BulletinCommand {
         /// Admitted Vera transport public key in hexadecimal.
         #[arg(long, value_parser = parse_hex::<32>)]
         device: [u8; 32],
+        /// Print the certified reader-policy revision and branch fence as JSON.
+        #[arg(long)]
+        details: bool,
     },
     /// Encrypt a file for the given readers and save the envelope for publication.
     Seal {
@@ -60,19 +67,36 @@ pub(crate) enum BulletinCommand {
         /// Admitted Vera transport public key in hexadecimal. Repeat for more readers.
         #[arg(long = "recipient", required = true, value_parser = parse_hex::<32>)]
         recipients: Vec<[u8; 32]>,
+        /// Wait for this finalized height on the active branch.
+        #[arg(long)]
+        minimum_revision: Option<NonZeroU64>,
+        /// Require the exact certified block from the details output (JSON fence).
+        #[arg(long, conflicts_with = "minimum_revision", value_parser = parse_fence)]
+        after: Option<SealedBulletinFence>,
         #[arg(long)]
         input: PathBuf,
         #[arg(long)]
         output: PathBuf,
     },
     /// Publish an envelope or recover its certified post ID.
-    Publish { envelope: PathBuf },
+    Publish {
+        envelope: PathBuf,
+        /// Print the post ID, certified revision, and branch fence as JSON.
+        #[arg(long)]
+        details: bool,
+    },
     /// Verify and decrypt a post into a new private file.
     Open {
         namespace: String,
         post_id: String,
         #[command(flatten)]
         reader: LocalReader,
+        /// Wait for this finalized height on the active branch.
+        #[arg(long)]
+        minimum_revision: Option<NonZeroU64>,
+        /// Require the exact certified block from the details output (JSON fence).
+        #[arg(long, conflicts_with = "minimum_revision", value_parser = parse_fence)]
+        after: Option<SealedBulletinFence>,
         #[arg(long)]
         output: PathBuf,
     },
@@ -86,6 +110,10 @@ pub(crate) struct LocalReader {
     /// Local key version supplied when staging the reader.
     #[arg(long)]
     pub(crate) version: NonZeroU64,
+}
+
+fn parse_fence(value: &str) -> Result<SealedBulletinFence, String> {
+    serde_json::from_str(value).map_err(|error| format!("invalid sealed bulletin fence: {error}"))
 }
 
 fn parse_hex<const N: usize>(value: &str) -> Result<[u8; N], String> {
@@ -175,7 +203,7 @@ mod tests {
         .unwrap();
         assert_eq!(args.bulletin.home, Some(PathBuf::from("local-home")));
         assert!(
-            matches!(args.bulletin.command, BulletinCommand::Publish { envelope } if envelope == PathBuf::from("saved.vsb"))
+            matches!(args.bulletin.command, BulletinCommand::Publish { envelope, details: false } if envelope == PathBuf::from("saved.vsb"))
         );
     }
 }

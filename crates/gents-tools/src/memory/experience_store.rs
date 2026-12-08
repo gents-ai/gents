@@ -77,7 +77,6 @@ fn latest_json(latest: Option<Observation>) -> Value {
 }
 
 pub(super) struct RecallPage {
-    pub(super) ranking: &'static str,
     pub(super) ranks: Vec<String>,
     pub(super) experience: Experience,
     pub(super) history_truncated: bool,
@@ -563,7 +562,7 @@ impl MemoryStore<'_> {
         query: &str,
         current: &Current,
     ) -> anyhow::Result<RecallPage> {
-        let (ranking, mut hits) = self.hybrid_problems(query, MAX_RECALL_PROBLEMS + 1).await?;
+        let (_ranking, mut hits) = self.hybrid_problems(query, MAX_RECALL_PROBLEMS + 1).await?;
         let retrieval_capped = hits.len() > MAX_RECALL_PROBLEMS;
         hits.truncate(MAX_RECALL_PROBLEMS);
         let newest = self.newest_problem_keys(NEWEST_UNRESOLVED_SCAN).await?;
@@ -590,7 +589,6 @@ impl MemoryStore<'_> {
         }
         if keys.is_empty() {
             return Ok(RecallPage {
-                ranking,
                 ranks,
                 experience: Experience {
                     problems: Vec::new(),
@@ -631,7 +629,6 @@ impl MemoryStore<'_> {
             ranks.contains(&problem.problem_key) || unresolved_count(problem) > 0
         });
         Ok(RecallPage {
-            ranking,
             ranks,
             experience,
             history_truncated: attempts_truncated || outcomes_truncated,

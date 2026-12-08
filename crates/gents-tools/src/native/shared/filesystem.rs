@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use gents_loop::truncation::{truncate, TruncationLimits, TruncationMode};
+use gents_loop::truncation::{truncate, TextTruncation, TruncationLimits, TruncationMode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct RenderedFileContents {
@@ -58,11 +58,10 @@ pub(crate) fn render_file_contents(
     }
 }
 
-pub(crate) fn cap_output(text: &str, max_bytes: usize) -> (String, bool) {
+pub(crate) fn cap_output(text: &str, max_bytes: usize) -> TextTruncation {
     let limits = TruncationLimits {
         max_bytes,
         max_lines: usize::MAX,
     };
-    let result = truncate(text, TruncationMode::Head, &limits);
-    (result.text, result.truncated)
+    truncate(text, TruncationMode::Head, &limits)
 }

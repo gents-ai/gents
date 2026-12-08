@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { DEFAULT_THEMES } from "@pierre/diffs";
 import { WorkerPoolContextProvider } from "@pierre/diffs/react";
+// oxlint-disable-next-line import/default -- the bundler resolves a ?worker&url import to its URL
 import WorkerUrl from "@pierre/diffs/worker/worker.js?worker&url";
 import { HIGHLIGHTER } from "./pierreDiff";
 

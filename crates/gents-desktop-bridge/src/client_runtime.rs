@@ -1,5 +1,6 @@
 mod access;
 mod authored_delivery;
+mod home_recovery;
 pub use authored_delivery::SavedForDelivery;
 mod bootstrap;
 mod context_details;
@@ -73,6 +74,7 @@ pub struct ClientRuntime {
     delivery_lock: Mutex<()>,
     access_requests: Mutex<()>,
     runtime_endpoints: Arc<gents_store::config_client::runtime_endpoints::RuntimeEndpoints>,
+    inference_activity_client: reqwest::Client,
     journal: Arc<ClientJournal>,
     paths: DesktopPaths,
     options: ClientRuntimeOptions,

@@ -9,7 +9,7 @@ use crate::turn::provider_input::ProviderInputProfile;
 use gents_inference::compaction;
 use gents_inference::llm::message::Message;
 use gents_loop::loop_stream::{
-    provider_messages, provider_view_tagged, LoopReplayInput, TaggedMessage,
+    provider_messages_with_time, provider_view_tagged, LoopReplayInput, TaggedMessage,
 };
 use gents_loop::provider_call::admission::{AdmissionCallContext, CallKind};
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
@@ -51,6 +51,8 @@ pub(super) struct PromptAssembly<'a> {
     pub(super) request_context_message: &'a Option<Message>,
     pub(super) folded_prompts: &'a [FoldedPrompt],
     pub(super) wake_notifications: &'a [TaggedMessage],
+    pub(super) message_times:
+        &'a rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +60,7 @@ struct SessionReduction<'a> {
     replay: &'a LoopReplayInput,
     provider_profile: ProviderInputProfile,
     sequenced_history: &'a [session::SequencedMessage],
+    message_times: &'a rapidhash::RapidHashMap<String, gents_protocol::message_time::MessageTime>,
     compaction_access: &'a gents_store::config_client::ConfigAccess,
     compaction_generation: &'a str,
     compaction_generation_is_latest: bool,
@@ -198,7 +201,6 @@ where
                 .map(str::to_owned);
         let request_context_message = super::super::inference::render_request_context_message(
             &lifecycle.access()?,
-            self.agent_config.profile_model(),
             &self.tool_config,
             request,
             frozen_instruction_manifest.as_deref(),
@@ -244,21 +246,40 @@ where
                 gents_session::workspace::request_workspace_cwd(request),
             ),
         };
-        let wake_notifications = if resume_from_history {
-            Vec::new()
-        } else {
+        let timed = self.agent_config.message_time_mode
+            != gents_protocol::message_time::MessageTimeMode::None;
+        let mut message_times = rapidhash::RapidHashMap::default();
+        let mut wake_notifications = Vec::new();
+        if timed || !resume_from_history {
             let access = gents_store::config_client::ConfigAccess::local_managed_agent(
                 self.node.clone(),
                 identity::Did::new(&request.agent_did)?,
                 self.agent_config.agent_identity.as_ref(),
             )?;
-            super::super::wake_input::load(
-                &access,
-                request,
-                lifecycle.background_completion_input_through_sequence(),
-            )
-            .await?
-        };
+            let through = lifecycle.background_completion_input_through_sequence();
+            if timed {
+                message_times = session::message_times::load(
+                    &access,
+                    &gents_protocol::session::SessionScope {
+                        node_did: request.node_did.clone(),
+                        session_id: request.session_id.clone(),
+                        requester_did: request.requester_did.clone(),
+                    },
+                    through,
+                )
+                .await?;
+            }
+            if !resume_from_history {
+                wake_notifications =
+                    super::super::wake_input::load(&access, request, through).await?;
+                for row in &mut wake_notifications {
+                    row.message_time = row
+                        .physical_header
+                        .as_deref()
+                        .and_then(|doc| message_times.get(doc).copied());
+                }
+            }
+        }
         let (mut built, replay) = self
             .assemble_prompt(
                 lifecycle,
@@ -268,6 +289,7 @@ where
                     request_context_message: &request_context_message,
                     folded_prompts: &folded_prompts,
                     wake_notifications: &wake_notifications,
+                    message_times: &message_times,
                 },
             )
             .instrument(tracing::info_span!(
@@ -392,9 +414,13 @@ where
                 self.replay_issuer.clone(),
                 provider_profile,
             );
-            let tagged =
-                crate::turn::provider_input::replay::tag_canonical_history(&sequenced_history);
-            let provider_history = provider_view_tagged(tagged)?;
+            let provider_history =
+                crate::turn::provider_input::replay::project_canonical_history_for_request(
+                    &sequenced_history,
+                    resume_same_request,
+                    &request.doc_id,
+                    assembly.message_times,
+                )?;
 
             let history = provider_history;
             let summaries = compaction_state
@@ -457,6 +483,7 @@ where
                             replay: &replay,
                             provider_profile,
                             sequenced_history: &sequenced_history,
+                            message_times: assembly.message_times,
                             compaction_access: &compaction_access,
                             compaction_generation: &compaction_generation,
                             compaction_generation_is_latest,
@@ -501,6 +528,7 @@ where
             replay,
             provider_profile,
             sequenced_history,
+            message_times,
             compaction_access,
             compaction_generation,
             compaction_generation_is_latest,
@@ -520,7 +548,9 @@ where
                 &projected,
                 &replay.required,
             )?;
-        let projected_native = provider_messages(provider_profile, &projected);
+        let message_time_mode = self.agent_config.message_time_mode;
+        let projected_native =
+            provider_messages_with_time(provider_profile, message_time_mode, &projected);
         options.keep_recent_tokens = self.compactor.retention_target(
             options.keep_recent_tokens,
             &projected_native,
@@ -560,8 +590,9 @@ where
                     prefix,
                     suffix,
                 );
-            let native = crate::runtime::agent::loop_stream::association_reduction(
+            let native = crate::runtime::agent::loop_stream::association_reduction_with_time(
                 provider_profile,
+                message_time_mode,
                 &projected,
                 exact,
             )?;
@@ -583,7 +614,16 @@ where
             let summary = exact.checkpoint;
             let sequence_rows = sequenced_history
                 .iter()
-                .map(|row| (row.sequence, row.message.clone()))
+                .map(|row| {
+                    (
+                        row.sequence,
+                        gents_loop::provider_input::message_time::project_message(
+                            &row.message,
+                            message_time_mode,
+                            message_times.get(&row.document_id).copied(),
+                        ),
+                    )
+                })
                 .collect::<Vec<_>>();
             let compacted_through_sequence = compaction::session_cursor_for_reduction(
                 provider_profile,

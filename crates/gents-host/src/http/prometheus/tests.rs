@@ -247,6 +247,7 @@ fn metrics_readiness(node_did: &str) -> NodeReadinessRow {
                     effective_inference: None,
                 },
             ],
+            router_failed: false,
         })
         .unwrap(),
         updated_at: "2026-08-29T00:00:00Z".to_string(),
@@ -667,6 +668,10 @@ fn rich_sync_status() -> gents_p2p::p2p::observability::P2pSyncStatusSnapshot {
             recovery_capacity: 8,
             active_recovery: 7,
             active_recovery_high_water: 8,
+            waiting_recovery: 0,
+            waiting_recovery_high_water: 0,
+            recovery_waited_total: 0,
+            recovery_wait_expired_total: 0,
             rejection_capacity: 4,
             active_rejections: 1,
             active_rejections_high_water: 2,

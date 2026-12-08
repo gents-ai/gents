@@ -244,16 +244,51 @@ pub(crate) fn parse_signing_sdl(
     sdl: &str,
     ids: &gents_protocol::schemas::HomePolicyIds,
 ) -> query::error::Result<Vec<::schema::CollectionVersion>> {
-    if let Ok(schemas) = query::parse_sdl(sdl) {
-        return Ok(schemas);
+    Ok(parse_signing_sdl_arc(sdl, ids)?.to_vec())
+}
+
+pub(crate) fn parse_signing_sdl_arc(
+    sdl: &str,
+    ids: &gents_protocol::schemas::HomePolicyIds,
+) -> query::error::Result<std::sync::Arc<[::schema::CollectionVersion]>> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    const MAX_CACHED_BUNDLED_SCHEMAS: usize = 512;
+    type CacheKey = (String, gents_protocol::schemas::HomePolicyIds);
+    type CacheMap = rapidhash::RapidHashMap<CacheKey, Arc<[::schema::CollectionVersion]>>;
+    static CACHE: OnceLock<Mutex<CacheMap>> = OnceLock::new();
+
+    let key = (sdl.to_owned(), ids.clone());
+    let cache = CACHE.get_or_init(|| Mutex::new(rapidhash::RapidHashMap::default()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&key) {
+            return Ok(Arc::clone(hit));
+        }
     }
 
-    let known_collections =
-        query::parse_sdl(&ids.render(&gents_protocol::schemas::ALL.join("\n")))?
-            .into_iter()
-            .map(|schema| (schema.name.to_string(), schema.collection_id))
-            .collect();
-    query::parse_sdl_with_known_collections(sdl, known_collections)
+    let parsed: Arc<[::schema::CollectionVersion]> = parse_signing_sdl_uncached(sdl, ids)?.into();
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() < MAX_CACHED_BUNDLED_SCHEMAS {
+            guard.insert(key, Arc::clone(&parsed));
+        }
+    }
+    Ok(parsed)
+}
+
+fn parse_signing_sdl_uncached(
+    sdl: &str,
+    ids: &gents_protocol::schemas::HomePolicyIds,
+) -> query::error::Result<Vec<::schema::CollectionVersion>> {
+    match query::parse_sdl(sdl) {
+        Ok(schemas) => Ok(schemas),
+        Err(_) => {
+            let known_collections =
+                query::parse_sdl(&ids.render(&gents_protocol::schemas::ALL.join("\n")))?
+                    .into_iter()
+                    .map(|schema| (schema.name.to_string(), schema.collection_id))
+                    .collect();
+            query::parse_sdl_with_known_collections(sdl, known_collections)
+        }
+    }
 }
 
 /// The signing graph uses the version the exact SDL registers in a home whose
@@ -267,6 +302,18 @@ pub(super) fn signing_schema(
     one_signing_schema(parse_signing_sdl(&ids.render(sdl), ids)?, collection)
 }
 
+fn signing_schema_arc(
+    sdl: &str,
+    collection: &str,
+    ids: &gents_protocol::schemas::HomePolicyIds,
+) -> Result<std::sync::Arc<[::schema::CollectionVersion]>> {
+    let schemas = parse_signing_sdl_arc(&ids.render(sdl), ids)?;
+    if schemas.len() != 1 || schemas[0].name != collection {
+        return Err(ConfigClientError::ClientAgentTransportRequired);
+    }
+    Ok(schemas)
+}
+
 /// [`signing_schema`] of SDL that names its policies by their IDs, as a
 /// user's own schema does: only the bundled SDL names built-in policies by
 /// placeholder.
@@ -275,7 +322,7 @@ pub(super) fn written_signing_schema(
     collection: &str,
 ) -> Result<::schema::CollectionVersion> {
     one_signing_schema(
-        parse_signing_sdl(sdl, gents_protocol::schemas::HomePolicyIds::node_store())?,
+        parse_signing_sdl_uncached(sdl, gents_protocol::schemas::HomePolicyIds::node_store())?,
         collection,
     )
 }
@@ -399,10 +446,10 @@ async fn client_create_graph(
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
     tokio::task::spawn_blocking(move || {
-        let schema = signing_schema(&schema, &collection, ids)?;
+        let schemas = signing_schema_arc(&schema, &collection, ids)?;
         db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
-            &schema,
+            &schemas[0],
             &input,
             &signer,
         )
@@ -410,6 +457,136 @@ async fn client_create_graph(
     })
     .await
     .map_err(ConfigClientError::ClientAgentGraphJoin)?
+}
+
+fn client_sign_ws_url(endpoint: &GraphqlEndpoint) -> Result<String> {
+    let mut url =
+        reqwest::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
+            url: endpoint.url().to_owned(),
+            source,
+        })?;
+    let scheme = match url.scheme() {
+        "http" => "ws",
+        "https" => "wss",
+        _ => return Err(ConfigClientError::ClientAgentTransportRequired),
+    };
+    if !url.path().ends_with("/graphql") || url.set_scheme(scheme).is_err() {
+        return Err(ConfigClientError::ClientAgentTransportRequired);
+    }
+    url.set_path(&format!("{}/client-sign", url.path()));
+    Ok(url.into())
+}
+
+async fn connect_client_sign_socket(
+    url: &str,
+    authorization: &str,
+) -> Result<
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+> {
+    let request = defra_http::client_signed_create::websocket_request(url, authorization)
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
+    let (socket, _) = tokio_tungstenite::connect_async_with_config(
+        request,
+        Some(defra_http::client_signed_create::websocket_config()),
+        false,
+    )
+    .await
+    .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
+    Ok(socket)
+}
+
+/// Execute a batch of client-signed creates within `txn_id`. Signs all block
+/// graphs in a single blocking pass with one cached schema lookup and one
+/// authorization resolution, then executes statements sequentially on `txn_id`
+/// while pre-connecting the next WebSocket handshake concurrently.
+pub(super) async fn execute_batch(
+    endpoint: &GraphqlEndpoint,
+    txn_id: &str,
+    single_mutation: &str,
+    inputs: Vec<Value>,
+    schema: String,
+    collection: String,
+) -> Result<Vec<Value>> {
+    if inputs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let signer = client_signer(endpoint)?;
+    let ids = endpoint.home_policy_ids().await?;
+    let ws_url = client_sign_ws_url(endpoint)?;
+    let authorization = endpoint
+        .runtime_authorization()
+        .await?
+        .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
+
+    let signed_items = tokio::task::spawn_blocking(move || {
+        let schemas = signing_schema_arc(&schema, &collection, ids)?;
+        let crdts = storage::Crdts::default();
+        let mut items = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            let graph = db::block::builder::ClientCreateSignatures::from_input(
+                &crdts,
+                &schemas[0],
+                &input,
+                &signer,
+            )
+            .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))?;
+            items.push((input, graph));
+        }
+        Ok::<_, ConfigClientError>(items)
+    })
+    .await
+    .map_err(ConfigClientError::ClientAgentGraphJoin)??;
+
+    let mut responses = Vec::with_capacity(signed_items.len());
+    let mut prefetched_socket: Option<
+        Result<
+            tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+        >,
+    > = None;
+
+    let total = signed_items.len();
+    for (idx, (input, mut graph)) in signed_items.into_iter().enumerate() {
+        let socket = match prefetched_socket.take() {
+            Some(Ok(socket)) => socket,
+            Some(Err(_)) | None => tokio::time::timeout(
+                Duration::from_secs(90),
+                connect_client_sign_socket(&ws_url, &authorization),
+            )
+            .await
+            .map_err(ConfigClientError::ClientAgentTimeout)??,
+        };
+
+        let query = query::QueryRequest::new(single_mutation)
+            .with_variables(serde_json::json!({ "input": input }));
+        let exec_fut = tokio::time::timeout(Duration::from_secs(90), async {
+            defra_http::client_signed_create::execute_with_socket(
+                socket,
+                query,
+                Some(txn_id),
+                &mut graph,
+            )
+            .await
+            .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
+        });
+
+        let response = if idx + 1 < total {
+            let next_connect_fut = connect_client_sign_socket(&ws_url, &authorization);
+            let (exec_res, next_res) = tokio::join!(exec_fut, next_connect_fut);
+            prefetched_socket = Some(next_res);
+            exec_res.map_err(ConfigClientError::ClientAgentTimeout)??
+        } else {
+            exec_fut
+                .await
+                .map_err(ConfigClientError::ClientAgentTimeout)??
+        };
+        responses.push(graphql::validate_txn_response(serde_json::to_value(
+            response,
+        )?)?);
+    }
+
+    Ok(responses)
 }
 
 impl super::ConfigAccess {

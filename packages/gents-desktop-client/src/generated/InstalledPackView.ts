@@ -13,4 +13,12 @@ description?: string,
 /**
  * The registry account that published it.
  */
-owner?: string, };
+owner?: string,
+/**
+ * The pack's source repository.
+ */
+repository?: string,
+/**
+ * The pack's documentation or landing page.
+ */
+homepage?: string, };

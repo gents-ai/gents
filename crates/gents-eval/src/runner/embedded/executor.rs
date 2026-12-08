@@ -52,6 +52,8 @@ pub struct EmbeddedExecutor {
     pub runs_dir: PathBuf,
     runtime: tokio::runtime::Handle,
     provisioned: Mutex<RapidHashMap<String, Provisioned>>,
+    trial_workspace: Option<PathBuf>,
+    claimed_workspace_override: Mutex<Option<String>>,
     evaluator: Option<(
         Arc<dyn gents_store::identity::NodeIdentity>,
         gents_store::config_client::ClientSigningCapability,
@@ -63,6 +65,7 @@ pub struct EmbeddedExecutor {
 struct Provisioned {
     home: EmbeddedHome,
     locator: TrialLocator,
+    workspace: PathBuf,
 }
 
 impl EmbeddedExecutor {
@@ -77,6 +80,8 @@ impl EmbeddedExecutor {
             runs_dir,
             runtime,
             provisioned: Mutex::new(RapidHashMap::new()),
+            trial_workspace: None,
+            claimed_workspace_override: Mutex::new(None),
             evaluator: None,
             core_pack_archives: gents_core_packs::archives(),
             isolation: Isolation::Embedded,
@@ -99,6 +104,16 @@ impl EmbeddedExecutor {
         self
     }
 
+    /// Use `path` as the neutral workspace root for a single trial; any
+    /// subsequent trial in the same executor stays isolated under its own
+    /// `trial_dir/workspace`.
+    pub fn with_trial_workspace(mut self, path: PathBuf) -> Self {
+        if !path.as_os_str().is_empty() {
+            self.trial_workspace = Some(path);
+        }
+        self
+    }
+
     pub fn with_evaluator_identity(
         mut self,
         identity: Arc<dyn gents_store::identity::NodeIdentity>,
@@ -117,7 +132,7 @@ impl EmbeddedExecutor {
         if let Some((evaluator, capability)) = &self.evaluator {
             home.set_evaluator(evaluator.clone(), capability.clone());
         }
-        let workspace = workspace_dir(&spec.trial_dir);
+        let workspace = self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
         if let Err(error) = std::fs::create_dir_all(&workspace) {
             close(home).await;
             return Err(error).with_context(|| format!("creating {}", workspace.display()));
@@ -137,6 +152,7 @@ impl EmbeddedExecutor {
             Provisioned {
                 home,
                 locator: locator.clone(),
+                workspace,
             },
         );
         if let Some(replaced) = replaced {
@@ -174,6 +190,7 @@ impl EmbeddedExecutor {
         cancel: CancellationToken,
         home: EmbeddedHome,
         locator: TrialLocator,
+        workspace: PathBuf,
     ) -> TrialEvidence {
         let (spec, fixture) = match harnessed(spec).await {
             Ok(harnessed) => harnessed,
@@ -183,7 +200,6 @@ impl EmbeddedExecutor {
             }
         };
         let spec = &spec;
-        let workspace = workspace_dir(&spec.trial_dir);
         let agent_did = match install(spec, &home, &workspace, self.core_pack_archives).await {
             Ok(agent_did) => agent_did,
             Err(error) => {
@@ -303,7 +319,7 @@ pub async fn install_subject_for_tests(
     let capability = evaluator.client_signing_capability()?;
     home.set_evaluator(evaluator, capability);
     let trial_dir = home.path().join("trial");
-    let workspace = workspace_dir(&trial_dir);
+    let workspace = trial_dir.join("workspace");
     std::fs::create_dir_all(&workspace)?;
     let spec = TrialSpec {
         trial_id: "subject".to_owned(),
@@ -366,6 +382,7 @@ fn trial_denied_read_paths(runs_dir: &Path, trial_dir: &Path) -> Vec<PathBuf> {
         PathBuf::from("/slot"),
         PathBuf::from("/overrides"),
         PathBuf::from("/launcher"),
+        PathBuf::from("/etc/gents/eval-container"),
     ];
     if let Some(run_dir) = trial_dir.parent().and_then(Path::parent) {
         for name in [
@@ -544,14 +561,19 @@ impl TrialExecutor for EmbeddedExecutor {
 
     async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
         let taken = self.provisioned().remove(&spec.trial_id);
-        let Some(Provisioned { home, locator }) = taken else {
+        let Some(Provisioned {
+            home,
+            locator,
+            workspace,
+        }) = taken
+        else {
             tracing::warn!(
                 trial_id = %spec.trial_id,
                 "eval trial was never provisioned; no home to run it in"
             );
             return TrialEvidence::infrastructure(unprovisioned());
         };
-        self.run(spec, cancel, home, locator).await
+        self.run(spec, cancel, home, locator, workspace).await
     }
 
     async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
@@ -564,7 +586,7 @@ impl TrialExecutor for EmbeddedExecutor {
             }
         };
         let dir = trial_dir.join("home");
-        let workspace = workspace_dir(&trial_dir);
+        let workspace = trial_dir.join("workspace");
         let mut home = match opened(&self.runtime, move || async move {
             EmbeddedHome::open_retained(&dir).await
         })
@@ -716,8 +738,31 @@ async fn close(home: EmbeddedHome) {
     }
 }
 
-fn workspace_dir(trial_dir: &Path) -> PathBuf {
-    trial_dir.join("workspace")
+impl EmbeddedExecutor {
+    fn workspace_dir_for_trial(&self, trial_id: &str, trial_dir: &Path) -> PathBuf {
+        if let Some(override_dir) = &self.trial_workspace {
+            let mut claimed = self
+                .claimed_workspace_override
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match claimed.as_deref() {
+                None => {
+                    *claimed = Some(trial_id.to_owned());
+                    return override_dir.clone();
+                }
+                Some(owner) if owner == trial_id => return override_dir.clone(),
+                Some(owner) => {
+                    tracing::warn!(
+                        trial_id = %trial_id,
+                        owner = %owner,
+                        override_dir = %override_dir.display(),
+                        "trial workspace override is already claimed by another trial; isolating under trial_dir"
+                    );
+                }
+            }
+        }
+        trial_dir.join("workspace")
+    }
 }
 
 fn unprovisioned() -> TrialLocator {

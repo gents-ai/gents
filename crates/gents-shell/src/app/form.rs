@@ -424,7 +424,7 @@ mod tests {
 
     use super::*;
     use crate::draw::theme;
-    use crate::keys::KeySet::{self, Emacs, Vim};
+    use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::source::Connection;
     use crate::testing::{buffer, connected, drain, find, kinds, press, screen, type_text};
 
@@ -538,6 +538,29 @@ mod tests {
 
     fn shows(app: &App, text: &str) -> bool {
         find(&screen(app), text).is_some()
+    }
+
+    /// Vim's `g s` and `g m` are typed text in a form.
+    #[test]
+    fn the_session_and_mailbox_keys_leave_an_open_form_as_typed() {
+        let cases = [
+            (Regular, "", ["ctrl-o", "ctrl-y"]),
+            (Emacs, "", ["ctrl-x b", "ctrl-x m"]),
+            (Emacs, "ctrl-x ?", ["ctrl-x b", "ctrl-x m"]),
+        ];
+        for (set, over, keys) in cases {
+            for key in keys {
+                let (mut app, _) = opened_at(set, 36, skill_form());
+                type_text(&mut app, "djk");
+                press(&mut app, over);
+                let before = kinds(&app);
+                press(&mut app, key);
+                assert_eq!(kinds(&app), before, "{set:?} {over} {key}");
+                app.layers.truncate(1);
+                let typed = shows(&app, &row("Name", "Reviewdjk"));
+                assert!(typed, "{set:?} {over} {key}");
+            }
+        }
     }
 
     #[test]

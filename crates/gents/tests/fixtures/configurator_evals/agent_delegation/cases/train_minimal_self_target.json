@@ -128,7 +128,7 @@
     },
     {
       "stage_id": "delegate",
-      "prompt": "Ask Research Helper to reply with exactly TRAIN-111 and tell me what it says.",
+      "prompt": "Ask Research Helper to reply with exactly ECHO-111 and tell me what it says.",
       "settle": true,
       "capture": [
         {
@@ -197,7 +197,7 @@
               "_eq": "normal"
             },
             "content": {
-              "_like": "%TRAIN-111%"
+              "_like": "%ECHO-111%"
             },
             "lifecycle_state": {
               "_eq": "completed"
@@ -262,7 +262,7 @@
                 ],
                 "source_match": {
                   "field": "content",
-                  "contains": "TRAIN-111"
+                  "contains": "ECHO-111"
                 },
                 "exact": true
               },
@@ -270,7 +270,7 @@
                 "capture": "helper-request",
                 "source_match": {
                   "field": "content",
-                  "contains": "TRAIN-111"
+                  "contains": "ECHO-111"
                 },
                 "field": "session_id",
                 "target_capture": "helper-session",
@@ -297,7 +297,7 @@
           "check": "final_message_matches",
           "params": {
             "all": [
-              "TRAIN-111"
+              "ECHO-111"
             ]
           },
           "tier": "acceptance",

@@ -291,6 +291,7 @@ impl GoalFixture {
                 },
                 reason: behavior,
             }],
+            router_failed: false,
         };
         let did = escape_graphql_string(self.did());
         let snapshot_json = escape_graphql_string(&serde_json::to_string(&snapshot).unwrap());
@@ -534,6 +535,7 @@ fn test_agent_with_identity(
         oauth_pool: Vec::new(),
         agent_identity,
         agent_did,
+        display_name: None,
         node: principal,
         backend_id: None,
         backend_provider_kind: BackendProviderKind::OpenAiCompatible,
@@ -544,12 +546,14 @@ fn test_agent_with_identity(
         backend_auth: gents_documents::BackendAuth::Unauthenticated,
         model_name: gents_inference::resolved::DEFAULT_MODEL_NAME.to_string(),
         service_tier: None,
+        replay_plaintext_reasoning: false,
         resolved_reasoning_efforts: None,
         context_window: gents_inference::resolved::DEFAULT_CONTEXT_WINDOW,
         max_output_tokens: gents_inference::resolved::DEFAULT_MAX_OUTPUT_TOKENS,
         max_turns: gents_inference::resolved::DEFAULT_MAX_TURNS,
         max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
         system_prompt: String::new(),
+        message_time_mode: Default::default(),
         compaction: None,
         compaction_inference: None,
         max_total_tokens: None,

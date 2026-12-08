@@ -59,6 +59,24 @@ fn reference_allowed_by_publication(
             }
         }
         MessagePublication::Fork { .. } => true,
+        MessagePublication::ExternalImport { source, native_id } => {
+            let expected_coord = format!("import:{}", message.session_id);
+            let expected_key_prefix = format!("ext:{source}:{native_id}:");
+            closing.segment.node_did == message.node_did
+                && closing.segment.session_id == message.session_id
+                && closing.segment.requester_did == message.requester_did
+                && closing.segment.request_doc_id == expected_coord
+                && matches!(
+                    (&closing.segment.source, &closing.segment.writer),
+                    (
+                        OutputSource::Authored { key },
+                        OutputWriter::RequestExecution {
+                            execution_generation,
+                        },
+                    ) if key.starts_with(&expected_key_prefix)
+                        && execution_generation == &expected_coord
+                )
+        }
     }
 }
 
@@ -162,6 +180,13 @@ pub(super) fn validate_native_shape(
             if message.request_doc_id.is_some() || origin_message_doc_id.is_empty() {
                 return Err(ReconstructionError::InvalidStructure {
                     detail: "invalid fork provenance".to_owned(),
+                });
+            }
+        }
+        MessagePublication::ExternalImport { source, native_id } => {
+            if message.request_doc_id.is_some() || source.is_empty() || native_id.is_empty() {
+                return Err(ReconstructionError::InvalidStructure {
+                    detail: "invalid external import provenance".to_owned(),
                 });
             }
         }

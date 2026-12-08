@@ -333,7 +333,7 @@ async fn enrolled_desktop_saves_agent_with_on_prem_profile() -> Result<()> {
     core.save_agent(&agent_save, None).await?;
 
     let binding_components = core.provision_agent_identity(node_did).await?;
-    let pack: gents_documents::PackConfig = serde_json::from_value(json!({
+    let pack: gents_documents::NodeExportConfig = serde_json::from_value(json!({
         "node": {"node_did": node_did},
         "contexts": [{
             "node_did": node_did,

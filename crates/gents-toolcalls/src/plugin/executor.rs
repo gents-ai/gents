@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -287,12 +286,17 @@ fn receipt_verdict(verdict: gents_pack::plugin::PluginVerdict) -> PluginExecutio
     }
 }
 
+#[derive(Default)]
+struct AdmittedCache {
+    entries: rapidhash::RapidHashMap<String, Arc<Admitted>>,
+    bytes: u64,
+}
+
 pub struct PluginExecutor {
     home: Option<PathBuf>,
     store: Option<store::StoreReadPin>,
     models: Option<Arc<dyn ModelResolver>>,
-    admitted: kovan_map::HopscotchMap<String, Arc<Admitted>>,
-    admitted_bytes: AtomicU64,
+    admitted: std::sync::Mutex<AdmittedCache>,
     services: super::service::Services,
     release: allowed::ReleaseDigests,
     clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
@@ -346,8 +350,7 @@ impl PluginExecutor {
             store: home.as_deref().map(store::StoreReadPin::capture),
             home,
             models: None,
-            admitted: kovan_map::HopscotchMap::new(),
-            admitted_bytes: AtomicU64::new(0),
+            admitted: std::sync::Mutex::new(AdmittedCache::default()),
             services: super::service::Services::default(),
             release: allowed::ReleaseDigests::embedded(),
             clock: Arc::new(std::time::Instant::now),
@@ -458,16 +461,28 @@ impl PluginExecutor {
             .as_deref()
             .ok_or_else(|| refuse("this runtime has no home".to_owned()))?;
         let user_home = allowed::user_home();
-        let resolved = allowed::resolve(requested, context.workdir, user_home.as_deref(), home)
-            .map_err(refuse)?;
-        if resolved.is_dir {
-            allowed::ensure_mount_safe(&resolved.target)
-                .map_err(|error| refuse(format!("{error:#}")))?;
-        } else if allowed::is_protected(&resolved.target) {
-            return Err(refuse(
-                "Runtime permission files cannot be shared with a plugin.".into(),
-            ));
-        }
+        let requested_owned = requested.to_owned();
+        let workdir_owned = context.workdir.map(Path::to_path_buf);
+        let user_home_owned = user_home.clone();
+        let home_owned = home.to_path_buf();
+        let resolved = tokio::task::spawn_blocking(move || -> Result<allowed::Resolved, String> {
+            let resolved = allowed::resolve(
+                &requested_owned,
+                workdir_owned.as_deref(),
+                user_home_owned.as_deref(),
+                &home_owned,
+            )?;
+            if resolved.is_dir {
+                allowed::ensure_mount_safe(&resolved.target)
+                    .map_err(|error| format!("{error:#}"))?;
+            } else if allowed::is_protected(&resolved.target) {
+                return Err("Runtime permission files cannot be shared with a plugin.".into());
+            }
+            Ok(resolved)
+        })
+        .await
+        .map_err(|error| refuse(format!("path resolution task failed: {error}")))?
+        .map_err(refuse)?;
         let host_context = gents_tools::runtime_context::host(call);
         let unrestricted_run = host_context.unrestricted_run;
         let approval_context = host_context.approval;
@@ -556,7 +571,9 @@ impl PluginExecutor {
             .map_err(|error| refuse(format!("{error:#}")))?
             .granted(resolved.folder())
             .is_some();
-        allowed::bind(&resolved, access, folder_allowed)
+        tokio::task::spawn_blocking(move || allowed::bind(&resolved, access, folder_allowed))
+            .await
+            .map_err(|error| refuse(format!("path binding task failed: {error}")))?
             .map(|bound| {
                 bound.with_consent(consent.map(|consent| {
                     Arc::new(consent) as Arc<dyn gents_pack::plugin::InvocationConsent>
@@ -974,7 +991,7 @@ impl PluginExecutor {
             if let Some(bound) = &bound {
                 bound.validate_invocation(&coordinate, &record.digest, &json_digest(&input))?;
             }
-            let admitted = self.admit(record)?;
+            let admitted = self.admit_async(record).await?;
             let budget = if record.declaration.imports_host_call() {
                 super::host_calls::budget_for_invocation(context, admitted.budget)
             } else { admitted.budget };
@@ -1027,6 +1044,36 @@ impl PluginExecutor {
                 calls.http.as_ref(),
                 calls.tools.is_some(),
             ));
+            if let Some(home) = self.home.as_deref() {
+                if let Some(bound) = &bound {
+                    let bound_path = bound.path().to_path_buf();
+                    let home_owned = home.to_path_buf();
+                    tokio::task::spawn_blocking(move || {
+                        allowed::reject_gents_home(
+                            &bound_path,
+                            &home_owned,
+                            &bound_path.display().to_string(),
+                        )
+                        .map_err(anyhow::Error::msg)
+                    })
+                    .await
+                    .context("plugin filesystem check task failed")??;
+                } else if !matches!(
+                    admitted.runner.manifold.fs,
+                    afterburner_core::manifold::FsAccess::None
+                ) {
+                    let manifold_check = admitted.runner.manifold.clone();
+                    let home_owned = home.to_path_buf();
+                    tokio::task::spawn_blocking(move || {
+                        gents_pack::plugin::check_fs_roots_outside_home(
+                            &manifold_check,
+                            &home_owned,
+                        )
+                    })
+                    .await
+                    .context("plugin filesystem check task failed")??;
+                }
+            }
             receipt.verdict = PluginExecutionVerdict::ExecutionError;
             let outcome = drive_with_calls(
                 &coordinate,
@@ -1064,7 +1111,7 @@ impl PluginExecutor {
         })
     }
 
-    fn admit(&self, record: &InstalledPlugin) -> Result<Arc<Admitted>> {
+    async fn admit_async(&self, record: &InstalledPlugin) -> Result<Arc<Admitted>> {
         record.check_interface()?;
         if let Some(admitted) = self.cached_admission(record) {
             return Ok(admitted);
@@ -1072,7 +1119,18 @@ impl PluginExecutor {
         let home = self
             .home
             .as_deref()
-            .context("this runtime has no plugin directory")?;
+            .context("this runtime has no plugin directory")?
+            .to_path_buf();
+        let record_owned = record.clone();
+        let admitted =
+            tokio::task::spawn_blocking(move || Self::compile_admitted(&home, &record_owned))
+                .await
+                .context("plugin admission task failed")??;
+        self.cache_admitted(record.digest.clone(), admitted.clone());
+        Ok(admitted)
+    }
+
+    fn compile_admitted(home: &Path, record: &InstalledPlugin) -> Result<Arc<Admitted>> {
         let digest_hex = record.digest.strip_prefix("sha256:").with_context(|| {
             format!("installed plugin digest {:?} is not sha256", record.digest)
         })?;
@@ -1106,38 +1164,47 @@ impl PluginExecutor {
             &record.install_variables,
             &record.ceiling(),
         )?;
-        let admitted = Arc::new(Admitted {
+        Ok(Arc::new(Admitted {
             granted: record.granted.clone(),
             declaration: record.declaration.clone(),
             install_variables: record.install_variables.clone(),
             runner: Arc::new(runner),
             budget,
             bytes: bytes.len() as u64,
-        });
-        let total = self
-            .admitted_bytes
-            .fetch_add(admitted.bytes, Ordering::Relaxed)
-            + admitted.bytes;
-        if total > ADMITTED_BYTES_BUDGET {
-            self.admitted.clear();
-            self.admitted_bytes.store(admitted.bytes, Ordering::Relaxed);
-        }
-        if let Some(previous) = self
+        }))
+    }
+
+    fn cache_admitted(&self, digest: String, admitted: Arc<Admitted>) {
+        let mut cache = self
             .admitted
-            .insert(record.digest.clone(), admitted.clone())
-        {
-            self.admitted_bytes
-                .fetch_sub(previous.bytes, Ordering::Relaxed);
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let next_bytes = cache.bytes.saturating_add(admitted.bytes);
+        if next_bytes > ADMITTED_BYTES_BUDGET {
+            cache.entries.clear();
+            cache.bytes = 0;
         }
-        Ok(admitted)
+        let added = admitted.bytes;
+        if let Some(previous) = cache.entries.insert(digest, admitted) {
+            cache.bytes = cache.bytes.saturating_sub(previous.bytes);
+        }
+        cache.bytes = cache.bytes.saturating_add(added);
     }
 
     fn cached_admission(&self, record: &InstalledPlugin) -> Option<Arc<Admitted>> {
-        self.admitted.get(&record.digest).filter(|admitted| {
-            admitted.granted == record.granted
-                && admitted.declaration == record.declaration
-                && admitted.install_variables == record.install_variables
-        })
+        let cache = self
+            .admitted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache
+            .entries
+            .get(&record.digest)
+            .filter(|admitted| {
+                admitted.granted == record.granted
+                    && admitted.declaration == record.declaration
+                    && admitted.install_variables == record.install_variables
+            })
+            .cloned()
     }
 
     #[cfg(test)]
@@ -1147,7 +1214,11 @@ impl PluginExecutor {
 
     #[cfg(test)]
     pub(crate) fn admitted_len(&self) -> usize {
-        self.admitted.len()
+        self.admitted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries
+            .len()
     }
 }
 

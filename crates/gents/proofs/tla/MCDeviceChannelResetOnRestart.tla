@@ -1,0 +1,3 @@
+---- MODULE MCDeviceChannelResetOnRestart ----
+EXTENDS DeviceChannel
+====

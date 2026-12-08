@@ -7,6 +7,11 @@ use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
+/// Lean `ClientWindowScope.startsUxWatch`.
+pub(crate) fn can_start(registered: bool, selected: bool) -> bool {
+    registered && selected
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct UxWatchRegistry {
     entries: Arc<Mutex<BTreeMap<String, BTreeMap<String, CancellationToken>>>>,
@@ -43,10 +48,12 @@ impl UxWatchRegistry {
 
     pub(crate) fn cancel_window(&self, window: &str) {
         let mut entries = self.entries.lock().expect("ux watch registry poisoned");
-        if let Some(window_entries) = entries.remove(window) {
-            for token in window_entries.into_values() {
-                token.cancel();
-            }
+        for token in entries
+            .remove(window)
+            .into_iter()
+            .flat_map(BTreeMap::into_values)
+        {
+            token.cancel();
         }
     }
 

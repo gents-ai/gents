@@ -3,7 +3,7 @@ use ratatui::layout::{Margin, Rect};
 use super::input::LineInput;
 use super::{App, Pane};
 use crate::keys::{Action, KeySet};
-use crate::layout::{left_boxes, sidebar_rows_area, Right};
+use crate::layout::{sidebar_rows_area, Right};
 use crate::sample::{SidebarRow, Tone};
 
 /// `start` and `end` count characters, not bytes or columns.
@@ -181,7 +181,7 @@ impl App {
                 .collect(),
             (Pane::Agent, _) => self
                 .pane_rows(pane)
-                .map_or(Vec::new(), |rows| texts(self.conversation_rows(rows.width))),
+                .map_or(Vec::new(), |rows| self.conversation_text(rows.width)),
         }
     }
 
@@ -190,7 +190,7 @@ impl App {
         match (pane, panes.right) {
             (Pane::Agent, _) => Some(self.conversation_rect(panes.agent)),
             (Pane::Sessions, _) => {
-                let (sessions, _) = left_boxes(panes.sessions?, self.mailbox.len());
+                let (sessions, _) = self.left_boxes(panes.sessions?);
                 Some(sessions.inner(Margin::new(1, 1)))
             }
             (Pane::Sidebar, Right::Sidebar(rect)) => Some(sidebar_rows_area(rect, self.view)),
@@ -219,6 +219,7 @@ mod tests {
     use crate::keys::KeyCtx;
     use crate::keys::KeySet::{Emacs, Vim};
     use crate::sample::View;
+    use crate::source::{Day, Session, SessionState};
     use crate::testing::{
         buffer, click_text, find, numbered, press, screen, session_row, type_text, with_right_pane,
         with_sample_session,
@@ -644,6 +645,34 @@ mod tests {
             app.tabs[app.active].session.as_deref(),
             Some("pack review notes")
         );
+    }
+
+    #[test]
+    fn a_match_on_a_wrapped_session_title_sits_on_its_line() {
+        let mut app = App::new(Vim, 200, 40);
+        app.sessions.push(Session {
+            id: "long".to_string(),
+            agent: "Engineer".to_string(),
+            name: "Investigate why the login redirect fails on mobile Safari".to_string(),
+            tab: "long".to_string(),
+            day: Day::Today,
+            state: SessionState::Idle,
+        });
+        press(&mut app, "esc ctrl-w h /");
+        type_text(&mut app, "mobile");
+        let s = screen(&app);
+        let (first, _) = find(&s, "Investigate why the login redirect").expect("the first line");
+        let (rest, x) = find(&s, "fails on mobile Safari").expect("the continuation");
+        assert_eq!(rest, first + 1);
+        let buf = buffer(&app);
+        for offset in 9..15 {
+            assert_eq!(buf[(x + offset, rest)].bg, theme::MATCH, "column {offset}");
+        }
+        assert_ne!(buf[(x + 8, rest)].bg, theme::MATCH);
+        assert_ne!(buf[(x + 15, rest)].bg, theme::MATCH);
+        for column in 1..41 {
+            assert_ne!(buf[(column, first)].bg, theme::MATCH, "first line {column}");
+        }
     }
 
     #[test]

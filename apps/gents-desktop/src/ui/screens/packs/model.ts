@@ -17,29 +17,54 @@ import {
 } from "../agent/packContents";
 
 type PackApi = {
-  listInstalledPacks: () => Promise<{ packs: InstalledPack[] }>;
+  listInstalledPacks: (nodeDid?: string) => Promise<{ packs: InstalledPack[] }>;
   packInfo: (pack: string) => Promise<PackInfo>;
 };
 
-/* What the desktop's own node has installed, read once and shared by the
-   page and search. A failed read is not an empty one. */
-const installed = createStore<{
+export type InstalledPackList = {
   packs: InstalledPack[] | null;
   unread: string | null;
-  /* the registry's word on each pack, read once a pack is shown */
-  info: Record<string, PackInfo | "unread">;
-}>(() => ({ packs: null, unread: null, info: {} }));
+};
 
-export async function readInstalledPacks(api: PackApi) {
+const UNREAD_PACKS: InstalledPackList = { packs: null, unread: null };
+const remoteReads = new Map<string, symbol>();
+
+const installed = createStore<
+  InstalledPackList & {
+    byNode: Record<string, InstalledPackList>;
+    info: Record<string, PackInfo | "unread">;
+  }
+>(() => ({ ...UNREAD_PACKS, byNode: {}, info: {} }));
+
+export async function readInstalledPacks(api: PackApi, nodeDid?: string) {
+  const read = Symbol();
+  if (nodeDid) remoteReads.set(nodeDid, read);
+  let result: InstalledPackList;
   try {
-    const report = await api.listInstalledPacks();
-    installed.setState({ packs: report.packs, unread: null });
+    const report = await api.listInstalledPacks(nodeDid);
+    result = { packs: report.packs, unread: null };
   } catch (error) {
-    installed.setState({ packs: [], unread: errorText(error) });
+    result = { packs: [], unread: errorText(error) };
+  }
+  if (nodeDid) {
+    if (remoteReads.get(nodeDid) !== read) return;
+    remoteReads.delete(nodeDid);
+    installed.setState((s) => ({ byNode: { ...s.byNode, [nodeDid]: result } }));
+  } else {
+    installed.setState(result);
   }
 }
 
 export const useInstalledPacks = () => useStore(installed);
+export const useNodeInstalledPacks = (nodeDid: string | undefined) =>
+  useStore(
+    installed,
+    useShallow((s) =>
+      nodeDid
+        ? (s.byNode[nodeDid] ?? UNREAD_PACKS)
+        : { packs: s.packs, unread: s.unread },
+    ),
+  );
 
 /* the registry account this device is signed in as: undefined until read,
    null when signed out or unreadable */
@@ -70,6 +95,15 @@ export function publisherOf(
   const owner = text(info.owner);
   if (!owner) return null;
   return { name: owner, yours: Boolean(me) && owner === me };
+}
+
+export function publisherBadge(
+  info: PackInfo | "unread" | undefined,
+  me: string | null | undefined,
+): string | null {
+  const publisher = publisherOf(info, me);
+  if (!publisher || !me) return null;
+  return publisher.yours ? "Yours" : `By ${publisher.name}`;
 }
 
 type PacksView = "installed" | "registry";
@@ -153,7 +187,8 @@ export const keepPackPlace = (place: string, patch: Partial<PackPlace>) =>
   }));
 
 export function resetInstalledPacks() {
-  installed.setState({ packs: null, unread: null, info: {} }, true);
+  remoteReads.clear();
+  installed.setState({ ...UNREAD_PACKS, byNode: {}, info: {} }, true);
   account.setState({ username: undefined });
   listView.setState({ registry: null, scroll: { installed: 0, registry: 0 } });
   packPlaces.setState({}, true);
@@ -204,22 +239,13 @@ export function versionsOf(info: PackInfo | undefined): PackVersion[] {
     .reverse();
 }
 
-/** A pack's UI plugins, and the pages they draw. */
+/** The pages a pack installed, as this window lists them. */
 export function pluginsOf(
   records: Readonly<Record<string, UxPluginRecord>>,
   pack: string,
 ): UxPluginRecord[] {
   return Object.values(records)
-    .filter((r) => r.door === "pack" && r.pack === pack)
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** plugins loaded from the home folder rather than from a pack */
-export function localPlugins(
-  records: Readonly<Record<string, UxPluginRecord>>,
-): UxPluginRecord[] {
-  return Object.values(records)
-    .filter((r) => r.door === "dev")
+    .filter((r) => r.pack === pack)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

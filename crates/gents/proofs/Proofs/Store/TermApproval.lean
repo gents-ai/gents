@@ -1,0 +1,103 @@
+/-! Who approves a switch of a shared home's active device, and what follows
+when a device refuses its approval. vera.rs certifies a term change by two
+devices its state lists, or by the deployment's operators, the account key.
+The interleaving of the devices' approvals is `tla/TermApproval.tla`. -/
+
+namespace TermApproval
+
+/-- Who approves a term change. -/
+inductive Approvers where
+  /-- This device and another listed one, each with its transport key. -/
+  | devices
+  /-- The account key, the deployment's only operator. -/
+  | account
+  deriving DecidableEq, Repr
+
+/-- Decision (owner): devices alone approve a term change while another
+device the state lists is at hand to approve it with this one; with one
+device left, the account key approves it.
+External premise: vera.rs certifies a change by two listed devices
+(`TERM_DEVICE_APPROVALS`) or by the operator policy. -/
+def approvers (anotherAtHand : Bool) : Approvers :=
+  if anotherAtHand then .devices else .account
+
+theorem two_devices_approve_alone : approvers true = .devices := rfl
+
+theorem the_last_device_needs_the_account : approvers false = .account := rfl
+
+/-- Why a device did not approve a change. -/
+inductive Refusal where
+  /-- It approved another change for the term, or a change for a later term:
+  it approves one change per term. -/
+  | approvedOther
+  /-- Any other reason: the change is not one it stands behind now. -/
+  | other
+  deriving DecidableEq, Repr
+
+inductive Next where
+  /-- Certify the same switch in the term after the one the device approved,
+  by the account key: the outgoing device approves only the change it
+  announced, so no second device approval of a later term is to be had. -/
+  | nextTermByAccount
+  /-- Give the switch up: the outgoing device proposes again. -/
+  | resume
+  deriving DecidableEq, Repr
+
+/-- Decision: a device that approved another change for the term never
+approves this one, so asking again in the same term never certifies the
+switch; it moves to the next term when the account key is at hand, and is
+given up otherwise, as is a switch refused for any other reason.
+External premise: vera.rs refuses another change for a term a device
+approved, accepts a certificate of any later term, and a handover whose
+certificate was never issued is undone by resuming. -/
+def afterRefusal : Refusal → (accountHeld : Bool) → Next
+  | .approvedOther, true => .nextTermByAccount
+  | .approvedOther, false => .resume
+  | .other, _ => .resume
+
+theorem a_refused_term_is_never_asked_again (refusal : Refusal) (held : Bool) :
+    afterRefusal refusal held = .nextTermByAccount → refusal = .approvedOther := by
+  cases refusal <;> cases held <;> simp [afterRefusal]
+
+/-- Decision (owner): the term the account key approves after a peer refused
+`proposed` having already approved `approved` for a term at or above it. The
+new term is strictly greater than both `proposed` and `approved`, unless the
+term counter is already at `maxTerm` (exhausted). -/
+def nextAccountTerm (proposed : Nat) (approved : Option Nat) (maxTerm : Nat) : Option Nat :=
+  let base := match approved with
+    | none => proposed
+    | some a => max proposed a
+  if base < maxTerm then some (base + 1) else none
+
+theorem next_account_term_exceeds_proposed (proposed maxTerm next : Nat) (approved : Option Nat)
+    (h : nextAccountTerm proposed approved maxTerm = some next) :
+    proposed < next := by
+  unfold nextAccountTerm at h
+  cases approved with
+  | none =>
+    split at h <;> simp_all
+    omega
+  | some a =>
+    split at h <;> simp_all
+    omega
+
+theorem next_account_term_exceeds_approved (proposed approved maxTerm next : Nat)
+    (h : nextAccountTerm proposed (some approved) maxTerm = some next) :
+    approved < next := by
+  unfold nextAccountTerm at h
+  split at h <;> simp_all
+  omega
+
+theorem next_account_term_none_at_max (proposed maxTerm : Nat) (approved : Option Nat)
+    (h : maxTerm ≤ proposed) :
+    nextAccountTerm proposed approved maxTerm = none := by
+  unfold nextAccountTerm
+  cases approved with
+  | none =>
+    have : ¬ proposed < maxTerm := Nat.not_lt.mpr h
+    simp [this]
+  | some a =>
+    have : ¬ max proposed a < maxTerm := by omega
+    simp [this]
+
+end TermApproval

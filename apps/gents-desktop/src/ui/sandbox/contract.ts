@@ -92,7 +92,9 @@ export interface UxDataSurfaceDecl {
     The shell fills the plugin and the node; the plugin names a surface, a
     tool and the tool's arguments. */
 export interface UxData {
-  /** The host can reject calls when the selected runtime has changed. */
+  /** The node this app's data calls reach. */
+  readonly nodeDid?: string | null;
+  /** The host can reject calls when the data node has changed. */
   readonly supportsExpectedNode?: boolean;
   /** run one declared tool: `args` are the tool's own (`fields`, `limit`,
       filter values, `field_page` for a long string; a create's or an upsert's
@@ -161,8 +163,6 @@ export interface UxContext {
     listener: EventListenerOrEventListenerObject,
     options?: AddEventListenerOptions | boolean,
   ) => () => void;
-  /** one of this pack's .afb plugins by name; rejects for a plugin outside a pack */
-  plugin: (name: string, input: unknown) => Promise<unknown>;
   /** see UxShell.send */
   send: (content: string) => Promise<void>;
 

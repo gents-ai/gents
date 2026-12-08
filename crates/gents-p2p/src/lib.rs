@@ -2,6 +2,9 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/P2P/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
+#[cfg(feature = "vera")]
+pub mod device_channel;
+pub mod device_hub;
 pub mod directory_projection;
 pub mod node_access;
 pub mod operations;

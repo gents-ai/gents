@@ -340,3 +340,64 @@ fn turn_zero_preamble_is_byte_identical_when_hidden_tools_change() {
         assert!(!empty.contains(hidden), "leaked hidden tool {hidden}");
     }
 }
+
+#[test]
+fn identity_preamble_matches_lean_model() {
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum DisplayNameKind {
+        Absent,
+        Did,
+        Human,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+    #[serde(rename_all = "snake_case")]
+    enum IdentityPreamble {
+        DisplayName,
+        NeutralFallback,
+        Omit,
+    }
+
+    gents_lean_vocab::families::prompt_assembly_request_context_identity_preamble::replay(
+        |case: &gents_lean_vocab::families::prompt_assembly_request_context_identity_preamble::Input<
+            DisplayNameKind,
+        >| {
+            let system_prompts: &[&str] = if case.has_system_prompt {
+                &["Custom prompt."]
+            } else {
+                &["", "   ", super::TITLE_GENERATION_SUFFIX]
+            };
+            let names: &[&str] = match case.display_name {
+                DisplayNameKind::Absent => &["", "   "],
+                DisplayNameKind::Did => &["did:key:z6MkExample", "  did:web:example.com  "],
+                DisplayNameKind::Human => &["Research Helper", "  Research Helper  "],
+            };
+            let mut observed = None;
+            for system_prompt in system_prompts {
+                for name in names {
+                    let preamble =
+                        build_preamble_with_targets(system_prompt, name, &["bash"], false, &[]);
+                    assert!(
+                        !preamble.contains("did:key:z6MkExample")
+                            && !preamble.contains("did:web:example.com"),
+                        "system preamble must never inject raw DIDs: {preamble}"
+                    );
+                    let line = if preamble.contains("You are Research Helper.") {
+                        IdentityPreamble::DisplayName
+                    } else if preamble.contains("You are a helpful assistant.") {
+                        IdentityPreamble::NeutralFallback
+                    } else {
+                        IdentityPreamble::Omit
+                    };
+                    if let Some(previous) = observed {
+                        assert_eq!(previous, line, "prompt={system_prompt:?} name={name:?}");
+                    } else {
+                        observed = Some(line);
+                    }
+                }
+            }
+            observed.expect("each Lean case exercises at least one input")
+        },
+    );
+}

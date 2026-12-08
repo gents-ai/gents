@@ -165,8 +165,10 @@ PACKAGE_FEATURES = {
 # build beside the package's or the archive's, never by enabling it there.
 VERA_TESTS = {
     "gents-store": (("--lib",), "local::document_acp::"),
+    "gents-p2p": (("--lib",), "device_channel::"),
     "gents-tools": (("--lib",), "surface::source_policy::embedded_vera_tests::"),
     "gents-toolcalls": (("--lib",), "call::lifecycle::recovery::vera_tests::"),
+    "gents": (("--test", "e2e_triggers"), "sealed_pairing_p2p_e2e::"),
     "gents-cli": (("--test", "integration"), "cli_runtime::cli_home_document_access::"),
 }
 
@@ -216,11 +218,20 @@ CONTRACT_PATHS = (
     ".github/scripts/check-canonical-output-map.py", ".github/scripts/test-canonical-output-map.py",
 )
 TS_PATHS = (
-    "apps/", "packages/", "package.json", "package-lock.json", "scripts/check-desktop-package-boundaries.mjs",
+    "apps/", "packages/", "package.json", "package-lock.json", ".oxlintrc.json",
+    "scripts/check-desktop-package-boundaries.mjs",
     "scripts/clean-desktop-package-dist.mjs", "scripts/pack-desktop-packages.sh",
     "scripts/packed-desktop-consumer/", ".github/scripts/install-browser-deps.sh",
+    "core-packs/pack_builder/manifest.json", "core-packs/web/manifest.json",
+    "core-packs/dynamic_workflows/manifest.json", "core-packs/charts/manifest.json",
+    "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
+    "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
-CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/")
+# The starter bundle manifest: the Makefile builds the packs it lists,
+# gents-core-packs compiles it in and the lockstep check in ts-packages holds
+# it to the core-pack directories, so it is an input of all three.
+STARTER_BUNDLE = "release/starter-bundle.json"
+CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE)
 NOTARY_PATHS = (
     ".github/scripts/notarize-staged-artifact.sh",
     ".github/scripts/notary_json.py",
@@ -231,6 +242,10 @@ NOTARY_PATHS = (
     ".github/scripts/test-release-signing-mode.py",
     ".github/workflows/release-macos.yml",
 )
+VERSION_CARRIER_FILES = (
+    "apps/gents-desktop/src-tauri/tauri.conf.json",
+    "apps/fixture-host/src-tauri/tauri.conf.json",
+)
 # Checked by the hosted control jobs, which run on every pull request.
 CONTROL_PATHS = (".github/", "scripts/")
 INERT_PATHS = ("docs/", "release/", "LICENSE", ".gitignore", ".gitattributes", ".gate/")
@@ -238,6 +253,7 @@ INERT_PATHS = ("docs/", "release/", "LICENSE", ".gitignore", ".gitattributes", "
 TS_JOBS = {
     "ts-packages": [
         "npm run check:package-boundaries",
+        "npm run test:version-lockstep",
         "npm run build:packages",
         "npm run test --workspace @source-inc/gents-desktop-client",
         "npm run test --workspace @source-inc/gents-desktop-ui",
@@ -249,6 +265,7 @@ TS_JOBS = {
     "ts-unit": [
         "npm run build:packages",
         "npm --prefix apps/gents-desktop run format:check",
+        "npm run lint",
         "npm --prefix apps/gents-desktop run typecheck",
         "npm --prefix apps/gents-desktop run build",
         "npm --prefix apps/gents-desktop test",
@@ -397,8 +414,12 @@ def classify(path, members):
         return tags | {"proofs"}
     if under(path, CONTRACT_PATHS):
         return tags | {"contract"}
-    owner = crate_of(path, members)
+    owner = "gents-core-packs" if path == STARTER_BUNDLE else crate_of(path, members)
     if owner:
+        # Q271 A: these carry the product version, which the lockstep check
+        # reads in ts-packages, so they also select it.
+        if path in VERSION_CARRIER_FILES or path == STARTER_BUNDLE:
+            return tags | {f"crate:{owner}", "ts"}
         return tags | {f"crate:{owner}"}
     if under(path, TS_PATHS):
         return tags | {"ts"}
@@ -772,8 +793,9 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The live suites (`live-e2e`) run after merge; lint them when they or a
     # crate they use changed.
     live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built]
-    # The CLI's `vera` feature check, wherever the Vera tests run.
-    lint_vera = "gents-cli" in built
+    # The `vera` feature checks of the CLI, wherever the Vera tests run, and of
+    # the desktop bridge, whose shared-home recovery only that feature builds.
+    lint_vera = bool({"gents-cli", "gents-desktop-bridge"} & built)
     jobs = {
         "fmt": rust,
         "lint": rust,
@@ -1170,6 +1192,9 @@ def run_lint_variants(selection):
     if selection.get("lint_vera"):
         sh(["cargo", "check", "-p", "gents-cli", "--tests", "--features", "vera", *profile],
            env={**os.environ, **side_tree_env("vera")})
+        if "gents-desktop-bridge" in selection.get("built", []):
+            sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
+                *profile], env={**os.environ, **side_tree_env("vera")})
     if "gents-loop" in built:
         sh(["rustup", "target", "add", "wasm32-wasip1"])
         sh(["cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", *profile],
@@ -1434,6 +1459,8 @@ def run_contract(selection):
                 sh(["python3", str(TLA_CHECK), "check-headers"])
                 sh(["python3", str(TLA_CHECK.with_name("test_tlc_trace.py"))])
                 sh(["python3", str(TLA_CHECK), "traces", "--check"])
+                # After `traces --check` installed the JDK and tla2tools.jar, so its live TLC test runs.
+                sh(["python3", str(TLA_CHECK.with_name("test_tla_check.py"))])
                 selected = ["--all"] if tla == ["*"] else [flag for spec in tla for flag in ("--spec", spec)]
                 sh(["python3", str(TLA_CHECK), "run", *selected])
             if selection["contract"]["ts_lean"]:
