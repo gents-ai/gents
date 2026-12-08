@@ -16,7 +16,7 @@ function ask() {
   act(() =>
     showChoice({
       id: "choice",
-      title: "Get notified when a session finishes or needs you?",
+      title: "Turn on desktop notifications?",
       description: "Finished: Fix the login redirect",
       choices: [
         { label: "Not now", onSelect: later },
@@ -31,7 +31,7 @@ describe("a notice that asks the person to choose", () => {
   it("shows its text with the choices under it, the one that acts last", async () => {
     ask();
     const notice = await screen.findByRole("status", {
-      name: "Get notified when a session finishes or needs you?",
+      name: "Turn on desktop notifications?",
     });
     expect(notice.textContent).toContain("Finished: Fix the login redirect");
     const labels = [...notice.querySelectorAll("button")].map((b) => b.textContent);
@@ -48,7 +48,7 @@ describe("a notice that asks the person to choose", () => {
   it("closing it chooses nothing", async () => {
     const { later, now } = ask();
     const notice = await screen.findByRole("status", {
-      name: "Get notified when a session finishes or needs you?",
+      name: "Turn on desktop notifications?",
     });
     fireEvent.click(notice.querySelector('button[aria-label="Close"]')!);
     expect(now).not.toHaveBeenCalled();
