@@ -707,6 +707,142 @@ theorem compose_draws_sending_row {s s' : State} {id : Nat} (h : Reachable s)
   rw [composed]
   simp [keptRow]
 
+/-! ### A client whose reply carries no row: the terminal shell -/
+
+/-- The line a client draws for its own message when its reply carries no row of the session,
+or none. `published` is whether the transcript holds the session's row for the message's
+identity.
+
+Decisions (user, the terminal shell): the line is drawn at compose and looks like a sent line
+until the session's row of the same identity takes its place; a failed one stays, shown not
+sent with Retry and Discard; a discarded one draws nothing. The shell's reply is the request
+receipt, which names the request but carries no row, and a queued request's message is
+published only when its turn starts, so a confirmed message keeps its line until its row
+lands (`own_line_outlives_the_reply`). The desktop's reply carries the row, so there
+`keptRow` draws nothing once the message is confirmed
+(`own_line_is_kept_row_until_confirmed`). -/
+def ownLine (status : Status) (published : Bool) : Option ViewToken :=
+  if published then none
+  else match (view status false false).shown with
+    | .hidden => none
+    | shown => some shown
+
+/-- The reply never removes the line: a confirmed message the session has not published
+still draws it. -/
+theorem own_line_outlives_the_reply (m : Message) (kept : m.status ≠ .discarded) :
+    ownLine (onReply true m).status false = some .delivered := by
+  simp [onReply, kept, ownLine, view]
+
+theorem own_line_yields_to_the_row (status : Status) : ownLine status true = none := by
+  simp [ownLine]
+
+/-- The shell's line is the desktop's kept row, except that a confirmed message whose row has
+not landed still draws it. -/
+theorem own_line_is_kept_row_until_confirmed (status : Status) (published : Bool) :
+    ownLine status published = keptRow status false published ∨
+      (status = .confirmed ∧ published = false) := by
+  cases status <;> cases published <;> simp [ownLine, keptRow, view]
+
+/-- A line of a transcript the client draws: its own line for the message it sent as request
+`id`, the session's row for the message of request `id`, or another row `n` (a reply, a tool
+line). `text` is what the line shows. -/
+inductive Line where
+  | own (id text : Nat)
+  | row (id text : Nat)
+  | other (n text : Nat)
+  deriving DecidableEq, Repr
+
+/-- What a line takes the place of: the line drawn for the same request identity, or for
+another row the line with its number. -/
+def Line.key : Line → Nat ⊕ Nat
+  | .own id _ | .row id _ => .inl id
+  | .other n _ => .inr n
+
+def Line.isOwn : Line → Bool
+  | .own .. => true
+  | _ => false
+
+/-- Where the client's own lines that end the transcript begin. -/
+def waitingFrom (lines : List Line) : Nat :=
+  lines.length - (lines.reverse.takeWhile Line.isOwn).length
+
+/-- A row lands in the transcript (`Tab::put`). It takes the place of the line with its key:
+for the session's row of a message, the client's own line for that request identity, or an
+earlier copy of the row. Otherwise it goes before the client's own lines that end the
+transcript, which stay last until their rows land.
+
+Decision (user): a published message replaces only the line holding its request identity,
+in place: never a line with equal text, so two sends of equal text are two lines
+(`land_matches_identity_only`), and never at the reply, which changes no line
+(`own_line_outlives_the_reply`). -/
+def land (lines : List Line) (line : Line) : List Line :=
+  if lines.any (fun shown => decide (shown.key = line.key)) then
+    lines.map fun shown => if shown.key = line.key then line else shown
+  else
+    lines.take (waitingFrom lines) ++ line :: lines.drop (waitingFrom lines)
+
+/-- The client reads the session again (`Opened`): its rows replace the transcript, and each
+own line the rows do not hold stays after them, in order, so a sent line never vanishes
+before its row lands (TLA `ShellOptimisticLine`, RED `DropOnReopen`). -/
+def reopen (rows lines : List Line) : List Line :=
+  rows ++ lines.filter fun shown =>
+    shown.isOwn && !rows.any (fun row => decide (row.key = shown.key))
+
+theorem land_matches_identity_only {lines : List Line} {shown : Line} (line : Line)
+    (mem : shown ∈ lines) (other : shown.key ≠ line.key) : shown ∈ land lines line := by
+  unfold land
+  split
+  · exact List.mem_map.mpr ⟨shown, mem, by simp [other]⟩
+  · rw [← List.take_append_drop (waitingFrom lines) lines] at mem
+    rcases List.mem_append.mp mem with front | back
+    · exact List.mem_append_left _ front
+    · exact List.mem_append_right _ (List.mem_cons_of_mem _ back)
+
+theorem land_in_place (lines : List Line) (line : Line) (i : Nat) (h : i < lines.length)
+    (same : lines[i].key = line.key) :
+    (land lines line).length = lines.length ∧ (land lines line)[i]? = some line := by
+  have held : lines.any (fun shown => decide (shown.key = line.key)) = true :=
+    List.any_eq_true.mpr ⟨lines[i], List.getElem_mem h, by simp [same]⟩
+  simp [land, held, h, same]
+
+theorem land_keys (lines : List Line) (line : Line)
+    (held : lines.any (fun shown => decide (shown.key = line.key)) = true) :
+    (land lines line).map Line.key = lines.map Line.key := by
+  simp only [land, held, ↓reduceIte, List.map_map]
+  congr 1
+  funext shown
+  simp only [Function.comp]
+  split <;> simp_all
+
+/-- Landing keeps one line per key and draws the row. -/
+theorem land_one_line_per_key (lines : List Line) (line : Line)
+    (nodup : (lines.map Line.key).Nodup) :
+    ((land lines line).map Line.key).Nodup ∧ line ∈ land lines line := by
+  by_cases held : lines.any (fun shown => decide (shown.key = line.key)) = true
+  · refine ⟨by rw [land_keys _ _ held]; exact nodup, ?_⟩
+    obtain ⟨shown, mem, same⟩ := List.any_eq_true.mp held
+    simp only [land, held, ↓reduceIte]
+    exact List.mem_map.mpr ⟨shown, mem, by simp_all⟩
+  · have fresh : line.key ∉ lines.map Line.key := by
+      intro found
+      obtain ⟨shown, mem, same⟩ := List.mem_map.mp found
+      exact held (List.any_eq_true.mpr ⟨shown, mem, by simp [same]⟩)
+    simp only [land, held, Bool.false_eq_true, ↓reduceIte]
+    have perm : (lines.take (waitingFrom lines) ++ line :: lines.drop (waitingFrom lines)).Perm
+        (line :: lines) := by
+      refine List.perm_middle.trans ?_
+      rw [List.take_append_drop]
+    refine ⟨?_, perm.symm.subset (List.mem_cons_self _ _)⟩
+    rw [(perm.map Line.key).nodup_iff, List.map_cons, List.nodup_cons]
+    exact ⟨fresh, nodup⟩
+
+/-- Reading the session again keeps every own line its rows do not hold. -/
+theorem reopen_keeps_unpublished_own_lines {rows lines : List Line} {shown : Line}
+    (mem : shown ∈ lines) (own : shown.isOwn = true)
+    (unheld : rows.any (fun row => decide (row.key = shown.key)) = false) :
+    shown ∈ reopen rows lines :=
+  List.mem_append_right _ (List.mem_filter.mpr ⟨mem, by simp [own, unheld]⟩)
+
 /-! ### Conformance cases -/
 
 def statusToken : Status → String
@@ -799,8 +935,46 @@ def traceCasesJson : Json :=
     Json.mkObj [("actions", toJson (actions.map actionJson)),
       ("after", toJson (replay init actions))])
 
+def ownLineCasesJson : Json :=
+  toJson (allStatuses.flatMap fun status => [false, true].map fun published =>
+    Json.mkObj [("status", toJson (statusToken status)), ("published", toJson published),
+      ("line", match ownLine status published with
+        | some token => toJson (viewTokenString token)
+        | none => Json.null)])
+
+def lineJson : Line → Json
+  | .own id text => Json.mkObj [("kind", toJson "own"), ("id", toJson id), ("text", toJson text)]
+  | .row id text => Json.mkObj [("kind", toJson "row"), ("id", toJson id), ("text", toJson text)]
+  | .other n text =>
+    Json.mkObj [("kind", toJson "other"), ("id", toJson n), ("text", toJson text)]
+
+def linesJson (lines : List Line) : Json := toJson (lines.map lineJson)
+
+/-- Every list of at most `n` lines from `alphabet` with one line per key. -/
+def transcripts (alphabet : List Line) : Nat → List (List Line)
+  | 0 => [[]]
+  | n + 1 => [] :: (transcripts alphabet n).flatMap fun lines =>
+      (alphabet.filter fun line => !lines.any (fun shown => decide (shown.key = line.key))).map
+        (· :: lines)
+
+/-- Transcripts of own lines, rows and other rows, two of them of equal text. -/
+def caseLines : List Line := [.own 1 0, .own 2 0, .row 1 0, .row 3 0, .other 1 0]
+
+def landCasesJson : Json :=
+  toJson ((transcripts caseLines 3).flatMap fun lines =>
+    [Line.row 1 1, .row 2 0, .row 3 1, .other 1 1, .other 2 0].map fun line =>
+      Json.mkObj [("lines", linesJson lines), ("line", lineJson line),
+        ("after", linesJson (land lines line))])
+
+def reopenCasesJson : Json :=
+  toJson ((transcripts [.row 1 1, .row 2 0, .other 1 0] 2).flatMap fun rows =>
+    (transcripts caseLines 3).map fun lines =>
+      Json.mkObj [("rows", linesJson rows), ("lines", linesJson lines),
+        ("after", linesJson (reopen rows lines))])
+
 def casesJson : String :=
   (Json.mkObj [("views", viewCasesJson), ("rows", rowCasesJson),
-    ("traces", traceCasesJson)]).compress
+    ("traces", traceCasesJson), ("ownLines", ownLineCasesJson), ("lands", landCasesJson),
+    ("reopens", reopenCasesJson)]).compress
 
 end ClientOptimisticSend
