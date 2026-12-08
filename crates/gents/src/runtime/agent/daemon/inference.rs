@@ -154,10 +154,12 @@ pub(super) async fn render_request_context_message(
         tool_config.host_tools().read_root(),
         tool_config.max_instruction_chars(),
     );
+    let current_time = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     Ok(gents_session::request::context::request_context_body(
         instructions,
         creation.cause,
         creation.opening,
+        Some(&current_time),
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))
 }

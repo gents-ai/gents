@@ -212,7 +212,15 @@ async fn unavailable_provider_parks_and_resumes(fails_on_first_read: bool) {
     assert_eq!(
         history
             .iter()
-            .filter(|message| matches!(message, Message::User { .. }))
+            .filter(|message| matches!(message, Message::User { .. })
+                && !gents_loop::loop_stream::is_request_context_message(message))
+            .count(),
+        1
+    );
+    assert_eq!(
+        history
+            .iter()
+            .filter(|message| gents_loop::loop_stream::is_request_context_message(message))
             .count(),
         1
     );

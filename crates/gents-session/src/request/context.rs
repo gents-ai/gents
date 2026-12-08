@@ -12,6 +12,7 @@ pub enum RequestContextSection {
     Instructions,
     WorkflowReturn,
     DelegatedAssignment,
+    CurrentTime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,8 +32,9 @@ pub fn request_context_sections(
     instructions: bool,
     creation: Option<SessionCreationCause>,
     opening: bool,
+    current_time: bool,
 ) -> Vec<RequestContextSection> {
-    let mut sections = Vec::with_capacity(3);
+    let mut sections = Vec::with_capacity(4);
     if instructions {
         sections.push(RequestContextSection::Instructions);
     }
@@ -41,6 +43,9 @@ pub fn request_context_sections(
     }
     if creation == Some(SessionCreationCause::AgentNew) && opening {
         sections.push(RequestContextSection::DelegatedAssignment);
+    }
+    if current_time {
+        sections.push(RequestContextSection::CurrentTime);
     }
     sections
 }
@@ -74,16 +79,25 @@ pub fn request_context_body(
     instructions: Option<String>,
     creation: Option<SessionCreationCause>,
     opening: bool,
+    current_time: Option<&str>,
 ) -> Option<String> {
     let mut instructions = instructions;
-    let parts = request_context_sections(instructions.is_some(), creation, opening)
-        .into_iter()
-        .filter_map(|section| match section {
-            RequestContextSection::Instructions => instructions.take(),
-            RequestContextSection::WorkflowReturn => Some(WORKFLOW_RETURN.to_owned()),
-            RequestContextSection::DelegatedAssignment => Some(DELEGATED_ASSIGNMENT.to_owned()),
-        })
-        .collect::<Vec<_>>();
+    let parts = request_context_sections(
+        instructions.is_some(),
+        creation,
+        opening,
+        current_time.is_some(),
+    )
+    .into_iter()
+    .filter_map(|section| match section {
+        RequestContextSection::Instructions => instructions.take(),
+        RequestContextSection::WorkflowReturn => Some(WORKFLOW_RETURN.to_owned()),
+        RequestContextSection::DelegatedAssignment => Some(DELEGATED_ASSIGNMENT.to_owned()),
+        RequestContextSection::CurrentTime => {
+            current_time.map(|time| format!("Current time: {time}."))
+        }
+    })
+    .collect::<Vec<_>>();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
@@ -101,28 +115,38 @@ mod tests {
                 Cause::TaskTrigger => Some(SessionCreationCause::TaskTrigger),
                 Cause::PluginJob => Some(SessionCreationCause::PluginJob),
             };
-            request_context_sections(i.instructions, creation, i.opening)
+            request_context_sections(i.instructions, creation, i.opening, i.current_time)
         });
     }
 
     #[test]
-    fn a_workflow_child_reads_its_instructions_then_where_its_answer_returns() {
+    fn a_workflow_child_reads_its_instructions_then_where_its_answer_returns_then_current_time() {
         let child = request_context_body(
             Some("# Live workspace instructions".to_owned()),
             Some(SessionCreationCause::PluginJob),
             false,
+            Some("2026-12-08T21:30:00Z"),
         );
         assert_eq!(
             child.as_deref(),
-            Some(format!("# Live workspace instructions\n\n{WORKFLOW_RETURN}").as_str())
+            Some(
+                format!(
+                    "# Live workspace instructions\n\n{WORKFLOW_RETURN}\n\nCurrent time: 2026-12-08T21:30:00Z."
+                )
+                .as_str()
+            )
         );
         assert_eq!(
-            request_context_body(None, Some(SessionCreationCause::AgentNew), true).as_deref(),
+            request_context_body(None, Some(SessionCreationCause::AgentNew), true, None).as_deref(),
             Some(DELEGATED_ASSIGNMENT)
         );
         assert_eq!(
-            request_context_body(None, Some(SessionCreationCause::AgentNew), false),
+            request_context_body(None, Some(SessionCreationCause::AgentNew), false, None),
             None
+        );
+        assert_eq!(
+            request_context_body(None, None, false, Some("2026-12-08T21:30:00Z")).as_deref(),
+            Some("Current time: 2026-12-08T21:30:00Z.")
         );
     }
 }
