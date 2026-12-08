@@ -1,15 +1,21 @@
 ---- MODULE AgentWorkers ----
 \* lean: none
 \* crates: gents, gents-automation, gents-inference, gents-pack, gents-toolcalls
-\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, Triggers.Durable.observedClaimAllowed
+\* models: CanonicalOutput.Execution.WorkerLevels.level, CanonicalOutput.Execution.WorkerLevels.admit, CanonicalOutput.Execution.WorkerLevels.lane, CanonicalOutput.Execution.WorkerCapacity.wait, Triggers.Durable.observedClaimAllowed
 \* Turns of one Agent that each start a delegate of the same Agent and wait
 \* for its result, against the Agent's request workers and its backend's
 \* admission pool (#4191).
 \*
 \* A request takes a worker when the runtime dequeues it from the Agent's
-\* executor queue for its level (`AgentDispatcher`, `run_slot_workers`) and
-\* keeps it until the request ends, its tool calls and waits included
-\* (`AgentDaemon::run`). A request's level is its causal hop, capped at the
+\* executor queue for its level (`AgentDispatcher`, `run_slot_workers`). With
+\* `ReleaseOnWait` it holds that worker only while it does active work and
+\* gives it back while it waits on a tool call or on a child agent, so a
+\* request that waits returns to "returning" and takes a worker again, ahead
+\* of the requests still "queued" for its level (Lean
+\* `WorkerCapacity.acquire` refuses while a resumer is queued). Without it the
+\* request holds its worker from admission until it ends, its waits included
+\* (`AgentDaemon::run`, the rule the configs written before #4649 pin). A
+\* request's level is its causal hop, capped at the
 \* last level (Lean `WorkerLevels.level`); each level has `LevelWorkers`
 \* workers and admits a request only while one is free (Lean
 \* `WorkerLevels.admit`). Every model call also takes a permit from the
@@ -68,7 +74,8 @@ CONSTANTS
   PluginOwnLimiter,
   AuxiliaryLane,
   TurnsEnd,         \* a turn whose delegate ended ends
-  SessionGate
+  SessionGate,
+  ReleaseOnWait     \* a request gives its worker back while it waits
 
 ASSUME /\ Roots \in Nat \ {0}
        /\ Levels \in Nat \ {0}
@@ -80,6 +87,7 @@ ASSUME /\ Roots \in Nat \ {0}
        /\ AuxiliaryLane \in BOOLEAN
        /\ TurnsEnd \in BOOLEAN
        /\ SessionGate \in BOOLEAN
+       /\ ReleaseOnWait \in BOOLEAN
 
 VARIABLES
   phase,    \* per request
@@ -98,16 +106,35 @@ Parent(c) == c - Roots
 Hop(q) == IF q \in RootIds THEN 0 ELSE 1
 Level(q) == IF Hop(q) < Levels - 1 THEN Hop(q) ELSE Levels - 1
 
-Phases == {"idle", "queued", "ready", "calling", "tools", "plugin", "waiting", "done"}
+Phases == {"idle", "queued", "ready", "calling", "tools", "plugin", "waiting",
+           "returning", "working", "done"}
 TitlePhases == {"idle", "queued", "started", "calling", "done"}
 WakePhases == {"idle", "queued", "claiming", "running", "done"}
 
-HoldsWorker(q) == phase[q] \in {"ready", "calling", "tools", "plugin", "waiting"}
+\* A request that waits on a tool call (a foreground or a background tool, a
+\* person's approval or answer) waits in "tools"; one that waits for its
+\* delegate's result waits in "waiting". A wait that ended queues the request
+\* in "returning" for a worker of its level, and the worker it takes runs its
+\* remaining work in "working".
+WaitPhase(q) == phase[q] \in {"tools", "waiting"}
+
+HoldsWorker(q) ==
+  phase[q] \in {"ready", "calling", "plugin", "working"}
+    \/ (~ReleaseOnWait /\ WaitPhase(q))
 WakeHoldsWorker(r) == wake[r] \in {"claiming", "running"}
 Live(l) ==
   Cardinality({q \in Requests : HoldsWorker(q) /\ Level(q) = l})
     + (IF l = 0 THEN Cardinality({r \in RootIds : WakeHoldsWorker(r)}) ELSE 0)
-TurnOpen(r) == phase[r] \in {"ready", "calling", "waiting"}
+\* A request whose wait ended takes a worker back ahead of the requests still
+\* queued for its level.
+Returning(l) == Cardinality({q \in Requests : phase[q] = "returning" /\ Level(q) = l})
+\* Where a request stands once its stream ended and its wait is over: it has
+\* work again, holding a worker with `ReleaseOnWait` and the one it kept
+\* without it.
+ChildWork(c) == phase[c] = (IF ReleaseOnWait THEN "working" ELSE "tools")
+RootWork(r) == phase[r] = (IF ReleaseOnWait THEN "working" ELSE "waiting")
+TurnOpen(r) ==
+  phase[r] \in {"ready", "calling", "waiting", "returning", "working"}
 
 PluginHeld == Cardinality({c \in ChildIds : plugin[c]})
 TitlesCalling == Cardinality({r \in RootIds : title[r] = "calling"})
@@ -138,6 +165,7 @@ Init ==
 Admit(q) ==
   /\ phase[q] = "queued"
   /\ Live(Level(q)) < LevelWorkers
+  /\ Returning(Level(q)) = 0
   /\ phase' = [phase EXCEPT ![q] = "ready"]
   /\ title' = IF q \in RootIds THEN [title EXCEPT ![q] = "queued"] ELSE title
   /\ UNCHANGED <<permit, plugin, wake>>
@@ -176,7 +204,7 @@ StreamEnds(q) ==
   /\ UNCHANGED <<plugin, title, wake>>
 
 PluginStart(c) ==
-  /\ phase[c] = "tools"
+  /\ ChildWork(c)
   /\ PluginCalls
   /\ PluginFree
   /\ phase' = [phase EXCEPT ![c] = "plugin"]
@@ -192,7 +220,7 @@ PluginEnds(c) ==
   /\ UNCHANGED title
 
 ChildEnds(c) ==
-  /\ phase[c] = "tools"
+  /\ ChildWork(c)
   /\ ~PluginCalls
   /\ phase' = [phase EXCEPT ![c] = "done"]
   /\ permit' = [permit EXCEPT ![c] = FALSE]
@@ -200,11 +228,27 @@ ChildEnds(c) ==
   /\ UNCHANGED <<plugin, title>>
 
 RootEnds(r) ==
-  /\ phase[r] = "waiting"
+  /\ RootWork(r)
   /\ phase[Child(r)] = "done"
   /\ phase' = [phase EXCEPT ![r] = "done"]
   /\ permit' = [permit EXCEPT ![r] = FALSE]
   /\ UNCHANGED <<plugin, title, wake>>
+
+\* A wait ended: a tool call returned, or the delegate the request waited on
+\* ended. The request gives up its place in the wait and queues for a worker.
+Resume(q) ==
+  /\ ReleaseOnWait
+  /\ WaitPhase(q)
+  /\ (q \in RootIds => phase[Child(q)] = "done")
+  /\ phase' = [phase EXCEPT ![q] = "returning"]
+  /\ UNCHANGED <<permit, plugin, title, wake>>
+
+\* The request takes a worker back and runs the work its wait left it.
+Return(q) ==
+  /\ phase[q] = "returning"
+  /\ Live(Level(q)) < LevelWorkers
+  /\ phase' = [phase EXCEPT ![q] = "working"]
+  /\ UNCHANGED <<permit, plugin, title, wake>>
 
 WakeDequeue(r) ==
   /\ wake[r] = "queued"
@@ -230,7 +274,7 @@ WakeEnds(r) ==
   /\ UNCHANGED <<phase, permit, plugin, title>>
 
 Next ==
-  \/ \E q \in Requests : Admit(q) \/ Call(q) \/ StreamEnds(q)
+  \/ \E q \in Requests : Admit(q) \/ Call(q) \/ StreamEnds(q) \/ Resume(q) \/ Return(q)
   \/ \E c \in ChildIds : PluginStart(c) \/ PluginEnds(c) \/ ChildEnds(c)
   \/ \E r \in RootIds : RootEnds(r) \/ TitleStart(r) \/ TitleCall(r) \/ TitleEnds(r)
   \/ \E r \in RootIds : WakeDequeue(r) \/ WakeClaim(r) \/ WakeRefused(r) \/ WakeEnds(r)
@@ -238,7 +282,9 @@ Next ==
 \* Admission and both pools serve their waiters in order; strong fairness is
 \* that order's abstraction.
 Fairness ==
-  /\ \A q \in Requests : SF_vars(Admit(q)) /\ SF_vars(Call(q)) /\ WF_vars(StreamEnds(q))
+  /\ \A q \in Requests :
+       SF_vars(Admit(q)) /\ SF_vars(Call(q)) /\ WF_vars(StreamEnds(q))
+         /\ SF_vars(Resume(q)) /\ SF_vars(Return(q))
   /\ \A c \in ChildIds :
        SF_vars(PluginStart(c)) /\ WF_vars(PluginEnds(c)) /\ WF_vars(ChildEnds(c))
   /\ \A r \in RootIds :
@@ -262,6 +308,11 @@ AllDone ==
 
 \* A session runs one turn at a time: its wake never runs beside its turn.
 OneTurnPerSession == \A r \in RootIds : ~(TurnOpen(r) /\ wake[r] = "running")
+
+\* Every request gets a worker: no request waits on a long tool or on a
+\* delegate and keeps the place another request needs.
+EveryRequestStarts ==
+  \A q \in Requests : (phase[q] = "queued") ~> (phase[q] # "queued")
 
 \* A session's title audit starts however long its turn stays open.
 TitlesStart == \A r \in RootIds : (title[r] = "queued") ~> (title[r] # "queued")
