@@ -354,7 +354,11 @@ pub(super) fn transcript(
                 delivered.push(call);
             }
             MessageRole::User if shown.has_visible_body() => {
-                lines.push(shown_line(body, Tone::You, id));
+                // A voice turn's cut-off note is for the agent only.
+                let said = gents_voice::without_note(&body);
+                if !said.trim().is_empty() {
+                    lines.push(shown_line(said.to_owned(), Tone::You, id));
+                }
             }
             MessageRole::Assistant => {
                 if let Some(reasoning) = reasoning.filter(|text| !text.trim().is_empty()) {
@@ -1215,6 +1219,24 @@ mod tests {
             .lines
             .iter()
             .all(|shown| !shown.text.contains("worked for")));
+    }
+
+    #[test]
+    fn a_voice_turn_shows_without_its_cut_off_note() {
+        let mut page = Page::default();
+        let cut = "[voice: you were cut off; the user heard up to \"Sure.\"]\nWhat about Rust?";
+        page.text(0, MessageRole::User, cut);
+        page.text(1, MessageRole::Assistant, "It's a rewrite.");
+        page.text(2, MessageRole::User, "[voice: you were cut off before the user heard any of your reply]");
+        page.text(3, MessageRole::User, "[voice: on] is just text");
+        let read = page.read(&[], &Edits::new());
+        let said: Vec<&str> = read
+            .lines
+            .iter()
+            .filter(|shown| shown.tone == Tone::You)
+            .map(|shown| shown.text.as_str())
+            .collect();
+        assert_eq!(said, ["What about Rust?", "[voice: on] is just text"]);
     }
 
     #[test]
