@@ -198,6 +198,89 @@ fn pack_directory(
     })
 }
 
+/// Why a pack does not hold what a plugin of it is built or packed from.
+#[derive(Debug, thiserror::Error)]
+pub enum PluginPreflightError {
+    #[error("plugin {plugin:?} has no source and its artifact is missing: {artifact}")]
+    MissingArtifact { plugin: String, artifact: String },
+    #[error("plugin {plugin:?} declares language {language:?}, which gents cannot build")]
+    UnbuildableLanguage { plugin: String, language: String },
+    #[error("plugin {plugin:?} declares source {source_dir:?}, which is not a directory")]
+    SourceNotDirectory {
+        plugin: String,
+        source_dir: String,
+        entry: &'static str,
+    },
+    #[error("plugin {plugin:?} has no {entry} in {source_dir}")]
+    MissingEntry {
+        plugin: String,
+        source_dir: String,
+        entry: &'static str,
+    },
+}
+
+impl PluginPreflightError {
+    /// The file, relative to the pack, whose absence is the refusal: the
+    /// artifact of a plugin with no `source`, else its entry file.
+    pub fn missing_file(&self) -> Option<PathBuf> {
+        match self {
+            Self::MissingArtifact { artifact, .. } => Some(PathBuf::from(artifact)),
+            Self::UnbuildableLanguage { .. } => None,
+            Self::SourceNotDirectory {
+                source_dir, entry, ..
+            }
+            | Self::MissingEntry {
+                source_dir, entry, ..
+            } => Some(Path::new(source_dir).join(entry)),
+        }
+    }
+}
+
+/// What a pack holds before a plugin of it is built or packed: the artifact
+/// of a plugin with no `source`, else the entry file its language's build
+/// reads. Returns that `source` and its entry file.
+pub fn plugin_preflight<F, D>(
+    plugin: &PackPlugin,
+    is_file: F,
+    is_dir: D,
+) -> std::result::Result<Option<(&str, &'static str)>, PluginPreflightError>
+where
+    F: Fn(&Path) -> bool,
+    D: Fn(&Path) -> bool,
+{
+    let name = || plugin.name.clone();
+    let Some(source) = &plugin.source else {
+        if !is_file(Path::new(&plugin.artifact)) {
+            return Err(PluginPreflightError::MissingArtifact {
+                plugin: name(),
+                artifact: plugin.artifact.clone(),
+            });
+        }
+        return Ok(None);
+    };
+    let entry = plugin_entry(&plugin.language).ok_or_else(|| {
+        PluginPreflightError::UnbuildableLanguage {
+            plugin: name(),
+            language: plugin.language.clone(),
+        }
+    })?;
+    if !is_dir(Path::new(source)) {
+        return Err(PluginPreflightError::SourceNotDirectory {
+            plugin: name(),
+            source_dir: source.clone(),
+            entry,
+        });
+    }
+    if !is_file(&Path::new(source).join(entry)) {
+        return Err(PluginPreflightError::MissingEntry {
+            plugin: name(),
+            source_dir: source.clone(),
+            entry,
+        });
+    }
+    Ok(Some((source, entry)))
+}
+
 /// Compiles one plugin's source into its artifact. The source is mirrored
 /// through held handles into `target/plugins/<name>`, the compiler runs on
 /// that staged directory by its path, and its artifact is read back through
@@ -210,33 +293,13 @@ pub fn build_plugin(
 ) -> Result<()> {
     let dir = &dir.open_root()?;
     let artifact_path = dir.path().join(&plugin.artifact);
-    let Some(source) = &plugin.source else {
-        anyhow::ensure!(
-            dir.is_file(&plugin.artifact),
-            "plugin {:?} has no source and its artifact is missing: {}",
-            plugin.name,
-            artifact_path.display()
-        );
+    let preflight = plugin_preflight(plugin, |path| dir.is_file(path), |path| dir.is_dir(path))
+        .with_context(|| format!("in the pack directory {}", dir.path().display()))?;
+    let Some((source, entry)) = preflight else {
         return Ok(());
     };
     let owner = format!("plugin {:?}", plugin.name);
-    let entry = plugin_entry(&plugin.language).with_context(|| {
-        format!(
-            "{owner} declares language {:?}, which gents cannot build",
-            plugin.language
-        )
-    })?;
-    anyhow::ensure!(
-        dir.is_dir(source),
-        "{owner} declares source {source:?}, which is not a directory"
-    );
     let source = Path::new(source);
-    let source_dir = dir.subdir(source)?;
-    anyhow::ensure!(
-        source_dir.is_file(entry),
-        "{owner} has no {entry} in {}",
-        source_dir.path().display()
-    );
     let staged = dir.create_dir_all(Path::new("target").join("plugins").join(&plugin.name))?;
     mirror(dir, source, &staged)?;
     write_if_changed(
@@ -395,6 +458,59 @@ fn write_if_changed(dir: &RootDir, name: impl AsRef<Path>, bytes: &[u8]) -> Resu
 mod tests {
     use super::*;
     use crate::test_support::RefusingCompiler;
+
+    #[test]
+    fn preflight_names_the_file_whose_absence_refuses_the_plugin() {
+        let plugin = |source: Option<&str>, language: &str| -> PackPlugin {
+            let mut plugin = json!({
+                "name": "format_check", "description": "Checks formatting",
+                "artifact": "plugins/format_check.afb", "language": language,
+                "input_schema": {"type": "object", "properties": {}}
+            });
+            if let Some(source) = source {
+                plugin["source"] = json!(source);
+            }
+            serde_json::from_value(plugin).unwrap()
+        };
+        let missing = |plugin: &PackPlugin, files: &[&str], dirs: &[&str]| {
+            plugin_preflight(
+                plugin,
+                |path| files.iter().any(|file| Path::new(file) == path),
+                |path| dirs.iter().any(|dir| Path::new(dir) == path),
+            )
+            .map(|held| held.map(|(source, entry)| (source.to_owned(), entry)))
+            .map_err(|error| (error.missing_file(), error.to_string()))
+        };
+
+        let sourced = plugin(Some("plugin_src"), "rust");
+        let (path, text) = missing(&sourced, &["plugin_src/main.rs"], &["plugin_src"]).unwrap_err();
+        assert_eq!(path, Some(PathBuf::from("plugin_src/source/main.rs")));
+        assert!(
+            text.contains("has no source/main.rs in plugin_src"),
+            "{text}"
+        );
+
+        let (path, text) = missing(&sourced, &[], &[]).unwrap_err();
+        assert_eq!(path, Some(PathBuf::from("plugin_src/source/main.rs")));
+        assert!(text.contains("which is not a directory"), "{text}");
+
+        assert_eq!(
+            missing(&sourced, &["plugin_src/source/main.rs"], &["plugin_src"]).unwrap(),
+            Some(("plugin_src".to_owned(), "source/main.rs"))
+        );
+
+        let prebuilt = plugin(None, "rust");
+        let (path, _) = missing(&prebuilt, &[], &[]).unwrap_err();
+        assert_eq!(path, Some(PathBuf::from("plugins/format_check.afb")));
+        assert_eq!(
+            missing(&prebuilt, &["plugins/format_check.afb"], &[]).unwrap(),
+            None
+        );
+
+        let (path, text) = missing(&plugin(Some("plugin_src"), "cobol"), &[], &[]).unwrap_err();
+        assert_eq!(path, None);
+        assert!(text.contains("which gents cannot build"), "{text}");
+    }
 
     fn write_plain_pack(root: &Path, name: &str) {
         std::fs::create_dir_all(root).unwrap();

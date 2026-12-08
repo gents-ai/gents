@@ -22,6 +22,36 @@ use tally::Tally;
 
 pub struct CrewSpecMatch;
 
+/// A row the check requires by key, with the text one of its fields must equal.
+pub(crate) struct RequiredRow {
+    pub(crate) capture: String,
+    pub(crate) id: String,
+    pub(crate) equals: String,
+}
+
+/// Each row `params` requires by `key` whose `field` must equal a text.
+pub(crate) fn rows_requiring(params: &Value, key: &str, field: &str) -> Vec<RequiredRow> {
+    let Ok(params) = serde_json::from_value::<Params>(params.clone()) else {
+        return Vec::new();
+    };
+    params
+        .rows
+        .iter()
+        .filter(|row| row.key == key)
+        .filter_map(|row| {
+            let equals = row
+                .expect
+                .iter()
+                .find_map(|expectation| expectation.equals_text(field))?;
+            Some(RequiredRow {
+                capture: row.capture.clone(),
+                id: row.id.clone(),
+                equals: equals.to_owned(),
+            })
+        })
+        .collect()
+}
+
 impl Check for CrewSpecMatch {
     fn name(&self) -> &'static str {
         "crew_spec_match"

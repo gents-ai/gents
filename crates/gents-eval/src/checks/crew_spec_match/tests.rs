@@ -508,23 +508,35 @@ fn source_match_follows_one_role_and_rejects_ambiguity_and_decoys() {
 
 #[test]
 fn nightly_reviewer_fixture_checks_the_unique_managed_agent_profile() {
-    let case: Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../gents/tests/fixtures/configurator_evals/inference_config/cases/held_nightly_automation_reviewer.json"
-    )))
-    .unwrap();
-    let configure = case["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|stage| stage["stage_id"] == "configure")
-        .unwrap();
-    let params = &configure["checks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|check| check["check"] == "crew_spec_match")
-        .unwrap()["params"];
+    let link = |expect: Value, via: Value| {
+        json!({
+            "capture": "agents",
+            "source_match": {"field": "display_name", "matches": "(?i)^nightly[ -]reviewer$"},
+            "field": "inference_profile_id",
+            "target_capture": "profiles",
+            "target_key": "profile_id",
+            "expect": expect,
+            "via": via
+        })
+    };
+    let params = &json!({
+        "links": [
+            link(json!([{"field": "reasoning_effort", "equals": "medium"}]), json!([])),
+            link(
+                json!([
+                    {"field": "max_turns", "equals": 25},
+                    {"field": "max_total_tokens", "equals": 120000},
+                    {"field": "deadline_duration_secs", "equals": 1200}
+                ]),
+                json!([{"field": "execution_id", "target_capture": "executions", "target_key": "execution_id"}]),
+            ),
+            link(
+                json!([]),
+                json!([{"field": "backend_id", "target_capture": "backends", "target_key": "backend_id"}]),
+            ),
+        ],
+        "present": [{"capture": "profiles", "min": 2}]
+    });
     let reviewer = json!({"agent_did":"did:key:actual-reviewer", "display_name":"Nightly Reviewer", "inference_profile_id":"review-profile"});
     let agents = vec![
         reviewer.clone(),

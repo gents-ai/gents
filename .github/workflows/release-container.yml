@@ -473,8 +473,8 @@ jobs:
               (cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
               test -f /opt/gents/src/scripts/evals/run-ladder.sh
               test -f /opt/gents/src/LICENSE
-              test -d /opt/gents/src/crates/gents/tests/fixtures/configurator_evals
-              test -z "$(ls -A /opt/gents/src/crates/gents/tests/fixtures/configurator_evals)"
+              test -d /opt/gents/suites
+              test -z "$(ls -A /opt/gents/suites)"
             '
 
       - name: Publish eval summary
