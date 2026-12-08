@@ -262,8 +262,14 @@ pub(crate) fn plugin_executor(
     models: gents_pack::plugin::model_binding::AccessModels<
         gents_store::config_client::ConfigAccess,
     >,
+    actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
 ) -> gents_toolcalls::plugin::executor::PluginExecutor {
-    gents_toolcalls::plugin::executor::PluginExecutor::new(home).with_models(Arc::new(models))
+    let executor =
+        gents_toolcalls::plugin::executor::PluginExecutor::new(home).with_models(Arc::new(models));
+    match actor_calls {
+        Some(router) => executor.with_actor_calls(router),
+        None => executor,
+    }
 }
 
 impl Gents {
@@ -294,7 +300,13 @@ impl Gents {
         let plugin_models = gents_pack::plugin::model_binding::AccessModels(
             gents_store::config_client::ConfigAccess::local(node.clone()),
         );
-        let plugins = Arc::new(plugin_executor(options.plugin_home, plugin_models));
+        let actor_calls =
+            gents_store::node_extension::attached::<gents_pack::actor::PackActorCallRouter>(&node);
+        let plugins = Arc::new(plugin_executor(
+            options.plugin_home,
+            plugin_models,
+            actor_calls,
+        ));
         let document_runtime_context = DocumentResolveContext {
             identity: identity.clone(),
             tool_ceiling: options.tool_ceiling.clone(),
