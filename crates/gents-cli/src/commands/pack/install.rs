@@ -207,6 +207,7 @@ async fn plugin_inference_needs(
 /// Offline command access owns its node and store claim. DefraDB background
 /// tasks may retain the database after a handle drops, so shutdown must finish
 /// before this command releases its access. HTTP access has no owned node here.
+#[cfg(test)]
 pub(super) async fn install_documents_command_with_local(
     access: gents_store::config_client::ConfigAccess,
     pack: &ResolvedPack,
@@ -386,6 +387,36 @@ pub(super) async fn install_documents_report(
 }
 
 pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError> {
+    let (receipt, failed_step) = Box::pin(install_report(args)).await?;
+    crate::print_json(&receipt)?;
+    match failed_step {
+        Some(failed) => Err(anyhow::anyhow!(
+            "the pack is installed, but {failed}; the receipt above lists each step that failed and the command that completes it"
+        )
+        .into()),
+        None => Ok(()),
+    }
+}
+
+pub(crate) async fn install_value(
+    args: PackInstallArgs,
+) -> Result<serde_json::Value, PackChangeError> {
+    let (receipt, failed_step) = Box::pin(install_report(args)).await?;
+    match failed_step {
+        Some(failed) => Err(crate::request_helpers::pack_change_error_with_report(
+            anyhow::anyhow!(
+                "the pack is installed, but {failed}; the receipt above lists each step that failed and the command that completes it"
+            )
+            .into(),
+            receipt,
+        )),
+        None => Ok(receipt),
+    }
+}
+
+async fn install_report(
+    args: PackInstallArgs,
+) -> Result<(serde_json::Value, Option<String>), PackChangeError> {
     let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
     let pack = resolve_pack_source(&args.package, args.registry.as_deref(), &home).await?;
     tracing::info!(package = %args.package, source = %pack.describe(), "resolved pack");
@@ -415,7 +446,7 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                 args.scope.graphql.as_deref(),
             )
             .await?;
-            Box::pin(install_documents_command_with_local(
+            Box::pin(install_documents_report(
                 access,
                 &pack,
                 &args,
@@ -499,7 +530,7 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                     }
                     preview["wired"] = wired?.into();
                 }
-                return Ok(crate::print_json(&preview)?);
+                return Ok((preview, None));
             }
             let slot_owner =
                 resolve_plugin_slot_owner(&args.scope, pack.manifest(), &requested).await?;
@@ -558,7 +589,7 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                     .await?
                     .into();
                 }
-                return Ok(crate::print_json(&result)?);
+                return Ok((result, None));
             }
             if !args.move_pin_tools.is_empty() && notification_scope.is_none() {
                 return Err(
@@ -664,7 +695,7 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                 .await?
                 .into();
             }
-            Ok(crate::print_json(&output)?)
+            Ok((output, None))
         }
     }
 }

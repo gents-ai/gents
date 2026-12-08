@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use gents_pack::pack::registry::credentials;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::registry::{
     environment_registry_token, read_stdin_line, resolve_registry_token,
@@ -44,7 +44,7 @@ async fn login_with_password(
     client.login(username, password).await
 }
 
-pub(crate) async fn login(args: PackLoginArgs) -> Result<()> {
+pub(crate) async fn login_value(args: PackLoginArgs) -> Result<Value> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let registry = resolve_registry_url_for_home(args.registry.as_deref(), Some(&home));
     let client = RegistryClient::new(registry.clone());
@@ -68,37 +68,51 @@ pub(crate) async fn login(args: PackLoginArgs) -> Result<()> {
         .await
         .context("the registry did not accept that token")?;
     credentials::set(&home, &registry, &token)?;
-    crate::print_json(&json!({ "registry": registry, "signed_in_as": me["username"] }))
+    Ok(json!({ "registry": registry, "signed_in_as": me["username"] }))
 }
 
-pub(crate) fn logout(args: PackAccountArgs) -> Result<()> {
+pub(crate) async fn login(args: PackLoginArgs) -> Result<()> {
+    crate::print_json(&login_value(args).await?)
+}
+
+pub(crate) fn logout_value(args: PackAccountArgs) -> Result<Value> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let registry = resolve_registry_url_for_home(args.registry.as_deref(), Some(&home));
     let removed = credentials::remove(&home, &registry)?;
-    crate::print_json(&json!({ "registry": registry, "signed_out": removed }))
+    Ok(json!({ "registry": registry, "signed_out": removed }))
 }
 
-pub(crate) async fn whoami(args: PackAccountArgs) -> Result<()> {
+pub(crate) fn logout(args: PackAccountArgs) -> Result<()> {
+    crate::print_json(&logout_value(args)?)
+}
+
+pub(crate) async fn whoami_value(args: PackAccountArgs) -> Result<Value> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let registry = resolve_registry_url_for_home(args.registry.as_deref(), Some(&home));
     let token = resolve_publish_token(None, &registry, &home)?;
     let me = RegistryClient::new(registry.clone()).me(&token).await?;
-    crate::print_json(&json!({ "registry": registry, "account": me }))
+    Ok(json!({ "registry": registry, "account": me }))
+}
+
+pub(crate) async fn whoami(args: PackAccountArgs) -> Result<()> {
+    crate::print_json(&whoami_value(args).await?)
 }
 
 pub(crate) async fn info(args: PackInfoArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
-    info_for_home(args.registry.as_deref(), Some(&home), &args.package).await
+    crate::print_json(
+        &info_for_home_value(args.registry.as_deref(), Some(&home), &args.package).await?,
+    )
 }
 
-pub(crate) async fn info_for_home(
+pub(crate) async fn info_for_home_value(
     registry: Option<&str>,
     home: Option<&Path>,
     package: &str,
-) -> Result<()> {
+) -> Result<Value> {
     let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(package);
     let client = RegistryClient::new(resolve_registry_url_for_home(registry, home));
-    crate::print_json(&client.package(namespace, name).await?)
+    client.package(namespace, name).await
 }
 
 pub(crate) async fn yank(args: PackYankArgs) -> Result<()> {

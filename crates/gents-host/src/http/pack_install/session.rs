@@ -531,18 +531,25 @@ async fn run_inner(
             )
             .await?;
         identifiers.ship(&prepared)?;
+        let coordinate = format!(
+            "{}/{}",
+            received.root.manifest().metadata.namespace,
+            received.root.manifest().name
+        );
         gents_pack::pack::command_authority::require_command_task_grant(
             &access,
             &state.node_did,
-            &format!(
-                "{}/{}",
-                received.root.manifest().metadata.namespace,
-                received.root.manifest().name
-            ),
+            &coordinate,
             &prepared,
             received.request.grant_authority,
         )
         .await?;
+        gents_pack::operations::pack::require_privileged_tools_grant(
+            &coordinate,
+            received.root.archive().digest(),
+            &prepared,
+            received.request.grant_authority,
+        )?;
         // The client grants after this install, from the rows of its plan.
         let planned = gents_tools::surface::planned_root_agents(
             &access,
@@ -551,6 +558,18 @@ async fn run_inner(
             &prepared,
         )
         .await?;
+        if !received.request.grant_authority {
+            let root_review =
+                gents_tools::surface::root_review(&access, &state.node_did, None, &planned).await?;
+            gents_pack::pack::install_flow::refuse_unapproved_root_readers(
+                &access,
+                &state.node_did,
+                &coordinate,
+                root_review.as_ref(),
+            )
+            .await
+            .map_err(gents_pack::pack::PackChangeError::into_anyhow)?;
+        }
         let prepared = Arc::new(prepared);
         let stage = gents_pack::pack::stage_hosted_pack(
             &state.node_did,
@@ -639,70 +658,30 @@ async fn run_inner(
     };
     gents_store::config_client::verify_pack_schema_approval(actor.as_str(), &scope, evidence)
         .map_err(SessionFailure::not_installed(Class::SchemaPreparation))?;
-    // Materialize any root schema directory before publishing collections so no
-    // fallible step runs between schema publication and document commit without
-    // rolling back newly published collections.
-    let schema_temp =
-        if received.root.manifest().metadata.kind == gents_pack::pack::PackKind::Documents {
-            let root = received.root.shared_archive();
-            let temp = tokio::task::spawn_blocking(move || {
-                let temp = tempfile::tempdir()?;
-                gents_pack::pack::materialize::materialize(&root, temp.path())?;
-                Ok::<_, anyhow::Error>(temp)
-            })
-            .await
-            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
-            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
-            Some(temp)
-        } else {
-            None
-        };
-    // Pre-validate and publish missing schemas across the entire pack graph
-    // (dependencies + root) before applying documents; roll back only newly
-    // published collections if a later step or document commit is rejected.
+    // Pre-validate and publish missing schemas and additive patches across the
+    // entire pack graph (dependencies + root) before applying documents; roll
+    // back only newly published collections if a later step or document commit
+    // is rejected.
     let root_coordinate = format!(
         "{}/{}",
         received.root.manifest().metadata.namespace,
         received.root.manifest().name
     );
-    let applied_schemas = gents_pack::pack::apply_pack_graph_schemas_for_prepared(
-        &runtime_access,
-        &state.node_did,
-        received.root.archive(),
-        &prepared,
-    )
-    .await
-    .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
+    let applied_schemas =
+        if received.root.manifest().metadata.kind == gents_pack::pack::PackKind::Documents {
+            gents_pack::pack::apply_pack_graph_schemas_for_prepared(
+                &runtime_access,
+                &state.node_did,
+                received.root.archive(),
+                &prepared,
+            )
+            .await
+            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
+        } else {
+            Default::default()
+        };
     let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
-    let schemas = if let Some(temp) = schema_temp {
-        match gents_pack::pack::schema_apply::apply_pack_schemas_if_present(
-            &runtime_access,
-            temp.path(),
-        )
-        .await
-        {
-            Ok(mut phase) => {
-                if let Some(phase) = phase.as_mut() {
-                    phase.mark_published(&applied_schemas.published_collections);
-                }
-                phase
-            }
-            Err(error) => {
-                if let Err(rollback_err) = applied_schemas.rollback(&runtime_access).await {
-                    tracing::warn!(
-                        error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
-                        collections = ?applied_schemas.published_collections,
-                        "failed to roll back newly published hosted pack collections after schema error"
-                    );
-                }
-                return Err(SessionFailure::not_installed(Class::SchemaApplyFailed)(
-                    error,
-                ));
-            }
-        }
-    } else {
-        None
-    };
+    let schemas = applied_schemas.phase.clone();
     let policy = gents_pack::operations::pack::drift_policy(
         gents_protocol::operations::pack::EditedDocuments::of_switches(
             received.request.overwrite,
@@ -821,7 +800,7 @@ async fn preview(
             .chain(received.dependencies.iter())
             .collect::<Vec<_>>(),
     );
-    super::install_owned(state.clone(), home, received, access)
+    super::preview_owned(state.clone(), home, received, access)
         .await
         .map_err(|error| SessionFailure::change(Class::PreviewFailed, error, &identifiers))
 }

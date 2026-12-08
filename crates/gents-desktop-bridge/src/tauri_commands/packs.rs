@@ -63,12 +63,13 @@ fn install_failed(error: PackChangeError, surface: PackChangeSurface) -> PackIns
                 ),
             })
         }
-        PackChangeError::Grant(gents_pack::plugin::authority::GrantError::Ungranted { .. }) => {
-            Some(asks(
-                PackInstallRefusalClass::AuthorityRequired,
-                "Allow the requested access in this install review.",
-            ))
-        }
+        PackChangeError::Grant(
+            gents_pack::plugin::authority::GrantError::Ungranted { .. }
+            | gents_pack::plugin::authority::GrantError::PrivilegedTools { .. },
+        ) => Some(asks(
+            PackInstallRefusalClass::AuthorityRequired,
+            "Allow the requested access in this install review.",
+        )),
         PackChangeError::Refused {
             error: gents_protocol::operations::pack::PackOperationError::DigestChanged { .. },
             ..
@@ -300,7 +301,7 @@ pub async fn desktop_pack_update(
     })?;
     run_install_on(
         tauri::async_runtime::handle().inner(),
-        PackChangeSurface::Local,
+        PackChangeSurface::Desktop,
         move || packs::update(home, package, registry, edited.unwrap_or_default()),
     )
     .await
@@ -318,7 +319,7 @@ pub async fn desktop_pack_remove(
     })?;
     run_install_on(
         tauri::async_runtime::handle().inner(),
-        PackChangeSurface::Local,
+        PackChangeSurface::Desktop,
         move || packs::remove(home, package, edited.unwrap_or_default()),
     )
     .await

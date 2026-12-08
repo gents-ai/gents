@@ -202,24 +202,78 @@ pub fn resolve(
     let target = path
         .canonicalize()
         .map_err(|_| format!("{requested} does not exist or cannot be read"))?;
-    if let Ok(home) = gents_home.canonicalize() {
-        if target.starts_with(&home) {
-            return Err(format!(
-                "{requested} is inside the gents home {}, which plugins never read or write. Give a path outside it; an agent whose tool root is the gents home has no folder a plugin can use, so give it a tool root outside the home",
-                home.display()
-            ));
-        }
-        if home.starts_with(&target) {
-            return Err(format!(
-                "{requested} contains the gents home {}, which plugins never read or write. Give a folder that does not contain it",
-                home.display()
-            ));
-        }
-    }
+    reject_gents_home(&target, gents_home, requested)?;
     Ok(Resolved {
         is_dir: target.is_dir(),
         target,
     })
+}
+
+fn resolve_for_home_check(path: &Path, label: &str) -> Result<PathBuf, String> {
+    if let Ok(canon) = path.canonicalize() {
+        return Ok(canon);
+    }
+    if !path.is_absolute() {
+        return Err(format!(
+            "{label} must be an absolute path that can be verified outside the gents home"
+        ));
+    }
+    if path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(format!(
+            "{label} contains '..' and does not exist; use a canonical path outside the gents home"
+        ));
+    }
+    let mut tail = Vec::new();
+    let mut cursor = path;
+    loop {
+        if let Ok(canon) = cursor.canonicalize() {
+            let mut resolved = canon;
+            for part in tail.into_iter().rev() {
+                resolved.push(part);
+            }
+            return Ok(resolved);
+        }
+        let Some(name) = cursor.file_name() else {
+            return Err(format!(
+                "{label} could not be resolved to verify it is outside the gents home"
+            ));
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = cursor.parent() else {
+            return Err(format!(
+                "{label} could not be resolved to verify it is outside the gents home"
+            ));
+        };
+        cursor = parent;
+    }
+}
+
+/// Refuses any filesystem target that lies inside or contains `gents_home`.
+/// Reused by both per-call `bind_dir` resolution and standing `manifold.fs` grants.
+pub fn reject_gents_home(target: &Path, gents_home: &Path, label: &str) -> Result<(), String> {
+    let target_canon = resolve_for_home_check(target, label)?;
+    let home_canon = resolve_for_home_check(gents_home, &gents_home.display().to_string())?;
+    for (candidate, home) in [
+        (target_canon.as_path(), home_canon.as_path()),
+        (target, gents_home),
+    ] {
+        if candidate.starts_with(home) {
+            return Err(format!(
+                "{label} is inside the gents home {}, which plugins never read or write. Give a path outside it; an agent whose tool root is the gents home has no folder a plugin can use, so give it a tool root outside the home",
+                home.display()
+            ));
+        }
+        if home.starts_with(candidate) {
+            return Err(format!(
+                "{label} contains the gents home {}, which plugins never read or write. Give a folder that does not contain it",
+                home.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn too_broad(dir: &Path, user_home: Option<&Path>, gents_home: &Path) -> bool {
@@ -368,6 +422,10 @@ impl ReleaseDigests {
         let mut set = RapidHashSet::new();
         set.extend(digests.into_iter().map(Into::into));
         Self(set)
+    }
+
+    pub fn contains(&self, digest: &str) -> bool {
+        self.0.contains(digest)
     }
 
     pub fn is_release(&self, record: &super::store::InstalledPlugin) -> bool {

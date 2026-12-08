@@ -302,6 +302,7 @@ pub fn grant_on_install_with_variables(
         previous_ceiling.as_ref(),
         consent,
     )?;
+    super::check_fs_roots_outside_home(&granted, home)?;
     Ok((granted != super::Manifold::sealed() || plugin.limits.is_some()).then_some(granted))
 }
 

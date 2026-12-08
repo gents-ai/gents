@@ -10,10 +10,10 @@ namespace Pack.Operations
 
 deriving instance Lean.ToJson for
   Actor, Digest, DigestAdmission, Edited, EditedAdmission, VariableSource, RootReader, ReaderAction,
-  HostRootSource, Planner, PlanEnvironment
+  HostRootSource, Planner, PlanEnvironment, PackOrigin, PrivilegedToolsAdmission
 
 attribute [conformance_function] digestAdmission editedAdmission variableSource readerAction
-  hostRootSource hostRootSupplied planEnvironment
+  hostRootSource hostRootSupplied planEnvironment admitPrivilegedPackTools
 
 end Pack.Operations
 

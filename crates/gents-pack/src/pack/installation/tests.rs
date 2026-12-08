@@ -2133,6 +2133,65 @@ fn engine_admission(job: serde_json::Value, via: crate::pack::InstalledVia) -> R
     )
 }
 
+#[test]
+fn a_bare_dependency_name_reaches_the_pack_it_resolves_to() {
+    let base_metadata = documents_archive().manifest().metadata.clone();
+    let mut metadata = base_metadata.clone();
+    metadata.dependencies = vec!["base".into()];
+    let mut own = shipping(&["wf-run"]);
+    own.tools = vec![job_tools(json!({
+        "agent_targets": ["wf-read-only"],
+        "policy": {"trusted_packs": ["gents/base"]},
+    }))];
+    let base = shipping(&["wf-read-only"]);
+    crate::pack::job_admission::graph_job_blocks_admissible(
+        &[
+            ("acme/engine", &metadata, &own),
+            ("gents/base", &base_metadata, &base),
+        ],
+        crate::pack::InstalledVia::Operator,
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_prepared_graph_refuses_privileged_tools_without_consent() {
+    let archive = documents_archive();
+    let mut prepared = prepared();
+    prepared.config = serde_json::from_value(json!({
+        "node": {"node_did": OWNER},
+        "tools": [{
+            "tools_id": "privileged", "node_did": OWNER,
+            "built_ins": {"enable_schema_tool": true},
+        }],
+    }))
+    .unwrap();
+    let refused = super::super::install_prepared_document_graph(
+        &crate::pack::InstallTarget {
+            access: &access().await,
+            owner: OWNER,
+            plugin_home: None,
+        },
+        &archive,
+        &prepared,
+        crate::pack::DocumentGraphPolicy {
+            drift: DriftPolicy::Refuse,
+            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        },
+        false,
+        true,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            PackChangeError::Grant(crate::plugin::authority::GrantError::PrivilegedTools { .. })
+        ),
+        "{refused:#}"
+    );
+}
+
 fn operator_refusal(job: serde_json::Value) {
     let message = engine_admission(job, crate::pack::InstalledVia::Operator)
         .unwrap_err()

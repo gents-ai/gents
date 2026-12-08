@@ -589,6 +589,7 @@ pub async fn install_remote(
     prepared
         .prepare_pin_migration(&access, owner, pack.archive(), &args.move_pin_tools)
         .await?;
+    require_reviewed_privileged_tools(pack, &prepared, args.grant_authority)?;
     let prepared = std::sync::Arc::new(prepared);
     let graph_archive = pack.shared_archive();
     let graph_prepared = prepared.clone();
@@ -638,6 +639,24 @@ pub async fn install_remote(
         });
     }
     replay.result().await.map_err(refused)
+}
+
+/// The client signs only a graph its own User approved: the runtime's
+/// preparation decides what the replay writes, so the privileged `Tools` gate
+/// is decided here again before any approval or signature leaves the client.
+fn require_reviewed_privileged_tools(
+    pack: &gents_pack::pack::resolved_pack::ResolvedPack,
+    prepared: &gents_pack::pack::PreparedDocumentPackInstall,
+    grant_authority: bool,
+) -> Result<(), gents_pack::pack::PackChangeError> {
+    let manifest = pack.manifest();
+    gents_pack::operations::pack::require_privileged_tools_grant(
+        &format!("{}/{}", manifest.metadata.namespace, manifest.name),
+        pack.archive().digest(),
+        prepared,
+        grant_authority,
+    )?;
+    Ok(())
 }
 
 /// A session error as the install's: the runtime's typed refusal by its own

@@ -3,8 +3,6 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::{
-    body::Bytes,
-    extract::{rejection::BytesRejection, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -23,7 +21,6 @@ use gents_protocol::operations::pack::hosted::HostedInstallFailure as Class;
 mod failure;
 pub mod session;
 
-pub(crate) const PATH: &str = "/packs/install";
 /// The root and its dependencies share one pack's compressed bound, so a
 /// remote install never buffers more archive bytes than one maximal pack.
 pub const MAX_ARCHIVE_BYTES: usize = gents_pack::pack::archive::MAX_PACK_BYTES;
@@ -198,76 +195,9 @@ pub async fn encode_install_request(
 }
 
 fn refused(status: StatusCode, class: Class) -> Response {
-    failed(
-        status,
-        SessionFailure::not_installed(class)(anyhow::anyhow!("refused")),
-    )
-}
-
-fn failed(status: StatusCode, failure: SessionFailure) -> Response {
+    let failure = SessionFailure::not_installed(class)(anyhow::anyhow!("refused"));
     failure.log();
     (status, Json(failure.body())).into_response()
-}
-
-pub async fn install_handler(
-    State(state): State<RuntimeHttpState>,
-    identity: defra_http::ExtractIdentity,
-    headers: HeaderMap,
-    body: Result<Bytes, BytesRejection>,
-) -> Response {
-    let Some(actor) = identity.did().cloned() else {
-        return refused(StatusCode::UNAUTHORIZED, Class::NotAuthorized);
-    };
-    let Some(home) = state.home.clone() else {
-        return refused(StatusCode::SERVICE_UNAVAILABLE, Class::RuntimeUnavailable);
-    };
-    let access = match delegated_install_access(&state, &headers, actor) {
-        Ok(access) => access,
-        Err(_) => return refused(StatusCode::UNAUTHORIZED, Class::NotAuthorized),
-    };
-    let body = match body {
-        Ok(body) => body,
-        Err(rejection) => return refused(rejection.status(), Class::InvalidRequest),
-    };
-    let node_did = state.node_did.clone();
-    let received = match tokio::task::spawn_blocking(move || decode_request(&body, &node_did)).await
-    {
-        Ok(Ok(received)) => received,
-        Ok(Err(_)) => return refused(StatusCode::BAD_REQUEST, Class::InvalidRequest),
-        Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, Class::InvalidRequest),
-    };
-    if (!received.request.wire.is_empty() && !received.request.preview)
-        || received.root.manifest().metadata.kind != PackKind::Documents
-    {
-        return refused(StatusCode::BAD_REQUEST, Class::InvalidRequest);
-    }
-    let class = if received.request.preview {
-        Class::PreviewFailed
-    } else {
-        Class::ApplyUnconfirmed
-    };
-    let identifiers = failure::RefusalIdentifiers::of(
-        &std::iter::once(&received.root)
-            .chain(received.dependencies.iter())
-            .collect::<Vec<_>>(),
-    );
-    // Detached so a dropped client cannot cancel an install mid-commit.
-    let result =
-        tokio::spawn(
-            async move { install_owned(state, PathBuf::from(home), received, access).await },
-        )
-        .await;
-    match result {
-        Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(error)) => failed(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            SessionFailure::change(class, error, &identifiers),
-        ),
-        Err(error) => failed(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            SessionFailure::unconfirmed(class)(error),
-        ),
-    }
 }
 
 fn delegated_install_access(
@@ -284,12 +214,6 @@ struct Received {
     root: ResolvedPack,
     dependencies: Vec<ResolvedPack>,
     request: InstallRequest,
-}
-
-fn decode_request(body: &[u8], node_did: &str) -> Result<Received> {
-    let request: InstallRequest =
-        serde_json::from_slice(body).context("decoding pack install request")?;
-    decode_install_request(request, node_did)
 }
 
 fn decode_install_request(mut request: InstallRequest, node_did: &str) -> Result<Received> {
@@ -371,7 +295,9 @@ fn ensure_exact_closure(root: &ResolvedPack, dependencies: &[ResolvedPack]) -> R
     Ok(())
 }
 
-async fn install_owned(
+/// Read-only hosted preview used by `/packs/install/session`. Always forces
+/// `preview: true` so it can never mutate the runtime or disk.
+async fn preview_owned(
     state: RuntimeHttpState,
     home: PathBuf,
     received: Received,
@@ -387,12 +313,12 @@ async fn install_owned(
         environment: gents_pack::operations::pack::InstallEnvironment::HostedRuntime(
             request.installer_environment,
         ),
-        home: home.clone(),
+        home,
         remote: false,
         inference_slots: request.inference_slots,
         dependency_variables: request.dependency_variables,
         bind_agents: request.bind_agents,
-        preview: request.preview,
+        preview: true,
         force_rebind_concrete_did: request.force_rebind,
         edited: gents_protocol::operations::pack::EditedDocuments::of_switches(
             request.overwrite,

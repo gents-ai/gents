@@ -7,10 +7,11 @@ mod export;
 mod import;
 mod inspect;
 mod install;
-mod local;
 pub(crate) mod registry;
 mod remove;
-pub(crate) use remove::{ensure_home_plugins_unreferenced, remove, remove_home_install_with_guard};
+pub(crate) use remove::{
+    ensure_home_plugins_unreferenced, remove_home_install_with_guard, remove_value,
+};
 mod scaffold;
 mod scenario;
 mod scope;
@@ -21,7 +22,7 @@ pub(crate) mod update;
 pub(crate) mod wire;
 use crate::cli::*;
 use anyhow::Result;
-pub(crate) use install::{install, install_documents_pack};
+pub(crate) use install::{install, install_documents_pack, install_value};
 pub(crate) use scope::{
     plugin_notification_scope, record_plugin_retirement, resolve_home_owner_under_plugin_store,
     resolve_scope_owner, warn_on_unrecorded_removal,
@@ -125,8 +126,9 @@ pub(crate) mod test_support {
         dir: &Path,
         home: &Path,
     ) -> gents_pack::pack::resolved_pack::ResolvedPack {
-        let archive = super::local::open(&super::local::LocalName::Path(dir), home)
-            .unwrap_or_else(|error| panic!("opening {}: {error:#}", dir.display()));
+        let archive =
+            gents_pack::pack::local::open(&gents_pack::pack::local::LocalName::Path(dir), home)
+                .unwrap_or_else(|error| panic!("opening {}: {error:#}", dir.display()));
         gents_pack::pack::resolved_pack::ResolvedPack::received(
             archive,
             gents_pack::pack::PackSource::Local { file_name: None },

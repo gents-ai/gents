@@ -233,7 +233,6 @@ pub fn runtime_contract_router(
     };
 
     let operator_routes = Router::new()
-        .route("/packs/ux/watch", post(crate::http::pack_watch::watch))
         .route("/metrics", get(metrics_handler))
         .route("/healthz", get(healthz_handler))
         .route("/activation", get(activation_handler))
@@ -251,15 +250,10 @@ pub fn runtime_contract_router(
         ));
     let mut router = Router::new()
         .route(
-            crate::http::pack_install::PATH,
-            post(crate::http::pack_install::install_handler).layer(
-                axum::extract::DefaultBodyLimit::max(crate::http::pack_install::MAX_BODY),
-            ),
-        )
-        .route(
             "/packs/install/session",
             get(crate::http::pack_install::session::install_session),
         )
+        .route("/packs/ux/watch", post(crate::http::pack_watch::watch))
         .route("/version", get(version_handler))
         .route(
             gents_pack::pack::plugin_wire::PLUGIN_RECORD_PATH,

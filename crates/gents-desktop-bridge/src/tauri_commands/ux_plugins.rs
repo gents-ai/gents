@@ -243,14 +243,36 @@ impl From<WatchDelivery<UxDataCallResult>> for UxDataWatchEvent {
     }
 }
 
+fn check_window_scope(
+    state: &DesktopAppState,
+    label: &str,
+    ux: &str,
+    node_did: &str,
+) -> Result<WatchScope, BridgeError> {
+    let scope = watch_scope(ux);
+    let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
+    if !scope.can_start(
+        bridge.has_window(label),
+        bridge.window_selects_node(label, node_did),
+    ) {
+        return Err(BridgeError::untyped("the selected node changed"));
+    }
+    Ok(scope)
+}
+
 /// One declared datastore tool, run as the operator on the agent's node;
 /// answers `{"kind": "query" | "create" | "upsert", "output": <the tool's result>}`.
 #[tauri::command]
-pub async fn desktop_ux_data_call(
+pub async fn desktop_ux_data_call<R>(
+    window: tauri::WebviewWindow<R>,
     request: UxDataCallRequest,
     state: State<'_, DesktopAppState>,
-) -> Result<Value, BridgeError> {
+) -> Result<Value, BridgeError>
+where
+    R: tauri::Runtime,
+{
     let home = home(&state)?;
+    check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
     let access = ux_data_access(&state, &home, &request.ux, &request.node_did)?;
     packs::ux_data_call(
         home,
@@ -277,11 +299,16 @@ pub struct UxDataSurfacesRequest {
 /// The surfaces and tools the ux plugin may call on the agent, as the
 /// node has them: `{"surfaces": [...]}`.
 #[tauri::command]
-pub async fn desktop_ux_data_surfaces(
+pub async fn desktop_ux_data_surfaces<R>(
+    window: tauri::WebviewWindow<R>,
     request: UxDataSurfacesRequest,
     state: State<'_, DesktopAppState>,
-) -> Result<Value, BridgeError> {
+) -> Result<Value, BridgeError>
+where
+    R: tauri::Runtime,
+{
     let home = home(&state)?;
+    check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
     let access = ux_data_access(&state, &home, &request.ux, &request.node_did)?;
     packs::ux_data_surfaces(home, access, request.ux, request.node_did)
         .await

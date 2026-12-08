@@ -169,16 +169,36 @@ struct Cleanup<'a> {
     home: &'a Path,
     id: &'a str,
     queue: Queue,
+    disarmed: bool,
+}
+
+impl<'a> Cleanup<'a> {
+    fn remove_files(home: &Path, id: &str, queue: Queue) {
+        let Ok(_lock) = lock(home) else {
+            tracing::warn!("could not lock plugin approvals for cleanup");
+            return;
+        };
+        let _ = std::fs::remove_file(queue.request_file(home, id));
+        let _ = std::fs::remove_file(queue.decision_file(home, id));
+    }
+
+    async fn finish(mut self) {
+        let home = self.home.to_path_buf();
+        let id = self.id.to_owned();
+        let queue = self.queue;
+        let _ = tokio::task::spawn_blocking(move || Self::remove_files(&home, &id, queue)).await;
+        self.disarmed = true;
+    }
 }
 
 impl Drop for Cleanup<'_> {
     fn drop(&mut self) {
-        let Ok(_lock) = lock(self.home) else {
-            tracing::warn!("could not lock plugin approvals for cleanup");
+        if self.disarmed {
             return;
-        };
-        let _ = std::fs::remove_file(self.queue.request_file(self.home, self.id));
-        let _ = std::fs::remove_file(self.queue.decision_file(self.home, self.id));
+        }
+        // Cancellation must clear the pending file before Drop returns so a
+        // concurrent decide() cannot grant a cancelled waiter.
+        Self::remove_files(self.home, self.id, self.queue);
     }
 }
 
@@ -223,36 +243,59 @@ pub async fn ask(
             &serde_json::to_vec(&filed)?,
         )?;
     }
-    let _cleanup = Cleanup {
+    let cleanup = Cleanup {
         home,
         id: &request.id,
         queue,
+        disarmed: false,
     };
     let mut pause = Duration::from_millis(20);
-    loop {
-        if let Some(binding) = request.binding() {
-            workspace::validate_binding(context, home, binding)
-                .map_err(workspace::BindingError::into_anyhow)?;
+    let result = loop {
+        let check_home = home.to_path_buf();
+        let check_context = context.cloned();
+        let check_request = request.clone();
+        let check_listener = started.elapsed() >= LISTENER_GRACE;
+        let (decision, fresh) =
+            match tokio::task::spawn_blocking(move || -> Result<(Option<bool>, bool)> {
+                if let Some(binding) = check_request.binding() {
+                    workspace::validate_binding(check_context.as_ref(), &check_home, binding)
+                        .map_err(workspace::BindingError::into_anyhow)?;
+                }
+                let decision = read_decision(check_context.as_ref(), &check_home, &check_request)?;
+                let fresh = !check_listener || listener_fresh(&check_home, queue);
+                Ok((decision, fresh))
+            })
+            .await
+            .context("plugin approval poll task failed")
+            {
+                Ok(Ok(pair)) => pair,
+                Ok(Err(error)) | Err(error) => break Err(error),
+            };
+        if let Some(allowed) = decision {
+            break Ok(allowed);
         }
-        if let Some(allowed) = read_decision(context, home, request)? {
-            return Ok(allowed);
+        if tokio::time::Instant::now() >= deadline {
+            break Err(anyhow::anyhow!("the operator did not answer in time"));
         }
-        anyhow::ensure!(
-            tokio::time::Instant::now() < deadline,
-            "the operator did not answer in time"
-        );
-        if started.elapsed() >= LISTENER_GRACE && !listener_fresh(home, queue) {
+        if !fresh {
             if queue == Queue::Workspace {
-                anyhow::bail!("no matching client on this runtime's home is listening to answer; open access requests in an updated client and retry");
+                break Err(anyhow::anyhow!("no matching client on this runtime's home is listening to answer; open access requests in an updated client and retry"));
             }
-            let file = request
-                .filesystem()
-                .context("the unscoped approval has no filesystem target")?;
-            anyhow::bail!("no chat or desktop on this server's home is listening to answer; allow it with `gents config pack plugin dirs add {}`", file.folder.display());
+            let Some(file) = request.filesystem() else {
+                break Err(anyhow::anyhow!(
+                    "the unscoped approval has no filesystem target"
+                ));
+            };
+            break Err(anyhow::anyhow!(
+                "no chat or desktop on this server's home is listening to answer; allow it with `gents config pack plugin dirs add {}`",
+                file.folder.display()
+            ));
         }
         tokio::time::sleep(pause).await;
         pause = (pause * 2).min(Duration::from_millis(250));
-    }
+    };
+    cleanup.finish().await;
+    result
 }
 
 pub fn pending(home: &Path) -> Result<Vec<Request>> {

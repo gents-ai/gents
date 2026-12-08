@@ -170,10 +170,13 @@ impl PackPlugin {
                 "plugin {:?} asks to listen on a port; a pack's plugins are called, not served",
                 self.name
             );
-            crate::plugin::http_calls::validate_declared(
-                &crate::plugin::authority::declared_manifold(self)?,
-            )
-            .map_err(|why| {
+            let declared = crate::plugin::authority::declared_manifold(self)?;
+            anyhow::ensure!(
+                crate::plugin::fs_access_servable(&declared.fs),
+                "plugin {:?} declares a filesystem grant with no roots; list concrete paths or use None",
+                self.name
+            );
+            crate::plugin::http_calls::validate_declared(&declared).map_err(|why| {
                 anyhow::anyhow!(
                     "plugin {:?} declares a network grant the host cannot serve: {why}",
                     self.name
