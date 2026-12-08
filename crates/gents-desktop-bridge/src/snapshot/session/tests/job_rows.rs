@@ -420,8 +420,14 @@ async fn fill_job_outcomes_batches_multiple_failed_jobs_into_one_read_and_skips_
     served.shutdown().await;
 }
 
-#[tokio::test]
-async fn fill_job_outcomes_propagates_permission_denial() {
+struct DeniedJob {
+    _server: wiremock::MockServer,
+    access: ConfigAccess,
+    tool_row: AgentToolCallRow,
+    store: ClientStore,
+}
+
+async fn denied_job(reads: u64) -> DeniedJob {
     use gents_observe::client_projection::store::ClientStoreRows;
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -431,7 +437,7 @@ async fn fill_job_outcomes_propagates_permission_denial() {
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "errors": [{"message": "opaque", "extensions": {"code": "PERMISSION_DENIED"}}]
         })))
-        .expect(1)
+        .expect(reads)
         .mount(&server)
         .await;
     let reader = tokio::task::spawn_blocking(|| {
@@ -506,6 +512,22 @@ async fn fill_job_outcomes_propagates_permission_denial() {
         tool_calls: vec![tool_row.clone()],
         ..ClientStoreRows::default()
     });
+    DeniedJob {
+        _server: server,
+        access,
+        tool_row,
+        store,
+    }
+}
+
+#[tokio::test]
+async fn fill_job_outcomes_propagates_permission_denial() {
+    let DeniedJob {
+        _server,
+        access,
+        tool_row,
+        store,
+    } = denied_job(1).await;
     let mut snapshot =
         build_session_snapshot_from_store_for_node(&store, Some("node"), "sess-denied", None)
             .expect("snapshot");
@@ -514,6 +536,53 @@ async fn fill_job_outcomes_propagates_permission_denial() {
     };
     assert_eq!(
         gents_store::client_error::BridgeError::classify_transport_error(error).code,
+        gents_store::client_error::BridgeErrorCode::PermissionDenied
+    );
+}
+
+#[tokio::test]
+async fn a_snapshot_returns_the_job_outcome_denial_before_the_context_history_denial() {
+    let DeniedJob {
+        _server,
+        access,
+        store,
+        ..
+    } = denied_job(2).await;
+    let live = SessionLiveReads {
+        store: std::sync::Arc::new(store),
+        projection_revision: gents_observe::client_projection::observe::StoreProjectionRevision {
+            store_version: 0,
+            provenance_version: 0,
+            request_event_version: 0,
+        },
+        pending_queue: None,
+        loaded_context: None,
+    };
+    let Err(error) = build_session_snapshot_from_live_reads(
+        &access,
+        Some("node"),
+        "sess-denied",
+        None,
+        SessionReadInputs {
+            transcript_store: None,
+            canonical_dependencies: None,
+            context_store: None,
+            prompt_ownership: None,
+            context_totals_exact: true,
+            include_live_tail: true,
+            request_projection: None,
+        },
+        live,
+    )
+    .await
+    else {
+        panic!("permission denial must propagate");
+    };
+    let denial = error
+        .downcast_ref::<gents_store::client_error::BridgeError>()
+        .expect("the job outcome read's denial, not the context history read's");
+    assert_eq!(
+        denial.code,
         gents_store::client_error::BridgeErrorCode::PermissionDenied
     );
 }

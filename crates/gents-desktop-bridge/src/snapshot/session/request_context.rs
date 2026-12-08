@@ -450,7 +450,7 @@ mod tests {
         );
         let mut items = Vec::new();
         let result =
-            attach_context_history_rows(&access, "session", "node", None, &[], &mut items).await;
+            attach_context_history_rows_on(&access, "session", "node", None, &[], &mut items).await;
         let Err(error) = result else {
             panic!("explicit denial must be returned");
         };
