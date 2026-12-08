@@ -5,8 +5,8 @@ use crate::draw::theme;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::sample::{RunState, Running};
 use crate::testing::{
-    buffer, find, keys, kinds, numbered, press, right_pane, screen, sent, session_row, type_text,
-    with_right_pane, with_sample_session,
+    buffer, find, keys, kinds, numbered, press, resolved, right_pane, screen, sent, session_row,
+    type_text, with_right_pane, with_sample_session,
 };
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -100,7 +100,10 @@ fn enter_sends_and_appends_a_sample_reply() {
         let reply = "sample reply: nothing is wired to an agent yet.";
         assert_eq!(find(&s, reply), Some((6, 31)));
         assert!(app.tabs[0].input.is_empty());
-        assert!(buffer(&app).content().iter().all(|c| c.bg != theme::LOGO));
+        assert!(buffer(&app)
+            .content()
+            .iter()
+            .all(|c| c.bg != theme::HEADING));
 
         let tones: Vec<Tone> = app.tabs[0].lines.iter().map(|l| l.tone).collect();
         use Tone::{Plain, Reply, You};
@@ -1035,7 +1038,7 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
     }
     assert_eq!(find(&pane, "still going"), None);
     let (row, column) = find(&screen(&app), "found it").expect("the reply");
-    assert_eq!(buffer(&app)[(column, row)].bg, theme::SEL_BG);
+    assert_eq!(buffer(&app)[(column, row)].bg, theme::FIELD);
 
     press(&mut app, "i");
     type_text(&mut app, "hi");
@@ -1239,8 +1242,8 @@ fn running_rows_follow_their_update() {
     let s = screen(&app);
     let drawn = buffer(&app);
     for (text, color) in [
-        ("◆ researcher · researcher job", theme::ACCENT),
-        ("◇ triage · triage job", theme::LABEL),
+        ("◆ researcher · researcher job", theme::BRAND),
+        ("◇ triage · triage job", theme::SUBTLE),
         ("✗ scout · scout job", theme::WARN),
     ] {
         let (row, column) = find(&s, text).expect(text);
@@ -1315,7 +1318,7 @@ fn the_card_lists_each_file_with_counts() {
 fn file_rows_read_as_links() {
     let app = session_app();
     let (row, column) = find(&screen(&app), "M cli/args.rs").expect("the card");
-    assert_eq!(buffer(&app)[(column, row)].fg, theme::ACCENT);
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::DEFAULT);
 }
 
 #[test]
@@ -1572,8 +1575,8 @@ fn slash_diff_opens_the_diff_view_on_the_session() {
     let scopes: String = s[1].chars().skip(100).collect();
     assert!(scopes.starts_with(" session   working tree "), "{scopes}");
     let buf = buffer(&app);
-    assert_eq!(buf[(101, 1)].bg, theme::SEL_BG);
-    assert_eq!(buf[(111, 1)].bg, theme::TAB_BG);
+    assert_eq!(buf[(101, 1)].bg, theme::FIELD);
+    assert_eq!(buf[(111, 1)].bg, theme::PANEL);
 
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "/changes");
@@ -2207,11 +2210,11 @@ fn slash_opens_only_as_the_first_character() {
     assert!(find(&s, "/quit").is_some());
     assert_eq!(find(&s, "╭"), Some((31, 30)));
     let buf = buffer(&app);
-    assert_eq!(buf[(31, 19)].bg, theme::SEL_BG);
-    assert_eq!(buf[(94, 19)].bg, theme::SEL_BG);
-    assert_ne!(buf[(31, 20)].bg, theme::SEL_BG);
-    assert_eq!(buf[(32, 19)].fg, theme::SEL_FG);
-    assert_ne!(buf[(32, 20)].fg, theme::DIM);
+    assert_eq!(buf[(31, 19)].bg, theme::FIELD);
+    assert_eq!(buf[(94, 19)].bg, theme::FIELD);
+    assert_ne!(buf[(31, 20)].bg, theme::FIELD);
+    assert_eq!(buf[(32, 19)].fg, theme::HEADING);
+    assert_ne!(buf[(32, 20)].fg, theme::FAINT);
 
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "a/");
@@ -2384,7 +2387,7 @@ fn every_command_reachable_at_60_by_16() {
     }
     let s = screen(&app);
     let (row, column) = find(&s, "/quit").expect("the last command");
-    assert_eq!(buffer(&app)[(column, row)].bg, theme::SEL_BG);
+    assert_eq!(buffer(&app)[(column, row)].bg, theme::FIELD);
     assert_eq!(
         find(&s, "tab complete · enter run · esc close").map(|(r, _)| r),
         Some(8)
@@ -3577,4 +3580,18 @@ fn a_refused_goal_or_skill_keeps_its_text() {
         assert_eq!(app.tabs[0].input.text(), text);
         assert!(intents.try_recv().is_err(), "a lost source reads no skills");
     }
+}
+
+#[test]
+fn the_shell_paints_the_board_background() {
+    let mut app = App::new(Vim, 132, 36);
+    assert_eq!(
+        resolved(&app)[(0, 0)].bg,
+        ratatui::style::Color::from_u32(0x1e1e1e)
+    );
+    app.theme = theme::Theme::Light;
+    assert_eq!(
+        resolved(&app)[(0, 0)].bg,
+        ratatui::style::Color::from_u32(0xffffff)
+    );
 }

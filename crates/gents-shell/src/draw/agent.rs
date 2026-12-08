@@ -183,14 +183,14 @@ pub(crate) fn chat(
         if *tone == Tone::You {
             let left = edge.saturating_sub(2) as u16;
             let block = Rect::new(area.x + left, y, area.width - left, 1);
-            buf.set_style(block, Style::new().bg(theme::YOU_BG));
+            buf.set_style(block, Style::new().bg(theme::FIELD));
         }
         if let Some((message, half)) =
             half_row(rows, at).filter(|(message, _)| on_screen.contains(message))
         {
             let left = edges[message].saturating_sub(2) as u16;
             let cells = half.repeat(usize::from(area.width - left));
-            let style = Style::new().fg(theme::YOU_BG).bg(theme::BG);
+            let style = Style::new().fg(theme::FIELD).bg(theme::BG);
             buf.set_string(area.x + left, y, cells, style);
         }
         if *tone == Tone::Reply && text.starts_with(SUBAGENT_MARK) {
@@ -443,7 +443,7 @@ pub fn slash_items(app: &App) -> Vec<SidebarRow> {
 fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
     let rect = slash_area(pane, app.message_rows(pane));
     Clear.render(rect, buf);
-    buf.set_style(rect, Style::new().fg(theme::FG).bg(theme::BG));
+    buf.set_style(rect, Style::new().fg(theme::DEFAULT).bg(theme::BG));
     pane_box(buf, rect, "Commands and skills", false);
 
     let list = slash_rows(rect);
@@ -471,7 +471,7 @@ mod tests {
     use ratatui::style::Modifier;
 
     fn no_logo(app: &App) -> bool {
-        buffer(app).content().iter().all(|c| c.bg != theme::LOGO)
+        buffer(app).content().iter().all(|c| c.bg != theme::HEADING)
     }
 
     fn tab_of(texts: &[&str]) -> Tab {
@@ -511,7 +511,7 @@ mod tests {
         assert_eq!(find(&s, "    second line").map(|at| at.0), Some(y + 2));
         let buf = buffer(&app);
         for row in y..y + 3 {
-            assert_eq!(buf[(x - 2, row)].bg, theme::YOU_BG, "row {row}");
+            assert_eq!(buf[(x - 2, row)].bg, theme::FIELD, "row {row}");
         }
     }
 
@@ -522,7 +522,7 @@ mod tests {
         app.handle(ratatui::crossterm::event::Event::Paste(six));
         let s = screen(&app);
         let (y, x) = find(&s, "[Pasted text #1 +6 lines]").expect("the badge");
-        assert_eq!(buffer(&app)[(x, y)].fg, theme::ACCENT);
+        assert_eq!(buffer(&app)[(x, y)].fg, theme::BRAND);
     }
 
     #[test]
@@ -573,10 +573,10 @@ mod tests {
     #[test]
     fn logo_sits_where_the_pictures_put_it() {
         let buf = buffer(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(buf[(60, 6)].bg, theme::LOGO);
-        assert_ne!(buf[(59, 6)].bg, theme::LOGO);
-        assert_eq!(buf[(42, 9)].bg, theme::LOGO);
-        assert_ne!(buf[(41, 9)].bg, theme::LOGO);
+        assert_eq!(buf[(60, 6)].bg, theme::HEADING);
+        assert_ne!(buf[(59, 6)].bg, theme::HEADING);
+        assert_eq!(buf[(42, 9)].bg, theme::HEADING);
+        assert_ne!(buf[(41, 9)].bg, theme::HEADING);
     }
 
     fn chat_app() -> App {
@@ -592,10 +592,10 @@ mod tests {
         let (row, column) = find(&screen(&app), text).expect("the message");
         assert_eq!(column + text.len() as u16, 94);
         let buf = buffer(&app);
-        assert_eq!(buf[(column - 2, row)].bg, theme::YOU_BG);
-        assert_eq!(buf[(94, row)].bg, theme::YOU_BG);
-        assert_eq!(buf[(95, row)].bg, theme::YOU_BG);
-        assert_ne!(buf[(column - 3, row)].bg, theme::YOU_BG);
+        assert_eq!(buf[(column - 2, row)].bg, theme::FIELD);
+        assert_eq!(buf[(94, row)].bg, theme::FIELD);
+        assert_eq!(buf[(95, row)].bg, theme::FIELD);
+        assert_ne!(buf[(column - 3, row)].bg, theme::FIELD);
     }
 
     fn chat_of(lines: &[(&str, Tone)]) -> App {
@@ -621,14 +621,14 @@ mod tests {
         let widest = "Group the sign-in commands";
         for text in [widest, "under one parent."] {
             let (row, column) = find(&s, text).expect("a row of your message");
-            assert_eq!(buf[(column - 1, row)].bg, theme::YOU_BG, "{text}");
-            assert_eq!(buf[(column - 2, row)].bg, theme::YOU_BG, "{text}");
+            assert_eq!(buf[(column - 1, row)].bg, theme::FIELD, "{text}");
+            assert_eq!(buf[(column - 2, row)].bg, theme::FIELD, "{text}");
         }
         let (row, column) = find(&s, widest).expect("the widest row");
         let end = column + widest.len() as u16;
         assert_eq!(end, 41, "two cells before the conversation's right edge");
-        assert_eq!(buf[(41, row)].bg, theme::YOU_BG);
-        assert_eq!(buf[(42, row)].bg, theme::YOU_BG);
+        assert_eq!(buf[(41, row)].bg, theme::FIELD);
+        assert_eq!(buf[(42, row)].bg, theme::FIELD);
     }
 
     #[test]
@@ -652,7 +652,7 @@ mod tests {
             for x in column - 2..43 {
                 let cell = &buf[(x, y)];
                 assert_eq!(cell.symbol(), half, "{x} {y}");
-                assert_eq!((cell.fg, cell.bg), (theme::YOU_BG, theme::BG), "{x} {y}");
+                assert_eq!((cell.fg, cell.bg), (theme::FIELD, theme::BG), "{x} {y}");
             }
         }
     }
@@ -727,12 +727,12 @@ mod tests {
         let buf = buffer(&app);
         let (reply, column) = find(&s, "Moving them").expect("the reply");
         assert_eq!(column, 31);
-        assert_eq!(buf[(30, reply)].bg, theme::SEL_BG);
-        assert_eq!(buf[(95, reply)].bg, theme::SEL_BG);
+        assert_eq!(buf[(30, reply)].bg, theme::FIELD);
+        assert_eq!(buf[(95, reply)].bg, theme::FIELD);
         let (tool, _) = find(&s, "✓ read").expect("a tool row");
-        assert_ne!(buf[(30, tool)].bg, theme::SEL_BG);
+        assert_ne!(buf[(30, tool)].bg, theme::FIELD);
         let (prompt, _) = find(&s, "! Allow").expect("the prompt");
-        assert_ne!(buf[(30, prompt)].bg, theme::SEL_BG);
+        assert_ne!(buf[(30, prompt)].bg, theme::FIELD);
     }
 
     #[test]
@@ -821,16 +821,16 @@ mod tests {
     fn chips_use_their_colours_then_the_new_tab_chip() {
         let mut app = App::new(Vim, 132, 36);
         let buf = buffer(&app);
-        assert_eq!(buf[(30, 1)].bg, theme::SEL_BG);
-        assert_eq!(buf[(30, 1)].fg, theme::SEL_FG);
+        assert_eq!(buf[(30, 1)].bg, theme::FIELD);
+        assert_eq!(buf[(30, 1)].fg, theme::HEADING);
         assert_eq!(buf[(57, 1)].symbol(), "+");
-        assert_eq!(buf[(57, 1)].bg, theme::TAB_BG);
+        assert_eq!(buf[(57, 1)].bg, theme::PANEL);
 
         app.tabs.push(Tab::new_session());
         let buf = buffer(&app);
         assert_eq!(buf[(57, 1)].symbol(), "2");
-        assert_eq!(buf[(57, 1)].bg, theme::TAB_BG);
-        assert_eq!(buf[(57, 1)].fg, theme::TITLE);
+        assert_eq!(buf[(57, 1)].bg, theme::PANEL);
+        assert_eq!(buf[(57, 1)].fg, theme::SUBTLE);
     }
 
     #[test]
@@ -839,13 +839,13 @@ mod tests {
         let buf = buffer(&app);
         assert_eq!(buf[(30, 31)].symbol(), "╭");
         assert_eq!(buf[(95, 33)].symbol(), "╯");
-        assert_eq!(buf[(30, 31)].fg, theme::FOCUS);
-        assert_eq!(buf[(28, 0)].fg, theme::FOCUS);
+        assert_eq!(buf[(30, 31)].fg, theme::BRAND);
+        assert_eq!(buf[(28, 0)].fg, theme::BRAND);
 
         app.focus = crate::app::Pane::Sessions;
         let buf = buffer(&app);
-        assert_eq!(buf[(30, 31)].fg, theme::EDGE);
-        assert_eq!(buf[(28, 0)].fg, theme::EDGE);
+        assert_eq!(buf[(30, 31)].fg, theme::SUBTLE);
+        assert_eq!(buf[(28, 0)].fg, theme::SUBTLE);
     }
 
     /// Tells tab 0, bound to `s1`, that its session used `used` of a 200k window.
@@ -868,7 +868,7 @@ mod tests {
         told(&mut app, 84_000, 150_000);
         let s = screen(&app);
         assert_eq!(find(&s, "~84k / 200k ─╮"), Some((31, 82)));
-        assert_eq!(buffer(&app)[(82, 31)].fg, theme::LABEL);
+        assert_eq!(buffer(&app)[(82, 31)].fg, theme::SUBTLE);
         assert_eq!(find(&s, "compacts at"), None);
         assert_eq!(find(&s, "enter send"), Some((32, 84)));
     }
@@ -876,11 +876,11 @@ mod tests {
     #[test]
     fn the_context_turns_amber_then_red_near_compaction() {
         for (used, threshold, colour, suffix) in [
-            (112_499, 150_000, theme::LABEL, false),
+            (112_499, 150_000, theme::SUBTLE, false),
             (112_500, 150_000, theme::WARN, true),
             (142_499, 150_000, theme::WARN, true),
             (142_500, 150_000, theme::DEL, true),
-            (5_000, 0, theme::LABEL, false),
+            (5_000, 0, theme::SUBTLE, false),
         ] {
             let mut app = with_right_pane(App::new(Vim, 132, 36));
             told(&mut app, used, threshold);
@@ -1180,8 +1180,8 @@ mod tests {
         let buf = buffer(&app);
         let bold = |x: u16| buf[(x, row)].modifier.contains(Modifier::BOLD);
         assert!(bold(column) && bold(column + 4) && !bold(column + 6));
-        assert_eq!(buf[(column + 10, row)].fg, theme::ACCENT);
-        assert_ne!(buf[(column + 6, row)].fg, theme::ACCENT);
+        assert_eq!(buf[(column + 10, row)].bg, theme::INLINE_CODE);
+        assert_ne!(buf[(column + 6, row)].bg, theme::INLINE_CODE);
     }
 
     #[test]

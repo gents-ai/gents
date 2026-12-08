@@ -36,7 +36,7 @@ pub fn draw(buf: &mut Buffer, free: Rect) {
                     2 * scale,
                     scale,
                 );
-                buf.set_style(block, Style::new().bg(theme::LOGO));
+                buf.set_style(block, Style::new().bg(theme::HEADING));
             }
         }
     }
@@ -66,6 +66,6 @@ mod tests {
         let area = Rect::new(0, 0, 13, 22);
         let mut buf = Buffer::empty(area);
         draw(&mut buf, area);
-        assert!(buf.content().iter().all(|c| c.bg != theme::LOGO));
+        assert!(buf.content().iter().all(|c| c.bg != theme::HEADING));
     }
 }

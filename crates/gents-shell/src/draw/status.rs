@@ -162,7 +162,7 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
 
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     let bar = bar(app, area);
-    let chip_style = Style::new().fg(theme::CHIP_FG).bg(theme::ACCENT);
+    let chip_style = Style::new().fg(theme::BG).bg(theme::BRAND);
     buf.set_string(area.x, area.y, &bar.chip, chip_style);
     let label = theme::tone(Tone::Label);
     buf.set_stringn(bar.hints_x, area.y, bar.text, bar.room, label);

@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use ratatui::Terminal;
+use ratatui::{Frame, Terminal};
 
 use crate::app::layers::LayerKind;
 use crate::app::session_rows;
@@ -142,13 +142,22 @@ pub fn sent(intents: &Receiver<Intent>) -> Vec<Intent> {
     intents.try_iter().filter(|intent| !read(intent)).collect()
 }
 
-pub fn buffer(app: &App) -> Buffer {
+fn painted(app: &App, paint: fn(&App, &mut Frame)) -> Buffer {
     let (width, height) = app.size;
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
     terminal
-        .draw(|frame| draw::draw(app, frame))
+        .draw(|frame| paint(app, frame))
         .expect("draw to the test terminal");
     terminal.backend().buffer().clone()
+}
+
+/// The screen with palette tokens still unresolved, so styles compare against `theme::` constants.
+pub fn buffer(app: &App) -> Buffer {
+    painted(app, draw::paint)
+}
+
+pub fn resolved(app: &App) -> Buffer {
+    painted(app, draw::draw)
 }
 
 pub fn rows(buffer: &Buffer) -> Vec<String> {

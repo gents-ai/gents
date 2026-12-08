@@ -1338,14 +1338,14 @@ mod tests {
         let buf = buffer(&app);
         let s = screen(&app);
         let (row, column) = find(&s, "cli ux redesign").expect("sessions row");
-        assert_eq!(buf[(column, row)].fg, theme::DIM);
+        assert_eq!(buf[(column, row)].fg, theme::FAINT);
         assert_eq!(buf[(column, row)].bg, theme::BG);
         let (row, column) = find(&s, "Accounts").expect("layer title");
-        assert_ne!(buf[(column, row)].fg, theme::DIM);
+        assert_ne!(buf[(column, row)].fg, theme::FAINT);
         assert!(find(&s, "sample data").is_some());
         assert_eq!(find(&s, "MENU"), Some((35, 1)));
         let (row, column) = find(&s, "sample data").expect("status");
-        assert_eq!(buf[(column, row)].fg, theme::ACCENT);
+        assert_eq!(buf[(column, row)].fg, theme::BRAND);
     }
 
     #[test]
@@ -1356,10 +1356,10 @@ mod tests {
         let buf = buffer(&app);
         let s = screen(&app);
         let (row, column) = find(&s, "Tools").expect("top title");
-        assert_eq!(buf[(column, row)].bg, theme::FOCUS);
+        assert_eq!(buf[(column, row)].bg, theme::BRAND);
         let (row, column) = find(&s, "Accounts").expect("lower title");
-        assert_eq!(buf[(column, row)].fg, theme::TITLE);
-        assert_ne!(buf[(column, row)].bg, theme::FOCUS);
+        assert_eq!(buf[(column, row)].fg, theme::SUBTLE);
+        assert_ne!(buf[(column, row)].bg, theme::BRAND);
     }
 
     #[test]

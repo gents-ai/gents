@@ -427,7 +427,7 @@ mod tests {
         }
         assert_eq!(find(&s, "COMMANDS"), None);
         let buf = &buffer(&app);
-        let lit = |row: u16| (0..132).filter(move |&x| buf[(x, row)].bg == theme::SEL_BG);
+        let lit = |row: u16| (0..132).filter(move |&x| buf[(x, row)].bg == theme::FIELD);
         let (tabs, _) = find(&s, " TABS").expect("the tabs group");
         let selected = "2 flaky · Reviewer";
         assert!(s[usize::from(tabs + 1)].contains(selected));
@@ -669,7 +669,7 @@ mod tests {
         let s = screen(&app);
         let (row, column) = find(&s, "Sidebar: Background agents").expect("the last item");
         assert!(row < 13, "above the footer");
-        assert_eq!(buffer(&app)[(column, row)].bg, theme::SEL_BG);
+        assert_eq!(buffer(&app)[(column, row)].bg, theme::FIELD);
         assert!(find(&s, "enter jump").is_some());
 
         press(&mut app, "ctrl-n enter");

@@ -24,6 +24,7 @@ use ratatui::layout::Rect;
 
 use crate::commands::{Effect, COMMANDS};
 use crate::draw::agent::{slash_area, slash_rows};
+use crate::draw::theme::Theme;
 use crate::filter::subsequence;
 use crate::jump::Group;
 use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
@@ -129,6 +130,7 @@ pub struct App {
     pub size: (u16, u16),
     pub keymap: Keymap,
     pub focus: Pane,
+    pub theme: Theme,
     pub mode: Mode,
     pub sessions_wanted: bool,
     pub view: View,
@@ -278,6 +280,7 @@ impl App {
             size: (width, height),
             keymap: Keymap::new(set),
             focus: Pane::Agent,
+            theme: Theme::Dark,
             mode: Mode::Input,
             sessions_wanted: true,
             view: View::Diff,

@@ -274,9 +274,9 @@ mod tests {
         assert!(search.committed);
         assert_eq!(search.query.text(), "args");
         assert_eq!(app.ctx(), KeyCtx::Normal);
-        assert_eq!(cell_bg(&app, "src/cli/args", 8), theme::MATCH);
-        assert_ne!(cell_bg(&app, "src/cli/args", 7), theme::MATCH);
-        assert_ne!(cell_bg(&app, "M cli/args.rs", 6), theme::MATCH);
+        assert_eq!(cell_bg(&app, "src/cli/args", 8), theme::MARKER);
+        assert_ne!(cell_bg(&app, "src/cli/args", 7), theme::MARKER);
+        assert_ne!(cell_bg(&app, "M cli/args.rs", 6), theme::MARKER);
 
         for (key, current) in [("n", 1), ("n", 2), ("n", 0), ("N", 2), ("N", 1)] {
             press(&mut app, key);
@@ -285,7 +285,7 @@ mod tests {
 
         press(&mut app, "esc");
         assert_eq!(app.search, None);
-        assert_ne!(cell_bg(&app, "src/cli/args", 8), theme::MATCH);
+        assert_ne!(cell_bg(&app, "src/cli/args", 8), theme::MARKER);
         press(&mut app, "n");
         assert!(
             app.tabs[0].prompts.is_empty(),
@@ -412,8 +412,8 @@ mod tests {
         session_tab(&mut app);
         press(&mut app, "ctrl-w h /");
         type_text(&mut app, "flaky");
-        assert_eq!(cell_bg(&app, "○ flaky", 2), theme::MATCH);
-        assert_ne!(cell_bg(&app, "1 flaky", 2), theme::MATCH);
+        assert_eq!(cell_bg(&app, "○ flaky", 2), theme::MARKER);
+        assert_ne!(cell_bg(&app, "1 flaky", 2), theme::MARKER);
 
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc ctrl-w h /");
@@ -427,7 +427,7 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         press(&mut app, "esc ctrl-w l ctrl-w l /");
         type_text(&mut app, "cli/");
-        assert_eq!(cell_bg(&app, "M cli/args.rs", 2), theme::MATCH);
+        assert_eq!(cell_bg(&app, "M cli/args.rs", 2), theme::MARKER);
         assert_eq!(app.view_sel[View::Diff as usize], 3);
         press(&mut app, "enter n");
         assert_eq!(app.view_sel[View::Diff as usize], 4);
@@ -443,7 +443,7 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         press(&mut app, "esc ctrl-w l ctrl-w l j /");
         type_text(&mut app, "files");
-        assert_eq!(cell_bg(&app, "3 files", 2), theme::MATCH);
+        assert_eq!(cell_bg(&app, "3 files", 2), theme::MARKER);
         assert_eq!(app.view_sel[View::Diff as usize], 2);
     }
 
@@ -455,12 +455,12 @@ mod tests {
         let s = screen(&app);
         assert_eq!(find(&s, "esc back to files").map(|(row, _)| row), Some(12));
         assert_eq!(find(&s, "search: back to").map(|(row, _)| row), Some(13));
-        assert_eq!(cell_bg(&app, "esc back to files", 4), theme::MATCH);
+        assert_eq!(cell_bg(&app, "esc back to files", 4), theme::MARKER);
 
         let mut app = with_right_pane(with_sample_session(App::new(Emacs, 132, 36)));
         press(&mut app, "ctrl-x o enter ctrl-s");
         type_text(&mut app, "ctrl-g");
-        assert_eq!(cell_bg(&app, "ctrl-g back to files", 0), theme::MATCH);
+        assert_eq!(cell_bg(&app, "ctrl-g back to files", 0), theme::MARKER);
     }
 
     #[test]
@@ -591,7 +591,7 @@ mod tests {
         let frame = buffer(&app);
         for (offset, matched) in [(1, false), (2, true), (4, false)] {
             let bg = frame[(column + offset, row)].bg;
-            assert_eq!(bg == theme::MATCH, matched, "offset {offset}");
+            assert_eq!(bg == theme::MARKER, matched, "offset {offset}");
         }
     }
 
@@ -639,7 +639,7 @@ mod tests {
             Some(9),
             "{s:#?}"
         );
-        assert_eq!(cell_bg(&app, "pack review notes", 5), theme::MATCH);
+        assert_eq!(cell_bg(&app, "pack review notes", 5), theme::MARKER);
         click_text(&mut app, "pack review notes");
         assert_eq!(
             app.tabs[app.active].session.as_deref(),
@@ -666,12 +666,16 @@ mod tests {
         assert_eq!(rest, first + 1);
         let buf = buffer(&app);
         for offset in 9..15 {
-            assert_eq!(buf[(x + offset, rest)].bg, theme::MATCH, "column {offset}");
+            assert_eq!(buf[(x + offset, rest)].bg, theme::MARKER, "column {offset}");
         }
-        assert_ne!(buf[(x + 8, rest)].bg, theme::MATCH);
-        assert_ne!(buf[(x + 15, rest)].bg, theme::MATCH);
+        assert_ne!(buf[(x + 8, rest)].bg, theme::MARKER);
+        assert_ne!(buf[(x + 15, rest)].bg, theme::MARKER);
         for column in 1..41 {
-            assert_ne!(buf[(column, first)].bg, theme::MATCH, "first line {column}");
+            assert_ne!(
+                buf[(column, first)].bg,
+                theme::MARKER,
+                "first line {column}"
+            );
         }
     }
 
@@ -702,7 +706,7 @@ mod tests {
         let s = screen(&app);
         assert_eq!(find(&s, "message 39 ").map(|(row, _)| row), Some(9));
         assert_eq!(find(&s, "search: message 39").map(|(row, _)| row), Some(10));
-        assert_eq!(cell_bg(&app, "message 39 ", 0), theme::MATCH);
+        assert_eq!(cell_bg(&app, "message 39 ", 0), theme::MARKER);
 
         press(&mut app, "esc");
         assert_eq!(find(&screen(&app), "message 39 ").map(|(r, _)| r), Some(10));
@@ -722,11 +726,11 @@ mod tests {
         type_text(&mut app, "TEST");
         let (row, column) = find(&screen(&app), "test").expect("the text");
         let buf = buffer(&app);
-        assert_ne!(buf[(column - 1, row)].bg, theme::MATCH);
+        assert_ne!(buf[(column - 1, row)].bg, theme::MARKER);
         for x in column..column + 4 {
-            assert_eq!(buf[(x, row)].bg, theme::MATCH);
+            assert_eq!(buf[(x, row)].bg, theme::MARKER);
         }
-        assert_ne!(buf[(column + 4, row)].bg, theme::MATCH);
+        assert_ne!(buf[(column + 4, row)].bg, theme::MARKER);
     }
 
     #[test]

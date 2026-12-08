@@ -5,13 +5,13 @@ use tui_test::{CellColor, Operation};
 use super::assert_restored;
 use super::pty::{cursor_at, cursor_hidden, text_on_background, Shell};
 
-const FOCUS: &str = "#7fc29b";
+const FOCUS: &str = "#cdffcb";
 // `MENU` alone would match the jump bar's `MENUS` header.
 const MENU: &str = " MENU ";
 
 fn wait_sessions_focused(s: &Shell) {
     s.wait_until("Sessions focused", text_on_background("Sessions", FOCUS));
-    assert_eq!(s.bg(0, 3), CellColor::Rgb(0x7f, 0xc2, 0x9b));
+    assert_eq!(s.bg(0, 3), CellColor::Rgb(0xcd, 0xff, 0xcb));
 }
 
 fn resize_through_too_small(s: &Shell) {
@@ -388,7 +388,7 @@ fn capture_screens_for_review() {
     s.send("gt");
     s.wait_until(
         "the first tab in front",
-        text_on_background("1 cli ux · Engineer", "#283f2d"),
+        text_on_background("1 cli ux · Engineer", "#2d2d2d"),
     );
     shot(&s, "02-working");
 

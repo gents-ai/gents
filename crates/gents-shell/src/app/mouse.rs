@@ -961,7 +961,7 @@ mod tests {
         assert_eq!(matches(&lines, "needle").len(), 1);
         assert_ne!(
             buffer(&app)[(clip, start.0)].bg,
-            theme::MATCH,
+            theme::MARKER,
             "the clip hides the match, so its `…` is not lit"
         );
     }

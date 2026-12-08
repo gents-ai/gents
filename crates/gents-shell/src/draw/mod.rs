@@ -28,9 +28,14 @@ const SEARCH_PREFIX: &str = "search: ";
 const NO_MATCH: &str = " (no match)";
 
 pub fn draw(app: &App, frame: &mut Frame) {
+    paint(app, frame);
+    theme::resolve(frame.buffer_mut(), app.theme);
+}
+
+pub fn paint(app: &App, frame: &mut Frame) {
     let area = frame.area();
     let buf = frame.buffer_mut();
-    buf.set_style(area, Style::new().fg(theme::FG).bg(theme::BG));
+    buf.set_style(area, Style::new().fg(theme::DEFAULT).bg(theme::BG));
     let Screen::Shell(panes) = layout(area.width, area.height, app.wanted()) else {
         Paragraph::new(format!(
             "Window too small: need at least {MIN_W} by {MIN_H}"
@@ -52,7 +57,7 @@ pub fn draw(app: &App, frame: &mut Frame) {
         draw_search(app, search, buf);
     }
     if !app.layers.is_empty() {
-        buf.set_style(area, Style::new().fg(theme::DIM).bg(theme::BG));
+        buf.set_style(area, Style::new().fg(theme::FAINT).bg(theme::BG));
         layers::draw(app, panes.above_status(), buf);
     }
     status::draw(app, panes.status, buf);
@@ -129,7 +134,7 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         if hidden {
             continue;
         }
-        let style = Style::new().fg(theme::BG).bg(theme::MATCH);
+        let style = Style::new().fg(theme::BG).bg(theme::MARKER);
         let style = if index == search.current {
             style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
         } else {
@@ -224,9 +229,9 @@ fn pane_box(buf: &mut Buffer, area: Rect, title: &str, focused: bool) {
         .render(area, buf);
     if !title.is_empty() {
         let style = if focused {
-            Style::new().fg(theme::BG).bg(theme::FOCUS)
+            Style::new().fg(theme::BG).bg(theme::BRAND)
         } else {
-            Style::new().fg(theme::TITLE)
+            Style::new().fg(theme::SUBTLE)
         };
         let room = usize::from(area.width.saturating_sub(3));
         buf.set_stringn(area.x + 2, area.y, format!(" {title} "), room, style);
@@ -436,20 +441,20 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 2));
         draw_rows(&mut buf, Rect::new(1, 1, 4, 1), &long, Some(0));
         assert_eq!(rows(&buf)[1], " 0123     ");
-        assert_eq!(buf[(4, 1)].bg, theme::SEL_BG);
-        assert_ne!(buf[(5, 1)].bg, theme::SEL_BG);
+        assert_eq!(buf[(4, 1)].bg, theme::FIELD);
+        assert_ne!(buf[(5, 1)].bg, theme::FIELD);
     }
 
     #[test]
     fn focused_title_is_highlighted() {
         let mut app = App::new(Vim, 132, 36);
         assert_eq!(app.focus, Pane::Agent);
-        assert_ne!(buffer(&app)[(3, 0)].bg, theme::FOCUS);
+        assert_ne!(buffer(&app)[(3, 0)].bg, theme::BRAND);
         app.focus = Pane::Sessions;
         let buf = buffer(&app);
-        assert_eq!(buf[(3, 0)].bg, theme::FOCUS);
+        assert_eq!(buf[(3, 0)].bg, theme::BRAND);
         assert_eq!(buf[(3, 0)].fg, theme::BG);
-        assert_eq!(buf[(0, 1)].fg, theme::FOCUS);
+        assert_eq!(buf[(0, 1)].fg, theme::BRAND);
     }
 
     #[test]
@@ -468,7 +473,7 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         app.view = View::Agents;
         let (y, x) = find(&screen(&app), "3 background").expect("the count header");
-        assert_ne!(buffer(&app)[(x, y)].bg, theme::SEL_BG);
+        assert_ne!(buffer(&app)[(x, y)].bg, theme::FIELD);
     }
 
     #[test]
@@ -477,20 +482,20 @@ mod tests {
             Vim, 132, 36,
         ))));
         for x in 1..27 {
-            assert_eq!(buf[(x, 4)].bg, theme::SEL_BG, "sessions col {x}");
+            assert_eq!(buf[(x, 4)].bg, theme::FIELD, "sessions col {x}");
         }
-        assert_eq!(buf[(4, 4)].fg, theme::SEL_FG);
+        assert_eq!(buf[(4, 4)].fg, theme::HEADING);
         assert_eq!(buf[(1, 5)].bg, theme::BG);
         for x in 99..131 {
-            assert_eq!(buf[(x, 5)].bg, theme::SEL_BG, "diff col {x}");
+            assert_eq!(buf[(x, 5)].bg, theme::FIELD, "diff col {x}");
         }
     }
 
     #[test]
     fn active_view_has_its_own_chip_colour() {
         let buf = buffer(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(buf[(101, 1)].bg, theme::SEL_BG);
-        assert_eq!(buf[(111, 1)].bg, theme::TAB_BG);
+        assert_eq!(buf[(101, 1)].bg, theme::FIELD);
+        assert_eq!(buf[(111, 1)].bg, theme::PANEL);
     }
 
     #[test]
@@ -587,9 +592,9 @@ mod tests {
     #[test]
     fn status_chip_and_right_side_use_their_colours() {
         let buf = buffer(&App::new(Vim, 132, 36));
-        assert_eq!(buf[(1, 35)].bg, theme::ACCENT);
-        assert_eq!(buf[(1, 35)].fg, theme::CHIP_FG);
-        assert_eq!(buf[(120, 35)].fg, theme::ACCENT);
+        assert_eq!(buf[(1, 35)].bg, theme::BRAND);
+        assert_eq!(buf[(1, 35)].fg, theme::BG);
+        assert_eq!(buf[(120, 35)].fg, theme::BRAND);
     }
 
     #[test]

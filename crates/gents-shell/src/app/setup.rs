@@ -1097,7 +1097,7 @@ mod tests {
         let Some((row, column)) = find(&screen(app), text) else {
             return false;
         };
-        buffer(app)[(column, row)].bg == theme::SEL_BG
+        buffer(app)[(column, row)].bg == theme::FIELD
     }
 
     #[test]

@@ -42,7 +42,7 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
         let widest = app.layer_widest(layer);
         let rect = layer_rect(layer.kind, area, depth as u16, focused, widest);
         Clear.render(rect, buf);
-        buf.set_style(rect, Style::new().fg(theme::FG).bg(theme::BG));
+        buf.set_style(rect, Style::new().fg(theme::DEFAULT).bg(theme::BG));
         match layer.kind {
             LayerKind::Jump => draw_jump(app, layer, rect, focused, buf),
             LayerKind::Picker => draw_picker(app, layer, rect, focused, buf),
