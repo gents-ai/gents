@@ -91,8 +91,10 @@ workers.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android has no system OpenSSL for native-tls (reached through vera's
-# light client), so it builds its own.
+# light client), so it builds its own; keep reqwest on that native-tls backend
+# because this app does not package rustls-platform-verifier's Android JNI layer.
 openssl = { version = "0.10", features = ["vendored"] }
+reqwest = { workspace = true, features = ["native-tls-no-alpn"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
