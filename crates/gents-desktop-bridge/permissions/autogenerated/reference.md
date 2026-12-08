@@ -934,6 +934,58 @@ Denies the desktop_grok_login_cancel command without any pre-configured scope.
 <tr>
 <td>
 
+`gents-desktop-bridge:allow-desktop-home-recover`
+
+</td>
+<td>
+
+Enables the desktop_home_recover command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-home-recover`
+
+</td>
+<td>
+
+Denies the desktop_home_recover command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:allow-desktop-home-recovery-available`
+
+</td>
+<td>
+
+Enables the desktop_home_recovery_available command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-home-recovery-available`
+
+</td>
+<td>
+
+Denies the desktop_home_recovery_available command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `gents-desktop-bridge:allow-desktop-inference-backend-recommendation`
 
 </td>

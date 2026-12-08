@@ -59,6 +59,8 @@ const COMMANDS: &[&str] = &[
     "desktop_runtime_access_request",
     "desktop_runtime_access_list",
     "desktop_runtime_access_decide",
+    "desktop_home_recover",
+    "desktop_home_recovery_available",
     "desktop_workspace_list",
     "desktop_client_snapshot",
     "desktop_set_selected_node",

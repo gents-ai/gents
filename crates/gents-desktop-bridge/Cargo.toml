@@ -17,7 +17,8 @@ tauri-host = ["dep:tauri", "dep:tauri-plugin", "dep:tauri-plugin-fs"]
 # and the app's --native-e2e launch argument). Never in default; app forwards
 # for E2E launchers only.
 native-e2e = ["tauri-host", "gents-server/native-e2e", "gents-service/native-e2e"]
-# Homes shared between devices run embedded Vera.
+# Homes shared between devices run embedded Vera; recovering one on this
+# device signs with the account key against it.
 vera = ["gents-store/vera"]
 
 [[test]]

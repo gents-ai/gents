@@ -19,7 +19,7 @@ use super::device_state::{key_bytes, membership_changes, record_of, StateRecord}
 use super::devices::DeviceList;
 use super::{
     embedded_vera, recorded_deployment, recorded_devices, switch, DocumentAcpError, HomeDevice,
-    Moved, Result, SharedDevice, VeraConnection,
+    Moved, RelayedAddress, Result, SharedDevice, VeraConnection,
 };
 use crate::local::store_key::StoreKey;
 
@@ -359,6 +359,76 @@ impl HomeDesk {
                 tracing::debug!(
                     %error,
                     "live Vera roster refresh after address update did not apply yet"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The addresses this device holds of the home's devices other than
+    /// itself and `asker`, to answer `asker`'s address refresh with
+    /// (`DeviceList.acceptsRelayedAddress`).
+    pub async fn relayable_addresses(&self, asker: &str) -> Result<Vec<RelayedAddress>> {
+        let node = self.node()?;
+        let own_did = node
+            .node_identity_did()
+            .ok_or(DocumentAcpError::Unavailable)?
+            .to_owned();
+        let data = self.data.clone();
+        let asker = asker.to_owned();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        tokio::task::spawn_blocking(move || DeviceList::of(&data).relayable(&asker, &own_did))
+            .await
+            .map_err(|source| DocumentAcpError::Inspect {
+                path,
+                source: std::io::Error::other(source),
+            })?
+    }
+
+    /// Keep the addresses another device of the home relayed that
+    /// `DeviceList.acceptsRelayedAddress` accepts: of devices the home's
+    /// state lists, at the transport peer `same_peer` finds in the address
+    /// held, written later than the address held. The running node dials the
+    /// devices at what was kept.
+    pub async fn take_relayed_addresses(
+        &self,
+        relayed: Vec<RelayedAddress>,
+        same_peer: impl Fn(&str, &str) -> bool + Send + 'static,
+    ) -> Result<()> {
+        let node = self.node()?;
+        let _switching = self.switching.lock().await;
+        let membership_lock = membership_changes(&node);
+        let _membership = membership_lock.0.lock().await;
+        let own_key = self.own_key();
+        let mut listed = rapidhash::RapidHashSet::default();
+        for entry in &relayed {
+            if entry.key != own_key && self.listed(&entry.key).await {
+                listed.insert(entry.key.clone());
+            }
+        }
+        let own_did = node
+            .node_identity_did()
+            .ok_or(DocumentAcpError::Unavailable)?
+            .to_owned();
+        let data = self.data.clone();
+        let path = data.join(super::DEPLOYMENT_RECORD);
+        let devices = tokio::task::spawn_blocking(move || -> Result<_> {
+            let list = DeviceList::of(&data);
+            if !list.take_relayed(&own_did, &relayed, |key| listed.contains(key), same_peer)? {
+                return Ok(None);
+            }
+            Ok(Some(super::embedded_vera::others(&list.read()?, &own_did)?))
+        })
+        .await
+        .map_err(|source| DocumentAcpError::Inspect {
+            path,
+            source: std::io::Error::other(source),
+        })??;
+        if let Some(devices) = devices {
+            if let Err(error) = node.set_embedded_vera_devices(devices).await {
+                tracing::debug!(
+                    %error,
+                    "live Vera roster refresh after relayed addresses did not apply yet"
                 );
             }
         }

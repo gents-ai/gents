@@ -47,6 +47,7 @@ pub use device_desk::{
 pub use device_state::{change_device, home_devices, remove_device};
 pub use devices::{
     list_device, list_own_hub, listed_hubs, recorded_devices, DevicePart, HomeDevice,
+    RelayedAddress,
 };
 pub use enrollment::{
     enrollment, enrollment_root, ensure_enrollment, EnrollmentAnswer, EnrollmentRequest,

@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use defra_node::defra_pinc::parse_public_peer_addr;
 use gents_store::local::document_acp::{
-    ApprovalError, DocumentAcpError, HomeDesk, Standing, TakeOverError,
+    ApprovalError, DocumentAcpError, HomeDesk, RelayedAddress, Standing, TakeOverError,
 };
 use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
 
@@ -31,6 +31,9 @@ pub trait Desk: Send + Sync {
         vera_address: Option<SocketAddr>,
         written: u64,
     ) -> Result<(), DocumentAcpError>;
+    /// The addresses this device holds of the home's other devices but
+    /// `asker`, which an answer to `asker`'s refresh relays.
+    async fn relayable_addresses(&self, asker: &str) -> Vec<RelayedAddress>;
     async fn standing(&self) -> Result<Standing, ApprovalError>;
     async fn approve_term(
         &self,
@@ -79,6 +82,15 @@ impl Desk for HomeDesk {
         .await
     }
 
+    async fn relayable_addresses(&self, asker: &str) -> Vec<RelayedAddress> {
+        HomeDesk::relayable_addresses(self, asker)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::debug!(%error, "no addresses to relay to another device of the home");
+                Vec::new()
+            })
+    }
+
     async fn standing(&self) -> Result<Standing, ApprovalError> {
         HomeDesk::standing(self)
             .await
@@ -96,6 +108,12 @@ impl Desk for HomeDesk {
     async fn take_over(&self, certificate: TermCertificate) -> Result<(), TakeOverError> {
         HomeDesk::take_over(self, certificate).await
     }
+}
+
+/// Whether the relayed peer address `relayed` reaches the transport peer the
+/// address `held` names, at addresses another device can dial.
+pub(super) fn same_peer(held: &str, relayed: &str) -> bool {
+    parse_public_peer_addr(held).is_ok_and(|(peer, _)| ticket_for_peer(relayed, peer.as_str()))
 }
 
 fn ticket_for_peer(ticket: &str, peer: &str) -> bool {
