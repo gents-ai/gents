@@ -683,12 +683,12 @@ mod tests {
         let owner_b = gents_store::identity::NodeIdentity::did(&peer).to_owned();
         let access = client.access.clone();
         for owner in [owner_a.as_str(), owner_b.as_str()] {
-            let config = serde_json::from_value(json!({
+            let config: gents_documents::NodeExportConfig = serde_json::from_value(json!({
                 "node":{"node_did":owner},
                 "tools":[{"node_did":owner,"tools_id":"same","display_name":owner,
                     "host":{"bash":{"allowed_argv_prefixes":[]}}}]
             }))?;
-            let plan = DesiredStateApplyPlan::from_pack_config(&config)?;
+            let plan = DesiredStateApplyPlan::from_node_export_config(&config)?;
             access
                 .transact_write("test.config.crud.seed", |txn| {
                     let plan = &plan;

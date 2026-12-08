@@ -10,7 +10,6 @@
   "tags": [
     "fixture"
   ],
-  "kind": "assets",
   "assets": [
     "README.md",
     "guide.md",

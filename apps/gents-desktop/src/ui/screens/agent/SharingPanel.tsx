@@ -18,6 +18,7 @@ import { useThisAppDid } from "@/hooks/useClient";
 import { showsOperatorAccess } from "@/lib/nodeConnection";
 import { useFlag } from "@/preferences";
 import { JoinRequests } from "../sharing/JoinRequests";
+import { HomeRecovery } from "./HomeRecovery";
 import {
   CopyButton,
   errorMessage,
@@ -38,7 +39,16 @@ export function SharingPanel({ deployment }: { deployment: NodeView }) {
         </p>
       </header>
       {showsOperatorAccess(deployment) ? (
-        <Devices key={deployment.nodeDid} nodeDid={deployment.nodeDid} name={name} />
+        <>
+          <Devices key={deployment.nodeDid} nodeDid={deployment.nodeDid} name={name} />
+          {deployment.local && (
+            <HomeRecovery
+              key={`recovery-${deployment.nodeDid}`}
+              nodeDid={deployment.nodeDid}
+              name={name}
+            />
+          )}
+        </>
       ) : (
         <p className="mb-8 text-xs text-muted-foreground">
           {`Only an app that administers ${name} can see which devices have access.`}

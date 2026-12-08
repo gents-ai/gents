@@ -263,7 +263,7 @@ mod tests {
         let record = gents_pack::pack::read_home_install(home.path(), &format!("{namespace}/echo"))
             .unwrap()
             .expect("a plugin install records itself in the home");
-        assert_eq!(record.kind, gents_pack::pack::PackKind::Plugins);
+        assert!(!record.has_documents);
         assert_eq!(record.version, version);
         assert_eq!(record.plugins.len(), 1);
         assert_eq!(
@@ -315,7 +315,8 @@ mod tests {
         let archive = gents_pack::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
         let manifest = archive.manifest();
         assert_eq!(manifest.name, "echo");
-        assert_eq!(manifest.metadata.kind, gents_pack::pack::PackKind::Plugins);
+        assert!(!manifest.has_documents());
+        assert!(manifest.has_plugins());
         assert_eq!(manifest.metadata.plugins.len(), 1);
         assert_eq!(manifest.metadata.plugins[0].artifact, "plugins/echo.afb");
         assert!(archive.plugin_artifact("echo").is_ok());
@@ -349,7 +350,7 @@ mod instruction_tests {
             root.join("manifest.json"),
             serde_json::to_vec(&serde_json::json!({
                 "manifest_version": 1, "name": "tools", "namespace": "team", "version": "1.0.0",
-                "description": "Tools", "authors": ["team"], "tags": [], "kind": "plugins",
+                "description": "Tools", "authors": ["team"], "tags": [],
                 "assets": ["README.md", "plugins/echo.afb", "plugins/echo/TOOL.md"],
                 "plugins": [{"name": "echo", "description": "Echo tool.",
                              "artifact": "plugins/echo.afb", "language": language,

@@ -572,7 +572,6 @@ mod conformance {
                     "version": "1.0.0",
                     "description": "A manifest declaring the release it was built for",
                     "namespace": "fixture",
-                    "kind": "assets",
                     "authors": ["gents-ai contributors"],
                     "assets": [],
                 })

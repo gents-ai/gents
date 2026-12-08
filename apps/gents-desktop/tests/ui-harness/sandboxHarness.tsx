@@ -51,10 +51,6 @@ const host: UxHost = {
     selectedSessionId: () => "s1",
     send: async (content) => void calls.push({ verb: "send", args: [content] }),
   },
-  plugin: async (listing, name, input) => {
-    calls.push({ verb: "plugin", args: [listing, name, input] });
-    return { echoed: input };
-  },
   data: {
     call: async (listing, nodeDid, surface, tool, args) => {
       calls.push({ verb: "data.call", args: [listing, nodeDid, surface, tool, args] });

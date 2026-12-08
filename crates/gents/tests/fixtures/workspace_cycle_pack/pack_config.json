@@ -36,7 +36,6 @@
       "inference_profile_id": "gents:inference-slot:integrator"
     }
   ],
-  "node": {},
   "callback_bindings": [
     {
       "binding_id": "change-unit-workspace",

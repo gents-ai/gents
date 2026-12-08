@@ -634,8 +634,8 @@ async fn generated_default_replacements_preserve_runtime_startup_selection() -> 
             requested["default_agent_selection"]["default_agent_did"] =
                 agent_did(&case.input.candidate);
         }
-        let pack: crate::PackConfig = serde_json::from_value(requested)?;
-        let plan = DesiredStateApplyPlan::from_pack_config(&pack)?;
+        let export: crate::NodeExportConfig = serde_json::from_value(requested)?;
+        let plan = DesiredStateApplyPlan::from_node_export_config(&export)?;
         let (before_node, before_selection) = read_principal_and_default(&access, owner).await?;
         let preview = access
             .transact_write("test.default.preview", |txn| {

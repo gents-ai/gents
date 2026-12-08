@@ -130,10 +130,11 @@ fn owner_validation(baseline: &MaterializedPack, text: &str) -> Result<(), Struc
             )
         })?;
     task.prompt_template = text.to_owned();
+    let owner = task.node_did.clone();
     task.validate().map_err(invalid)?;
     let plan = DesiredStateApplyPlan::from_pack_config(&config).map_err(invalid)?;
     let references = ConfigReferences::from_documents(
-        &config.node.node_did,
+        &owner,
         plan.documents()
             .iter()
             .map(|document| (document.collection, document.add.clone())),

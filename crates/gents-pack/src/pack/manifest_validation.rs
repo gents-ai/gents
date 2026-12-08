@@ -1,7 +1,7 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::BTreeSet;
 
-use super::{asset_path, PackKind, PackManifest};
+use super::{asset_path, PackManifest};
 use gents_documents::pack_spec::is_valid_pack_name;
 
 pub fn validate_manifest(name: &str, manifest: &PackManifest) -> Result<()> {
@@ -29,8 +29,8 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
     );
     super::core_packs::check_gents_version(&super::core_packs::runtime_release(), manifest)?;
     anyhow::ensure!(
-        manifest.metadata.kind == PackKind::Documents || manifest.metadata.dependencies.is_empty(),
-        "only document packs support package dependencies; nested dependencies are unsupported"
+        manifest.has_documents() || manifest.metadata.dependencies.is_empty(),
+        "only packs with config documents support package dependencies; nested dependencies are unsupported"
     );
     for dependency in &manifest.metadata.dependencies {
         anyhow::ensure!(
@@ -110,31 +110,6 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
             );
         }
     }
-    anyhow::ensure!(
-        manifest.metadata.kind != PackKind::Plugins || !manifest.metadata.plugins.is_empty(),
-        "a plugins pack must declare at least one plugin"
-    );
-
-    let mut ux_names = BTreeSet::new();
-    for ux in &manifest.metadata.ux {
-        ux.validate(&plugin_names)?;
-        anyhow::ensure!(
-            ux_names.insert(ux.name.as_str()),
-            "pack declares the ux plugin {:?} twice",
-            ux.name
-        );
-        // A UX plugin's files travel as declared assets like a plugin's
-        // artifact, so the pack digest covers the code the webview runs.
-        for (what, path) in [("entry", &ux.entry), ("css", &ux.css)] {
-            if let Some(path) = path {
-                anyhow::ensure!(
-                    unique.contains(path),
-                    "pack declares the ux plugin {:?} but not its {what} {path:?} as an asset",
-                    ux.name
-                );
-            }
-        }
-    }
 
     let mut slot_names = BTreeSet::new();
     let mut slot_agents = BTreeSet::new();
@@ -174,13 +149,13 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         }
     }
     anyhow::ensure!(
-        manifest.metadata.kind == PackKind::Documents
+        manifest.has_documents()
             || manifest
                 .metadata
                 .inference_slots
                 .iter()
                 .all(|slot| slot.optional),
-        "asset and plugins packs can declare only optional inference slots"
+        "packs without config documents can declare only optional inference slots"
     );
     let mut plugin_slots = BTreeSet::new();
     for plugin in &manifest.metadata.plugins {
@@ -213,31 +188,20 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
         );
     }
 
-    match manifest.metadata.kind {
-        PackKind::Documents => {
-            let config = manifest
-                .config
-                .as_deref()
-                .context("document pack requires a config asset")?;
-            anyhow::ensure!(
-                manifest.metadata.assets.iter().any(|asset| asset == config),
-                "config asset must be declared"
-            );
-        }
-        PackKind::Assets | PackKind::Plugins => {
-            anyhow::ensure!(
-                manifest.config.is_none(),
-                "asset-only pack cannot declare configuration"
-            );
-            anyhow::ensure!(
-                manifest.schemas.is_empty(),
-                "asset-only pack cannot declare installed schemas"
-            );
-            anyhow::ensure!(
-                manifest.policies.is_empty(),
-                "asset-only pack cannot declare document access policies"
-            );
-        }
+    if let Some(config) = manifest.config.as_deref() {
+        anyhow::ensure!(
+            manifest.metadata.assets.iter().any(|asset| asset == config),
+            "config asset must be declared"
+        );
+    } else {
+        anyhow::ensure!(
+            manifest.schemas.is_empty(),
+            "pack without config documents cannot declare installed schemas"
+        );
+        anyhow::ensure!(
+            manifest.policies.is_empty(),
+            "pack without config documents cannot declare document access policies"
+        );
     }
     let mut schemas = BTreeSet::new();
     for schema in &manifest.schemas {
@@ -271,7 +235,6 @@ mod tests {
             "version": "1.1.0",
             "description": "Demo pack",
             "authors": ["acme contributors"],
-            "kind": "documents",
             "config": "pack_config.json",
             "assets": assets,
         }))

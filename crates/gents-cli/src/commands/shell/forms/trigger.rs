@@ -1,4 +1,4 @@
-use gents_documents::{PackConfig, Trigger};
+use gents_documents::{NodeExportConfig, Trigger};
 use gents_shell::source::{Doc, FieldKind, Form, FormError, FormRef};
 use serde_json::{json, Value};
 
@@ -141,7 +141,7 @@ pub(super) fn created(
     values: &[(String, String)],
     node_did: &str,
     id: &str,
-) -> Result<PackConfig, FormError> {
+) -> Result<NodeExportConfig, FormError> {
     let (task_id, prompt, agent_id) = (
         value(values, "task"),
         value(values, "prompt").trim(),

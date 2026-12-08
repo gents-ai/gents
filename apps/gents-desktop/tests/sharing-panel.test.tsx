@@ -36,6 +36,7 @@ function show(
 ) {
   let held = rows;
   const api = {
+    homeRecoveryAvailable: vi.fn(async () => false),
     listRuntimeAccess: vi.fn(async () => held),
     decideRuntimeAccess: vi.fn(async (decision: RuntimeAccessDecisionRequest) => {
       if (refuse)

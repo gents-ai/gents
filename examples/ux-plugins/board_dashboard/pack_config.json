@@ -1,0 +1,19 @@
+{
+  "pages": [
+    {
+      "page_id": "board_dashboard",
+      "display_name": "Dashboard",
+      "description": "A Dashboard nav row and the page it opens: stats, a line, bar and donut chart, and a sortable table.",
+      "module": "./ux/dashboard/plugin.js",
+      "data": [
+        {
+          "surface": "board",
+          "tools": [
+            "list_tasks",
+            "list_moves"
+          ]
+        }
+      ]
+    }
+  ]
+}

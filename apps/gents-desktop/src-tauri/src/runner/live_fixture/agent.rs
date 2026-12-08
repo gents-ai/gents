@@ -104,7 +104,7 @@ async fn seed_live_agent_documents(
     target_backend: Option<&LiveBackendConfig>,
 ) -> Result<LiveAgentDocs> {
     use gents_documents::apply_desired_state_plan;
-    use gents_documents::PackConfig;
+    use gents_documents::NodeExportConfig;
     use gents_documents::{
         load_inference_backend_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
     };
@@ -248,8 +248,8 @@ async fn seed_live_agent_documents(
                     )?);
                 }
                 config["inference_backends"] = serde_json::to_value(backends)?;
-                let config: PackConfig = serde_json::from_value(config)?;
-                let plan = DesiredStateApplyPlan::from_pack_config(&config)?;
+                let config: NodeExportConfig = serde_json::from_value(config)?;
+                let plan = DesiredStateApplyPlan::from_node_export_config(&config)?;
                 apply_desired_state_plan(
                     txn,
                     &plan,

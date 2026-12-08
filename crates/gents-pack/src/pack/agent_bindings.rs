@@ -236,7 +236,7 @@ pub(super) async fn pending_agent_slots(
 ) -> Result<Vec<String>> {
     let value = match manifest.config.as_deref() {
         Some(path) => serde_json::from_slice(&read_asset(path)?)?,
-        None => serde_json::json!({"node": {}}),
+        None => serde_json::json!({}),
     };
     let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
     let (_, recorded) =
@@ -318,14 +318,7 @@ pub(super) async fn load_pack_install_config_with_dependencies(
     super::validate_pack_manifest(manifest)?;
     let mut value: Value = match manifest.config.as_deref() {
         Some(path) => serde_json::from_slice(&read_asset(path)?)?,
-        None if matches!(
-            manifest.metadata.kind,
-            super::PackKind::Plugins | super::PackKind::Assets
-        ) =>
-        {
-            serde_json::json!({"node": {}})
-        }
-        None => anyhow::bail!("pack has no configuration"),
+        None => serde_json::json!({}),
     };
     let slots = authored_slots(&value)?;
     let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
@@ -607,14 +600,7 @@ pub fn load_pack_authoring_config(
     super::validate_pack_manifest(manifest)?;
     let mut value: Value = match manifest.config.as_deref() {
         Some(path) => serde_json::from_slice(&read_asset(path)?)?,
-        None if matches!(
-            manifest.metadata.kind,
-            super::PackKind::Plugins | super::PackKind::Assets
-        ) =>
-        {
-            serde_json::json!({"node": {}})
-        }
-        None => anyhow::bail!("pack has no configuration"),
+        None => serde_json::json!({}),
     };
     let original = value.clone();
     // No Agent exists offline, so a slot's DID variable reads as a stand-in.

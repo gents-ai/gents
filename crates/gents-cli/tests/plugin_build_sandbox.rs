@@ -21,7 +21,6 @@ async fn a_scaffolded_plugin_builds_and_passes_its_cases_inside_the_sandbox() {
         &ScaffoldInput {
             namespace: "acme".into(),
             template: Some(Template::PluginTool),
-            kind: None,
             language: Some("rust".into()),
             ux: false,
         },

@@ -607,7 +607,7 @@ async fn read_step_row_in_txn_sees_the_transactions_own_writes() {
 }
 
 use crate::background::job::input::tests::{agent_did, insert_as, node_did, Job};
-use gents_pack::pack::{write_home_install, HomePackInstall, PackKind};
+use gents_pack::pack::{write_home_install, HomePackInstall};
 use gents_pack::plugin::store;
 use gents_pack::plugin::test_fixtures::constant_output_wat;
 use gents_pack::plugin::test_fixtures::installed_plugin;
@@ -727,11 +727,10 @@ fn install_engine_wat(job: &Job, wat: &str) -> InstalledPlugin {
             coordinate: "acme/engine".into(),
             version: "1.0.0".into(),
             digest: record.digest.clone(),
-            kind: PackKind::Plugins,
+            has_documents: false,
             assets: String::new(),
             dependency_assets: vec![],
             plugins: vec![],
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: None,

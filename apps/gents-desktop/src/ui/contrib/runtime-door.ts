@@ -270,7 +270,6 @@ function publishShadowed(entry: Scanned, owner: string): void {
     description: error,
     door: entry.door,
     file: entry.file,
-    producer: entry.producer,
     pack: entry.pack ?? undefined,
     declared: entry.contributes ?? undefined,
   };
@@ -300,7 +299,6 @@ function publishListed(entry: Scanned): void {
       description: entry.description ?? undefined,
       door: entry.door,
       file: entry.file,
-      producer: entry.producer,
       pack: entry.pack ?? undefined,
       declared: entry.contributes ?? undefined,
       scope: scopeOf(entry),
@@ -317,6 +315,7 @@ function publishListed(entry: Scanned): void {
               description: "Disabled on its node; enable the page document there.",
               door: entry.door,
               file: entry.file,
+              pack: entry.pack ?? undefined,
               declared: entry.contributes ?? undefined,
               scope: scopeOf(entry),
               status: "disabled",
@@ -365,7 +364,6 @@ async function loadListing(entry: Scanned): Promise<void> {
       expectId: declaredPluginId(entry),
       door: entry.door,
       file: entry.file,
-      producer: entry.producer,
       pack: entry.pack ?? undefined,
       listing: carriesGrants(entry) ? entry.id : undefined,
       dataNodeDid: carriesGrants(entry) ? entry.node : undefined,
@@ -409,13 +407,7 @@ async function reconcile(reloadKnown: boolean, reloadPack?: string): Promise<voi
   if (!left) showPagesError(pagesError);
   const listings = answer.plugins
     .filter((entry) => wanted(entry) && !(left && isDocument(entry)))
-    .map((entry) =>
-      scanned(
-        entry,
-        entry.door === "pack" ? (answer.installingNodeDid ?? null) : node,
-        epoch,
-      ),
-    );
+    .map((entry) => scanned(entry, node, epoch));
   const seen = new Set(listings.map((entry) => entry.key));
   /* what left the disk goes first, so an id it owned is free for a listing
      that was shadowed behind it in this same scan */

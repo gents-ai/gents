@@ -218,7 +218,6 @@ class HostileRun(unittest.TestCase):
             "description": "s1",
             "authors": ["test"],
             "tags": ["eval"],
-            "kind": "documents",
             "assets": [
                 "README.md",
                 "pack_config.json",

@@ -5,14 +5,13 @@ use anyhow::Result;
 use serde_json::Value;
 
 use crate::pack::store::StoredName;
-use crate::pack::PackKind;
 use gents_store::config_client::ConfigAccess;
 
 /// A pack installed on a node and the stored artifact its installation names.
 pub struct InstalledCatalogEntry {
     /// The installation record, as the pack catalog reports it.
     pub record: Value,
-    pub kind: PackKind,
+    pub has_documents: bool,
     pub stored: StoredName,
 }
 
@@ -62,7 +61,7 @@ pub async fn installed_catalog(
                 digest: digest.to_owned(),
             },
             record: public_record,
-            kind: PackKind::Documents,
+            has_documents: true,
         };
         installed.insert(coordinate.to_owned(), entry);
     }
@@ -70,12 +69,12 @@ pub async fn installed_catalog(
         return Ok(installed);
     };
     for record in crate::pack::list_home_installs(home)? {
-        if record.kind == PackKind::Documents {
+        if record.has_documents {
             continue;
         }
         anyhow::ensure!(
             !installed.contains_key(&record.coordinate),
-            "pack {} has conflicting installed kinds",
+            "pack {} has conflicting installed records",
             record.coordinate
         );
         let entry = InstalledCatalogEntry {
@@ -84,7 +83,7 @@ pub async fn installed_catalog(
                 digest: record.digest.clone(),
             },
             record: serde_json::to_value(&record)?,
-            kind: record.kind.clone(),
+            has_documents: false,
         };
         installed.insert(record.coordinate, entry);
     }

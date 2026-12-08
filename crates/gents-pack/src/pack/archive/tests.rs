@@ -110,7 +110,7 @@ fn assets_fixture_digest_matches_a_pinned_golden_value() {
     let (_, header) = pack_dir(&root).expect("packing");
     assert_eq!(
         header.digest,
-        "sha256:bbae56b63ca05445bc0cd5ea9fdbf3331d8dea6fbe181913e5fb3d69fd13c5f6"
+        "sha256:cdf75584fb742097cb977d48382a679973760296470aa7c48a354d3cf2eade9d"
     );
 }
 
@@ -414,7 +414,6 @@ fn a_plugin_pack_carries_its_artifact_and_asks_for_what_the_plugin_asks() {
         "description": "A pack that is nothing but capabilities",
         "authors": ["gents-ai contributors"],
         "tags": ["plugins"],
-        "kind": "plugins",
         "assets": ["README.md", "plugins/format_check.afb"],
         "plugins": [{
             "name": "format_check",
@@ -455,7 +454,6 @@ fn a_plugin_whose_artifact_is_not_a_declared_asset_is_refused() {
         "description": "A pack that is nothing but capabilities",
         "authors": ["gents-ai contributors"],
         "tags": ["plugins"],
-        "kind": "plugins",
         "assets": ["README.md"],
         "plugins": [{
             "name": "format_check",

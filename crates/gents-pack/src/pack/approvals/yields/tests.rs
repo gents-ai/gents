@@ -70,14 +70,14 @@ fn slotted_pack() -> ResolvedPack {
         "manifest.json",
         &serde_json::json!({
             "manifest_version":1,"name":"slotted","namespace":"fixture","version":"1.0.0",
-            "description":"Slot fixture","kind":"documents","authors":["Fixture"],
+            "description":"Slot fixture","authors":["Fixture"],
             "assets":["README.md","config.json"],"config":"config.json",
             "inference_slots":[{"name":"model","description":"Model","agents":["worker"]}]
         }),
     );
     write(
         "config.json",
-        &serde_json::json!({"node":{},"agents":[{
+        &serde_json::json!({"agents":[{
             "agent_slot":"worker","display_name":"Worker",
             "inference_profile_id":"gents:inference-slot:model"
         }],

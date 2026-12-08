@@ -403,7 +403,6 @@ fn plugin_pack_dir(
         "description": "a test plugins pack",
         "authors": [namespace],
         "tags": [],
-        "kind": "plugins",
         "assets": ["README.md", format!("plugins/{plugin_name}.afb")],
         "plugins": [{
             "name": plugin_name,
@@ -596,7 +595,7 @@ fn documents_pack_dir() -> tempfile::TempDir {
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": "demo_pack", "version": "1.0.0",
             "description": "A minimal document pack", "authors": ["tests"], "tags": [],
-            "kind": "documents", "assets": ["README.md", "pack_config.json"],
+            "assets": ["README.md", "pack_config.json"],
             "dependencies": [], "config": "pack_config.json",
         }))
         .unwrap(),
@@ -606,7 +605,6 @@ fn documents_pack_dir() -> tempfile::TempDir {
     std::fs::write(
         dir.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
             "tools": [{ "tools_id": "demo-tools", "display_name": "No tools" }],
         }))
         .unwrap(),
@@ -669,7 +667,7 @@ async fn documents_pack_with_a_home_record_is_removed_from_the_node_and_forgotte
     let record = gents_pack::pack::read_home_install(home.path(), "gents/demo_pack")
         .unwrap()
         .expect("a documents install records itself in the home");
-    assert_eq!(record.kind, gents_pack::pack::PackKind::Documents);
+    assert!(record.has_documents);
     assert_eq!(demo_tools_rows(home.path()).await, 1);
 
     remove_pkg(home.path(), "gents/demo_pack").await.unwrap();
@@ -693,7 +691,7 @@ async fn assets_pack_still_takes_the_early_path() {
     let record = gents_pack::pack::read_home_install(home.path(), "fixture/assets_fixture")
         .unwrap()
         .unwrap();
-    assert_eq!(record.kind, gents_pack::pack::PackKind::Assets);
+    assert!(!record.has_documents);
 
     remove_pkg(home.path(), "fixture/assets_fixture")
         .await
@@ -717,7 +715,6 @@ async fn referenced_plugin_removal_refuses_before_changing_pack_or_store_records
             let path = pack.path().join("manifest.json");
             let mut manifest: Value =
                 serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            manifest["kind"] = json!("documents");
             manifest["config"] = json!("pack_config.json");
             manifest["assets"]
                 .as_array_mut()
@@ -727,7 +724,6 @@ async fn referenced_plugin_removal_refuses_before_changing_pack_or_store_records
             std::fs::write(
                 pack.path().join("pack_config.json"),
                 serde_json::to_vec(&json!({
-                    "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
                     "tools": [{"tools_id": "owned-tools"}],
                 }))
                 .unwrap(),
@@ -969,7 +965,6 @@ async fn documents_pack_with_schema_patch_installs_after_schema_application() {
     let manifest_path = pack.path().join("manifest.json");
     let mut manifest: Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
-    manifest["kind"] = json!("documents");
     manifest["config"] = json!("pack_config.json");
     manifest["assets"].as_array_mut().unwrap().extend([
         json!("pack_config.json"),
@@ -980,7 +975,6 @@ async fn documents_pack_with_schema_patch_installs_after_schema_application() {
     std::fs::write(
         pack.path().join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
             "tools": [{"tools_id": "patch-fixture-tools"}]
         }))
         .unwrap(),

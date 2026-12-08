@@ -47,7 +47,6 @@ pub(crate) async fn import(args: PackImportArgs) -> Result<()> {
         &out,
         &name,
         &PackScaffoldArgs {
-            kind: None,
             namespace: args.namespace.clone(),
             template: Some(PackTemplate::Assets),
             language: None,

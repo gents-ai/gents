@@ -77,7 +77,6 @@ export type FrameToHost =
 /** the verbs a frame may call on the host; every one is scoped to the
     plugin the port belongs to, so the list is the plugin's whole reach */
 export const RPC_VERBS = [
-  "plugin",
   "send",
   "notify",
   "navigate",

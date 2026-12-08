@@ -40,6 +40,7 @@ pub(crate) use device_group::signed_registration;
 pub(crate) use device_group::verified_publisher_node;
 pub(crate) mod transport_replica;
 pub use device_group::DeviceGroupReadError;
+pub mod account_recovery;
 pub mod runtime_access;
 pub mod runtime_endpoints;
 pub use client_pack_evidence::{

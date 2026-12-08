@@ -294,7 +294,7 @@ impl PackInstaller {
                 .filter(|_| !removal.plugins.is_empty());
             return ordered! {
                 "pack": coordinate,
-                "removed": json!({"kind": removal.record.kind, "plugins": removal.plugins, "plugin_bytes": removal.plugin_bytes, "assets": removal.assets, "retained": removal.retained, "archives": removal.archives, "pages": removal.record.ux.iter().map(|page| page.name.clone()).collect::<Vec<_>>()}),
+                "removed": json!({"has_documents": removal.record.has_documents, "plugins": removal.plugins, "plugin_bytes": removal.plugin_bytes, "assets": removal.assets, "retained": removal.retained, "archives": removal.archives}),
                 "effect": if removal.plugins.is_empty() {
                     "The pack's install record, its cached assets and the archive nothing else uses were released."
                 } else {

@@ -236,7 +236,6 @@ pub fn materialize_plugin_source(
         &ScaffoldInput {
             namespace: PLUGIN_SOURCE_NAMESPACE.to_owned(),
             template: Some(Template::PluginTool),
-            kind: None,
             language: Some(plugin.language.clone()),
             ux: false,
         },
@@ -334,7 +333,8 @@ mod tests {
         let manifest = crate::pack::authoring::read_manifest(&dir).unwrap();
         assert_eq!(manifest.metadata.namespace, "node");
         assert_eq!(manifest.version, "0.1.3");
-        assert_eq!(manifest.metadata.kind, crate::pack::PackKind::Plugins);
+        assert!(manifest.has_plugins());
+        assert!(!manifest.has_documents());
         let plugin = &manifest.metadata.plugins[0];
         assert_eq!(plugin.source.as_deref(), Some("plugins/double"));
         assert_eq!(plugin.input_schema["properties"]["n"]["type"], "number");

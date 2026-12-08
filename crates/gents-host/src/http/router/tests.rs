@@ -398,7 +398,6 @@ fn demo_approval(
         digest: digest.into(),
         coordinate: "acme/demo".into(),
         version: version.into(),
-        kind: gents_pack::pack::PackKind::Plugins,
         approved_at: "2026-11-19T00:00:00Z".into(),
         subjects: plugins
             .iter()
@@ -589,7 +588,7 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
     let owner = identity.did().to_owned();
     let binding = home.agent("fixture").await;
     home.mark_backend_healthy(&binding).await;
-    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+    let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
         "node": {"node_did": owner},
         "tools": [{"node_did": owner, "tools_id": "client-wire-tools"}],
         "contexts": [{"node_did": owner, "context_id": "client-wire-context", "tools_id": "client-wire-tools"}],
@@ -598,7 +597,8 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
             "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
     }))
     .unwrap();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    let plan =
+        gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration).unwrap();
     home.access
         .transact_write("test.client_wire.context", |txn| {
             let plan = &plan;
@@ -741,7 +741,6 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
                 digest: subject.owner_pack_digest.clone(),
                 coordinate: subject.owner_pack_coordinate.clone(),
                 version: subject.version.clone(),
-                kind: gents_pack::pack::PackKind::Plugins,
                 approved_at: "2026-11-19T00:00:00Z".into(),
                 subjects: vec![subject],
                 yields: Some(Default::default()),
@@ -1579,7 +1578,7 @@ async fn hosted_documents_release_conforms_to_lean() {
         } else {
             json!({"plugins": [{"plugin": "acme/hosted_tool"}]})
         };
-        let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+        let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
             "node": {"node_did": owner},
             "tools": [{"node_did": owner, "tools_id": "hosted-release-tools", "integrations": plugins_selection}],
             "contexts": [{"node_did": owner, "context_id": "hosted-release-ctx", "tools_id": "hosted-release-tools"}],
@@ -1588,8 +1587,8 @@ async fn hosted_documents_release_conforms_to_lean() {
                 "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
         }))
         .unwrap();
-        let plan =
-            gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+        let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration)
+            .unwrap();
         home.access
             .transact_write("test.hosted_release.seed", |txn| {
                 let plan = &plan;
@@ -1815,7 +1814,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     home.mark_backend_healthy(&binding).await;
 
     // Create an external agent selecting acme/hosted_plug so removal is initially refused.
-    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+    let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
         "node": {"node_did": owner},
         "tools": [{"node_did": owner, "tools_id": "external-tools", "integrations": {"plugins": [{"plugin": "acme/hosted_plug"}]}}],
         "contexts": [{"node_did": owner, "context_id": "external-ctx", "tools_id": "external-tools"}],
@@ -1824,7 +1823,8 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
     }))
     .unwrap();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    let plan =
+        gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration).unwrap();
     home.access
         .transact_write("test.hosted_remove.seed", |txn| {
             let plan = &plan;
@@ -1854,7 +1854,6 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
             "tools": [{"tools_id": "pack-owned-tools", "display_name": "Pack owned"}],
         }))
         .unwrap(),
@@ -1870,7 +1869,6 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
             "description": "Hosted documents pack with plugin and assets",
             "authors": ["acme"],
             "tags": [],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json", "plugins/hosted_plug.afb", "templates/note.txt"],
             "config": "pack_config.json",
             "plugins": [{
@@ -2117,11 +2115,10 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             coordinate: "acme/live_assets".into(),
             version: "1.0.0".into(),
             digest: assets_digest.clone(),
-            kind: gents_pack::pack::PackKind::Assets,
+            has_documents: false,
             assets: assets_rel.clone(),
             dependency_assets: Default::default(),
             plugins: Vec::new(),
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: None,
@@ -2178,14 +2175,13 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             coordinate: "acme/reinstalled_doc".into(),
             version: "2.0.0".into(),
             digest: v2_digest.clone(),
-            kind: gents_pack::pack::PackKind::Documents,
+            has_documents: true,
             assets: v2_assets_rel.clone(),
             dependency_assets: Default::default(),
             plugins: vec![gents_pack::pack::InstalledPackPlugin {
                 name: "reinstalled_tool".into(),
                 digest: v2_installed.digest.clone(),
             }],
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: None,
@@ -2198,7 +2194,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
     // Seed a third Documents pack whose plugin is selected on the node, so we
     // can test that omitting `spec.plugins` still inspects disk plugins.
     let selected_digest = format!("sha256:{}", "c".repeat(64));
-    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+    let configuration: gents_documents::NodeExportConfig = serde_json::from_value(json!({
         "node": {"node_did": owner},
         "tools": [{"node_did": owner, "tools_id": "disk-guard-tools", "integrations": {"plugins": [{"plugin": "acme/disk_only_plug"}]}}],
         "contexts": [{"node_did": owner, "context_id": "disk-guard-ctx", "tools_id": "disk-guard-tools"}],
@@ -2207,7 +2203,8 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
     }))
     .unwrap();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    let plan =
+        gents_documents::DesiredStateApplyPlan::from_node_export_config(&configuration).unwrap();
     home.access
         .transact_write("test.hosted_release_guards.seed", |txn| {
             let plan = &plan;
@@ -2228,14 +2225,13 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
             coordinate: "acme/disk_guard_doc".into(),
             version: "1.0.0".into(),
             digest: selected_digest.clone(),
-            kind: gents_pack::pack::PackKind::Documents,
+            has_documents: true,
             assets: String::new(),
             dependency_assets: Default::default(),
             plugins: vec![gents_pack::pack::InstalledPackPlugin {
                 name: "disk_only_plug".into(),
                 digest: format!("sha256:{}", "e".repeat(64)),
             }],
-            ux: Vec::new(),
             installed_at: "2026-01-01T00:00:00Z".into(),
             installed_via: Some(gents_pack::pack::InstalledVia::Operator),
             source: None,

@@ -435,7 +435,6 @@ pub(crate) mod tests {
             "description": "A plain pack with no plugins",
             "authors": ["gents-ai contributors"],
             "tags": ["example"],
-            "kind": "assets",
             "assets": ["README.md"],
             "dependencies": [],
         });

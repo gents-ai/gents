@@ -140,7 +140,6 @@ import type {
   PluginApprovalRequest,
 } from "../types/hostAccess.js";
 import type {
-  PackPluginCallRequest,
   UxDataCallRequest,
   UxDataCallResult,
   UxDataSurfacesRequest,
@@ -239,6 +238,10 @@ export type DesktopApiAdapter = {
   requestRuntimeAccess: (serverAddress: string) => Promise<ClientAccessRequestView>;
   listRuntimeAccess: (nodeDid: string) => Promise<ClientAccessRequestView[]>;
   decideRuntimeAccess: (request: RuntimeAccessDecisionRequest) => Promise<ClientAccessRequestView>;
+  /** Take the shared home over on this device with the account key, once the device that ran it is lost. */
+  recoverHome?: (nodeDid: string) => Promise<void>;
+  /** Whether this device is a backup of a shared home it can take over. */
+  homeRecoveryAvailable?: (nodeDid: string) => Promise<boolean>;
   listWorkspace: (subpath?: string | null) => Promise<WorkspaceListingView>;
   fetchRequestTimeline: (
     nodeDid: string,
@@ -540,9 +543,6 @@ export type DesktopApiAdapter = {
     id: string,
     nodeDid?: string | null,
   ) => Promise<UxPluginSource>;
-  callPackPlugin: (
-    request: PackPluginCallRequest,
-  ) => Promise<{ output: unknown }>;
   callUxData: (request: UxDataCallRequest) => Promise<UxDataCallResult>;
   watchUxData?: (
     request: UxDataCallRequest,
@@ -591,7 +591,6 @@ export type HostAccessCommand =
 export type UxPluginCommand =
   | "listUxPlugins"
   | "readUxPluginSource"
-  | "callPackPlugin"
   | "callUxData"
   | "listUxDataSurfaces";
 

@@ -384,7 +384,6 @@ pub(crate) fn write_fixture_pack(root: &Path, bash_mode: &str) {
         "version": "1.0.0",
         "description": "Freeze fixture: one monitor behavior.",
         "authors": ["gents-ai contributors"],
-        "kind": "documents",
         "assets": [
             "README.md",
             "agents/monitor/system_prompt.md",
@@ -403,7 +402,6 @@ pub(crate) fn write_fixture_pack(root: &Path, bash_mode: &str) {
     )
     .unwrap();
     let config = json!({
-        "node": {},
         "agents": [{
             "agent_slot": "monitor",
             "display_name": "Monitor",
@@ -1106,7 +1104,7 @@ fn a_definitions_core_packs_need_a_subject_that_can_install_them() {
             root.join("manifest.json"),
             serde_json::to_vec(&json!({
                 "manifest_version": 1, "name": "subject", "version": "1.0.0",
-                "description": "A subject.", "authors": ["tests"], "kind": "documents",
+                "description": "A subject.", "authors": ["tests"],
                 "assets": ["README.md", "pack_config.json"], "config": "pack_config.json",
                 "inference_slots": [{"name": "engineer", "description": "Runs the subject.",
                     "agents": ["engineer"]}],
@@ -1117,7 +1115,6 @@ fn a_definitions_core_packs_need_a_subject_that_can_install_them() {
         std::fs::write(
             root.join("pack_config.json"),
             serde_json::to_vec(&json!({
-                "node": {},
                 "agents": [{"agent_slot": "engineer", "context_id": "context",
                     "inference_profile_id": "gents:inference-slot:engineer"}],
                 "contexts": [{"context_id": "context", "system_prompt": "Work.", "tools_id": "tools"}],

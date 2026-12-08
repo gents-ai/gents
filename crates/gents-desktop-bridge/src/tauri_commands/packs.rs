@@ -168,7 +168,7 @@ pub async fn desktop_pack_installed(
 
     let home = home(&state)?;
     if let Some(core) = current_core(&state) {
-        let node_did = packs::ux_installing_node(&home).map_err(failed)?;
+        let node_did = packs::local_home_node_did(&home).map_err(failed)?;
         let access = gents_store::config_client::ConfigAccess::Graphql(
             core.local_home_operator_endpoint(&node_did, &home)
                 .map_err(|error| failed(error.into()))?,
@@ -724,7 +724,7 @@ mod tests {
     fn preview_reports_carry_the_review_and_unknown_collections() {
         let report = serde_json::json!({
             "pack":"demo", "digest":"sha256:digest", "source":"local", "would_write": false,
-            "coordinate":"acme/demo", "version":"1.0.0", "description":"Demo", "kind":"documents",
+            "coordinate":"acme/demo", "version":"1.0.0", "description":"Demo",
             "documents":[{"collection":"Agent", "id":"a", "name":null}],
             "collections": null,
             "authority":[{"plugin":"fetch", "asks":"HTTP to any host"}],

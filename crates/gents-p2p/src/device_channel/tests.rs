@@ -48,6 +48,16 @@ fn the_window_matches_the_lean_model() {
     });
 }
 
+/// An address of a third device of the home.
+fn relayed_book_entry() -> gents_store::local::document_acp::RelayedAddress {
+    gents_store::local::document_acp::RelayedAddress {
+        key: "33".repeat(32),
+        address: "third@127.0.0.1:4100".to_owned(),
+        vera_address: std::net::SocketAddr::from(([127, 0, 0, 1], 4101)),
+        written: 11,
+    }
+}
+
 /// A term change whose holder is the device with transport key `holder`.
 fn change(holder: &str) -> vera_embedded::TermChange {
     serde_json::from_value(serde_json::json!({
@@ -223,6 +233,7 @@ async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node
 async fn letters_travel_between_two_nodes_and_a_replay_is_refused() -> anyhow::Result<()> {
     use gents_store::local::document_acp::{DevicePeer as _, TermApprover as _};
     let (asked, asking, _) = devices();
+    asked.hold_address(relayed_book_entry());
     let (asked_dir, asking_dir) = (tempfile::tempdir()?, tempfile::tempdir()?);
     let asked_node = serving(asked_dir.path(), asked.clone()).await;
     let asking_node = serving(asking_dir.path(), asking.clone()).await;
@@ -239,7 +250,10 @@ async fn letters_travel_between_two_nodes_and_a_replay_is_refused() -> anyhow::R
                 vera_address: None,
             })
             .await?,
-        Answer::RefreshedAddress,
+        Answer::RefreshedAddress {
+            book: vec![relayed_book_entry()],
+        },
+        "the answer relays the addresses the device asked holds of the others"
     );
     {
         let updates = asked.refreshed_addresses.lock().unwrap();

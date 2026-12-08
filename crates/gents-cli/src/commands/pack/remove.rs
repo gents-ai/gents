@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use gents_pack::pack::{PackChangeError, PackKind, RemoveReport};
+use gents_pack::pack::{PackChangeError, RemoveReport};
 use serde_json::{json, Value};
 
 use crate::cli::PackRemoveArgs;
@@ -14,7 +14,7 @@ pub(crate) async fn remove_value(args: PackRemoveArgs) -> Result<Value, PackChan
 
     if args.scope.graphql.is_none() {
         if let Some(record) = gents_pack::pack::read_home_install(&home, &coordinate)? {
-            if matches!(record.kind, PackKind::Assets | PackKind::Plugins) {
+            if !record.has_documents {
                 if args.scope.node_did.is_some() {
                     return Err(anyhow::anyhow!(
                         "asset and plugins packs are removed locally with --home; identity flags do not apply"

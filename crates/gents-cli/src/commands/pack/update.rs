@@ -355,7 +355,6 @@ mod tests {
             "description": "A minimal document pack for the update end-to-end test",
             "authors": ["gents-ai contributors"],
             "tags": ["example"],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json"],
             "dependencies": [],
             "config": "pack_config.json",
@@ -366,7 +365,6 @@ mod tests {
         )
         .unwrap();
         let config = json!({
-            "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
             "tools": [{ "tools_id": "demo-tools", "display_name": "No tools" }],
         });
         std::fs::write(root.join("README.md"), "# demo_pack").unwrap();
@@ -506,14 +504,12 @@ mod tests {
             );
             if owns_tools {
                 let config_path = "pack_config.json";
-                manifest["kind"] = "documents".into();
                 manifest["config"] = config_path.into();
                 manifest["assets"]
                     .as_array_mut()
                     .unwrap()
                     .push(config_path.into());
                 std::fs::write(directory.path().join(config_path), serde_json::to_vec(&json!({
-                    "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
                     "tools": [{
                         "tools_id": "move-this-pin", "display_name": format!("Pack settings {version}"),
                         "integrations": {"plugins": [{"plugin": "gents/echo", "digest": plugin_digest}]},

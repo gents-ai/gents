@@ -1315,7 +1315,7 @@ async fn plain_schedule_home(
     let node = db.node.clone();
     let owner = behavior.node_did().to_owned();
     let agent_did = behavior.agent_did.clone();
-    let config: gents_documents::PackConfig = serde_json::from_value(serde_json::json!({
+    let config: gents_documents::NodeExportConfig = serde_json::from_value(serde_json::json!({
         "node": {"node_did": owner},
         "default_agent_selection": {"node_did": owner, "default_agent_did": agent_did},
         "tasks": [{"node_did": owner, "task_id": "t1", "agent_did": agent_did, "prompt_template": "occurrence"}],

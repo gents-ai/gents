@@ -12,8 +12,7 @@ use crate::pack::core_packs::{
     check_gents_version, runtime_release, PluginInterfaceError, Release,
 };
 use crate::pack::{
-    declared_paths, is_distributable_asset_path, validate_manifest, PackDigester, PackKind,
-    PackManifest,
+    declared_paths, is_distributable_asset_path, validate_manifest, PackDigester, PackManifest,
 };
 
 use super::{MAX_DECOMPRESSED_BYTES, MAX_ENTRIES, MAX_PACK_BYTES};
@@ -35,7 +34,6 @@ pub struct PackHeader {
     pub digest: String,
     pub coordinate: String,
     pub version: String,
-    pub kind: PackKind,
 }
 
 impl PackHeader {
@@ -46,7 +44,6 @@ impl PackHeader {
             digest,
             coordinate: format!("{}/{}", manifest.metadata.namespace, manifest.name),
             version: manifest.version.clone(),
-            kind: manifest.metadata.kind.clone(),
         }
     }
 
@@ -239,13 +236,11 @@ fn read_unchecked(
     let described = PackHeader::describe(&manifest, computed);
     ensure!(
         described == header,
-        "{HEADER_ENTRY} describes {} {} ({:?}) but the manifest is {} {} ({:?})",
+        "{HEADER_ENTRY} describes {} {} but the manifest is {} {}",
         header.coordinate,
         header.version,
-        header.kind,
         described.coordinate,
         described.version,
-        described.kind
     );
     Ok(VerifiedPack {
         header,

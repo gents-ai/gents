@@ -1,5 +1,6 @@
 mod access;
 mod authored_delivery;
+mod home_recovery;
 pub use authored_delivery::SavedForDelivery;
 mod bootstrap;
 mod context_details;

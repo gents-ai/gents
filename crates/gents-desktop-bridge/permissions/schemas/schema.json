@@ -715,6 +715,30 @@
           "markdownDescription": "Denies the desktop_grok_login_cancel command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_home_recover command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-home-recover",
+          "markdownDescription": "Enables the desktop_home_recover command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_home_recover command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-home-recover",
+          "markdownDescription": "Denies the desktop_home_recover command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_home_recovery_available command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-home-recovery-available",
+          "markdownDescription": "Enables the desktop_home_recovery_available command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_home_recovery_available command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-home-recovery-available",
+          "markdownDescription": "Denies the desktop_home_recovery_available command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_inference_backend_recommendation command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-inference-backend-recommendation",
@@ -1397,18 +1421,6 @@
           "type": "string",
           "const": "deny-desktop-plugin-approvals-pending",
           "markdownDescription": "Denies the desktop_plugin_approvals_pending command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the desktop_plugin_call command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-desktop-plugin-call",
-          "markdownDescription": "Enables the desktop_plugin_call command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the desktop_plugin_call command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-desktop-plugin-call",
-          "markdownDescription": "Denies the desktop_plugin_call command without any pre-configured scope."
         },
         {
           "description": "Enables the desktop_probe_inference_endpoint command without any pre-configured scope.",
@@ -2143,10 +2155,10 @@
           "markdownDescription": "Request retry\n#### This permission set includes:\n\n- `allow-desktop-request-retry`"
         },
         {
-          "description": "Node addresses, routes and runtime access requests\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-list`",
+          "description": "Node addresses, routes and runtime access requests\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-list`\n- `allow-desktop-home-recovery-available`",
           "type": "string",
           "const": "fleet-read",
-          "markdownDescription": "Node addresses, routes and runtime access requests\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-list`"
+          "markdownDescription": "Node addresses, routes and runtime access requests\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-list`\n- `allow-desktop-home-recovery-available`"
         },
         {
           "description": "Workspace browser\n#### This permission set includes:\n\n- `allow-desktop-workspace-list`",
@@ -2173,10 +2185,10 @@
           "markdownDescription": "The ux plugins on disk and each one's module, for the desktop loader\n#### This permission set includes:\n\n- `allow-desktop-ux-plugins-list`\n- `allow-desktop-ux-plugin-source`\n- `allow-desktop-ux-data-surfaces`\n- `allow-desktop-ux-data-watch`\n- `allow-desktop-ux-data-unwatch`"
         },
         {
-          "description": "A ux plugin calling one of its own pack's .afb plugins, or a datastore tool its manifest declares\n#### This permission set includes:\n\n- `allow-desktop-plugin-call`\n- `allow-desktop-ux-data-call`",
+          "description": "A page calling a datastore tool its data grants declare\n#### This permission set includes:\n\n- `allow-desktop-ux-data-call`",
           "type": "string",
           "const": "ux-plugins-call",
-          "markdownDescription": "A ux plugin calling one of its own pack's .afb plugins, or a datastore tool its manifest declares\n#### This permission set includes:\n\n- `allow-desktop-plugin-call`\n- `allow-desktop-ux-data-call`"
+          "markdownDescription": "A page calling a datastore tool its data grants declare\n#### This permission set includes:\n\n- `allow-desktop-ux-data-call`"
         },
         {
           "description": "Install, update and remove packs, wire a plugin to an agent, approve the Engineer's default packs, bind a plugin to an inference profile, and sign in to the registry\n#### This permission set includes:\n\n- `allow-desktop-pack-install`\n- `allow-desktop-pack-update`\n- `allow-desktop-pack-remove`\n- `allow-desktop-pack-login`\n- `allow-desktop-pack-logout`\n- `allow-desktop-pack-plugin-bind`\n- `allow-desktop-pack-wire`\n- `allow-desktop-default-packs-approve`\n- `allow-desktop-workflow-promote`",
@@ -2197,10 +2209,10 @@
           "markdownDescription": "Allow, change and remove plugin folders, and answer a plugin question\n#### This permission set includes:\n\n- `allow-desktop-allowed-dirs-add`\n- `allow-desktop-allowed-dirs-remove`\n- `allow-desktop-plugin-approval-decide`\n- `allow-desktop-plugin-approval-subscribe`\n- `allow-desktop-plugin-approval-unsubscribe`"
         },
         {
-          "description": "Runtime client access requests, decisions, removal and rename\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-request`\n- `allow-desktop-runtime-access-decide`\n- `allow-desktop-runtime-remove`\n- `allow-desktop-runtime-rename`",
+          "description": "Runtime client access requests, decisions, removal and rename\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-request`\n- `allow-desktop-runtime-access-decide`\n- `allow-desktop-home-recover`\n- `allow-desktop-runtime-remove`\n- `allow-desktop-runtime-rename`",
           "type": "string",
           "const": "fleet-admin",
-          "markdownDescription": "Runtime client access requests, decisions, removal and rename\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-request`\n- `allow-desktop-runtime-access-decide`\n- `allow-desktop-runtime-remove`\n- `allow-desktop-runtime-rename`"
+          "markdownDescription": "Runtime client access requests, decisions, removal and rename\n#### This permission set includes:\n\n- `allow-desktop-runtime-access-request`\n- `allow-desktop-runtime-access-decide`\n- `allow-desktop-home-recover`\n- `allow-desktop-runtime-remove`\n- `allow-desktop-runtime-rename`"
         },
         {
           "description": "Operations snapshot, health, session provenance, MCP probe, workflow runs\n#### This permission set includes:\n\n- `allow-desktop-operations-snapshot`\n- `allow-desktop-session-provenance`\n- `allow-desktop-jobs-list`\n- `allow-desktop-job-view`\n- `allow-desktop-list-backends-with-health`\n- `allow-desktop-list-mcp-services-with-health`\n- `allow-desktop-probe-mcp-service`",

@@ -231,7 +231,7 @@ fn scenario_refuses_a_pack_that_selects_the_default_agent() {
         validate_scenario_defaults(authored_pack.path()).unwrap_err()
     );
     assert!(
-        error.contains("must not choose the default agent"),
+        error.contains("unknown field `default_agent_selection`"),
         "{error}"
     );
 }
@@ -301,10 +301,12 @@ async fn documents_fixture_staging_installs_its_declared_schemas() {
         &|_| None,
     )
     .unwrap();
-    let errors =
-        crate::desired_state::validate::validate_manifest_against_live(&config.documents, &access)
-            .await
-            .unwrap();
+    let mut export = serde_json::to_value(&config.documents).unwrap();
+    export["node"] = serde_json::json!({ "node_did": "did:key:scenario-owner" });
+    let export: gents_documents::NodeExportConfig = serde_json::from_value(export).unwrap();
+    let errors = crate::desired_state::validate::validate_manifest_against_live(&export, &access)
+        .await
+        .unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     node.shutdown().await.expect("node shutdown");
 }

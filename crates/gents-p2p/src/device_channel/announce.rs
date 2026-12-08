@@ -5,7 +5,13 @@ use gents_store::local::document_acp::HomeDesk;
 use rapidhash::RapidHashSet;
 use tokio::sync::watch;
 
+use super::desk::same_peer;
 use super::{Answer, Ask, RemoteDevice};
+
+/// Every this many announcements a device asks again the devices that
+/// confirmed its address, for the addresses they hold of the others: two
+/// devices that both moved find each other through a device both reach.
+const RELAY_EVERY: u32 = 12;
 
 pub async fn announce_peer_address(
     node: &Arc<defra_node::Node>,
@@ -27,8 +33,13 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut current = None;
     let mut confirmed = RapidHashSet::default();
+    let mut ticks = 0_u32;
     loop {
         interval.tick().await;
+        ticks = ticks.wrapping_add(1);
+        if ticks.is_multiple_of(RELAY_EVERY) {
+            confirmed.clear();
+        }
         let Ok(Ok(Some(address))) =
             tokio::time::timeout(Duration::from_secs(5), transport.shareable_address()).await
         else {
@@ -54,10 +65,18 @@ async fn announce(node: &Arc<defra_node::Node>, desk: &Arc<HomeDesk>) {
             };
             Some(async move {
                 let answer = tokio::time::timeout(Duration::from_secs(3), remote.ask(ask)).await;
-                matches!(answer, Ok(Ok(Answer::RefreshedAddress))).then_some(peer.key)
+                let Ok(Ok(Answer::RefreshedAddress { book })) = answer else {
+                    return None;
+                };
+                Some((peer.key, book))
             })
         });
         let acknowledgments = futures::future::join_all(updates).await;
-        confirmed.extend(acknowledgments.into_iter().flatten());
+        for (key, book) in acknowledgments.into_iter().flatten() {
+            if let Err(error) = desk.take_relayed_addresses(book, same_peer).await {
+                tracing::debug!(%error, "addresses another device of the home relayed were not kept");
+            }
+            confirmed.insert(key);
+        }
     }
 }

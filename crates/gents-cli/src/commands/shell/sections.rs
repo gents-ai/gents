@@ -6,7 +6,7 @@ use chrono::{DateTime, Local};
 use gents_observe::client_inference::AgentView;
 use gents_pack::pack::BindAccess;
 use gents_pack::plugin::allowed::AllowedDir;
-use gents_pack::plugin::ux::{UxDoor, UxListing, UxProducer};
+use gents_pack::plugin::ux::UxListing;
 use gents_shell::sample::{empty, MenuId, Tone};
 use gents_shell::source::{Doc, FormRef, MenuAct, MenuRow};
 use gents_store::collection::Collection;
@@ -241,16 +241,8 @@ pub(super) fn ux_plugins(listings: &[UxListing]) -> Vec<MenuRow> {
     let mut listed: Vec<_> = listings
         .iter()
         .map(|listing| {
-            let (id, door) = match listing.door {
-                UxDoor::Dev => (listing.id.as_str(), "Dev folder"),
-                UxDoor::Pack => (listing.id.rsplit('/').next().unwrap_or_default(), "Pack"),
-                UxDoor::Document => (listing.id.as_str(), "Page on this node"),
-            };
-            let mut about = vec![door];
-            about.extend(listing.pack.as_deref());
-            if listing.producer == UxProducer::Afb {
-                about.push("produced by .afb");
-            }
+            let id = listing.id.as_str();
+            let mut about = vec!["Page on this node"];
             about.extend(listing.description.as_deref());
             let text = format!(" {id}   {id} · {}", about.join(" · "));
             (id, row(text, Tone::Plain))
@@ -950,67 +942,39 @@ mod tests {
 
     #[test]
     fn ux_rows_say_where_they_came_from() {
-        let listing =
-            |id: &str, door, producer, pack: Option<&str>, description: Option<&str>| UxListing {
-                id: id.to_string(),
-                door,
-                producer,
-                file: format!("/plugins/{id}/plugin.js"),
-                pack: pack.map(str::to_string),
-                description: description.map(str::to_string),
-                contributes: None,
-                default_enabled: None,
-                data: Vec::new(),
-                digest: None,
-            };
+        let listing = |id: &str, description: Option<&str>| UxListing {
+            id: id.to_string(),
+            door: gents_pack::plugin::ux::UxDoor::Document,
+            file: format!("Page:{id}"),
+            pack: None,
+            description: description.map(str::to_string),
+            contributes: None,
+            default_enabled: Some(true),
+            data: Vec::new(),
+            digest: None,
+        };
 
         let rows = ux_plugins(&[
-            listing("scratch", UxDoor::Dev, UxProducer::File, None, None),
-            listing(
-                "acme/review/review_panel",
-                UxDoor::Pack,
-                UxProducer::Afb,
-                Some("acme/review"),
-                Some("Reads diffs"),
-            ),
-            listing(
-                "acme/notes/board",
-                UxDoor::Pack,
-                UxProducer::File,
-                Some("acme/notes"),
-                None,
-            ),
+            listing("page/zeta", None),
+            listing("page/alpha", Some("Reads diffs")),
+            listing("page/board", None),
         ]);
 
         assert_eq!(
             shown_rows(&rows),
             [
-                (" board   board · Pack · acme/notes", Tone::Plain),
                 (
-                    " review_panel   review_panel · Pack · acme/review · produced by .afb · Reads diffs",
+                    " page/alpha   page/alpha · Page on this node · Reads diffs",
                     Tone::Plain
                 ),
-                (" scratch   scratch · Dev folder", Tone::Plain),
+                (" page/board   page/board · Page on this node", Tone::Plain),
+                (" page/zeta   page/zeta · Page on this node", Tone::Plain),
             ]
         );
         let acts = rows.iter().map(|row| (&row.enter, &row.d, row.more.len()));
         assert!(
             acts.into_iter().all(|acts| acts == (&None, &None, 0)),
             "{rows:?}"
-        );
-        let pack =
-            |id: &str, pack: &str| listing(id, UxDoor::Pack, UxProducer::File, Some(pack), None);
-        let twins = ux_plugins(&[
-            pack("acme/zeta/board", "acme/zeta"),
-            pack("acme/alpha/board", "acme/alpha"),
-        ]);
-        assert_eq!(
-            shown_rows(&twins),
-            [
-                (" board   board · Pack · acme/zeta", Tone::Plain),
-                (" board   board · Pack · acme/alpha", Tone::Plain),
-            ],
-            "one id sorts as listed, as the desktop claims it for the first listing"
         );
     }
 

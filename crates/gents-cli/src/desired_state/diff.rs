@@ -45,7 +45,7 @@ pub(crate) fn diff_manifests(
 pub(super) fn canonical_records(
     config: &DesiredStateManifest,
 ) -> Result<BTreeMap<(Collection, String), Value>> {
-    DesiredStateApplyPlan::from_pack_config(config)?
+    DesiredStateApplyPlan::from_node_export_config(config)?
         .documents()
         .iter()
         .map(|document| {

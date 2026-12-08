@@ -206,7 +206,6 @@ function host(calls: Call[], rows?: { analyses: Row[] }): UxHost {
       selectedSessionId: () => "s1",
       send: async (content) => void sent.push(content),
     },
-    plugin: async () => ({}),
     os: {
       openExternal: async (url) => {
         opened.push(url);
@@ -266,16 +265,10 @@ describe.skipIf(!present)("PR Explorer plugin (GENTS_PACKS_ROOT)", () => {
     expect(
       unsupportedImports(read(`${UX}/ux/pr_explorer/plugin.js`), ALLOWED_SPECIFIERS),
     ).toEqual([]);
-    const manifest = JSON.parse(read(`${UX}/manifest.json`)) as {
-      kind: string;
-      ux: Array<{
-        contributes: { areas: string[]; directives: string[] };
-        data: Array<{ surface: string; tools: string[] }>;
-      }>;
+    const config = JSON.parse(read(`${UX}/pack_config.json`)) as {
+      pages: Array<{ data: Array<{ surface: string; tools: string[] }> }>;
     };
-    expect(manifest.kind).toBe("assets");
-    expect(manifest.ux[0]!.contributes).toEqual(DECLARED);
-    const declared = manifest.ux[0]!.data;
+    const declared = config.pages[0]!.data;
     expect(declared).toEqual([
       {
         surface: "pr_explorer",

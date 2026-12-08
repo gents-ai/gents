@@ -12,7 +12,7 @@ use super::home_install::recorded_provenance;
 use super::plugin_lifecycle::InstalledPlugin;
 use super::{
     consent_tool_calls, installed_pack_documents, installed_pack_record, read_home_install,
-    unwire_plugin, wire_plugin, InstalledVia, PackKind, WireReport,
+    unwire_plugin, wire_plugin, InstalledVia, WireReport,
 };
 use gents_documents::{
     apply_desired_state_plan, load_agent_context_and_tools_in_txn,
@@ -49,10 +49,7 @@ impl Vouch for HomeRecords<'_> {
     ) -> Result<InstalledVia> {
         let record = read_home_install(self.0, pack)?;
         Ok(recorded_provenance(
-            record
-                .as_ref()
-                .map_or(PackKind::Documents, |record| record.kind.clone()),
-            record.map(|record| record.installed_via),
+            record.and_then(|record| record.installed_via),
         ))
     }
 }

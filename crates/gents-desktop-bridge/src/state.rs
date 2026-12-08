@@ -124,7 +124,7 @@ impl DesktopBridge {
     }
 
     /// Changes a window's selected node and reports whether it changed. The
-    /// window's selection-bound watches are cancelled first, while the old node is
+    /// window's watches are cancelled first, while the old node is
     /// still selected: a delivery holds only the watch registry's lock, so
     /// cancelling after the write would let a watch of the old node deliver
     /// to a window that already selects the new one (TLA `PackUxWatch`

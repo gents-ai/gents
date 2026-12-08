@@ -165,7 +165,7 @@ mod tests {
         let owner = runtime.node_did();
         let binding = runtime.provision_agent().await;
         let agent = binding.agent_did.as_str();
-        let config: gents_documents::PackConfig = serde_json::from_value(json!({
+        let config: gents_documents::NodeExportConfig = serde_json::from_value(json!({
             "node":{"node_did":owner},
             "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Fixture","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
             "inference_profiles":[{"node_did":owner,"profile_id":"profile","backend_id":"backend","model_name":"model"}],
@@ -175,7 +175,7 @@ mod tests {
         super::super::apply_plan(
             &access,
             "test.access_review.seed",
-            DesiredStateApplyPlan::from_pack_config(&config)?,
+            DesiredStateApplyPlan::from_node_export_config(&config)?,
         )
         .await?;
         let id = prepare_access_review_task_on(&access, owner, agent, None).await?;
@@ -238,13 +238,13 @@ mod tests {
         let agent_a = runtime.provision_agent().await;
         let agent_b = runtime.provision_agent().await;
         for (owner, binding) in [(&automation_a, &agent_a), (&automation_b, &agent_b)] {
-            let config: gents_documents::PackConfig = serde_json::from_value(json!({
+            let config: gents_documents::NodeExportConfig = serde_json::from_value(json!({
                 "node":{"node_did":owner},
                 "inference_backends":[{"node_did":owner,"backend_id":"backend","name":"Backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],
                 "inference_profiles":[{"node_did":owner,"profile_id":"profile","backend_id":"backend","model_name":"model"}],
                 "agents":[{"node_did":owner,"agent_did":binding.agent_did,"creation_nonce":binding.creation_nonce,"inference_profile_id":"profile"}]
             }))?;
-            let plan = DesiredStateApplyPlan::from_pack_config(&config)?;
+            let plan = DesiredStateApplyPlan::from_node_export_config(&config)?;
             access
                 .transact_write("desktop.automation.seed", |txn| {
                     let plan = &plan;

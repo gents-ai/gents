@@ -43,15 +43,10 @@ pub(super) async fn watch(
             (StatusCode::SERVICE_UNAVAILABLE, "Runtime is not ready.").into_response(),
         );
     };
-    let Some(home) = state.home.as_deref() else {
-        return crate::http::private_reader::private(
-            (StatusCode::SERVICE_UNAVAILABLE, "Pack home is unavailable.").into_response(),
-        );
-    };
     let access = gents_store::config_client::ConfigAccess::Graphql(reader);
     let watcher = match tokio::time::timeout(
         Duration::from_secs(10),
-        runtime.watch_ux_data(std::path::Path::new(home), access, request),
+        runtime.watch_ux_data(access, request),
     )
     .await
     {

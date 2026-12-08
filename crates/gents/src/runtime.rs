@@ -10,6 +10,8 @@ pub(crate) mod session_search_indexer;
 #[cfg(feature = "vera")]
 pub mod shared_home;
 pub mod shutdown;
+#[cfg(any(all(target_os = "linux", feature = "vera"), test))]
+pub(crate) mod sleep_handover;
 pub mod startup_readiness;
 pub mod startup_recovery;
 pub(crate) mod status;

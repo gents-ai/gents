@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use crate::cli::{PackKindArg, PackNewArgs, PackScaffoldArgs, PackTemplate};
+use crate::cli::{PackNewArgs, PackScaffoldArgs, PackTemplate};
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ScaffoldReport {
@@ -25,15 +25,6 @@ fn shared_template(template: PackTemplate) -> gents_pack::pack::authoring::Templ
         PackTemplate::Assets => Template::Assets,
         PackTemplate::Workflow => Template::Workflow,
     }
-}
-
-fn shared_kind(kind: Option<PackKindArg>) -> Option<gents_pack::pack::authoring::Kind> {
-    use gents_pack::pack::authoring::Kind;
-    kind.map(|kind| match kind {
-        PackKindArg::Documents => Kind::Documents,
-        PackKindArg::Assets => Kind::Assets,
-        PackKindArg::Plugins => Kind::Plugins,
-    })
 }
 
 pub(crate) fn new(args: PackNewArgs) -> Result<()> {
@@ -68,7 +59,6 @@ pub(crate) fn scaffold(dir: &Path, name: &str, args: &PackScaffoldArgs) -> Resul
         &gents_pack::pack::authoring::ScaffoldInput {
             namespace: args.namespace.clone(),
             template,
-            kind: shared_kind(args.kind),
             language: args.language.clone(),
             ux: args.ux,
         },
@@ -97,7 +87,6 @@ mod tests {
 
     fn options(template: PackTemplate) -> PackScaffoldArgs {
         PackScaffoldArgs {
-            kind: None,
             namespace: "acme".into(),
             template: Some(template),
             language: None,

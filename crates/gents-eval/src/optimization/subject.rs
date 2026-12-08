@@ -326,7 +326,6 @@ pub(crate) mod tests {
                 })
                 .collect();
             let config: PackConfig = serde_json::from_value(json!({
-                "node": {"node_did": OWNER},
                 "tasks": [{
                     "node_did": OWNER, "task_id": "target", "agent_did": "gents:agent-slot:monitor",
                     "prompt_template": "Work", "enabled": row.task_enabled,

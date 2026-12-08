@@ -94,8 +94,8 @@ trap cleanup EXIT
 
 namespace="$(jq -r '.namespace // "gents"' "$dir/manifest.json")"
 name="$(jq -r '.name' "$dir/manifest.json")"
-kind="$(jq -r '.kind' "$dir/manifest.json")"
-[[ "$kind" =~ ^(documents|assets|plugins)$ ]] || fail "kind is $kind, not documents, assets or plugins"
+has_documents="$(jq -r 'if .config != null then "true" else "false" end' "$dir/manifest.json")"
+has_plugins="$(jq -r 'if ((.plugins // []) | length) > 0 then "true" else "false" end' "$dir/manifest.json")"
 pack="$namespace/$name"
 failures=0
 
@@ -202,8 +202,8 @@ fi
 show_document() {
   local doc="$work/show-document.json" names="$work/asset-names.txt" path
   [[ -f "$doc" ]] && { printf '%s' "$doc"; return; }
-  # A plugins pack has no configuration to show; its document's config is null.
-  if [[ "$kind" == "plugins" ]]; then
+  # A pack without config has no configuration to show; its document's config is null.
+  if [[ "$has_documents" != "true" ]]; then
     echo '{}' >"$work/show-config.json"
   else
     "$gents" config pack show "$dir" --config --home "$work/show" >"$work/show-config.json"
@@ -237,7 +237,7 @@ store_dependencies() {
 # Checks every pack of a configuration kind must pass; one jq pass.
 builtin_checks() {
   local doc dep
-  [[ "$kind" == "documents" ]] || return 0
+  [[ "$has_documents" == "true" ]] || return 0
   doc="$(show_document)"
   jq -e '((.config.agents // []) | length == 0) or ((.manifest.inference_slots // []) | length > 0)' "$doc" >/dev/null \
     && pass "authored agents declare inference slots" || fail "authors agents without inference slots"
@@ -333,25 +333,6 @@ config_apply_accepts() {
   else
     fail "$label: config apply refused the installed configuration: $(grep -E 'ERROR|Error' "$work/apply-$label.err" | tail -3 | tr '\n' ' ')"
   fi
-}
-
-# External service declarations use the canonical configuration owner; the
-# fixture endpoint is never contacted.
-register_services() {
-  local home="$1" root="$work/service-config"
-  jq -e '(.external_dependencies // []) | length > 0' "$dir/manifest.json" >/dev/null || return 0
-  "$gents" config export --home "$home" --root "$root" --force >/dev/null || return 1
-  jq --slurpfile manifest "$dir/manifest.json" '
-    .tool_service_registries = ((.tool_service_registries // []) +
-      [$manifest[0].external_dependencies[] | {
-        service_id: .service_id, display_name: .service_id,
-        description: "test registration", hostname: "localhost", lan_ip: "127.0.0.1",
-        mcp_port: 9, mcp_path: "/mcp", send_node_did: false, enabled: true
-      }])
-  ' "$root/pack_config.json" >"$root/config-next.json"
-  mv "$root/config-next.json" "$root/pack_config.json"
-  "$gents" config apply --home "$home" --root "$root" >"$work/register.json" 2>"$work/register.err" \
-    || { fail "install: could not register services: $(tail -1 "$work/register.err")"; return 1; }
 }
 
 install_assets() {
@@ -585,15 +566,15 @@ cases=("$dir"/tests/*.json)
 [[ ${#cases[@]} -gt 0 ]] || fail "has no tests/*.json cases"
 for case in "${cases[@]}"; do
   if jq -e '.install | has("documents")' "$case" >/dev/null 2>&1; then
-    [[ "$kind" == "documents" ]] || fail "$(basename "$case"): documents case in a $kind pack"
+    [[ "$has_documents" == "true" ]] || fail "$(basename "$case"): documents case in a pack without config"
     install_documents "$case"
   elif jq -e '.install | has("assets")' "$case" >/dev/null 2>&1; then
-    [[ "$kind" == "assets" ]] || fail "$(basename "$case"): assets case in a $kind pack"
+    [[ "$has_documents" != "true" && "$has_plugins" != "true" ]] || fail "$(basename "$case"): assets case in a pack with config or plugins"
     install_assets "$case"
   elif jq -e 'has("runtime")' "$case" >/dev/null; then
     runtime_case "$case"
   elif jq -e '.install | has("plugins")' "$case" >/dev/null; then
-    [[ "$kind" == "plugins" ]] || fail "$(basename "$case"): plugins case in a $kind pack"
+    [[ "$has_plugins" == "true" ]] || fail "$(basename "$case"): plugins case in a pack without plugins"
     install_plugins "$case"
   elif jq -e 'has("jq")' "$case" >/dev/null; then
     run_jq_case "$case"

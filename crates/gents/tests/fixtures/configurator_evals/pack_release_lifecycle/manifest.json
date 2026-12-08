@@ -9,7 +9,6 @@
   "tags": [
     "eval"
   ],
-  "kind": "documents",
   "assets": [
     "README.md",
     "cases/bike_coop_labour_plugin.json",

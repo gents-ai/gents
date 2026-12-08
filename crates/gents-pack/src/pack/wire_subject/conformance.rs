@@ -82,7 +82,6 @@ macro_rules! approvals {
                         digest: approval.digest.clone(),
                         coordinate: approval.coordinate.clone(),
                         version: "1.0.0".into(),
-                        kind: crate::pack::PackKind::Documents,
                         approved_at: "2026-11-20T00:00:00Z".into(),
                         subjects: Vec::new(),
                         yields: approval.yields.as_ref().map(|ids| {

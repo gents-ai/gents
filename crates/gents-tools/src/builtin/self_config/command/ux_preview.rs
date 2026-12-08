@@ -6,10 +6,7 @@
 use super::*;
 
 use crate::ux_preview::{self as preview, PreviewRequest, Viewport};
-use gents_pack::plugin::{
-    ux::{self, producer_input},
-    PluginVerdict,
-};
+use gents_pack::plugin::ux;
 
 const HELP: &str = r#"ux preview: render a UX plugin's page in the real sandbox frame with this node's real data, at light and dark, and report what it shows.
 
@@ -57,37 +54,36 @@ impl ConfigCommandTool {
             .plugins
             .home()
             .context("this runtime has no plugin home")?;
-        // A name the home lists or a page document needs no file access. Any
-        // other target is a draft file, read only inside the calling agent's
-        // effective tool root and only with its file-read grant, as pack
-        // authoring reads its files.
-        let listed =
-            ux::page::page_id(plugin).is_none() && preview::listing_named(home, plugin)?.is_some();
-        let page = if listed {
-            None
-        } else if ux::page::page_id(plugin).is_some() || self.categories.contains("tools") {
-            self.page_named(plugin).await?
+        enum PreviewSource {
+            Page(gents_documents::PageDocument),
+            Draft(gents_fs_runner::beneath::Located),
+        }
+        // A page document needs no file access. Any other target is a draft
+        // file, read only inside the calling agent's effective tool root and
+        // only with its file-read grant, as pack authoring reads its files.
+        let source = if ux::page::page_id(plugin).is_some() || self.categories.contains("tools") {
+            self.page_named(plugin).await?.map(PreviewSource::Page)
         } else {
             None
         };
-        let draft = if listed || page.is_some() {
-            None
-        } else {
-            let file = self
-                .authoring_paths("ux preview PATH", false)
-                .await
-                .and_then(|context| context.locate_existing_file(plugin))
-                .with_context(|| {
-                    format!(
-                        "no ux plugin or page {plugin:?}, and it is not a plugin.js this agent may read: a draft path is read inside your effective tool root with file tools granted. [\"ux\",\"list\"] names the installed plugins and pages"
-                    )
-                })?;
-            Some(file)
+        let source = match source {
+            Some(source) => source,
+            None => PreviewSource::Draft(
+                self.authoring_paths("ux preview PATH", false)
+                    .await
+                    .and_then(|context| context.locate_existing_file(plugin))
+                    .with_context(|| {
+                        format!(
+                            "no page {plugin:?}, and it is not a page.js this agent may read: a draft path is read inside your effective tool root with file tools granted. [\"ux\",\"list\"] names the installed pages"
+                        )
+                    })?,
+            ),
         };
-        let lint_next = match (&page, &draft) {
-            (Some(page), _) => json!({"argv": ["page", "lint"], "target_id": page.page_id}),
-            (None, Some(_)) => json!({"argv": ["ux", "lint", plugin]}),
-            (None, None) => json!({"argv": ["ux", "list"]}),
+        let lint_next = match &source {
+            PreviewSource::Page(page) => {
+                json!({"argv": ["page", "lint"], "target_id": page.page_id})
+            }
+            PreviewSource::Draft(_) => json!({"argv": ["ux", "lint", plugin]}),
         };
         if !renders(self.ux_preview_assets.as_deref()) {
             return Err(CommandGuidance {
@@ -96,29 +92,12 @@ impl ConfigCommandTool {
             }
             .into());
         }
-        let target = match (page, draft) {
-            (Some(page), _) => preview::PreviewTarget::page(&page)?,
-            (None, Some(draft)) => {
+        let target = match source {
+            PreviewSource::Page(page) => preview::PreviewTarget::page(&page)?,
+            PreviewSource::Draft(draft) => {
                 tokio::task::spawn_blocking(move || preview::draft_target(&draft))
                     .await
                     .context("the ux preview draft read did not finish")??
-            }
-            (None, None) => {
-                preview::resolve_target(home, plugin, |namespace, name| async move {
-                    let coordinate = format!("{namespace}/{name}");
-                    let record = self.plugins.resolve(&coordinate, None)?;
-                    let outcome = self
-                        .plugins
-                        .call_outcome(&record, producer_input(), &self.envelope)
-                        .await?;
-                    anyhow::ensure!(
-                        matches!(outcome.verdict, PluginVerdict::Success),
-                        "the ux producer {coordinate} did not succeed: {}",
-                        outcome.diagnostics
-                    );
-                    Ok(outcome.output)
-                })
-                .await?
             }
         };
         let slug = target
@@ -128,7 +107,6 @@ impl ConfigCommandTool {
             .collect::<String>();
         let report = preview::run(
             PreviewRequest {
-                home: home.to_owned(),
                 access: self.core.access()?,
                 node_did: self.node_did.clone(),
                 out: home

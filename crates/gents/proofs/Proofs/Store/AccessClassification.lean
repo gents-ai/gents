@@ -303,6 +303,7 @@ inductive StoreWrapper where
   | receiverErrorResponse
   | clientAccessErrorAccess
   | runtimeAccessErrorConfiguration
+  | accountRecoveryErrorConfiguration
   | ownGrantErrorUnanswered
   | hostAdmissionErrorConfig
   deriving DecidableEq, Repr

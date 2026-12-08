@@ -180,7 +180,6 @@ pub fn identity_and_authority_with_variables(
         "repository": manifest.metadata.repository,
         "homepage": manifest.metadata.homepage,
         "installed_plugins": packs().flat_map(|(pack, _)| &pack.metadata.plugins).collect::<Vec<_>>(),
-        "ux_plugins": packs().flat_map(|(pack, _)| &pack.metadata.ux).collect::<Vec<_>>(),
         "authority": authority,
     }))
 }
@@ -739,7 +738,7 @@ mod tests {
         .unwrap()];
         let identity = identity_and_authority(&root, &[&dependency]).unwrap();
         assert_eq!(identity["installed_plugins"][0]["name"], "fetcher");
-        assert_eq!(identity["ux_plugins"], json!([]));
+        assert!(identity.get("ux_plugins").is_none());
         assert_eq!(
             identity["authority"],
             json!([{"plugin": "fetcher", "asks": "HTTP to example.com"}])

@@ -12,15 +12,13 @@ import {
   uxPluginActive,
   type UxDeclaredContributions,
   type UxPluginDoor,
-  type UxPluginProducer,
 } from "./plugins-store";
 
 export interface ActivateOptions {
   door: UxPluginDoor;
   file?: string;
-  producer?: UxPluginProducer;
   pack?: string;
-  /** the runtime listing id, for a pack-shipped plugin: what ctx.plugin calls under */
+  /** the runtime listing id (`page/<page_id>`), for data calls */
   listing?: string;
   dataNodeDid?: string | null;
   declared?: UxDeclaredContributions;
@@ -79,7 +77,6 @@ export function activateUxPlugin(
     description: plugin.description,
     door: options.door,
     file: options.file,
-    producer: options.producer,
     pack: options.pack,
     declared: options.declared,
     notifications: plugin.notifications,

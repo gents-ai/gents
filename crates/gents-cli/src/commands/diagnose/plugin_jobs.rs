@@ -4,7 +4,7 @@ use gents_documents::plugin_coordinate::parse_coordinate;
 use gents_documents::{Agent, PluginToolRef, Tools};
 use gents_documents::{BashMode, FileToolMode};
 use gents_pack::pack::home_install::recorded_provenance;
-use gents_pack::pack::{read_home_install, InstalledVia, PackKind};
+use gents_pack::pack::{read_home_install, InstalledVia};
 use gents_pack::plugin::store::read_record;
 use gents_protocol::job::PluginJobSettings;
 use serde::Serialize;
@@ -291,14 +291,8 @@ fn inference_rows(
 
 /// C5.4: a record-less Documents-kind pack (a dependency) reads `SelfConfig`.
 fn not_operator(home: &Path, coordinate: &str) -> Option<String> {
-    let provenance = read_home_install(home, coordinate).map(|record| {
-        recorded_provenance(
-            record
-                .as_ref()
-                .map_or(PackKind::Documents, |record| record.kind.clone()),
-            record.map(|record| record.installed_via),
-        )
-    });
+    let provenance = read_home_install(home, coordinate)
+        .map(|record| recorded_provenance(record.and_then(|record| record.installed_via)));
     match provenance {
         Ok(InstalledVia::Operator) => None,
         Ok(InstalledVia::SelfConfig) => Some(format!("{coordinate} is not operator-installed")),
@@ -402,7 +396,7 @@ mod tests {
             home,
             &serde_json::from_value(json!({
                 "coordinate": coordinate, "version": "1.0.0", "digest": "sha256:bb",
-                "kind": "plugins", "assets": "packs/.materialized/acme/engine/bb",
+                "has_documents": false, "assets": "packs/.materialized/acme/engine/bb",
                 "plugins": [], "installed_at": "2026-01-01T00:00:00Z",
                 "installed_via": via, "source": null, "source_history": [],
             }))

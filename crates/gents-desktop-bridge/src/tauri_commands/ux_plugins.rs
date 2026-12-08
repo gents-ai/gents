@@ -1,9 +1,7 @@
-//! UX plugins from the desktop: the two runtime doors the webview loader
-//! reads (`<home>/ux-plugins/` and installed packs' `ux[]`), one module
-//! at a time, a UX plugin's call into its own pack's `.afb` plugins, and
-//! its calls into the datastore tools its manifest declares. All through
-//! `gents_server::packs`, against the managed local agent's home; the
-//! desktop owns loading, gating and enable/disable.
+//! Page documents from the desktop: the document door the webview loader
+//! reads (`Page` documents on the selected node), one module at a time, and
+//! a page's calls into the datastore tools its `data` grants declare. All
+//! through `gents_server::packs`, as the operator.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -12,20 +10,11 @@ use ts_rs::TS;
 
 use crate::runtime_pack_watch::{WatchAcquireError, WatchDelivery, WatchNotice};
 use crate::state::{current_core, DesktopAppState};
-use crate::ux_watch::WatchScope;
-use gents_pack::plugin::ux::{page::page_id, UxDoor};
+use crate::ux_watch::can_start;
+use gents_pack::plugin::ux::page::page_id;
 use gents_server::packs;
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
-
-fn home(state: &DesktopAppState) -> Result<std::path::PathBuf, BridgeError> {
-    state.policy.node_home.clone().ok_or_else(|| {
-        BridgeError::new(
-            BridgeErrorCode::Unsupported,
-            "ux plugins load from a local agent's home; start one first",
-        )
-    })
-}
 
 fn failed(error: anyhow::Error) -> BridgeError {
     BridgeError::untyped(format!("{error:#}"))
@@ -37,7 +26,7 @@ fn operator_access(state: &DesktopAppState, node_did: &str) -> Result<ConfigAcce
     let core = current_core(state).ok_or_else(|| {
         BridgeError::new(
             BridgeErrorCode::ClientNotRunning,
-            "the desktop client is not started; a ux plugin's data call needs the agent's node",
+            "the desktop client is not started; a page's data call needs the agent's node",
         )
     })?;
     core.operator_access(node_did).map_err(|error| {
@@ -48,53 +37,15 @@ fn operator_access(state: &DesktopAppState, node_did: &str) -> Result<ConfigAcce
     })
 }
 
-/// Runs a pack operation on a blocking thread, as `packs.rs` does: a
-/// producer run opens the WASI runtime, which must not sit on an async
-/// task's thread.
-async fn run<F, Fut, T>(operation: F) -> Result<T, BridgeError>
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = anyhow::Result<T>>,
-    T: Send + 'static,
-{
-    gents_store::local::storage_backend::drive_unsendable(
-        tauri::async_runtime::handle().inner(),
-        operation,
-    )
-    .await
-    .map_err(|error| BridgeError::untyped(format!("the ux plugin operation stopped: {error}")))?
-    .map_err(failed)
-}
-
-/// The local home's listings, then the page documents of `node_did` (the
-/// window's selected node) read as the operator. A node whose pages cannot be
-/// read contributes none and is reported in `pagesError`, so one unreachable
-/// node never hides the home's plugins.
+/// The page documents of `node_did` (the window's selected node) read as the
+/// operator. A node whose pages cannot be read contributes none and is
+/// reported in `pagesError`.
 #[tauri::command]
 pub async fn desktop_ux_plugins_list(
     node_did: Option<String>,
     state: State<'_, DesktopAppState>,
 ) -> Result<Value, BridgeError> {
-    let (mut plugins, installing_node_did) = match home(&state) {
-        Ok(home) => {
-            let plugins = packs::ux_list(&home).map_err(failed)?;
-            let installing_node_did = if plugins.iter().any(|listing| listing.door == UxDoor::Pack)
-            {
-                match packs::ux_installing_node(&home) {
-                    Ok(node_did) => Some(node_did),
-                    Err(error) => {
-                        tracing::warn!(%error, "could not identify the pack apps' installing node");
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-            (plugins, installing_node_did)
-        }
-        Err(error) if node_did.is_none() => return Err(error),
-        Err(_) => (Vec::new(), None),
-    };
+    let mut plugins = Vec::new();
     let mut pages_error = None;
     if let Some(node_did) = node_did {
         match operator_access(&state, &node_did) {
@@ -107,85 +58,41 @@ pub async fn desktop_ux_plugins_list(
     }
     Ok(serde_json::json!({
         "plugins": plugins,
-        "installingNodeDid": installing_node_did,
         "pagesError": pages_error,
     }))
 }
 
-/// One module: a page document's from `node_did`, read as the operator; any
-/// other listing's from the local home.
+/// One page document's module from `node_did`, read as the operator.
 #[tauri::command]
 pub async fn desktop_ux_plugin_source(
     id: String,
     node_did: Option<String>,
     state: State<'_, DesktopAppState>,
 ) -> Result<Value, BridgeError> {
-    let module = if page_id(&id).is_some() {
-        let node_did = node_did.ok_or_else(|| {
-            BridgeError::new(
-                BridgeErrorCode::Unsupported,
-                "a page document is read from a node; name the selected node",
-            )
-        })?;
-        let access = operator_access(&state, &node_did)?;
-        packs::ux_page_module(access, node_did, id)
-            .await
-            .map_err(failed)?
-    } else {
-        let home = home(&state)?;
-        run(move || packs::ux_module(home, id)).await?
-    };
+    if page_id(&id).is_none() {
+        return Err(BridgeError::new(
+            BridgeErrorCode::Unsupported,
+            format!("expected a page document id (page/<id>), got {id:?}"),
+        ));
+    }
+    let node_did = node_did.ok_or_else(|| {
+        BridgeError::new(
+            BridgeErrorCode::Unsupported,
+            "a page document is read from a node; name the selected node",
+        )
+    })?;
+    let access = operator_access(&state, &node_did)?;
+    let module = packs::ux_page_module(access, node_did, id)
+        .await
+        .map_err(failed)?;
     serde_json::to_value(module).map_err(|error| BridgeError::untyped(error.to_string()))
-}
-
-#[derive(Debug, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct PluginCallRequest {
-    /// The runtime listing of the calling ux plugin (`<ns>/<pack>/<name>`);
-    /// the pack is resolved from it here, never named by the webview.
-    pub ux: String,
-    /// One of that pack's `.afb` plugins.
-    pub name: String,
-    #[serde(default)]
-    pub input: Value,
-}
-
-#[tauri::command]
-pub async fn desktop_plugin_call(
-    request: PluginCallRequest,
-    state: State<'_, DesktopAppState>,
-) -> Result<Value, BridgeError> {
-    let home = home(&state)?;
-    let operator =
-        if packs::plugin_call_uses_data(&home, &request.ux, &request.name).map_err(failed)? {
-            let node_did = packs::ux_installing_node(&home).map_err(failed)?;
-            let core = current_core(&state).ok_or_else(|| {
-                BridgeError::new(
-                    BridgeErrorCode::ClientNotRunning,
-                    "the local node that installed this app is not connected",
-                )
-            })?;
-            let endpoint = core
-                .local_home_operator_endpoint(&node_did, &home)
-                .map_err(|error| failed(error.into()))?;
-            Some((
-                gents_store::config_client::ConfigAccess::Graphql(endpoint),
-                node_did,
-            ))
-        } else {
-            None
-        };
-    let output =
-        run(move || packs::plugin_call(home, request.ux, request.name, request.input, operator))
-            .await?;
-    Ok(serde_json::json!({ "output": output }))
 }
 
 #[derive(Debug, Clone, Deserialize, serde::Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct UxDataCallRequest {
-    /// The runtime listing of the calling ux plugin (`<ns>/<pack>/<name>`);
-    /// its manifest's `data` is what the call is checked against.
+    /// The runtime listing of the calling page (`page/<page_id>`); its `data`
+    /// grants are what the call is checked against.
     pub ux: String,
     /// The agent whose `DatastoreToolSurface` is called.
     pub node_did: String,
@@ -210,7 +117,7 @@ pub struct UxDataCallResult {
     pub output: Value,
 }
 
-/// What a pack page's watch channel carries (Lean `ClientShell.PackWatch`
+/// What a page's watch channel carries (Lean `ClientShell.PackWatch`
 /// `Notice`): a snapshot makes the page live; `reconnecting` follows a failed
 /// attempt and the page keeps its last snapshot until the next one; `error`
 /// ends the watch.
@@ -248,16 +155,21 @@ fn check_window_scope(
     label: &str,
     ux: &str,
     node_did: &str,
-) -> Result<WatchScope, BridgeError> {
-    let scope = watch_scope(ux);
+) -> Result<(), BridgeError> {
+    if page_id(ux).is_none() {
+        return Err(BridgeError::new(
+            BridgeErrorCode::Unsupported,
+            format!("expected a page document id (page/<id>), got {ux:?}"),
+        ));
+    }
     let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
-    if !scope.can_start(
+    if !can_start(
         bridge.has_window(label),
         bridge.window_selects_node(label, node_did),
     ) {
         return Err(BridgeError::untyped("the selected node changed"));
     }
-    Ok(scope)
+    Ok(())
 }
 
 /// One declared datastore tool, run as the operator on the agent's node;
@@ -271,11 +183,9 @@ pub async fn desktop_ux_data_call<R>(
 where
     R: tauri::Runtime,
 {
-    let home = home(&state)?;
     check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
-    let access = ux_data_access(&state, &home, &request.ux, &request.node_did)?;
+    let access = operator_access(&state, &request.node_did)?;
     packs::ux_data_call(
-        home,
         access,
         gents_tools::ux_data::UxDataCall {
             ux: request.ux,
@@ -296,8 +206,8 @@ pub struct UxDataSurfacesRequest {
     pub node_did: String,
 }
 
-/// The surfaces and tools the ux plugin may call on the agent, as the
-/// node has them: `{"surfaces": [...]}`.
+/// The surfaces and tools the page may call on the agent, as the node has
+/// them: `{"surfaces": [...]}`.
 #[tauri::command]
 pub async fn desktop_ux_data_surfaces<R>(
     window: tauri::WebviewWindow<R>,
@@ -307,10 +217,9 @@ pub async fn desktop_ux_data_surfaces<R>(
 where
     R: tauri::Runtime,
 {
-    let home = home(&state)?;
     check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
-    let access = ux_data_access(&state, &home, &request.ux, &request.node_did)?;
-    packs::ux_data_surfaces(home, access, request.ux, request.node_did)
+    let access = operator_access(&state, &request.node_did)?;
+    packs::ux_data_surfaces(access, request.ux, request.node_did)
         .await
         .map_err(failed)
 }
@@ -328,30 +237,26 @@ pub fn desktop_ux_data_watch<R>(
 where
     R: tauri::Runtime,
 {
-    let home = home(&state)?;
-    let scope = watch_scope(&request.ux);
-    if scope == WatchScope::InstallingNode {
-        check_installing_node(&home, &request.node_did)?;
-    }
-    acquire(&state, &request.node_did, &home).map_err(acquire_failed)?;
+    check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
+    acquire(&state, &request.node_did).map_err(acquire_failed)?;
     let id = uuid::Uuid::new_v4().to_string();
     let label = window.label().to_owned();
     let registry = state.ux_watches.clone();
     let cancel = {
         let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
-        if !scope.can_start(
+        if !can_start(
             bridge.has_window(&label),
             bridge.window_selects_node(&label, &request.node_did),
         ) {
             return Err(BridgeError::untyped("the selected node changed"));
         }
-        registry.insert(&label, &id, scope).map_err(failed)?
+        registry.insert(&label, &id).map_err(failed)?
     };
     let app = tauri::Manager::app_handle(&window).clone();
     let task_id = id.clone();
     tauri::async_runtime::spawn(async move {
         let node_did = request.node_did.clone();
-        let acquire = || acquire(&tauri::Manager::state(&app), &node_did, &home);
+        let acquire = || acquire(&tauri::Manager::state(&app), &node_did);
         let deliver = |delivery: WatchDelivery<UxDataCallResult>| {
             let event = UxDataWatchEvent::from(delivery);
             registry.deliver(&label, &task_id, || channel.send(event).is_ok())
@@ -373,46 +278,6 @@ where
     Ok(id)
 }
 
-fn watch_scope(ux: &str) -> WatchScope {
-    if page_id(ux).is_some() {
-        WatchScope::Selection
-    } else {
-        WatchScope::InstallingNode
-    }
-}
-
-fn pack_node_matches(installing: &str, requested: &str) -> bool {
-    installing == requested
-}
-
-fn check_installing_node(home: &std::path::Path, requested: &str) -> Result<(), BridgeError> {
-    let installing = packs::ux_installing_node(home).map_err(failed)?;
-    if pack_node_matches(&installing, requested) {
-        Ok(())
-    } else {
-        Err(BridgeError::new(
-            BridgeErrorCode::Unsupported,
-            "this app’s data belongs to the local node that installed it",
-        ))
-    }
-}
-
-fn ux_data_access(
-    state: &DesktopAppState,
-    home: &std::path::Path,
-    ux: &str,
-    requested: &str,
-) -> Result<ConfigAccess, BridgeError> {
-    match watch_scope(ux) {
-        WatchScope::Selection => operator_access(state, requested),
-        WatchScope::InstallingNode => {
-            check_installing_node(home, requested)?;
-            let endpoint = acquire(state, requested, home).map_err(acquire_failed)?;
-            Ok(ConfigAccess::Graphql(endpoint))
-        }
-    }
-}
-
 fn acquire_failed(error: WatchAcquireError) -> BridgeError {
     match error {
         WatchAcquireError::ClientRestarting => {
@@ -422,15 +287,12 @@ fn acquire_failed(error: WatchAcquireError) -> BridgeError {
     }
 }
 
-/// The User's current endpoint on the node's managed runtime. A missing core
-/// is the client restarting; everything else is the core's typed refusal.
-fn acquire(
-    state: &DesktopAppState,
-    node_did: &str,
-    home: &std::path::Path,
-) -> Result<GraphqlEndpoint, WatchAcquireError> {
+/// The User's current endpoint on the selected node's runtime (local or paired
+/// remote). A missing core is the client restarting; everything else is the
+/// core's typed refusal.
+fn acquire(state: &DesktopAppState, node_did: &str) -> Result<GraphqlEndpoint, WatchAcquireError> {
     let core = current_core(state).ok_or(WatchAcquireError::ClientRestarting)?;
-    Ok(core.local_home_operator_endpoint(node_did, home)?)
+    Ok(core.operator_watch_endpoint(node_did)?)
 }
 
 #[tauri::command]
@@ -465,15 +327,8 @@ mod tests {
         )
         .unwrap();
         let state = DesktopAppState::new(policy);
-        let error = acquire(&state, "did:key:node", temp.path()).unwrap_err();
+        let error = acquire(&state, "did:key:node").unwrap_err();
         assert!(matches!(error, WatchAcquireError::ClientRestarting));
-    }
-
-    #[test]
-    fn pack_data_matches_its_installing_identity() {
-        gents_lean_vocab::families::client_window_scope_bound_pack_node_matches::replay::<String>(
-            |input| pack_node_matches(&input.installing, &input.requested),
-        );
     }
 
     #[test]

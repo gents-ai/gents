@@ -156,7 +156,7 @@ async fn a_shell_less_agent_installs_a_pack_with_a_page() {
         ],
     )
     .await;
-    let lint = config_json(&tools, &["ux", "lint", "board/ux/board/plugin.js"]).await;
+    let lint = config_json(&tools, &["ux", "lint", "board/pages/board/page.js"]).await;
     assert_eq!(lint["admitted"], true, "{lint}");
     config_json(&tools, &["pack", "add", "schema", "Note", "--dir", "board"]).await;
 
@@ -167,13 +167,15 @@ async fn a_shell_less_agent_installs_a_pack_with_a_page() {
     assert_eq!(preview["ready"], true, "{preview}");
     config_json(&tools, &["pack", "install", "./board", "--digest", &digest]).await;
 
-    let listings = gents_pack::plugin::ux::list(home.path()).unwrap();
-    let page = listings
+    let listed = config_json(&tools, &["ux", "list"]).await;
+    let page = listed["items"]
+        .as_array()
+        .unwrap()
         .iter()
-        .find(|listing| listing.id == "gents/board/board")
-        .unwrap_or_else(|| panic!("{listings:?}"));
-    assert_eq!(page.default_enabled, None, "follows the manifest: {page:?}");
-    let module = config_json(&tools, &["ux", "module", "gents/board/board"]).await;
+        .find(|listing| listing["id"] == "page/board")
+        .unwrap_or_else(|| panic!("{listed}"));
+    assert_eq!(page["defaultEnabled"], true, "{page}");
+    let module = config_json(&tools, &["ux", "module", "page/board"]).await;
     assert!(
         module["source"].as_str().unwrap().contains("register"),
         "{module}"
@@ -243,12 +245,14 @@ async fn pack_authority_grants_what_a_plugins_pack_asks_for() {
             .unwrap();
         let ran: Value = serde_json::from_str(&ran).unwrap();
         assert_eq!(ran["output"]["native_pack_echo"], "ok", "{ran}");
+        let listed = config_json(&tools, &["ux", "list"]).await;
         assert!(
-            gents_pack::plugin::ux::list(home.path())
+            listed["items"]
+                .as_array()
                 .unwrap()
                 .iter()
-                .any(|listing| listing.id == "fixture/native_echo_pack/board"),
-            "the page lands with the plugin"
+                .any(|listing| listing["id"] == "page/board"),
+            "the page lands with the plugin: {listed}"
         );
     }
 }
@@ -278,15 +282,16 @@ async fn a_shell_less_agent_installs_an_assets_pack_with_a_page() {
     let digest = built["digest"].as_str().unwrap().to_owned();
     let preview = config_json(&tools, &["pack", "preview", "install", "./board"]).await;
     assert_eq!(preview["ready"], true, "{preview}");
-    assert_eq!(preview["manifest"]["kind"], "assets", "{preview}");
     let installed = config_json(&tools, &["pack", "install", "./board", "--digest", &digest]).await;
-    assert_eq!(installed["committed"], true, "{installed}");
+    assert_eq!(installed["install"]["counts"]["Page"], 1, "{installed}");
+    let listed = config_json(&tools, &["ux", "list"]).await;
     assert!(
-        gents_pack::plugin::ux::list(home.path())
+        listed["items"]
+            .as_array()
             .unwrap()
             .iter()
-            .any(|listing| listing.id == "gents/board/board"),
-        "the assets pack's page is listed"
+            .any(|listing| listing["id"] == "page/board"),
+        "the pack's page is listed: {listed}"
     );
     let got = config_json(&tools, &["pack", "get", "./board"]).await;
     assert_eq!(got["installed"]["digest"], digest.as_str(), "{got}");
@@ -300,18 +305,16 @@ async fn a_shell_less_agent_installs_an_assets_pack_with_a_page() {
         "an agent without pack authority is the recorded installer"
     );
 
-    let removed = config_json(&tools, &["pack", "remove", "gents/board"]).await;
-    assert_eq!(removed["removed"]["pages"], json!(["board"]), "{removed}");
+    let _removed = config_json(&tools, &["pack", "remove", "gents/board"]).await;
     assert!(
         gents_pack::pack::read_home_install(home.path(), "gents/board")
             .unwrap()
             .is_none()
     );
+    let listed = config_json(&tools, &["ux", "list"]).await;
     assert!(
-        gents_pack::plugin::ux::list(home.path())
-            .unwrap()
-            .is_empty(),
-        "the removed pack's page is no longer listed"
+        listed["items"].as_array().unwrap().is_empty(),
+        "the removed pack's page is no longer listed: {listed}"
     );
 }
 
@@ -529,23 +532,29 @@ async fn authoring_paths_stay_inside_the_tool_root() {
 async fn ux_reads_what_the_desktop_would_load() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let dev = home
-        .path()
-        .join(gents_store::local::home::UX_PLUGINS_DIR_NAME)
-        .join("notes");
-    std::fs::create_dir_all(&dev).unwrap();
-    std::fs::write(
-        dev.join(gents_pack::plugin::ux::DEV_ENTRY),
-        "export default { id: 'notes', register() {} }\n",
-    )
-    .unwrap();
     std::fs::write(root.path().join("bad.js"), "eval('1')\n").unwrap();
     let (_fixture, tools) =
         authoring_tool("ux-read", home.path(), root.path(), &["tools"], false).await;
+    config_json(
+        &tools,
+        &[
+            "pack",
+            "scaffold",
+            "notes",
+            "--template",
+            "assets",
+            "--page",
+            "true",
+        ],
+    )
+    .await;
+    let built = config_json(&tools, &["pack", "build", "notes"]).await;
+    let digest = built["digest"].as_str().unwrap().to_owned();
+    config_json(&tools, &["pack", "install", "./notes", "--digest", &digest]).await;
 
     let list = config_json(&tools, &["ux", "list"]).await;
-    assert_eq!(list["items"][0]["id"], "notes", "{list}");
-    let module = config_json(&tools, &["ux", "module", "notes"]).await;
+    assert_eq!(list["items"][0]["id"], "page/notes", "{list}");
+    let module = config_json(&tools, &["ux", "module", "page/notes"]).await;
     assert_eq!(module["truncated"], false, "{module}");
     assert!(
         module["source"].as_str().unwrap().contains("register"),
@@ -592,7 +601,7 @@ async fn page_help_discloses_detail_per_command_and_topic() {
     assert!(page.contains("\nNext: "), "{page}");
 
     let topic = help(vec!["help", "page", "data"]).await;
-    assert!(topic.contains("ux[].data"), "{topic}");
+    assert!(topic.contains("pages[].data"), "{topic}");
 
     let sdk = help(vec!["help", "page", "sdk"]).await;
     assert!(

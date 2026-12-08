@@ -52,7 +52,6 @@
       "name": "integrator"
     }
   ],
-  "kind": "documents",
   "manifest_version": 1,
   "name": "change_unit",
   "namespace": "gents",

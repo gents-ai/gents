@@ -448,7 +448,7 @@ pub struct EventSourceDeleteRequest {
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct ConfigComponentsApplyRequest {
-    pub document: gents_documents::PackConfig,
+    pub document: gents_documents::NodeExportConfig,
 }
 
 /// Existing-document edits only; omitted values (including redacted
@@ -721,6 +721,13 @@ pub struct SessionContextDetailsRequest {
     pub session_id: String,
     pub request_id: String,
     pub call_id: String,
+}
+
+/// Recover the shared home of the runtime `node_did` on this device.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HomeRecoveryRequest {
+    pub node_did: String,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

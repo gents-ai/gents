@@ -16,7 +16,7 @@ use crate::operations::pack::{
 use crate::pack::install_review;
 use crate::pack::installation_roots::{self, InstallerRoots};
 use crate::pack::resolved_pack::ResolvedPack;
-use crate::pack::{PackChangeError, PackKind, PackManifest};
+use crate::pack::{PackChangeError, PackManifest};
 
 /// What a documents pack install was asked for, as its engine reads it.
 #[derive(Clone, Debug)]
@@ -442,7 +442,6 @@ pub async fn install_documents_pack_resolved_inner(
             "owner": owner,
             "origin_tag": origin_tag,
             "dependencies": pack.manifest().metadata.dependencies,
-            "kind": pack.manifest().metadata.kind,
             "declared_access": install_review::declared_access(&documents),
             "documents": documents,
             "collections": install_review::collections(pack.manifest(), |path| {
@@ -783,11 +782,10 @@ pub async fn install_documents_pack_resolved_inner(
                 coordinate: identity.coordinate.clone(),
                 version: identity.version.clone(),
                 digest: identity.digest.clone(),
-                kind: PackKind::Documents,
+                has_documents: true,
                 assets: materialized_assets,
                 dependency_assets,
                 plugins: identity.plugins.clone(),
-                ux: pack.manifest().metadata.ux.clone(),
                 installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 installed_via: Some(crate::pack::InstalledVia::Operator),
                 source: Some(pack.provenance()),
@@ -966,14 +964,6 @@ pub fn check_wire_target(manifest: &PackManifest, wire: &[String]) -> Result<()>
     if wire.is_empty() {
         return Ok(());
     }
-    anyhow::ensure!(
-        matches!(
-            manifest.metadata.kind,
-            PackKind::Documents | PackKind::Plugins
-        ),
-        "--wire applies only to documents and plugins packs; {} is not one",
-        manifest.name
-    );
     anyhow::ensure!(
         !manifest.metadata.plugins.is_empty(),
         "--wire needs a pack that ships a plugin; {} ships none",
