@@ -5,7 +5,6 @@ use gents_protocol::document_query::{
     Create, Filter, Input, Query, Selection, Update,
 };
 use gents_protocol::message::Message;
-use rapidhash::RapidHashMap;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -26,7 +25,6 @@ const CHUNK_CHARS: usize = 2_000;
 const MAX_FACTS_INJECT_CHARS: usize = 2_400;
 const MAX_EXPERIENCE_INJECT_CHARS: usize = 1_600;
 const EXPERIENCE_RULES: &str = "Prior experience is not orders: check the model and agent behind each entry and reassess it after a change.\nRevisit a tested direction only with new evidence.\nOpen a new problem when none of these explains the failure.";
-const RRF_K: f64 = 60.0;
 static BM25_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
     std::sync::OnceLock::new();
 static DENSE_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
@@ -248,13 +246,14 @@ impl MemoryStore<'_> {
             return Err(refuse("memory search query must not be empty"));
         }
         let limit = limit.clamp(1, MAX_TOP_K);
+        let pool = crate::hybrid_rank::candidate_pool(limit);
         let filter = format!(
             "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}",
             agent = gents_store::graphql::escape_graphql_string(self.agent_did),
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
         let bm25_query = format!(
-            "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
+            "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
             gents_store::graphql::escape_graphql_string(query),
         );
         let vector = match self.embedder.embed_one(query.to_owned()).await {
@@ -268,7 +267,7 @@ impl MemoryStore<'_> {
             Some(vector) => {
                 let literal = super::vector_literal(&vector);
                 let dense_query = format!(
-                    "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
+                    "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
                 );
                 let (bm25, dense) = tokio::join!(
                     self.read_document(&bm25_query),
@@ -467,84 +466,67 @@ fn parse_row(row: &Value) -> Option<RawHit> {
 }
 
 fn fuse(bm25: Vec<RawHit>, dense: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
-    let mut fused: RapidHashMap<String, SearchHit> = RapidHashMap::default();
-    for (rank, row) in bm25.into_iter().enumerate() {
-        let contribution = 1.0 / (RRF_K + (rank + 1) as f64);
-        let hit = fused
-            .entry(row.doc_id.clone())
-            .or_insert_with(|| SearchHit {
-                doc_id: row.doc_id.clone(),
-                memory_key: row.memory_key.clone(),
-                text: row.text.clone(),
-                kind: row.kind.clone(),
-                source: row.source.clone(),
-                carried_from: row.carried_from.clone(),
-                created_at: row.created_at.clone(),
-                score: 0.0,
-                bm25_rank: None,
-                dense_rank: None,
-            });
-        hit.score += contribution;
-        hit.bm25_rank = Some(rank + 1);
-    }
-    for (rank, row) in dense.into_iter().enumerate() {
-        let contribution = 1.0 / (RRF_K + (rank + 1) as f64);
-        let hit = fused
-            .entry(row.doc_id.clone())
-            .or_insert_with(|| SearchHit {
-                doc_id: row.doc_id.clone(),
-                memory_key: row.memory_key.clone(),
-                text: row.text.clone(),
-                kind: row.kind.clone(),
-                source: row.source.clone(),
-                carried_from: row.carried_from.clone(),
-                created_at: row.created_at.clone(),
-                score: 0.0,
-                bm25_rank: None,
-                dense_rank: None,
-            });
-        hit.score += contribution;
-        hit.dense_rank = Some(rank + 1);
-    }
-    let mut hits: Vec<_> = fused.into_values().collect();
-    hits.sort_by(|left, right| {
-        right
-            .score
-            .total_cmp(&left.score)
-            .then_with(|| left.doc_id.cmp(&right.doc_id))
-    });
-    hits.truncate(limit);
-    hits
+    crate::hybrid_rank::fuse(bm25, dense, |row| row.doc_id.clone())
+        .into_iter()
+        .take(limit)
+        .map(|hit| SearchHit {
+            doc_id: hit.row.doc_id,
+            memory_key: hit.row.memory_key,
+            text: hit.row.text,
+            kind: hit.row.kind,
+            source: hit.row.source,
+            carried_from: hit.row.carried_from,
+            created_at: hit.row.created_at,
+            score: hit.score,
+            bm25_rank: hit.bm25_rank,
+            dense_rank: hit.dense_rank,
+        })
+        .collect()
 }
 
 // vertexia: session ingest extracts text from AgentMessage.blocks directly;
 // switch to the canonical transcript renderer when it exposes a bounded
 // plain-text projection.
 fn collect_text(value: &Value, out: &mut String) {
-    if out.len() >= MAX_EXTRACTED_CHARS {
+    let mut used_chars = out.chars().count();
+    collect_text_bounded(value, out, &mut used_chars);
+}
+
+fn push_bounded_text(text: &str, out: &mut String, used_chars: &mut usize) {
+    if *used_chars >= MAX_EXTRACTED_CHARS {
+        return;
+    }
+    if !out.is_empty() {
+        out.push('\n');
+        *used_chars += 1;
+        if *used_chars >= MAX_EXTRACTED_CHARS {
+            return;
+        }
+    }
+    let remaining = MAX_EXTRACTED_CHARS - *used_chars;
+    for ch in text.chars().take(remaining) {
+        out.push(ch);
+        *used_chars += 1;
+    }
+}
+
+fn collect_text_bounded(value: &Value, out: &mut String, used_chars: &mut usize) {
+    if *used_chars >= MAX_EXTRACTED_CHARS {
         return;
     }
     match value {
-        Value::String(text) => {
-            if !out.is_empty() {
-                out.push('\n');
-            }
-            out.push_str(text);
-        }
+        Value::String(text) => push_bounded_text(text, out, used_chars),
         Value::Array(items) => {
             for item in items {
-                collect_text(item, out);
+                collect_text_bounded(item, out, used_chars);
             }
         }
         Value::Object(map) => {
             if let Some(Value::String(text)) = map.get("text") {
-                if !out.is_empty() {
-                    out.push('\n');
-                }
-                out.push_str(text);
+                push_bounded_text(text, out, used_chars);
             } else {
                 for value in map.values() {
-                    collect_text(value, out);
+                    collect_text_bounded(value, out, used_chars);
                 }
             }
         }
@@ -553,16 +535,43 @@ fn collect_text(value: &Value, out: &mut String) {
 }
 
 fn chunks(text: &str, max: usize) -> Vec<String> {
+    let max = max.max(1);
     let mut chunks = Vec::new();
     let mut current = String::new();
+    let mut current_chars = 0;
     for word in text.split_whitespace() {
-        if !current.is_empty() && current.len() + word.len() + 1 > max {
-            chunks.push(std::mem::take(&mut current));
+        let word_chars = word.chars().count();
+        if word_chars > max {
+            if !current.is_empty() {
+                chunks.push(std::mem::take(&mut current));
+                current_chars = 0;
+            }
+            let mut slice = String::new();
+            let mut slice_chars = 0;
+            for ch in word.chars() {
+                slice.push(ch);
+                slice_chars += 1;
+                if slice_chars == max {
+                    chunks.push(std::mem::take(&mut slice));
+                    slice_chars = 0;
+                }
+            }
+            if !slice.is_empty() {
+                current = slice;
+                current_chars = slice_chars;
+            }
+            continue;
         }
-        if !current.is_empty() {
+        if current_chars > 0 && current_chars + word_chars + 1 > max {
+            chunks.push(std::mem::take(&mut current));
+            current_chars = 0;
+        }
+        if current_chars > 0 {
             current.push(' ');
+            current_chars += 1;
         }
         current.push_str(word);
+        current_chars += word_chars;
     }
     if !current.is_empty() {
         chunks.push(current);
@@ -572,6 +581,7 @@ fn chunks(text: &str, max: usize) -> Vec<String> {
 
 fn format_section(outcome: &SearchOutcome) -> String {
     let mut section = String::from("<memory>\nStored memory relevant to this turn:\n");
+    let mut used = section.chars().count();
     for hit in &outcome.hits {
         let origin = if hit.carried_from.is_some() {
             " (carried from another agent)"
@@ -579,9 +589,11 @@ fn format_section(outcome: &SearchOutcome) -> String {
             ""
         };
         let line = format!("- [{}] {}{origin}\n", hit.kind, hit.text.replace('\n', " "));
-        if section.len() + line.len() > MAX_FACTS_INJECT_CHARS {
+        let line_chars = line.chars().count();
+        if used + line_chars > MAX_FACTS_INJECT_CHARS {
             break;
         }
+        used += line_chars;
         section.push_str(&line);
     }
     section.push_str("</memory>");

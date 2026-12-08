@@ -4,7 +4,7 @@ use gents_protocol::document_query::{fields::session_search_chunk, Filter, Query
 use gents_protocol::output::MessageRole;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};
 use gents_store::graphql::escape_graphql_string;
-use rapidhash::{RapidHashMap, RapidHashSet};
+use rapidhash::RapidHashSet;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -13,7 +13,6 @@ use super::types::{DiscoveredSession, DiscoveredTurn};
 
 pub(crate) const CHUNK_CHARS: usize = 4_000;
 const CHUNK_OVERLAP_CHARS: usize = 300;
-const RRF_K: f64 = 60.0;
 const CHUNK_SELECT: &str =
     "_docID chunk_key session_id chunk_index turn_start turn_end text created_at";
 
@@ -106,7 +105,7 @@ pub(crate) fn build_session_chunks(
                 &mut start_seq,
                 end_seq,
             );
-            for piece in split_chars(&entry, CHUNK_CHARS, CHUNK_OVERLAP_CHARS) {
+            for piece in split_oversized(&entry) {
                 chunks.push(PreparedChunk {
                     chunk_index: next_index,
                     turn_start: i64::from(turn.sequence),
@@ -244,6 +243,11 @@ fn render_overview_chunk(session: &DiscoveredSession) -> String {
     lines.join("\n")
 }
 
+/// The pieces of one entry longer than a chunk, each overlapping the last.
+pub(crate) fn split_oversized(entry: &str) -> Vec<String> {
+    split_chars(entry, CHUNK_CHARS, CHUNK_OVERLAP_CHARS)
+}
+
 fn split_chars(text: &str, max_chars: usize, overlap: usize) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max_chars {
@@ -266,7 +270,7 @@ fn split_chars(text: &str, max_chars: usize, overlap: usize) -> Vec<String> {
     parts
 }
 
-fn chunk_hash(session_id: &str, text: &str) -> String {
+pub(crate) fn chunk_hash(session_id: &str, text: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(session_id.as_bytes());
     hasher.update(b":");
@@ -506,7 +510,7 @@ pub async fn search_session_chunks_in_txn(
     }
 
     let limit = limit.clamp(1, 100_000);
-    let candidate_limit = limit.saturating_mul(3).clamp(20, 100_000);
+    let candidate_limit = crate::hybrid_rank::candidate_pool(limit).min(100_000);
     let filter = format!(
         "{{_and: [{{node_did: {{_eq: \"{}\"}}}}, {{superseded_at: {{_eq: null}}}}]}}",
         escape_graphql_string(node_did),
@@ -636,48 +640,23 @@ fn fuse_chunks_per_session(
     dense: Vec<RawChunkHit>,
     limit: usize,
 ) -> Vec<SessionChunkHit> {
-    let mut fused: RapidHashMap<String, SessionChunkHit> = RapidHashMap::default();
-    for (rank, row) in bm25.into_iter().enumerate() {
-        let contribution = 1.0 / (RRF_K + (rank + 1) as f64);
-        let hit = fused
-            .entry(row.doc_id.clone())
-            .or_insert_with(|| SessionChunkHit {
-                doc_id: row.doc_id.clone(),
-                chunk_key: row.chunk_key.clone(),
-                session_id: row.session_id.clone(),
-                chunk_index: row.chunk_index,
-                turn_start: row.turn_start,
-                turn_end: row.turn_end,
-                snippet: super::adapters::truncate_chars(&row.text, 320),
-                created_at: row.created_at.clone(),
-                score: 0.0,
-                bm25_rank: None,
-                dense_rank: None,
-            });
-        hit.score += contribution;
-        hit.bm25_rank = Some(rank + 1);
-    }
-    for (rank, row) in dense.into_iter().enumerate() {
-        let contribution = 1.0 / (RRF_K + (rank + 1) as f64);
-        let hit = fused
-            .entry(row.doc_id.clone())
-            .or_insert_with(|| SessionChunkHit {
-                doc_id: row.doc_id.clone(),
-                chunk_key: row.chunk_key.clone(),
-                session_id: row.session_id.clone(),
-                chunk_index: row.chunk_index,
-                turn_start: row.turn_start,
-                turn_end: row.turn_end,
-                snippet: super::adapters::truncate_chars(&row.text, 320),
-                created_at: row.created_at.clone(),
-                score: 0.0,
-                bm25_rank: None,
-                dense_rank: None,
-            });
-        hit.score += contribution;
-        hit.dense_rank = Some(rank + 1);
-    }
-    let mut all_hits: Vec<SessionChunkHit> = fused.into_values().collect();
+    let mut all_hits: Vec<SessionChunkHit> =
+        crate::hybrid_rank::fuse(bm25, dense, |row| row.doc_id.clone())
+            .into_iter()
+            .map(|hit| SessionChunkHit {
+                doc_id: hit.row.doc_id,
+                chunk_key: hit.row.chunk_key,
+                session_id: hit.row.session_id,
+                chunk_index: hit.row.chunk_index,
+                turn_start: hit.row.turn_start,
+                turn_end: hit.row.turn_end,
+                snippet: super::adapters::truncate_chars(&hit.row.text, 320),
+                created_at: hit.row.created_at,
+                score: hit.score,
+                bm25_rank: hit.bm25_rank,
+                dense_rank: hit.dense_rank,
+            })
+            .collect();
     all_hits.sort_by(|left, right| {
         right
             .score
