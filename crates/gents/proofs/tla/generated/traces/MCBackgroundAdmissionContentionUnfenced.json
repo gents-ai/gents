@@ -1,11 +1,12 @@
 {
   "config": "MCBackgroundAdmissionContentionUnfenced",
   "constants": {
+    "AdmissionGate": false,
     "Attempts": 100,
-    "BumpSequence": false,
     "Max": 2,
     "N": 4,
     "RedriveLostPoll": true,
+    "RefuseConflicts": false,
     "RenewAttempts": 4,
     "RenewTicks": 1,
     "RenewalSpaced": true,

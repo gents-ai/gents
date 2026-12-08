@@ -94,6 +94,12 @@ impl DefraSessionHook {
         args: &str,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> ToolCallHookAction {
+        let accepted = self
+            .accepted_tool_calls
+            .lock()
+            .await
+            .get(internal_call_id)
+            .cloned();
         let bindings = self.tool_bindings();
         let owned = HookOwnedTool::of_call(tool_name, args).filter(|route| match route {
             HookOwnedTool::Goal => bindings.goal_tools_enabled,
@@ -117,10 +123,15 @@ impl DefraSessionHook {
                     self.record_success();
                     action
                 }
-                Err(error) => self.on_tool_persistence_error(
-                    HookOwnedTool::SessionMessage.persistence_context(),
-                    &error,
-                ),
+                Err(error) => {
+                    self.on_tool_persistence_error(
+                        HookOwnedTool::SessionMessage.persistence_context(),
+                        &error,
+                        tool_name,
+                        accepted.as_ref(),
+                    )
+                    .await
+                }
             };
         }
         if let Some(route) = owned {
@@ -192,7 +203,15 @@ impl DefraSessionHook {
                     self.record_success();
                     action
                 }
-                Err(error) => self.on_tool_persistence_error(route.persistence_context(), &error),
+                Err(error) => {
+                    self.on_tool_persistence_error(
+                        route.persistence_context(),
+                        &error,
+                        tool_name,
+                        accepted.as_ref(),
+                    )
+                    .await
+                }
             };
         }
 
@@ -215,7 +234,15 @@ impl DefraSessionHook {
                     self.record_success();
                     action
                 }
-                Err(error) => self.on_tool_persistence_error("persist job tool call", &error),
+                Err(error) => {
+                    self.on_tool_persistence_error(
+                        "persist job tool call",
+                        &error,
+                        tool_name,
+                        accepted.as_ref(),
+                    )
+                    .await
+                }
             };
         }
 
@@ -257,7 +284,15 @@ impl DefraSessionHook {
                 self.record_success();
                 ToolCallHookAction::Continue
             }
-            Err(e) => self.on_tool_persistence_error("persist tool call", &e),
+            Err(e) => {
+                self.on_tool_persistence_error(
+                    "persist tool call",
+                    &e,
+                    tool_name,
+                    accepted.as_ref(),
+                )
+                .await
+            }
         }
     }
 
@@ -569,6 +604,27 @@ impl DefraSessionHook {
                         }
                     }
                 } else {
+                    if tool_persistence_action(ToolPersistenceStage::Result, &e)
+                        == ToolPersistenceAction::ReportUnstoredResult
+                    {
+                        self.counters
+                            .failures
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        tracing::warn!(error = %e, tool_name, "a tool result conflicted in the store and was not kept");
+                        return ToolResultHookAction::replace_outcome(ToolOutcome::Failed {
+                            class: FailureClass::ServiceUnavailable,
+                            denial: None,
+                            text: json_string(json!({
+                                "ok": false,
+                                "failure_class": "service_unavailable",
+                                "code": "result_not_stored",
+                                "path": "/",
+                                "message": "the call ran but the store was busy and its result was not kept; check its effect before calling it again",
+                                "retryable": false,
+                                "tool_name": tool_name,
+                            })),
+                        });
+                    }
                     match self.decide_persistence_outcome("persist tool result", &e) {
                         PolicyDecision::Continue => ToolResultHookAction::Continue,
                         PolicyDecision::Terminate(reason) => {

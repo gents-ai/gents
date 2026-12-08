@@ -51,4 +51,46 @@ theorem a_call_past_its_deadline_at_dispatch_is_never_started (readyAfterDeadlin
     dispatchUnderDeadline true readyAfterDeadline fails =
       { called := false, settlement := .timedOut } := rfl
 
+/-- What a store failure met while persisting a tool-call write ends. A
+transaction conflict that outlasted the owner's attempts wrote nothing the call
+depends on (the owner reports whether the commit aborted, and the refusal
+settles the row from what it then reads). Before the tool ran, the call alone
+is refused and the model may call again. After it ran, the call's result could
+not be stored, so the model is told the call ran and its result is lost, and
+must check before repeating it. Any other storage failure leaves the call's
+state unknown to the loop, so the turn ends. -/
+inductive PersistenceFailure where
+  | transactionConflict
+  | storage
+  deriving DecidableEq, Repr
+
+inductive PersistenceStage where
+  | dispatch
+  | result
+  deriving DecidableEq, Repr
+
+inductive PersistenceAction where
+  | denyRetryable
+  | reportUnstoredResult
+  | terminate
+  deriving DecidableEq, Repr
+
+def persistenceFailureAction : PersistenceStage → PersistenceFailure → PersistenceAction
+  | .dispatch, .transactionConflict => .denyRetryable
+  | .result, .transactionConflict => .reportUnstoredResult
+  | _, .storage => .terminate
+
+theorem a_conflict_never_ends_the_turn (stage : PersistenceStage) :
+    persistenceFailureAction stage .transactionConflict ≠ .terminate := by
+  cases stage <;> decide
+
+theorem only_a_non_conflict_ends_the_turn (stage : PersistenceStage)
+    (failure : PersistenceFailure) (h : persistenceFailureAction stage failure = .terminate) :
+    failure = .storage := by
+  cases stage <;> cases failure <;> simp_all [persistenceFailureAction]
+
+theorem only_a_dispatch_conflict_invites_a_repeat (stage : PersistenceStage) :
+    persistenceFailureAction stage .transactionConflict = .denyRetryable ↔ stage = .dispatch := by
+  cases stage <;> decide
+
 end ToolDispatch

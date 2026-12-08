@@ -6,6 +6,8 @@ import Proofs.Conformance.ContractCases.RollingCompaction
 import Proofs.Conformance.Contracts.Json.RequestInput
 import Proofs.Conformance.FileReviewRoutes
 import Proofs.Conformance.HookPersistence
+import Proofs.Conformance.BackgroundAdmission
+import Proofs.Conformance.ToolDispatchPersistence
 import Proofs.Conformance.Identity.DelegatedPublicationRecovery
 import Proofs.Conformance.Identity.HouseholdCDocuments
 import Proofs.Conformance.Identity.NodeProvisioning

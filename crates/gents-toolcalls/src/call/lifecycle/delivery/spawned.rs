@@ -166,6 +166,8 @@ impl ToolCallLifecycle {
         let persisted_stable_id = stable_id.clone();
         let persisted_stable_key = stable_key.clone();
 
+        let _admission =
+            crate::call::hook::persistence::admission_gate(&self.node, &request_doc_id).await;
         let (created, deferred) = self.access()?.transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "tool_call.admit_spawned_background",

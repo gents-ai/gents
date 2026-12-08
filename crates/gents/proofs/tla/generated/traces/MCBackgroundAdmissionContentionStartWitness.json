@@ -1,11 +1,12 @@
 {
   "config": "MCBackgroundAdmissionContentionStartWitness",
   "constants": {
+    "AdmissionGate": true,
     "Attempts": 4,
-    "BumpSequence": true,
     "Max": 2,
     "N": 4,
     "RedriveLostPoll": true,
+    "RefuseConflicts": false,
     "RenewAttempts": 4,
     "RenewTicks": 1,
     "RenewalSpaced": true,

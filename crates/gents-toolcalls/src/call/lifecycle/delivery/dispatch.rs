@@ -60,6 +60,11 @@ impl ToolCallLifecycle {
         fixture_now: Option<DateTime<Utc>>,
     ) -> Result<()> {
         let start = self.dispatch_start()?;
+        let _admission = if start.await_mode == "background" {
+            Some(self.admission_gate().await?)
+        } else {
+            None
+        };
         let started_at = self
             .access()?
             .transact_idempotent(
