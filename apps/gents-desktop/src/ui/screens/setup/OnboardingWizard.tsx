@@ -724,10 +724,14 @@ function Enrollment({
   const target = snapshot?.client?.deployments.find(
     (deployment) => deployment.nodeDid === enrollment.nodeDid,
   );
+  const [reaskedRequestId, setReaskedRequestId] = useState<string | null>(null);
   const ready = target?.runtimeConnection === "connected";
   const approved = active?.state === "approved";
-  /* a request not listed yet, as one just sent again, is still waiting */
-  const waiting = active == null || active.state === "pending";
+  const observed = accessRequests != null;
+  const awaitingReask = reaskedRequestId === enrollment.requestId && active == null;
+  /* a request still loading or just sent again is waiting; once the list
+     has loaded without it, a refusal surfaces so the user can ask again */
+  const waiting = active?.state === "pending" || !observed || awaitingReask;
   const standing = accessStanding(active?.state, target?.runtimeConnection);
   /* a declined or revoked request waits for a new one, not for the node */
   const decided = standing === "declined" || standing === "revoked";
@@ -749,7 +753,6 @@ function Enrollment({
       (!approved || approvalSettled))
       ? NO_ACCESS
       : null;
-  const observed = accessRequests != null;
   const label = target?.label ?? enrollment.nodeDid;
   const failure =
     standing === "declined" ? accessFailure(standing, label) : activationError;
@@ -761,7 +764,9 @@ function Enrollment({
     setAsking(true);
     setAskError(null);
     try {
-      onRequested(await requestRuntimeAccess(address));
+      const next = await requestRuntimeAccess(address);
+      setReaskedRequestId(next.requestId);
+      onRequested(next);
     } catch (cause) {
       setAskError(setupErrorMessage(cause));
     } finally {

@@ -911,7 +911,7 @@ def isEmptyBase (hasCursor hasContent hasReasoning : Bool) : Bool :=
 /-- A follower that has never read the request has no cursor, no text and no
 row of its own: an empty base names no prior live source. When the request is
 live, such a follower adopts the first cursor it is shown, and the text comes
-as one `replace` from empty. A finished request still needs the bounded read,
+as one `append` from empty. A finished request still needs the bounded read,
 and any other base must equal the live cursor exactly.
 
 Decision: the empty base is the absence of a claim about the live source, not a

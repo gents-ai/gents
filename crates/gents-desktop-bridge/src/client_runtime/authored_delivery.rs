@@ -40,6 +40,9 @@ impl ClientRuntime {
             // The last ask about each node whose recheck is due.
             let mut asked: rapidhash::RapidHashMap<String, super::access::Recheck> =
                 Default::default();
+            // Nodes for which we already triggered an immediate post-approval
+            // reconnect while still refused; further refusals follow backoff.
+            let mut approved_reconnected: rapidhash::RapidHashSet<String> = Default::default();
             loop {
                 let Some(core) = owner.upgrade() else {
                     break;
@@ -47,6 +50,11 @@ impl ClientRuntime {
                 let mut next_recheck: Option<tokio::time::Instant> = None;
                 let connections = core.runtime_connections();
                 asked.retain(|node_did, _| {
+                    connections
+                        .iter()
+                        .any(|connection| &connection.node_did == node_did)
+                });
+                approved_reconnected.retain(|node_did| {
                     connections
                         .iter()
                         .any(|connection| &connection.node_did == node_did)
@@ -72,13 +80,16 @@ impl ClientRuntime {
                             .get(&connection.node_did)
                             .filter(|last| last.covers(changed, saved))
                             .copied();
+                        if saved != Some(gents_protocol::client_access::ClientAccessState::Approved)
+                            || status != Some(RuntimeConnectionStatus::Refused)
+                        {
+                            approved_reconnected.remove(&connection.node_did);
+                        }
                         if previous.is_none_or(|last| last.due_at() <= now) {
-                            if previous.is_none()
-                                && saved
-                                    == Some(
-                                        gents_protocol::client_access::ClientAccessState::Approved,
-                                    )
+                            if saved
+                                == Some(gents_protocol::client_access::ClientAccessState::Approved)
                                 && status == Some(RuntimeConnectionStatus::Refused)
+                                && approved_reconnected.insert(connection.node_did.clone())
                             {
                                 core.request_runtime_reconnect(Some(&connection.node_did))
                                     .await;
@@ -119,6 +130,7 @@ impl ClientRuntime {
                         }
                     } else {
                         asked.remove(&connection.node_did);
+                        approved_reconnected.remove(&connection.node_did);
                     }
                     if changed && status == Some(RuntimeConnectionStatus::Connected) {
                         if let Some(endpoint) =

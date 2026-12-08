@@ -156,7 +156,7 @@ struct ActorContext {
     kv: Option<PackKvStore>,
     stream_rx: Option<mpsc::Receiver<VerifiedPackFrame>>,
     collection_rx: Option<mpsc::Receiver<String>>,
-    peer_senders: RapidHashMap<String, mpsc::Sender<OutboundPeerFrame>>,
+    peer_senders: RapidHashMap<(String, bool), mpsc::Sender<OutboundPeerFrame>>,
     peer_sender_tasks: JoinSet<()>,
     peer_outbox_bytes: Arc<Semaphore>,
     cancel: CancellationToken,
@@ -436,8 +436,10 @@ impl ActorContext {
     fn ensure_peer_sender(
         &mut self,
         peer_addr: &str,
+        use_bulk: bool,
     ) -> Result<mpsc::Sender<OutboundPeerFrame>, &'static str> {
-        if let Some(tx) = self.peer_senders.get(peer_addr) {
+        let key = (peer_addr.to_owned(), use_bulk);
+        if let Some(tx) = self.peer_senders.get(&key) {
             if !tx.is_closed() {
                 return Ok(tx.clone());
             }
@@ -454,10 +456,14 @@ impl ActorContext {
             self.pack_id.clone(),
             self.cancel.child_token(),
         );
-        self.peer_senders.insert(peer_addr.to_owned(), tx.clone());
+        self.peer_senders.insert(key, tx.clone());
         Ok(tx)
     }
 
+    /// Enqueues a frame on the peer's bounded async outbox (separate control
+    /// and bulk lanes per peer so bulk transfers cannot delay control frames).
+    /// `{"ok": true}` confirms enqueue, not remote delivery; transport failures
+    /// are logged by the background sender task.
     fn handle_p2p_send(
         &mut self,
         peer_addr: &str,
@@ -484,17 +490,18 @@ impl ActorContext {
             Ok(frame) => frame,
             Err(err) => return err_json(err.to_string()),
         };
+        let use_bulk = bulk || encoded.len() > PACK_STREAM_PROTOCOL.max_message;
         let permits = u32::try_from(encoded.len().max(1)).unwrap_or(u32::MAX);
         let Ok(budget) = Arc::clone(&self.peer_outbox_bytes).try_acquire_many_owned(permits) else {
             return err_json("peer outbound queue full");
         };
         let mut frame = OutboundPeerFrame {
             encoded,
-            bulk,
+            bulk: use_bulk,
             _budget: budget,
         };
         for _ in 0..2 {
-            let tx = match self.ensure_peer_sender(peer_addr) {
+            let tx = match self.ensure_peer_sender(peer_addr, use_bulk) {
                 Ok(tx) => tx,
                 Err(msg) => return err_json(msg),
             };
@@ -507,7 +514,7 @@ impl ActorContext {
                     if self.cancel.is_cancelled() {
                         return err_json("actor is stopping");
                     }
-                    self.peer_senders.remove(peer_addr);
+                    self.peer_senders.remove(&(peer_addr.to_owned(), use_bulk));
                     frame = returned;
                 }
             }
