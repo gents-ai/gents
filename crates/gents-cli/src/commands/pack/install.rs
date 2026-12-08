@@ -11,7 +11,7 @@ use gents_pack::pack::install_flow::{
 use gents_pack::pack::installation_roots;
 use gents_pack::pack::plugin_wire::{wire_pack_batch, SentPack, WireBatchOptions};
 use gents_pack::pack::resolved_pack::{resolve_pack_source, ResolvedPack};
-use gents_pack::pack::{PackChangeError, PackKind, PackManifest};
+use gents_pack::pack::{PackChangeError, PackManifest};
 use gents_protocol::operations::pack::{PackActor, PackOperation};
 use serde_json::json;
 
@@ -439,248 +439,71 @@ async fn install_report(
         "config pack install",
         &[crate::cli::output_format::OutputFormat::Json],
     )?;
-    match pack.manifest().metadata.kind {
-        PackKind::Documents => {
-            let (access, _, local_endpoint) = crate::resolve_pack_config_access(
-                args.scope.home.as_deref(),
-                args.scope.graphql.as_deref(),
+    if pack.manifest().has_documents() {
+        let (access, _, local_endpoint) = crate::resolve_pack_config_access(
+            args.scope.home.as_deref(),
+            args.scope.graphql.as_deref(),
+        )
+        .await?;
+        Box::pin(install_documents_report(
+            access,
+            &pack,
+            &args,
+            local_endpoint,
+        ))
+        .await
+    } else {
+        if !args.move_pin_tools.is_empty() && pack.manifest().metadata.plugins.is_empty() {
+            return Err(anyhow::anyhow!(
+                "--move-pin-tools requires a replacement plugin in the selected pack"
             )
-            .await?;
-            Box::pin(install_documents_report(
-                access,
-                &pack,
-                &args,
-                local_endpoint,
-            ))
-            .await
+            .into());
         }
-        PackKind::Assets | PackKind::Plugins => {
-            if !args.move_pin_tools.is_empty() && pack.manifest().metadata.plugins.is_empty() {
-                return Err(anyhow::anyhow!(
-                    "--move-pin-tools requires a replacement plugin in the selected pack"
-                )
-                .into());
-            }
-            if !args.dependency_variables.is_empty() {
-                return Err(anyhow::anyhow!(
-                    "--dependency-variable applies only to document packs with dependencies"
-                )
-                .into());
-            }
-            let requested = parse_inference_slots(&args.inference_slots).map_err(|error| {
-                PackChangeError::Refused {
-                    next: crate::next_call::command(
-                        error.recovery(PackOperation::Install),
-                        Some(&args.package),
-                    ),
-                    error,
-                }
-            })?;
-            if args.scope.graphql.is_some()
-                || (args.scope.node_did.is_some() && requested.is_empty())
-                || args.force_rebind_concrete_did
-            {
-                return Err(anyhow::anyhow!(
-                    "asset and plugins packs install locally with --home; identity flags do not apply"
-                )
-                .into());
-            }
-            if args.preview {
-                let mut preview = json!({
-                    "pack": pack.manifest().name,
-                    "source": pack.label(),
-                    "digest": pack.digest(),
-                    "inference_slots": pack.manifest().metadata.inference_slots,
-                    "kind": pack.manifest().metadata.kind,
-                    "would_write": false,
-                });
-                merge(
-                    &mut preview,
-                    gents_pack::pack::install_review::identity_and_authority(pack.manifest(), &[])?,
-                );
-                if let Some(needs) =
-                    plugin_inference_needs(&args.scope, pack.manifest(), &requested).await
-                {
-                    preview["inference_needs"] = needs;
-                }
-                if !args.wire.is_empty() {
-                    let (access, owner) = resolve_scope_owner(&args.scope).await?;
-                    let home =
-                        gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
-                    let wired = wire_pack_batch(
-                        &access,
-                        &owner,
-                        &home,
-                        SentPack {
-                            archive: &pack,
-                            approval: None,
-                        },
-                        &args.wire,
-                        WireBatchOptions {
-                            preview: true,
-                            ..WireBatchOptions::default()
-                        },
-                        gents_host::http::pack_wire_client::SIGNERS,
-                    )
-                    .await;
-                    if let Some(node) = access.local_node() {
-                        if let Err(error) = node.shutdown().await {
-                            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
-                        }
-                    }
-                    preview["wired"] = wired?.into();
-                }
-                return Ok((preview, None));
-            }
-            let slot_owner =
-                resolve_plugin_slot_owner(&args.scope, pack.manifest(), &requested).await?;
-            let home = args
-                .scope
-                .home
-                .clone()
-                .context("asset and plugins packs require --home")?;
-            let notification_scope = plugin_notification_scope(&home).await?;
-            if let Some((gents_store::config_client::ConfigAccess::Graphql(endpoint), owner)) =
-                &notification_scope
-            {
-                let dependencies =
-                    futures_util::stream::iter(pack.manifest().metadata.dependencies.iter())
-                        .map(|coordinate| {
-                            resolve_pack_source(coordinate, args.registry.as_deref(), &home)
-                        })
-                        .buffered(4)
-                        .collect::<Vec<_>>()
-                        .await
-                        .into_iter()
-                        .collect::<Result<Vec<_>>>()?;
-                let approvals = super::wire::record_approvals(
-                    &home,
-                    owner,
-                    std::iter::once(&pack).chain(&dependencies),
-                    &args.dependency_variables,
-                    &args.bind_agents,
-                )
-                .await?;
-                let mut result = gents_host::http::pack_install_client::install_remote(
-                    endpoint,
-                    owner,
-                    &pack,
-                    &dependencies,
-                    &DocumentsInstallRequest {
-                        wire: Vec::new(),
-                        ..install_request(&args)
-                    },
-                    true,
-                )
-                .await?;
-                if !args.wire.is_empty() && !args.preview {
-                    result["wired"] = wire_pack_batch(
-                        &gents_store::config_client::ConfigAccess::Graphql(endpoint.clone()),
-                        owner,
-                        &home,
-                        SentPack {
-                            archive: &pack,
-                            approval: approvals.first(),
-                        },
-                        &args.wire,
-                        WireBatchOptions::default(),
-                        gents_host::http::pack_wire_client::SIGNERS,
-                    )
-                    .await?
-                    .into();
-                }
-                return Ok((result, None));
-            }
-            if !args.move_pin_tools.is_empty() && notification_scope.is_none() {
-                return Err(
-                    anyhow::anyhow!("moving plugin pins requires an initialized home").into(),
-                );
-            }
-            let move_pin_tools = args.move_pin_tools.clone();
-            let notify_scope = notification_scope.clone();
-            let notify_home = home.clone();
-            let result = gents_pack::pack::plugin_lifecycle::install(
-                &home,
-                pack.archive(),
-                args.grant_authority,
-                gents_pack::pack::plugin_lifecycle::PluginSlotBindings {
-                    owner: slot_owner.as_deref(),
-                    bindings: &requested,
-                },
-                gents_pack::pack::InstalledVia::Operator,
-                pack.provenance(),
-                move |identity, changes| {
-                    let home = notify_home;
-                    async move {
-                        if let Some((access, owner)) = notify_scope {
-                            gents_pack::pack::record_staged_plugin_store_change(
-                                &access,
-                                &owner,
-                                gents_pack::pack::PluginStoreLocation {
-                                    home: &home,
-                                    coordinate: &identity.coordinate,
-                                },
-                                Some(&identity),
-                                &changes,
-                                &move_pin_tools,
-                                &gents_inference::resolved::ProviderProfilePolicy,
-                            )
-                            .await
-                        } else {
-                            let observation = match gents_pack::pack::observe_home_node(&home) {
-                                gents_pack::pack::PluginRetirementObservation::NoNode => {
-                                    gents_pack::pack::PluginRetirementObservation::NoNode
-                                }
-                                _ => gents_pack::pack::PluginRetirementObservation::Unobserved,
-                            };
-                            let (namespace, _) = gents_pack::pack::registry::split_pack_coordinate(
-                                &identity.coordinate,
-                            );
-                            let next_plugins: Vec<String> = identity
-                                .plugins
-                                .iter()
-                                .map(|plugin| format!("{namespace}/{}", plugin.name))
-                                .collect();
-                            let mut previous_plugins = next_plugins.clone();
-                            previous_plugins.extend(changes.dropped_plugin_coordinates());
-                            if gents_pack::pack::decide_plugin_update_retirement(
-                                observation,
-                                &[],
-                                &[],
-                                &previous_plugins,
-                                &next_plugins,
-                            ) != gents_pack::pack::PluginRetirementDecision::Allow
-                            {
-                                return Err(gents_pack::pack::PluginStoreChangeError::Rejected(
-                                    gents_pack::pack::PackRemovalError::NodeUnobserved.into(),
-                                ));
-                            }
-                            Ok(())
-                        }
-                    }
-                },
+        if !args.dependency_variables.is_empty() {
+            return Err(anyhow::anyhow!(
+                "--dependency-variable applies only to document packs with dependencies"
             )
-            .await;
-            if let Some((access, _)) = &notification_scope {
-                if let Some(node) = access.local_node() {
-                    if let Err(error) = node.shutdown().await {
-                        tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
-                    }
-                }
+            .into());
+        }
+        let requested = parse_inference_slots(&args.inference_slots).map_err(|error| {
+            PackChangeError::Refused {
+                next: crate::next_call::command(
+                    error.recovery(PackOperation::Install),
+                    Some(&args.package),
+                ),
+                error,
             }
-            let (record, installed_plugins) = result?;
-            let root = home.join(&record.assets);
-            let mut output = json!({
+        })?;
+        if args.scope.graphql.is_some()
+            || (args.scope.node_did.is_some() && requested.is_empty())
+            || args.force_rebind_concrete_did
+        {
+            return Err(anyhow::anyhow!(
+                "asset and plugins packs install locally with --home; identity flags do not apply"
+            )
+            .into());
+        }
+        if args.preview {
+            let mut preview = json!({
                 "pack": pack.manifest().name,
-                "digest": pack.digest(),
-                "installed_assets": root,
-                "installed_plugins": installed_plugins,
-                "record": record,
                 "source": pack.label(),
+                "digest": pack.digest(),
+                "inference_slots": pack.manifest().metadata.inference_slots,
+                "would_write": false,
             });
+            merge(
+                &mut preview,
+                gents_pack::pack::install_review::identity_and_authority(pack.manifest(), &[])?,
+            );
+            if let Some(needs) =
+                plugin_inference_needs(&args.scope, pack.manifest(), &requested).await
+            {
+                preview["inference_needs"] = needs;
+            }
             if !args.wire.is_empty() {
                 let (access, owner) = resolve_scope_owner(&args.scope).await?;
-                output["wired"] = wire_pack_batch(
+                let home = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
+                let wired = wire_pack_batch(
                     &access,
                     &owner,
                     &home,
@@ -689,13 +512,182 @@ async fn install_report(
                         approval: None,
                     },
                     &args.wire,
+                    WireBatchOptions {
+                        preview: true,
+                        ..WireBatchOptions::default()
+                    },
+                    gents_host::http::pack_wire_client::SIGNERS,
+                )
+                .await;
+                if let Some(node) = access.local_node() {
+                    if let Err(error) = node.shutdown().await {
+                        tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
+                    }
+                }
+                preview["wired"] = wired?.into();
+            }
+            return Ok((preview, None));
+        }
+        let slot_owner =
+            resolve_plugin_slot_owner(&args.scope, pack.manifest(), &requested).await?;
+        let home = args
+            .scope
+            .home
+            .clone()
+            .context("asset and plugins packs require --home")?;
+        let notification_scope = plugin_notification_scope(&home).await?;
+        if let Some((gents_store::config_client::ConfigAccess::Graphql(endpoint), owner)) =
+            &notification_scope
+        {
+            let dependencies =
+                futures_util::stream::iter(pack.manifest().metadata.dependencies.iter())
+                    .map(|coordinate| {
+                        resolve_pack_source(coordinate, args.registry.as_deref(), &home)
+                    })
+                    .buffered(4)
+                    .collect::<Vec<_>>()
+                    .await
+                    .into_iter()
+                    .collect::<Result<Vec<_>>>()?;
+            let approvals = super::wire::record_approvals(
+                &home,
+                owner,
+                std::iter::once(&pack).chain(&dependencies),
+                &args.dependency_variables,
+                &args.bind_agents,
+            )
+            .await?;
+            let mut result = gents_host::http::pack_install_client::install_remote(
+                endpoint,
+                owner,
+                &pack,
+                &dependencies,
+                &DocumentsInstallRequest {
+                    wire: Vec::new(),
+                    ..install_request(&args)
+                },
+                true,
+            )
+            .await?;
+            if !args.wire.is_empty() && !args.preview {
+                result["wired"] = wire_pack_batch(
+                    &gents_store::config_client::ConfigAccess::Graphql(endpoint.clone()),
+                    owner,
+                    &home,
+                    SentPack {
+                        archive: &pack,
+                        approval: approvals.first(),
+                    },
+                    &args.wire,
                     WireBatchOptions::default(),
                     gents_host::http::pack_wire_client::SIGNERS,
                 )
                 .await?
                 .into();
             }
-            Ok((output, None))
+            return Ok((result, None));
         }
+        if !args.move_pin_tools.is_empty() && notification_scope.is_none() {
+            return Err(anyhow::anyhow!("moving plugin pins requires an initialized home").into());
+        }
+        let move_pin_tools = args.move_pin_tools.clone();
+        let notify_scope = notification_scope.clone();
+        let notify_home = home.clone();
+        let result = gents_pack::pack::plugin_lifecycle::install(
+            &home,
+            pack.archive(),
+            args.grant_authority,
+            gents_pack::pack::plugin_lifecycle::PluginSlotBindings {
+                owner: slot_owner.as_deref(),
+                bindings: &requested,
+            },
+            gents_pack::pack::InstalledVia::Operator,
+            pack.provenance(),
+            move |identity, changes| {
+                let home = notify_home;
+                async move {
+                    if let Some((access, owner)) = notify_scope {
+                        gents_pack::pack::record_staged_plugin_store_change(
+                            &access,
+                            &owner,
+                            gents_pack::pack::PluginStoreLocation {
+                                home: &home,
+                                coordinate: &identity.coordinate,
+                            },
+                            Some(&identity),
+                            &changes,
+                            &move_pin_tools,
+                            &gents_inference::resolved::ProviderProfilePolicy,
+                        )
+                        .await
+                    } else {
+                        let observation = match gents_pack::pack::observe_home_node(&home) {
+                            gents_pack::pack::PluginRetirementObservation::NoNode => {
+                                gents_pack::pack::PluginRetirementObservation::NoNode
+                            }
+                            _ => gents_pack::pack::PluginRetirementObservation::Unobserved,
+                        };
+                        let (namespace, _) =
+                            gents_pack::pack::registry::split_pack_coordinate(&identity.coordinate);
+                        let next_plugins: Vec<String> = identity
+                            .plugins
+                            .iter()
+                            .map(|plugin| format!("{namespace}/{}", plugin.name))
+                            .collect();
+                        let mut previous_plugins = next_plugins.clone();
+                        previous_plugins.extend(changes.dropped_plugin_coordinates());
+                        if gents_pack::pack::decide_plugin_update_retirement(
+                            observation,
+                            &[],
+                            &[],
+                            &previous_plugins,
+                            &next_plugins,
+                        ) != gents_pack::pack::PluginRetirementDecision::Allow
+                        {
+                            return Err(gents_pack::pack::PluginStoreChangeError::Rejected(
+                                gents_pack::pack::PackRemovalError::NodeUnobserved.into(),
+                            ));
+                        }
+                        Ok(())
+                    }
+                }
+            },
+        )
+        .await;
+        if let Some((access, _)) = &notification_scope {
+            if let Some(node) = access.local_node() {
+                if let Err(error) = node.shutdown().await {
+                    tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
+                }
+            }
+        }
+        let (record, installed_plugins) = result?;
+        let root = home.join(&record.assets);
+        let mut output = json!({
+            "pack": pack.manifest().name,
+            "digest": pack.digest(),
+            "installed_assets": root,
+            "installed_plugins": installed_plugins,
+            "record": record,
+            "source": pack.label(),
+        });
+        if !args.wire.is_empty() {
+            let (access, owner) = resolve_scope_owner(&args.scope).await?;
+            output["wired"] = wire_pack_batch(
+                &access,
+                &owner,
+                &home,
+                SentPack {
+                    archive: &pack,
+                    approval: None,
+                },
+                &args.wire,
+                WireBatchOptions::default(),
+                gents_host::http::pack_wire_client::SIGNERS,
+            )
+            .await?
+            .into();
+        }
+        Ok((output, None))
     }
 }

@@ -64,7 +64,7 @@ fn load_root(root: &Path, owner: Option<&str>) -> Result<DesiredStateManifest> {
         root.display()
     );
     let value = read_json(&compact)?;
-    let config = gents_pack::pack::decode_pack_config(
+    let config = gents_pack::pack::decode_node_export_config(
         value,
         owner
             .map(|node_did| gents_pack::pack::PackInstallOptions {
@@ -80,13 +80,13 @@ fn load_root(root: &Path, owner: Option<&str>) -> Result<DesiredStateManifest> {
     )?;
     let mut config = config;
     if let Some(manifest) = pack_manifest(root)? {
-        gents_pack::pack::pin_pack_plugins(
+        gents_pack::pack::pin_callback_plugins(
             &manifest,
             &|path| read_pack_asset(root, path),
-            &mut config,
+            &mut config.callbacks,
         )?;
     }
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&config)?;
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(&config)?;
     gents_documents::ConfigReferences::from_documents(
         &config.node.node_did,
         plan.documents()
@@ -128,8 +128,8 @@ pub(crate) fn hydrate_sidecar(value: &mut Option<String>, json_dir: &Path) -> Re
     let Some(reference) = value.as_deref().filter(|value| value.starts_with("./")) else {
         return Ok(());
     };
-    let relative = PathBuf::from(&reference[2..]);
-    if relative
+    let relative = &reference[2..];
+    if Path::new(relative)
         .components()
         .any(|component| !matches!(component, std::path::Component::Normal(_)))
     {
@@ -137,18 +137,19 @@ pub(crate) fn hydrate_sidecar(value: &mut Option<String>, json_dir: &Path) -> Re
             "sidecar path escapes document directory or is not canonical: {reference}"
         ));
     }
-    let root = fs::canonicalize(json_dir).map_err(|error| error.to_string())?;
-    let path = fs::canonicalize(root.join(relative))
-        .map_err(|error| format!("sidecar path does not resolve: {reference}: {error}"))?;
-    if !path.starts_with(&root) {
-        return Err(format!(
-            "sidecar path escapes document directory: {reference}"
-        ));
-    }
-    *value = Some(
-        fs::read_to_string(&path)
-            .map_err(|error| format!("reading sidecar {}: {error}", path.display()))?,
-    );
+    let root = gents_fs_runner::beneath::RootDir::open(json_dir).map_err(|error| {
+        format!(
+            "opening document directory {}: {error:#}",
+            json_dir.display()
+        )
+    })?;
+    let mut file = root
+        .open_file(relative)
+        .map_err(|error| format!("opening sidecar {reference}: {error:#}"))?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text)
+        .map_err(|error| format!("reading sidecar {reference}: {error}"))?;
+    *value = Some(text);
     Ok(())
 }
 
@@ -158,7 +159,7 @@ mod filesystem_tests {
     use serde_json::json;
 
     fn config() -> DesiredStateManifest {
-        gents_pack::pack::decode_pack_config(json!({
+        gents_pack::pack::decode_node_export_config(json!({
             "node":{"node_did":"owner"},
             "contexts":[{"context_id":"context","system_prompt":"  literal ${NOT_EXPANDED} {{node.did}}\n"}],
             "inference_backends":[{"backend_id":"backend","name":"backend","provider_kind":"OpenAiCompatible","endpoint":"http://localhost:8000/v1","auth":{"kind":"unauthenticated"}}],

@@ -3,31 +3,72 @@
   "namespace": "gents",
   "name": "script",
   "version": "1.0.0-rc4",
-  "kind": "documents",
   "description": "Sandboxed JavaScript with optional access to the caller's tools.",
-  "authors": ["gents-ai contributors"],
+  "authors": [
+    "gents-ai contributors"
+  ],
   "dependencies": [],
   "config": "pack_config.json",
-  "plugins": [{
-    "name": "script",
-    "description": "Run JavaScript; return a value. Optional caller tools and async sleep.",
-    "artifact": "plugins/script.afb",
-    "language": "rust",
-    "source": "plugins/script",
-    "instructions": "plugins/script/TOOL.md",
-    "host_imports": ["host_call"],
-    "limits": {"memory_mib": 128, "wall_clock_secs": 300, "max_output_mib": 1},
-    "input_schema": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "script": {"type": "string", "description": "JS body; use return. Required unless help or discover is set."},
-        "input": {"description": "Optional JSON bound to input."},
-        "with_tools": {"type": "boolean", "description": "False for compute-only."},
-        "discover": {"type": "string", "description": "Inspect tools without JS: \"list\", \"list <filter>\", \"search <query>\", or \"describe <name>\"."},
-        "help": {"type": "string", "enum": ["topics", "tools", "files", "runs", "background"], "description": "Return help topic instead of running."}
+  "plugins": [
+    {
+      "name": "script",
+      "description": "Run JavaScript; return a value. Optional caller tools and async sleep.",
+      "artifact": "plugins/script.afb",
+      "language": "rust",
+      "source": "plugins/script",
+      "instructions": "plugins/script/TOOL.md",
+      "host_imports": [
+        "host_call"
+      ],
+      "limits": {
+        "memory_mib": 128,
+        "wall_clock_secs": 300,
+        "max_output_mib": 1
+      },
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "script": {
+            "type": "string",
+            "description": "JS body; use return. Required unless help or discover is set."
+          },
+          "input": {
+            "description": "Optional JSON bound to input."
+          },
+          "with_tools": {
+            "type": "boolean",
+            "description": "False for compute-only."
+          },
+          "discover": {
+            "type": "string",
+            "description": "Inspect tools without JS: \"list\", \"list <filter>\", \"search <query>\", or \"describe <name>\"."
+          },
+          "help": {
+            "type": "string",
+            "enum": [
+              "topics",
+              "tools",
+              "files",
+              "runs",
+              "background"
+            ],
+            "description": "Return help topic instead of running."
+          }
+        }
       }
     }
-  }],
-  "assets": ["README.md", "pack_config.json", "plugins/script.afb", "plugins/script/TOOL.md", "plugins/script/tests/compute.json", "plugins/script/tests/sleep.json", "plugins/script/tests/isolation.json", "plugins/script/tests/probe.json", "tests/install.json", "tests/content.json"]
+  ],
+  "assets": [
+    "README.md",
+    "pack_config.json",
+    "plugins/script.afb",
+    "plugins/script/TOOL.md",
+    "plugins/script/tests/compute.json",
+    "plugins/script/tests/sleep.json",
+    "plugins/script/tests/isolation.json",
+    "plugins/script/tests/probe.json",
+    "tests/install.json",
+    "tests/content.json"
+  ]
 }

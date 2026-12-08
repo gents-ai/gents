@@ -348,7 +348,6 @@ impl PreparedDocumentPackInstall {
 pub struct HostedPackPreparation {
     pub agent_bindings: BTreeMap<String, super::super::PackAgentBindings>,
     pub plugin_digests: BTreeMap<String, String>,
-    pub operator_ux_digests: BTreeMap<String, String>,
 }
 
 impl PreparedDocumentPackInstall {
@@ -362,21 +361,11 @@ impl PreparedDocumentPackInstall {
             format!("{}/{}", root.metadata.namespace, root.name),
             self.agent_bindings.clone(),
         );
-        let mut operator_ux_digests = BTreeMap::new();
         for dependency in &self.dependencies {
             agent_bindings.insert(
                 dependency.coordinate.clone(),
                 dependency.agent_bindings.clone(),
             );
-            if !dependency.manifest.metadata.ux.is_empty() {
-                let record = super::super::read_home_install(home, &dependency.coordinate)?
-                    .context("dependency with UX has no operator installation")?;
-                anyhow::ensure!(
-                    record.installed_via == Some(InstalledVia::Operator),
-                    "dependency UX was not installed by an operator"
-                );
-                operator_ux_digests.insert(dependency.coordinate.clone(), record.digest);
-            }
         }
         let shipped = std::iter::once(root)
             .chain(self.dependencies.iter().map(|d| &d.manifest))
@@ -411,7 +400,6 @@ impl PreparedDocumentPackInstall {
         Ok(HostedPackPreparation {
             agent_bindings,
             plugin_digests,
-            operator_ux_digests,
         })
     }
 }
@@ -503,30 +491,6 @@ pub(super) fn installed_dependency_bindings(
         }
     }
     Ok(bindings)
-}
-
-pub(super) fn document_ux_install_allowed(has_ux: bool, has_home: bool) -> bool {
-    !has_ux || has_home
-}
-
-pub(super) fn require_installed_dependency_ux(
-    manifest: &super::super::PackManifest,
-    digest: &str,
-    home: Option<&Path>,
-) -> Result<()> {
-    if manifest.metadata.ux.is_empty() {
-        return Ok(());
-    }
-    let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
-    let home =
-        home.context("a dependency with UX must first be installed in the node's local home")?;
-    let record = super::super::read_home_install(home, &coordinate)?
-        .context("a dependency with UX must first be installed")?;
-    anyhow::ensure!(
-        record.digest == digest,
-        "dependency {coordinate} with UX must first be installed explicitly at the same digest"
-    );
-    Ok(())
 }
 
 /// The node a pack installs on: its configuration store `access`, its DID
@@ -625,10 +589,10 @@ pub async fn prepare_document_pack_archive(
 /// Prepare a local operator install with the held Node identity used for slots.
 fn require_documents_dependency(dependency: &super::super::PackManifest) -> Result<()> {
     anyhow::ensure!(
-        matches!(dependency.metadata.kind, super::super::PackKind::Documents),
-        "dependency {}/{} is a {:?} pack, which cannot be installed as a dependency; \
+        dependency.has_documents(),
+        "dependency {}/{} carries no config documents and cannot be installed as a dependency; \
          install it with `gents config pack install` or `gents config pack plugin install`, then remove it from `dependencies`",
-        dependency.metadata.namespace, dependency.name, dependency.metadata.kind
+        dependency.metadata.namespace, dependency.name
     );
     anyhow::ensure!(
         dependency.metadata.dependencies.is_empty(),
@@ -1090,7 +1054,7 @@ async fn load_dependency(
         return Ok(LoadedDependency {
             bound: super::super::BoundPackConfig {
                 installation_doc_id: snapshot.record.doc_id.clone(),
-                config: snapshot.config(owner)?,
+                config: snapshot.config()?,
                 agent_bindings: snapshot.record.agent_bindings.clone(),
             },
             variables: snapshot.record.variables.clone(),
@@ -1203,39 +1167,7 @@ async fn prepare_document_pack_install_inner(
             );
         }
     }
-    if !document_ux_install_allowed(
-        !manifest.metadata.ux.is_empty(),
-        plugin_home.is_some() || hosted.is_some(),
-    ) {
-        return Err(anyhow::anyhow!(
-            "document packs with UX need the node's local home, where the desktop reads their pages"
-        )
-        .into());
-    }
     for dependency in dependencies {
-        if let Some(hosted) = hosted {
-            if !dependency.manifest().metadata.ux.is_empty() {
-                let coordinate = format!(
-                    "{}/{}",
-                    dependency.manifest().metadata.namespace,
-                    dependency.manifest().name
-                );
-                if hosted
-                    .operator_ux_digests
-                    .get(&coordinate)
-                    .map(String::as_str)
-                    != Some(dependency.digest())
-                {
-                    return Err(anyhow::anyhow!("dependency {coordinate} with UX must be operator installed at the reviewed digest").into());
-                }
-            }
-        } else {
-            require_installed_dependency_ux(
-                dependency.manifest(),
-                dependency.digest(),
-                plugin_home,
-            )?;
-        }
         require_documents_dependency(dependency.manifest())?;
     }
     validate_dependency_overrides(dependencies, overrides)?;
@@ -1313,7 +1245,7 @@ async fn prepare_document_pack_install_inner(
             let bindings = installed_dependency_bindings(
                 archive.manifest(),
                 &snapshot.record.agent_bindings,
-                &snapshot.config(owner)?,
+                &snapshot.config()?,
                 plugin_home,
                 owner,
             )?;
@@ -1746,16 +1678,6 @@ pub async fn install_prepared_document_pack_with_options(
         prepared,
         grant_authority,
     )?;
-    anyhow::ensure!(
-        document_ux_install_allowed(
-            !archive.manifest().metadata.ux.is_empty(),
-            plugin_home.is_some()
-        ),
-        "document packs with UX need the node's local home, where the desktop reads their pages"
-    );
-    for dependency in &prepared.dependencies {
-        require_installed_dependency_ux(&dependency.manifest, &dependency.digest, plugin_home)?;
-    }
     for plugin in &archive.manifest().metadata.plugins {
         plugin_data_unique_keys(archive.manifest(), plugin, &|path| archive.asset(path))?;
     }
@@ -1928,11 +1850,10 @@ pub(super) fn record_home_install(
             coordinate: identity.coordinate.clone(),
             version: identity.version.clone(),
             digest: identity.digest.clone(),
-            kind: manifest.metadata.kind.clone(),
+            has_documents: manifest.has_documents(),
             assets,
             dependency_assets,
             plugins: identity.plugins.clone(),
-            ux: manifest.metadata.ux.clone(),
             installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             installed_via: Some(installed_via),
             source: None,
@@ -2226,12 +2147,9 @@ pub(super) fn hosted_document_graph_from_stages(
         documents,
         records,
         node_binding: prepared.node_binding.clone(),
-        plugin_root: stages.last().is_some_and(|stage| {
-            matches!(
-                stage.manifest.metadata.kind,
-                super::super::PackKind::Plugins | super::super::PackKind::Assets
-            )
-        }),
+        plugin_root: stages
+            .last()
+            .is_some_and(|stage| !stage.manifest.has_documents()),
     })
 }
 
@@ -2767,16 +2685,4 @@ pub async fn install_documents_with_plugins(
         reports.pop().context("pack graph has no root report")?,
         plugins,
     ))
-}
-
-#[cfg(test)]
-mod conformance {
-    use super::*;
-
-    #[test]
-    fn document_ux_allowed_matches_lean() {
-        gents_lean_vocab::families::plugin_job_document_ux_allowed::replay(|i| {
-            document_ux_install_allowed(i.has_ux, i.has_local_home)
-        });
-    }
 }

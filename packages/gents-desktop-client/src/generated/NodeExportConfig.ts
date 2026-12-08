@@ -28,12 +28,11 @@ import type { Tools } from "./Tools.js";
 import type { Trigger } from "./Trigger.js";
 
 /**
- * Canonical materialized document bundle for packs; the
- * loader fills missing root node_did from PackInstallOptions and explicit
- * owners must match. Validate ownership, references, unknown authoring keys,
- * and resource bounds before persistence.
+ * Full desired-state snapshot of a node (`config export` / `config apply`),
+ * including the `Node` document, `DefaultAgentSelection`, and operator-owned
+ * inference documents that packs never author.
  */
-export type PackConfig = { node: Node,
+export type NodeExportConfig = { node: Node,
 /**
  * The Node's default Agent selection. Absent leaves the stored selection
  * unchanged.

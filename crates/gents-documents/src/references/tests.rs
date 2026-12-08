@@ -197,8 +197,8 @@ fn trigger_scope_checks_use_bound_task_and_source_for_both_templates() {
         "triggers":[{"node_did":owner,"trigger_id":"trigger","task_id":"task","source":{"kind":"schedule","schedule_id":"schedule"}}]
     });
     let validate = |value| {
-        let config = serde_json::from_value::<super::super::PackConfig>(value).unwrap();
-        let plan = crate::DesiredStateApplyPlan::from_pack_config(&config).unwrap();
+        let config = serde_json::from_value::<super::super::NodeExportConfig>(value).unwrap();
+        let plan = crate::DesiredStateApplyPlan::from_node_export_config(&config).unwrap();
         ConfigReferences::from_documents(
             owner,
             plan.documents()
@@ -268,8 +268,8 @@ fn publication_refuses_a_command_trigger_whose_every_fire_is_refused() {
         "triggers":[{"node_did":owner,"trigger_id":"trigger","task_id":"tick","source":{"kind":"schedule","schedule_id":"schedule"}}]
     });
     let validate = |value| {
-        let config = serde_json::from_value::<super::super::PackConfig>(value).unwrap();
-        let plan = crate::DesiredStateApplyPlan::from_pack_config(&config).unwrap();
+        let config = serde_json::from_value::<super::super::NodeExportConfig>(value).unwrap();
+        let plan = crate::DesiredStateApplyPlan::from_node_export_config(&config).unwrap();
         ConfigReferences::from_documents(
             owner,
             plan.documents()

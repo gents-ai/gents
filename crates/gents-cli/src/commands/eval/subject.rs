@@ -292,7 +292,6 @@ pub(crate) fn engineer_subject(command_execution: CommandExecutionArg) -> Result
     let mut context = document(&context)?;
     context["system_prompt"] = json!(format!("./{PROMPT_PATH}"));
     let config = json!({
-        "node": {},
         "agents": [{
             "agent_slot": SLOT,
             "display_name": display_name,
@@ -314,7 +313,6 @@ pub(crate) fn engineer_subject(command_execution: CommandExecutionArg) -> Result
         "description": "The default Engineer configuration created by `gents init --engineer`.",
         "authors": ["gents-ai contributors"],
         "tags": ["engineer"],
-        "kind": "documents",
         "assets": [README, PROMPT_PATH, CONFIG],
         "config": CONFIG,
         "inference_slots": [{

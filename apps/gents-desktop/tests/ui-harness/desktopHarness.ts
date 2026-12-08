@@ -1894,9 +1894,6 @@ export function createDesktopUiHarness(
     async readUxPluginSource() {
       throw new Error("UX plugin sources are unavailable in this fixture.");
     },
-    async callPackPlugin() {
-      throw new Error("Pack plugin calls are unavailable in this fixture.");
-    },
     async callUxData() {
       throw new Error("UX data calls are unavailable in this fixture.");
     },

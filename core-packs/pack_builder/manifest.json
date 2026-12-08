@@ -15,7 +15,6 @@
   "dependencies": [],
   "description": "Focused Gents platform authoring skills (gents::*) for pages, WASM plugins, automation, and packs.",
   "inference_slots": [],
-  "kind": "documents",
   "manifest_version": 1,
   "name": "pack_builder",
   "namespace": "gents",

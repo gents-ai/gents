@@ -4,9 +4,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use super::{
-    HomePackInstall, InstalledPackPlugin, InstalledVia, PackChangeError, PackIdentity, PackKind,
-};
+use super::{HomePackInstall, InstalledPackPlugin, InstalledVia, PackChangeError, PackIdentity};
 use crate::plugin::{install, store};
 pub(super) use store::InstalledPlugin;
 
@@ -181,11 +179,8 @@ async fn install_final_with_origin<F>(
 where
     F: Future<Output = std::result::Result<(), super::PluginStoreChangeError>> + Send + 'static,
 {
-    if !matches!(
-        archive.manifest().metadata.kind,
-        PackKind::Plugins | PackKind::Assets
-    ) {
-        return Err(anyhow::anyhow!("expected a plugins or assets pack").into());
+    if archive.manifest().has_documents() {
+        return Err(anyhow::anyhow!("expected a pack without config documents").into());
     }
     install_owned(writer, archive, consent, slots, origin, notify).await
 }
@@ -287,7 +282,7 @@ where
             coordinate: coordinate.clone(),
             version: manifest.version.clone(),
             digest: digest.clone(),
-            kind: manifest.metadata.kind.clone(),
+            has_documents: manifest.has_documents(),
             assets: relative_root,
             dependency_assets: Vec::new(),
             plugins: plugins
@@ -298,7 +293,6 @@ where
                 })
                 .collect(),
             installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            ux: manifest.metadata.ux.clone(),
             installed_via: Some(installed_via),
             source: Some(source),
             source_history: Vec::new(),
@@ -741,7 +735,7 @@ pub mod tests {
         if authority {
             plugin["manifold"] = json!({"fs":"None","net":{"OutboundHttp":["https://example.invalid"]},"env":"None","crypto":false,"child_process":false});
         }
-        let manifest = json!({"manifest_version":1,"name":"native_echo_pack","namespace":"fixture","version":version,"description":"Offline native pack lifecycle fixture","authors":["gents-ai"],"kind":"plugins","assets":["README.md","plugins/native_echo.afb"],"plugins":[plugin]});
+        let manifest = json!({"manifest_version":1,"name":"native_echo_pack","namespace":"fixture","version":version,"description":"Offline native pack lifecycle fixture","authors":["gents-ai"],"assets":["README.md","plugins/native_echo.afb"],"plugins":[plugin]});
         std::fs::write(
             source.join("manifest.json"),
             serde_json::to_vec_pretty(&manifest).unwrap(),

@@ -448,7 +448,7 @@ pub struct EventSourceDeleteRequest {
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct ConfigComponentsApplyRequest {
-    pub document: gents_documents::PackConfig,
+    pub document: gents_documents::NodeExportConfig,
 }
 
 /// Existing-document edits only; omitted values (including redacted

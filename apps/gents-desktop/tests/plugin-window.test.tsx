@@ -178,7 +178,6 @@ describe("a plugin window", () => {
     const listing = (pack: string, name: string) => ({
       id: `${pack}/${name}`,
       door: "pack" as const,
-      producer: "afb" as const,
       file: `/home/packs/${pack}/plugins/${name}_ui.afb`,
       pack,
       defaultEnabled: true,

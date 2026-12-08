@@ -2416,32 +2416,6 @@ Denies the desktop_plugin_approvals_pending command without any pre-configured s
 <tr>
 <td>
 
-`gents-desktop-bridge:allow-desktop-plugin-call`
-
-</td>
-<td>
-
-Enables the desktop_plugin_call command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`gents-desktop-bridge:deny-desktop-plugin-call`
-
-</td>
-<td>
-
-Denies the desktop_plugin_call command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
 `gents-desktop-bridge:allow-desktop-probe-inference-endpoint`
 
 </td>
@@ -4085,7 +4059,7 @@ The ux plugins on disk and each one's module, for the desktop loader
 </td>
 <td>
 
-A ux plugin calling one of its own pack's .afb plugins, or a datastore tool its manifest declares
+A page calling a datastore tool its data grants declare
 
 </td>
 </tr>

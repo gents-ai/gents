@@ -68,7 +68,8 @@ pub async fn served_config(mut config: Value) -> Served {
         .await
         .unwrap();
     let plan =
-        DesiredStateApplyPlan::from_pack_config(&serde_json::from_value(config).unwrap()).unwrap();
+        DesiredStateApplyPlan::from_node_export_config(&serde_json::from_value(config).unwrap())
+            .unwrap();
     user_access(&graphql, &user)
         .transact_write("test.served_config.seed", |txn| {
             let plan = &plan;

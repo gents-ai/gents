@@ -199,7 +199,6 @@ fn list_packs(home: &std::path::Path) -> Result<serde_json::Value> {
             "available_version": preferred.map(|entry| &entry.version),
             "available_digest": preferred.map(|entry| &entry.digest),
             "other_stored_versions": listing.other_stored.iter().map(|entry| json!({"version": entry.version, "digest": entry.digest})).collect::<Vec<_>>(),
-            "kind": manifest.map(|manifest| &manifest.metadata.kind).or_else(|| record.map(|record| &record.kind)),
             "description": manifest.map(|manifest| &manifest.description),
             "repository": manifest.and_then(|manifest| manifest.metadata.repository.as_ref()),
             "homepage": manifest.and_then(|manifest| manifest.metadata.homepage.as_ref()),

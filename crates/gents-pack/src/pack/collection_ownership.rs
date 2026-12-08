@@ -881,10 +881,14 @@ pub async fn application_collection_users(
     name: &str,
     ignoring_pack: Option<&str>,
 ) -> Result<Vec<CollectionUser>> {
-    let (surfaces, sources, pairings) = access
+    let (surfaces, sources, pages, pairings) = access
         .transact_readonly("collection_use.read", |txn| {
             Box::pin(async move {
-                let (surfaces, sources) = ConfigReferences::load_in_txn(txn, node_did)
+                let gents_documents::ApplicationCollectionUsers {
+                    surfaces,
+                    sources,
+                    pages,
+                } = ConfigReferences::load_in_txn(txn, node_did)
                     .await?
                     .application_collection_users(name)?;
                 let mut pairings = Vec::new();
@@ -906,7 +910,7 @@ pub async fn application_collection_users(
                 }
                 pairings.sort();
                 pairings.dedup();
-                anyhow::Ok((surfaces, sources, pairings))
+                anyhow::Ok((surfaces, sources, pages, pairings))
             })
         })
         .await?;
@@ -937,7 +941,6 @@ pub async fn application_collection_users(
 
     if let Some(home) = home {
         let home = home.to_owned();
-        let granted: Vec<String> = surfaces.keys().cloned().collect();
         let fallback_packs: BTreeMap<String, String> = installed_digests
             .into_iter()
             .filter(|(coordinate, _)| !recorded_pack_coordinates.contains(coordinate))
@@ -945,23 +948,11 @@ pub async fn application_collection_users(
         let recorded_already = recorded_pack_coordinates.clone();
         let name = name.to_owned();
         let ignored = ignoring_pack.map(str::to_owned);
-        let (pages, packs) = tokio::task::spawn_blocking(move || {
-            let mut pages = Vec::new();
+        let packs = tokio::task::spawn_blocking(move || {
             let mut declared_in = fallback_packs;
             for record in super::list_readable_home_installs(&home)? {
                 if Some(&record.coordinate) == ignored.as_ref() {
                     continue;
-                }
-                for page in &record.ux {
-                    for grant in &page.data {
-                        if granted.contains(&grant.surface) {
-                            pages.push((
-                                format!("{}/{}", record.coordinate, page.name),
-                                grant.surface.clone(),
-                                record.coordinate.clone(),
-                            ));
-                        }
-                    }
                 }
                 if !recorded_already.contains(&record.coordinate) {
                     declared_in
@@ -979,20 +970,23 @@ pub async fn application_collection_users(
                     Err(error) => packs.push((coordinate.clone(), Some(format!("{error:#}")))),
                 }
             }
-            anyhow::Ok((pages, packs))
+            anyhow::Ok(packs)
         })
         .await
         .context("reading installed pack declarations")??;
-        for (page, surface, coordinate) in pages {
-            users.push(CollectionUser {
-                kind: CollectionUserKind::NodeDocument,
-                user: format!("page {page} data grant on datastore surface {surface:?}"),
-                release_with: format!(r#"config ["pack","remove","{coordinate}"]"#),
-            });
-        }
         for (coordinate, unreadable) in packs {
             pack_users.entry(coordinate).or_insert(unreadable);
         }
+    }
+
+    for (page_id, grants) in pages {
+        users.push(CollectionUser {
+            kind: CollectionUserKind::NodeDocument,
+            user: format!("page page/{page_id} data grant ({})", grants.join(", ")),
+            release_with: format!(
+                r#"config ["cleanup","preview","--target","page={page_id}"], or update the page to drop those data grants"#
+            ),
+        });
     }
 
     for (coordinate, unreadable) in pack_users {

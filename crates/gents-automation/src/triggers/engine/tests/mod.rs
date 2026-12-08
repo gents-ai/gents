@@ -363,11 +363,11 @@ pub(super) fn agent_access(
 /// the document identity of `trigger_id`.
 pub(super) async fn apply_user_config(
     client: &gents_store::config_client::ConfigAccess,
-    config: &gents_documents::PackConfig,
+    config: &gents_documents::NodeExportConfig,
     trigger_id: &str,
 ) -> String {
     let owner = config.node.node_did.clone();
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(config).unwrap();
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(config).unwrap();
     client
         .transact_write("test.trigger_config", |txn| {
             let plan = &plan;

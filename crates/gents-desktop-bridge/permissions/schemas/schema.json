@@ -1399,18 +1399,6 @@
           "markdownDescription": "Denies the desktop_plugin_approvals_pending command without any pre-configured scope."
         },
         {
-          "description": "Enables the desktop_plugin_call command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-desktop-plugin-call",
-          "markdownDescription": "Enables the desktop_plugin_call command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the desktop_plugin_call command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-desktop-plugin-call",
-          "markdownDescription": "Denies the desktop_plugin_call command without any pre-configured scope."
-        },
-        {
           "description": "Enables the desktop_probe_inference_endpoint command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-probe-inference-endpoint",
@@ -2173,10 +2161,10 @@
           "markdownDescription": "The ux plugins on disk and each one's module, for the desktop loader\n#### This permission set includes:\n\n- `allow-desktop-ux-plugins-list`\n- `allow-desktop-ux-plugin-source`\n- `allow-desktop-ux-data-surfaces`\n- `allow-desktop-ux-data-watch`\n- `allow-desktop-ux-data-unwatch`"
         },
         {
-          "description": "A ux plugin calling one of its own pack's .afb plugins, or a datastore tool its manifest declares\n#### This permission set includes:\n\n- `allow-desktop-plugin-call`\n- `allow-desktop-ux-data-call`",
+          "description": "A page calling a datastore tool its data grants declare\n#### This permission set includes:\n\n- `allow-desktop-ux-data-call`",
           "type": "string",
           "const": "ux-plugins-call",
-          "markdownDescription": "A ux plugin calling one of its own pack's .afb plugins, or a datastore tool its manifest declares\n#### This permission set includes:\n\n- `allow-desktop-plugin-call`\n- `allow-desktop-ux-data-call`"
+          "markdownDescription": "A page calling a datastore tool its data grants declare\n#### This permission set includes:\n\n- `allow-desktop-ux-data-call`"
         },
         {
           "description": "Install, update and remove packs, wire a plugin to an agent, approve the Engineer's default packs, bind a plugin to an inference profile, and sign in to the registry\n#### This permission set includes:\n\n- `allow-desktop-pack-install`\n- `allow-desktop-pack-update`\n- `allow-desktop-pack-remove`\n- `allow-desktop-pack-login`\n- `allow-desktop-pack-logout`\n- `allow-desktop-pack-plugin-bind`\n- `allow-desktop-pack-wire`\n- `allow-desktop-default-packs-approve`\n- `allow-desktop-workflow-promote`",

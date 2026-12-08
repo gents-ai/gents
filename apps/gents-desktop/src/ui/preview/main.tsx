@@ -73,7 +73,6 @@ const host: UxHost = {
     selectedSessionId: () => null,
     send: () => Promise.reject(new Error("ctx.send does not run in preview")),
   },
-  plugin: (ux, name) => door("plugin", { ux, name }),
   data: {
     call: dataCall,
     surfaces: (ux, nodeDid) =>
@@ -113,7 +112,7 @@ async function boot(): Promise<string> {
   await loadRuntimeUxPlugin(module, {
     origin: target.file,
     expectId: pluginId,
-    door: binding.listing ? "pack" : "dev",
+    door: binding.listing ? "document" : "dev",
     file: target.file,
     listing: binding.listing ?? undefined,
     declared: binding.declared ?? undefined,

@@ -2019,7 +2019,6 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
     .await
     .unwrap();
     let shipped: gents_documents::PackConfig = serde_json::from_value(json!({
-        "node": {"node_did": owner},
         "tools": [{"tools_id": "shared", "node_did": owner}],
         "contexts": [{"context_id": "fresh", "node_did": owner, "tools_id": "shared"}],
     }))

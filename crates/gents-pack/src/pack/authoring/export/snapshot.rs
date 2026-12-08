@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
 
-use gents_documents::{config_projection, PackConfig};
+use gents_documents::{config_projection, NodeExportConfig};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigApplyTxn;
 use gents_store::graphql::escape_graphql_string;
@@ -72,7 +72,7 @@ pub(super) async fn read_owned_documents_in_txn(
 pub async fn read_owned_config_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
-) -> Result<Option<PackConfig>> {
+) -> Result<Option<NodeExportConfig>> {
     let documents = read_owned_documents_in_txn(txn, node_did, &|_| true).await?;
     let mut config = Map::new();
     let mut has_documents = false;

@@ -113,12 +113,14 @@ pub(super) async fn install(
             .with_context(|| format!("installing pack schema {path:?}"))?;
     }
     // The Agent parent must exist under the evaluator before the pack is installed.
+    let node_record: gents_documents::Node =
+        serde_json::from_value(serde_json::json!({ "node_did": &node_did }))?;
     apply(
         &access,
         "eval.trial.create_node",
         &DesiredStateApplyPlan::new(vec![desired(
             Collection::Node,
-            serde_json::to_value(&config.node)?,
+            serde_json::to_value(&node_record)?,
         )])?,
     )
     .await

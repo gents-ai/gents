@@ -9,7 +9,6 @@ import { useSyncExternalStore } from "react";
 import type { UxNotificationKind } from "@/sandbox/contract";
 
 export type UxPluginDoor = "bundled" | "dev" | "pack" | "document";
-export type UxPluginProducer = "file" | "afb";
 export type UxPluginStatus = "disabled" | "error" | "loaded";
 
 export interface UxPluginRecord {
@@ -19,9 +18,8 @@ export interface UxPluginRecord {
   status: UxPluginStatus;
   description?: string;
   error?: string;
-  /** where the module came from: a file path, or the afb that produced it */
+  /** where the module came from */
   file?: string;
-  producer?: UxPluginProducer;
   /** `namespace/name` of the pack this plugin ships in (pack door) */
   pack?: string;
   /** areas and directive names the manifest declared; the gate the context enforces */

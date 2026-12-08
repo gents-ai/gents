@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
-use gents_documents::PackConfig;
+use gents_documents::NodeExportConfig;
 use gents_store::collection::Collection;
 use serde_json::Value;
 
@@ -11,7 +11,7 @@ fn document_roots() -> impl Iterator<Item = &'static str> {
         .filter_map(|collection| collection.dir_name())
 }
 
-pub(super) fn manifest_node_dids(config: &PackConfig) -> Result<BTreeSet<String>> {
+pub(super) fn manifest_node_dids(config: &NodeExportConfig) -> Result<BTreeSet<String>> {
     let value = serde_json::to_value(config)?;
     let mut owners = BTreeSet::from([config.node.node_did.clone()]);
     if let Some(selection) = &config.default_agent_selection {
@@ -32,7 +32,7 @@ pub(super) fn manifest_node_dids(config: &PackConfig) -> Result<BTreeSet<String>
 }
 
 pub(super) fn enforce_manifest_rebind_safety(
-    manifest: &PackConfig,
+    manifest: &NodeExportConfig,
     target_did: &str,
     force_rebind_concrete_did: bool,
 ) -> Result<()> {
@@ -52,7 +52,7 @@ pub(super) fn enforce_manifest_rebind_safety(
 /// Rebind authored document owners, preserving explicit foreign destinations and
 /// all nested host data. This is an operator-requested config rewrite, not a
 /// recursive replacement of DIDs or a change to permissions.
-pub(super) fn rebind_manifest_node_did(config: &mut PackConfig, target: &str) -> Result<()> {
+pub(super) fn rebind_manifest_node_did(config: &mut NodeExportConfig, target: &str) -> Result<()> {
     anyhow::ensure!(!target.trim().is_empty(), "target owner must not be blank");
     let source_owners = manifest_node_dids(config)?;
     let mut value = serde_json::to_value(&*config)?;
@@ -68,7 +68,7 @@ pub(super) fn rebind_manifest_node_did(config: &mut PackConfig, target: &str) ->
             row["node_did"] = Value::String(target.to_owned());
         }
     }
-    let mut rebound: PackConfig = serde_json::from_value(value)?;
+    let mut rebound: NodeExportConfig = serde_json::from_value(value)?;
     for entry in &mut rebound.agent_targets {
         if source_owners.contains(&entry.target_node_did) {
             entry.target_node_did = target.to_owned();
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn rebind_canonical_owners_preserves_foreign_destinations_literals_and_order() {
-        let mut config: PackConfig = serde_json::from_value(json!({
+        let mut config: NodeExportConfig = serde_json::from_value(json!({
             "node": {"node_did": "did:test:source"},
             "contexts": [{"context_id": "ctx", "node_did": "did:test:source",
                 "system_prompt": "  did:test:source\n", "skill_ids": ["b", "a"]}],

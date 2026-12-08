@@ -708,7 +708,7 @@ mod tests {
             socket.send(Message::Text(json!({
                 "type": "ready",
                 "scope": {"node_did": "did:key:node", "pack_digests": ["sha256:root"], "nonce": "test"},
-                "preparation": {"agent_bindings": {}, "plugin_digests": {}, "operator_ux_digests": {}}
+                "preparation": {"agent_bindings": {}, "plugin_digests": {}}
             }).to_string().into())).await?;
             socket.send(Message::Text(json!({
                 "type": "approve_graph", "id": 1,
@@ -782,7 +782,7 @@ mod tests {
             socket.send(Message::Text(json!({
                 "type": "ready",
                 "scope": {"node_did": "did:key:node", "pack_digests": ["sha256:root"], "nonce": "test"},
-                "preparation": {"agent_bindings": {}, "plugin_digests": {}, "operator_ux_digests": {}}
+                "preparation": {"agent_bindings": {}, "plugin_digests": {}}
             }).to_string().into())).await?;
             socket
                 .send(Message::Text(
@@ -845,7 +845,7 @@ mod tests {
         json!({
             "type": "ready",
             "scope": {"node_did": "did:key:node", "pack_digests": ["sha256:root"], "nonce": "test"},
-            "preparation": {"agent_bindings": {}, "plugin_digests": {}, "operator_ux_digests": {}}
+            "preparation": {"agent_bindings": {}, "plugin_digests": {}}
         })
     }
 

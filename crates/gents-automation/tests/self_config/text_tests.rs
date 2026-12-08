@@ -2138,7 +2138,7 @@ async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
     let help = ok(&tools, json!({"argv":["ux","preview","--help"]})).await;
     assert!(help.as_str().unwrap().starts_with("ux preview: "), "{help}");
     let missing = refused(&tools, json!({"argv":["ux","preview","nope"]})).await;
-    assert!(missing.contains("no ux plugin"), "{missing}");
+    assert!(missing.contains("no page"), "{missing}");
     let unknown = refused(
         &tools,
         json!({"argv":["ux","preview","nope"],"options":{"theme":"dark"}}),
@@ -2148,7 +2148,7 @@ async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
     // A host file outside the agent's tool root is not read as a draft: this
     // agent has no file tools and no root.
     let outside = tempfile::tempdir().unwrap();
-    let draft = outside.path().join("plugin.js");
+    let draft = outside.path().join("page.js");
     std::fs::write(&draft, "export default {}").unwrap();
     let host_file = refused(
         &tools,
@@ -2156,7 +2156,7 @@ async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
     )
     .await;
     assert!(
-        host_file.contains("not a plugin.js this agent may read")
+        host_file.contains("not a page.js this agent may read")
             && host_file.contains("effective tool root"),
         "{host_file}"
     );
@@ -2166,32 +2166,40 @@ async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
 #[ignore = "needs a system browser and a built preview page beside the test binary"]
 async fn ux_preview_reports_text_first_through_the_config_tool() {
     let home = tempfile::tempdir().unwrap();
-    let dev = home
-        .path()
-        .join(gents_store::local::home::UX_PLUGINS_DIR_NAME)
-        .join("probe");
-    std::fs::create_dir_all(&dev).unwrap();
-    std::fs::write(
-        dev.join(gents_pack::plugin::ux::DEV_ENTRY),
-        "import { PLUGIN_PAGE_AREA } from '@gents/ux-sdk'\n\
-         import { jsx } from 'react/jsx-runtime'\n\
-         export default { id: 'probe', register(ctx) { ctx.register({ id: 'page', area: PLUGIN_PAGE_AREA, \
-         render: () => jsx('h1', { children: 'hello from the probe' }) }) } }\n",
-    )
-    .unwrap();
     let (_fixture, tools) = ux_preview_tools("ux-preview-live", home.path()).await;
-    let report = ok(&tools, json!({"argv":["ux","preview","probe"]})).await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create"],
+            "set": {
+                "page_id": "probe",
+                "display_name": "Probe",
+                "module": "import { PLUGIN_PAGE_AREA } from '@gents/ux-sdk'\n\
+                    import { jsx } from 'react/jsx-runtime'\n\
+                    export default { id: 'probe', register(ctx) { ctx.register({ id: 'page', area: PLUGIN_PAGE_AREA, \
+                    render: () => jsx('h1', { children: 'hello from the probe' }) }) } }\n",
+            }
+        }),
+    )
+    .await;
+    let report = ok(&tools, json!({"argv":["ux","preview","page/probe"]})).await;
     let report = report.as_str().unwrap();
     assert!(
-        report.starts_with("probe at 1280x800: rendered 2 of 2 themes"),
+        report.starts_with("page/probe at 1280x800: rendered 2 of 2 themes"),
         "{report}"
     );
     let visible = report.find("hello from the probe").expect(report);
     let next = report.find("\nNext: ").expect(report);
     let metadata = report.find("\nMetadata:").expect(report);
     assert!(visible < next && next < metadata, "{report}");
-    assert!(home.path().join("ux-preview/probe/light.png").is_file());
-    assert!(home.path().join("ux-preview/probe/report.json").is_file());
+    assert!(home
+        .path()
+        .join("ux-preview/page_probe/light.png")
+        .is_file());
+    assert!(home
+        .path()
+        .join("ux-preview/page_probe/report.json")
+        .is_file());
 }
 
 #[tokio::test]

@@ -81,7 +81,6 @@ where
             tauri_commands::packs::desktop_pack_plugin_bind,
             tauri_commands::ux_plugins::desktop_ux_plugins_list,
             tauri_commands::ux_plugins::desktop_ux_plugin_source,
-            tauri_commands::ux_plugins::desktop_plugin_call,
             tauri_commands::ux_plugins::desktop_ux_data_call,
             tauri_commands::ux_plugins::desktop_ux_data_surfaces,
             tauri_commands::ux_plugins::desktop_ux_data_watch,

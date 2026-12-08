@@ -10,7 +10,7 @@
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 
-use super::{digest_of, UxContributions, UxDoor, UxListing, UxModule, UxProducer};
+use super::{digest_of, UxContributions, UxDoor, UxListing, UxModule};
 use gents_documents::{is_snake_case_name, list_pages, PageDocument, PAGE_AREAS};
 use gents_store::config_client::ConfigAccess;
 
@@ -60,7 +60,6 @@ pub fn listing(page: &PageDocument) -> Result<UxListing> {
     Ok(UxListing {
         id: listing_id(&page.page_id),
         door: UxDoor::Document,
-        producer: UxProducer::File,
         file: format!("Page/{}", page.page_id),
         pack: None,
         description: page
@@ -92,14 +91,26 @@ pub async fn list(access: &ConfigAccess, node_did: &str) -> Result<Vec<UxListing
         .collect()
 }
 
+/// The page document a document listing id names on `node_did`, if present.
+pub async fn find_optional(
+    access: &ConfigAccess,
+    node_did: &str,
+    listing_id: &str,
+) -> Result<Option<PageDocument>> {
+    let id = page_id(listing_id)
+        .with_context(|| format!("{listing_id:?} is not a page document listing"))?;
+    Ok(list_pages(access, node_did)
+        .await?
+        .into_iter()
+        .find(|page| page.page_id == id))
+}
+
 /// The page document a document listing id names on `node_did`.
 pub async fn find(access: &ConfigAccess, node_did: &str, listing_id: &str) -> Result<PageDocument> {
     let id = page_id(listing_id)
         .with_context(|| format!("{listing_id:?} is not a page document listing"))?;
-    list_pages(access, node_did)
+    find_optional(access, node_did, listing_id)
         .await?
-        .into_iter()
-        .find(|page| page.page_id == id)
         .with_context(|| format!("no page {id:?} on node {node_did}"))
 }
 

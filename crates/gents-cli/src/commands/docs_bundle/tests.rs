@@ -239,16 +239,31 @@ fn exporter_writes_a_complete_deterministic_bundle() {
     let properties = pack_config["properties"]
         .as_object()
         .expect("pack_config properties");
-    let roots: BTreeSet<_> = Collection::ALL
+    let pack_collections: Vec<_> = Collection::ALL
         .into_iter()
+        .filter(|collection| {
+            !matches!(
+                collection,
+                Collection::Node
+                    | Collection::DefaultAgentSelection
+                    | Collection::InferenceBackend
+                    | Collection::InferenceProfile
+                    | Collection::InferenceSampling
+                    | Collection::InferenceExecution
+                    | Collection::InferenceRetryPolicy
+            )
+        })
+        .collect();
+    let roots: BTreeSet<_> = pack_collections
+        .iter()
         .map(|collection| collection.to_string())
         .collect();
     assert_eq!(
         properties.keys().cloned().collect::<BTreeSet<_>>(),
         roots,
-        "every pack_config root is one canonical collection"
+        "every pack_config root is one pack-authorable canonical collection"
     );
-    for collection in Collection::ALL {
+    for collection in pack_collections {
         let root = collection.to_string();
         let schema = json_file(
             &files,

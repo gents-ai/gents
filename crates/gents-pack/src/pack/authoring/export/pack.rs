@@ -387,7 +387,6 @@ fn write(dir: &Located, node_did: &str, plan: Plan) -> Result<Written> {
         &ScaffoldInput {
             namespace: namespace.clone(),
             template: Some(Template::Assets),
-            kind: None,
             language: None,
             ux: false,
         },

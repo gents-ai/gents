@@ -8,7 +8,10 @@
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 
-use super::authored_schema::{authored_pack_config_schema, SubstitutionKind, SUBSTITUTION_KIND};
+use super::authored_schema::{
+    authored_node_export_config_schema, authored_pack_config_schema, SubstitutionKind,
+    SUBSTITUTION_KIND,
+};
 use crate::pack::interpolate::{self, interpolate_with_uses, UnsetVariables};
 
 /// Deeper than any authored document nests; a self-referential schema stops.
@@ -22,15 +25,37 @@ pub(super) fn interpolate_values(
     value: &mut Value,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
+    interpolate_values_with_schema(
+        value,
+        &authored_pack_config_schema().as_value().clone(),
+        environment,
+    )
+}
+
+pub(super) fn interpolate_node_export_values(
+    value: &mut Value,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<()> {
+    interpolate_values_with_schema(
+        value,
+        &authored_node_export_config_schema().as_value().clone(),
+        environment,
+    )
+}
+
+fn interpolate_values_with_schema(
+    value: &mut Value,
+    schema: &Value,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<()> {
     if !contains_dollar(value) {
         return Ok(());
     }
-    let schema = authored_pack_config_schema().as_value().clone();
     Substituter {
-        root: &schema,
+        root: schema,
         environment,
     }
-    .apply(value, &schema, "")
+    .apply(value, schema, "")
 }
 
 fn contains_dollar(value: &Value) -> bool {
@@ -220,9 +245,8 @@ mod tests {
     #[test]
     fn refusal_names_field_kind_and_variable_without_leaking_value() {
         let mut config = json!({
-            "node": {},
-            "inference_backends": [{
-                "max_concurrent": "${SECRET_CONCURRENCY}"
+            "triggers": [{
+                "max_fires_per_hour": "${SECRET_CONCURRENCY}"
             }]
         });
         let secret = "super-secret-token-value";
@@ -232,7 +256,7 @@ mod tests {
         .expect_err("non-integer substitution must be refused");
         let message = error.to_string();
         assert!(
-            message.contains("/inference_backends/0/max_concurrent"),
+            message.contains("/triggers/0/max_fires_per_hour"),
             "{message}"
         );
         assert!(message.contains("integer"), "{message}");

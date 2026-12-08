@@ -105,7 +105,6 @@ import type { PendingQueueEditRequest } from "./PendingQueueEditRequest.js";
 import type { PendingQueueEditResult } from "./PendingQueueEditResult.js";
 import type { PluginApprovalsView } from "./PluginApprovalsView.js";
 import type { PluginBindRequest } from "./PluginBindRequest.js";
-import type { PluginCallRequest } from "./PluginCallRequest.js";
 import type { ProcessControlOutcome } from "./ProcessControlOutcome.js";
 import type { ProviderAccountDisconnectRequest } from "./ProviderAccountDisconnectRequest.js";
 import type { ProviderAccountRemoveRequest } from "./ProviderAccountRemoveRequest.js";
@@ -254,7 +253,6 @@ export type DesktopCommands = {
   desktop_plugin_approval_subscribe: { args: { token: string }; result: void };
   desktop_plugin_approval_unsubscribe: { args: { token: string }; result: void };
   desktop_plugin_approvals_pending: { args: Record<string, never>; result: PluginApprovalsView };
-  desktop_plugin_call: { args: { request: PluginCallRequest }; result: JsonValue };
   desktop_probe_inference_endpoint: { args: { request: InferenceProbeRequest }; result: InferenceProbeResult };
   desktop_probe_mcp_service: { args: { request: DesktopProbeMcpServiceRequest }; result: McpServiceProbeResult };
   desktop_process_control: { args: { request: OperatorProcessControlRequest }; result: ProcessControlOutcome };

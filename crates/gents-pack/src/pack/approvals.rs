@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use crate::pack::home_install::{recorded_provenance, InstalledVia};
 use crate::pack::resolved_pack::ResolvedPack;
 use crate::pack::wire_subject::{wire_approved_ids, wire_filled_ids, WireSubject};
-use crate::pack::PackKind;
 
 mod yields;
 pub use yields::{PackYield, YieldedJob};
@@ -48,7 +47,6 @@ pub struct PackApproval {
     pub digest: String,
     pub coordinate: String,
     pub version: String,
-    pub kind: PackKind,
     pub approved_at: String,
     pub subjects: Vec<WireSubject>,
     /// `None` when the approval could not derive them
@@ -69,16 +67,15 @@ impl PackApproval {
             yields: yields::derive(pack, &coordinate, node_did, variables),
             coordinate,
             version: manifest.version.clone(),
-            kind: manifest.metadata.kind.clone(),
             approved_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             subjects: WireSubject::of_sent_pack(pack).map_err(ApprovalsError::Pack)?,
         })
     }
 
-    /// Who installed the pack, as a wire's targets read it: the client that
-    /// approved it, as an install record without a provenance names it.
+    /// Who installed the pack, as a wire's targets read it: fails closed
+    /// without a recorded provenance.
     pub fn provenance(&self) -> InstalledVia {
-        recorded_provenance(self.kind.clone(), Some(None))
+        recorded_provenance(None)
     }
 }
 

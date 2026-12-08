@@ -414,7 +414,6 @@ fn wire_fixture_with(reviewed_job: bool, init_extra: &[&str]) -> Result<WireFixt
     }
     edit_pack_config(&job_pack, |config| {
         *config = serde_json::json!({
-            "node": {},
             "agent_targets": [wire_target("wf-fixture")],
             "tools": [{
                 "tools_id": "job-fixture-caller",
@@ -934,7 +933,6 @@ fn pack_install_preview_reports_the_review_and_writes_nothing() -> Result<()> {
     anyhow::ensure!(
         preview["coordinate"] == "fixture/documents_fixture"
             && preview["version"] == "1.0.0"
-            && preview["kind"] == "documents"
             && preview["would_write"] == false
             && preview["collections"] == serde_json::json!(["FixtureJob"])
             && preview["authority"] == serde_json::json!([])
@@ -1367,7 +1365,6 @@ fn uninstalled_reviewed_job_pack(authored: bool) -> Result<WireFixture> {
     let fixture = uninstalled_job_pack()?;
     let pack = fixture.job_pack();
     let mut config = serde_json::json!({
-        "node": {},
         "agent_targets": [wire_target("wf-fixture")],
         "tools": [{
             "tools_id": "job-fixture-caller",
@@ -1597,7 +1594,6 @@ fn release_starter_fixture(
     write_json_file(&manifest_path, &manifest)?;
     let mut selection = serde_json::json!({"plugin": format!("gents/{plugin}")});
     let mut config = serde_json::json!({
-        "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
         "skills": [{
             "skill_id": format!("starter-{name}"), "node_did": "${GENTS_PACK_NODE_DID}",
             "name": name, "description": "A starter skill.", "instructions": "Use it.",

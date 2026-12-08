@@ -5,11 +5,11 @@ use std::path::Path;
 use anyhow::Result;
 use serde_json::Value;
 
-use gents_documents::PackConfig;
+use gents_documents::NodeExportConfig;
 use gents_store::collection::Collection;
 
-/// The prose fields that leave `pack_config.json` as sidecar files.
-const SIDECARS: [(Collection, &str, &str); 3] = [
+/// The prose and source fields that leave `pack_config.json` as sidecar files.
+const SIDECARS: [(Collection, &str, &str); 5] = [
     (
         Collection::AgentContext,
         "system_prompt",
@@ -17,6 +17,8 @@ const SIDECARS: [(Collection, &str, &str); 3] = [
     ),
     (Collection::Task, "prompt_template", "prompt_template.md"),
     (Collection::Skill, "instructions", "SKILL.md"),
+    (Collection::Page, "module", "page.js"),
+    (Collection::Page, "css", "page.css"),
 ];
 
 pub fn document_handle(id: &str) -> String {
@@ -59,8 +61,8 @@ pub(super) fn extract_sidecars(
     Ok(())
 }
 
-pub fn write_manifest_root(root: &Path, manifest: &PackConfig, force: bool) -> Result<()> {
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(manifest)?;
+pub fn write_manifest_root(root: &Path, manifest: &NodeExportConfig, force: bool) -> Result<()> {
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(manifest)?;
     gents_documents::ConfigReferences::from_documents(
         &manifest.node.node_did,
         plan.documents()
@@ -142,7 +144,7 @@ fn prepare_root(root: &Path, force: bool) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn config() -> PackConfig {
+    fn config() -> NodeExportConfig {
         serde_json::from_value(serde_json::json!({"node":{"node_did":"owner"}})).unwrap()
     }
 

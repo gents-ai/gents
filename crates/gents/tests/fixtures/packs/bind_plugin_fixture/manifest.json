@@ -4,10 +4,14 @@
   "version": "0.1.0",
   "description": "Fixture plugins pack for bind_dir tests: lists files under an operator-bound directory.",
   "namespace": "fixture",
-  "authors": ["gents"],
+  "authors": [
+    "gents"
+  ],
   "tags": [],
-  "kind": "plugins",
-  "assets": ["README.md", "plugins/list_files.afb"],
+  "assets": [
+    "README.md",
+    "plugins/list_files.afb"
+  ],
   "plugins": [
     {
       "name": "list_files",
@@ -18,9 +22,13 @@
       "input_schema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["root"],
+        "required": [
+          "root"
+        ],
         "properties": {
-          "root": {"type": "string"}
+          "root": {
+            "type": "string"
+          }
         }
       },
       "bind_dir": {

@@ -106,7 +106,6 @@ pub fn build_plugin_pack(
         "description": "a test pack",
         "authors": ["test"],
         "tags": [],
-        "kind": "plugins",
         "assets": ["README.md", PLUGIN_ARTIFACT],
         "plugins": [plugin],
     });

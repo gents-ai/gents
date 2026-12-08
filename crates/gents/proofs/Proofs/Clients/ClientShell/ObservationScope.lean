@@ -36,12 +36,6 @@ a window only while it selects that node. -/
 def delivers (s : Selections) (window node : Nat) : Bool :=
   decide ((s window).join = some node)
 
-/-- A pack's grant belongs to its installing home. The frame echoes the
-listed identity, so a stale frame cannot use its grant after that home is
-reinitialized with another node identity. -/
-def packNodeMatches (installing requested : Nat) : Bool :=
-  decide (installing = requested)
-
 /-- A local pack observation binds to its installing node for the life of
 the page. A document observation still requires the window's selection.
 Both require a registered window. -/

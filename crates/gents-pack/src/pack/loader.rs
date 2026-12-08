@@ -114,39 +114,15 @@ pub(super) fn load_pack_config_value(
     read_asset: &dyn Fn(&str) -> Result<Vec<u8>>,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<PackConfig> {
-    let path = match manifest.config.as_deref() {
-        Some(path) => path,
-        None if matches!(
-            manifest.metadata.kind,
-            super::PackKind::Plugins | super::PackKind::Assets
-        ) =>
-        {
-            ""
-        }
-        None => anyhow::bail!("pack has no configuration"),
-    };
+    let path = manifest.config.as_deref().unwrap_or("");
     let mut config = decode_pack_config(value, Some(options), environment, &|_, _, reference| {
         let mut prompt = reference.to_owned();
         hydrate_sidecar(&mut prompt, path, manifest, read_asset)?;
         Ok(prompt)
     })?;
-    ensure_pack_leaves_default_unselected(&config)?;
     pin_pack_plugins(manifest, read_asset, &mut config)?;
     super::inference::validate_pack_inference_authoring(manifest, &config)?;
     Ok(config)
-}
-
-pub fn ensure_pack_leaves_default_unselected(config: &PackConfig) -> Result<()> {
-    if let Some(selection) = &config.default_agent_selection {
-        anyhow::bail!(
-            "pack sets default_agent_selection {:?}; a pack must not choose \
-             the default agent. Remove it from the pack: the user selects the default \
-             (\"Make default\" in the desktop, or default_agent_selection in their own \
-             `gents config apply` root)",
-            selection.default_agent_did.as_deref().unwrap_or_default()
-        );
-    }
-    Ok(())
 }
 
 pub fn pin_pack_plugins(
@@ -154,19 +130,28 @@ pub fn pin_pack_plugins(
     read_asset: &dyn Fn(&str) -> Result<Vec<u8>>,
     config: &mut PackConfig,
 ) -> Result<()> {
-    for callback in &mut config.callbacks {
+    pin_callback_plugins(manifest, read_asset, &mut config.callbacks)
+}
+
+pub fn pin_callback_plugins(
+    manifest: &PackManifest,
+    read_asset: &dyn Fn(&str) -> Result<Vec<u8>>,
+    callbacks: &mut [gents_documents::Callback],
+) -> Result<()> {
+    for callback in callbacks {
         pin_callback_plugin(manifest, read_asset, callback)?;
     }
     Ok(())
 }
 
-pub fn decode_pack_config(
+fn prepare_config_value(
     mut value: Value,
     options: Option<&PackInstallOptions>,
+    require_node: bool,
     environment: &dyn Fn(&str) -> Option<String>,
     read_sidecar: &dyn Fn(gents_store::collection::Collection, &str, &str) -> Result<String>,
-) -> Result<PackConfig> {
-    let authored_owner = if options.is_none() {
+) -> Result<Value> {
+    let authored_owner = if require_node && options.is_none() {
         value
             .pointer("/node/node_did")
             .and_then(Value::as_str)
@@ -186,26 +171,33 @@ pub fn decode_pack_config(
         !owner.trim().is_empty(),
         "configuration owner DID must not be blank"
     );
-    interpolate_values(&mut value, &|name| {
+    let resolve_env = |name: &str| {
         if name == "GENTS_PACK_NODE_DID" {
             Some(owner.to_owned())
         } else {
             environment(name)
         }
-    })?;
+    };
+    if require_node {
+        substitute::interpolate_node_export_values(&mut value, &resolve_env)?;
+    } else {
+        interpolate_values(&mut value, &resolve_env)?;
+    }
     let root = value
         .as_object_mut()
         .context("pack config must be an object")?;
-    bind_owner(
-        root.get_mut("node").context("pack config requires node")?,
-        owner,
-        "node",
-    )?;
-    if let Some(selection) = root
-        .get_mut("default_agent_selection")
-        .filter(|value| !value.is_null())
-    {
-        bind_owner(selection, owner, "default_agent_selection")?;
+    if require_node {
+        bind_owner(
+            root.get_mut("node").context("node export requires node")?,
+            owner,
+            "node",
+        )?;
+        if let Some(selection) = root
+            .get_mut("default_agent_selection")
+            .filter(|value| !value.is_null())
+        {
+            bind_owner(selection, owner, "default_agent_selection")?;
+        }
     }
     for collection in gents_store::collection::Collection::ALL
         .into_iter()
@@ -224,9 +216,17 @@ pub fn decode_pack_config(
         }
     }
     hydrate_eval_cases(root, read_sidecar)?;
-    let mut config: PackConfig =
-        serde_json::from_value(value).context("decoding canonical pack configuration")?;
-    for context in &mut config.contexts {
+    Ok(value)
+}
+
+fn hydrate_sidecar_fields(
+    contexts: &mut [gents_documents::AgentContext],
+    skills: &mut [gents_documents::SkillDocument],
+    tasks: &mut [gents_documents::Task],
+    pages: &mut [gents_documents::PageDocument],
+    read_sidecar: &dyn Fn(gents_store::collection::Collection, &str, &str) -> Result<String>,
+) -> Result<()> {
+    for context in contexts {
         if let Some(prompt) = &mut context.system_prompt {
             if prompt.starts_with("./") {
                 *prompt = read_sidecar(
@@ -237,7 +237,7 @@ pub fn decode_pack_config(
             }
         }
     }
-    for skill in &mut config.skills {
+    for skill in skills {
         if let Some(instructions) = &mut skill.instructions {
             if instructions.starts_with("./") {
                 *instructions = read_sidecar(
@@ -248,7 +248,7 @@ pub fn decode_pack_config(
             }
         }
     }
-    for task in &mut config.tasks {
+    for task in tasks {
         if task.prompt_template.starts_with("./") {
             task.prompt_template = read_sidecar(
                 gents_store::collection::Collection::Task,
@@ -257,6 +257,62 @@ pub fn decode_pack_config(
             )?;
         }
     }
+    for page in pages {
+        if page.module.starts_with("./") {
+            page.module = read_sidecar(
+                gents_store::collection::Collection::Page,
+                &page.page_id,
+                &page.module,
+            )?;
+        }
+        if let Some(css) = &mut page.css {
+            if css.starts_with("./") {
+                *css = read_sidecar(
+                    gents_store::collection::Collection::Page,
+                    &page.page_id,
+                    css,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn decode_pack_config(
+    value: Value,
+    options: Option<&PackInstallOptions>,
+    environment: &dyn Fn(&str) -> Option<String>,
+    read_sidecar: &dyn Fn(gents_store::collection::Collection, &str, &str) -> Result<String>,
+) -> Result<PackConfig> {
+    let value = prepare_config_value(value, options, false, environment, read_sidecar)?;
+    let mut config: PackConfig =
+        serde_json::from_value(value).context("decoding canonical pack configuration")?;
+    hydrate_sidecar_fields(
+        &mut config.contexts,
+        &mut config.skills,
+        &mut config.tasks,
+        &mut config.pages,
+        read_sidecar,
+    )?;
+    Ok(config)
+}
+
+pub fn decode_node_export_config(
+    value: Value,
+    options: Option<&PackInstallOptions>,
+    environment: &dyn Fn(&str) -> Option<String>,
+    read_sidecar: &dyn Fn(gents_store::collection::Collection, &str, &str) -> Result<String>,
+) -> Result<gents_documents::NodeExportConfig> {
+    let value = prepare_config_value(value, options, true, environment, read_sidecar)?;
+    let mut config: gents_documents::NodeExportConfig =
+        serde_json::from_value(value).context("decoding canonical node configuration")?;
+    hydrate_sidecar_fields(
+        &mut config.contexts,
+        &mut config.skills,
+        &mut config.tasks,
+        &mut config.pages,
+        read_sidecar,
+    )?;
     Ok(config)
 }
 
@@ -416,7 +472,9 @@ fn hydrate_sidecar(
 }
 
 mod authored_schema;
-pub use authored_schema::{authored_document_schema, authored_pack_config_schema};
+pub use authored_schema::{
+    authored_document_schema, authored_node_export_config_schema, authored_pack_config_schema,
+};
 mod substitute;
 
 #[cfg(test)]

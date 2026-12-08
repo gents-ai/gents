@@ -388,9 +388,8 @@ async fn dependency_snapshot_in_txn(
 }
 
 impl InstalledDependencySnapshot {
-    fn config(&self, owner: &str) -> Result<PackConfig> {
+    fn config(&self) -> Result<PackConfig> {
         let mut bundle = serde_json::Map::new();
-        bundle.insert("node".into(), json!({"node_did": owner}));
         for ((collection, _), (_, value)) in &self.documents {
             let field = collection
                 .dir_name()

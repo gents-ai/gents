@@ -103,7 +103,10 @@ export function previewPlugins(report: PackInstallReport): {
           )
           .filter((n): n is string => typeof n === "string")
       : [];
-  return { plugins: names(report.installed_plugins), pages: names(report.ux_plugins) };
+  const pages = (report.documents ?? [])
+    .filter((d) => d.collection === "Page")
+    .map((d) => d.name ?? d.id ?? "Page");
+  return { plugins: names(report.installed_plugins), pages };
 }
 
 /** The folder on this node a pack's agents would work in, from its preview.

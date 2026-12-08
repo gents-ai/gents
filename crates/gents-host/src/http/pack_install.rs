@@ -9,7 +9,6 @@ use axum::{
 };
 use base64::{display::Base64Display, engine::general_purpose::STANDARD, Engine};
 use gents_pack::pack::archive::PackArchive;
-use gents_pack::pack::PackKind;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::router::RuntimeHttpState;
@@ -249,13 +248,6 @@ fn decode_install_request(mut request: InstallRequest, node_did: &str) -> Result
         .zip(std::mem::take(&mut request.dependency_sources))
         .map(|(archive, source)| open(archive, source))
         .collect::<Result<Vec<_>>>()?;
-    anyhow::ensure!(
-        matches!(
-            root.manifest().metadata.kind,
-            PackKind::Documents | PackKind::Plugins | PackKind::Assets
-        ),
-        "unsupported remote pack root"
-    );
     ensure_exact_closure(&root, &dependencies)?;
     Ok(Received {
         root,

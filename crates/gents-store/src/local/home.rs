@@ -382,9 +382,6 @@ pub const CODEX_UI_DIR_NAME: &str = "codex-ui";
 pub const SERVICE_UPDATES_DIR_NAME: &str = "service-updates";
 pub const EVAL_DIR_NAME: &str = "eval";
 pub const PACK_INSTALLS_DIR_NAME: &str = "pack-installs";
-/// UX plugins dropped in by hand for development (`<id>/plugin.js`); the
-/// desktop's dev door. Installed packs keep theirs in the pack store.
-pub const UX_PLUGINS_DIR_NAME: &str = "ux-plugins";
 /// Scratch pack directories `config plugin build` materializes from
 /// `PluginSource` documents, one per plugin; each is its build's sandbox root.
 pub const PLUGIN_BUILDS_DIR_NAME: &str = "plugin-builds";
@@ -436,7 +433,6 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     CODEX_UI_DIR_NAME,
     EVAL_DIR_NAME,
     PACK_INSTALLS_DIR_NAME,
-    UX_PLUGINS_DIR_NAME,
     PLUGIN_BUILDS_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
 ];

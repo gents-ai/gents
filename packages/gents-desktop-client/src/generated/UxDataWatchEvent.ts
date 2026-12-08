@@ -2,7 +2,7 @@
 import type { UxDataCallResult } from "./UxDataCallResult.js";
 
 /**
- * What a pack page's watch channel carries (Lean `ClientShell.PackWatch`
+ * What a page's watch channel carries (Lean `ClientShell.PackWatch`
  * `Notice`): a snapshot makes the page live; `reconnecting` follows a failed
  * attempt and the page keeps its last snapshot until the next one; `error`
  * ends the watch.

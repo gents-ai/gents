@@ -220,7 +220,6 @@ pub(super) fn write_slot_pack(root: &Path, inference_profile_id: &str) {
             "version": "1.0.0",
             "description": "A pack whose agent references an inference slot.",
             "authors": ["gents-ai contributors"],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json"],
             "config": "pack_config.json",
             "inference_slots": [{
@@ -235,7 +234,6 @@ pub(super) fn write_slot_pack(root: &Path, inference_profile_id: &str) {
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [{
                 "agent_slot": "subject",
                 "display_name": "Subject",
@@ -727,7 +725,6 @@ fn write_minimal_pack(root: &Path) {
             "version": "1.0.0",
             "description": "A pack that loads, so only the digest can disagree.",
             "authors": ["gents-ai contributors"],
-            "kind": "documents",
             "assets": ["pack_config.json"],
             "config": "pack_config.json",
         }))
@@ -736,7 +733,7 @@ fn write_minimal_pack(root: &Path) {
     .unwrap();
     std::fs::write(
         root.join("pack_config.json"),
-        serde_json::to_vec(&json!({"node": {}})).unwrap(),
+        serde_json::to_vec(&json!({})).unwrap(),
     )
     .unwrap();
 }
@@ -754,7 +751,6 @@ pub(super) fn write_engineer_pack(root: &Path) {
             "version": "1.0.0",
             "description": "An Engineer that installs packs.",
             "authors": ["gents-ai contributors"],
-            "kind": "documents",
             "assets": ["README.md", "pack_config.json"],
             "config": "pack_config.json",
             "inference_slots": [{
@@ -769,7 +765,6 @@ pub(super) fn write_engineer_pack(root: &Path) {
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {},
             "agents": [{
                 "agent_slot": "subject",
                 "display_name": "Subject",
@@ -804,7 +799,7 @@ pub(super) fn core_pack_archive(dir: &Path, name: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({
             "manifest_version": 1, "name": name, "namespace": "gents",
             "version": "1.0.0", "description": "A core pack fixture",
-            "authors": ["tests"], "tags": [], "kind": "documents",
+            "authors": ["tests"], "tags": [],
             "assets": ["README.md", "pack_config.json"], "dependencies": [],
             "config": "pack_config.json",
         }))
@@ -814,7 +809,6 @@ pub(super) fn core_pack_archive(dir: &Path, name: &str) -> Vec<u8> {
     std::fs::write(
         root.join("pack_config.json"),
         serde_json::to_vec(&json!({
-            "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
             "skills": [{"skill_id": format!("core-{name}"),
                 "node_did": "${GENTS_PACK_NODE_DID}", "name": name,
                 "description": "A core skill.", "instructions": "Use it."}],

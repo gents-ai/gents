@@ -335,7 +335,6 @@ pub fn generate_pack(dir: &Path, name: &str, run: &DynamicRun) -> Result<Generat
         &ScaffoldInput {
             namespace: NAMESPACE.into(),
             template: Some(Template::Workflow),
-            kind: None,
             language: Some("js".into()),
             ux: false,
         },
@@ -379,7 +378,6 @@ pub fn generate_pack(dir: &Path, name: &str, run: &DynamicRun) -> Result<Generat
 
     let kebab = name.replace('_', "-");
     let config = json!({
-        "node": {},
         "tools": [{
             "tools_id": format!("{kebab}-caller"),
             "display_name": format!("{name} caller: the workflow tool over its targets"),
@@ -882,12 +880,11 @@ mod tests {
                 coordinate: format!("{NAMESPACE}/{name}"),
                 version: "0.1.0".into(),
                 digest: format!("sha256:{}", "a".repeat(64)),
-                kind: gents_pack::pack::PackKind::Documents,
+                has_documents: true,
                 assets: String::new(),
                 dependency_assets: vec![],
                 plugins: vec![],
                 installed_at: "2026-10-01T00:00:00Z".into(),
-                ux: vec![],
                 installed_via: None,
                 source: None,
                 source_history: Vec::new(),

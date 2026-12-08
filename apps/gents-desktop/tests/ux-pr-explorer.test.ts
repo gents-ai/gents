@@ -206,7 +206,6 @@ function host(calls: Call[], rows?: { analyses: Row[] }): UxHost {
       selectedSessionId: () => "s1",
       send: async (content) => void sent.push(content),
     },
-    plugin: async () => ({}),
     os: {
       openExternal: async (url) => {
         opened.push(url);

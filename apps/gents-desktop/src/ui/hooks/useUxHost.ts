@@ -133,9 +133,6 @@ export function buildUxHost(
         }
       },
     },
-    /* through the client's adapter, which sends the fields under `request` */
-    plugin: (listing, name, input) =>
-      app.actions.callPackPlugin({ ux: listing, name, input }).then((r) => r.output),
     data: {
       call: (listing, nodeDid, surface, tool, args) =>
         app.actions.callUxData({ ux: listing, nodeDid, surface, tool, args }),

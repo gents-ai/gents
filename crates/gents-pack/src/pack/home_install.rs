@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{InstalledPackPlugin, PackKind, PackSource, PackSourceHistory};
+use super::{InstalledPackPlugin, PackSource, PackSourceHistory};
 use crate::pack::archive::PackArchive;
 use gents_documents::pack_spec::is_valid_pack_name;
 use gents_store::local::file_lock::FileLock;
@@ -19,11 +19,12 @@ pub enum InstalledVia {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HomePackInstall {
     pub coordinate: String,
     pub version: String,
     pub digest: String,
-    pub kind: PackKind,
+    pub has_documents: bool,
     pub assets: String,
     /// The materialized asset directories of the dependencies this install ran,
     /// as `(coordinate, assets)` with `assets` spelled as [`Self::assets`].
@@ -33,12 +34,7 @@ pub struct HomePackInstall {
     pub dependency_assets: Vec<(String, String)>,
     pub plugins: Vec<InstalledPackPlugin>,
     pub installed_at: String,
-    /// The UX plugins the pack declared, kept verbatim so the desktop can
-    /// list and gate them without opening the archive. Absent on a record
-    /// written before the field existed.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ux: Vec<crate::pack::PackUxPlugin>,
-    /// Absent on records written before provenance was recorded; read through
+    /// Written by every install path; missing fails closed to `SelfConfig` via
     /// [`recorded_provenance`].
     #[serde(default)]
     pub installed_via: Option<InstalledVia>,
@@ -57,16 +53,10 @@ pub struct HomePackInstall {
     pub created_collections: Vec<String>,
 }
 
-/// Lean `provenanceOf`. `record` is `None` without a record, `Some(None)` for
-/// a record without `installed_via`. The CLI was the only writer of legacy
-/// assets and plugins records, so those read `Operator`; documents never had
-/// one, and a missing record fails closed.
-pub fn recorded_provenance(kind: PackKind, record: Option<Option<InstalledVia>>) -> InstalledVia {
-    match (record, kind) {
-        (Some(Some(via)), _) => via,
-        (Some(None), PackKind::Assets | PackKind::Plugins) => InstalledVia::Operator,
-        _ => InstalledVia::SelfConfig,
-    }
+/// Lean `PluginJob.provenanceOf`: a written record reads as written; a missing
+/// record fails closed to `SelfConfig`.
+pub fn recorded_provenance(record: Option<InstalledVia>) -> InstalledVia {
+    record.unwrap_or(InstalledVia::SelfConfig)
 }
 
 /// Lean `installerProvenance`: an installer holding pack authority
@@ -79,16 +69,14 @@ pub fn installer_provenance(via: InstalledVia, pack_authority: bool) -> Installe
     }
 }
 
-/// Lean `recordAfterInstall`: the value the record is written with. An
-/// explicit install writes `via`; a dependency install never lowers an
-/// `Operator` record.
+/// Lean `PluginJob.recordAfterInstall`: an explicit install writes `via`; a
+/// dependency install never lowers an `Operator` record.
 pub fn record_after_install_via(
-    prior: Option<Option<InstalledVia>>,
-    kind: PackKind,
+    prior: Option<InstalledVia>,
     explicit: bool,
     via: InstalledVia,
 ) -> InstalledVia {
-    if !explicit && recorded_provenance(kind, prior) == InstalledVia::Operator {
+    if !explicit && recorded_provenance(prior) == InstalledVia::Operator {
         InstalledVia::Operator
     } else {
         via
@@ -112,13 +100,8 @@ pub fn record_after_install(
             }
         }
     }
-    let prior = prior_record.map(|stored| stored.installed_via);
-    record.installed_via = Some(record_after_install_via(
-        prior,
-        record.kind.clone(),
-        explicit,
-        installed_via,
-    ));
+    let prior = prior_record.and_then(|stored| stored.installed_via);
+    record.installed_via = Some(record_after_install_via(prior, explicit, installed_via));
     write_home_install(home, &record)
 }
 
@@ -421,12 +404,11 @@ mod tests {
             coordinate: coordinate.to_owned(),
             version: "1.0.0".into(),
             digest: format!("sha256:{}", "a".repeat(64)),
-            kind: PackKind::Assets,
+            has_documents: false,
             assets: "packs/subject_pack/aaaa".into(),
             dependency_assets: vec![],
             plugins: vec![],
             installed_at: "2026-01-01T00:00:00Z".into(),
-            ux: vec![],
             installed_via: None,
             source: None,
             source_history: Vec::new(),
@@ -487,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn home_install_with_retired_kind_is_skipped() {
+    fn home_install_with_unknown_field_is_skipped() {
         let home = tempfile::tempdir().unwrap();
         write_home_install(home.path(), &sample("fixture/kept")).unwrap();
         let mut json = serde_json::to_value(sample("fixture/retired")).unwrap();
@@ -510,7 +492,7 @@ mod tests {
         assert_eq!(skipped.len(), 1, "{skipped:?}");
         assert_eq!(skipped[0].path, retired);
         assert!(
-            skipped[0].reason.contains("unknown variant"),
+            skipped[0].reason.contains("unknown field"),
             "{}",
             skipped[0].reason
         );
@@ -533,56 +515,38 @@ mod tests {
             InstalledVia,
             String,
         >,
-    ) -> Option<Option<InstalledVia>> {
+    ) -> Option<InstalledVia> {
         match (record.kind.as_str(), record.via) {
             ("absent", None) => None,
-            ("legacy", None) => Some(None),
-            ("written", Some(via)) => Some(Some(via)),
+            ("written", Some(via)) => Some(via),
             other => panic!("unknown Lean install record {other:?}"),
         }
     }
 
     #[test]
     fn recorded_provenance_matches_lean() {
-        gents_lean_vocab::families::plugin_job_provenance_read::replay::<
-            InstalledVia,
-            PackKind,
-            String,
-        >(
+        gents_lean_vocab::families::plugin_job_provenance_read::replay::<InstalledVia, String>(
             |i| gents_lean_vocab::families::plugin_job_provenance_read::ProvenanceOutput {
-                provenance: recorded_provenance(i.pack_kind.clone(), lean_record(&i.record)),
+                provenance: recorded_provenance(lean_record(&i.record)),
             },
         );
     }
 
     #[test]
     fn install_record_matches_lean() {
-        gents_lean_vocab::families::plugin_job_install_record::replay::<
-            InstalledVia,
-            PackKind,
-            String,
-        >(|i| {
-            let prior = gents_lean_vocab::family::recode(&i.prior);
-            let stored = record_after_install_via(
-                lean_record(&prior),
-                i.pack_kind.clone(),
-                i.explicit,
-                i.via,
-            );
-            let record = Some(Some(stored));
-            let (kind, via) = match record {
-                None => ("absent", None),
-                Some(None) => ("legacy", None),
-                Some(Some(via)) => ("written", Some(via)),
-            };
-            gents_lean_vocab::families::plugin_job_install_record::InstallOutput {
-                record: gents_lean_vocab::families::plugin_job_install_record::RecordWire {
-                    kind: kind.to_owned(),
-                    via,
-                },
-                provenance: recorded_provenance(i.pack_kind.clone(), record),
-            }
-        });
+        gents_lean_vocab::families::plugin_job_install_record::replay::<InstalledVia, String>(
+            |i| {
+                let prior = gents_lean_vocab::family::recode(&i.prior);
+                let stored = record_after_install_via(lean_record(&prior), i.explicit, i.via);
+                gents_lean_vocab::families::plugin_job_install_record::InstallOutput {
+                    record: gents_lean_vocab::families::plugin_job_install_record::RecordWire {
+                        kind: "written".to_owned(),
+                        via: Some(stored),
+                    },
+                    provenance: recorded_provenance(Some(stored)),
+                }
+            },
+        );
     }
 
     #[test]

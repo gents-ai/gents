@@ -75,7 +75,19 @@ impl SubstitutionKind {
 
 /// `pack_config.json` as authored.
 pub fn authored_pack_config_schema() -> Schema {
-    let mut schema = schema_for!(PackConfig);
+    authored_config_schema::<PackConfig>(true)
+}
+
+/// A full node export bundle (`gents config export`) as authored.
+pub fn authored_node_export_config_schema() -> Schema {
+    authored_config_schema::<gents_documents::NodeExportConfig>(false)
+}
+
+fn authored_config_schema<T>(agent_slots: bool) -> Schema
+where
+    T: JsonSchema,
+{
+    let mut schema = schema_for!(T);
     let documents: Vec<String> = schema
         .get("properties")
         .and_then(Value::as_object)
@@ -89,11 +101,13 @@ pub fn authored_pack_config_schema() -> Schema {
                 omit_owner(document);
             }
         }
-        if let Some(definition) = definitions
-            .get_mut(Agent::schema_name().as_ref())
-            .and_then(Value::as_object_mut)
-        {
-            author_agent_slot(definition);
+        if agent_slots {
+            if let Some(definition) = definitions
+                .get_mut(Agent::schema_name().as_ref())
+                .and_then(Value::as_object_mut)
+            {
+                author_agent_slot(definition);
+            }
         }
         if let Some(definition) = definitions
             .get_mut(EvalDefinition::schema_name().as_ref())

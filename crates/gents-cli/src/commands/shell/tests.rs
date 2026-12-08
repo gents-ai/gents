@@ -252,8 +252,9 @@ impl ChatNode {
         let owner = ::identity::Did::new(test_user().did()).unwrap();
         let granted = gents_store::identity::GrantSet::HouseholdOwner.grant(&as_runtime, &owner);
         granted.await.unwrap();
-        let config = serde_json::from_value(chat_config(agents)).unwrap();
-        let plan = DesiredStateApplyPlan::from_pack_config(&config).unwrap();
+        let config: gents_documents::NodeExportConfig =
+            serde_json::from_value(chat_config(agents)).unwrap();
+        let plan = DesiredStateApplyPlan::from_node_export_config(&config).unwrap();
         let user = ConfigAccess::Graphql(user_endpoint(&graphql));
         user.transact_write("test.chat_node.config", |txn| {
             let plan = &plan;
@@ -4431,7 +4432,7 @@ async fn a_trigger_reads_its_own_nodes_schedule() {
             "cadence": { "kind": "interval", "interval_secs": 60 },
         }],
     });
-    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(
+    let plan = gents_documents::DesiredStateApplyPlan::from_node_export_config(
         &serde_json::from_value(theirs).unwrap(),
     )
     .unwrap();

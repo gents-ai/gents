@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use gents::client_operations::apply_config_components_on;
-use gents_documents::{AdvertisedModel, BackendAuth, PackConfig};
+use gents_documents::{AdvertisedModel, BackendAuth, NodeExportConfig};
 use gents_inference::auth::credential::effective_account_label;
 use gents_inference::backends::setup::{
     connection_spec, inference_setup_catalog, model_option, InferenceAuthMethod,
@@ -335,7 +335,7 @@ fn backend_document(
     auth: BackendAuth,
     model: &str,
     settings: &[(SettingKey, String)],
-) -> anyhow::Result<PackConfig> {
+) -> anyhow::Result<NodeExportConfig> {
     let value = |key| setting(settings, key);
     let profile_id = profile_id(backend_id);
     let (temperature, top_p) = (value(SettingKey::Temperature)?, value(SettingKey::TopP)?);

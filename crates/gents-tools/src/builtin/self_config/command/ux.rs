@@ -44,18 +44,15 @@ impl ConfigCommandTool {
     }
 
     async fn ux_list(&self, argv: &[String]) -> Result<String> {
-        let home = self
-            .plugins
-            .home()
-            .context("this runtime has no plugin home")?;
         let parsed = ParsedArgs::parse(argv)?;
         parsed.reject_mutation_flags()?;
         let limit = parse_limit(&parsed)?;
         let cursor = parsed.one("cursor")?;
-        let mut listed = ux::list(home)?;
-        if self.categories.contains("tools") {
-            listed.extend(self.page_listings().await?);
-        }
+        let listed = if self.categories.contains("tools") {
+            self.page_listings().await?
+        } else {
+            Vec::new()
+        };
         let mut items = listed
             .into_iter()
             .filter(|listing| cursor.is_none_or(|cursor| listing.id.as_str() > cursor))
@@ -75,33 +72,13 @@ impl ConfigCommandTool {
     }
 
     async fn ux_module(&self, argv: &[String]) -> Result<String> {
-        let home = self
-            .plugins
-            .home()
-            .context("this runtime has no plugin home")?;
         let [id] = argv else {
-            bail!("ux module requires exactly one listed ID; see [\"ux\",\"list\"]");
+            bail!(
+                "ux module requires exactly one listed page ID (page/<id>); see [\"ux\",\"list\"]"
+            );
         };
-        let module = if ux::page::page_id(id).is_some() {
-            ux::page::module(
-                &self
-                    .page_document(ux::page::page_id(id).unwrap_or(id))
-                    .await?,
-            )
-        } else {
-            let listing = ux::find(home, id)?;
-            let plugins = self.plugins.clone();
-            let envelope = self.envelope.clone();
-            ux::resolve_module(home, &listing, |namespace, plugin| async move {
-                let coordinate = format!("{namespace}/{plugin}");
-                let record = plugins.resolve(&coordinate, None)?;
-                plugins
-                    .call_outcome(&record, ux::producer_input(), &envelope)
-                    .await?
-                    .into_output(&coordinate)
-            })
-            .await?
-        };
+        let page_name = ux::page::page_id(id).unwrap_or(id);
+        let module = ux::page::module(&self.page_document(page_name).await?);
         let bytes = module.source.len();
         let source: String = module
             .source

@@ -68,7 +68,6 @@ function preview(overrides: Record<string, unknown> = {}) {
     description: "A documents page",
     digest: DIGEST,
     source: "registry",
-    kind: "documents",
     documents: [
       { collection: "Agent", id: "writer", name: "Writer" },
       { collection: "Task", id: "nightly", name: "Nightly" },

@@ -45,8 +45,7 @@ pub(super) async fn run(
         pack_digests: wire.digests(),
         nonce: uuid::Uuid::new_v4().to_string(),
     };
-    let preparation =
-        json!({"agent_bindings": {}, "plugin_digests": {}, "operator_ux_digests": {}});
+    let preparation = json!({"agent_bindings": {}, "plugin_digests": {}});
     send(
         &mut *socket.lock().await,
         json!({"type": "ready", "scope": scope, "preparation": preparation}),

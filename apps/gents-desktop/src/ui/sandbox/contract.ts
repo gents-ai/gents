@@ -163,8 +163,6 @@ export interface UxContext {
     listener: EventListenerOrEventListenerObject,
     options?: AddEventListenerOptions | boolean,
   ) => () => void;
-  /** one of this pack's .afb plugins by name; rejects for a plugin outside a pack */
-  plugin: (name: string, input: unknown) => Promise<unknown>;
   /** see UxShell.send */
   send: (content: string) => Promise<void>;
 

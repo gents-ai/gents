@@ -5,7 +5,7 @@ use gents_fs_runner::beneath::{Intent, Kind, Located, OpenRoot, RootDir};
 use serde_json::{json, Map, Value};
 
 use super::names::Names;
-use super::scaffold::{tool_markdown, ux_plugin, write_plugin_source};
+use super::scaffold::{page_document, tool_markdown, write_plugin_source};
 use crate::pack::rooted_paths::ensure_unprotected;
 
 const CONFIG: &str = "pack_config.json";
@@ -104,21 +104,11 @@ impl PackEdit {
         Ok(())
     }
 
-    fn kind(&self) -> &str {
-        self.manifest["kind"].as_str().unwrap_or_default()
-    }
-
     pub fn config(&mut self) -> Result<&mut Map<String, Value>> {
         if self.config.is_none() {
-            anyhow::ensure!(
-                matches!(self.kind(), "assets" | "documents"),
-                "a {} pack carries no configuration",
-                self.kind()
-            );
-            self.manifest["kind"] = json!("documents");
             self.manifest["config"] = json!(CONFIG);
             self.add_asset(CONFIG);
-            self.config = Some(json!({ "node": {} }));
+            self.config = Some(json!({}));
         }
         self.config
             .as_mut()
@@ -242,8 +232,7 @@ impl PackEdit {
                         && collection.chars().all(|c| c.is_ascii_alphanumeric()),
                     "{collection:?} is not a collection name; use PascalCase"
                 );
-                // An installed schema needs a documents pack; an assets pack
-                // becomes one here, a plugins pack is refused.
+                // An installed schema needs pack_config.json.
                 self.config()?;
                 let path = format!("schemas/{}.graphql", super_snake(&collection));
                 self.create_file(
@@ -551,14 +540,22 @@ fn add_page(pack: &mut PackEdit, name: &str) -> Result<()> {
         pack.manifest["namespace"].as_str().unwrap_or_default(),
     )?;
     anyhow::ensure!(
-        !pack.manifest["ux"]
-            .as_array()
-            .is_some_and(|ux| ux.iter().any(|page| page["name"] == name)),
+        !pack.has("pages", "page_id", name),
         "the pack already has a page {name:?}"
     );
-    let (path, source, entry) = ux_plugin(&names);
+    let _ = pack.config()?;
+    let (relative, source, entry) = page_document(&names);
+    let path = match pack
+        .manifest
+        .get("config")
+        .and_then(Value::as_str)
+        .and_then(|config| config.rsplit_once('/'))
+    {
+        Some((parent, _)) => format!("{parent}/{relative}"),
+        None => relative,
+    };
     pack.create_file(&path, source)?;
-    pack.manifest_list("ux")?.push(entry);
+    pack.list("pages")?.push(entry);
     Ok(())
 }
 
@@ -589,7 +586,6 @@ mod tests {
             &dir,
             "review_toolkit",
             &ScaffoldInput {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(template),
                 language: None,
@@ -688,9 +684,11 @@ mod tests {
         let problems = check(&dir).await;
         assert!(problems.is_empty(), "{problems:#?}");
         let manifest = read_json(&dir.join("manifest.json")).unwrap();
-        assert_eq!(manifest["kind"], "documents");
-        assert_eq!(manifest["ux"][0]["entry"], "ux/notes/plugin.js");
-        assert!(dir.join("ux/notes/plugin.js").is_file());
+        assert_eq!(manifest["config"], "pack_config.json");
+        let cfg = read_json(&dir.join("pack_config.json")).unwrap();
+        assert_eq!(cfg["pages"][0]["page_id"], "notes");
+        assert_eq!(cfg["pages"][0]["module"], "./pages/notes/page.js");
+        assert!(dir.join("pages/notes/page.js").is_file());
     }
 
     #[test]
@@ -757,7 +755,7 @@ mod tests {
     fn a_symlinked_part_directory_is_refused_before_writing() {
         let (_root, dir) = scaffolded(Template::Assets);
         let outside = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(outside.path(), dir.join("ux")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.join("pages")).unwrap();
         let mut pack = PackEdit::load(&dir).unwrap();
         let error = pack
             .add(PackAddition::Page {

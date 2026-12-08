@@ -5,7 +5,7 @@ use gents_fs_runner::beneath::{ChildKind, OpenRoot, RootDir, Walk};
 use serde::Serialize;
 
 use crate::pack::archive::{pack_built_dir, PackArchive};
-use crate::pack::{declared_paths, PackKind, PackManifest};
+use crate::pack::{declared_paths, PackManifest};
 
 pub const PLACEHOLDER_OWNER: &str = "did:key:zPackCheckPlaceholderOwner";
 
@@ -59,12 +59,12 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
     }
     // Before the unbuilt early return: a scaffolded pack is linted on its
     // first `check`, not only once its .afb plugins have been built.
-    check_ux_plugins(dir, &manifest, &mut report.problems);
+    check_pack_pages(dir, &manifest, &mut report.problems);
     if !unbuilt.is_empty() {
         if let Err(error) = crate::pack::validate_manifest(&manifest.name, &manifest) {
             report.problems.push(format!("{error:#}"));
         }
-        if manifest.metadata.kind != PackKind::Plugins {
+        if manifest.has_documents() {
             report.problems.push(format!(
                 "build the plugins ({}) with pack build before checking its configuration",
                 unbuilt.join(", ")
@@ -95,7 +95,7 @@ pub async fn check_dir(dir: impl OpenRoot) -> CheckReport {
     };
     report.digest = Some(archive.digest().to_owned());
 
-    if manifest.metadata.kind == PackKind::Documents {
+    if manifest.has_documents() {
         match load_config(&archive) {
             Ok(config) => {
                 if config
@@ -238,18 +238,67 @@ fn read_pack_text_asset(dir: &RootDir, path: &str) -> Result<String> {
     Ok(text)
 }
 
-/// The static lint every file-produced UX plugin must pass: what the
-/// webview would refuse at load, reported here at the pack instead.
-fn check_ux_plugins(dir: &RootDir, manifest: &PackManifest, problems: &mut Vec<String>) {
-    if manifest.metadata.ux.is_empty() {
-        return;
+/// Lints every `Page` entry declared in `manifest.config` from `dir`, reading
+/// `./` module/css sidecars through `open_pack_asset`.
+pub(super) fn lint_pack_pages(
+    dir: &RootDir,
+    manifest: &PackManifest,
+) -> Result<Vec<(String, Vec<crate::plugin::ux::lint::Finding>)>> {
+    let Some(config_path) = manifest.config.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let text = read_pack_text_asset(dir, config_path)?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).with_context(|| format!("parsing {config_path}"))?;
+    let Some(pages) = value.get("pages").and_then(serde_json::Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let resolve_asset = |raw: &str| -> Result<String> {
+        let Some(relative) = raw.strip_prefix("./") else {
+            return Ok(raw.to_owned());
+        };
+        let path = match config_path.rsplit_once('/') {
+            Some((parent, _)) => format!("{parent}/{relative}"),
+            None => relative.to_owned(),
+        };
+        anyhow::ensure!(
+            manifest.metadata.assets.iter().any(|asset| asset == &path),
+            "page sidecar {raw:?} resolves to {path:?}, which is not listed in manifest.assets"
+        );
+        read_pack_text_asset(dir, &path)
+    };
+    let mut results = Vec::with_capacity(pages.len());
+    for page in pages {
+        let id = page
+            .get("page_id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("<unnamed>")
+            .to_owned();
+        let module = page
+            .get("module")
+            .and_then(serde_json::Value::as_str)
+            .map(resolve_asset)
+            .transpose()?
+            .unwrap_or_default();
+        let css = page
+            .get("css")
+            .and_then(serde_json::Value::as_str)
+            .map(resolve_asset)
+            .transpose()?;
+        let findings = crate::plugin::ux::lint::lint_plugin(&module, css.as_deref());
+        results.push((id, findings));
     }
-    match crate::plugin::ux::lint_pack_dir(dir, &manifest.metadata.ux) {
+    Ok(results)
+}
+
+/// The static lint every `Page` document in `pack_config.json` must pass.
+fn check_pack_pages(dir: &RootDir, manifest: &PackManifest, problems: &mut Vec<String>) {
+    match lint_pack_pages(dir, manifest) {
         Ok(findings) => {
             for (name, findings) in findings {
                 if !findings.is_empty() {
                     problems.push(format!(
-                        "ux plugin {name:?} is refused by the static lint:\n{}",
+                        "page {name:?} is refused by the static lint:\n{}",
                         crate::plugin::ux::lint::describe(&findings)
                     ));
                 }
@@ -332,7 +381,6 @@ mod tests {
 
     fn self_writing_config(write_collections: &[&str]) -> gents_documents::PackConfig {
         serde_json::from_value(serde_json::json!({
-            "node": {"node_did": PLACEHOLDER_OWNER},
             "agents": [{"agent_did": "did:key:zWriter", "creation_nonce": "n", "node_did": PLACEHOLDER_OWNER, "context_id": "ctx", "inference_profile_id": "p"}],
             "contexts": [{"context_id": "ctx", "node_did": PLACEHOLDER_OWNER, "tools_id": "t"}],
             "tools": [{"tools_id": "t", "node_did": PLACEHOLDER_OWNER,
@@ -380,7 +428,6 @@ mod tests {
             dir,
             name,
             &super::super::scaffold::ScaffoldInput {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(super::super::template::Template::Minimal),
                 language: None,
@@ -548,7 +595,6 @@ mod tests {
             &unbuilt_dir,
             "plugin_pack",
             &super::super::scaffold::ScaffoldInput {
-                kind: None,
                 namespace: "acme".into(),
                 template: Some(super::super::template::Template::PluginTool),
                 language: None,

@@ -233,7 +233,7 @@ execution = {"execution_id": profile["execution_id"], "node_did": did, "display_
 os.makedirs(root, exist_ok=True)
 json.dump({"manifest_version": 1, "name": "default_inference", "version": "0.1.0",
            "description": "Default inference configuration", "authors": ["gents-ai contributors"],
-           "tags": [], "kind": "documents", "assets": ["pack_config.json"], "config": "pack_config.json"},
+           "tags": [], "assets": ["pack_config.json"], "config": "pack_config.json"},
           open(f"{root}/manifest.json", "w"))
 json.dump({"node": {"node_did": did}, "default_agent_selection": {"node_did": did, "default_agent_did": default_agent}, "inference_backends": [backend], "inference_sampling": [sampling],
            "inference_execution": [execution], "inference_profiles": [profile]}, open(f"{root}/pack_config.json", "w"), indent=2)
