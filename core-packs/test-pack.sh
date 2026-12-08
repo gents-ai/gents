@@ -51,8 +51,9 @@
 #                            to it (an allowed folder is read-only otherwise)
 # Every documents pack also gets the built-in checks: packs with agents declare
 # inference slots and author no inference documents, no task sets a goal
-# token budget, and each dependency is a sibling pack whose manifest matches
-# and is pre-stored in the install's home.
+# token budget, and each dependency is a pack whose manifest matches (the one
+# STARTER_BUNDLE_SOURCES names, or else a sibling directory) and is pre-stored
+# in the install's home.
 # Every variable the pack's config requires (`${VAR}`, or `${VAR:-}` so pack
 # check accepts it; not the GENTS_PACK_* values gents supplies) names an
 # operator path: the suite sets it to a scratch directory, and a runtime case
@@ -60,6 +61,9 @@
 # Scenarios (experiment.json) need a model endpoint and are not run here.
 #
 # Usage: core-packs/test-pack.sh <pack-dir>    GENTS overrides the gents binary.
+# STARTER_BUNDLE_SOURCES holds one tab-separated "<name> <kind> <directory>" line per pack
+# that is not a sibling directory; `make core-packs-test` sets it to the
+# starter bundle's resolved sources.
 set -euo pipefail
 
 [[ $# -eq 1 && -f "$1/manifest.json" ]] || {
@@ -109,7 +113,16 @@ export_required() {
 }
 export_required "$work"
 
-pass() { printf 'ok    %s: %s\n' "$pack" "$1"; }
+# Prints the directory of the dependency pack named $1.
+dependency_dir() {
+  local name kind source
+  while IFS=$'\t' read -r name kind source; do
+    [[ "$name" != "$1" ]] || { printf '%s' "$source"; return; }
+  done <<<"${STARTER_BUNDLE_SOURCES:-}"
+  printf '%s' "$(dirname "$dir")/$1"
+}
+
+pass() { printf 'ok   %s: %s\n' "$pack" "$1"; }
 fail() {
   printf 'FAIL  %s: %s\n' "$pack" "$1" >&2
   failures=$((failures + 1))
@@ -135,7 +148,7 @@ by_agent_slot() {
 plugin_retirement_refused() {
   local dep manifests=("$dir/manifest.json")
   while read -r dep; do
-    manifests+=("$(dirname "$dir")/$dep/manifest.json")
+    manifests+=("$(dependency_dir "$dep")/manifest.json")
   done < <(jq -r '.dependencies // [] | .[] | split("/") | last' "$dir/manifest.json")
   jq -es 'map(.plugins // [] | length) | add > 0' "${manifests[@]}" >/dev/null \
     && grep -q 'plugin retirement requires a complete native configuration reference inventory' "$1"
@@ -223,12 +236,12 @@ show_document() {
   printf '%s' "$doc"
 }
 
-# Pre-stores every dependency pack (a sibling directory) in <home>, so an
+# Pre-stores every dependency pack in <home>, so an
 # install resolves them offline from the home's pack store.
 store_dependencies() {
   local home="$1" dep
   while read -r dep; do
-    "$gents" config pack build "$(dirname "$dir")/$dep" --out "$work/dep-$dep.pack" >/dev/null \
+    "$gents" config pack build "$(dependency_dir "$dep")" --out "$work/dep-$dep.pack" >/dev/null \
       && "$gents" config pack fetch "$work/dep-$dep.pack" --store --home "$home" >/dev/null \
       || fail "could not pre-store dependency $dep"
   done < <(jq -r '.dependencies // [] | .[] | split("/") | last' "$dir/manifest.json")
@@ -250,10 +263,10 @@ builtin_checks() {
     local ns=gents name="${dep##*/}"
     [[ "$dep" == */* ]] && ns="${dep%%/*}"
     if jq -e --arg ns "$ns" --arg name "$name" '.name == $name and (.namespace // "gents") == $ns' \
-      "$(dirname "$dir")/$name/manifest.json" >/dev/null 2>&1; then
-      pass "dependency $dep is a sibling pack"
+      "$(dependency_dir "$name")/manifest.json" >/dev/null 2>&1; then
+      pass "dependency $dep is a pack with that coordinate"
     else
-      fail "dependency $dep has no sibling pack directory with that coordinate"
+      fail "dependency $dep has no pack directory with that coordinate in STARTER_BUNDLE_SOURCES or beside this pack; run the suite through make core-packs-test"
     fi
   done < <(jq -r '.dependencies // [] | .[]' "$dir/manifest.json")
 }
@@ -268,13 +281,13 @@ fresh_home() {
 }
 
 # Prints one --inference-slot argument per line, binding every required slot the pack
-# and its dependencies (sibling gents packs) declare to <home>'s own profile.
+# and its dependencies declare to <home>'s own profile.
 slot_args() {
   local home="$1" profile dep slot manifests=("$dir/manifest.json")
   profile="$(jq -r '.inference_profile_id' "$home.json")"
   while read -r dep; do
-    manifests+=("$(dirname "$dir")/$dep/manifest.json")
-  done < <(jq -r '.dependencies // [] | .[]' "$dir/manifest.json")
+    manifests+=("$(dependency_dir "$dep")/manifest.json")
+  done < <(jq -r '.dependencies // [] | .[] | split("/") | last' "$dir/manifest.json")
   while read -r slot; do
     printf -- '--inference-slot\n%s=%s\n' "$slot" "$profile"
   done < <(jq -rs '[.[] | .inference_slots // [] | .[] | select(.optional != true) | .name] | unique | .[]' "${manifests[@]}")

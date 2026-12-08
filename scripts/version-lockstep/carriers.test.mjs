@@ -221,14 +221,14 @@ test("a package specifier is reported at its field path", () => {
   });
 });
 
-test("a script core-pack manifest version is reported", () => {
+test("a local core-pack manifest version is reported", () => {
   withScratch((scratch) => {
-    editJson(scratch, "core-packs/script/manifest.json", (obj) => ({
+    editJson(scratch, "core-packs/pack_builder/manifest.json", (obj) => ({
       ...obj,
       version: "9.9.9",
     }));
     assert.deepEqual(collectVersionProblems(scratch, OLD, LOOSE), [
-      `core-packs/script/manifest.json version 9.9.9 != ${OLD}`,
+      `core-packs/pack_builder/manifest.json version 9.9.9 != ${OLD}`,
     ]);
   });
 });

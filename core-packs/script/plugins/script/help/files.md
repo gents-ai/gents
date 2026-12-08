@@ -1,3 +1,0 @@
-`(await tools.read({path})).content` is the file's text, so `JSON.parse` and `split('\n')` work on it. `truncated: true` means the file is longer than one read returns: read it in parts with `start_line` and `end_line`.
-
-Write with `await tools.write({path, content})`; replacing an existing file needs either `expected_content_hash` (the `content_hash` of your read) or `overwrite: true` (not both). Use `tools.edit` for targeted edits, and `tools.list_files`, `tools.glob`, and `tools.grep` to browse and search files. Reading and writing in the script is cheaper than pasting contents into `input`.

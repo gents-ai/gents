@@ -6108,6 +6108,7 @@ version = "1.0.0-rc4"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -7064,6 +7065,7 @@ dependencies = [
  "dirs 5.0.1",
  "events",
  "futures",
+ "gents-core-packs",
  "gents-documents",
  "gents-fs-runner",
  "gents-inference",
