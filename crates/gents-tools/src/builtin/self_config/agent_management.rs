@@ -319,7 +319,8 @@ pub(super) async fn agent_apply_in_txn(
                 && !args.preset.is_present()
                 && args.clone_from.is_none()
                 && args.enable_lsp.is_none()
-                && args.network_mode.is_none(),
+                && args.network_mode.is_none()
+                && args.request_workers.is_none(),
             AgentOperationError::DisableAcceptsOnlyTarget,
         )?;
     }
@@ -385,6 +386,12 @@ pub(super) async fn agent_apply_in_txn(
             .ok_or(AgentOperationError::AgentDidRequired)?,
     };
     agent::decide_agent_operation(&view, &actor, &op, &id, args.make_default)?;
+    if matches!(op, agent::AgentOperation::Edit(_)) && args.request_workers.is_some() {
+        admit(
+            actor.configures.contains(&id),
+            AgentOperationError::AgentNotHeld(id.clone()),
+        )?;
+    }
     let load = |collection: gents_store::collection::Collection, id: &str| {
         refs.documents()
             .find(|((c, key), _)| *c == collection && key == id)

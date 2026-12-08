@@ -62,6 +62,9 @@ impl RequestQueue {
     pub fn send(&self, request: AgentRequest) -> Result<(), RequestQueueClosed> {
         let key = key(&request);
         let mut queued = lock(&self.queued);
+        if self.sender.is_closed() {
+            return Err(RequestQueueClosed);
+        }
         if !queued.insert(key.clone()) {
             return Ok(());
         }
@@ -109,6 +112,12 @@ impl RequestReceiver {
         let request = self.receiver.try_recv().ok()?;
         lock(&self.queued).remove(&key(&request));
         Some(request)
+    }
+}
+
+impl Drop for RequestReceiver {
+    fn drop(&mut self) {
+        lock(&self.queued).clear();
     }
 }
 
@@ -195,6 +204,17 @@ mod tests {
     fn a_send_after_the_receiver_is_dropped_leaves_the_count() {
         let (queue, receiver) = request_queue();
         drop(receiver);
+        assert!(queue.send(request("a", None)).is_err());
+        assert_eq!(queue.queued(), 0);
+    }
+
+    #[test]
+    fn a_duplicate_send_after_receiver_drop_reports_closed_and_clears_count() {
+        let (queue, receiver) = request_queue();
+        queue.send(request("a", None)).unwrap();
+        assert_eq!(queue.queued(), 1);
+        drop(receiver);
+        assert_eq!(queue.queued(), 0);
         assert!(queue.send(request("a", None)).is_err());
         assert_eq!(queue.queued(), 0);
     }

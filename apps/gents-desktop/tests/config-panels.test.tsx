@@ -1744,14 +1744,19 @@ describe("configuration panels", () => {
     expect(api.saveAgentConfig).not.toHaveBeenCalled();
   });
 
-  it("rejects a request worker count below one and saves a valid one", async () => {
+  it("rejects out-of-range request worker counts and saves a valid one", async () => {
     const { api, app } = harness();
     renderIn(app, <AgentsPanel deployment={deployment} agentDid="ops" />);
     expect(screen.getByPlaceholderText("Default (16)")).toBeInTheDocument();
     const user = await replace("Request workers", "0");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Enter a whole number of 1 or more.",
+      "Enter a whole number from 1 to 256.",
+    );
+    await replace("Request workers", "257");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a whole number from 1 to 256.",
     );
     expect(api.patchConfigComponents).not.toHaveBeenCalled();
     expect(api.saveAgentConfig).not.toHaveBeenCalled();
