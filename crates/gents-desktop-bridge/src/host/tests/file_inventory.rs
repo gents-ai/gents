@@ -12,7 +12,6 @@ use gents_protocol::file_inventory::{
 };
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::identity::NodeIdentity;
-use identity::Identity;
 use serde_json::{json, Value};
 use tokio::io::DuplexStream;
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
@@ -143,16 +142,13 @@ async fn inventory_requests_go_to_the_runtime_as_the_desktop_client() -> Result<
         .find(|request| request.url.path() == FILE_INVENTORY_OPERATOR_PATH)
         .unwrap();
     let authorization = request.headers.get("authorization").unwrap().to_str()?;
-    let token = identity::from_token(
-        authorization
-            .strip_prefix("Bearer ")
-            .context("missing bearer")?
-            .as_bytes(),
-    )?;
+    let bearer = authorization
+        .strip_prefix("Bearer ")
+        .context("missing bearer")?;
     let audience = reqwest::Url::parse(&server.uri())?.authority().to_owned();
-    identity::verify_auth_token(&token, &audience)?;
-    assert_eq!(token.did()?.as_str(), core.node_identity().did());
-    assert_ne!(token.did()?.as_str(), runtime.did());
+    let caller = identity::auth::verify_bearer(bearer, &[audience.as_str()])?;
+    assert_eq!(caller.did.as_str(), core.node_identity().did());
+    assert_ne!(caller.did.as_str(), runtime.did());
     drop(client);
     task.await??;
     core.shutdown().await?;
