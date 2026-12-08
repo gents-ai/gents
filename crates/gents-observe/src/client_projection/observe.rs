@@ -736,10 +736,14 @@ pub fn spawn_observer(
                             let rows = result.as_ref().map_or(0, ClientStore::row_count) as u64;
                             let settlement = settle_collection_reload(&store, &captured, read.clone(), result);
                             match settlement {
-                                CollectionSettlement::Published => metrics_for_task.docs_fetched.fetch_add(rows, Ordering::Relaxed),
-                                CollectionSettlement::Failed => metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed),
-                                CollectionSettlement::Superseded | CollectionSettlement::Deferred => 0,
-                            };
+                                CollectionSettlement::Published => {
+                                    metrics_for_task.docs_fetched.fetch_add(rows, Ordering::Relaxed);
+                                }
+                                CollectionSettlement::Failed => {
+                                    metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed);
+                                }
+                                CollectionSettlement::Superseded | CollectionSettlement::Deferred => {}
+                            }
                             queue.settle_collections(&node, settlement, read);
                             break 'settled;
                         }

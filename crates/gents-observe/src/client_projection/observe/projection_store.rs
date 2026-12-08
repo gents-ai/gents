@@ -6,7 +6,6 @@ use tokio::sync::watch;
 
 use crate::client_projection::query::{replace_partial_read, CollectionRoot, PartialRead};
 use crate::client_projection::store::{request_in_scope, ClientStore, SharedClientStore};
-use gents_protocol::session::SessionScope;
 
 #[derive(Debug, Default)]
 pub struct ObserverMetrics {
@@ -871,13 +870,10 @@ impl ObservedStore {
     }
 
     /// `ClientDataPublication.requestEvent` of a request or session change
-    /// that names its session scopes: it reaches the patches carrying one of
-    /// them (`ClientDataPublication.PatchStep.scopeEvent`).
-    pub fn observe_scope_event(&self, scopes: &BTreeSet<SessionScope>) -> u64 {
-        self.observe_patch_step(
-            PatchStep::ScopeEvent,
-            scopes.iter().map(|scope| scope.session_id.as_str()),
-        )
+    /// that names its sessions: it reaches the patches carrying one of them
+    /// (`ClientDataPublication.PatchStep.scopeEvent`).
+    pub fn observe_scope_event(&self, sessions: &[String]) -> u64 {
+        self.observe_patch_step(PatchStep::ScopeEvent, sessions.iter().map(String::as_str))
     }
 
     /// `ClientDataPublication.requestEvent` of a change of `root`: it reaches

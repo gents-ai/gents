@@ -1,5 +1,5 @@
 ---- MODULE ObserverCollectionReload ----
-\* lean: ClientDataPublication.reloadAcceptedSince, SessionRequestReload.derivesAlone, ObserverResync.requeue
+\* lean: ClientDataPublication.reloadAcceptedSince, SessionRequestReload.derivesAlone, ObserverResync.requeue, ObserverResync.retry
 \* crates: gents-observe, gents-cli
 \* models: ObserverResync.deliver, ObserverResync.start, ObserverResync.collectionStartable, ObserverResync.startCollections, ObserverResync.collectionSettlement, ObserverResync.settleCollections
 \* The desktop observer's partial reads beside its full node reloads
@@ -52,7 +52,9 @@
 \* `CollectionsFenced` FALSE lets a partial read publish through a moved
 \* fence, `PartialMovesFence` FALSE lets it publish without moving the fence,
 \* and `EventFence` TRUE makes a request event reject it, as it rejects a
-\* patch (`ClientDataPublication.accepts`).
+\* patch (`ClientDataPublication.accepts`). A full reload the fence rejects
+\* queues the read Lean `ObserverResync.retry` names for a superseded one,
+\* read from the generated table.
 \*
 \* Direct refresh. A user mutation reads the node once and publishes every
 \* part through the fence (`RefreshFenced`); a rejected refresh queues the
@@ -306,7 +308,7 @@ PublishFull ==
   /\ full = "read"
   /\ full' = "idle"
   /\ IF fullFenced /\ FullFenced
-       THEN /\ pending' = TRUE
+       THEN /\ pending' = (pending \/ retry("superseded") # "nothing")
             /\ outcome' = "rejected"
             /\ UNCHANGED <<shown, collFenced, refreshFenced>>
        ELSE /\ store' = fullRead

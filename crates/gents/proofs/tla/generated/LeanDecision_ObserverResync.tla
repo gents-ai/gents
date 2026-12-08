@@ -12,4 +12,14 @@ requeue_table ==
 requeue(settlement) ==
   requeue_table[<<settlement>>]
 
+\* Lean `ObserverResync.retry`.
+retry_table ==
+  ((<<"published">> :> "nothing"
+    @@ <<"superseded">> :> "now")
+   @@ (<<"transport_failed">> :> "backoff"
+       @@ <<"refused">> :> "nothing"))
+
+retry(settlement) ==
+  retry_table[<<settlement>>]
+
 ====

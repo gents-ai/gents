@@ -251,26 +251,6 @@ fn routed(
     Ok((change, Reread::Partial(read)))
 }
 
-/// The session scopes whose rows `read` replaces or patches.
-fn read_scopes(node_did: &str, read: &PartialRead) -> BTreeSet<SessionScope> {
-    let session = |session_id: &String| SessionScope {
-        node_did: node_did.to_owned(),
-        session_id: session_id.clone(),
-        requester_did: None,
-    };
-    let scopes = read
-        .scopes
-        .iter()
-        .chain(read.request_docs.values())
-        .cloned();
-    let goals = read
-        .goal_docs
-        .values()
-        .chain(&read.goal_sessions)
-        .map(session);
-    scopes.chain(goals).collect()
-}
-
 fn changed_rows<'a>(
     collection: &str,
     envelope: &'a serde_json::Value,
@@ -326,9 +306,9 @@ pub(super) fn deliver(
             for root in &read.roots {
                 store.observe_collection_event(*root);
             }
-            let scopes = read_scopes(store.node_did(), &read);
-            if !scopes.is_empty() {
-                store.observe_scope_event(&scopes);
+            let sessions = read.named_session_ids();
+            if !sessions.is_empty() {
+                store.observe_scope_event(&sessions);
             }
             store.request_partial_read(read);
         }
