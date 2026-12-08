@@ -329,6 +329,7 @@ pub(super) fn configure_external(
         Some(pins) => builder.with_vera_transition(
             config,
             defra_node::Mldsa65FinalityConfig {
+                scheme: vera_crypto::committee_scheme::CommitteeScheme::MlDsa65,
                 activation_commitment: pins.activation_commitment,
                 activation_epoch: pins.activation_epoch,
                 epoch_length: pins.epoch_length,
