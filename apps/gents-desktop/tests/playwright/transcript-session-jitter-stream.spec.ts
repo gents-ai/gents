@@ -82,6 +82,14 @@ import {
   WINDOW_MS,
 } from "../jitter-harness/thresholds";
 
+/* Opt-in: these are long measurement runs for the jitter harness, not
+   regression tests, so the normal Playwright suite skips them. run.sh and
+   run-matrix.sh set JITTER_RUN=1; to run this file directly, set it yourself. */
+test.skip(
+  process.env.JITTER_RUN !== "1",
+  "jitter harness measurement run, not a regression test: opt-in with JITTER_RUN=1 (run.sh sets it)",
+);
+
 type Position = "P1" | "P2" | "P3";
 type Variant = "none" | "a" | "b" | "c" | "d" | "e";
 

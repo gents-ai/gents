@@ -11,6 +11,8 @@ set -o pipefail
 
 cd "$(dirname "$0")/../.."
 APP_DIR="$PWD"
+# the jitter specs are opt-in; this runner is how they are asked for
+export JITTER_RUN=1
 
 if [ -n "${JITTER_HEADED:-}" ] || [ -n "${JITTER_TURN:-}" ]; then
   echo "JITTER_HEADED and JITTER_TURN are not supported by this runner. Unset them and run again." >&2
@@ -36,6 +38,7 @@ export JITTER_OUT
 mkdir -p "$JITTER_OUT/runs"
 export JITTER_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 echo "JITTER_OUT=$JITTER_OUT"
+echo "JITTER_RUN=$JITTER_RUN"
 echo "commit: $JITTER_COMMIT"
 echo "playwright: $(npx playwright --version)"
 

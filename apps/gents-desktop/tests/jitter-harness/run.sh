@@ -38,6 +38,8 @@ set -o pipefail
 
 cd "$(dirname "$0")/../.."
 APP_DIR="$PWD"
+# the jitter specs are opt-in; this runner is how they are asked for
+export JITTER_RUN=1
 
 MODE=run
 SUBSET=all
@@ -106,6 +108,7 @@ export JITTER_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 export JITTER_SEEDS="$SEEDS"
 export JITTER_REPEATS="$REPEATS"
 echo "JITTER_OUT=$JITTER_OUT"
+echo "JITTER_RUN=$JITTER_RUN"
 echo "commit: $JITTER_COMMIT"
 echo "playwright: $(npx playwright --version)"
 
