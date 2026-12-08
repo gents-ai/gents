@@ -58,29 +58,6 @@ enum ScopedTarget {
 }
 
 impl ScopedTarget {
-    fn session_scopes(&self, node_did: &str) -> BTreeSet<SessionScope> {
-        match self {
-            Self::SessionScopes(scopes) => scopes.clone(),
-            Self::RequestDocs(docs) => docs.values().cloned().collect(),
-            Self::GoalDocs(docs) => docs
-                .values()
-                .map(|session_id| SessionScope {
-                    node_did: node_did.to_owned(),
-                    session_id: session_id.clone(),
-                    requester_did: None,
-                })
-                .collect(),
-            Self::GoalSessions(sessions) => sessions
-                .iter()
-                .map(|session_id| SessionScope {
-                    node_did: node_did.to_owned(),
-                    session_id: session_id.clone(),
-                    requester_did: None,
-                })
-                .collect(),
-        }
-    }
-
     /// The partial read of the scopes or documents the change names.
     fn read(self) -> PartialRead {
         match self {
@@ -247,12 +224,21 @@ pub enum Reread {
 /// again, as `deliver` routes it.
 pub fn reread(node_did: &str, collection: &str, envelope: &serde_json::Value) -> Result<Reread> {
     let rows = changed_rows(collection, envelope)?;
+    routed(node_did, collection, rows).map(|(_, reread)| reread)
+}
+
+fn routed(
+    node_did: &str,
+    collection: &str,
+    rows: &[serde_json::Value],
+) -> Result<(Change, Reread)> {
     let root = CollectionRoot::of(collection);
     let target = scoped_target(node_did, collection, rows);
-    let read = match (route(Change::of(collection, root, target.as_ref())), target) {
-        (Delivery::InvalidateTranscript, _) => return Ok(Reread::Transcript),
-        (Delivery::InvalidateProvenance, _) => return Ok(Reread::Provenance),
-        (Delivery::Resync, _) => return Ok(Reread::Node),
+    let change = Change::of(collection, root, target.as_ref());
+    let read = match (route(change), target) {
+        (Delivery::InvalidateTranscript, _) => return Ok((change, Reread::Transcript)),
+        (Delivery::InvalidateProvenance, _) => return Ok((change, Reread::Provenance)),
+        (Delivery::Resync, _) => return Ok((change, Reread::Node)),
         (Delivery::ReloadCollection, _) => PartialRead {
             roots: root.into_iter().collect(),
             ..Default::default()
@@ -262,7 +248,27 @@ pub fn reread(node_did: &str, collection: &str, envelope: &serde_json::Value) ->
             anyhow::bail!("a scoped change names its target")
         }
     };
-    Ok(Reread::Partial(read))
+    Ok((change, Reread::Partial(read)))
+}
+
+/// The session scopes whose rows `read` replaces or patches.
+fn read_scopes(node_did: &str, read: &PartialRead) -> BTreeSet<SessionScope> {
+    let session = |session_id: &String| SessionScope {
+        node_did: node_did.to_owned(),
+        session_id: session_id.clone(),
+        requester_did: None,
+    };
+    let scopes = read
+        .scopes
+        .iter()
+        .chain(read.request_docs.values())
+        .cloned();
+    let goals = read
+        .goal_docs
+        .values()
+        .chain(&read.goal_sessions)
+        .map(session);
+    scopes.chain(goals).collect()
 }
 
 fn changed_rows<'a>(
@@ -300,11 +306,9 @@ pub(super) fn deliver(
     metrics
         .events_received
         .fetch_add(rows.len() as u64, Ordering::Relaxed);
-    let root = CollectionRoot::of(collection);
-    let target = scoped_target(store.node_did(), collection, rows);
-    let change = Change::of(collection, root, target.as_ref());
-    match route(change) {
-        Delivery::InvalidateTranscript => {
+    let (change, reread) = routed(store.node_did(), collection, rows)?;
+    match reread {
+        Reread::Transcript => {
             store.invalidate_projection(false);
             if change == Change::Transcript {
                 metrics
@@ -312,38 +316,23 @@ pub(super) fn deliver(
                     .fetch_add(1, Ordering::Relaxed);
             }
         }
-        Delivery::InvalidateProvenance => {
+        Reread::Provenance => {
             store.invalidate_projection(true);
             metrics
                 .transcript_invalidations
                 .fetch_add(1, Ordering::Relaxed);
         }
-        Delivery::ReloadCollection => {
-            let root = root.context("a collection change names its snapshot root")?;
-            store.observe_collection_event(root);
-            store.request_collection_reload(root);
-        }
-        Delivery::ReloadSessionScope => {
-            let Some(ScopedTarget::SessionScopes(scopes)) = target else {
-                anyhow::bail!("a session scope change names its session scope");
-            };
-            store.observe_scope_event(&scopes);
-            store.request_session_reload(scopes);
-        }
-        Delivery::ReloadRequestDocs => {
-            let target = target.context("a doc patch change names its target documents")?;
-            let scopes = target.session_scopes(store.node_did());
-            store.observe_scope_event(&scopes);
-            match target {
-                ScopedTarget::RequestDocs(docs) => store.request_request_doc_reload(docs),
-                ScopedTarget::GoalDocs(docs) => store.request_goal_doc_reload(docs),
-                ScopedTarget::GoalSessions(sessions) => store.request_goal_session_reload(sessions),
-                ScopedTarget::SessionScopes(_) => {
-                    anyhow::bail!("unexpected session scope target in request doc reload")
-                }
+        Reread::Partial(read) => {
+            for root in &read.roots {
+                store.observe_collection_event(*root);
             }
+            let scopes = read_scopes(store.node_did(), &read);
+            if !scopes.is_empty() {
+                store.observe_scope_event(&scopes);
+            }
+            store.request_partial_read(read);
         }
-        Delivery::Resync => {
+        Reread::Node => {
             store.observe_request_event();
             store.request_resync();
         }
