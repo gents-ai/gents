@@ -26,6 +26,8 @@ mod r4c_read_tool_output;
 mod script_composition;
 #[path = "session_history_discovery.rs"]
 mod session_history_discovery;
+#[path = "session_list_latest_request.rs"]
+mod session_list_latest_request;
 #[path = "sessions.rs"]
 mod sessions;
 #[path = "stream_processor.rs"]
