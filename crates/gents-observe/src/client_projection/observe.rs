@@ -53,13 +53,32 @@ impl Settlement {
 }
 
 /// `ObserverResync.CollectionSettlement` of a finished partial read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CollectionSettlement {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionSettlement {
     Published,
     Superseded,
     Failed,
     /// A session scope it read does not derive alone; the full load reads it.
     Deferred,
+}
+
+/// `ObserverResync.Requeue`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Requeue {
+    Nothing,
+    Parts,
+    Node,
+}
+
+/// `ObserverResync.requeue`.
+pub fn requeue(settlement: CollectionSettlement) -> Requeue {
+    match settlement {
+        CollectionSettlement::Published => Requeue::Nothing,
+        CollectionSettlement::Superseded => Requeue::Parts,
+        CollectionSettlement::Failed | CollectionSettlement::Deferred => Requeue::Node,
+    }
 }
 
 /// The loop's per-node `ObserverResync.Slot` fields other than `loading` and
@@ -231,15 +250,15 @@ impl Queue {
         settlement: CollectionSettlement,
         read: PartialRead,
     ) {
-        match settlement {
-            CollectionSettlement::Published => {}
-            CollectionSettlement::Superseded => {
+        match requeue(settlement) {
+            Requeue::Nothing => {}
+            Requeue::Parts => {
                 self.collections
                     .entry(node.to_owned())
                     .or_default()
                     .extend(read);
             }
-            CollectionSettlement::Failed | CollectionSettlement::Deferred => {
+            Requeue::Node => {
                 self.pending.insert(node.to_owned());
             }
         }
@@ -528,7 +547,7 @@ impl Loads {
 }
 
 /// Publishes a finished partial read (`ObserverResync.collectionSettlement`).
-fn settle_collection_reload(
+pub fn settle_collection_reload(
     store: &ObservedStore,
     captured: &projection_store::StoreReadFence,
     read: PartialRead,
@@ -788,6 +807,16 @@ pub fn spawn_observer(
         task,
         metrics,
         retries,
+    }
+}
+
+#[cfg(test)]
+mod conformance {
+    #[test]
+    fn requeue_matches_lean() {
+        gents_lean_vocab::families::observer_resync_requeue::replay(|i| {
+            super::requeue(i.settlement)
+        });
     }
 }
 
