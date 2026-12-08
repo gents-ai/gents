@@ -992,36 +992,6 @@ impl PluginExecutor {
                 bound.validate_invocation(&coordinate, &record.digest, &json_digest(&input))?;
             }
             let admitted = self.admit_async(record).await?;
-            if let Some(home) = self.home.as_deref() {
-                if let Some(bound) = &bound {
-                    let bound_path = bound.path().to_path_buf();
-                    let home_owned = home.to_path_buf();
-                    tokio::task::spawn_blocking(move || {
-                        allowed::reject_gents_home(
-                            &bound_path,
-                            &home_owned,
-                            &bound_path.display().to_string(),
-                        )
-                        .map_err(anyhow::Error::msg)
-                    })
-                    .await
-                    .context("plugin filesystem check task failed")??;
-                } else if !matches!(
-                    admitted.runner.manifold.fs,
-                    afterburner_core::manifold::FsAccess::None
-                ) {
-                    let manifold_check = admitted.runner.manifold.clone();
-                    let home_owned = home.to_path_buf();
-                    tokio::task::spawn_blocking(move || {
-                        gents_pack::plugin::check_fs_roots_outside_home(
-                            &manifold_check,
-                            &home_owned,
-                        )
-                    })
-                    .await
-                    .context("plugin filesystem check task failed")??;
-                }
-            }
             let budget = if record.declaration.imports_host_call() {
                 super::host_calls::budget_for_invocation(context, admitted.budget)
             } else { admitted.budget };
@@ -1074,6 +1044,36 @@ impl PluginExecutor {
                 calls.http.as_ref(),
                 calls.tools.is_some(),
             ));
+            if let Some(home) = self.home.as_deref() {
+                if let Some(bound) = &bound {
+                    let bound_path = bound.path().to_path_buf();
+                    let home_owned = home.to_path_buf();
+                    tokio::task::spawn_blocking(move || {
+                        allowed::reject_gents_home(
+                            &bound_path,
+                            &home_owned,
+                            &bound_path.display().to_string(),
+                        )
+                        .map_err(anyhow::Error::msg)
+                    })
+                    .await
+                    .context("plugin filesystem check task failed")??;
+                } else if !matches!(
+                    admitted.runner.manifold.fs,
+                    afterburner_core::manifold::FsAccess::None
+                ) {
+                    let manifold_check = admitted.runner.manifold.clone();
+                    let home_owned = home.to_path_buf();
+                    tokio::task::spawn_blocking(move || {
+                        gents_pack::plugin::check_fs_roots_outside_home(
+                            &manifold_check,
+                            &home_owned,
+                        )
+                    })
+                    .await
+                    .context("plugin filesystem check task failed")??;
+                }
+            }
             receipt.verdict = PluginExecutionVerdict::ExecutionError;
             let outcome = drive_with_calls(
                 &coordinate,

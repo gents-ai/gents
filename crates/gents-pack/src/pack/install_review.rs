@@ -372,6 +372,24 @@ impl VariableFields {
         Self(fields)
     }
 
+    /// A document's logical id as a review shows it: redacted when an install
+    /// variable set it.
+    pub fn shown_id<'a>(
+        &self,
+        collection: gents_store::collection::Collection,
+        id: &'a str,
+    ) -> &'a str {
+        let pointer = format!("/{}", collection.unique_field());
+        if self
+            .fields_of(collection, Some(id), &[id])
+            .contains(&pointer)
+        {
+            REDACTED
+        } else {
+            id
+        }
+    }
+
     /// The pointers set by variables in the document `id` of `collection`.
     /// A use whose document is unknown, or names none of `ids`, could be any
     /// document of its collection, so it applies to each.

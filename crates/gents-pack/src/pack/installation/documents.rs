@@ -1401,65 +1401,16 @@ async fn prepare_document_pack_install_inner(
         prepared_dependencies.push(prepared);
     }
     let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
-    let shipped: Vec<(String, &PackConfig)> = std::iter::once((coordinate.clone(), &config))
-        .chain(
-            prepared_dependencies
-                .iter()
-                .map(|dependency| (dependency.coordinate.clone(), &dependency.config)),
-        )
+    let graph: Vec<_> = std::iter::once((coordinate.as_str(), &manifest.metadata, &config))
+        .chain(prepared_dependencies.iter().map(|dependency| {
+            (
+                dependency.coordinate.as_str(),
+                &dependency.manifest.metadata,
+                &dependency.config,
+            )
+        }))
         .collect();
-    let deps_by_coord: BTreeMap<&str, &[String]> = std::iter::once((
-        coordinate.as_str(),
-        manifest.metadata.dependencies.as_slice(),
-    ))
-    .chain(prepared_dependencies.iter().map(|dependency| {
-        (
-            dependency.coordinate.as_str(),
-            dependency.manifest.metadata.dependencies.as_slice(),
-        )
-    }))
-    .collect();
-    let closure_for = |root_coord: &str| -> Vec<(String, &PackConfig)> {
-        let mut reachable = std::collections::BTreeSet::new();
-        let mut stack = vec![root_coord];
-        while let Some(next) = stack.pop() {
-            if !reachable.insert(next) {
-                continue;
-            }
-            if let Some(children) = deps_by_coord.get(next) {
-                for child in *children {
-                    stack.push(child.as_str());
-                }
-            }
-        }
-        shipped
-            .iter()
-            .filter(|(coord, _)| reachable.contains(coord.as_str()))
-            .cloned()
-            .collect()
-    };
-    for (pack_coord, pack_meta, pack_config) in
-        std::iter::once((coordinate.as_str(), &manifest.metadata, &config)).chain(
-            prepared_dependencies.iter().map(|dependency| {
-                (
-                    dependency.coordinate.as_str(),
-                    &dependency.manifest.metadata,
-                    &dependency.config,
-                )
-            }),
-        )
-    {
-        let closure = closure_for(pack_coord);
-        for tools in &pack_config.tools {
-            crate::pack::job_admission::pack_job_block_admissible(
-                tools,
-                pack_meta,
-                pack_coord,
-                &closure,
-                recorded_via,
-            )?;
-        }
-    }
+    crate::pack::job_admission::graph_job_blocks_admissible(&graph, recorded_via)?;
     let mut shipped_digests = BTreeMap::new();
     let pinned = std::iter::once(&config)
         .chain(
@@ -2063,6 +2014,17 @@ pub async fn install_prepared_document_graph_with_finality(
     (InstallReport, Vec<crate::plugin::store::InstalledPlugin>),
     (Box<PackChangeError>, bool),
 > {
+    crate::operations::pack::require_privileged_tools_grant(
+        &format!(
+            "{}/{}",
+            archive.manifest().metadata.namespace,
+            archive.manifest().name
+        ),
+        archive.digest(),
+        prepared,
+        consent,
+    )
+    .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
     let stages = document_graph_stages(archive, prepared, explicit)
         .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
     let (reports, plugins) = install_document_graph_with_finality(

@@ -279,37 +279,11 @@ const CHROME_BASE_ARGS: &[&str] = &[
 impl Browser {
     #[cfg(unix)]
     pub(super) async fn launch(path: &Path) -> Result<Self> {
-        use std::os::unix::io::{FromRawFd, IntoRawFd, OwnedFd};
+        use std::os::unix::io::{IntoRawFd, OwnedFd};
 
         fn make_pipe() -> Result<(OwnedFd, OwnedFd)> {
-            let mut fds = [0 as libc::c_int; 2];
-            #[cfg(target_os = "linux")]
-            {
-                // SAFETY: `fds` is a valid 2-element stack buffer for `pipe2`.
-                if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-                    return Err(std::io::Error::last_os_error()).context("creating DevTools pipe");
-                }
-                // SAFETY: `pipe2` succeeded and returned two newly opened file descriptors.
-                Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                // SAFETY: `fds` is a valid 2-element stack buffer for `pipe`.
-                if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-                    return Err(std::io::Error::last_os_error()).context("creating DevTools pipe");
-                }
-                // SAFETY: `pipe` succeeded and returned two newly opened file descriptors.
-                let (r, w) =
-                    unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-                for fd in [fds[0], fds[1]] {
-                    // SAFETY: `fd` is open and owned above.
-                    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-                        return Err(std::io::Error::last_os_error())
-                            .context("setting CLOEXEC on DevTools pipe");
-                    }
-                }
-                Ok((r, w))
-            }
+            let (reader, writer) = std::io::pipe().context("creating DevTools pipe")?;
+            Ok((OwnedFd::from(reader), OwnedFd::from(writer)))
         }
 
         let profile = tempfile::tempdir().context("creating the browser profile")?;

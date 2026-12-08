@@ -268,6 +268,50 @@ fn variable_document(
     Some(json!({"collection": collection.graphql_type(), "id": id}))
 }
 
+/// Adds the privileged `Tools` an install ships to its preview. `variables`
+/// holds each pack's install-variable preview; a `tools_id` a variable set is
+/// shown as the review shows that document's id, never by its value.
+fn review_privileged_tools(
+    preview: &mut serde_json::Value,
+    privileged: &[crate::operations::pack::PrivilegedToolsRequest],
+    unadmitted: &[crate::operations::pack::PrivilegedToolsRequest],
+    variables: &[serde_json::Value],
+) {
+    let shown_id = |entry: &crate::operations::pack::PrivilegedToolsRequest| {
+        let declaring = variables
+            .iter()
+            .find(|uses| uses["pack"] == entry.coordinate.as_str())
+            .map_or(&[][..], std::slice::from_ref);
+        install_review::VariableFields::of(declaring)
+            .shown_id(gents_store::collection::Collection::Tools, &entry.tools_id)
+            .to_owned()
+    };
+    if !unadmitted.is_empty() {
+        if !preview["authority"].is_array() {
+            preview["authority"] = json!([]);
+        }
+        if let Some(authority) = preview["authority"].as_array_mut() {
+            for entry in unadmitted {
+                authority.push(json!({
+                    "plugin": shown_id(entry),
+                    "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
+                }));
+            }
+        }
+    }
+    preview["privileged_tools"] = json!({
+        "tools": privileged
+            .iter()
+            .map(|entry| json!({
+                "coordinate": entry.coordinate,
+                "tools_id": shown_id(entry),
+                "fields": entry.fields,
+            }))
+            .collect::<Vec<_>>(),
+        "granted_with": "--grant-authority",
+    });
+}
+
 /// Refuses a first-time install whose `root_review` would grant agents reader
 /// on a published `WorkspaceRoot` without operator `--grant-authority` consent.
 pub async fn refuse_unapproved_root_readers(
@@ -622,30 +666,7 @@ pub async fn install_documents_pack_resolved_inner(
                 &prepared,
                 false,
             );
-            if !unadmitted.is_empty() {
-                if !preview["authority"].is_array() {
-                    preview["authority"] = json!([]);
-                }
-                if let Some(authority) = preview["authority"].as_array_mut() {
-                    for entry in &unadmitted {
-                        authority.push(json!({
-                            "plugin": entry.tools_id,
-                            "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
-                        }));
-                    }
-                }
-            }
-            preview["privileged_tools"] = json!({
-                "tools": privileged_tools
-                    .into_iter()
-                    .map(|entry| json!({
-                        "coordinate": entry.coordinate,
-                        "tools_id": entry.tools_id,
-                        "fields": entry.fields,
-                    }))
-                    .collect::<Vec<_>>(),
-                "granted_with": "--grant-authority",
-            });
+            review_privileged_tools(&mut preview, &privileged_tools, &unadmitted, &variables);
         }
         return Ok(preview);
     }
@@ -973,6 +994,53 @@ mod tests {
         assert!(!has_plugin_references(
             &json!({"tools": [{"integrations": {"plugins": []}}]})
         ));
+    }
+
+    #[test]
+    fn a_privileged_tools_preview_never_shows_a_variable_set_tools_id() {
+        let (_guard, dir) = crate::test_support::fixture_pack_copy("dependee_fixture", &json!({}));
+        let path = dir.join("pack_config.json");
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        config["tools"][0]["tools_id"] = json!("${API_TOKEN}");
+        std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+        let (bytes, _) = crate::pack::archive::pack_dir(&dir).unwrap();
+        let pack = ResolvedPack::received(
+            crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap(),
+            crate::pack::PackSource::Installed,
+        )
+        .unwrap();
+        let supplied = supplied_variables(&["API_TOKEN=sk-live-secret".to_owned()], &[]).unwrap();
+        let variables = [install_variable_preview(
+            &pack,
+            "did:key:zOwner",
+            &supplied,
+            &InstallEnvironment::default(),
+        )
+        .unwrap()];
+        let request = crate::operations::pack::PrivilegedToolsRequest {
+            coordinate: format!(
+                "{}/{}",
+                pack.manifest().metadata.namespace,
+                pack.manifest().name
+            ),
+            digest: pack.digest().to_owned(),
+            tools_id: "sk-live-secret".into(),
+            fields: vec!["built_ins.enable_schema_tool".into()],
+        };
+        let mut preview = json!({});
+        review_privileged_tools(
+            &mut preview,
+            std::slice::from_ref(&request),
+            std::slice::from_ref(&request),
+            &variables,
+        );
+        assert_eq!(preview["authority"][0]["plugin"], "[redacted]");
+        assert_eq!(
+            preview["privileged_tools"]["tools"][0]["tools_id"],
+            "[redacted]"
+        );
+        assert!(!preview.to_string().contains("sk-live-secret"), "{preview}");
     }
 
     /// A hosted install sends the installer's value of every name its

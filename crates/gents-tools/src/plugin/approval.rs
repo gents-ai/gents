@@ -183,11 +183,11 @@ impl<'a> Cleanup<'a> {
     }
 
     async fn finish(mut self) {
-        self.disarmed = true;
         let home = self.home.to_path_buf();
         let id = self.id.to_owned();
         let queue = self.queue;
         let _ = tokio::task::spawn_blocking(move || Self::remove_files(&home, &id, queue)).await;
+        self.disarmed = true;
     }
 }
 

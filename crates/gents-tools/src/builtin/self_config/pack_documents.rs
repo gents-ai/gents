@@ -48,10 +48,13 @@ impl PackInstaller {
         let prepared = packs
             .prepare_documents(args, distribution, &dependencies, provisioner.as_ref())
             .await?;
+        let drift = gents_pack::operations::pack::drift_policy(edited);
         let grants_guard = std::sync::Arc::new(PackGrantsGuard::new(
             self.core.held_grants().clone(),
             self.core.node_did().to_owned(),
-            &prepared,
+            drift,
+            std::iter::once(&prepared.config)
+                .chain(prepared.dependencies.iter().map(|dep| &dep.config)),
         )?);
         access
             .transact_readonly("self_config.pack_tools_grants", |txn| {
@@ -122,7 +125,7 @@ impl PackInstaller {
                 distribution,
                 &dependencies,
                 &prepared,
-                gents_pack::operations::pack::drift_policy(edited),
+                drift,
                 &gents_inference::resolved::ProviderProfilePolicy,
                 Some(grants_guard),
             )
@@ -244,22 +247,24 @@ fn schema_summary(schema: &impl serde::Serialize) -> anyhow::Result<Value> {
 /// Enforces `SelfConfig.keepsGrants` and `SelfConfig.reselectionKeepsGrants`
 /// over the effective pack graph (shipped `Tools`, `AgentContext`, and `Agent`
 /// rows across root + dependencies) inside the publication transaction.
-struct PackGrantsGuard {
+/// Under [`gents_pack::pack::DriftPolicy::Keep`] an existing live row may
+/// outlive the shipped one, so a selection is judged by the live row.
+pub(super) struct PackGrantsGuard {
     held_grants: ops::OperatorGrants,
     node_did: String,
+    drift: gents_pack::pack::DriftPolicy,
     shipped_tools: rapidhash::RapidHashMap<String, serde_json::Map<String, Value>>,
     shipped_contexts: rapidhash::RapidHashMap<String, Option<String>>,
     shipped_agents: Vec<(String, Option<String>)>,
 }
 
 impl PackGrantsGuard {
-    fn new(
+    pub(super) fn new<'a>(
         held_grants: ops::OperatorGrants,
         node_did: String,
-        prepared: &gents_pack::pack::PreparedDocumentPackInstall,
+        drift: gents_pack::pack::DriftPolicy,
+        configs: impl Iterator<Item = &'a gents_documents::PackConfig>,
     ) -> anyhow::Result<Self> {
-        let configs = std::iter::once(&prepared.config)
-            .chain(prepared.dependencies.iter().map(|dep| &dep.config));
         let mut shipped_tools = rapidhash::RapidHashMap::default();
         let mut shipped_contexts = rapidhash::RapidHashMap::default();
         let mut shipped_agents = Vec::new();
@@ -291,6 +296,7 @@ impl PackGrantsGuard {
         Ok(Self {
             held_grants,
             node_did,
+            drift,
             shipped_tools,
             shipped_contexts,
             shipped_agents,
@@ -318,11 +324,16 @@ impl PackGrantsGuard {
         let Some(id) = tools_id.filter(|id| !id.is_empty()) else {
             return Ok(None);
         };
-        if let Some(shipped) = self.shipped_tools.get(id) {
-            return Ok(Some(shipped.clone()));
+        let shipped = self.shipped_tools.get(id);
+        if shipped.is_none() || self.drift == gents_pack::pack::DriftPolicy::Keep {
+            let live = self
+                .read_doc_in_txn(txn, gents_store::collection::Collection::Tools, id)
+                .await?;
+            if live.is_some() {
+                return Ok(live);
+            }
         }
-        self.read_doc_in_txn(txn, gents_store::collection::Collection::Tools, id)
-            .await
+        Ok(shipped.cloned())
     }
 
     async fn stored_context_tools_in_txn(
@@ -360,22 +371,26 @@ impl PackGrantsGuard {
         let Some(id) = context_id.filter(|id| !id.is_empty()) else {
             return Ok(None);
         };
-        let tools_id = if let Some(shipped_tid) = self.shipped_contexts.get(id) {
-            shipped_tid.clone()
-        } else {
+        let shipped = self.shipped_contexts.get(id);
+        let live = if shipped.is_none() || self.drift == gents_pack::pack::DriftPolicy::Keep {
             self.read_doc_in_txn(txn, gents_store::collection::Collection::AgentContext, id)
                 .await?
-                .and_then(|ctx| {
-                    ctx.get("tools_id")
-                        .and_then(Value::as_str)
-                        .filter(|tid| !tid.is_empty())
-                        .map(ToOwned::to_owned)
-                })
+        } else {
+            None
+        };
+        let tools_id = match (live, shipped) {
+            (Some(context), _) => context
+                .get("tools_id")
+                .and_then(Value::as_str)
+                .filter(|tid| !tid.is_empty())
+                .map(ToOwned::to_owned),
+            (None, Some(shipped)) => shipped.clone(),
+            (None, None) => None,
         };
         self.effective_tools_in_txn(txn, tools_id.as_deref()).await
     }
 
-    async fn check_in_txn(
+    pub(super) async fn check_in_txn(
         &self,
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     ) -> anyhow::Result<()> {
