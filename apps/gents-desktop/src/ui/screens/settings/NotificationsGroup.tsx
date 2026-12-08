@@ -64,15 +64,18 @@ export function NotificationsGroup() {
   );
 }
 
-/* the latest read or answer wins over one that settles after it */
+/* null until the first read settles; "unread" when the system wouldn't say.
+   The latest read or answer wins over one that settles after it. */
+type ShownPermission = NotifyPermission | "unread" | null;
+
 function useNotifyPermission() {
-  const [permission, setPermission] = useState<NotifyPermission | null>(null);
+  const [permission, setPermission] = useState<ShownPermission>(null);
   const reading = useRef(0);
   const settle = useCallback((answer: Promise<NotifyPermission>) => {
     const request = ++reading.current;
     void answer.then(
       (now) => request === reading.current && setPermission(now),
-      () => request === reading.current && setPermission(null),
+      () => request === reading.current && setPermission("unread"),
     );
   }, []);
   useEffect(() => {
@@ -147,7 +150,7 @@ function AppNotifications({
   permission,
   onTurnOn,
 }: {
-  permission: NotifyPermission | null;
+  permission: ShownPermission;
   onTurnOn: () => void;
 }) {
   const kinds = useNotifyKinds();
@@ -171,7 +174,11 @@ function AppNotifications({
             ? (settingsError ?? SYSTEM_BLOCKED)
             : permission === "default"
               ? "Turn on to get the system's notifications when a session finishes or needs you."
-              : "The app tells you about your sessions through the system's notifications, and stays quiet about the session on screen."
+              : permission === "granted"
+                ? "The app tells you about your sessions through the system's notifications, and stays quiet about the session on screen."
+                : permission === "unread"
+                  ? "The app couldn't read the system's notification settings, so it can't tell you anything yet."
+                  : "Checking the system's notification settings…"
         }
       >
         {permission === "default" && (

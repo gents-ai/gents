@@ -506,6 +506,20 @@ describe("the notification settings", () => {
     expect(show).toHaveBeenCalledTimes(2);
   });
 
+  it("say they couldn't read the system's settings, not that notifications are on", async () => {
+    const { NotificationsGroup } =
+      await import("../src/ui/screens/settings/NotificationsGroup");
+    vi.spyOn(notifyPlatform, "permission").mockRejectedValue(new Error("not allowed"));
+    render(<NotificationsGroup />);
+    expect(
+      await screen.findByText(/couldn't read the system's notification settings/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/tells you about your sessions/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Send a test notification" }),
+    ).toBeDisabled();
+  });
+
   it("never ask the system by being shown, only when the person presses Turn on", async () => {
     const { NotificationsGroup } =
       await import("../src/ui/screens/settings/NotificationsGroup");
