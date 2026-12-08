@@ -33,7 +33,7 @@ async fn generated_startup_demotions_release_only_durable_current_obligations() 
                 .await
                 .unwrap();
         }
-        let (dispatcher, _requests) = mpsc::channel(1);
+        let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
         runtime_status
             .readiness()
             .publish_snapshot(&ActiveRuntimeSnapshot {
@@ -60,7 +60,6 @@ async fn generated_startup_demotions_release_only_durable_current_obligations() 
                     ),
                 )]),
                 agent_executor_capacities: RapidHashMap::new(),
-                agent_executor_queue_capacities: RapidHashMap::new(),
             })
             .await
             .unwrap();

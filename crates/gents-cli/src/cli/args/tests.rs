@@ -487,3 +487,27 @@ fn init_rejects_invalid_or_conflicting_external_vera_flags() {
         );
     }
 }
+
+#[test]
+fn agent_set_request_workers_must_be_in_the_valid_range() {
+    let parse = |workers: &str| {
+        Cli::try_parse_from([
+            "gents",
+            "config",
+            "agent",
+            "set",
+            "--graphql",
+            "http://127.0.0.1:1",
+            "--node-did",
+            "did:key:node",
+            "--inference-profile-id",
+            "profile",
+            "--request-workers",
+            workers,
+        ])
+    };
+    assert!(parse("1").is_ok());
+    assert!(parse("256").is_ok());
+    assert!(parse("0").is_err());
+    assert!(parse("257").is_err());
+}

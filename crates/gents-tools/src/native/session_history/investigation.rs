@@ -44,6 +44,7 @@ pub async fn load_session_investigation(
     let response = access
         .execute_read(&session_investigation_calls_query(
             node_did,
+            session_id,
             &request_doc_ids,
         ))
         .await?;
@@ -190,13 +191,15 @@ pub(super) fn session_investigation_scoped_query(
 
 pub(super) fn session_investigation_calls_query(
     node_did: &str,
+    session_id: &str,
     request_doc_ids: &[String],
 ) -> String {
-    session_investigation_calls_scoped_query(node_did, request_doc_ids, None)
+    session_investigation_calls_scoped_query(node_did, session_id, request_doc_ids, None)
 }
 
 pub(super) fn session_investigation_calls_scoped_query(
     node_did: &str,
+    session_id: &str,
     request_doc_ids: &[String],
     requester: Option<Option<&str>>,
 ) -> String {
@@ -211,18 +214,18 @@ pub(super) fn session_investigation_calls_scoped_query(
         })
         .unwrap_or_default();
     let node_did = escape_graphql_string(node_did);
-    let request_doc_ids = quoted_graphql_list(request_doc_ids);
-    format!(
-        r#"{{
-            InferenceCall(
-                filter: {{ _and: [
-                    {{ node_did: {{ _eq: "{node_did}" }} }},
-                    {{ request_doc_id: {{ _in: [{request_doc_ids}] }} }}
-                ] }},
-                order: {{ queued_at: ASC }}
-            ) {{
-                {INFERENCE_DETAIL_FIELDS}
-            }}
+    let mut call_request_ids = request_doc_ids.to_vec();
+    let import_coord = format!("import:{session_id}");
+    if !call_request_ids.contains(&import_coord) {
+        call_request_ids.push(import_coord);
+    }
+    let call_request_doc_ids = quoted_graphql_list(&call_request_ids);
+    let child_requests_selection = if request_doc_ids.is_empty() {
+        String::new()
+    } else {
+        let request_doc_ids = quoted_graphql_list(request_doc_ids);
+        format!(
+            r#"
             AgentRequest(
                 filter: {{ {child_scope} purpose: {{ _eq: "normal" }}, caused_by_parent_request_doc_id: {{ _in: [{request_doc_ids}] }} }},
                 order: {{ created_at: ASC }}
@@ -231,7 +234,20 @@ pub(super) fn session_investigation_calls_scoped_query(
                 request_id
                 session_id
                 created_at
-            }}
+            }}"#
+        )
+    };
+    format!(
+        r#"{{
+            InferenceCall(
+                filter: {{ _and: [
+                    {{ node_did: {{ _eq: "{node_did}" }} }},
+                    {{ request_doc_id: {{ _in: [{call_request_doc_ids}] }} }}
+                ] }},
+                order: {{ queued_at: ASC }}
+            ) {{
+                {INFERENCE_DETAIL_FIELDS}
+            }}{child_requests_selection}
         }}"#
     )
 }
@@ -315,8 +331,14 @@ pub(super) fn build_session_investigation(
             .saturating_add(call.latency_ms.unwrap_or_default().max(0));
     }
 
-    let token_usage = aggregate_inference_usage(&calls.inference_calls)?;
-    let latest_context = latest_context_from_detail_rows(&calls.inference_calls)?;
+    let active_calls: Vec<_> = calls
+        .inference_calls
+        .iter()
+        .filter(|row| row.call_state.as_deref() != Some("superseded"))
+        .cloned()
+        .collect();
+    let token_usage = aggregate_inference_usage(&active_calls)?;
+    let latest_context = latest_context_from_detail_rows(&active_calls)?;
     let mut compactions = envelope
         .compactions
         .into_iter()

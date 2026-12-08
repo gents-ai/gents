@@ -483,6 +483,7 @@ impl LiveUser {
             inference_profile_id: spec.inference_profile_id.to_string(),
             enabled: true,
             tags: Vec::new(),
+            request_workers: None,
             created_at: Some(crate::support::agent_requests::canonical_now()),
         };
         let mut documents = vec![

@@ -2,6 +2,7 @@ pub mod callback;
 pub mod engine;
 pub mod event_delivery;
 pub mod lifecycle_hooks;
+pub mod request_queue;
 pub mod runtime_snapshot;
 pub mod snapshot_observer;
 pub mod task_run;

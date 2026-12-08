@@ -66,6 +66,16 @@ pub const DOCUMENT_MISSING_OR_DENIED: &str =
 /// the caller lacks follows it.
 pub const NODE_ACCESS_REFUSED: &str = "not authorized to perform operation";
 
+/// Whether one GraphQL error message is the node refusing the whole
+/// operation to its caller on node access control.
+///
+/// External premise: DefraDB answers that refusal, as Go does, with HTTP 200
+/// and a GraphQL error whose message starts with [`NODE_ACCESS_REFUSED`] and
+/// which carries no structured code.
+pub fn is_node_access_refusal_message(message: &str) -> bool {
+    message.starts_with(NODE_ACCESS_REFUSED)
+}
+
 impl GraphqlFailure {
     pub fn new(operation: impl Into<String>, errors: Value) -> Self {
         let codes = || {
@@ -128,14 +138,10 @@ impl GraphqlFailure {
 
     /// Whether the node refused the whole operation to this caller on node
     /// access control, before reading any document.
-    ///
-    /// External premise: DefraDB answers that refusal, as Go does, with HTTP
-    /// 200 and a GraphQL error whose message starts with
-    /// [`NODE_ACCESS_REFUSED`] and which carries no structured code.
     pub fn is_node_access_refusal(&self) -> bool {
         self.error_messages()
-            .iter()
-            .any(|message| message.starts_with(NODE_ACCESS_REFUSED))
+            .into_iter()
+            .any(is_node_access_refusal_message)
     }
 
     pub fn error_messages(&self) -> Vec<&str> {

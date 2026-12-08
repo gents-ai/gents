@@ -1330,8 +1330,8 @@ impl TitleFixture {
         include_agents: bool,
     ) -> (
         AgentDaemon<ScriptedProvider>,
-        tokio::sync::mpsc::Sender<AgentRequest>,
-        tokio::sync::mpsc::Receiver<AgentRequest>,
+        gents_automation::triggers::request_queue::RequestQueue,
+        gents_automation::triggers::request_queue::RequestReceiver,
         Arc<ActiveRuntimeSnapshot>,
         RuntimeStatusHandle,
         RuntimeStatusOwner,
@@ -1357,7 +1357,7 @@ impl TitleFixture {
             .register_slot(&self.agent_config.agent_did, 1)
             .await
             .unwrap();
-        let (dispatch, receiver) = tokio::sync::mpsc::channel(8);
+        let (dispatch, receiver) = gents_automation::triggers::request_queue::request_queue();
         let snapshot = Arc::new(ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
             placement_bodies: Default::default(),
@@ -1396,7 +1396,6 @@ impl TitleFixture {
                 ),
             )]),
             agent_executor_capacities: Default::default(),
-            agent_executor_queue_capacities: Default::default(),
         });
         status
             .readiness()
@@ -2299,7 +2298,7 @@ async fn start_owned_title_daemon(
     fixture: &TitleFixture,
     provider: ScriptedProvider,
 ) -> (
-    tokio::sync::mpsc::Sender<AgentRequest>,
+    gents_automation::triggers::request_queue::RequestQueue,
     watch::Sender<bool>,
     tokio::task::JoinHandle<anyhow::Result<()>>,
     RuntimeStatusOwner,
@@ -2432,7 +2431,7 @@ async fn owned_title_shutdown_drains_buffered_reasoning_before_join() {
     let calls = provider.clone();
     let (dispatch, shutdown, daemon, status_owner) =
         start_owned_title_daemon(&fixture, provider).await;
-    dispatch.send(fixture.title.clone()).await.unwrap();
+    dispatch.send(fixture.title.clone()).unwrap();
     advance_to_buffered_second_chunk(&fixture, &before_second, &third_poll).await;
     assert_eq!(
         fixture.terminal_row().await.0,
@@ -2529,7 +2528,7 @@ async fn owned_title_shutdown_reports_fenced_partial_without_terminalizing() {
     let calls = provider.clone();
     let (dispatch, shutdown, daemon, status_owner) =
         start_owned_title_daemon(&fixture, provider).await;
-    dispatch.send(fixture.title.clone()).await.unwrap();
+    dispatch.send(fixture.title.clone()).unwrap();
     advance_to_buffered_second_chunk(&fixture, &before_second, &third_poll).await;
     let (before, before_messages) = fixture.output_rows().await;
     assert_eq!(before_messages, 0);

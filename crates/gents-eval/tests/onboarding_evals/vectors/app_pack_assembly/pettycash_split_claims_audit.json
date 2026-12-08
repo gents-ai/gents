@@ -785,8 +785,8 @@
           },
           "files": {
             "pack_files": {
-              "packs/cash-audit/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"cash_audit\",\n  \"namespace\": \"ourfinance\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Our own additions.\",\n  \"authors\": [\n    \"ourfinance\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
-              "packs/cash-audit/pack_config.json": "{\n  \"node\": {}\n}\n",
+              "packs/cash-audit/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"cash_audit\",\n  \"namespace\": \"ourfinance\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Our own additions.\",\n  \"authors\": [\n    \"ourfinance\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"config\": \"pack_config.json\",\n  \"assets\": [\n    \"README.md\",\n    \"pack_config.json\"\n  ]\n}\n",
+              "packs/cash-audit/pack_config.json": "{}\n",
               "packs/cash-audit/README.md": "# Our additions\n\n## Usage\n\nInstall it.\n"
             }
           }

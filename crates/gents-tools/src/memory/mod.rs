@@ -36,7 +36,7 @@ mod query;
 
 pub use experience::{fold, lands_on, merge_admitted, normalize, recall, resolve, MergeDecision};
 pub(crate) use experience_write::{stage_attempt_in_txn, AttemptContext};
-pub use facts::{inject, inject_with_experience_budget, merge_context, RecallSetting};
+pub use facts::{inject, merge_context, RecallSetting};
 
 pub const MEMORY_COLLECTION: &str = gents_protocol::schemas::AGENT_MEMORY_NAME;
 
@@ -747,7 +747,11 @@ impl Tool for MemoryTool {
                     .as_deref()
                     .ok_or_else(|| MemoryError::refused("search requires query"))?;
                 let outcome = store
-                    .search(query, args.limit.unwrap_or(facts::DEFAULT_TOP_K))
+                    .search(
+                        query,
+                        args.limit
+                            .unwrap_or(gents_documents::tool_limits::DEFAULT_MEMORY_TOP_K),
+                    )
                     .await?;
                 json!({"ranking": outcome.ranking, "hits": outcome.hits})
             }
@@ -759,7 +763,7 @@ impl Tool for MemoryTool {
                 json!({"forgotten": store.forget(key).await?})
             }
             "list" => {
-                json!({"hits": store.list(args.limit.unwrap_or(facts::DEFAULT_TOP_K)).await?})
+                json!({"hits": store.list(args.limit.unwrap_or(gents_documents::tool_limits::DEFAULT_MEMORY_TOP_K)).await?})
             }
             "ingest" => {
                 let (session_id, session_doc_id) = store

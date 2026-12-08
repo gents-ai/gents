@@ -253,7 +253,7 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
             .and_then(Value::as_bool),
         None
     );
-    let preset: Value = serde_json::from_str(gents_protocol::ENGINEER_SELF_CONFIG_JSON)?;
+    let preset: Value = serde_json::from_str(gents_core_packs::engineer_self_config_json())?;
     for (field, expected) in preset.as_object().context("preset object")? {
         assert_eq!(
             tools.pointer(&format!("/self_config/{field}")),

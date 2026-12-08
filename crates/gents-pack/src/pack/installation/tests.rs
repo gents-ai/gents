@@ -3729,13 +3729,13 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
     let reached = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
     let completed = Arc::new(tokio::sync::Notify::new());
-    *super::documents::INSTALLATION_PAUSE.lock().unwrap() =
-        Some(super::documents::InstallationPause {
-            coordinate: "acme/cancelled_caller".into(),
-            reached: reached.clone(),
-            release: release.clone(),
-            completed: completed.clone(),
-        });
+    super::documents::InstallationPause {
+        coordinate: "acme/cancelled_caller".into(),
+        reached: reached.clone(),
+        release: release.clone(),
+        completed: completed.clone(),
+    }
+    .arm();
     let home_path = home.path().to_owned();
     let child_access = access.clone();
     let caller = tokio::spawn(async move {
@@ -3778,6 +3778,115 @@ async fn cancelling_pack_install_caller_does_not_cancel_owned_commit() {
             .is_some()
     );
     node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn cancelling_pack_documents_caller_does_not_restore_owned_plugin_commit() {
+    let home = tempfile::tempdir().unwrap();
+    let (node, access) = dependency_fixture().await;
+    let manifest = plugin_pack_manifest("cancelled_documents_caller", "documents", &["web_search"]);
+    let bytes = crate::plugin::test_fixtures::build_plugin_afb(
+        &crate::plugin::test_fixtures::constant_output_wat(br#"{"ok":true}"#),
+    );
+    let expected = format!(
+        "sha256:{}",
+        crate::plugin::store::content_digest_hex(&bytes)
+    );
+    let config: PackConfig = serde_json::from_value(json!({})).unwrap();
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let completed = Arc::new(tokio::sync::Notify::new());
+    super::documents::InstallationPause {
+        coordinate: "acme/cancelled_documents_caller".into(),
+        reached: reached.clone(),
+        release: release.clone(),
+        completed: completed.clone(),
+    }
+    .arm();
+    let home_path = home.path().to_owned();
+    let child_access = access.clone();
+    let caller = tokio::spawn(async move {
+        let pack = PackIdentity::new(&manifest, format!("sha256:{}", "4".repeat(64)), Vec::new());
+        crate::pack::install_pack_documents_with_plugins(
+            &crate::pack::InstallTarget {
+                access: &child_access,
+                owner: OWNER,
+                plugin_home: Some(&crate::plugin::store::StoreWriter::Offline(home_path)),
+            },
+            &pack,
+            &config,
+            crate::pack::ShippedPlugins {
+                manifest: &manifest,
+                assets: BTreeMap::from([("plugins/web_search.afb".to_owned(), bytes)]),
+                bindings: &crate::pack::PackInferenceBindings::new(),
+                variables: BTreeMap::new(),
+                consent: false,
+                held_user: None,
+            },
+            DocumentGraphPolicy {
+                drift: DriftPolicy::Refuse,
+                profiles: &gents_inference::resolved::ProviderProfilePolicy,
+            },
+        )
+        .await
+    });
+    reached.notified().await;
+    caller.abort();
+    assert!(caller.await.unwrap_err().is_cancelled());
+    release.notify_one();
+    completed.notified().await;
+    assert_eq!(
+        crate::plugin::store::read_record(home.path(), "acme", "web_search")
+            .unwrap()
+            .digest,
+        expected
+    );
+    let installed = super::read_installed_pack(&access, OWNER, "acme/cancelled_documents_caller")
+        .await
+        .unwrap()
+        .expect("the owned task committed the pack's record");
+    assert_eq!(installed.digest, format!("sha256:{}", "4".repeat(64)));
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn staging_returns_plugin_records_as_their_slots_were_bound() {
+    let home = tempfile::tempdir().unwrap();
+    let mut manifest = plugin_pack_manifest("bound_stage", "plugins", &["web_search"]);
+    manifest.metadata.plugins[0].model_slot = Some("helper".to_owned());
+    let bytes = tokio::task::spawn_blocking(|| {
+        crate::plugin::test_fixtures::build_plugin_afb(
+            &crate::plugin::test_fixtures::constant_output_wat(br#"{"ok":true}"#),
+        )
+    })
+    .await
+    .unwrap();
+    let stage = crate::plugin::install::stage_pack_graph(
+        &crate::plugin::store::StoreWriter::Offline(home.path().to_owned()),
+        vec![crate::plugin::install::PluginStageInput {
+            manifest,
+            digest: format!("sha256:{}", "5".repeat(64)),
+            assets: BTreeMap::from([("plugins/web_search.afb".to_owned(), bytes)]),
+            bindings: BTreeMap::from([("helper".to_owned(), "profile".to_owned())]),
+            variables: BTreeMap::new(),
+        }],
+        false,
+        OWNER,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        stage.installed[0].model_binding,
+        Some(crate::plugin::model_binding::ModelBinding {
+            node_did: OWNER.to_owned(),
+            profile_id: "profile".to_owned(),
+        })
+    );
+    assert_eq!(
+        stage.installed,
+        [crate::plugin::store::read_record(home.path(), "acme", "web_search").unwrap()]
+    );
+    stage.finish(true).await.unwrap();
 }
 
 #[tokio::test]
@@ -4041,13 +4150,13 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
     let reached = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
     let completed = Arc::new(tokio::sync::Notify::new());
-    *super::documents::INSTALLATION_PAUSE.lock().unwrap() =
-        Some(super::documents::InstallationPause {
-            coordinate: "acme/installed_pin".into(),
-            reached: reached.clone(),
-            release: release.clone(),
-            completed,
-        });
+    super::documents::InstallationPause {
+        coordinate: "acme/installed_pin".into(),
+        reached: reached.clone(),
+        release: release.clone(),
+        completed,
+    }
+    .arm();
     let access_for_install = access.clone();
     let home_for_install = home.path().to_owned();
     let install_owner = owner.clone();

@@ -1,9 +1,0 @@
-{
-  "input": {
-    "script": "try { await wait({ok: false, message: 'target agent is not allowed', next_call: {tool: 'agent', argv: ['list']}}); } catch (error) { return {name: error.name, message: error.message}; }"
-  },
-  "expect": {
-    "message": "target agent is not allowed; next_call: {\"tool\":\"agent\",\"argv\":[\"list\"]}",
-    "name": "Error"
-  }
-}

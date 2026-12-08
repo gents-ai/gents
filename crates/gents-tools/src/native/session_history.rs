@@ -392,6 +392,8 @@ struct InferenceDetailRow {
     #[serde(default)]
     call_kind: Option<String>,
     #[serde(default)]
+    call_state: Option<String>,
+    #[serde(default)]
     request_id: String,
     #[serde(default)]
     call_id: String,

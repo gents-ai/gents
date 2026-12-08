@@ -45,6 +45,18 @@ pub(crate) fn load_pack(source: &CellSource, owner: &str) -> Result<LoadedPack> 
             .get(path)
             .with_context(|| format!("pack has no asset {path:?}"))
     };
+    for plugin in &manifest.metadata.plugins {
+        anyhow::ensure!(
+            present.contains_key(&plugin.artifact),
+            "plugin {}/{} declares the artifact {:?}, which {} does not hold; build the pack's \
+             plugins (`gents config pack build`), or name the pack by coordinate or \
+             `.pack` archive, which carries them",
+            manifest.metadata.namespace,
+            plugin.name,
+            plugin.artifact,
+            root.display()
+        );
+    }
     let digest = digest_declared_assets(&manifest, |path| asset(path).map(Vec::as_slice))?;
     let config = gents_pack::pack::load_pack_authoring_config(
         &manifest,
@@ -113,6 +125,10 @@ pub(super) async fn validate_cell(
     let pack = load_pack(&cell.source, &request.owner)
         .map_err(|error| refused(format!("cell {:?} pack: {error:#}", cell.cell_id)))?;
 
+    let pack = admit_plugins(pack, isolation)
+        .await
+        .map_err(|error| refused(format!("cell {:?} pack: {error:#}", cell.cell_id)))?;
+
     if pack.authored.agent(&cell.agent_slot).is_none() {
         return Err(refused(format!(
             "cell {:?} pack has no agent {:?}",
@@ -147,6 +163,80 @@ pub(super) async fn validate_cell(
         },
         pack,
     ))
+}
+
+/// The values a trial installs a subject pack's plugins with: each install
+/// variable their grants name, read as the pack's documents read theirs.
+pub(crate) fn plugin_variables(manifest: &PackManifest) -> BTreeMap<String, Option<String>> {
+    manifest
+        .metadata
+        .plugins
+        .iter()
+        .flat_map(gents_pack::plugin::authority::plugin_variable_names)
+        .map(|name| {
+            let value = eval_pack_env_var(&name);
+            (name, value)
+        })
+        .collect()
+}
+
+/// Under [`Isolation::Embedded`] a subject's plugin may hold only its sandbox
+/// and the limits it declares: an embedded trial shares this host, so standing
+/// files, the network, the environment, subprocesses and a native service
+/// would be this host's. Elsewhere the container or process is the boundary
+/// and a plugin is granted what it declares. Freezing, resuming and installing
+/// a trial all go through here, as they do for [`refuse_host_bash`].
+pub(crate) fn refuse_plugin_host_reach(
+    manifest: &PackManifest,
+    isolation: Isolation,
+) -> Result<()> {
+    if isolation != Isolation::Embedded {
+        return Ok(());
+    }
+    let variables = plugin_variables(manifest);
+    for plugin in &manifest.metadata.plugins {
+        if let Some(reach) = gents_pack::plugin::authority::host_reach(plugin, &variables)? {
+            anyhow::bail!(
+                "plugin {}/{} is granted {reach}; an embedded trial shares this host, so a \
+                 subject's plugins may hold only their sandbox and its limits. Such a plugin is \
+                 for containerized runs only: launch the run inside a container with \
+                 --allow-host-bash (GENTS_EVAL_ALLOW_HOST_BASH=1)",
+                manifest.metadata.namespace,
+                plugin.name
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a pack whose plugins `isolation` cannot hold
+/// ([`refuse_plugin_host_reach`]) or whose plugin artifact the plugin runtime
+/// does not admit with the variables a trial installs it with, which a trial
+/// would otherwise meet as a subject that cannot start.
+pub(super) async fn admit_plugins(pack: LoadedPack, isolation: Isolation) -> Result<LoadedPack> {
+    if pack.manifest.metadata.plugins.is_empty() {
+        return Ok(pack);
+    }
+    refuse_plugin_host_reach(&pack.manifest, isolation)?;
+    tokio::task::spawn_blocking(move || {
+        let variables = plugin_variables(&pack.manifest);
+        for plugin in &pack.manifest.metadata.plugins {
+            let artifact = pack
+                .files
+                .get(&plugin.artifact)
+                .with_context(|| format!("pack has no asset {:?}", plugin.artifact))?;
+            gents_pack::plugin::install::admit_with_variables(artifact, plugin, &variables)
+                .with_context(|| {
+                    format!(
+                        "plugin {}/{} artifact {:?} is not a plugin this runtime admits; rebuild \
+                         the pack's plugins (`gents config pack build`)",
+                        pack.manifest.metadata.namespace, plugin.name, plugin.artifact
+                    )
+                })?;
+        }
+        Ok(pack)
+    })
+    .await?
 }
 
 /// Under [`Isolation::Embedded`] the only host bash mode a pack may grant is

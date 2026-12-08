@@ -688,6 +688,10 @@ pub(crate) fn agent_config_from_documents(
         max_invalid_tool_calls,
         repeated_tool_failure_limit,
         max_request_retries,
+        request_workers: agent_config
+            .request_workers
+            .filter(|&workers| gents_documents::request_workers_valid(workers))
+            .and_then(|workers| usize::try_from(workers).ok()),
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),

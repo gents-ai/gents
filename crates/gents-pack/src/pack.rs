@@ -59,8 +59,8 @@ pub use home_install::{
 pub use inference::{
     bind_pack_install_config, inference_profile_options, inspect_pack_inference_bindings,
     install_pack_documents, install_pack_documents_with_expectations,
-    preview_pack_inference_bindings, PackInferenceBindingPreview, PackInferenceProfileOption,
-    SlotBindingError,
+    install_pack_documents_with_plugins, preview_pack_inference_bindings,
+    PackInferenceBindingPreview, PackInferenceProfileOption, ShippedPlugins, SlotBindingError,
 };
 pub(crate) use inference::{
     inspect_pack_inference_bindings_with_node_binding,

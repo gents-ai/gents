@@ -17,6 +17,7 @@ use crate::runner::embedded::executor::tests::{
 };
 use crate::runner::embedded::executor::{close, EventSourcesReady};
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
+use crate::runner::executor::Isolation;
 use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, TrialLocator};
 use crate::runner::harness::server::FixtureServer;
 use crate::runner::harness::{
@@ -108,7 +109,9 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
     bind_test_evaluator(&mut spec, &mut home);
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let agent_did = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
     let (event_sources_ready, ready) = watch::channel(None);
     let options = DocumentRuntimeOptions {
         runtime_snapshot_observer: Some(Arc::new(EventSourcesReady(event_sources_ready))),

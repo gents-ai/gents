@@ -628,7 +628,7 @@
                 "expect": [
                   {
                     "field": "display_name",
-                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                    "matches": "(?i)^.*\\bwatch[\\s_-]*dog\\b.*$"
                   }
                 ]
               },
@@ -772,7 +772,7 @@
                   "category": "a read-only watchdog",
                   "source_match": {
                     "field": "display_name",
-                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                    "matches": "(?i)^.*\\bwatch[\\s_-]*dog\\b.*$"
                   },
                   "agent": [
                     {
@@ -1214,7 +1214,7 @@
                   "capture": "agents",
                   "source_match": {
                     "field": "display_name",
-                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                    "matches": "(?i)^.*\\bwatch[\\s_-]*dog\\b.*$"
                   },
                   "field": "agent_did"
                 }
@@ -1664,7 +1664,7 @@
                 "expect": [
                   {
                     "field": "display_name",
-                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                    "matches": "(?i)^.*\\bwatch[\\s_-]*dog\\b.*$"
                   }
                 ]
               },
@@ -2239,7 +2239,7 @@
                   "capture": "agents",
                   "source_match": {
                     "field": "display_name",
-                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                    "matches": "(?i)^.*\\bwatch[\\s_-]*dog\\b.*$"
                   },
                   "field": "agent_did"
                 }

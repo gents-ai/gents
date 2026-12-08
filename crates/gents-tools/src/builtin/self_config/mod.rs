@@ -81,7 +81,7 @@ use ops::{decode_merged, validate_merged_selection, ApplyRequest};
 pub const ENGINEER_AGENT_TAG: &str = "gents:engineer";
 
 pub fn engineer_self_config() -> gents_documents::SelfConfigTools {
-    serde_json::from_str(gents_protocol::ENGINEER_SELF_CONFIG_JSON)
+    serde_json::from_str(gents_core_packs::engineer_self_config_json())
         .expect("bundled Engineer grant must match canonical SelfConfigTools")
 }
 
@@ -164,6 +164,10 @@ pub struct ConfigureAgentParams {
     /// of its changed writable fields when it exists, else a create.
     #[serde(skip)]
     pub put: Option<Box<gents_documents::Agent>>,
+    /// Set only by an operator write; an Agent's own tool input cannot carry
+    /// it, so an Agent never changes its own worker count. `Some(None)` clears.
+    #[serde(skip)]
+    pub request_workers: Option<Option<i64>>,
 }
 
 pub fn build_self_config_tools(

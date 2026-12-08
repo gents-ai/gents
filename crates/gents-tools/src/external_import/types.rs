@@ -172,6 +172,15 @@ pub struct DiscoveredTurn {
     pub text: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredInferenceCall {
+    pub call_seq: u32,
+    pub native_call_id: String,
+    pub model_name: Option<String>,
+    pub timestamp: String,
+    pub usage: gents_protocol::usage::TokenUsage,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiscoveredSession {
     pub source: ExternalSource,
@@ -200,6 +209,8 @@ pub struct DiscoveredSession {
     pub started_at: String,
     pub ended_at: String,
     pub turns: Vec<DiscoveredTurn>,
+    #[serde(default)]
+    pub inference_calls: Vec<DiscoveredInferenceCall>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -295,6 +306,7 @@ pub struct ImportApplyReport {
     pub sessions_reindexed: usize,
     pub sessions_unchanged: usize,
     pub messages_written: usize,
+    pub inference_calls_written: usize,
     pub chunks_indexed: usize,
     pub skipped_counts: BTreeMap<String, usize>,
     pub warnings: Vec<String>,

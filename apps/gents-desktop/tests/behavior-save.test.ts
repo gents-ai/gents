@@ -40,6 +40,7 @@ const draft: Draft = {
   compactionId: "",
   skillIds: [],
   inferenceProfileId: "profile-a",
+  requestWorkers: "",
 };
 
 describe("writeAgentDraft", () => {
@@ -72,6 +73,31 @@ describe("writeAgentDraft", () => {
         contextId: context.context_id,
         changes: { system_prompt: "After", skill_ids: null },
       },
+    });
+  });
+
+  it("saves the request worker count of an existing agent through the patch path", async () => {
+    const changeConfig = vi.fn().mockResolvedValue({});
+
+    await writeAgentDraft({
+      changeConfig,
+      identity: async () => ({ agent_did: agent.agentDid, creation_nonce: "nonce" }),
+      deployment,
+      agent,
+      next: { ...draft, requestWorkers: "24" },
+      asCopy: false,
+      draftMode: undefined,
+      newContextId: () => "unused",
+    });
+
+    expect(changeConfig).toHaveBeenCalledWith("patchConfigComponents", {
+      nodeDid: deployment.nodeDid,
+      patches: expect.arrayContaining([
+        expect.objectContaining({
+          collection: "Agent",
+          changes: expect.objectContaining({ request_workers: 24 }),
+        }),
+      ]),
     });
   });
 });

@@ -758,7 +758,7 @@ async fn desktop_first_run_in_fixture_home() -> Result<()> {
     let (context, tools) = read(engineer_did.clone()).await?;
     anyhow::ensure!(
         context.as_ref().and_then(|c| c.system_prompt.as_deref())
-            == Some(gents_protocol::ENGINEER_PROMPT),
+            == Some(gents_core_packs::engineer_prompt()),
         "the Engineer's prompt is not the shared one: {context:?}"
     );
     anyhow::ensure!(
