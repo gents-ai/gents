@@ -315,6 +315,7 @@ function publishListed(entry: Scanned): void {
               description: "Disabled on its node; enable the page document there.",
               door: entry.door,
               file: entry.file,
+              pack: entry.pack ?? undefined,
               declared: entry.contributes ?? undefined,
               scope: scopeOf(entry),
               status: "disabled",

@@ -29,10 +29,7 @@ fn page_data_admission_matches_lean() {
             "enabled": input.enabled,
         }))
         .unwrap();
-        gents_pack::plugin::ux::page::listing(&page)
-            .unwrap()
-            .default_enabled
-            == Some(true)
+        gents_pack::plugin::ux::page::load(&page).is_ok()
     });
 }
 

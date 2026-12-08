@@ -20,7 +20,7 @@ export interface UxPluginRecord {
   error?: string;
   /** where the module came from */
   file?: string;
-  /** `namespace/name` of the pack this plugin ships in (pack door) */
+  /** `namespace/name` of the pack that installed it */
   pack?: string;
   /** areas and directive names the manifest declared; the gate the context enforces */
   declared?: UxDeclaredContributions;

@@ -601,7 +601,7 @@ async fn page_help_discloses_detail_per_command_and_topic() {
     assert!(page.contains("\nNext: "), "{page}");
 
     let topic = help(vec!["help", "page", "data"]).await;
-    assert!(topic.contains("ux[].data"), "{topic}");
+    assert!(topic.contains("pages[].data"), "{topic}");
 
     let sdk = help(vec!["help", "page", "sdk"]).await;
     assert!(

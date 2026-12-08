@@ -474,14 +474,15 @@ pub async fn ux_pages(
     gents_pack::plugin::ux::page::list(&access, &node_did).await
 }
 
-/// The module of the page document listed as `id` on `node_did`.
+/// The module a client loads for the page document listed as `id` on
+/// `node_did`; a disabled page is refused.
 pub async fn ux_page_module(
     access: gents_store::config_client::ConfigAccess,
     node_did: String,
     id: String,
 ) -> Result<gents_pack::plugin::ux::UxModule> {
     let page = gents_pack::plugin::ux::page::find(&access, &node_did, &id).await?;
-    Ok(gents_pack::plugin::ux::page::module(&page))
+    gents_pack::plugin::ux::page::load(&page)
 }
 
 pub fn local_home_node_did(home: &std::path::Path) -> Result<String> {

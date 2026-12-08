@@ -29,8 +29,8 @@ async fn event_args_rejection_rolls_back_the_whole_configuration_plan() {
         "tasks":[{"node_did":owner,"task_id":"task","agent_did":binding.agent_did,"prompt_template":"{{ args.name }}"}],
         "event_sources":[{"node_did":owner,"event_source_id":"event","source_collection":"Records"}]
     });
-    let plan = DesiredStateApplyPlan::from_pack_config(
-        &serde_json::from_value::<gents_documents::PackConfig>(config.clone()).unwrap(),
+    let plan = DesiredStateApplyPlan::from_node_export_config(
+        &serde_json::from_value::<gents_documents::NodeExportConfig>(config.clone()).unwrap(),
     )
     .unwrap();
     access
@@ -49,8 +49,8 @@ async fn event_args_rejection_rolls_back_the_whole_configuration_plan() {
         .unwrap();
     config["tasks"][0]["prompt_template"] = json!("{{ args.other }}");
     config["triggers"] = json!([{"node_did":owner,"trigger_id":"trigger","task_id":"task","source":{"kind":"event","event_source_id":"event"}}]);
-    let plan = DesiredStateApplyPlan::from_pack_config(
-        &serde_json::from_value::<gents_documents::PackConfig>(config.clone()).unwrap(),
+    let plan = DesiredStateApplyPlan::from_node_export_config(
+        &serde_json::from_value::<gents_documents::NodeExportConfig>(config.clone()).unwrap(),
     )
     .unwrap();
     assert!(access
@@ -90,8 +90,8 @@ async fn event_args_rejection_rolls_back_the_whole_configuration_plan() {
         .await
         .unwrap();
     config["tasks"][0]["prompt_template"] = json!("{{ doc.name }}");
-    let plan = DesiredStateApplyPlan::from_pack_config(
-        &serde_json::from_value::<gents_documents::PackConfig>(config).unwrap(),
+    let plan = DesiredStateApplyPlan::from_node_export_config(
+        &serde_json::from_value::<gents_documents::NodeExportConfig>(config).unwrap(),
     )
     .unwrap();
     access

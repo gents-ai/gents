@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentView, InstalledPack } from "@source-inc/gents-desktop-client";
+import { publishUxPlugin, resetUxPluginStore } from "../src/ui/contrib/plugins-store";
 import { packPreviewKey, type PackReviewRequest } from "../src/ui/lib/packReview";
 import { navigate, type Route } from "../src/ui/lib/router";
 import { resetPreferences } from "../src/ui/preferences";
@@ -247,6 +248,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetUxPluginStore();
   resetPreferences();
 });
 
@@ -911,6 +913,40 @@ describe("what's already on the node", () => {
     );
     expect(within(already).queryByRole("checkbox")).toBeNull();
     expect(installButton(review)).toBeDisabled();
+  });
+
+  it("asks before replacing a page the person made, and never counts a page as a setting", async () => {
+    const page = (pack?: string) =>
+      publishUxPlugin({
+        id: "board",
+        name: "Board",
+        door: "document",
+        scope: `${node.nodeDid}/page/board`,
+        pack,
+        status: "loaded",
+      });
+    page();
+    show(writes([{ collection: "Page", id: "board", name: "Pack board" }]));
+    const { review } = await openRegistryReview();
+    const already = await within(review).findByRole("region", {
+      name: "Already on this node",
+    });
+    expect(
+      within(already).getByText("Replaces your own page “Board”"),
+    ).toBeInTheDocument();
+    expect(installButton(review)).toBeDisabled();
+    const adds = within(review).getByRole("region", { name: "What it adds" });
+    expect(
+      within(adds)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["1 interface plugin"]);
+
+    act(() => page("acme/docs"));
+    await waitFor(() => expect(installButton(review)).toBeEnabled());
+    expect(
+      within(review).queryByRole("region", { name: "Already on this node" }),
+    ).toBeNull();
   });
 
   it("leaves out a document the pack itself installed", async () => {

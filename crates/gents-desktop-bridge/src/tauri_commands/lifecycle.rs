@@ -259,7 +259,7 @@ where
             )
         })?;
         bridge.select_window_node(window.label(), did.clone(), |_| {
-            state.ux_watches.cancel_selected(window.label());
+            state.ux_watches.cancel_window(window.label());
         });
         core
     };

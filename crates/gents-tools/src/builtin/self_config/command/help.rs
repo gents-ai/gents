@@ -538,7 +538,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "pack install|update PACKAGE  the same pairs, options.digest from the preview, options.edited (overwrite|keep) for live-edited documents",
                 "pack [preview] remove PACKAGE [--with-collections]  options.edited",
                 "pack [preview] wire PACKAGE [--remove]  options.agent; selects its plugins",
-                "pack scaffold NAME  from scratch (prefer pack export for live docs); options: namespace (default gents), kind (documents|assets|plugins), template, language, page (true)",
+                "pack scaffold NAME  from scratch (prefer pack export for live docs); options: namespace (default gents), template, language, page (true)",
                 "pack add PART ID  options.dir: the pack (default tool root); PART: agent (options.slot), task (options.agent), trigger (options.task, options.on), schema (ID is the collection), skill (options.from), plugin (options.language or options.prebuilt), page",
                 "pack export NAME  prefer over scaffold for live docs; options: dir (default NAME), version (semver), namespace, collection, tag, IDs per kind (agent, context, tools, skill, compaction, datastore, agent-target, task, trigger, event-source, schedule, page, plugin-source)",
                 "pack check [DIR]  every validation an install runs; reports unverified in problems' place, never full success",

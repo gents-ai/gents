@@ -238,8 +238,8 @@ fn read_pack_text_asset(dir: &RootDir, path: &str) -> Result<String> {
     Ok(text)
 }
 
-/// Lints every `Page` entry declared in `manifest.config` from `dir`, reading
-/// `./` module/css sidecars through `open_pack_asset`.
+/// Validates and lints every `Page` of `manifest.config` in `dir` as an
+/// install decodes it: variables substituted, `./` sidecars read, owner bound.
 pub(super) fn lint_pack_pages(
     dir: &RootDir,
     manifest: &PackManifest,
@@ -248,47 +248,32 @@ pub(super) fn lint_pack_pages(
         return Ok(Vec::new());
     };
     let text = read_pack_text_asset(dir, config_path)?;
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_str(&text).with_context(|| format!("parsing {config_path}"))?;
-    let Some(pages) = value.get("pages").and_then(serde_json::Value::as_array) else {
+    let Some(pages) = value.get_mut("pages").map(serde_json::Value::take) else {
         return Ok(Vec::new());
     };
-    let resolve_asset = |raw: &str| -> Result<String> {
-        let Some(relative) = raw.strip_prefix("./") else {
-            return Ok(raw.to_owned());
-        };
-        let path = match config_path.rsplit_once('/') {
-            Some((parent, _)) => format!("{parent}/{relative}"),
-            None => relative.to_owned(),
-        };
-        anyhow::ensure!(
-            manifest.metadata.assets.iter().any(|asset| asset == &path),
-            "page sidecar {raw:?} resolves to {path:?}, which is not listed in manifest.assets"
-        );
-        read_pack_text_asset(dir, &path)
-    };
-    let mut results = Vec::with_capacity(pages.len());
-    for page in pages {
-        let id = page
-            .get("page_id")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("<unnamed>")
-            .to_owned();
-        let module = page
-            .get("module")
-            .and_then(serde_json::Value::as_str)
-            .map(resolve_asset)
-            .transpose()?
-            .unwrap_or_default();
-        let css = page
-            .get("css")
-            .and_then(serde_json::Value::as_str)
-            .map(resolve_asset)
-            .transpose()?;
-        let findings = crate::plugin::ux::lint::lint_plugin(&module, css.as_deref());
-        results.push((id, findings));
-    }
-    Ok(results)
+    let read_asset = |path: &str| read_pack_text_asset(dir, path).map(String::into_bytes);
+    let config = crate::pack::decode_pack_config(
+        serde_json::json!({ "pages": pages }),
+        Some(&crate::pack::PackInstallOptions {
+            node_did: PLACEHOLDER_OWNER.into(),
+        }),
+        &|_| None,
+        &|_, _, reference| {
+            let mut source = reference.to_owned();
+            crate::pack::loader::hydrate_sidecar(&mut source, config_path, manifest, &read_asset)?;
+            Ok(source)
+        },
+    )?;
+    config
+        .pages
+        .iter()
+        .map(|page| {
+            page.validate()?;
+            Ok((page.page_id.clone(), crate::plugin::ux::page::lint(page)))
+        })
+        .collect()
 }
 
 /// The static lint every `Page` document in `pack_config.json` must pass.
@@ -435,6 +420,70 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    fn scaffold_page_pack(dir: &std::path::Path) {
+        super::super::scaffold::scaffold(
+            dir,
+            "review_toolkit",
+            &super::super::scaffold::ScaffoldInput {
+                namespace: "acme".into(),
+                template: Some(super::super::template::Template::Assets),
+                language: None,
+                ux: true,
+            },
+        )
+        .unwrap();
+    }
+
+    fn build(dir: &std::path::Path) -> Result<super::super::build::BuildReport> {
+        super::super::build::build_pack(dir, &crate::test_support::NoPlugins, None)
+    }
+
+    #[tokio::test]
+    async fn a_page_sidecar_path_takes_its_variable_default() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_page_pack(&dir);
+        let path = dir.join("pack_config.json");
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        config["pages"][0]["module"] =
+            serde_json::json!("./pages/review_toolkit/${PAGE_MODULE:-page.js}");
+        std::fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(report.problems.is_empty(), "{:#?}", report.problems);
+        assert_eq!(build(&dir).unwrap().pages, ["review_toolkit"]);
+    }
+
+    #[tokio::test]
+    async fn check_and_build_refuse_a_page_an_install_would_refuse() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("review_toolkit");
+        scaffold_page_pack(&dir);
+        let entry = dir.join("pages/review_toolkit/page.js");
+        let mut module = std::fs::read_to_string(&entry).unwrap();
+        module.push_str(&format!(
+            "/*{}*/\n",
+            "x".repeat(gents_documents::MAX_PAGE_SOURCE_BYTES)
+        ));
+        std::fs::write(&entry, module).unwrap();
+
+        let report = check_dir(&dir).await;
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|problem| problem.contains("stores at most")),
+            "{:#?}",
+            report.problems
+        );
+        let refused = build(&dir).unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("stores at most"),
+            "{refused:#}"
+        );
     }
 
     #[tokio::test]

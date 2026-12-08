@@ -12,6 +12,7 @@ export interface UxPluginListing {
   id: string;
   door: "dev" | "pack" | "document";
   file: string;
+  /** the pack that installed the page, when one did */
   pack?: string | null;
   description?: string | null;
   contributes?: UxDeclaredContributions | null;

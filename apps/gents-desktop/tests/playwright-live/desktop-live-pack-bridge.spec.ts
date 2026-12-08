@@ -35,7 +35,7 @@ test("live bridge loads actual node Page documents and refuses undeclared data",
         tool: "move",
         args: {},
       }),
-    ).rejects.toThrow(/not declared/);
+    ).rejects.toThrow(/declares no data surfaces/);
     await expect(runner.adapter.readUxPluginSource("page/missing")).rejects.toThrow();
   } finally {
     await runner.dispose();

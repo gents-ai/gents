@@ -442,7 +442,7 @@ pub(super) fn interpolate_values(
     substitute::interpolate_values(value, environment)
 }
 
-fn hydrate_sidecar(
+pub(super) fn hydrate_sidecar(
     prompt: &mut String,
     config_path: &str,
     manifest: &PackManifest,

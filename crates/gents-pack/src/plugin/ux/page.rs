@@ -56,12 +56,16 @@ fn content_digest(page: &PageDocument) -> Result<String> {
 
 /// The listing of one page document. `default_enabled` carries the
 /// document's `enabled`: the document, not a per-window choice, decides.
+/// `pack` is the pack that installed it, from its origin tag.
 pub fn listing(page: &PageDocument) -> Result<UxListing> {
     Ok(UxListing {
         id: listing_id(&page.page_id),
         door: UxDoor::Document,
         file: format!("Page/{}", page.page_id),
-        pack: None,
+        pack: crate::pack::pack_origin_from_tags(&page.tags)
+            .ok()
+            .flatten()
+            .map(str::to_owned),
         description: page
             .description
             .clone()
@@ -80,6 +84,17 @@ pub fn module(page: &PageDocument) -> UxModule {
         source: page.module.clone(),
         css: page.css.clone().filter(|css| !css.trim().is_empty()),
     }
+}
+
+/// The module a client loads for one page document: a disabled page has
+/// none (Lean `PluginJob.pageLoadable`).
+pub fn load(page: &PageDocument) -> Result<UxModule> {
+    anyhow::ensure!(
+        page.enabled,
+        "page {:?} is disabled; enable the page document to load it",
+        page.page_id
+    );
+    Ok(module(page))
 }
 
 /// Every page document of `node_did` the reader may read, as listings.
@@ -138,6 +153,13 @@ mod tests {
         assert_eq!(listing.door, UxDoor::Document);
         assert_eq!(page_id(&listing.id), Some("board"));
         assert_eq!(listing.data[0].tools, ["list_cards"]);
+        assert_eq!(listing.pack, None);
+        let mut shipped = page("export default {}");
+        shipped.tags = vec![crate::pack::pack_origin_tag("acme/kit").unwrap()];
+        assert_eq!(
+            super::listing(&shipped).unwrap().pack.as_deref(),
+            Some("acme/kit")
+        );
         for other in ["board", "acme/kit/board", "page/Not Snake", "page/"] {
             assert_eq!(page_id(other), None, "{other}");
         }

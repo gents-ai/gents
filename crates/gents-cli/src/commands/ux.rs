@@ -1,5 +1,5 @@
 //! `gents config pack ux`: inspect, lint, and preview DefraDB `Page` documents
-//! on a node (`gents_server::packs::{ux_pages, ux_page_module}`).
+//! on a node (`gents_server::packs::ux_pages`, `gents_pack::plugin::ux::page`).
 
 use anyhow::{Context as _, Result};
 
@@ -26,8 +26,10 @@ async fn module(args: UxModuleArgs) -> Result<()> {
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let (access, home) = crate::resolve_config_access(Some(&home), None).await?;
     let node_did = crate::packs::local_home_node_did(&home)?;
-    let module = crate::packs::ux_page_module(access, node_did, args.id).await?;
-    crate::print_json(&serde_json::to_value(module)?)
+    let page = gents_pack::plugin::ux::page::find(&access, &node_did, &args.id).await?;
+    crate::print_json(&serde_json::to_value(
+        gents_pack::plugin::ux::page::module(&page),
+    )?)
 }
 
 async fn preview(args: UxPreviewArgs) -> Result<()> {

@@ -10,7 +10,7 @@ use ts_rs::TS;
 
 use crate::runtime_pack_watch::{WatchAcquireError, WatchDelivery, WatchNotice};
 use crate::state::{current_core, DesktopAppState};
-use crate::ux_watch::WatchScope;
+use crate::ux_watch::can_start;
 use gents_pack::plugin::ux::page::page_id;
 use gents_server::packs;
 use gents_store::client_error::{BridgeError, BridgeErrorCode};
@@ -155,22 +155,21 @@ fn check_window_scope(
     label: &str,
     ux: &str,
     node_did: &str,
-) -> Result<WatchScope, BridgeError> {
+) -> Result<(), BridgeError> {
     if page_id(ux).is_none() {
         return Err(BridgeError::new(
             BridgeErrorCode::Unsupported,
             format!("expected a page document id (page/<id>), got {ux:?}"),
         ));
     }
-    let scope = WatchScope::Selection;
     let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
-    if !scope.can_start(
+    if !can_start(
         bridge.has_window(label),
         bridge.window_selects_node(label, node_did),
     ) {
         return Err(BridgeError::untyped("the selected node changed"));
     }
-    Ok(scope)
+    Ok(())
 }
 
 /// One declared datastore tool, run as the operator on the agent's node;
@@ -238,20 +237,20 @@ pub fn desktop_ux_data_watch<R>(
 where
     R: tauri::Runtime,
 {
-    let scope = check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
+    check_window_scope(&state, window.label(), &request.ux, &request.node_did)?;
     acquire(&state, &request.node_did).map_err(acquire_failed)?;
     let id = uuid::Uuid::new_v4().to_string();
     let label = window.label().to_owned();
     let registry = state.ux_watches.clone();
     let cancel = {
         let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
-        if !scope.can_start(
+        if !can_start(
             bridge.has_window(&label),
             bridge.window_selects_node(&label, &request.node_did),
         ) {
             return Err(BridgeError::untyped("the selected node changed"));
         }
-        registry.insert(&label, &id, scope).map_err(failed)?
+        registry.insert(&label, &id).map_err(failed)?
     };
     let app = tauri::Manager::app_handle(&window).clone();
     let task_id = id.clone();

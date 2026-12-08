@@ -36,20 +36,18 @@ a window only while it selects that node. -/
 def delivers (s : Selections) (window node : Nat) : Bool :=
   decide ((s window).join = some node)
 
-/-- A local pack observation binds to its installing node for the life of
-the page. A document observation still requires the window's selection.
-Both require a registered window. -/
-def startsUxWatch (registered pack selected : Bool) : Bool :=
-  registered && (pack || selected)
+/-- An observation starts only for a registered window that selects the
+node it reads. Every observation is tied to the selection: a selection change
+and native destruction both retire all of the window's observations. -/
+def startsUxWatch (registered selected : Bool) : Bool :=
+  registered && selected
 
-/-- A selection change retires only observations tied to the selection.
-Native destruction retires both kinds. -/
-def cancelsUxWatchOnSelect (pack : Bool) : Bool := !pack
+theorem unregistered_cannot_watch (selected : Bool) :
+    startsUxWatch false selected = false := rfl
 
-theorem pack_watch_survives_selection : cancelsUxWatchOnSelect true = false := rfl
-
-theorem unregistered_cannot_watch (pack selected : Bool) :
-    startsUxWatch false pack selected = false := rfl
+theorem unselected_cannot_watch (registered : Bool) :
+    startsUxWatch registered false = false := by
+  simp [startsUxWatch]
 
 theorem select_preserves_other_windows (s : Selections) (window other : Nat)
     (node : Option Nat) (explicit : Option Nat) (h : other ≠ window) :
