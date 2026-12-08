@@ -400,7 +400,10 @@ pub(super) fn bound_listen(node: &defra_node::Node) -> Result<SocketAddr, super:
 /// External premise: `vera_embedded::HostError::is_p2p_bind` classifies only
 /// consensus listener bind failures from the embedded Vera host.
 pub(super) fn listener_taken(error: &defra_node::Error) -> bool {
-    matches!(error, defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(hosted)) if hosted.is_p2p_bind())
+    matches!(
+        error,
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(hosted)) if hosted.is_p2p_bind()
+    )
 }
 
 /// How the home's node answered a new device list.
@@ -413,13 +416,15 @@ pub(super) fn set_outcome(error: &defra_node::Error) -> super::device_sync::SetO
     use super::device_sync::SetOutcome;
     use vera_embedded::{DeviceRefusal, Error, HostError};
     match error {
-        defra_node::Error::EmbeddedVera(Error::Host(HostError::DevicesElapsed(_))) => {
-            SetOutcome::Elapsed
-        }
-        defra_node::Error::EmbeddedVera(Error::Host(HostError::Devices(
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::DevicesElapsed(
+            _,
+        ))) => SetOutcome::Elapsed,
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(
             DeviceRefusal::Stopped,
         ))) => SetOutcome::Stopped,
-        defra_node::Error::EmbeddedVera(Error::Host(HostError::Devices(_))) => SetOutcome::Refused,
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(_))) => {
+            SetOutcome::Refused
+        }
         _ => SetOutcome::Stopped,
     }
 }
@@ -429,17 +434,15 @@ pub(super) fn devices_refused(error: defra_node::Error) -> super::DocumentAcpErr
     use super::DocumentAcpError;
     use vera_embedded::{DeviceRefusal, Error, HostError};
     match error {
-        defra_node::Error::EmbeddedVera(Error::Host(HostError::Devices(refusal))) => {
-            match refusal {
-                DeviceRefusal::Capacity { .. } => DocumentAcpError::TooManyDevices,
-                DeviceRefusal::Holder(_) | DeviceRefusal::Successor(_) => {
-                    DocumentAcpError::HomeMoving
-                }
-                DeviceRefusal::Stopped => DocumentAcpError::HomeStopped,
-                refusal => DocumentAcpError::NotPaired(Box::new(HostError::Devices(refusal))),
-            }
-        }
-        defra_node::Error::EmbeddedVera(Error::Host(HostError::NotRunning)) => {
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::Devices(
+            refusal,
+        ))) => match refusal {
+            DeviceRefusal::Capacity { .. } => DocumentAcpError::TooManyDevices,
+            DeviceRefusal::Holder(_) | DeviceRefusal::Successor(_) => DocumentAcpError::HomeMoving,
+            DeviceRefusal::Stopped => DocumentAcpError::HomeStopped,
+            refusal => DocumentAcpError::NotPaired(Box::new(HostError::Devices(refusal))),
+        },
+        defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(HostError::NotRunning)) => {
             DocumentAcpError::HomeStopped
         }
         error => DocumentAcpError::NotPaired(Box::new(error)),

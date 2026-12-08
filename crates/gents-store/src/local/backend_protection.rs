@@ -340,7 +340,7 @@ where
         let stopped = tokio::task::spawn_blocking(move || {
             default_pool
                 .shutdown_blocking()
-                .map_err(|error| defra_node::Error::WorkerPoolStart(error.into()))
+                .map_err(defra_node::Error::WorkerPoolCall)
         })
         .await
         .map_err(join_error)?;

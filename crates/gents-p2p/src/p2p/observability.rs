@@ -60,6 +60,7 @@ pub struct P2pSyncStatusSnapshot {
     pub pending_dag_capacity_shed: u64,
     pub gossip_heads_deferred: u64,
     pub gossip_heads_shed: u64,
+    pub unsigned_documents_refused: u64,
     pub pending_dag_retry_dispatched: u64,
     pub pending_dag_retry_suppressed: u64,
     pub pending_dag_fetch_deferred_unavailable: u64,
@@ -85,6 +86,8 @@ pub struct P2pSyncStatusSnapshot {
     pub pending_dag_tie_reorders: u64,
     #[serde(default)]
     pub pending_dag_peer_occupancy: Vec<P2pPendingPeerOccupancySnapshot>,
+    pub broadcast_announced_total: u64,
+    pub broadcast_failed_total: u64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -140,6 +143,10 @@ pub struct P2pPendingDagFetchSlots {
 pub struct P2pPendingDagFetchSlot {
     pub root_cid: String,
     pub state: String,
+    /// The peer whose root the slot serves; absent for a root no caller
+    /// named a source for.
+    #[serde(default)]
+    pub peer: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -210,13 +217,9 @@ pub struct P2pRequestDispatchSnapshot {
     pub recovery_capacity: usize,
     pub active_recovery: usize,
     pub active_recovery_high_water: usize,
-    #[serde(default)]
     pub waiting_recovery: usize,
-    #[serde(default)]
     pub waiting_recovery_high_water: usize,
-    #[serde(default)]
     pub recovery_waited_total: u64,
-    #[serde(default)]
     pub recovery_wait_expired_total: u64,
     pub rejection_capacity: usize,
     pub active_rejections: usize,
@@ -267,6 +270,8 @@ pub struct P2pPushBacklogSnapshot {
     pub head_hints_nacked_other: u64,
     pub head_hints_failed_transport: u64,
     pub head_hints_failed_local: u64,
+    pub head_hints_refused_unsigned: u64,
+    pub replays_refused_unsigned: u64,
     pub peer_capacity_parks_total: u64,
     #[serde(default)]
     pub parked_total: u64,
@@ -394,6 +399,8 @@ mod tests {
                 head_hints_nacked_other: 139,
                 head_hints_failed_transport: 149,
                 head_hints_failed_local: 151,
+                head_hints_refused_unsigned: 157,
+                replays_refused_unsigned: 163,
                 peer_capacity_parks_total: 13,
                 parked_total: 19,
                 head_hints_parked_offline: 23,
@@ -448,8 +455,8 @@ mod tests {
                 active_recovery_high_water: 5,
                 waiting_recovery: 2,
                 waiting_recovery_high_water: 6,
-                recovery_waited_total: 67,
-                recovery_wait_expired_total: 71,
+                recovery_waited_total: 29,
+                recovery_wait_expired_total: 31,
                 rejection_capacity: 8,
                 active_rejections: 0,
                 active_rejections_high_water: 3,
@@ -566,6 +573,7 @@ mod tests {
             pending_dag_capacity_shed: 59,
             gossip_heads_deferred: 83,
             gossip_heads_shed: 89,
+            unsigned_documents_refused: 91,
             pending_dag_retry_dispatched: 61,
             pending_dag_retry_suppressed: 67,
             pending_dag_fetch_deferred_unavailable: 69,
@@ -583,6 +591,8 @@ mod tests {
             pending_dag_no_progress_median_ppm: None,
             pending_dag_tie_reorders: 0,
             pending_dag_peer_occupancy: Vec::new(),
+            broadcast_announced_total: 93,
+            broadcast_failed_total: 97,
             peers: vec![PeerSummary {
                 peer_id: "peer-a".to_string(),
                 connected: true,
@@ -643,6 +653,8 @@ mod tests {
                     head_hints_nacked_other: 139,
                     head_hints_failed_transport: 149,
                     head_hints_failed_local: 151,
+                    head_hints_refused_unsigned: 157,
+                    replays_refused_unsigned: 163,
                     peer_capacity_parks_total: 13,
                     parked_total: 19,
                     head_hints_parked_offline: 23,
@@ -703,8 +715,8 @@ mod tests {
                     active_recovery_high_water: 5,
                     waiting_recovery: 2,
                     waiting_recovery_high_water: 6,
-                    recovery_waited_total: 67,
-                    recovery_wait_expired_total: 71,
+                    recovery_waited_total: 29,
+                    recovery_wait_expired_total: 31,
                     rejection_capacity: 8,
                     active_rejections: 0,
                     active_rejections_high_water: 3,
@@ -821,6 +833,7 @@ mod tests {
                 pending_dag_capacity_shed: 59,
                 gossip_heads_deferred: 83,
                 gossip_heads_shed: 89,
+                unsigned_documents_refused: 91,
                 pending_dag_retry_dispatched: 61,
                 pending_dag_retry_suppressed: 67,
                 pending_dag_fetch_deferred_unavailable: 69,
@@ -845,6 +858,8 @@ mod tests {
                 pending_dag_no_progress_median_ppm: None,
                 pending_dag_tie_reorders: 0,
                 pending_dag_peer_occupancy: Vec::new(),
+                broadcast_announced_total: 93,
+                broadcast_failed_total: 97,
             },
             "the observability adapter must map every pinned DefraDB sync field without drift"
         );

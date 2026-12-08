@@ -22,7 +22,7 @@ pub enum DeviceHubError {
     #[error("this device could not start relaying for the account's other devices")]
     Runtime(#[source] edge::EdgeError),
     #[error("this device could not start relaying for the account's other devices")]
-    Start(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Start(#[source] defra_node::defra_pinc::Error),
 }
 
 /// A hub this device runs. It stops when [`stop`](Self::stop) is called or

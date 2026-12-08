@@ -8,6 +8,8 @@ use std::path::Path;
 
 use vera_embedded::{DiscardedSubmission, TermCertificate};
 
+use super::host_answer::HostAnswer;
+
 use super::devices::DeviceList;
 use super::role::{self, PendingHandover, PendingSwitch};
 use super::{embedded_vera, DocumentAcpError, Result, SharedDevice};
@@ -36,7 +38,7 @@ pub(crate) fn address_of(data: &Path, key: &str) -> Result<SocketAddr> {
 /// pending switch; a switch that failed after Vera accepted the certificate
 /// leaves the pending switch for the next start to settle.
 fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError {
-    if !node_runs(&error) {
+    if !error.node_runs() {
         return DocumentAcpError::NotMoved(Box::new(error));
     }
     if let Err(abandoned) = role::abandon(data) {
