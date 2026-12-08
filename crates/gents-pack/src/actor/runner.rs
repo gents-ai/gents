@@ -357,12 +357,7 @@ impl ActorContext {
                     None => std::future::pending().await,
                 }
             } => ActorEvent::CollectionChanged { collection },
-            Some(inbound) = async {
-                match self.call_rx.as_mut() {
-                    Some(rx) => rx.recv().await,
-                    None => std::future::pending().await,
-                }
-            } => {
+            inbound = recv_live_actor_call(&mut self.call_rx) => {
                 self.pending_calls.retain(|_, tx| !tx.is_closed());
                 if self.pending_calls.len() >= MAX_PENDING_ACTOR_CALLS {
                     let _ = inbound
@@ -1009,4 +1004,83 @@ pub async fn run_actor(
         }
     }
     Ok(())
+}
+
+async fn recv_live_actor_call(
+    call_rx: &mut Option<mpsc::Receiver<InboundActorCall>>,
+) -> InboundActorCall {
+    let Some(rx) = call_rx.as_mut() else {
+        return std::future::pending().await;
+    };
+    while let Some(inbound) = rx.recv().await {
+        if !inbound.reply.is_closed() {
+            return inbound;
+        }
+    }
+    *call_rx = None;
+    std::future::pending().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn recv_live_actor_call_skips_abandoned_calls_before_delivery() {
+        let (tx, rx) = mpsc::channel(4);
+        let mut call_rx = Some(rx);
+
+        // Enqueue two calls whose callers already timed out / dropped reply_rx.
+        for id in ["call-abandoned-1", "call-abandoned-2"] {
+            let (reply_tx, reply_rx) = oneshot::channel();
+            drop(reply_rx);
+            tx.try_send(InboundActorCall {
+                call_id: id.to_owned(),
+                caller_did: "did:key:caller".to_owned(),
+                payload: b"stale".to_vec(),
+                reply: reply_tx,
+            })
+            .expect("enqueue abandoned call");
+        }
+
+        // Enqueue a live call whose caller is still awaiting a reply.
+        let (live_tx, live_rx) = oneshot::channel();
+        tx.try_send(InboundActorCall {
+            call_id: "call-live".to_owned(),
+            caller_did: "did:key:caller".to_owned(),
+            payload: b"fresh".to_vec(),
+            reply: live_tx,
+        })
+        .expect("enqueue live call");
+
+        let delivered = recv_live_actor_call(&mut call_rx).await;
+        assert_eq!(delivered.call_id, "call-live");
+        assert_eq!(delivered.payload, b"fresh");
+        assert!(call_rx.is_some());
+        delivered
+            .reply
+            .send(Ok(b"ok".to_vec()))
+            .expect("reply reaches live caller");
+        assert_eq!(live_rx.await.expect("reply").expect("ok"), b"ok");
+
+        // An abandoned call followed by channel close clears `call_rx` without delivering it.
+        let (stale_tx, stale_rx) = oneshot::channel();
+        drop(stale_rx);
+        tx.try_send(InboundActorCall {
+            call_id: "call-abandoned-final".to_owned(),
+            caller_did: "did:key:caller".to_owned(),
+            payload: b"stale".to_vec(),
+            reply: stale_tx,
+        })
+        .expect("enqueue final abandoned call");
+        drop(tx);
+
+        let yielded_call = tokio::select! {
+            biased;
+            _ = recv_live_actor_call(&mut call_rx) => true,
+            () = tokio::task::yield_now() => false,
+        };
+        assert!(!yielded_call, "abandoned call must never be delivered");
+        assert!(call_rx.is_none(), "closed call channel must be cleared");
+    }
 }

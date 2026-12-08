@@ -272,9 +272,9 @@ mod tests {
                 .await
             }
         });
-        while !router.has_actor("gents/raft_actor") {
-            tokio::task::yield_now().await;
-        }
+        tokio::time::timeout(STALL_CEILING, router.wait_for_actor("gents/raft_actor"))
+            .await
+            .expect("actor must register before STALL_CEILING");
 
         let session = Session::for_call(
             Some(Arc::clone(&router)),

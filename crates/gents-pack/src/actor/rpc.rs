@@ -13,7 +13,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 
 pub const ACTOR_CALL_INBOX_CAPACITY: usize = 64;
 pub const MAX_ACTOR_CALL_PAYLOAD_BYTES: usize = 1024 * 1024;
@@ -123,6 +123,7 @@ impl Drop for ActorCallRegistrationGuard {
 
 pub struct PackActorCallRouter {
     actors: RwLock<RapidHashMap<String, RegisteredActorTarget>>,
+    registered: Notify,
     next_call_id: AtomicU64,
     next_generation: AtomicU64,
 }
@@ -131,6 +132,7 @@ impl PackActorCallRouter {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             actors: RwLock::new(RapidHashMap::new()),
+            registered: Notify::new(),
             next_call_id: AtomicU64::new(1),
             next_generation: AtomicU64::new(1),
         })
@@ -153,6 +155,7 @@ impl PackActorCallRouter {
                 },
             );
         }
+        self.registered.notify_waiters();
         (
             rx,
             ActorCallRegistrationGuard {
@@ -169,6 +172,18 @@ impl PackActorCallRouter {
                 .get(actor_coordinate)
                 .is_some_and(|e| !e.tx.is_closed())
         })
+    }
+
+    pub async fn wait_for_actor(&self, actor_coordinate: &str) {
+        loop {
+            let notified = self.registered.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.has_actor(actor_coordinate) {
+                return;
+            }
+            notified.await;
+        }
     }
 
     pub async fn call(

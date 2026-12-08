@@ -926,9 +926,12 @@ mod tests {
             }
         });
 
-        while !call_router.has_actor("gents/echo_actor") {
-            tokio::task::yield_now().await;
-        }
+        tokio::time::timeout(
+            STALL_CEILING,
+            call_router.wait_for_actor("gents/echo_actor"),
+        )
+        .await
+        .expect("actor must register before STALL_CEILING");
 
         // Cross-pack caller is rejected fail-closed.
         let cross_pack = call_router
