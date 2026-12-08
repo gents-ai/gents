@@ -290,6 +290,7 @@ mod tests {
                         enabled: true,
                         is_default: true,
                         tags: vec![],
+                        request_workers: None,
                         created_at: None,
                     }],
                     agent_environments: vec![AgentEnvironmentView {

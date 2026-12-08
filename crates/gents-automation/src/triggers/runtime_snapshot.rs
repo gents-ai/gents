@@ -5,7 +5,9 @@ use std::sync::Arc;
 use anyhow::Result;
 use futures::future::BoxFuture;
 use serde::Serialize;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
+
+use super::request_queue::RequestQueue;
 
 use gents_documents::automation::{
     ResolvedAutomation, ResolvedEventTrigger, ResolvedSchedule, ResolvedTask,
@@ -33,15 +35,12 @@ pub type DispatcherMap = RapidHashMap<String, AgentDispatcher>;
 /// no worker and so never wait for a request to end.
 #[derive(Clone, Debug)]
 pub struct AgentDispatcher {
-    levels: Arc<[mpsc::Sender<AgentRequest>]>,
-    auxiliary: mpsc::Sender<AgentRequest>,
+    levels: Arc<[RequestQueue]>,
+    auxiliary: RequestQueue,
 }
 
 impl AgentDispatcher {
-    pub fn new(
-        levels: Vec<mpsc::Sender<AgentRequest>>,
-        auxiliary: mpsc::Sender<AgentRequest>,
-    ) -> Self {
+    pub fn new(levels: Vec<RequestQueue>, auxiliary: RequestQueue) -> Self {
         assert!(!levels.is_empty(), "an Agent has at least one worker level");
         Self {
             levels: levels.into(),
@@ -51,7 +50,7 @@ impl AgentDispatcher {
 
     /// One queue for every request, as a fixture's single executor reads it.
     #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn single(queue: mpsc::Sender<AgentRequest>) -> Self {
+    pub fn single(queue: RequestQueue) -> Self {
         Self::new(vec![queue.clone()], queue)
     }
 
@@ -61,14 +60,14 @@ impl AgentDispatcher {
             .min(levels.saturating_sub(1))
     }
 
-    pub fn for_request(&self, request: &AgentRequest) -> &mpsc::Sender<AgentRequest> {
+    pub fn for_request(&self, request: &AgentRequest) -> &RequestQueue {
         if request.purpose.is_auxiliary() {
             return &self.auxiliary;
         }
         &self.levels[Self::level(request.request_hop, self.levels.len())]
     }
 
-    fn queues(&self) -> impl Iterator<Item = &mpsc::Sender<AgentRequest>> {
+    fn queues(&self) -> impl Iterator<Item = &RequestQueue> {
         let auxiliary = (!self
             .levels
             .iter()
@@ -77,14 +76,8 @@ impl AgentDispatcher {
         self.levels.iter().chain(auxiliary)
     }
 
-    pub fn max_capacity(&self) -> usize {
-        self.queues().map(mpsc::Sender::max_capacity).sum()
-    }
-
     pub fn queued(&self) -> usize {
-        self.queues()
-            .map(|queue| queue.max_capacity().saturating_sub(queue.capacity()))
-            .sum()
+        self.queues().map(RequestQueue::queued).sum()
     }
 
     pub fn same_channel(&self, other: &Self) -> bool {
@@ -440,7 +433,7 @@ impl ResolvedRuntimeSnapshot {
     pub fn activate(
         self,
         generation: u64,
-        dispatchers: RapidHashMap<String, mpsc::Sender<AgentRequest>>,
+        dispatchers: RapidHashMap<String, RequestQueue>,
     ) -> ActiveRuntimeSnapshot {
         let dispatchers: DispatcherMap = dispatchers
             .into_iter()
@@ -450,16 +443,7 @@ impl ResolvedRuntimeSnapshot {
             .keys()
             .map(|agent_did| (agent_did.clone(), 1))
             .collect();
-        let agent_executor_queue_capacities = dispatchers
-            .iter()
-            .map(|(agent_did, dispatcher)| (agent_did.clone(), dispatcher.max_capacity()))
-            .collect();
-        self.activate_with_executor_metadata(
-            generation,
-            dispatchers,
-            agent_executor_capacities,
-            agent_executor_queue_capacities,
-        )
+        self.activate_with_executor_metadata(generation, dispatchers, agent_executor_capacities)
     }
 
     pub fn activate_with_executor_metadata(
@@ -467,7 +451,6 @@ impl ResolvedRuntimeSnapshot {
         generation: u64,
         dispatchers: DispatcherMap,
         agent_executor_capacities: RapidHashMap<String, usize>,
-        agent_executor_queue_capacities: RapidHashMap<String, usize>,
     ) -> ActiveRuntimeSnapshot {
         debug_assert!(
             self.node.is_some(),
@@ -494,7 +477,6 @@ impl ResolvedRuntimeSnapshot {
             placement_bodies: self.placement_bodies,
             dispatchers,
             agent_executor_capacities,
-            agent_executor_queue_capacities,
         }
     }
 
@@ -537,7 +519,6 @@ pub struct ActiveRuntimeSnapshot {
     pub placement_bodies: PlacementBodies,
     pub dispatchers: DispatcherMap,
     pub agent_executor_capacities: RapidHashMap<String, usize>,
-    pub agent_executor_queue_capacities: RapidHashMap<String, usize>,
 }
 
 /// The background owners' view of the active Agent signers: each consumer
@@ -574,7 +555,6 @@ impl AgentIdentityWatch for ActiveSnapshotAgentIdentities {
 pub struct AgentExecutorStatus {
     pub worker_capacity: usize,
     pub queue_depth: usize,
-    pub(crate) queue_capacity: usize,
 }
 
 impl ActiveRuntimeSnapshot {
@@ -629,25 +609,18 @@ impl ActiveRuntimeSnapshot {
     }
 
     pub fn agent_executor_statuses(&self) -> BTreeMap<String, AgentExecutorStatus> {
-        let mut agent_dids = self
+        let agent_dids = self
             .agents
             .keys()
             .chain(self.dispatchers.keys())
             .chain(self.agent_executor_capacities.keys())
             .cloned()
             .collect::<BTreeSet<_>>();
-        agent_dids.extend(self.agent_executor_queue_capacities.keys().cloned());
 
         agent_dids
             .into_iter()
             .map(|agent_did| {
                 let dispatcher = self.dispatchers.get(&agent_did);
-                let queue_capacity = self
-                    .agent_executor_queue_capacities
-                    .get(&agent_did)
-                    .copied()
-                    .or_else(|| dispatcher.map(AgentDispatcher::max_capacity))
-                    .unwrap_or_default();
                 let queue_depth = dispatcher.map(AgentDispatcher::queued).unwrap_or_default();
                 let worker_capacity = self
                     .agent_executor_capacities
@@ -659,7 +632,6 @@ impl ActiveRuntimeSnapshot {
                     AgentExecutorStatus {
                         worker_capacity,
                         queue_depth,
-                        queue_capacity,
                     },
                 )
             })

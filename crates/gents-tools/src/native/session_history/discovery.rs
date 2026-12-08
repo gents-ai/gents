@@ -369,20 +369,15 @@ async fn execute(
                     .iter()
                     .map(|row| row.doc_id.clone().context("request has no physical ID"))
                     .collect::<Result<Vec<_>>>()?;
-                let calls = if docs.is_empty() {
-                    super::InvestigationCallsEnvelope {
-                        inference_calls: vec![],
-                        child_requests: vec![],
-                    }
-                } else {
-                    let query = super::investigation::session_investigation_calls_scoped_query(
-                        agent,
-                        &docs,
-                        Some(requester),
-                    );
-                    let value = txn.execute(&query).await?;
-                    super::decode(value.get("data"), "session investigation calls")?
-                };
+                let query = super::investigation::session_investigation_calls_scoped_query(
+                    agent,
+                    id,
+                    &docs,
+                    Some(requester),
+                );
+                let value = txn.execute(&query).await?;
+                let calls: super::InvestigationCallsEnvelope =
+                    super::decode(value.get("data"), "session investigation calls")?;
                 Some(super::investigation::build_session_investigation(
                     agent, id, envelope, calls,
                 )?)

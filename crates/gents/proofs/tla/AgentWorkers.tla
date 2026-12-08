@@ -61,7 +61,7 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS
   Roots,            \* root turns, each starting one delegate
   Levels,           \* worker levels (`WorkerLevels.levels`)
-  LevelWorkers,     \* workers per level (`WorkerLevels.levelWorkers`)
+  LevelWorkers,     \* workers per level (`WorkerLevels.resolveLevelWorkers`)
   BackendLimit,     \* the backend's `max_concurrent`
   PluginCalls,      \* each delegate makes a plugin model call from its tools
   PermitAcrossTools,

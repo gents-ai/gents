@@ -652,6 +652,11 @@ fn help_contracts_conform_to_canonical_types_and_enum_vocabulary() {
         "built_ins",
     );
     assert_fields(
+        &shapes["built_ins"]["memory_recall"],
+        canonical_struct_fields::<MemoryRecall>().unwrap(),
+        "memory_recall",
+    );
+    assert_fields(
         &shapes["datastore"],
         canonical_struct_fields::<DatastoreTools>().unwrap(),
         "datastore",

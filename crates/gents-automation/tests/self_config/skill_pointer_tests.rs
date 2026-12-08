@@ -145,6 +145,9 @@ async fn every_engineer_help_page_names_its_covering_skill() {
             .await
             .unwrap_or_else(|error| panic!("config help {resource}: {error}"));
         let expected = match resource {
+            "datastore" | "mcp-service" => Some("gents::data"),
+            "policy" => Some("gents::access"),
+            "agent-target" => Some("gents::delegation"),
             "task" | "trigger" | "schedule" | "event-source" | "automation" => {
                 Some("gents::automation")
             }
@@ -162,16 +165,16 @@ async fn every_engineer_help_page_names_its_covering_skill() {
 
     for (argv, expected) in [
         (vec!["ux", "preview", "--help"], Some("gents::pages")),
-        (vec!["agent", "create", "--help"], None),
-        (vec!["agent", "clone", "--help"], None),
+        (vec!["agent", "create", "--help"], Some("gents::delegation")),
+        (vec!["agent", "clone", "--help"], Some("gents::delegation")),
         (vec!["agent", "get", "--help"], None),
         (
             vec!["help", "trigger", "explain"],
-            Some("gents::automation"),
+            Some("gents::troubleshoot"),
         ),
         (
             vec!["trigger", "explain", "--help"],
-            Some("gents::automation"),
+            Some("gents::troubleshoot"),
         ),
     ] {
         let page = config_tool
@@ -204,9 +207,14 @@ async fn every_engineer_help_page_names_its_covering_skill() {
         let page = ToolDyn::call(&db_tool, json!({"argv": argv}).to_string(), &envelope)
             .await
             .unwrap_or_else(|error| panic!("db help schema {path}: {error}"));
+        let expected = if *path == "collections policy" {
+            Some("gents::access")
+        } else {
+            Some("gents::data")
+        };
         assert_eq!(
             named(&page).as_deref(),
-            None,
+            expected,
             "db help schema {path} pointer mismatch"
         );
     }

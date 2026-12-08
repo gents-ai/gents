@@ -58,7 +58,6 @@ async fn generated_goal_rescans_recover_lost_notifications() {
                     active_tasks: Default::default(),
                     dispatchers: Default::default(),
                     agent_executor_capacities: Default::default(),
-                    agent_executor_queue_capacities: Default::default(),
                 },
             );
             let (_snapshot_tx, snapshot_rx) = tokio::sync::watch::channel(snapshot);

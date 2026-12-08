@@ -518,4 +518,268 @@ mod tests {
         store_a.node.shutdown().await.expect("shutdown A");
         store_b.node.shutdown().await.expect("shutdown B");
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn unreachable_peer_does_not_head_of_line_block_live_peer_p2p_send() {
+        use gents_p2p::test_support::transport::{
+            test_p2p_config, wait_for_listen_addr, TestP2pAdmission,
+        };
+        use gents_store::local::home::NodeConfigure;
+        use gents_store::test_support::STALL_CEILING;
+
+        let dir_a = tempfile::tempdir().expect("tempdir a");
+        let dir_b = tempfile::tempdir().expect("tempdir b");
+        let dir_dead = tempfile::tempdir().expect("tempdir dead");
+        let router_a = PackStreamRouter::new();
+        let router_b = PackStreamRouter::new();
+        let router_dead = PackStreamRouter::new();
+
+        let make_configure = |router: &Arc<PackStreamRouter>| -> NodeConfigure {
+            let r = Arc::clone(router);
+            Arc::new(move |path, builder| {
+                let builder =
+                    builder.with_pinc(test_p2p_config(&TestP2pAdmission::default(), path));
+                r.register_on(builder)
+            })
+        };
+
+        let store_a = TestStore::open_at(
+            dir_a.path(),
+            Some(make_configure(&router_a)),
+            Extensions::of(Arc::clone(&router_a)),
+        )
+        .await
+        .expect("open store A");
+        let store_b = TestStore::open_at(
+            dir_b.path(),
+            Some(make_configure(&router_b)),
+            Extensions::of(Arc::clone(&router_b)),
+        )
+        .await
+        .expect("open store B");
+        let store_dead = TestStore::open_at(
+            dir_dead.path(),
+            Some(make_configure(&router_dead)),
+            Extensions::of(Arc::clone(&router_dead)),
+        )
+        .await
+        .expect("open store dead");
+
+        router_a.attach_node(&store_a.node);
+        router_b.attach_node(&store_b.node);
+        let addr_b = wait_for_listen_addr(&store_b.node).await;
+        let addr_dead = wait_for_listen_addr(&store_dead.node).await;
+        store_dead
+            .node
+            .shutdown()
+            .await
+            .expect("shutdown dead peer");
+
+        let mut inbox_b = router_b.bind_actor("gents/raft_hol", ["raft/v1".to_owned()], 8);
+
+        let send_dead = serde_json::to_string(&json!({
+            "op": "p2p_send",
+            "peer_addr": addr_dead,
+            "protocol": "raft/v1",
+            "payload_b64": "ZGVhZA==",
+        }))
+        .expect("send_dead json");
+        let send_live = serde_json::to_string(&json!({
+            "op": "p2p_send",
+            "peer_addr": addr_b,
+            "protocol": "raft/v1",
+            "payload_b64": "bGl2ZQ==",
+        }))
+        .expect("send_live json");
+        let dead_off = 0usize;
+        let dead_len = send_dead.len();
+        let live_off = 512usize;
+        let live_len = send_live.len();
+        assert!(dead_len <= live_off);
+        let wat_a = format!(
+            r#"(module
+  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
+  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const {dead_off}) "{dead_esc}")
+  (data (i32.const {live_off}) "{live_esc}")
+  (func (export "_start")
+    (drop (call $host_call (i32.const {dead_off}) (i32.const {dead_len})))
+    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+    (drop (call $host_call (i32.const {live_off}) (i32.const {live_len})))
+    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+  )
+)"#,
+            dead_esc = send_dead.replace('"', "\\\""),
+            live_esc = send_live.replace('"', "\\\""),
+        );
+
+        let record_a = InstalledPlugin {
+            namespace: "gents".into(),
+            name: "raft_hol".into(),
+            version: "0.1.0".into(),
+            digest: "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+                .into(),
+            language: "rust".into(),
+            declaration: PackPlugin {
+                name: "raft_hol".into(),
+                description: "non-blocking p2p outbox test".into(),
+                artifact: "plugins/raft_hol.afb".into(),
+                language: "rust".into(),
+                input_schema: json!({"type": "object"}),
+                host_imports: vec![HostImport::HostCall],
+                actor: Some(PluginActorDeclaration {
+                    local_kv: false,
+                    p2p_protocols: vec!["raft/v1".into()],
+                    watch_collections: Vec::new(),
+                    tick_ms: Some(50),
+                }),
+                ..PackPlugin::default()
+            },
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: Some("gents/raft_hol".into()),
+            owner_pack_digest: None,
+            model_binding: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+            gents_version: None,
+            install_variables: Default::default(),
+        };
+
+        let afb_a = build_plugin_afb(&wat_a);
+        let cancel_a = CancellationToken::new();
+        tokio::time::timeout(
+            STALL_CEILING,
+            run_actor(
+                Arc::clone(&store_a.node),
+                Some(Arc::clone(&router_a)),
+                record_a,
+                afb_a,
+                cancel_a.clone(),
+            ),
+        )
+        .await
+        .expect("actor A must not stall on dead peer send")
+        .expect("actor A ran");
+
+        let frame = tokio::time::timeout(STALL_CEILING, inbox_b.recv())
+            .await
+            .expect("live peer B must receive frame without waiting on dead peer")
+            .expect("verified frame");
+        assert_eq!(frame.protocol, "raft/v1");
+        assert_eq!(frame.verified_did, store_a.did());
+        assert_eq!(frame.payload, b"live");
+
+        cancel_a.cancel();
+        store_a.node.shutdown().await.expect("shutdown A");
+        store_b.node.shutdown().await.expect("shutdown B");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn background_actor_replenishes_fuel_across_host_calls() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = TestStore::open_at(dir.path(), None, Extensions::none())
+            .await
+            .expect("open store");
+
+        let info_req = serde_json::to_string(&json!({ "op": "node_info" })).expect("info_req");
+        let put_req = serde_json::to_string(&json!({
+            "op": "kv_batch",
+            "ops": [{
+                "op": "put",
+                "key_b64": "ZnVlbF9vaw==",
+                "value_b64": "eWVz",
+            }]
+        }))
+        .expect("put_req");
+        let info_off = 0usize;
+        let info_len = info_req.len();
+        let put_off = 256usize;
+        let put_len = put_req.len();
+
+        // Execute 3 slices of 12_000_000 loop iterations (~60M fuel each -> ~180M total > 100M
+        // Afterburner DEFAULT_FUEL) separated by `host_call(node_info)`, then persist `fuel_ok=yes`.
+        let wat = format!(
+            r#"(module
+  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
+  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const {info_off}) "{info_esc}")
+  (data (i32.const {put_off}) "{put_esc}")
+  (func (export "_start")
+    (local $outer i32)
+    (local $inner i32)
+    (local.set $outer (i32.const 3))
+    (loop $slices
+      (local.set $inner (i32.const 12000000))
+      (loop $burn
+        (local.set $inner (i32.sub (local.get $inner) (i32.const 1)))
+        (br_if $burn (local.get $inner)))
+      (drop (call $host_call (i32.const {info_off}) (i32.const {info_len})))
+      (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+      (local.set $outer (i32.sub (local.get $outer) (i32.const 1)))
+      (br_if $slices (local.get $outer)))
+    (drop (call $host_call (i32.const {put_off}) (i32.const {put_len})))
+    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+  )
+)"#,
+            info_esc = info_req.replace('"', "\\\""),
+            put_esc = put_req.replace('"', "\\\""),
+        );
+
+        let record = InstalledPlugin {
+            namespace: "gents".into(),
+            name: "fuel_actor".into(),
+            version: "0.1.0".into(),
+            digest: "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+                .into(),
+            language: "rust".into(),
+            declaration: PackPlugin {
+                name: "fuel_actor".into(),
+                description: "fuel replenishment actor test".into(),
+                artifact: "plugins/fuel_actor.afb".into(),
+                language: "rust".into(),
+                input_schema: json!({"type": "object"}),
+                host_imports: vec![HostImport::HostCall],
+                actor: Some(PluginActorDeclaration {
+                    local_kv: true,
+                    p2p_protocols: Vec::new(),
+                    watch_collections: Vec::new(),
+                    tick_ms: Some(50),
+                }),
+                ..PackPlugin::default()
+            },
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: Some("gents/fuel_actor".into()),
+            owner_pack_digest: None,
+            model_binding: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+            gents_version: None,
+            install_variables: Default::default(),
+        };
+
+        run_actor(
+            Arc::clone(&store.node),
+            None,
+            record,
+            build_plugin_afb(&wat),
+            CancellationToken::new(),
+        )
+        .await
+        .expect("actor ran");
+
+        let kv = PackKvStore::for_pack(&store.node, "gents", "fuel_actor").expect("kv");
+        assert_eq!(
+            kv.get(b"fuel_ok").await.expect("get"),
+            Some(b"yes".to_vec()),
+            "long-lived actor must replenish fuel across host calls instead of trapping OutOfFuel"
+        );
+        drop(kv);
+        store.node.shutdown().await.expect("shutdown");
+    }
 }

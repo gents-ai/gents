@@ -454,11 +454,16 @@ pub struct BuiltInTools {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_session_history_tool: Option<bool>,
-    /// The `memory` tool and its automatic context injection. Unset is enabled
-    /// (hidden behind `script` by default); set to `false` to disable.
+    /// The `memory` tool. Unset is enabled (hidden behind `script` by
+    /// default); set to `false` to disable.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_memory_tool: Option<bool>,
+    /// How stored memory reaches a request without a tool call. Unset injects
+    /// nothing: the agent reads memory through the `memory` tool.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub memory_recall: Option<MemoryRecall>,
     /// The `external_import` tool for scanning, previewing, and importing local
     /// Claude Code, Codex, and Antigravity CLI data. Unset is disabled.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -483,6 +488,30 @@ pub struct BuiltInTools {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_context_budget: Option<bool>,
+}
+
+/// Automatic recall of stored memory into a request's context.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct MemoryRecall {
+    /// Search memory with each request's text and add the matches to its
+    /// context. Requires the `memory` tool. Unset is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub inject: Option<bool>,
+    /// Facts kept from the fused ranking. Unset is 8.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub top_k: Option<i64>,
+    /// Characters of facts placed in context. Unset is 2400.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub max_fact_chars: Option<i64>,
+    /// Characters of past experience placed in context. Unset is 1600.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub max_experience_chars: Option<i64>,
 }
 
 /// Schema-bounded access to the DefraDB datastore.
@@ -946,6 +975,35 @@ impl Tools {
                 errors.push(format!(
                     "hidden_tool_names takes exact tool names, not {name:?}"
                 ));
+            }
+        }
+        if let Some(recall) = self
+            .built_ins
+            .as_ref()
+            .and_then(|built_ins| built_ins.memory_recall.as_ref())
+        {
+            at_most(
+                &mut errors,
+                "built_ins.memory_recall.top_k",
+                recall.top_k,
+                crate::tool_limits::MAX_MEMORY_TOP_K,
+            );
+            for (field, value) in [
+                (
+                    "built_ins.memory_recall.max_fact_chars",
+                    recall.max_fact_chars,
+                ),
+                (
+                    "built_ins.memory_recall.max_experience_chars",
+                    recall.max_experience_chars,
+                ),
+            ] {
+                at_most(
+                    &mut errors,
+                    field,
+                    value,
+                    crate::tool_limits::MAX_CONFIGURED_MEMORY_RECALL_CHARS,
+                );
             }
         }
         if let Some(host) = &self.host {

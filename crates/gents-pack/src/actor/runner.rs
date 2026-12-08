@@ -16,11 +16,15 @@ use gents_store::local::pack_kv::{PackKvError, PackKvStore, PackKvWriteOp};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
-use super::stream::{send_frame, PackStreamRouter, VerifiedPackFrame};
+use super::stream::{
+    encode_frame, send_encoded_frame, PackStreamRouter, VerifiedPackFrame,
+    PACK_STREAM_BULK_PROTOCOL, PACK_STREAM_PROTOCOL,
+};
 use crate::pack::{PluginActorDeclaration, MIN_ACTOR_TICK_MS};
 use crate::plugin::host_bridge::{Bridge, Call, Stop, StopOnDrop};
 use crate::plugin::host_imports::{run_with_imports, ImportSession};
@@ -28,9 +32,15 @@ use crate::plugin::store::InstalledPlugin;
 use crate::plugin::{wasi_runtime, PluginBudget};
 
 const ACTOR_SLICE_DURATION: Duration = Duration::from_secs(30);
+const ACTOR_SLICE_FUEL: u64 = 10_000_000_000;
 const ACTOR_INBOX_CAPACITY: usize = 256;
 const MAX_NEXT_EVENT_MS: u64 = 60_000;
 const DEFAULT_DOC_QUERY_LIMIT: u32 = 256;
+const PEER_OUTBOX_CAPACITY: usize = 64;
+const MAX_PEER_SENDERS: usize = 256;
+const PEER_OUTBOX_MAX_BYTES: usize = 16 * 1024 * 1024;
+const P2P_SEND_TIMEOUT: Duration = Duration::from_secs(2);
+const PEER_SENDER_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ActorError {
@@ -130,6 +140,12 @@ enum ActorEvent {
     Shutdown,
 }
 
+struct OutboundPeerFrame {
+    encoded: Vec<u8>,
+    bulk: bool,
+    _budget: OwnedSemaphorePermit,
+}
+
 struct ActorContext {
     pack_id: String,
     node: Arc<defra_node::Node>,
@@ -140,6 +156,9 @@ struct ActorContext {
     kv: Option<PackKvStore>,
     stream_rx: Option<mpsc::Receiver<VerifiedPackFrame>>,
     collection_rx: Option<mpsc::Receiver<String>>,
+    peer_senders: RapidHashMap<(String, bool), mpsc::Sender<OutboundPeerFrame>>,
+    peer_sender_tasks: JoinSet<()>,
+    peer_outbox_bytes: Arc<Semaphore>,
     cancel: CancellationToken,
     stop: Arc<Stop>,
 }
@@ -240,10 +259,7 @@ impl ActorContext {
                 protocol,
                 payload_b64,
                 bulk,
-            } => {
-                self.handle_p2p_send(&peer_addr, &protocol, &payload_b64, bulk)
-                    .await
-            }
+            } => self.handle_p2p_send(&peer_addr, &protocol, &payload_b64, bulk),
             ActorRequest::DocQuery {
                 collection,
                 fields,
@@ -417,13 +433,50 @@ impl ActorContext {
         }
     }
 
-    async fn handle_p2p_send(
-        &self,
+    fn ensure_peer_sender(
+        &mut self,
+        peer_addr: &str,
+        use_bulk: bool,
+    ) -> Result<mpsc::Sender<OutboundPeerFrame>, &'static str> {
+        let key = (peer_addr.to_owned(), use_bulk);
+        if let Some(tx) = self.peer_senders.get(&key) {
+            if !tx.is_closed() {
+                return Ok(tx.clone());
+            }
+        }
+        self.peer_senders.retain(|_, tx| !tx.is_closed());
+        while self.peer_sender_tasks.try_join_next().is_some() {}
+        if self.peer_senders.len() >= MAX_PEER_SENDERS {
+            return Err("peer outbound sender limit reached");
+        }
+        let tx = spawn_peer_sender(
+            &mut self.peer_sender_tasks,
+            Arc::clone(&self.node),
+            peer_addr.to_owned(),
+            self.pack_id.clone(),
+            self.cancel.child_token(),
+        );
+        self.peer_senders.insert(key, tx.clone());
+        Ok(tx)
+    }
+
+    /// Enqueues a frame on the peer's bounded async outbox (separate control
+    /// and bulk lanes per peer so bulk transfers cannot delay control frames).
+    /// `{"ok": true}` confirms enqueue, not remote delivery; transport failures
+    /// are logged by the background sender task.
+    fn handle_p2p_send(
+        &mut self,
         peer_addr: &str,
         protocol: &str,
         payload_b64: &str,
         bulk: bool,
     ) -> Vec<u8> {
+        if peer_addr.trim().is_empty() {
+            return err_json("`peer_addr` must be non-empty");
+        }
+        if self.cancel.is_cancelled() {
+            return err_json("actor is stopping");
+        }
         if !self.allowed_protocols.contains(protocol) {
             return err_json(format!(
                 "protocol `{protocol}` is not declared in actor.p2p_protocols"
@@ -433,19 +486,40 @@ impl ActorContext {
             Ok(p) => p,
             Err(e) => return err_json(e),
         };
-        match send_frame(
-            &self.node,
-            peer_addr,
-            &self.pack_id,
-            protocol,
-            &payload,
-            bulk,
-        )
-        .await
-        {
-            Ok(()) => ok_json(json!({ "ok": true })),
-            Err(err) => err_json(err.to_string()),
+        let encoded = match encode_frame(&self.pack_id, protocol, &payload) {
+            Ok(frame) => frame,
+            Err(err) => return err_json(err.to_string()),
+        };
+        let use_bulk = bulk || encoded.len() > PACK_STREAM_PROTOCOL.max_message;
+        let permits = u32::try_from(encoded.len().max(1)).unwrap_or(u32::MAX);
+        let Ok(budget) = Arc::clone(&self.peer_outbox_bytes).try_acquire_many_owned(permits) else {
+            return err_json("peer outbound queue full");
+        };
+        let mut frame = OutboundPeerFrame {
+            encoded,
+            bulk: use_bulk,
+            _budget: budget,
+        };
+        for _ in 0..2 {
+            let tx = match self.ensure_peer_sender(peer_addr, use_bulk) {
+                Ok(tx) => tx,
+                Err(msg) => return err_json(msg),
+            };
+            match tx.try_send(frame) {
+                Ok(()) => return ok_json(json!({ "ok": true })),
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    return err_json("peer outbound queue full");
+                }
+                Err(mpsc::error::TrySendError::Closed(returned)) => {
+                    if self.cancel.is_cancelled() {
+                        return err_json("actor is stopping");
+                    }
+                    self.peer_senders.remove(&(peer_addr.to_owned(), use_bulk));
+                    frame = returned;
+                }
+            }
         }
+        err_json("peer outbound queue unavailable")
     }
 
     async fn handle_doc_query(
@@ -550,6 +624,77 @@ impl ActorContext {
             Err(err) => err_json(err.to_string()),
         }
     }
+}
+
+async fn deliver_peer_frame(
+    node: &defra_node::Node,
+    peer_addr: &str,
+    pack_id: &str,
+    cancel: &CancellationToken,
+    frame: OutboundPeerFrame,
+) -> bool {
+    let use_bulk = frame.bulk || frame.encoded.len() > PACK_STREAM_PROTOCOL.max_message;
+    let timeout = if use_bulk {
+        PACK_STREAM_BULK_PROTOCOL.deadline
+    } else {
+        P2P_SEND_TIMEOUT
+    };
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => false,
+        res = tokio::time::timeout(
+            timeout,
+            send_encoded_frame(node, peer_addr, frame.encoded, frame.bulk),
+        ) => {
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    warn!(actor = %pack_id, peer_addr = %peer_addr, %err, "pack actor outbound p2p send failed");
+                }
+                Err(_) => {
+                    warn!(actor = %pack_id, peer_addr = %peer_addr, "pack actor outbound p2p send timed out");
+                }
+            }
+            true
+        }
+    }
+}
+
+fn spawn_peer_sender(
+    tasks: &mut JoinSet<()>,
+    node: Arc<defra_node::Node>,
+    peer_addr: String,
+    pack_id: String,
+    cancel: CancellationToken,
+) -> mpsc::Sender<OutboundPeerFrame> {
+    let (tx, mut rx) = mpsc::channel::<OutboundPeerFrame>(PEER_OUTBOX_CAPACITY);
+    tasks.spawn(async move {
+        loop {
+            let next = tokio::select! {
+                biased;
+                () = cancel.cancelled() => None,
+                item = tokio::time::timeout(PEER_SENDER_IDLE_TIMEOUT, rx.recv()) => {
+                    match item {
+                        Ok(frame) => frame,
+                        Err(_) => {
+                            rx.close();
+                            while let Ok(frame) = rx.try_recv() {
+                                if !deliver_peer_frame(&node, &peer_addr, &pack_id, &cancel, frame).await {
+                                    break;
+                                }
+                            }
+                            None
+                        }
+                    }
+                }
+            };
+            let Some(frame) = next else { break };
+            if !deliver_peer_frame(&node, &peer_addr, &pack_id, &cancel, frame).await {
+                break;
+            }
+        }
+    });
+    tx
 }
 
 fn spawn_collection_bridge(
@@ -678,12 +823,13 @@ pub async fn run_actor(
             calls: calls_tx,
             stop: Arc::clone(&stop),
         }),
+        refill_fuel: Some(ACTOR_SLICE_FUEL),
     }));
     let request = AfbRunRequest {
         stdin: Vec::new(),
         args: Vec::new(),
         manifold: record.granted.clone().unwrap_or_else(Manifold::sealed),
-        fuel: None,
+        fuel: Some(ACTOR_SLICE_FUEL),
         memory_bytes: Some(budget.memory_bytes),
         timeout: Some(ACTOR_SLICE_DURATION),
         nan_mode: NanMode::Native,
@@ -699,6 +845,9 @@ pub async fn run_actor(
         kv,
         stream_rx,
         collection_rx,
+        peer_senders: RapidHashMap::new(),
+        peer_sender_tasks: JoinSet::new(),
+        peer_outbox_bytes: Arc::new(Semaphore::new(PEER_OUTBOX_MAX_BYTES)),
         cancel: cancel.clone(),
         stop: Arc::clone(&stop),
     };
@@ -717,6 +866,12 @@ pub async fn run_actor(
         }
     }
     drop(calls_rx);
+    ctx.peer_senders.clear();
+    if cancel.is_cancelled() {
+        while ctx.peer_sender_tasks.join_next().await.is_some() {}
+    } else {
+        ctx.peer_sender_tasks.detach_all();
+    }
 
     if let Some(router) = router {
         router.unbind_actor(&pack_id);
@@ -724,7 +879,22 @@ pub async fn run_actor(
 
     match worker.await {
         Ok(Ok(output)) => {
-            debug!(actor = %pack_id, outcome = ?output.outcome, "background WASM pack actor exited");
+            if cancel.is_cancelled()
+                || matches!(
+                    output.outcome,
+                    afterburner::afb_run::AfbRunOutcome::Exited(0)
+                )
+            {
+                debug!(actor = %pack_id, outcome = ?output.outcome, "background WASM pack actor exited");
+            } else {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                warn!(
+                    actor = %pack_id,
+                    outcome = ?output.outcome,
+                    stderr = %stderr.trim(),
+                    "background WASM pack actor exited abnormally"
+                );
+            }
         }
         Ok(Err(err)) => {
             warn!(actor = %pack_id, %err, "background WASM pack actor failed");

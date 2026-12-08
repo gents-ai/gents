@@ -35,9 +35,9 @@ const POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4)
 
 impl ProviderHttpClient {
     /// Credentials are scoped to their configured provider destination.
-    pub(crate) fn credential_client() -> Result<ReqwestClient, reqwest_provider::Error> {
+    pub(crate) fn credential_client() -> Result<ReqwestClient, reqwest::Error> {
         ReqwestClient::builder()
-            .redirect(reqwest_provider::redirect::Policy::none())
+            .redirect(reqwest::redirect::Policy::none())
             .pool_idle_timeout(POOL_IDLE_TIMEOUT)
             .build()
     }

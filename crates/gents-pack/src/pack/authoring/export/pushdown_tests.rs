@@ -714,3 +714,107 @@ async fn a_collection_with_defaults_and_a_full_text_index_exports_and_searches_w
     assert_eq!(found["HelpArticle"][0]["status"], "", "{found}");
     assert_eq!(found["HelpArticle"][0]["views"], 20, "{found}");
 }
+
+#[tokio::test]
+async fn an_mcp_service_exports_directly_and_by_reference_and_installs_cleanly() {
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "pack-export-mcp-service",
+        Default::default(),
+    )
+    .await;
+    let _worker = gents_inference::test_support::default_agent(&signed_home).await;
+    let (origin, _user, access) = signed_home.into_parts();
+    let owner = origin.node_identity.did().to_owned();
+    apply(
+        &access,
+        vec![
+            (
+                Collection::ToolServiceRegistry,
+                json!({
+                    "node_did": owner,
+                    "service_id": "pricing-mcp",
+                    "display_name": "Pricing service",
+                    "endpoint_url": "http://127.0.0.1:43911/mcp",
+                    "enabled": true,
+                }),
+            ),
+            (
+                Collection::Tools,
+                json!({
+                    "node_did": owner,
+                    "tools_id": "pricing-tools",
+                    "remote": {
+                        "services": [{
+                            "mcp_service_id": "pricing-mcp",
+                            "tool_names": ["quote_price"]
+                        }]
+                    }
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let out = tempfile::tempdir().unwrap();
+    let report = export_pack(
+        &access,
+        &owner,
+        &out.path().join("pricing_pack"),
+        "pricing_pack",
+        "fixture",
+        None,
+        &ExportSelection {
+            documents: [(Collection::Tools, "pricing-tools".to_owned())].into(),
+            ..ExportSelection::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(report.check.problems.is_empty(), "{:#?}", report.check);
+    assert!(
+        report
+            .by_reference
+            .iter()
+            .any(|pulled| pulled.part == "ToolServiceRegistry/pricing-mcp"),
+        "Tools.remote.services should pull ToolServiceRegistry by reference: {:#?}",
+        report.by_reference
+    );
+    let config: Value =
+        serde_json::from_slice(&std::fs::read(report.dir.join("pack_config.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        config["tool_service_registries"][0]["service_id"],
+        "pricing-mcp"
+    );
+
+    let (bytes, _) = pack_dir(&report.dir).unwrap();
+    let archive = PackArchive::from_bytes(&bytes).unwrap();
+    let (second, second_user, second_access) = gents_documents::test_support::SignedHome::start(
+        "pack-export-mcp-service-second",
+        Default::default(),
+    )
+    .await
+    .into_parts();
+    install(
+        &second,
+        &second_user,
+        &second_access,
+        &archive,
+        &BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    let installed = rows(
+        &second_access,
+        "{ ToolServiceRegistry { service_id endpoint_url } }",
+    )
+    .await;
+    assert_eq!(
+        installed["ToolServiceRegistry"][0]["service_id"],
+        "pricing-mcp"
+    );
+    assert_eq!(
+        installed["ToolServiceRegistry"][0]["endpoint_url"],
+        "http://127.0.0.1:43911/mcp"
+    );
+}

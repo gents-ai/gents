@@ -77,7 +77,6 @@ You have write-capable local tools. When the user asks you to make a change, you
 
 For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
 
-const ENGINEER_SYSTEM_PROMPT: &str = gents_protocol::ENGINEER_PROMPT;
 const ENGINEER_TARGET_ID: &str = "engineer";
 
 const YOLO_WARNING: &str = "\
@@ -1791,6 +1790,7 @@ async fn initialize_runtime_home(
         inference_profile_id: inference_profile_id.clone(),
         enabled: true,
         tags,
+        request_workers: None,
         created_at: Some(chrono::Utc::now().to_rfc3339()),
     };
     if let Some(error) = tools
@@ -1987,7 +1987,7 @@ pub(crate) fn default_agent_documents(
         display_name: Some(display_name.to_owned()),
         description: None,
         system_prompt: Some(if args.engineer {
-            ENGINEER_SYSTEM_PROMPT.to_string()
+            gents_core_packs::engineer_prompt().to_string()
         } else {
             standard_system_prompt(tool_package).to_string()
         }),
@@ -2094,6 +2094,7 @@ fn tools_for_package(
             enable_goal_creation: Some(writes),
             enable_session_history_tool: None,
             enable_memory_tool: None,
+            memory_recall: None,
             enable_external_import_tool: None,
             enable_schema_tool: None,
             enable_p2p_tool: None,

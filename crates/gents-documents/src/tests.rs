@@ -523,6 +523,69 @@ fn host_limits_are_validated_between_one_and_their_ceiling() {
 }
 
 #[test]
+fn memory_recall_limits_are_validated_and_resolved() {
+    let tools = |recall: serde_json::Value| {
+        serde_json::from_value::<Tools>(serde_json::json!({
+            "tools_id": "memory-recall",
+            "node_did": "did:test:test",
+            "built_ins": {"memory_recall": recall}
+        }))
+        .unwrap()
+    };
+    let top_k = crate::tool_limits::MAX_MEMORY_TOP_K;
+    let chars = crate::tool_limits::MAX_CONFIGURED_MEMORY_RECALL_CHARS;
+    assert!(tools(serde_json::json!({
+        "inject": true, "top_k": top_k, "max_fact_chars": chars, "max_experience_chars": 1
+    }))
+    .validation_violations()
+    .is_empty());
+    assert_eq!(
+        tools(serde_json::json!({
+            "top_k": top_k + 1, "max_fact_chars": 0, "max_experience_chars": chars + 1
+        }))
+        .validation_violations(),
+        [
+            format!("built_ins.memory_recall.top_k must be at most {top_k}"),
+            "built_ins.memory_recall.max_fact_chars must be positive".to_owned(),
+            format!("built_ins.memory_recall.max_experience_chars must be at most {chars}"),
+        ]
+    );
+
+    let resolve = |recall: serde_json::Value| {
+        let tools = tools(recall);
+        crate::tool_limits::MemoryRecallLimits::resolve(
+            tools
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.memory_recall.as_ref()),
+        )
+    };
+    let unset = crate::tool_limits::MemoryRecallLimits::default();
+    assert!(!unset.inject);
+    assert_eq!(
+        (
+            unset.top_k,
+            unset.max_fact_chars,
+            unset.max_experience_chars
+        ),
+        (8, 2_400, 1_600)
+    );
+    assert_eq!(resolve(serde_json::json!({})), unset);
+    let configured = resolve(serde_json::json!({
+        "inject": true, "top_k": 3, "max_fact_chars": 500, "max_experience_chars": 700
+    }));
+    assert!(configured.inject);
+    assert_eq!(
+        (
+            configured.top_k,
+            configured.max_fact_chars,
+            configured.max_experience_chars
+        ),
+        (3, 500, 700)
+    );
+}
+
+#[test]
 fn validate_rejects_undeclared_agent_target_reference() {
     let refs = ConfigReferences::from_documents(
         "did:test:test",

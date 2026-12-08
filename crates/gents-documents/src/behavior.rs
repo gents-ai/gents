@@ -45,9 +45,21 @@ pub struct Agent {
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
     #[schemars(transform = crate::accepts_null)]
     pub tags: Vec<String>,
+    /// Requests this Agent works on at once per level; unset takes the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub request_workers: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub created_at: Option<String>,
+}
+
+/// Lean `WorkerLevels.maxLevelWorkers`.
+pub const MAX_LEVEL_WORKERS: i64 = 256;
+
+/// Lean `WorkerLevels.requestWorkersValid`.
+pub fn request_workers_valid(workers: i64) -> bool {
+    (1..=MAX_LEVEL_WORKERS).contains(&workers)
 }
 
 impl Agent {
@@ -56,6 +68,15 @@ impl Agent {
             agent_did: self.agent_did.clone(),
             creation_nonce: self.creation_nonce.clone(),
         }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.request_workers.is_none_or(request_workers_valid),
+            "Agent {} request_workers must be between 1 and {MAX_LEVEL_WORKERS}",
+            self.agent_did
+        );
+        Ok(())
     }
 
     pub fn reference_violations(&self, refs: &ConfigReferences) -> Vec<String> {
@@ -101,6 +122,7 @@ pub async fn load_agent_record(
             .field(fields::INFERENCE_PROFILE_ID)
             .field(fields::ENABLED)
             .field(fields::TAGS)
+            .field(fields::REQUEST_WORKERS)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::AGENT_DID, agent_did).and(Filter::eq(fields::NODE_DID, node_did)))
@@ -138,6 +160,7 @@ pub(crate) async fn list_agent_records(
             .field(fields::INFERENCE_PROFILE_ID)
             .field(fields::ENABLED)
             .field(fields::TAGS)
+            .field(fields::REQUEST_WORKERS)
             .field(fields::CREATED_AT),
     )
     .filter(Filter::eq(fields::NODE_DID, node_did))
@@ -147,4 +170,16 @@ pub(crate) async fn list_agent_records(
     let resp = gents_store::graphql::read_rendered(node, &rendered, "list Agent").await?;
 
     Ok(rows_with_doc_id(resp.data.as_ref(), "Agent"))
+}
+
+#[cfg(test)]
+mod request_workers_tests {
+    use super::*;
+
+    #[test]
+    fn request_workers_validity_matches_lean() {
+        gents_lean_vocab::families::agent_workers_request_workers_valid::replay(|input| {
+            request_workers_valid(i64::try_from(input.requested).unwrap_or(i64::MAX))
+        });
+    }
 }

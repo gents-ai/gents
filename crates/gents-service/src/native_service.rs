@@ -1616,12 +1616,43 @@ fn normalize_absolute(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<()> {
-    let parent = path.parent().context("path has no parent")?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    atomic_write_with_mode(path, contents, None)?;
+    Ok(())
+}
+
+pub fn atomic_write_with_mode(
+    path: &Path,
+    contents: &[u8],
+    mode: Option<u32>,
+) -> std::io::Result<()> {
+    let (Some(parent), Some(file_name)) = (path.parent(), path.file_name()) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path has no parent directory or file name",
+        ));
+    };
+    let mut prefix = file_name.to_os_string();
+    prefix.push(".incoming.");
+    let mut temporary = tempfile::Builder::new()
+        .prefix(&prefix)
+        .tempfile_in(parent)?;
     use std::io::Write as _;
     temporary.write_all(contents)?;
+    #[cfg(unix)]
+    if let Some(mode) = mode {
+        use std::os::unix::fs::PermissionsExt as _;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(mode))?;
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
     temporary.as_file().sync_all()?;
     temporary.persist(path).map_err(|error| error.error)?;
+    #[cfg(unix)]
+    if let Ok(dir) = std::fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
     Ok(())
 }
 

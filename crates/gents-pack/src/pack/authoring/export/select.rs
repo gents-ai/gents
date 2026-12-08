@@ -28,6 +28,7 @@ pub(super) fn pack_part(collection: Collection) -> Option<PackPart> {
         | Collection::DatastoreToolSurface
         | Collection::Tools
         | Collection::AgentTarget
+        | Collection::ToolServiceRegistry
         | Collection::Task
         | Collection::Schedule
         | Collection::EventSource
@@ -41,7 +42,6 @@ pub(super) fn pack_part(collection: Collection) -> Option<PackPart> {
         | Collection::InferenceSampling
         | Collection::InferenceExecution
         | Collection::InferenceRetryPolicy
-        | Collection::ToolServiceRegistry
         | Collection::ProjectionAcpBinding
         | Collection::Callback
         | Collection::CallbackBinding
@@ -60,6 +60,7 @@ pub const SELECTABLE_KINDS: &[(&str, Collection)] = &[
     ("compaction", Collection::Compaction),
     ("datastore", Collection::DatastoreToolSurface),
     ("agent-target", Collection::AgentTarget),
+    ("mcp-service", Collection::ToolServiceRegistry),
     ("task", Collection::Task),
     ("trigger", Collection::Trigger),
     ("event-source", Collection::EventSource),

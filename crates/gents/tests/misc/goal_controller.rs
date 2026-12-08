@@ -180,7 +180,6 @@ async fn source_for_agent(
         active_tasks: Default::default(),
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
-        agent_executor_queue_capacities: Default::default(),
     });
     let (tx, rx) = watch::channel(snapshot);
     let subscriptions: Arc<dyn UpdateSubscriptionSource> =

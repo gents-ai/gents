@@ -32,7 +32,6 @@ blake3 = { version = "1", features = ["pure", "zeroize"] }
 block-buffer = { version = "0.12", default-features = false, features = ["zeroize"] }
 brotli-decompressor = { version = "5" }
 bytes = { version = "1", features = ["serde"] }
-chacha20 = { version = "0.10", default-features = false, features = ["rng", "xchacha", "zeroize"] }
 clap = { version = "4", features = ["derive", "env"] }
 clap_builder = { version = "4", default-features = false, features = ["color", "env", "help", "std", "suggestions", "usage"] }
 compact_str = { version = "0.9", features = ["serde"] }
@@ -44,8 +43,8 @@ crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", d
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["getrandom", "std"] }
 curve25519-dalek = { version = "5", default-features = false, features = ["alloc", "digest", "precomputed-tables", "zeroize"] }
 data-encoding = { version = "2" }
-db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7cb378f65554ff93fbb34229e1809f1c4d7cca4e", default-features = false, features = ["native", "wasmtime-runtime"] }
-defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7cb378f65554ff93fbb34229e1809f1c4d7cca4e", default-features = false, features = ["pinc", "wasmtime-runtime"] }
+db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bda7c4e56ac21f3dc894dd0ebb7847b91bc15746", default-features = false, features = ["native", "wasmtime-runtime"] }
+defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bda7c4e56ac21f3dc894dd0ebb7847b91bc15746", default-features = false, features = ["pinc", "wasmtime-runtime"] }
 der = { version = "0.7", default-features = false, features = ["oid", "pem", "std"] }
 deranged = { version = "0.5", features = ["powerfmt", "serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "debug", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
@@ -84,7 +83,7 @@ idna = { version = "1" }
 indexmap = { version = "2", features = ["serde"] }
 itertools = { version = "0.14" }
 lazy_static = { version = "1", default-features = false, features = ["spin_no_std"] }
-lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7cb378f65554ff93fbb34229e1809f1c4d7cca4e", default-features = false, features = ["wasmtime-runtime"] }
+lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bda7c4e56ac21f3dc894dd0ebb7847b91bc15746", default-features = false, features = ["wasmtime-runtime"] }
 libc = { version = "0.2", features = ["extra_traits"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
@@ -96,9 +95,9 @@ num-iter = { version = "0.1", default-features = false, features = ["i128", "std
 num-traits = { version = "0.2", features = ["i128", "libm"] }
 object = { version = "0.40", default-features = false, features = ["read_core", "unaligned", "write"] }
 once_cell = { version = "1", features = ["critical-section"] }
-opentelemetry = { version = "0.31", default-features = false, features = ["metrics", "trace"] }
+opentelemetry = { version = "0.32", default-features = false, features = ["metrics", "trace"] }
 oxc_data_structures = { version = "0.127", features = ["code_buffer", "fieldless_enum", "inline_string", "rope", "slice_iter", "stack"] }
-p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7cb378f65554ff93fbb34229e1809f1c4d7cca4e", features = ["kms"] }
+p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bda7c4e56ac21f3dc894dd0ebb7847b91bc15746", features = ["kms"] }
 pbkdf2 = { version = "0.12" }
 percent-encoding = { version = "2" }
 phf = { version = "0.13", features = ["macros"] }
@@ -113,7 +112,7 @@ quote = { version = "1" }
 regex = { version = "1" }
 regex-automata = { version = "0.4" }
 regex-syntax = { version = "0.8" }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "form", "http2", "json", "multipart", "query", "rustls", "stream", "system-proxy"] }
 rig-core = { git = "https://github.com/jackzampolin/rig", rev = "b12a51c9c544e1b0f5b3961e0293cf8868868730" }
 rmcp = { version = "1", features = ["client", "reqwest", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 rustc-hash = { version = "2" }
@@ -232,15 +231,14 @@ zeroize = { version = "1" }
 
 [target.aarch64-apple-darwin.dependencies]
 core-foundation-sys = { version = "0.8" }
-dispatch2 = { version = "0.3" }
 errno = { version = "0.3" }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "ring", "tls12", "webpki-tokio"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system", "server-auto"] }
 ipnet = { version = "2", features = ["serde"] }
 mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
-net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7cb378f65554ff93fbb34229e1809f1c4d7cca4e", default-features = false, features = ["hybrid-tls"] }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bda7c4e56ac21f3dc894dd0ebb7847b91bc15746", default-features = false, features = ["hybrid-tls"] }
 objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
 objc2-core-foundation = { version = "0.3", features = ["CFBase"] }
 objc2-foundation = { version = "0.3" }
@@ -250,7 +248,7 @@ rustls = { version = "0.23", default-features = false, features = ["prefer-post-
 security-framework = { version = "3", features = ["OSX_10_15"] }
 security-framework-sys = { version = "2", features = ["OSX_10_15"] }
 sha2-93f6ce9d446188ac = { package = "sha2", version = "0.10", default-features = false, features = ["asm"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
 tower = { version = "0.5", default-features = false, features = ["retry", "timeout"] }
 
 [target.aarch64-apple-darwin.build-dependencies]
@@ -266,20 +264,20 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 event-listener = { version = "5" }
 event-listener-strategy = { version = "0.5" }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "ring", "tls12", "webpki-tokio"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system", "server-auto"] }
 ipnet = { version = "2", features = ["serde"] }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
 mimalloc = { version = "0.1" }
 mio = { version = "1", features = ["net", "os-ext"] }
-net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7cb378f65554ff93fbb34229e1809f1c4d7cca4e", default-features = false, features = ["hybrid-tls"] }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "bda7c4e56ac21f3dc894dd0ebb7847b91bc15746", default-features = false, features = ["hybrid-tls"] }
 pinc-crypto = { version = "0.1", features = ["alloc"] }
 rustix = { version = "1", features = ["event", "mm", "net", "param", "pipe", "process", "pty", "stdio", "termios", "thread", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
 sha2-93f6ce9d446188ac = { package = "sha2", version = "0.10", default-features = false, features = ["asm"] }
 spin = { version = "0.9" }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", default-features = false, features = ["extra-traits"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
 toml = { version = "0.8" }
 tower = { version = "0.5", default-features = false, features = ["retry", "timeout"] }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }

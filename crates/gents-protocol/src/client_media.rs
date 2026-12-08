@@ -1,14 +1,20 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Wire and payload bounds for one media message, limiting transport memory and
 /// the amount of audio a host must buffer and process per request.
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PCM_BYTES: usize = 3 * 1024 * 1024;
 pub const MAX_SECONDS: u32 = 30;
+/// Microphone audio leaves the host in frames of this length.
+pub const FRAME_MILLIS: u32 = 20;
+/// Speech queued and not yet played is bounded to this duration.
+pub const MAX_QUEUED_SECONDS: u32 = 60;
+pub const MIN_SAMPLE_RATE: u32 = 8_000;
+pub const MAX_SAMPLE_RATE: u32 = 48_000;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct MediaCall {
@@ -16,7 +22,10 @@ pub struct MediaCall {
     pub operation: MediaOperation,
 }
 
-#[derive(Deserialize)]
+/// One conversation holds the microphone and speaker together: `open` starts
+/// both, `speak` queues speech behind what is already queued, `hush` drops
+/// every queued sample at once, and `close` releases both devices.
+#[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(tag = "command", rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
@@ -24,26 +33,28 @@ pub enum MediaOperation {
     Hello {
         version: u32,
     },
-    Devices {},
-    Capture {
+    Open {
         token: String,
-        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
-        device: Option<String>,
+        #[serde(rename = "captureRate")]
+        capture_rate: u32,
+        #[serde(rename = "playbackRate")]
+        playback_rate: u32,
+        #[serde(rename = "echoCancellation")]
+        echo_cancellation: bool,
     },
-    Finish {
-        token: String,
-    },
-    Play {
-        token: String,
-        #[serde(rename = "sampleRate")]
-        sample_rate: u32,
+    /// `pcm` is at the conversation's playback rate. `end` marks the last chunk
+    /// of `utterance`; a final chunk may be empty.
+    Speak {
+        utterance: String,
         pcm: String,
+        end: bool,
     },
-    Stop {},
+    Hush {},
+    Close {},
 }
 
 /// Transient mono signed 16-bit little-endian PCM. Audio stays outside the
-/// durable session and is discarded when its view or capture epoch retires.
+/// durable session and is discarded when its conversation closes.
 #[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -72,10 +83,14 @@ pub enum MediaPcmError {
     InvalidPcm,
 }
 
+pub fn supported_sample_rate(rate: u32) -> bool {
+    (MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&rate)
+}
+
 impl MediaPcmClip {
     fn bytes(&self) -> Result<Vec<u8>, MediaPcmError> {
         use base64::Engine;
-        if !((8_000..=192_000).contains(&self.sample_rate)
+        if !(supported_sample_rate(self.sample_rate)
             && self.pcm.len() <= MAX_PCM_BYTES.div_ceil(3) * 4)
         {
             return Err(MediaPcmError::OutOfBounds);
@@ -104,26 +119,39 @@ impl MediaPcmClip {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(tag = "event", rename_all = "camelCase")]
 pub enum MediaEvent {
-    Captured {
-        token: String,
-        #[serde(rename = "sampleRate")]
-        sample_rate: u32,
-        pcm: String,
-    },
-    Played {
-        token: String,
-    },
-    Failed {
-        token: String,
-        message: String,
-    },
+    /// `FRAME_MILLIS` of microphone audio at the capture rate, base64 PCM.
+    Heard { token: String, pcm: String },
+    /// The speaker device took the last sample of `utterance`; it is heard
+    /// one device buffer later.
+    Spoken { token: String, utterance: String },
+    /// The conversation ended on a device or transport failure.
+    Failed { token: String, message: String },
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MediaOpened {
+    /// False where the platform offers no echo cancellation; speech the
+    /// speaker plays then reaches the microphone.
+    pub echo_cancellation: bool,
+    pub frame_millis: u32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MediaHushed {
+    /// The utterance that was playing, if any, and how much of it was played.
+    pub utterance: Option<String>,
+    pub played_millis: u32,
+}
+
+#[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct MediaReply {
     pub id: u32,
@@ -131,25 +159,10 @@ pub struct MediaReply {
     pub error: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(untagged)]
 pub enum MediaMessage {
     Reply(MediaReply),
     Event(MediaEvent),
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct MediaDevices {
-    pub inputs: Vec<MediaInputDevice>,
-    pub output_sample_rate: Option<u32>,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct MediaInputDevice {
-    pub id: String,
-    pub label: String,
 }

@@ -457,7 +457,39 @@ where
             self.agent_config.agent_identity.as_ref(),
         )?;
         let has_stored_context = history.iter().any(|row| row.current_request_context);
-        let request_context_message = (*request_context_message).clone();
+        let memory_injection = self
+            .tool_config
+            .memory_injection()
+            .filter(|_| !(resume_from_history && has_stored_context));
+        let request_context_message = if let Some(recall_limits) = memory_injection {
+            match authored_prompt.rag_text() {
+                Some(prompt) => {
+                    let recall_setting = gents_tools::memory::RecallSetting {
+                        model_name: &self.agent_config.model_name,
+                    };
+                    match gents_tools::memory::inject(
+                        &self.node,
+                        &request.node_did,
+                        &request.agent_did,
+                        &reduction_access,
+                        &prompt,
+                        &recall_setting,
+                        &recall_limits,
+                    )
+                    .await
+                    {
+                        Some(section) => Some(gents_tools::memory::merge_context(
+                            (*request_context_message).clone(),
+                            section,
+                        )),
+                        None => (*request_context_message).clone(),
+                    }
+                }
+                None => (*request_context_message).clone(),
+            }
+        } else {
+            (*request_context_message).clone()
+        };
         loop_config.context_message = request_context_message.clone();
         let authored_input = |folded: Vec<crate::runtime::agent::loop_stream::FoldedPrompt>| {
             crate::runtime::agent::loop_stream::AuthoredInput {

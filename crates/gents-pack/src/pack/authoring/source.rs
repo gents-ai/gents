@@ -53,6 +53,46 @@ pub fn remove_plugin_source_build_root(home: &Path, plugin_id: &str) -> Result<b
     }
 }
 
+/// Warns when `document.data` is unset while any test expectation includes
+/// top-level `"writes"` (array of write objects) or `"data_calls"`: without
+/// `PluginSource.data`, the host ignores `"writes"` and refuses `"data_calls"`
+/// at runtime.
+pub fn missing_data_grant_warning(document: &PluginSourceDocument) -> Option<String> {
+    if document.data.is_some() {
+        return None;
+    }
+    let mut expects_writes = false;
+    let mut expects_data_calls = false;
+    for case in document.cases() {
+        let Some(expect) = case.expect.as_ref().and_then(Value::as_object) else {
+            continue;
+        };
+        if expect
+            .get("writes")
+            .and_then(Value::as_array)
+            .is_some_and(|writes| !writes.is_empty() && writes.iter().all(Value::is_object))
+        {
+            expects_writes = true;
+        }
+        if expect.contains_key("data_calls") {
+            expects_data_calls = true;
+        }
+    }
+    if !expects_writes && !expects_data_calls {
+        return None;
+    }
+    let fields = match (expects_writes, expects_data_calls) {
+        (true, true) => "\"writes\" and \"data_calls\"",
+        (true, false) => "\"writes\"",
+        (false, true) => "\"data_calls\"",
+        (false, false) => unreachable!(),
+    };
+    Some(format!(
+        "PluginSource.data is not set, but test expectations include {fields}: without set.data ({{collections, ops: [query|insert|update|delete]}}), the host ignores writes and refuses data_calls at runtime. Set data and rebuild with [\"plugin\",\"build\",{:?}].",
+        document.plugin_id
+    ))
+}
+
 /// The manifest entry the build owner compiles for `document`: sealed (no
 /// manifold), with the document's schema and data declaration.
 pub fn manifest_entry(document: &PluginSourceDocument) -> PackPlugin {
@@ -396,5 +436,70 @@ mod tests {
         assert!(!remove_plugin_source_build_root(home.path(), "double").unwrap());
         assert!(remove_plugin_source_build_root(home.path(), "../escape").is_err());
         assert!(remove_plugin_source_build_root(home.path(), "a/b").is_err());
+    }
+
+    #[test]
+    fn missing_data_grant_warning_flags_writes_and_data_calls_without_data() {
+        let writes_without_data = document(json!({
+            "plugin_id": "writer",
+            "node_did": "did:key:n",
+            "language": "js",
+            "source": "module.exports = () => ({ ok: true });",
+            "tests": [{
+                "name": "writes",
+                "input": {},
+                "expect": {
+                    "ok": true,
+                    "writes": [{"op": "insert", "collection": "Order", "fields": {"k": "1"}}]
+                }
+            }]
+        }));
+        let warning = missing_data_grant_warning(&writes_without_data).unwrap();
+        assert!(
+            warning.contains("\"writes\"") && warning.contains("PluginSource.data"),
+            "{warning}"
+        );
+
+        let data_calls_without_data = document(json!({
+            "plugin_id": "reader",
+            "node_did": "did:key:n",
+            "language": "js",
+            "source": "module.exports = () => ({ ok: true });",
+            "tests": [{
+                "name": "reads",
+                "input": {},
+                "expect": {
+                    "data_calls": {"requests": []}
+                }
+            }]
+        }));
+        let warning = missing_data_grant_warning(&data_calls_without_data).unwrap();
+        assert!(warning.contains("\"data_calls\""), "{warning}");
+
+        let with_data = document(json!({
+            "plugin_id": "writer",
+            "node_did": "did:key:n",
+            "language": "js",
+            "source": "module.exports = () => ({ ok: true });",
+            "data": {"collections": ["Order"], "ops": ["insert"]},
+            "tests": [{
+                "name": "writes",
+                "input": {},
+                "expect": {
+                    "ok": true,
+                    "writes": [{"op": "insert", "collection": "Order", "fields": {"k": "1"}}]
+                }
+            }]
+        }));
+        assert_eq!(missing_data_grant_warning(&with_data), None);
+
+        let plain = document(json!({
+            "plugin_id": "double",
+            "node_did": "did:key:n",
+            "language": "js",
+            "source": "module.exports = ({n}) => ({n: n * 2});",
+            "tests": [{"name": "two", "input": {"n": 2}, "expect": {"n": 4}}]
+        }));
+        assert_eq!(missing_data_grant_warning(&plain), None);
     }
 }
