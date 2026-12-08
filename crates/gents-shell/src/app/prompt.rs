@@ -757,12 +757,13 @@ mod tests {
     }
 
     /// The turn `text` starts on the tab's own session.
-    fn sent_to_the_tab(app: &App, text: &str) -> Intent {
+    fn sent_to_the_tab(app: &App, text: &str, sends: &[Intent]) -> Intent {
         Intent::Send {
             tab: app.tabs[0].id,
             session: Some("s1".to_string()),
             agent: "Engineer".to_string(),
             text: text.to_string(),
+            request: crate::testing::request_of(sends),
         }
     }
 
@@ -776,7 +777,8 @@ mod tests {
         assert!(find(&screen(&app), "Message Engineer").is_some());
         type_text(&mut app, "hi");
         press(&mut app, "enter");
-        assert_eq!(sent(&intended), [sent_to_the_tab(&app, "hi")]);
+        let sends = sent(&intended);
+        assert_eq!(sends, [sent_to_the_tab(&app, "hi", &sends)]);
     }
 
     /// Hidden, the subagent's prompt is answered by nothing; shown again, it is back.
@@ -802,7 +804,8 @@ mod tests {
             press(&mut app, if set == Vim { "i" } else { "" });
             type_text(&mut app, "hi");
             press(&mut app, "enter");
-            assert_eq!(sent(&intended), [sent_to_the_tab(&app, "hi")], "{hide}");
+            let sends = sent(&intended);
+            assert_eq!(sends, [sent_to_the_tab(&app, "hi", &sends)], "{hide}");
 
             press(&mut app, show);
             let pane = right_pane(&app);
@@ -888,8 +891,9 @@ mod tests {
             press(&mut app, if set == Vim { "i" } else { "" });
             type_text(&mut app, "use option b");
             press(&mut app, "enter");
-            let send = sent_to_the_tab(&app, "use option b");
-            assert_eq!(sent(&intended), [send], "{set:?}");
+            let sends = sent(&intended);
+            let send = sent_to_the_tab(&app, "use option b", &sends);
+            assert_eq!(sends, [send], "{set:?}");
 
             let (mut app, intended) =
                 beside_in(set, (70, 24), vec![prompt("p0", Answer::Ack, true)]);

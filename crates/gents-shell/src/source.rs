@@ -20,6 +20,9 @@ pub enum Intent {
         session: Option<String>,
         agent: String,
         text: String,
+        /// The identity the app picked at enter: the runtime holds one request under it however
+        /// often it is sent.
+        request: String,
     },
     /// The slash list opened: answered with `Update::Skills` for `agent`.
     ReadSkills {

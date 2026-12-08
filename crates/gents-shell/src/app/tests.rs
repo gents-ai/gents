@@ -5,8 +5,8 @@ use crate::draw::theme;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::sample::{RunState, Running};
 use crate::testing::{
-    buffer, find, keys, kinds, numbered, press, right_pane, screen, sent, session_row, type_text,
-    with_right_pane, with_sample_session,
+    buffer, find, keys, kinds, numbered, press, request_of, right_pane, screen, sent, session_row,
+    type_text, with_right_pane, with_sample_session,
 };
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -1041,13 +1041,15 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
     press(&mut app, "i");
     type_text(&mut app, "hi");
     press(&mut app, "enter");
+    let sends = sent(&intents);
     let send = Intent::Send {
         tab: app.tabs[0].id,
         session: Some("s1".to_string()),
         agent: "local:default".to_string(),
         text: "hi".to_string(),
+        request: request_of(&sends),
     };
-    assert_eq!(sent(&intents), [send]);
+    assert_eq!(sends, [send]);
 
     press(&mut app, "esc j j enter");
     assert_eq!(sent(&intents), [open("c2")]);

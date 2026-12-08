@@ -1061,6 +1061,7 @@ fn send(tab: u64, session: Option<&str>, agent: &str, text: &str) -> Intent {
         session: session.map(str::to_string),
         agent: agent.to_string(),
         text: text.to_string(),
+        request: uuid::Uuid::new_v4().to_string(),
     }
 }
 
@@ -1474,7 +1475,7 @@ async fn a_given_prompt_is_sent_once_as_the_first_tabs_first_message() {
     let sent = intended.try_recv().expect("the prompt goes out");
     assert!(intended.try_recv().is_err(), "the prompt goes out once");
     assert!(
-        matches!(&sent, Intent::Send { tab: 0, session: None, agent, text }
+        matches!(&sent, Intent::Send { tab: 0, session: None, agent, text, .. }
             if *agent == did("b") && text == "hello"),
         "{sent:?}"
     );
@@ -2026,6 +2027,26 @@ async fn a_first_send_starts_a_session_then_a_turn() {
 }
 
 #[tokio::test]
+async fn a_send_is_held_once_under_the_identity_it_carries() {
+    let node = ChatNode::new().await;
+    let shell = open_shell(node.work());
+    shell.ready().await;
+    let message = send(1, Some("s1"), &did("a"), "hello");
+    let Intent::Send { request, .. } = &message else {
+        unreachable!()
+    };
+    let held = turn("s1", request);
+    let is_turn = |update: &Update| matches!(update, Update::Turn { .. });
+
+    shell.intend(message.clone());
+    assert_eq!(shell.until(is_turn).await.last(), Some(&held));
+    shell.intend(message.clone());
+    assert_eq!(shell.until(is_turn).await.last(), Some(&held));
+
+    assert_eq!(&sent_in(&node, "s1").await.request_id, request);
+}
+
+#[tokio::test]
 async fn a_reply_streams_as_deltas() {
     let node = ChatNode::new().await;
     let shell = open_shell(node.work());
@@ -2300,6 +2321,7 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
         session: Some("yolo-engineer".into()),
         agent: engineer.clone(),
         text: "run as engineer".into(),
+        request: uuid::Uuid::new_v4().to_string(),
     });
     shell.until(is_turn).await;
 
@@ -2308,6 +2330,7 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
         session: Some("sibling-normal".into()),
         agent: sibling.clone(),
         text: "run as sibling".into(),
+        request: uuid::Uuid::new_v4().to_string(),
     });
     shell.until(is_turn).await;
 

@@ -595,6 +595,7 @@ impl App {
                 session: None,
                 agent: first.agent_id.clone(),
                 text,
+                request: uuid::Uuid::new_v4().to_string(),
             };
             self.emit(intent);
         }
@@ -1439,6 +1440,7 @@ impl App {
                 session,
                 agent,
                 text,
+                request: uuid::Uuid::new_v4().to_string(),
             },
             Sending::Skill(skill) => Intent::SendSkill {
                 tab: id,

@@ -1067,7 +1067,11 @@ impl Source {
                 session,
                 agent,
                 text,
-            } => self.send(tab, session, &agent, text, Vec::new()).await,
+                request,
+            } => {
+                self.send(tab, session, &agent, text, Vec::new(), Some(request))
+                    .await
+            }
             Intent::ReadSkills { agent } => self.read_skills(agent).await,
             Intent::SendSkill {
                 tab,
@@ -1081,7 +1085,8 @@ impl Source {
                     let message = format!("unknown skill /{skill}");
                     return self.tell(Update::StartFailed { tab, message });
                 }
-                self.send(tab, session, &agent, text, vec![skill]).await
+                self.send(tab, session, &agent, text, vec![skill], None)
+                    .await
             }
             Intent::SetGoal {
                 tab,
@@ -2435,6 +2440,7 @@ impl Source {
         agent: &str,
         text: String,
         skills: Vec<String>,
+        request: Option<String>,
     ) {
         let work = match self.work.clone() {
             Ok(work) => work,
@@ -2445,17 +2451,20 @@ impl Source {
             return self.tell(Update::StartFailed { tab, message });
         }
         let session = self.session_for(tab, session);
-        let unrestricted_run = self.unrestricted_agent.as_deref() == Some(agent);
-        let submitted = submit(
-            &work,
-            &self.principal,
-            &session,
-            agent,
-            &text,
-            skills,
-            unrestricted_run,
-        )
-        .await;
+        let input = MessageSendInput {
+            node_did: self.principal.clone(),
+            session_id: Some(session.clone()),
+            agent_did: Some(agent.to_owned()),
+            content: text,
+            request_id: request,
+            input: RequestInput {
+                selected_skill_ids: skills,
+                unrestricted_run: self.unrestricted_agent.as_deref() == Some(agent),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let submitted = submit(&work, input).await;
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
@@ -2541,29 +2550,9 @@ impl Source {
 
 /// The user's message. A turn still running in the session finishes first: the shell has no
 /// per-message choice to steer it.
-async fn submit(
-    work: &Work,
-    node: &str,
-    session: &str,
-    agent: &str,
-    text: &str,
-    skills: Vec<String>,
-    unrestricted_run: bool,
-) -> anyhow::Result<RequestReceipt> {
+async fn submit(work: &Work, input: MessageSendInput) -> anyhow::Result<RequestReceipt> {
     let access = work.access();
     let signer = crate::request_helpers::client_signer(&access)?;
-    let input = MessageSendInput {
-        node_did: node.to_owned(),
-        session_id: Some(session.to_owned()),
-        agent_did: Some(agent.to_owned()),
-        content: text.to_owned(),
-        input: RequestInput {
-            selected_skill_ids: skills,
-            unrestricted_run,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     let sent = gents::operations::request::send(&access, &signer, input).await;
     Ok(sent.map_err(crate::operation_failure::OperationFailure::from)?)
 }
