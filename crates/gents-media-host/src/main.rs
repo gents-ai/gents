@@ -78,7 +78,7 @@ fn serve() -> Result<()> {
     });
     let (outgoing, messages) = mpsc::sync_channel::<MediaMessage>(OUTGOING_MESSAGES);
     let closed = stopped.clone();
-    std::thread::spawn(move || {
+    let writer = std::thread::spawn(move || {
         let mut output = std::io::stdout().lock();
         for message in messages {
             if wire::write(&mut output, &message).is_err() {
@@ -108,6 +108,7 @@ fn serve() -> Result<()> {
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
+        let mut pending_capture: Option<mic::Framer> = None;
         let result = (|| -> Result<Value> {
             if let Operation::Hello { version } = call.operation {
                 ensure!(
@@ -142,19 +143,19 @@ fn serve() -> Result<()> {
                             && capture_rate.is_multiple_of(1000 / FRAME_MILLIS),
                         "Choose capture and playback rates from 8 to 48 kHz, the capture rate a multiple of 50 Hz."
                     );
-                    let active = Conversation::open(
+                    let (active, framer) = Conversation::open(
                         token,
                         capture_rate,
                         playback_rate,
                         echo_cancellation,
                         &stopped,
-                        outgoing.clone(),
                     )?;
                     let opened = MediaOpened {
                         echo_cancellation: active.device.echo_cancellation(),
                         frame_millis: FRAME_MILLIS,
                     };
                     conversation = Some(active);
+                    pending_capture = Some(framer);
                     Ok(serde_json::to_value(opened)?)
                 }
                 Operation::Speak {
@@ -185,8 +186,14 @@ fn serve() -> Result<()> {
                     let active = conversation
                         .as_mut()
                         .context("Open a conversation first.")?;
-                    active.report_spoken(&emit)?;
-                    Ok(serde_json::to_value(active.speaker.hush())?)
+                    let (spoken, hushed) = active.speaker.hush();
+                    for utterance in spoken {
+                        emit(MediaMessage::Event(MediaEvent::Spoken {
+                            token: active.token.clone(),
+                            utterance,
+                        }))?;
+                    }
+                    Ok(serde_json::to_value(hushed)?)
                 }
                 Operation::Close {} => {
                     conversation = None;
@@ -206,8 +213,14 @@ fn serve() -> Result<()> {
                 error: Some(error.to_string()),
             },
         }))?;
+        if let (Some(framer), Some(active)) = (pending_capture.take(), conversation.as_mut()) {
+            active.start_capture(framer, outgoing.clone());
+        }
     }
     drop(conversation);
+    drop(emit);
+    drop(outgoing);
+    let _ = writer.join();
     for call in calls.try_iter() {
         call?;
     }
@@ -219,7 +232,7 @@ fn serve() -> Result<()> {
 struct Conversation {
     device: Device,
     speaker: speaker::Speaker,
-    capture: Capture,
+    capture: Option<Capture>,
     token: String,
 }
 
@@ -230,20 +243,25 @@ impl Conversation {
         playback_rate: u32,
         echo_cancellation: bool,
         stopped: &AtomicBool,
-        outgoing: mpsc::SyncSender<MediaMessage>,
-    ) -> Result<Self> {
+    ) -> Result<(Self, mic::Framer)> {
         permission::authorize(stopped)?;
         let mut device = Device::open(echo_cancellation)?;
         let (feed, framer) = mic::queue(device.input_rate(), capture_rate)?;
         let (speaker, render) = speaker::queue(playback_rate);
         device.start(feed, render, playback_rate)?;
-        let capture = Capture::spawn(token.clone(), framer, outgoing);
-        Ok(Self {
-            device,
-            speaker,
-            capture,
-            token,
-        })
+        Ok((
+            Self {
+                device,
+                speaker,
+                capture: None,
+                token,
+            },
+            framer,
+        ))
+    }
+
+    fn start_capture(&mut self, framer: mic::Framer, outgoing: mpsc::SyncSender<MediaMessage>) {
+        self.capture = Some(Capture::spawn(self.token.clone(), framer, outgoing));
     }
 
     fn report_spoken(&mut self, emit: &impl Fn(MediaMessage) -> Result<()>) -> Result<()> {
@@ -259,9 +277,8 @@ impl Conversation {
     fn failure(&self) -> Option<String> {
         if let Some(message) = self
             .capture
-            .failure
-            .lock()
-            .ok()
+            .as_ref()
+            .and_then(|capture| capture.failure.lock().ok())
             .and_then(|value| value.clone())
         {
             return Some(message);

@@ -37,6 +37,16 @@ impl Device {
         unsafe {
             let engine = AVAudioEngine::new();
             let input = engine.inputNode();
+            let raw_input_format = input.outputFormatForBus(0);
+            ensure!(
+                raw_input_format.sampleRate() >= 1.0 && raw_input_format.channelCount() > 0,
+                "No microphone is available. Connect one and start voice again."
+            );
+            let output_format = engine.outputNode().outputFormatForBus(0);
+            ensure!(
+                output_format.sampleRate() >= 1.0 && output_format.channelCount() > 0,
+                "No speaker is available. Connect one and start voice again."
+            );
             if echo_cancellation {
                 input
                     .setVoiceProcessingEnabled_error(true)

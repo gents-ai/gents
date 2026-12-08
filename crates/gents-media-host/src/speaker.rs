@@ -33,6 +33,7 @@ pub struct Speaker {
     discarded: u64,
     limit: u64,
     queued: VecDeque<Queued>,
+    hushed_open: Option<String>,
     rate: u32,
 }
 
@@ -56,6 +57,7 @@ pub fn queue(rate: u32) -> (Speaker, Render) {
             discarded: 0,
             limit,
             queued: VecDeque::new(),
+            hushed_open: None,
             rate,
         },
         Render { consumer, cursor },
@@ -107,6 +109,13 @@ impl Speaker {
     /// continued until a chunk marks its end; another utterance cannot start
     /// before then, and cannot start empty.
     pub fn speak(&mut self, utterance: String, samples: &[f32], end: bool) -> Result<()> {
+        if self.hushed_open.as_deref() == Some(utterance.as_str()) {
+            if end {
+                self.hushed_open = None;
+            }
+            return Ok(());
+        }
+        self.hushed_open = None;
         let continues = match self.queued.back() {
             Some(last) if !last.complete => {
                 ensure!(
@@ -161,18 +170,30 @@ impl Speaker {
 
     /// Drops every queued sample. Samples the device already took are past
     /// recall, so `played_millis` can differ from what was heard by one device
-    /// buffer. Take `spoken` first: utterances it would report are dropped here.
-    pub fn hush(&mut self) -> MediaHushed {
+    /// buffer. Returns any utterances already completed before the hush alongside
+    /// the interrupted utterance, using a single cursor read.
+    pub fn hush(&mut self) -> (Vec<String>, MediaHushed) {
         let position = self.cursor.position.load(Ordering::Acquire);
         self.discarded = self.written;
         self.cursor
             .discard_until
             .store(self.written, Ordering::Release);
-        let playing = self
-            .queued
-            .drain(..)
-            .find(|queued| !queued.complete || position < queued.end);
-        match playing {
+        let mut spoken = Vec::new();
+        let mut playing: Option<Queued> = None;
+        self.hushed_open = None;
+        for queued in self.queued.drain(..) {
+            if queued.complete && queued.end <= position {
+                spoken.push(queued.utterance);
+                continue;
+            }
+            if !queued.complete {
+                self.hushed_open = Some(queued.utterance.clone());
+            }
+            if playing.is_none() {
+                playing = Some(queued);
+            }
+        }
+        let hushed = match playing {
             Some(queued) => MediaHushed {
                 played_millis: self.millis(position.clamp(queued.start, queued.end) - queued.start),
                 utterance: Some(queued.utterance),
@@ -181,7 +202,8 @@ impl Speaker {
                 utterance: None,
                 played_millis: 0,
             },
-        }
+        };
+        (spoken, hushed)
     }
 
     /// The utterances whose last sample the device has taken since the last call.
@@ -260,7 +282,8 @@ mod tests {
         speaker.speak("a".into(), &[0.1; 10], true).unwrap();
         speaker.speak("b".into(), &[0.2; 10], true).unwrap();
         render(&mut device, 13);
-        let hushed = speaker.hush();
+        let (spoken, hushed) = speaker.hush();
+        assert_eq!(spoken, ["a"]);
         assert_eq!(hushed.utterance.as_deref(), Some("b"));
         assert_eq!(hushed.played_millis, 3);
         assert_eq!(render(&mut device, 4), [0.0; 4]);
@@ -275,9 +298,28 @@ mod tests {
         let (mut speaker, mut device) = queue(1000);
         speaker.speak("a".into(), &[0.1], true).unwrap();
         render(&mut device, 2);
-        let hushed = speaker.hush();
+        let (spoken, hushed) = speaker.hush();
+        assert_eq!(spoken, ["a"]);
         assert_eq!(hushed.utterance, None);
         assert_eq!(hushed.played_millis, 0);
+    }
+
+    #[test]
+    fn late_chunks_of_a_hushed_incomplete_utterance_are_dropped() {
+        let (mut speaker, mut device) = queue(1000);
+        speaker.speak("a".into(), &[0.1; 4], false).unwrap();
+        let (spoken, hushed) = speaker.hush();
+        assert!(spoken.is_empty());
+        assert_eq!(hushed.utterance.as_deref(), Some("a"));
+        // Trailing chunks of the hushed utterance must not play as new speech.
+        speaker.speak("a".into(), &[0.2; 4], false).unwrap();
+        speaker.speak("a".into(), &[0.3; 4], true).unwrap();
+        assert_eq!(render(&mut device, 8), [0.0; 8]);
+        assert!(speaker.spoken().is_empty());
+        // A new utterance plays normally afterward.
+        speaker.speak("b".into(), &[0.4], true).unwrap();
+        assert_eq!(render(&mut device, 2), [0.4, 0.0]);
+        assert_eq!(speaker.spoken(), ["b"]);
     }
 
     #[test]
