@@ -2831,6 +2831,16 @@ fn a_switch_keeps_each_nodes_tabs_and_drafts() {
 }
 
 #[test]
+fn switching_node_keeps_theme_and_motion() {
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(node("studio", true)));
+    app.theme = theme::Theme::Light;
+    app.motion = false;
+    app.apply(Update::Node(node("rack-7", false)));
+    assert_eq!((app.theme, app.motion), (theme::Theme::Light, false));
+}
+
+#[test]
 fn a_remote_session_is_never_shown_as_one_to_continue_here() {
     let (mut app, _intents) = connected();
     app.apply(Update::Node(node("studio", true)));

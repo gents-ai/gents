@@ -38,10 +38,10 @@ pub(crate) async fn open(
 ) -> anyhow::Result<Option<String>> {
     let home = home.to_path_buf();
     let (reading, saved, setup) = (home.clone(), home.clone(), home.clone());
-    let keys = runtime
-        .spawn_blocking(move || prefs::read_keys(&saved))
+    let prefs = runtime
+        .spawn_blocking(move || prefs::read_prefs(&saved))
         .await
-        .context("reading the saved key set")?;
+        .context("reading the saved shell preferences")?;
     let work = work::work_for(&reading).await;
     let config = runtime
         .spawn_blocking(move || gents_service::home_state::read_finished_init_config(&setup))
@@ -95,7 +95,7 @@ pub(crate) async fn open(
     ));
     let ui = runtime
         .spawn_blocking(move || {
-            gents_shell::terminal::run_connected(keys, intents, updates, inputs, resume)
+            gents_shell::terminal::run_connected(prefs, intents, updates, inputs, resume)
         })
         .await;
     source.abort();

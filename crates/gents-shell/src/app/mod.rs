@@ -37,7 +37,7 @@ use crate::sample::{
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
-    Session, SessionState, Skill, Update,
+    Prefs, Session, SessionState, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -131,6 +131,7 @@ pub struct App {
     pub keymap: Keymap,
     pub focus: Pane,
     pub theme: Theme,
+    pub motion: bool,
     pub mode: Mode,
     pub sessions_wanted: bool,
     pub view: View,
@@ -281,6 +282,7 @@ impl App {
             keymap: Keymap::new(set),
             focus: Pane::Agent,
             theme: Theme::Dark,
+            motion: true,
             mode: Mode::Input,
             sessions_wanted: true,
             view: View::Diff,
@@ -618,6 +620,8 @@ impl App {
             return;
         }
         let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
+        next.theme = self.theme;
+        next.motion = self.motion;
         next.stashed = std::mem::take(&mut self.stashed);
         let left = (std::mem::take(&mut self.tabs), self.active);
         next.stashed.insert(old.did.clone(), left);
@@ -1310,7 +1314,19 @@ impl App {
     fn use_keys(&mut self, set: KeySet) {
         self.keymap = Keymap::new(set);
         self.activate_tab(self.active);
-        self.emit(Intent::SaveKeys(set));
+        self.save_prefs();
+    }
+
+    pub(super) fn save_prefs(&mut self) {
+        self.emit(Intent::SavePrefs(self.prefs()));
+    }
+
+    pub fn prefs(&self) -> Prefs {
+        Prefs {
+            keys: self.keymap.set(),
+            theme: self.theme,
+            motion: self.motion,
+        }
     }
 
     fn open_sidebar(&mut self) {

@@ -364,6 +364,7 @@ mod tests {
             Ask,
             General,
             KeySets,
+            Themes,
             Developer,
             Experimental,
         ];
@@ -375,7 +376,7 @@ mod tests {
                 Accounts | Agents | Tools | Tasks | Status | NodeSettings | AppSettings | Workflows
                 | Skills | Triggers | Schedules | EventSources | RemoteTools | AllowedFolders
                 | UxPlugins | Packs | Profiles | Usage | Nodes | Sharing | More | Ask | General
-                | KeySets | Developer | Experimental,
+                | KeySets | Themes | Developer | Experimental,
             ) => {}
         };
         let mut failed = Vec::new();

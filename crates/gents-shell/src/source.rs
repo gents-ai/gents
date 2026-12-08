@@ -4,8 +4,17 @@ use std::io;
 use ratatui::crossterm::event::Event;
 
 use crate::app::transcript::ChatLine;
+use crate::draw::theme::Theme;
 use crate::keys::KeySet;
 use crate::sample::{MenuId, Running, Tone};
+
+/// The shell's own choices, kept across starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Prefs {
+    pub keys: KeySet,
+    pub theme: Theme,
+    pub motion: bool,
+}
 
 /// What the shell asks of its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,8 +78,8 @@ pub enum Intent {
     ReadProfiles {
         agent: String,
     },
-    /// The key set the user switched to, for the next start.
-    SaveKeys(KeySet),
+    /// The choices the user changed, for the next start.
+    SavePrefs(Prefs),
     Act {
         menu: MenuId,
         act: MenuAct,

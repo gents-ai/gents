@@ -172,6 +172,7 @@ fn size_of(kind: LayerKind, on_top: bool) -> (u16, u16) {
             | MenuId::More
             | MenuId::Ask
             | MenuId::General
+            | MenuId::Themes
             | MenuId::Developer
             | MenuId::Experimental,
         ) => (76, 20),

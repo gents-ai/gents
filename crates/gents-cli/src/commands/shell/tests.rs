@@ -13,12 +13,13 @@ use gents_protocol::output::MessageRole;
 use gents_protocol::row::AgentRequestRow;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::app::App;
+use gents_shell::draw::theme::Theme;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
     Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, FormError,
     FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct, MenuRow,
-    PackAct, Prompt, Session, Skill, Update,
+    PackAct, Prefs, Prompt, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -5379,15 +5380,33 @@ async fn choosing_a_profile_moves_only_that_agent() {
 
 #[test]
 fn the_key_set_survives_a_restart() {
-    use super::prefs::{read_keys, save_keys};
+    use super::prefs::{read_prefs, save_prefs};
     let home = tempfile::tempdir().unwrap();
-    assert_eq!(read_keys(home.path()), KeySet::Regular);
-    for set in [KeySet::Vim, KeySet::Emacs, KeySet::Regular] {
-        save_keys(home.path(), set).unwrap();
-        assert_eq!(read_keys(home.path()), set);
+    let defaults = Prefs {
+        keys: KeySet::Regular,
+        theme: Theme::Dark,
+        motion: true,
+    };
+    assert_eq!(read_prefs(home.path()), defaults);
+    for keys in [KeySet::Vim, KeySet::Emacs, KeySet::Regular] {
+        let prefs = Prefs {
+            keys,
+            theme: Theme::Light,
+            motion: false,
+        };
+        save_prefs(home.path(), prefs).unwrap();
+        assert_eq!(read_prefs(home.path()), prefs);
     }
     std::fs::write(home.path().join("shell.json"), "garbage").unwrap();
-    assert_eq!(read_keys(home.path()), KeySet::Regular);
+    assert_eq!(read_prefs(home.path()), defaults);
+    std::fs::write(home.path().join("shell.json"), r#"{"keys":"vim"}"#).unwrap();
+    let keys_only = Prefs {
+        keys: KeySet::Vim,
+        ..defaults
+    };
+    assert_eq!(read_prefs(home.path()), keys_only);
+    std::fs::write(home.path().join("shell.json"), r#"{"theme":"sepia"}"#).unwrap();
+    assert_eq!(read_prefs(home.path()), defaults);
 }
 
 #[tokio::test]
@@ -5401,7 +5420,11 @@ async fn a_failed_key_save_says_so() {
     let shell = open_shell_with(Ok(node.work()), launch);
     shell.opened().await;
 
-    shell.intend(Intent::SaveKeys(KeySet::Emacs));
+    shell.intend(Intent::SavePrefs(Prefs {
+        keys: KeySet::Emacs,
+        theme: Theme::Dark,
+        motion: true,
+    }));
 
     let told = shell
         .until(|update| matches!(update, Update::Notice(n) if n.starts_with("could not save")))
@@ -5410,7 +5433,7 @@ async fn a_failed_key_save_says_so() {
         panic!("{told:?}");
     };
     assert!(
-        notice.starts_with("could not save the key set: "),
+        notice.starts_with("could not save the shell preferences: "),
         "{notice}"
     );
 }

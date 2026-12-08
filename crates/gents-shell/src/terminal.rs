@@ -14,7 +14,7 @@ use crate::herdr;
 use crate::host;
 use crate::keys::KeySet;
 use crate::resume::{Reporter, Resume};
-use crate::source::{Input, Intent};
+use crate::source::{Input, Intent, Prefs};
 
 /// The kitty keyboard protocol's least, as Codex asks for it: shift-enter, and cmd with the
 /// arrows or backspace, arrive as themselves, and a multiplexer such as herdr encodes them so
@@ -96,19 +96,17 @@ pub fn run(set: KeySet) -> io::Result<()> {
 /// `sender` and `receiver` are one channel; the source keeps its own clone of `sender`.
 /// Returns the session the center pane showed at quit.
 pub fn run_connected(
-    set: KeySet,
+    prefs: Prefs,
     intents: Sender<Intent>,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
     resume: Option<Resume>,
 ) -> io::Result<Option<String>> {
     let (width, height) = terminal::size()?;
-    run_app(
-        App::connected(set, width, height, intents),
-        sender,
-        receiver,
-        resume,
-    )
+    let mut app = App::connected(prefs.keys, width, height, intents);
+    app.theme = prefs.theme;
+    app.motion = prefs.motion;
+    run_app(app, sender, receiver, resume)
 }
 
 fn run_app(

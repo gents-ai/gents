@@ -24,11 +24,11 @@ use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
 use gents_session::session::mailbox::MailboxItem;
 use gents_shell::app::transcript::ChatLine;
-use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
     BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MailboxEntry,
-    MenuAct, NodeAct, NodeRef, PackAct, Prompt, SavedAccount, Session, SharingAct, Skill, Update,
+    MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, SavedAccount, Session, SharingAct, Skill,
+    Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
@@ -1096,7 +1096,7 @@ impl Source {
             Intent::WorkingTree { .. } => self.read_tree(),
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
-            Intent::SaveKeys(keys) => self.save_keys(keys),
+            Intent::SavePrefs(prefs) => self.save_prefs(prefs),
             Intent::Act {
                 act: MenuAct::Pack(act),
                 ..
@@ -1661,16 +1661,16 @@ impl Source {
         });
     }
 
-    fn save_keys(&self, keys: KeySet) {
+    fn save_prefs(&self, prefs: Prefs) {
         let (home, updates) = (self.home.clone(), self.updates.clone());
         self.spawn(async move {
-            let saved = tokio::task::spawn_blocking(move || prefs::save_keys(&home, keys)).await;
+            let saved = tokio::task::spawn_blocking(move || prefs::save_prefs(&home, prefs)).await;
             let failed = saved.map_or_else(
                 |error| Some(error.to_string()),
                 |saved| saved.err().map(|e| e.to_string()),
             );
             if let Some(error) = failed {
-                let notice = format!("could not save the key set: {error}");
+                let notice = format!("could not save the shell preferences: {error}");
                 let _ = updates.send(Input::Runtime(Update::Notice(notice)));
             }
         });

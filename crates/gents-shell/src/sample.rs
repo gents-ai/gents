@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use crate::app::transcript::{sample_chat, ChatLine};
 use crate::app::NOT_WIRED;
+use crate::draw::theme::Theme;
 use crate::keys::KeySet;
 use crate::source::{
     Agent, Answer, BackgroundCall, Change, ChangeKind, Day, Discovered, Doc, FieldKind, Form,
@@ -42,6 +43,8 @@ pub enum RowAction {
     MenuRow(usize),
     NodeForm,
     UseKeys(KeySet),
+    UseTheme(Theme),
+    ToggleMotion,
     NotWired,
 }
 
@@ -117,6 +120,8 @@ pub enum MenuId {
     General,
     /// The key sets to choose from.
     KeySets,
+    /// The themes to choose from.
+    Themes,
     Developer,
     Experimental,
 }
@@ -148,6 +153,7 @@ impl MenuId {
             MenuId::Ask => "Question",
             MenuId::General => "General",
             MenuId::KeySets => "Key set",
+            MenuId::Themes => "Theme",
             MenuId::Developer => "Developer",
             MenuId::Experimental => "Experimental features",
         }
@@ -673,7 +679,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
         | Intent::Interrupt { .. }
         | Intent::Refresh
         | Intent::CancelSignIn
-        | Intent::SaveKeys(_) => Vec::new(),
+        | Intent::SavePrefs(_) => Vec::new(),
     }
 }
 
@@ -1248,7 +1254,7 @@ pub fn menu(id: MenuId) -> (&'static [SidebarRow], &'static str) {
         MenuId::More => (&[], " enter choose · esc back"),
         MenuId::Ask => (&[], " enter choose · esc cancel"),
         MenuId::General => (&[], " enter change · esc back"),
-        MenuId::KeySets => (&[], " enter use · esc back"),
+        MenuId::KeySets | MenuId::Themes => (&[], " enter use · esc back"),
     }
 }
 

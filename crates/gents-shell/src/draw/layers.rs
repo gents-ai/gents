@@ -248,6 +248,7 @@ mod tests {
             Sharing,
             General,
             KeySets,
+            Themes,
             Developer,
             Experimental,
         ];

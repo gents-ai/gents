@@ -10,6 +10,7 @@ use crate::draw::layers::{jump_rows, key_texts};
 use crate::draw::list;
 use crate::draw::sessions::date_room;
 use crate::draw::setup::list_rows;
+use crate::draw::theme::Theme;
 use crate::filter::subsequence;
 use crate::jump::{self, Group, Target};
 use crate::keys::{Action, Dir, KeyCtx, KeySet};
@@ -47,12 +48,24 @@ impl App {
             (MenuId::NodeSettings | MenuId::AppSettings, ..) => rows.to_vec(),
             (MenuId::General, ..) => {
                 let keys = format!(" Keys      {}", self.keymap.set().name());
-                vec![item(
-                    keys,
-                    Tone::Plain,
-                    RowAction::OpenMenu(MenuId::KeySets),
-                )]
+                let theme = format!(" Theme     {}", self.theme.name());
+                let motion = format!(" Motion    {}", if self.motion { "on" } else { "off" });
+                vec![
+                    item(keys, Tone::Plain, RowAction::OpenMenu(MenuId::KeySets)),
+                    item(theme, Tone::Plain, RowAction::OpenMenu(MenuId::Themes)),
+                    item(motion, Tone::Plain, RowAction::ToggleMotion),
+                ]
             }
+            (MenuId::Themes, ..) => [Theme::Dark, Theme::Light]
+                .into_iter()
+                .map(|theme| {
+                    let (text, tone) = match theme == self.theme {
+                        true => (format!(" ● {}", theme.name()), Tone::Accent),
+                        false => (format!("   {}", theme.name()), Tone::Plain),
+                    };
+                    item(text, tone, RowAction::UseTheme(theme))
+                })
+                .collect(),
             (MenuId::KeySets, ..) => [KeySet::Regular, KeySet::Vim, KeySet::Emacs]
                 .into_iter()
                 .map(|set| {
@@ -310,6 +323,7 @@ impl App {
                 | MenuId::Ask
                 | MenuId::General
                 | MenuId::KeySets
+                | MenuId::Themes
                 | MenuId::Developer
                 | MenuId::Experimental,
             ) => {}
@@ -476,6 +490,15 @@ impl App {
                         self.layers.pop();
                         self.use_keys(set);
                     }
+                    Some(RowAction::UseTheme(theme)) => {
+                        self.layers.pop();
+                        self.theme = theme;
+                        self.save_prefs();
+                    }
+                    Some(RowAction::ToggleMotion) => {
+                        self.motion = !self.motion;
+                        self.save_prefs();
+                    }
                     Some(RowAction::NotWired) => self.not_wired(),
                     _ => {}
                 }
@@ -582,10 +605,10 @@ mod tests {
     use crate::keys::KeySet::{Emacs, Regular, Vim};
     use crate::layout::KEYS_FULL_W;
     use crate::sample::{self, MENUS};
-    use crate::source::{Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Update};
+    use crate::source::{Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Prefs, Update};
     use crate::testing::{
-        buffer, connected, drain, find, kinds, press, screen, type_text, with_right_pane,
-        with_sample_session,
+        buffer, connected, drain, find, kinds, press, screen, shows_words, type_text,
+        with_right_pane, with_sample_session,
     };
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::Event;
@@ -986,9 +1009,64 @@ mod tests {
         assert_eq!(kinds(&app), [APP, general, sets]);
         press(&mut app, "down down enter");
         assert_eq!(app.keymap.set(), Emacs);
-        assert_eq!(drain(&intended), [Intent::SaveKeys(Emacs)]);
+        assert_eq!(
+            drain(&intended),
+            [Intent::SavePrefs(Prefs {
+                keys: Emacs,
+                theme: Theme::Dark,
+                motion: true
+            })]
+        );
         assert_eq!(kinds(&app), [APP, general]);
         assert!(find(&screen(&app), " Keys      emacs").is_some());
+    }
+
+    #[test]
+    fn general_sets_the_theme_and_saves_every_pref() {
+        let (mut app, intended) = connected(Regular, 132, 36);
+        app.push_layer(LayerKind::Menu(MenuId::General));
+        assert!(shows_words(&screen(&app), "Theme dark"));
+        press(&mut app, "down enter");
+        assert_eq!(
+            kinds(&app),
+            [
+                LayerKind::Menu(MenuId::General),
+                LayerKind::Menu(MenuId::Themes)
+            ]
+        );
+        assert_eq!(
+            shown(&app, MenuId::Themes),
+            [
+                (" ● dark".to_string(), Tone::Accent),
+                ("   light".to_string(), Tone::Plain)
+            ]
+        );
+        press(&mut app, "down enter");
+        assert_eq!(app.theme, Theme::Light);
+        let saved = Prefs {
+            keys: Regular,
+            theme: Theme::Light,
+            motion: true,
+        };
+        assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
+        assert!(shows_words(&screen(&app), "Theme light"));
+    }
+
+    #[test]
+    fn the_motion_row_turns_motion_off_and_saves_it() {
+        let (mut app, intended) = connected(Regular, 132, 36);
+        app.push_layer(LayerKind::Menu(MenuId::General));
+        assert!(shows_words(&screen(&app), "Motion on"));
+        press(&mut app, "down down enter");
+        assert!(!app.motion);
+        let saved = Prefs {
+            keys: Regular,
+            theme: Theme::Dark,
+            motion: false,
+        };
+        assert_eq!(drain(&intended), [Intent::SavePrefs(saved)]);
+        assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::General)]);
+        assert!(shows_words(&screen(&app), "Motion off"));
     }
 
     #[test]
@@ -1007,7 +1085,14 @@ mod tests {
 
         press(&mut app, "down enter");
         assert_eq!(app.keymap.set(), Vim);
-        assert_eq!(drain(&intended), [Intent::SaveKeys(Vim)]);
+        assert_eq!(
+            drain(&intended),
+            [Intent::SavePrefs(Prefs {
+                keys: Vim,
+                theme: Theme::Dark,
+                motion: true
+            })]
+        );
         assert!(app.layers.is_empty());
     }
 
