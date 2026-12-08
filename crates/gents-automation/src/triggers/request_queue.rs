@@ -13,6 +13,10 @@ pub struct RequestQueue {
     queued: Arc<AtomicUsize>,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("the executor queue is closed")]
+pub struct RequestQueueClosed;
+
 #[derive(Debug)]
 pub struct RequestReceiver {
     receiver: mpsc::UnboundedReceiver<AgentRequest>,
@@ -32,12 +36,11 @@ pub fn request_queue() -> (RequestQueue, RequestReceiver) {
 }
 
 impl RequestQueue {
-    /// Hands the request back when the receiving side is gone.
-    pub fn send(&self, request: AgentRequest) -> Result<(), AgentRequest> {
+    pub fn send(&self, request: AgentRequest) -> Result<(), RequestQueueClosed> {
         self.queued.fetch_add(1, Ordering::SeqCst);
-        self.sender.send(request).map_err(|error| {
+        self.sender.send(request).map_err(|_| {
             self.queued.fetch_sub(1, Ordering::SeqCst);
-            error.0
+            RequestQueueClosed
         })
     }
 
