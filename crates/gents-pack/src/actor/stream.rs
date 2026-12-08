@@ -337,6 +337,15 @@ pub async fn send_frame(
     bulk: bool,
 ) -> Result<(), PackStreamError> {
     let frame = encode_frame(pack_id, protocol, payload)?;
+    send_encoded_frame(node, peer_addr, frame, bulk).await
+}
+
+pub(crate) async fn send_encoded_frame(
+    node: &defra_node::Node,
+    peer_addr: &str,
+    frame: Vec<u8>,
+    bulk: bool,
+) -> Result<(), PackStreamError> {
     let use_bulk = bulk || frame.len() > PACK_STREAM_PROTOCOL.max_message;
     if !use_bulk {
         let (mut send, _recv) = node

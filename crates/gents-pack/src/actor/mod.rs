@@ -569,7 +569,6 @@ mod tests {
         router_b.attach_node(&store_b.node);
         let addr_b = wait_for_listen_addr(&store_b.node).await;
         let addr_dead = wait_for_listen_addr(&store_dead.node).await;
-        // Shut down the third peer so `addr_dead` is genuinely unreachable.
         store_dead
             .node
             .shutdown()
@@ -578,7 +577,6 @@ mod tests {
 
         let mut inbox_b = router_b.bind_actor("gents/raft_hol", ["raft/v1".to_owned()], 8);
 
-        // Node A actor WAT sends first to the dead peer, then immediately to live Node B.
         let send_dead = serde_json::to_string(&json!({
             "op": "p2p_send",
             "peer_addr": addr_dead,
@@ -597,6 +595,7 @@ mod tests {
         let dead_len = send_dead.len();
         let live_off = 512usize;
         let live_len = send_live.len();
+        assert!(dead_len <= live_off);
         let wat_a = format!(
             r#"(module
   (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
@@ -651,8 +650,6 @@ mod tests {
 
         let afb_a = build_plugin_afb(&wat_a);
         let cancel_a = CancellationToken::new();
-        // Actor A must finish enqueueing both sends without waiting on dead-peer QUIC timeout,
-        // and live peer B must receive the verified frame promptly.
         tokio::time::timeout(
             STALL_CEILING,
             run_actor(
