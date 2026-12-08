@@ -51,6 +51,8 @@ fn closed() -> VoiceError {
 
 /// The running conversation and the agent turn it follows.
 pub(super) struct Speaking {
+    /// Tells this conversation's end from an earlier one's.
+    pub(super) id: u64,
     pub(super) tab: u64,
     pub(super) session: Option<String>,
     pub(super) agent: String,
@@ -64,7 +66,6 @@ pub(super) struct Following {
     pub(super) events: mpsc::Sender<TurnEvent>,
     pub(super) before: RapidHashSet<String>,
     pub(super) sent: RapidHashMap<String, usize>,
-    pub(super) ended: Option<Option<String>>,
 }
 
 impl Following {
@@ -74,7 +75,6 @@ impl Following {
             events,
             before: shown.keys().cloned().collect(),
             sent: RapidHashMap::new(),
-            ended: None,
         }
     }
 }

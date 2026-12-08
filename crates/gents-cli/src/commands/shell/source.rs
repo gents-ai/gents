@@ -388,8 +388,8 @@ enum Watched {
     PackChanged,
     /// A setup, menu or form action ended that may change which agents can run.
     Configured,
-    /// The hands-free conversation may have ended on its own.
-    VoiceEnded,
+    /// The numbered hands-free conversation ended, stopped or on its own.
+    VoiceEnded(u64),
     Agents(Box<AgentsRead>),
 }
 
@@ -837,6 +837,8 @@ struct Source {
     /// The Engineer DID when opened with `gents --yolo`.
     unrestricted_agent: Option<String>,
     speaking: Option<Speaking>,
+    /// Numbers each conversation started.
+    voice_runs: u64,
     voice_calls: mpsc::UnboundedSender<VoiceCall>,
 }
 
@@ -901,6 +903,7 @@ impl Source {
             skills: RapidHashMap::new(),
             unrestricted_agent: None,
             speaking: None,
+            voice_runs: 0,
             voice_calls: mpsc::unbounded_channel().0,
         }
     }
@@ -1828,7 +1831,7 @@ impl Source {
                 self.reread_agents();
             }
             Watched::Changed(Feed::Readiness) | Watched::Configured => self.reread_agents(),
-            Watched::VoiceEnded => self.voice_ended(),
+            Watched::VoiceEnded(id) => self.voice_ended(id),
             Watched::Agents(read) => self.agents_read(*read),
             // The loop ends the source on it: the shell has no chat without its feed.
             Watched::Ended(Feed::Chat(collection), _) => {
@@ -2153,11 +2156,6 @@ impl Source {
             }
             if let Some(turn) = chat.turn.take() {
                 let failed = failure(&self.store, &turn);
-                if let Some(following) = self.speaking.as_mut().and_then(|speaking| speaking.turn.as_mut()) {
-                    if following.request == turn {
-                        following.ended = Some(failed.clone());
-                    }
-                }
                 let session = session.clone();
                 told.push(Update::TurnEnded { session, turn });
                 told.extend(failed.map(Update::Notice));
@@ -2531,24 +2529,42 @@ impl Source {
         };
         let profile = voice::pick(profiles, &self.principal, &agent);
         let calls = self.voice_calls.clone();
-        let voice = match gents_voice::start(ShellAgent { calls }, profile, &host).await {
+        let mut voice = match gents_voice::start(ShellAgent { calls }, profile, &host).await {
             Ok(voice) => voice,
             Err(error) => return self.tell(Update::Notice(format!("voice: {error}"))),
         };
+        self.voice_runs += 1;
+        let id = self.voice_runs;
         let mut phase = voice.phase();
+        let mut notices = voice.notices();
         let updates = self.updates.clone();
         let watching = self.watching.clone();
         self.runtime.spawn(async move {
+            let mut state = Some(voice::state(*phase.borrow_and_update()));
             loop {
-                let state = voice::state(*phase.borrow_and_update());
-                let _ = updates.send(Input::Runtime(Update::Voice(Some(state))));
-                if phase.changed().await.is_err() {
-                    break;
+                if let Some(state) = state.take() {
+                    let _ = updates.send(Input::Runtime(Update::Voice(Some(state))));
+                }
+                let notice = async {
+                    match &mut notices {
+                        Some(notices) => notices.recv().await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    changed = phase.changed() => match changed {
+                        Ok(()) => state = Some(voice::state(*phase.borrow_and_update())),
+                        Err(_) => break,
+                    },
+                    Some(notice) = notice => {
+                        let _ = updates.send(Input::Runtime(Update::Notice(format!("voice: {notice}"))));
+                    }
                 }
             }
-            let _ = watching.send(Watched::VoiceEnded);
+            let _ = watching.send(Watched::VoiceEnded(id));
         });
         self.speaking = Some(Speaking {
+            id,
             tab,
             session,
             agent,
@@ -2570,8 +2586,8 @@ impl Source {
     }
 
     /// A conversation whose device or speech service failed says why.
-    fn voice_ended(&mut self) {
-        if !self.speaking.as_ref().is_some_and(|speaking| speaking.voice.is_finished()) {
+    fn voice_ended(&mut self, id: u64) {
+        if !self.speaking.as_ref().is_some_and(|speaking| speaking.id == id) {
             return;
         }
         let Some(speaking) = self.speaking.take() else {
@@ -2629,22 +2645,24 @@ impl Source {
         }
     }
 
-    /// The followed turn ended once its last lines were passed on.
+    /// The followed turn ended once the node shows its request finished and its last lines
+    /// were passed on. A tab's turn changing is no sign: a read older than the send shows none.
     fn voice_turn_ended(&mut self) {
         let Some(speaking) = &mut self.speaking else {
             return;
         };
-        let Some(ended) = speaking.turn.as_ref().and_then(|following| following.ended.clone()) else {
+        let (store, node) = (&self.store, &self.principal);
+        let finished = speaking.turn.as_ref().is_some_and(|following| {
+            store
+                .derive_turn_for_request_for_node(&following.request, node)
+                .is_some_and(|state| state.is_terminal())
+        });
+        if !finished {
             return;
-        };
-        let Some(following) = speaking.turn.take() else {
-            return;
-        };
-        let event = match ended {
-            Some(reason) => gents_voice::TurnEvent::Failed(reason),
-            None => gents_voice::TurnEvent::Done,
-        };
-        let _ = following.events.try_send(event);
+        }
+        if let Some(following) = speaking.turn.take() {
+            let _ = following.events.try_send(gents_voice::TurnEvent::Done);
+        }
     }
 
     /// The goal and its first request, whose content is the objective, commit together through
