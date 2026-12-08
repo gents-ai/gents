@@ -2,7 +2,7 @@ use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::sync::{mpsc as blocking, Arc};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use objc2_core_foundation::{
     kCFRunLoopDefaultMode, CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext,
@@ -14,10 +14,7 @@ use objc2_io_kit::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::{hand_over_on_leave_bounded, Moved};
-
-// IOKit gives clients 30 seconds to acknowledge. Leave most of that budget to the OS.
-const SLEEP_ALLOWANCE: Duration = Duration::from_secs(5);
+use super::{hand_over_on_leave_bounded, Moved, SLEEP_ALLOWANCE};
 
 pub(super) async fn watch(node: Arc<defra_node::Node>, mut shutdown: watch::Receiver<bool>) {
     let (requests, mut pending) = mpsc::channel(1);
