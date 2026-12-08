@@ -97,43 +97,25 @@ pub enum BackgroundSlot {
     Recovery,
 }
 
-#[derive(Default)]
-struct AdmissionGates(
-    std::sync::Mutex<rapidhash::RapidHashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
-);
+struct AdmissionGates;
 
-/// Held across one admission transaction series. Admissions of a request count
-/// live rows by a read the store does not validate, so the runtime, the only
-/// admitter, runs them one at a time (Lean `Background.admitSerially`). Take it
-/// before the transaction begins, so its snapshot sees the previous admission.
-pub async fn admission_gate(
-    node: &Arc<defra_node::Node>,
-    request_doc_id: &str,
-) -> tokio::sync::OwnedMutexGuard<()> {
-    let gate = {
-        let gates = gents_store::node_extension::attached_or_default::<AdmissionGates>(node);
-        let mut gates = gates
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match gates.get(request_doc_id).and_then(std::sync::Weak::upgrade) {
-            Some(gate) => gate,
-            None => {
-                gates.retain(|_, gate| gate.strong_count() > 0);
-                let gate = Arc::new(tokio::sync::Mutex::new(()));
-                gates.insert(request_doc_id.to_owned(), Arc::downgrade(&gate));
-                gate
-            }
-        }
-    };
-    gate.lock_owned().await
+/// Proof that the request's admission gate is held; `reserve_background_slot_in_txn` needs it.
+pub struct AdmissionGuard(#[allow(dead_code)] tokio::sync::OwnedMutexGuard<()>);
+
+/// Admissions of a request run one at a time (Lean `Background.admitSerially`); take it
+/// before the transaction begins so its snapshot sees the last admission.
+pub async fn admission_gate(node: &Arc<defra_node::Node>, request_doc_id: &str) -> AdmissionGuard {
+    AdmissionGuard(
+        gents_store::node_extension::keyed_gate::<AdmissionGates>(node, request_doc_id)
+            .lock_owned()
+            .await,
+    )
 }
 
-/// Counts the live background slots of `request_doc_id` in `txn` and refuses
-/// with [`BackgroundSlotRefusal::CapacityExceeded`] once `limit` are live (Lean
-/// `Background.admitBackground`), and returns the request row with
-/// `request_fields`. The caller holds [`admission_gate`] for the request.
+/// Refuses once `limit` slots are live (Lean `Background.admitBackground`); returns the
+/// request row with `request_fields`.
 pub async fn reserve_background_slot_in_txn(
+    _admission: &AdmissionGuard,
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
     slot: BackgroundSlot,

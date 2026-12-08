@@ -101,6 +101,7 @@ async fn replay(trace: Trace) {
     let envelope = gents_loop::tool::ToolCallEnvelope::default();
     let mut actors = RapidHashMap::default();
     let mut renewal = None;
+    let mut renewal_aborts = 0;
     let mut due_deadline = None;
     let mut start_conflicted = false;
     let mut child_finished = vec![false; n];
@@ -235,6 +236,27 @@ async fn replay(trace: Trace) {
                     renewal.as_mut().unwrap().next_checkpoint().await,
                     Some(Begin(RENEW))
                 );
+                renewal_aborts += 1;
+            }
+            "ReqWrite" => {
+                let read = format!(
+                    r#"{{AgentRequest(filter:{{_docID:{{_eq:"{doc_filter}"}}}}){{execution_lease_secs}}}}"#
+                );
+                let secs = fixture.access.execute(&read).await.unwrap()["data"]["AgentRequest"][0]
+                    ["execution_lease_secs"]
+                    .as_i64()
+                    .unwrap();
+                fixture
+                    .access
+                    .write(
+                        "test.admission_trace.request_write",
+                        &format!(
+                            r#"mutation {{ update_AgentRequest(docID: "{doc_filter}", input: {{ execution_lease_secs: {} }}) {{ _docID }} }}"#,
+                            secs + 1
+                        ),
+                    )
+                    .await
+                    .unwrap();
             }
             "RenewCommit" => assert_eq!(
                 renewal.take().unwrap().finish().await,
@@ -279,6 +301,13 @@ async fn replay(trace: Trace) {
             properties.push(("StartNeverConflicts", !start_conflicted));
             Red::Witness
         }
+        "MCBackgroundAdmissionContentionRequestWritesLost" => {
+            properties.push((
+                "RenewalNeverLost",
+                renewal_aborts < trace.constants["RenewAttempts"].as_u64().unwrap(),
+            ));
+            Red::Witness
+        }
         _ => Red::Defect,
     };
     trace.check(red, &properties);
@@ -306,6 +335,8 @@ async fn background_admission_contention_traces() {
     for json in [
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContention.sample-1.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionRenewalBudget.json"),
+        include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionRequestWrites.json"),
+        include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionRequestWritesLost.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionShortBudget.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionStartWitness.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionUnspaced.json"),

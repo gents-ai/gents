@@ -51,46 +51,57 @@ theorem a_call_past_its_deadline_at_dispatch_is_never_started (readyAfterDeadlin
     dispatchUnderDeadline true readyAfterDeadline fails =
       { called := false, settlement := .timedOut } := rfl
 
-/-- What a store failure met while persisting a tool-call write ends. A
-transaction conflict that outlasted the owner's attempts wrote nothing the call
-depends on (the owner reports whether the commit aborted, and the refusal
-settles the row from what it then reads). Before the tool ran, the call alone
-is refused and the model may call again. After it ran, the call's result could
-not be stored, so the model is told the call ran and its result is lost, and
-must check before repeating it. Any other storage failure leaves the call's
-state unknown to the loop, so the turn ends. -/
+/-- What a conflict on a tool-call write ends. An aborted commit wrote nothing, so
+a call whose effect has not committed is refused and may be repeated. Once the
+effect committed, or when the store did not confirm the abort, the call may have
+taken effect and is never invited to repeat. -/
 inductive PersistenceFailure where
-  | transactionConflict
+  | abortedConflict
+  | unconfirmedConflict
   | storage
   deriving DecidableEq, Repr
 
+/-- Whether the call's effect has committed when the write fails. -/
 inductive PersistenceStage where
-  | dispatch
-  | result
+  | beforeEffect
+  | afterEffect
   deriving DecidableEq, Repr
 
 inductive PersistenceAction where
   | denyRetryable
-  | reportUnstoredResult
+  | reportNotRepeatable
   | terminate
   deriving DecidableEq, Repr
 
 def persistenceFailureAction : PersistenceStage → PersistenceFailure → PersistenceAction
-  | .dispatch, .transactionConflict => .denyRetryable
-  | .result, .transactionConflict => .reportUnstoredResult
+  | .beforeEffect, .abortedConflict => .denyRetryable
+  | .afterEffect, .abortedConflict => .reportNotRepeatable
+  | _, .unconfirmedConflict => .reportNotRepeatable
   | _, .storage => .terminate
 
-theorem a_conflict_never_ends_the_turn (stage : PersistenceStage) :
-    persistenceFailureAction stage .transactionConflict ≠ .terminate := by
-  cases stage <;> decide
+/-- Consecutive refused calls after which the turn ends, so a store that stays busy
+cannot loop the model. -/
+def refusalLimit : Nat := 3
 
-theorem only_a_non_conflict_ends_the_turn (stage : PersistenceStage)
-    (failure : PersistenceFailure) (h : persistenceFailureAction stage failure = .terminate) :
-    failure = .storage := by
+def refusalsExhausted (streak : Nat) : Bool := decide (refusalLimit ≤ streak)
+
+theorem a_conflict_never_ends_the_turn_by_itself (stage : PersistenceStage)
+    (failure : PersistenceFailure) (h : failure ≠ .storage) :
+    persistenceFailureAction stage failure ≠ .terminate := by
   cases stage <;> cases failure <;> simp_all [persistenceFailureAction]
 
-theorem only_a_dispatch_conflict_invites_a_repeat (stage : PersistenceStage) :
-    persistenceFailureAction stage .transactionConflict = .denyRetryable ↔ stage = .dispatch := by
-  cases stage <;> decide
+theorem only_storage_ends_the_turn (stage : PersistenceStage) (failure : PersistenceFailure)
+    (h : persistenceFailureAction stage failure = .terminate) : failure = .storage := by
+  cases stage <;> cases failure <;> simp_all [persistenceFailureAction]
+
+theorem only_an_aborted_conflict_before_the_effect_invites_a_repeat (stage : PersistenceStage)
+    (failure : PersistenceFailure) :
+    persistenceFailureAction stage failure = .denyRetryable ↔
+      stage = .beforeEffect ∧ failure = .abortedConflict := by
+  cases stage <;> cases failure <;> simp [persistenceFailureAction]
+
+theorem refusals_end_at_the_limit (streak : Nat) :
+    refusalsExhausted streak = true ↔ refusalLimit ≤ streak := by
+  simp [refusalsExhausted]
 
 end ToolDispatch

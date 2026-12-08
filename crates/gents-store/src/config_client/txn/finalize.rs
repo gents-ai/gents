@@ -145,7 +145,10 @@ impl ConfigApplyTxn<'_> {
                         let conflict = matches!(&error, query::TransactionError::Conflict(_));
                         if conflict {
                             Err(CommitFailure {
-                                error: retry::transaction_conflict(ConflictSource::TypedError),
+                                error: retry::transaction_conflict_with_detail(
+                                    ConflictSource::TypedError,
+                                    error.to_string(),
+                                ),
                                 cleanup: CommitCleanup::NotNeeded,
                                 definitely_not_committed: true,
                             })

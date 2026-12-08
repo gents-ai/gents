@@ -1,0 +1,1222 @@
+{
+  "config": "MCBackgroundAdmissionContentionRequestWritesLost",
+  "constants": {
+    "AdmissionGate": true,
+    "Attempts": 4,
+    "Max": 1,
+    "N": 1,
+    "RedriveLostPoll": true,
+    "RefuseConflicts": true,
+    "RenewAttempts": 4,
+    "RenewTicks": 1,
+    "RenewalSpaced": true,
+    "Renewals": 1,
+    "ReqWrites": 4,
+    "SequentialAdmission": true,
+    "StartAttempts": 4
+  },
+  "expect": "violates RenewalNeverLost",
+  "spec": "BackgroundAdmissionContention",
+  "steps": [
+    {
+      "action": "RenewBegin",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 0,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 1,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 0,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 0,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": false,
+        "rSnap": {
+          "req": 0,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 0,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 0,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 0,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "ReqWrite",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 0,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 1,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 1,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 1,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 0,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 1,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 0,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 0,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "RenewAbort",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": false,
+        "rSnap": {
+          "req": 0,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 1,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 1,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 1,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 0,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 1,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 1,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 1,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "RenewBegin",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 1,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 2,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 1,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 1,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": false,
+        "rSnap": {
+          "req": 0,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 1,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 1,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 1,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "ReqWrite",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 1,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 2,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 2,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 2,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 1,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 2,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 1,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 1,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "RenewAbort",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": false,
+        "rSnap": {
+          "req": 1,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 2,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 2,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 2,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 1,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 2,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 2,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 2,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "RenewBegin",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 2,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 3,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 2,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 2,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": false,
+        "rSnap": {
+          "req": 1,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 2,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 2,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 2,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "ReqWrite",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 2,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 3,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 3,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 3,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 2,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 3,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 2,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 2,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "RenewAbort",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": false,
+        "rSnap": {
+          "req": 2,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 3,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 3,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 3,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 2,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 3,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 3,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 3,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "RenewBegin",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 3,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 4,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 3,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 3,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": false,
+        "rSnap": {
+          "req": 2,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 3,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 3,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 3,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "ReqWrite",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 3,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 4,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 4,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 4,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 3,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 4,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 3,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 3,
+          "sess": 0
+        }
+      }
+    },
+    {
+      "action": "RenewAbort",
+      "actor": null,
+      "after": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 1,
+        "rOpen": false,
+        "rSnap": {
+          "req": 3,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 0,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 4,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 4,
+          "sess": 0
+        }
+      },
+      "before": {
+        "child": [
+          "none"
+        ],
+        "lease": "live",
+        "liveSnap": [
+          0
+        ],
+        "open": [
+          false
+        ],
+        "phase": [
+          "start"
+        ],
+        "rCommits": 0,
+        "rLost": 0,
+        "rOpen": true,
+        "rSnap": {
+          "req": 3,
+          "sess": 0
+        },
+        "rTicks": 1,
+        "rTries": 4,
+        "receipts": [
+          0
+        ],
+        "refused": [
+          false
+        ],
+        "rseen": [
+          false
+        ],
+        "rw": 4,
+        "snap": [
+          {
+            "req": 0,
+            "sess": 0
+          }
+        ],
+        "startConflicted": false,
+        "tries": [
+          0
+        ],
+        "ver": {
+          "req": 4,
+          "sess": 0
+        }
+      }
+    }
+  ]
+}

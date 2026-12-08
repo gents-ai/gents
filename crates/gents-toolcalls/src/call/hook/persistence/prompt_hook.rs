@@ -100,6 +100,11 @@ impl DefraSessionHook {
             .await
             .get(internal_call_id)
             .cloned();
+        let refused = RefusedCall {
+            tool_name,
+            internal_call_id,
+            accepted: accepted.as_ref(),
+        };
         let bindings = self.tool_bindings();
         let owned = HookOwnedTool::of_call(tool_name, args).filter(|route| match route {
             HookOwnedTool::Goal => bindings.goal_tools_enabled,
@@ -120,15 +125,14 @@ impl DefraSessionHook {
             .await;
             return match result {
                 Ok(action) => {
-                    self.record_success();
+                    self.note_tool_persisted();
                     action
                 }
                 Err(error) => {
                     self.on_tool_persistence_error(
                         HookOwnedTool::SessionMessage.persistence_context(),
                         &error,
-                        tool_name,
-                        accepted.as_ref(),
+                        &refused,
                     )
                     .await
                 }
@@ -141,15 +145,15 @@ impl DefraSessionHook {
                         self.persist_goal_tool_call(tool_call_id, internal_call_id, args)
                             .await
                     }
-                    HookOwnedTool::AgentControl => {
+                    HookOwnedTool::AgentControl => after_effect(
                         self.persist_agent_control_tool_call(
                             tool_name,
                             tool_call_id,
                             internal_call_id,
                             args,
                         )
-                        .await
-                    }
+                        .await,
+                    ),
                     HookOwnedTool::SessionMessage => {
                         unreachable!("session messages are handled above")
                     }
@@ -182,10 +186,10 @@ impl DefraSessionHook {
                         )
                         .await
                     }
-                    HookOwnedTool::CancelProcess => {
+                    HookOwnedTool::CancelProcess => after_effect(
                         self.persist_cancel_tool_call(tool_call_id, internal_call_id, args)
-                            .await
-                    }
+                            .await,
+                    ),
                     HookOwnedTool::ProcessHelp => {
                         self.persist_process_help_tool_call(tool_call_id, internal_call_id, args)
                             .await
@@ -200,17 +204,12 @@ impl DefraSessionHook {
             .await;
             return match result {
                 Ok(action) => {
-                    self.record_success();
+                    self.note_tool_persisted();
                     action
                 }
                 Err(error) => {
-                    self.on_tool_persistence_error(
-                        route.persistence_context(),
-                        &error,
-                        tool_name,
-                        accepted.as_ref(),
-                    )
-                    .await
+                    self.on_tool_persistence_error(route.persistence_context(), &error, &refused)
+                        .await
                 }
             };
         }
@@ -231,17 +230,12 @@ impl DefraSessionHook {
             .await;
             return match result {
                 Ok(action) => {
-                    self.record_success();
+                    self.note_tool_persisted();
                     action
                 }
                 Err(error) => {
-                    self.on_tool_persistence_error(
-                        "persist job tool call",
-                        &error,
-                        tool_name,
-                        accepted.as_ref(),
-                    )
-                    .await
+                    self.on_tool_persistence_error("persist job tool call", &error, &refused)
+                        .await
                 }
             };
         }
@@ -281,17 +275,12 @@ impl DefraSessionHook {
 
         match result {
             Ok(()) => {
-                self.record_success();
+                self.note_tool_persisted();
                 ToolCallHookAction::Continue
             }
             Err(e) => {
-                self.on_tool_persistence_error(
-                    "persist tool call",
-                    &e,
-                    tool_name,
-                    accepted.as_ref(),
-                )
-                .await
+                self.on_tool_persistence_error("persist tool call", &e, &refused)
+                    .await
             }
         }
     }
@@ -325,16 +314,15 @@ impl DefraSessionHook {
             .await?;
         lifecycle.start_running().await?;
         let payload = match serde_json::from_str(args) {
-            Ok(args) => {
-                crate::background::job::dispatch::run_step0(
-                    self,
-                    &mut lifecycle,
-                    binding,
-                    args,
-                    context,
-                )
-                .await?
-            }
+            Ok(args) => crate::background::job::dispatch::run_step0(
+                self,
+                &mut lifecycle,
+                binding,
+                args,
+                context,
+            )
+            .await
+            .map_err(|error| error.context(AfterEffect))?,
             Err(error) => {
                 let payload = invalid_tool_arguments_payload(
                     tool_name,
@@ -544,23 +532,38 @@ impl DefraSessionHook {
                 .is_none()
                 .then(|| bounded_tool_result_with_presentation(tool_name, result, &self.truncation_limits))
                 .and_then(|(bounded, presentation)| Some((bounded, presentation?)));
-            match (outcome, bounded) {
-                (ToolOutcome::Failed { denial: Some(denial), .. }, _) => {
-                    lc.fail_with_command_denial(result, denial).await?;
+            let unstored = lc.clone();
+            let written: anyhow::Result<()> = async {
+                match (outcome, bounded) {
+                    (ToolOutcome::Failed { denial: Some(denial), .. }, _) => {
+                        lc.fail_with_command_denial(result, denial).await?;
+                    }
+                    (ToolOutcome::Completed(_), Some((bounded, presentation))) => {
+                        lc.complete_raw_with_presentation(result, &bounded, presentation).await?;
+                    }
+                    (ToolOutcome::Failed { class, .. }, Some((bounded, presentation))) => {
+                        lc.fail_raw_with_presentation(result, &bounded, *class, presentation).await?;
+                    }
+                    (ToolOutcome::Completed(_), None) => lc.complete_with_presentation(result, presentation).await?,
+                    (ToolOutcome::Failed { class, .. }, None) => {
+                        lc.fail_with_presentation(result, *class, presentation).await?;
+                    }
+                    (ToolOutcome::TimedOut { .. } | ToolOutcome::Cancelled, _) => {
+                        unreachable!("managed terminals returned above")
+                    }
                 }
-                (ToolOutcome::Completed(_), Some((bounded, presentation))) => {
-                    lc.complete_raw_with_presentation(result, &bounded, presentation).await?;
+                Ok(())
+            }
+            .await;
+            if let Err(error) = written {
+                if tool_persistence_action(ToolPersistenceStage::AfterEffect, &error)
+                    == ToolPersistenceAction::ReportNotRepeatable
+                {
+                    return Ok(self
+                        .refuse_unstored_result(&unstored, tool_name, internal_call_id, &error)
+                        .await);
                 }
-                (ToolOutcome::Failed { class, .. }, Some((bounded, presentation))) => {
-                    lc.fail_raw_with_presentation(result, &bounded, *class, presentation).await?;
-                }
-                (ToolOutcome::Completed(_), None) => lc.complete_with_presentation(result, presentation).await?,
-                (ToolOutcome::Failed { class, .. }, None) => {
-                    lc.fail_with_presentation(result, *class, presentation).await?;
-                }
-                (ToolOutcome::TimedOut { .. } | ToolOutcome::Cancelled, _) => {
-                    unreachable!("managed terminals returned above")
-                }
+                return Err(error);
             }
 
             if lc.is_terminal() { self.background_executions.retire_confirmed_stop(lc.tool_call_id(), &tool_call_doc_id, true); }
@@ -585,7 +588,7 @@ impl DefraSessionHook {
 
         match persist_result {
             Ok(action) => {
-                self.record_success();
+                self.note_tool_persisted();
                 action
             }
             Err(e) => {
@@ -604,27 +607,6 @@ impl DefraSessionHook {
                         }
                     }
                 } else {
-                    if tool_persistence_action(ToolPersistenceStage::Result, &e)
-                        == ToolPersistenceAction::ReportUnstoredResult
-                    {
-                        self.counters
-                            .failures
-                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        tracing::warn!(error = %e, tool_name, "a tool result conflicted in the store and was not kept");
-                        return ToolResultHookAction::replace_outcome(ToolOutcome::Failed {
-                            class: FailureClass::ServiceUnavailable,
-                            denial: None,
-                            text: json_string(json!({
-                                "ok": false,
-                                "failure_class": "service_unavailable",
-                                "code": "result_not_stored",
-                                "path": "/",
-                                "message": "the call ran but the store was busy and its result was not kept; check its effect before calling it again",
-                                "retryable": false,
-                                "tool_name": tool_name,
-                            })),
-                        });
-                    }
                     match self.decide_persistence_outcome("persist tool result", &e) {
                         PolicyDecision::Continue => ToolResultHookAction::Continue,
                         PolicyDecision::Terminate(reason) => {

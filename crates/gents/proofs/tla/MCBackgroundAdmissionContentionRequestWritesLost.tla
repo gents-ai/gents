@@ -1,0 +1,4 @@
+---- MODULE MCBackgroundAdmissionContentionRequestWritesLost ----
+EXTENDS BackgroundAdmissionContention
+
+====

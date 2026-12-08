@@ -32,7 +32,9 @@ impl ToolCallLifecycle {
         Ok(())
     }
 
-    pub(crate) async fn admission_gate(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+    pub(crate) async fn admission_gate(
+        &self,
+    ) -> Result<crate::call::hook::persistence::AdmissionGuard> {
         let request_doc_id = self
             .request_doc_id()
             .ok_or_else(|| anyhow!("background admission requires the parent request document"))?;
@@ -75,7 +77,8 @@ impl ToolCallLifecycle {
             self.session_id,
             self.doc_id().unwrap()
         );
-        let _admission = self.admission_gate().await?;
+        let admission = self.admission_gate().await?;
+        let admission = &admission;
         let children = self
             .access()?
             .transact_idempotent(
@@ -88,7 +91,7 @@ impl ToolCallLifecycle {
                     let receipt = receipt.clone();
                     Box::pin(async move {
                         if original
-                            .background_in_txn(txn, original.deadline_at, slot)
+                            .background_in_txn(txn, original.deadline_at, slot, admission)
                             .await?
                             .is_none()
                         {
@@ -144,7 +147,8 @@ impl ToolCallLifecycle {
             return Err(IllegalToolCallTransition::ModeAlreadyBackground.into());
         }
         let original = self.clone();
-        let _admission = self.admission_gate().await?;
+        let admission = self.admission_gate().await?;
+        let admission = &admission;
         let adopted = self
             .access()?
             .transact_idempotent(
@@ -158,6 +162,7 @@ impl ToolCallLifecycle {
                                 txn,
                                 original.deadline_at,
                                 crate::call::hook::persistence::BackgroundSlot::Occupied,
+                                admission,
                             )
                             .await
                     })
@@ -182,6 +187,7 @@ impl ToolCallLifecycle {
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
         deadline_at: chrono::DateTime<chrono::Utc>,
         slot: crate::call::hook::persistence::BackgroundSlot,
+        admission: &crate::call::hook::persistence::AdmissionGuard,
     ) -> Result<Option<Self>> {
         self.ensure_state(&[ToolCallState::Running], "background")?;
         anyhow::ensure!(
@@ -223,6 +229,7 @@ impl ToolCallLifecycle {
             .as_deref()
             .ok_or_else(|| anyhow!("background called without parent request document"))?;
         crate::call::hook::persistence::reserve_background_slot_in_txn(
+            admission,
             txn,
             request_doc_id,
             slot,
@@ -240,12 +247,14 @@ impl ToolCallLifecycle {
         &self,
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
         deadline_at: chrono::DateTime<chrono::Utc>,
+        admission: &crate::call::hook::persistence::AdmissionGuard,
     ) -> Result<Option<Self>> {
         let Some(mut adopted) = self
             .background_in_txn(
                 txn,
                 deadline_at,
                 crate::call::hook::persistence::BackgroundSlot::Admitted,
+                admission,
             )
             .await?
         else {

@@ -4,10 +4,12 @@ EXTENDS TLC
 
 \* Lean `ToolDispatch.persistenceFailureAction`.
 persistenceFailureAction_table ==
-  ((<<"dispatch", "transaction_conflict">> :> "deny_retryable"
-    @@ <<"dispatch", "storage">> :> "terminate")
-   @@ (<<"result", "transaction_conflict">> :> "report_unstored_result"
-       @@ <<"result", "storage">> :> "terminate"))
+  (((<<"before_effect", "aborted_conflict">> :> "deny_retryable"
+     @@ <<"before_effect", "unconfirmed_conflict">> :> "report_not_repeatable")
+    @@ <<"before_effect", "storage">> :> "terminate")
+   @@ ((<<"after_effect", "aborted_conflict">> :> "report_not_repeatable"
+        @@ <<"after_effect", "unconfirmed_conflict">> :> "report_not_repeatable")
+       @@ <<"after_effect", "storage">> :> "terminate"))
 
 persistenceFailureAction(persistence_stage, persistence_failure) ==
   persistenceFailureAction_table[<<persistence_stage, persistence_failure>>]

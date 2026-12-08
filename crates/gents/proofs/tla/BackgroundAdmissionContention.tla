@@ -77,7 +77,8 @@ CONSTANTS
   AdmissionGate,        \* the runtime runs one admission of a request at a time
   RedriveLostPoll,      \* the renewal re-drives an exhausted poll at once
   RenewalSpaced,        \* the renewal cadence premise
-  RefuseConflicts       \* an exhausted conflict refuses the call, not the turn
+  RefuseConflicts,      \* an exhausted conflict refuses the call, not the turn
+  ReqWrites             \* other writes of the request row during the turn (interrupt, completion enqueue)
 
 ASSUME /\ N \in Nat \ {0}
        /\ Max \in Nat \ {0}
@@ -91,6 +92,7 @@ ASSUME /\ N \in Nat \ {0}
        /\ RedriveLostPoll \in BOOLEAN
        /\ RenewalSpaced \in BOOLEAN
        /\ RefuseConflicts \in BOOLEAN
+       /\ ReqWrites \in Nat
 
 Calls == 1..N
 Keys == {"req", "sess"}
@@ -123,11 +125,12 @@ VARIABLES
   rCommits, \* renewals committed
   rTicks,   \* polls left before the lease lapses
   rLost,    \* renewal polls whose attempts all aborted
-  lease     \* "live" | "lapsed"
+  lease,    \* "live" | "lapsed"
+  rw        \* request-row writes by other actors so far
 
 callVars == <<phase, open, snap, liveSnap, tries, refused, child, receipts>>
 renewVars == <<rOpen, rSnap, rTries, rCommits, rTicks, rLost, lease>>
-vars == <<ver, callVars, rseen, startConflicted, renewVars>>
+vars == <<ver, callVars, rseen, startConflicted, renewVars, rw>>
 
 Live == Cardinality({c \in Calls : child[c] = "running"})
 
@@ -169,6 +172,7 @@ TypeOK ==
   /\ rTicks \in 0..RenewTicks
   /\ rLost \in Nat
   /\ lease \in {"live", "lapsed"}
+  /\ rw \in 0..ReqWrites
 
 Init ==
   /\ ver = [k \in Keys |-> 0]
@@ -189,6 +193,7 @@ Init ==
   /\ rTicks = RenewTicks
   /\ rLost = 0
   /\ lease = "live"
+  /\ rw = 0
 
 \* The owned loop starts call c only after every earlier call's
 \* `on_tool_call` returned its receipt.
@@ -215,17 +220,17 @@ Begin(c) ==
   /\ liveSnap' = [liveSnap EXCEPT ![c] = Live]
   /\ tries' = [tries EXCEPT ![c] = @ + 1]
   /\ UNCHANGED <<ver, phase, refused, child, receipts, rseen, startConflicted,
-                 renewVars>>
+                 renewVars, rw>>
 
 Conflicts(c) == \E k \in KeysOf(c) : ver[k] # snap[c][k]
 
-\* What the last abort does to the call: Lean `ToolDispatch.persistenceFailureAction`
-\* refuses the call alone, at dispatch and after its tool ran; without the
+\* The last abort: Lean `ToolDispatch.persistenceFailureAction` refuses the call alone
+\* (the receipt follows the admitted child, so it is after the effect); without the
 \* refusal the turn ends and the call is lost.
 Exhausted(c) ==
   IF RefuseConflicts
-     /\ persistenceFailureAction(IF phase[c] = "publish" THEN "result" ELSE "dispatch",
-                                 "transaction_conflict") # "terminate"
+     /\ persistenceFailureAction(IF phase[c] = "publish" THEN "after_effect" ELSE "before_effect",
+                                 "aborted_conflict") # "terminate"
     THEN "refused"
     ELSE "lost"
 
@@ -240,7 +245,7 @@ Abort(c) ==
                 ELSE [phase EXCEPT ![c] = Exhausted(c)]
   /\ startConflicted' = (startConflicted \/ phase[c] = "start")
   /\ UNCHANGED <<ver, snap, liveSnap, tries, refused, child, receipts, rseen,
-                 renewVars>>
+                 renewVars, rw>>
 
 Bump(keys) == [k \in Keys |-> IF k \in keys THEN ver[k] + 1 ELSE ver[k]]
 
@@ -258,7 +263,7 @@ CommitStart(c) ==
   /\ ~Conflicts(c)
   /\ Settle(c, "admit")
   /\ UNCHANGED <<ver, snap, liveSnap, refused, child, receipts,
-                 startConflicted, renewVars>>
+                 startConflicted, renewVars, rw>>
 
 \* A refusal returns before any write, so it commits nothing and moves to
 \* the refusal receipt.
@@ -272,7 +277,7 @@ CommitAdmission(c) ==
             /\ UNCHANGED <<refused, ver>>
        ELSE /\ refused' = [refused EXCEPT ![c] = TRUE]
             /\ UNCHANGED <<child, ver>>
-  /\ UNCHANGED <<snap, liveSnap, receipts, startConflicted, renewVars>>
+  /\ UNCHANGED <<snap, liveSnap, receipts, startConflicted, renewVars, rw>>
 
 CommitReceipt(c) ==
   /\ open[c]
@@ -281,7 +286,7 @@ CommitReceipt(c) ==
   /\ Settle(c, "settled")
   /\ ver' = Bump({"sess"})
   /\ receipts' = [receipts EXCEPT ![c] = @ + 1]
-  /\ UNCHANGED <<snap, liveSnap, refused, child, startConflicted, renewVars>>
+  /\ UNCHANGED <<snap, liveSnap, refused, child, startConflicted, renewVars, rw>>
 
 \* A running child finishes and writes its row and the session observation.
 \* Background completion recovery re-drives its transaction, so it is modeled
@@ -293,7 +298,7 @@ ChildCompletes(c) ==
   /\ child' = [child EXCEPT ![c] = "done"]
   /\ ver' = Bump({"sess"})
   /\ UNCHANGED <<phase, open, snap, liveSnap, tries, refused, receipts, rseen,
-                 startConflicted, renewVars>>
+                 startConflicted, renewVars, rw>>
 
 \* A renewal poll that is due begins an attempt while the turn runs.
 RenewBegin ==
@@ -305,7 +310,7 @@ RenewBegin ==
   /\ rSnap' = ver
   /\ rTries' = rTries + 1
   /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rCommits, rTicks,
-                 rLost, lease>>
+                 rLost, lease, rw>>
 
 RenewConflicts == \E k \in RenewKeys : ver[k] # rSnap[k]
 
@@ -326,7 +331,7 @@ RenewAbort ==
                  THEN UNCHANGED <<rTicks, lease>>
                  ELSE /\ rTicks' = rTicks - 1
                       /\ lease' = IF rTicks = 1 THEN "lapsed" ELSE "live"
-  /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rSnap, rCommits>>
+  /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rSnap, rCommits, rw>>
 
 \* Under the cadence premise a renewal does not commit twice within one
 \* call's attempt series.
@@ -343,9 +348,19 @@ RenewCommit ==
   /\ rTicks' = RenewTicks
   /\ ver' = Bump(RenewKeys)
   /\ rseen' = [c \in Calls |-> rseen[c] \/ InSeries(c)]
-  /\ UNCHANGED <<callVars, startConflicted, rSnap, rLost, lease>>
+  /\ UNCHANGED <<callVars, startConflicted, rSnap, rLost, lease, rw>>
+
+\* Another actor writes the request row (an interrupt, a completion enqueue) while a
+\* turn runs; any open fence on it aborts.
+ReqWrite ==
+  /\ rw < ReqWrites
+  /\ TurnLive
+  /\ rw' = rw + 1
+  /\ ver' = Bump({"req"})
+  /\ UNCHANGED <<callVars, rseen, startConflicted, renewVars>>
 
 Next ==
+  \/ ReqWrite
   \/ \E c \in Calls :
        \/ Begin(c)
        \/ Abort(c)

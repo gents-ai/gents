@@ -119,7 +119,180 @@ async fn an_admission_that_loses_every_attempt_is_refused_and_the_turn_goes_on()
         tool_row(&fixture.access, &fixture.session_id, id).await["lifecycle_state"],
         "failed"
     );
-    assert_eq!(hook.stats().persistence_failures, 1);
+    assert_eq!(hook.stats().persistence_failures, 0);
+    assert_eq!(hook.stats().conflict_refusals, 1);
+    assert!(
+        futures::FutureExt::now_or_never(entered.notified()).is_none(),
+        "a refused call must not have run its tool"
+    );
     release.notify_one();
     fixture.db.node.shutdown().await.unwrap();
+}
+
+/// A tool that ran and whose result write loses every attempt: its row is settled as
+/// failed, and the model is told the call may have run.
+#[tokio::test]
+async fn a_result_that_loses_every_attempt_is_settled_and_not_repeatable() {
+    let registry = BackgroundToolRegistry::from_config(
+        Vec::new(),
+        &gents_tools::surface::BackgroundToolConfig::default(),
+    );
+    let executions = BackgroundExecutionRegistry::default().with_release_wait(STALL_CEILING);
+    let fixture = budget_hook_fixture(
+        "conflict-result",
+        registry,
+        executions,
+        gents_automation::lifecycle_hooks::composition(),
+    )
+    .await;
+    let hook = &fixture.hook;
+    hook.on_completion_call(&user_text_message("run a tool"), &[])
+        .await;
+    let id = "result-1";
+    let args = json!({}).to_string();
+    let message = Message::Assistant {
+        request_id: None,
+        id: Some("result-turn".into()),
+        content: vec![AssistantContent::ToolCall(ToolCall {
+            raw_arguments: None,
+            id: id.into(),
+            call_id: None,
+            function: ToolFunction {
+                name: "plain_tool".into(),
+                arguments: json!({}),
+            },
+            signature: None,
+            additional_params: None,
+        })],
+    };
+    publish_and_adopt_tool_turns(hook, &[(id, None)], message).await;
+    let envelope = gents_loop::tool::ToolCallEnvelope::default();
+    assert!(matches!(
+        hook.on_tool_call("plain_tool", None, id, &args, &envelope)
+            .await,
+        ToolCallHookAction::Continue
+    ));
+    let doc = hook.active_request_doc_id().await.unwrap();
+    let outcome = gents_loop::tool_call_lifecycle::ToolOutcome::Completed("done".into());
+    let mut call = PausedTransaction::named_attempts(
+        &[RECEIPT, REFUSAL],
+        hook.on_tool_result("plain_tool", None, id, &args, &outcome),
+    );
+    let mut aborts = 0;
+    let mut reached = call.next_checkpoint().await;
+    assert_eq!(reached, Some(Begin(RECEIPT)));
+    reached = call.next_checkpoint().await;
+    while reached == Some(Commit(RECEIPT)) {
+        lose_to_a_renewal(&fixture, &doc).await;
+        reached = call.next_checkpoint().await;
+        if reached == Some(Begin(RECEIPT)) {
+            aborts += 1;
+            reached = call.next_checkpoint().await;
+        }
+    }
+    assert!(aborts >= gents_store::config_client::TRANSACT_CONFLICT_MAX_RETRIES);
+    let action = call.finish().await;
+    let ToolResultHookAction::ReplaceOutcome(replaced) = action else {
+        panic!("a lost result must be reported, not end the turn: {action:?}");
+    };
+    let gents_loop::tool_call_lifecycle::ToolOutcome::Failed { text, .. } = *replaced else {
+        panic!("a lost result reads as a failure");
+    };
+    let payload: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(payload["retryable"], false);
+    assert_eq!(
+        tool_row(&fixture.access, &fixture.session_id, id).await["lifecycle_state"],
+        "failed"
+    );
+    assert_eq!(hook.stats().conflict_refusals, 1);
+    fixture.db.node.shutdown().await.unwrap();
+}
+
+/// A call whose own dispatch write loses every attempt is still pending: it is failed, not
+/// left for the request's completion to trip over.
+#[tokio::test]
+async fn a_pending_call_that_loses_its_start_is_settled() {
+    let registry = BackgroundToolRegistry::from_config(
+        Vec::new(),
+        &gents_tools::surface::BackgroundToolConfig::default(),
+    );
+    let fixture = budget_hook_fixture(
+        "conflict-pending",
+        registry,
+        BackgroundExecutionRegistry::default(),
+        gents_automation::lifecycle_hooks::composition(),
+    )
+    .await;
+    let hook = &fixture.hook;
+    hook.on_completion_call(&user_text_message("start a tool"), &[])
+        .await;
+    let id = "pending-1";
+    let args = json!({}).to_string();
+    let message = Message::Assistant {
+        request_id: None,
+        id: Some("pending-turn".into()),
+        content: vec![AssistantContent::ToolCall(ToolCall {
+            raw_arguments: None,
+            id: id.into(),
+            call_id: None,
+            function: ToolFunction {
+                name: "plain_tool".into(),
+                arguments: json!({}),
+            },
+            signature: None,
+            additional_params: None,
+        })],
+    };
+    publish_and_adopt_tool_turns(hook, &[(id, None)], message).await;
+    let doc = hook.active_request_doc_id().await.unwrap();
+    let envelope = gents_loop::tool::ToolCallEnvelope::default();
+    let mut call = PausedTransaction::named_attempts(
+        &[START, REFUSAL],
+        hook.on_tool_call("plain_tool", None, id, &args, &envelope),
+    );
+    let mut reached = call.next_checkpoint().await;
+    assert_eq!(reached, Some(Begin(START)));
+    reached = call.next_checkpoint().await;
+    while reached == Some(Commit(START)) {
+        lose_to_a_renewal(&fixture, &doc).await;
+        reached = call.next_checkpoint().await;
+        if reached == Some(Begin(START)) {
+            reached = call.next_checkpoint().await;
+        }
+    }
+    let ToolCallHookAction::Skip { reason } = call.finish().await else {
+        panic!("a lost start must refuse the call");
+    };
+    let payload: serde_json::Value = serde_json::from_str(&reason).unwrap();
+    assert_eq!(payload["retryable"], true);
+    assert_eq!(
+        tool_row(&fixture.access, &fixture.session_id, id).await["lifecycle_state"],
+        "failed"
+    );
+    fixture.db.node.shutdown().await.unwrap();
+}
+
+async fn lose_to_a_renewal(
+    fixture: &gents_toolcalls::test_support::background_hook::BudgetHookFixture,
+    doc: &str,
+) {
+    let lease_read = format!(
+        r#"{{AgentRequest(filter:{{_docID:{{_eq:"{}"}}}}){{execution_generation execution_lease_expires_at}}}}"#,
+        gents_store::graphql::escape_graphql_string(doc)
+    );
+    let row = fixture.access.execute(&lease_read).await.unwrap()["data"]["AgentRequest"][0].clone();
+    let deadline: chrono::DateTime<chrono::Utc> = row["execution_lease_expires_at"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    renew_execution_lease_once_at_with_access(
+        &fixture.access,
+        doc,
+        row["execution_generation"].as_str().unwrap(),
+        deadline,
+        deadline - chrono::TimeDelta::milliseconds(1),
+    )
+    .await
+    .unwrap();
 }

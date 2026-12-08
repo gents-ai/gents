@@ -36,19 +36,12 @@ theorem valid_backgroundLimit_is_configured (configured : Nat)
   simp only [validBackgroundLimit, Bool.and_eq_true, decide_eq_true_eq] at h
   simp [backgroundLimit, Nat.min_eq_left h.2]
 
-/-- The native owner counts running background rows and reserved spawn children,
-excluding accepted calls that have not reserved capacity, against the parent
-Agent's resolved `limit`, and reserves or transitions to running in the same
-transaction. The count is a filtered read the store does not validate, so two
-concurrent admissions could both count the same room. The runtime is the only
-admitter of its requests (one active runtime per node), so it runs the
-admissions under one parent one at a time and each counts what the previous one
-committed (`admitSerially`); no write to the request document is needed. -/
+/-- Admit one more row while the live count is under the limit. The count is a read the
+store does not validate, so admissions of one parent run one at a time (`admitSerially`). -/
 def admitBackground (limit liveCount : Nat) : Option Nat :=
   if liveCount < limit then some (liveCount + 1) else none
 
-/-- Admissions under one parent, one at a time, each counting the rows the
-previous one committed; `live` is the count before the first. -/
+/-- `n` admissions in sequence, each counting what the last committed. -/
 def admitSerially (limit : Nat) : Nat → Nat → Nat
   | live, 0 => live
   | live, n + 1 =>
@@ -57,8 +50,7 @@ def admitSerially (limit : Nat) : Nat → Nat → Nat
           | some admitted => admitted
           | none => live) n
 
-/-- However many admissions arrive together, they fill the room under the limit
-and no more. -/
+/-- However many arrive together, they fill the room and no more. -/
 theorem admit_serially_fills_exactly_the_room (limit n : Nat) :
     ∀ live, live ≤ limit → admitSerially limit live n = min (live + n) limit := by
   induction n with
