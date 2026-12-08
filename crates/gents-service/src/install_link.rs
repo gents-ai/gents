@@ -42,6 +42,7 @@ pub enum LinkState {
     ForeignSymlink { resolves_into: ResolvesInto },
     ForeignFile,
     MarkerNewer,
+    MarkerUnreadable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,8 +84,31 @@ pub fn after_create_collision(reinspected: LinkState) -> CollisionOutcome {
     }
 }
 
+fn lexical_normalize(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !normalized.pop() {
+                    normalized.push(component.as_os_str());
+                }
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
+}
+
 fn same_path(a: &Path, b: &Path) -> bool {
-    a.as_os_str() == b.as_os_str()
+    if a == b || lexical_normalize(a) == lexical_normalize(b) {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
 }
 
 pub fn observe_link(
@@ -130,8 +154,10 @@ fn observe_symlink(link_path: &Path) -> io::Result<SymlinkFacts> {
 }
 
 pub fn inspect(inputs: &LinkInputs) -> LinkState {
-    if matches!(inputs.own_marker, MarkerRead::Newer { .. }) {
-        return LinkState::MarkerNewer;
+    match inputs.own_marker {
+        MarkerRead::Newer { .. } => return LinkState::MarkerNewer,
+        MarkerRead::Unreadable => return LinkState::MarkerUnreadable,
+        _ => {}
     }
     match &inputs.link {
         LinkFacts::Absent => {
@@ -207,7 +233,9 @@ pub fn plan(state: &LinkState, trigger: Trigger) -> LinkDecision {
         LinkState::Current => (LinkAction::Leave, true),
         LinkState::OwnedStale => (LinkAction::Retarget, true),
         LinkState::AdoptableLink => (LinkAction::Leave, true),
-        LinkState::OtherInstall | LinkState::MarkerNewer => (LinkAction::Leave, false),
+        LinkState::OtherInstall | LinkState::MarkerNewer | LinkState::MarkerUnreadable => {
+            (LinkAction::Leave, false)
+        }
         LinkState::ForeignSymlink { .. } | LinkState::ForeignFile => {
             (LinkAction::RefuseForeign, false)
         }
@@ -876,6 +904,27 @@ mod tests {
             write(&marker_path_in_desktop_home(&f.home), &text);
             std::os::unix::fs::symlink(&f.copy, &f.link).expect("symlink");
             assert_eq!(observe(&f), LinkState::MarkerNewer);
+        }
+
+        #[test]
+        fn observed_unreadable_marker_leaves_link_and_marker_untouched() {
+            let f = fixture();
+            write(&marker_path_in_desktop_home(&f.home), "not valid json");
+            assert_eq!(observe(&f), LinkState::MarkerUnreadable);
+            assert_eq!(
+                plan(&LinkState::MarkerUnreadable, Trigger::Automatic),
+                LinkDecision {
+                    link: LinkAction::Leave,
+                    write_marker: false,
+                }
+            );
+            assert_eq!(
+                plan(&LinkState::MarkerUnreadable, Trigger::UserRepair),
+                LinkDecision {
+                    link: LinkAction::Leave,
+                    write_marker: false,
+                }
+            );
         }
 
         #[test]

@@ -1,8 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +56,7 @@ pub struct MarkerLink {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MarkerRead {
     Absent,
+    Unreadable,
     Supported(Box<InstallOwnerMarker>),
     Newer {
         schema_version: u32,
@@ -91,14 +91,20 @@ impl OwnerEnv {
 }
 
 pub fn read_marker_file(path: &Path) -> MarkerRead {
-    if !fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
-        return MarkerRead::Absent;
-    }
-    let Ok(file) = fs::File::open(path) else {
-        return MarkerRead::Absent;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NONBLOCK);
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return MarkerRead::Absent,
+        Err(_) => return MarkerRead::Unreadable,
     };
     if !file.metadata().is_ok_and(|meta| meta.is_file()) {
-        return MarkerRead::Absent;
+        return MarkerRead::Unreadable;
     }
     let mut text = String::new();
     if file
@@ -107,26 +113,26 @@ pub fn read_marker_file(path: &Path) -> MarkerRead {
         .is_err()
         || text.len() as u64 > MAX_MARKER_BYTES
     {
-        return MarkerRead::Absent;
+        return MarkerRead::Unreadable;
     }
     parse_marker(&text)
 }
 
 pub fn parse_marker(text: &str) -> MarkerRead {
     let Ok(header) = serde_json::from_str::<MarkerHeader>(text) else {
-        return MarkerRead::Absent;
+        return MarkerRead::Unreadable;
     };
     if header.schema != MARKER_SCHEMA
         || header.owner != MARKER_OWNER_DESKTOP_APP
         || !header.runtime.path.is_absolute()
     {
-        return MarkerRead::Absent;
+        return MarkerRead::Unreadable;
     }
     match header.schema_version {
-        0 => MarkerRead::Absent,
+        0 => MarkerRead::Unreadable,
         1 => match serde_json::from_str::<InstallOwnerMarker>(text) {
             Ok(marker) => MarkerRead::Supported(Box::new(marker)),
-            Err(_) => MarkerRead::Absent,
+            Err(_) => MarkerRead::Unreadable,
         },
         schema_version => MarkerRead::Newer {
             schema_version,
@@ -156,11 +162,6 @@ pub fn marker_path_in_desktop_home(desktop_home: &Path) -> PathBuf {
     desktop_home.join(RUNTIME_DIR_NAME).join(MARKER_FILE_NAME)
 }
 
-pub fn next_temp_seq() -> u64 {
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    SEQ.fetch_add(1, Ordering::Relaxed)
-}
-
 pub fn incoming_temp_name(final_name: &OsStr, pid: u32, seq: u64) -> OsString {
     let mut name = final_name.to_os_string();
     name.push(format!(".incoming.{pid}.{seq}"));
@@ -182,41 +183,7 @@ pub fn is_incoming_temp_name(name: &OsStr) -> bool {
 }
 
 pub fn write_file_atomic(final_path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
-    let (Some(dir), Some(name)) = (final_path.parent(), final_path.file_name()) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "path has no parent directory or file name",
-        ));
-    };
-    let temp = dir.join(incoming_temp_name(
-        name,
-        std::process::id(),
-        next_temp_seq(),
-    ));
-    let result = write_new_temp(&temp, bytes, mode).and_then(|()| fs::rename(&temp, final_path));
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-fn write_new_temp(temp: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
-    #[cfg(unix)]
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(mode);
-    #[cfg(not(unix))]
-    let _ = mode;
-    let mut file = options.open(temp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
-    #[cfg(unix)]
-    fs::set_permissions(temp, fs::Permissions::from_mode(mode))?;
-    Ok(())
+    crate::native_service::atomic_write_with_mode(final_path, bytes, Some(mode))
 }
 
 pub fn classify_current_exe() -> InstallOwner {
@@ -244,7 +211,7 @@ pub fn classify_path(path: &Path) -> InstallOwner {
 pub fn classify_install(canonical: &Path) -> InstallOwner {
     let marker = read_marker_file(&marker_path_beside(canonical));
     let runtime_path = match &marker {
-        MarkerRead::Absent => None,
+        MarkerRead::Absent | MarkerRead::Unreadable => None,
         MarkerRead::Supported(marker) => Some(&marker.runtime.path),
         MarkerRead::Newer { runtime_path, .. } => Some(runtime_path),
     };
@@ -461,7 +428,7 @@ mod tests {
         ));
 
         value["app"]["path"] = serde_json::json!(42);
-        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Absent);
+        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Unreadable);
     }
 
     fn write_marker_with_app_path(home: &Path, copy: &Path, app_path: &str) {
@@ -646,7 +613,7 @@ mod tests {
         marker.owner = "other".to_owned();
         write_marker(&cellar, &marker);
 
-        assert_eq!(parse_marker(&marker_json(&marker)), MarkerRead::Absent);
+        assert_eq!(parse_marker(&marker_json(&marker)), MarkerRead::Unreadable);
         assert_eq!(
             classify_path(&cellar),
             InstallOwner::Homebrew {
@@ -656,49 +623,49 @@ mod tests {
     }
 
     #[test]
-    fn missing_schema_or_wrong_schema_is_not_a_marker() {
+    fn missing_schema_or_wrong_schema_is_unreadable() {
         let (_root, home, copy) = desktop_fixture();
         let marker = sample_marker(&home, &copy);
         let mut value = serde_json::to_value(&marker).expect("to value");
         value.as_object_mut().expect("object").remove("schema");
-        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Absent);
+        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Unreadable);
 
         value["schema"] = serde_json::json!("gents.other");
-        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Absent);
+        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Unreadable);
     }
 
     #[test]
-    fn corrupt_or_truncated_json_is_no_marker() {
+    fn corrupt_or_truncated_json_is_unreadable() {
         let (_root, home, copy) = desktop_fixture();
         let text = marker_json(&sample_marker(&home, &copy));
-        assert_eq!(parse_marker(&text[..text.len() / 2]), MarkerRead::Absent);
-        assert_eq!(parse_marker("not json at all"), MarkerRead::Absent);
-        assert_eq!(parse_marker(""), MarkerRead::Absent);
-        assert_eq!(parse_marker("[1, 2, 3]"), MarkerRead::Absent);
+        assert_eq!(parse_marker(&text[..text.len() / 2]), MarkerRead::Unreadable);
+        assert_eq!(parse_marker("not json at all"), MarkerRead::Unreadable);
+        assert_eq!(parse_marker(""), MarkerRead::Unreadable);
+        assert_eq!(parse_marker("[1, 2, 3]"), MarkerRead::Unreadable);
     }
 
     #[test]
-    fn version_one_missing_a_required_field_is_no_marker() {
+    fn version_one_missing_a_required_field_is_unreadable() {
         let (_root, home, copy) = desktop_fixture();
         let mut value = serde_json::to_value(sample_marker(&home, &copy)).expect("to value");
         value.as_object_mut().expect("object").remove("link");
-        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Absent);
+        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Unreadable);
     }
 
     #[test]
-    fn version_zero_and_relative_runtime_path_are_no_marker() {
+    fn version_zero_and_relative_runtime_path_are_unreadable() {
         let (_root, home, copy) = desktop_fixture();
         let mut value = serde_json::to_value(sample_marker(&home, &copy)).expect("to value");
         value["schema_version"] = serde_json::json!(0);
-        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Absent);
+        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Unreadable);
 
         let mut value = serde_json::to_value(sample_marker(&home, &copy)).expect("to value");
         value["runtime"]["path"] = serde_json::json!("relative/gents");
-        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Absent);
+        assert_eq!(parse_marker(&value.to_string()), MarkerRead::Unreadable);
     }
 
     #[test]
-    fn missing_or_unreadable_marker_file_is_no_marker() {
+    fn missing_marker_is_absent_and_directory_is_unreadable() {
         let root = tempfile::tempdir().expect("tempdir");
         assert_eq!(
             read_marker_file(&root.path().join(MARKER_FILE_NAME)),
@@ -707,21 +674,21 @@ mod tests {
         fs::create_dir(root.path().join(MARKER_FILE_NAME)).expect("mkdir");
         assert_eq!(
             read_marker_file(&root.path().join(MARKER_FILE_NAME)),
-            MarkerRead::Absent
+            MarkerRead::Unreadable
         );
     }
 
     #[test]
-    fn oversized_marker_file_is_no_marker() {
+    fn oversized_marker_file_is_unreadable() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = root.path().join(MARKER_FILE_NAME);
         fs::write(&path, " ".repeat(MAX_MARKER_BYTES as usize + 1)).expect("write");
-        assert_eq!(read_marker_file(&path), MarkerRead::Absent);
+        assert_eq!(read_marker_file(&path), MarkerRead::Unreadable);
     }
 
     #[cfg(unix)]
     #[test]
-    fn fifo_at_the_marker_path_is_no_marker_and_does_not_block() {
+    fn fifo_at_the_marker_path_is_unreadable_and_does_not_block() {
         let root = tempfile::tempdir().expect("tempdir");
         let path = root.path().join(MARKER_FILE_NAME);
         let status = std::process::Command::new("mkfifo")
@@ -738,7 +705,7 @@ mod tests {
         let read = rx
             .recv_timeout(Duration::from_secs(5))
             .expect("the reader returned without blocking on the FIFO");
-        assert_eq!(read, MarkerRead::Absent);
+        assert_eq!(read, MarkerRead::Unreadable);
     }
 
     #[test]
@@ -1033,21 +1000,6 @@ mod tests {
             classify_current_exe_from(err(), &env_with_override("container")),
             InstallOwner::Container
         );
-    }
-
-    #[test]
-    fn incoming_temp_names_are_unique_across_threads() {
-        let handles: Vec<_> = (0..4)
-            .map(|_| std::thread::spawn(|| (0..50).map(|_| next_temp_seq()).collect::<Vec<_>>()))
-            .collect();
-        let mut all: Vec<u64> = handles
-            .into_iter()
-            .flat_map(|handle| handle.join().expect("thread"))
-            .collect();
-        let count = all.len();
-        all.sort_unstable();
-        all.dedup();
-        assert_eq!(all.len(), count);
     }
 
     #[test]
