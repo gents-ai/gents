@@ -1960,14 +1960,33 @@ def collectionSettlement (s : State) (read : Read) (derivable : Bool) :
       else if acceptsReload s read then .published else .superseded
   | .transportFailed | .refused => .failed
 
-/-- A superseded partial read queues its collections and scopes again; a
-failed or deferred one queues the node's full load, which reports a failure
-(`settle`). None changes the shown status: only a full load shows a node
-connected. -/
-def settleCollections (n : Slot) : CollectionSettlement → Slot
-  | .published => { n with reloadingCollections := false }
-  | .superseded => { n with reloadingCollections := false, collections := true }
-  | .failed | .deferred => { n with reloadingCollections := false, pending := true }
+/-- What a settled partial read queues next. -/
+inductive Requeue where
+  | nothing
+  /-- Its collections and scopes, for another partial read. -/
+  | parts
+  /-- The node's full load. -/
+  | node
+  deriving DecidableEq, Repr
+
+/-- A published partial read queues nothing. A superseded one queues its
+collections and scopes again: a newer publication rejected its rows, which
+are read again after it. A failed one, or a deferred one whose scope does not
+derive alone, queues the node's full load, which reads that scope with the
+node and reports a failure (`settle`). -/
+def requeue (settlement : CollectionSettlement) : Requeue :=
+  match settlement with
+  | .published => .nothing
+  | .superseded => .parts
+  | .failed | .deferred => .node
+
+/-- The slot after a partial read settles: what `requeue` names is queued.
+None changes the shown status: only a full load shows a node connected. -/
+def settleCollections (n : Slot) (outcome : CollectionSettlement) : Slot :=
+  match requeue outcome with
+  | .nothing => { n with reloadingCollections := false }
+  | .parts => { n with reloadingCollections := false, collections := true }
+  | .node => { n with reloadingCollections := false, pending := true }
 
 def timer (n : Slot) : Slot := { n with waiting := false }
 
@@ -2245,9 +2264,18 @@ theorem start_collections_owned (n : Slot) (h : Owned n) : Owned (startCollectio
   · cases n; simp_all [Owned]
   · exact h
 
+/-- A settled partial read leaves the slot with exactly the read `requeue`
+names queued. -/
+theorem settleCollections_follows_requeue (n : Slot) (outcome : CollectionSettlement) :
+    settleCollections n outcome =
+      { n with reloadingCollections := false,
+               collections := n.collections || requeue outcome == .parts,
+               pending := n.pending || requeue outcome == .node } := by
+  cases n; cases outcome <;> simp [settleCollections, requeue]
+
 theorem settle_collections_owned (n : Slot) (h : Owned n) (outcome : CollectionSettlement) :
     Owned (settleCollections n outcome) := by
-  cases n; cases outcome <;> simp_all [Owned, settleCollections]
+  cases n; cases outcome <;> simp_all [Owned, settleCollections, requeue]
 
 /-- One read per node: a full load and a collection reload never start beside
 each other. -/
@@ -2293,13 +2321,13 @@ theorem publication_supersedes_collections_and_requeues (s : State) (n : Slot) :
       (settleCollections n
         (collectionSettlement (dataChange s) (beginRead s) true .rows)).collections = true := by
   have h := publication_rejects_reload s
-  simp [collectionSettlement, h, settleCollections]
+  simp [collectionSettlement, h, settleCollections, requeue]
 
 /-- A failed collection read is not lost: the node's full load is queued. -/
 theorem failed_collections_queue_full_load (n : Slot) (result : LoadResult)
     (h : result ≠ .rows) (s : State) (read : Read) (derivable : Bool) :
     (settleCollections n (collectionSettlement s read derivable result)).pending = true := by
-  cases result <;> simp_all [collectionSettlement, settleCollections]
+  cases result <;> simp_all [collectionSettlement, settleCollections, requeue]
 
 /-- A partial read holding a scope that cannot be derived alone publishes
 nothing, whatever it read and whatever the fence says, and the node's full
@@ -2308,7 +2336,7 @@ theorem underivable_scope_queues_full_load (n : Slot) (s : State) (read : Read)
     (result : LoadResult) :
     collectionSettlement s read false result ≠ .published ∧
       (settleCollections n (collectionSettlement s read false result)).pending = true := by
-  cases result <;> simp [collectionSettlement, settleCollections]
+  cases result <;> simp [collectionSettlement, settleCollections, requeue]
 
 /-- A partial read is a publication: one accepted since a reload's capture
 rejects that reload, so no reload in flight replaces the rows it published

@@ -1,6 +1,6 @@
 ---- MODULE ObserverCollectionReload ----
-\* lean: ClientDataPublication.reloadAcceptedSince, SessionRequestReload.derivesAlone
-\* crates: gents-observe
+\* lean: ClientDataPublication.reloadAcceptedSince, SessionRequestReload.derivesAlone, ObserverResync.requeue
+\* crates: gents-observe, gents-cli
 \* models: ObserverResync.deliver, ObserverResync.start, ObserverResync.collectionStartable, ObserverResync.startCollections, ObserverResync.collectionSettlement, ObserverResync.settleCollections
 \* The desktop observer's partial reads beside its full node reloads
 \* (`observe.rs`, `observe/delivery.rs`, `observe/projection_store.rs`). One
@@ -39,10 +39,11 @@
 \* store fence, reads the runtime, then settles
 \* (`ObserverResync.collectionSettlement`, `settleCollections`): a partial
 \* read of a scope the store holds a trigger-caused request for publishes
-\* nothing and queues the full reload (`TriggeredDefers`, Lean
-\* `SessionRequestReload.derivesAlone`); an accepted one replaces only its
-\* parts' rows; a rejected one queues its parts again (`RequeueRejected`); a
-\* failed one queues the full reload, which owns status, back-off and refusal
+\* nothing (`TriggeredDefers`, Lean `SessionRequestReload.derivesAlone`); an
+\* accepted one replaces only its parts' rows. What a settled partial read
+\* queues is Lean `ObserverResync.requeue`, read from the generated table: a
+\* rejected one its parts again (`RequeueRejected`), a deferred or failed one
+\* the full reload, which owns status, back-off and refusal
 \* (`FailureResyncs`).
 \*
 \* Fences. Every publication (full reload, partial read, direct refresh)
@@ -54,11 +55,20 @@
 \* patch (`ClientDataPublication.accepts`).
 \*
 \* Direct refresh. A user mutation reads the node once and publishes every
-\* part through the fence; a rejected refresh queues the full reload.
+\* part through the fence (`RefreshFenced`); a rejected refresh queues the
+\* full reload.
+\*
+\* Shell. The terminal shell's chat lane (`commands/shell/source.rs`) is one
+\* such observer of its own node: its feeds' request and session changes
+\* route through `ObserverResync.deliver`, one chat read is out at a time and
+\* a change meanwhile asks for one more (`OneReadPerNode`), and opening a
+\* session is the direct refresh. Its full read publishes without the fence,
+\* so its configurations have no node change after the first full load.
 \*
 \* Each boolean constant but `EventFence` is TRUE in the fixed design and
 \* breaks one guard; `EventFence` is FALSE in it.
-EXTENDS Naturals, LeanDecision_ClientDataPublication, LeanDecision_SessionRequestReload
+EXTENDS Naturals, LeanDecision_ClientDataPublication, LeanDecision_ObserverResync,
+        LeanDecision_SessionRequestReload
 
 CONSTANTS
   MaxWrites,         \* projected writes to "cfg" and to "req"
@@ -75,10 +85,11 @@ CONSTANTS
   OneReadPerNode,    \* a partial read never overlaps a full reload
   PartialMovesFence, \* a published partial read moves the store fence
   TriggeredDefers,   \* a scope holding a trigger-caused request waits for the full reload
+  RefreshFenced,     \* a direct refresh publishes only through its fence
   EventFence         \* a request event rejects a partial read in flight
 
 ASSUME \A flag \in {CollectionsFenced, RequeueRejected, FailureResyncs, OneReadPerNode,
-                    PartialMovesFence, TriggeredDefers, EventFence} :
+                    PartialMovesFence, TriggeredDefers, RefreshFenced, EventFence} :
          flag \in BOOLEAN
 
 Collections == {"cfg", "ses", "req"}
@@ -335,7 +346,7 @@ FailColl ==
   /\ failures < MaxFailures
   /\ failures' = failures + 1
   /\ coll' = "idle"
-  /\ pending' = (pending \/ FailureResyncs)
+  /\ pending' = (pending \/ (requeue("failed") = "node" /\ FailureResyncs))
   /\ UNCHANGED <<runtimeVars, undelivered, stream, drops, touches, renews, queued,
                  collParts, collFenced, collRead, scopeRenews, shown, outcome>>
   /\ UNCHANGED fullVars /\ UNCHANGED refreshVars
@@ -344,21 +355,24 @@ FailColl ==
 \* their closure: never the trigger candidate, which only the store holds.
 ScopeDerivesAlone == ~TriggeredDefers \/ derivesAlone(storeCand, FALSE)
 
+CollSettlement ==
+  IF "ses" \in collParts /\ ~ScopeDerivesAlone THEN "deferred"
+  ELSE IF collFenced /\ CollectionsFenced THEN "superseded"
+  ELSE "published"
+
 PublishColl ==
   /\ coll = "read"
   /\ coll' = "idle"
-  /\ IF "ses" \in collParts /\ ~ScopeDerivesAlone
-       THEN /\ pending' = TRUE
-            /\ UNCHANGED <<queued, shown, fullFenced, refreshFenced>>
-       ELSE IF collFenced /\ CollectionsFenced
-         THEN /\ queued' = (queued \cup IF RequeueRejected THEN collParts ELSE {})
-              /\ UNCHANGED <<pending, shown, fullFenced, refreshFenced>>
-         ELSE /\ store' = [c \in Collections |->
-                            IF c \in collParts THEN collRead[c] ELSE store[c]]
-              /\ storeCand' = (storeCand /\ "ses" \notin collParts)
-              /\ fullFenced' = (fullFenced \/ PartialMovesReloads)
-              /\ refreshFenced' = (refreshFenced \/ PartialMovesReloads)
-              /\ UNCHANGED <<pending, queued>>
+  /\ LET next == requeue(CollSettlement) IN
+       /\ queued' = (queued \cup IF next = "parts" /\ RequeueRejected THEN collParts ELSE {})
+       /\ pending' = (pending \/ next = "node")
+  /\ IF CollSettlement = "published"
+       THEN /\ store' = [c \in Collections |->
+                          IF c \in collParts THEN collRead[c] ELSE store[c]]
+            /\ storeCand' = (storeCand /\ "ses" \notin collParts)
+            /\ fullFenced' = (fullFenced \/ PartialMovesReloads)
+            /\ refreshFenced' = (refreshFenced \/ PartialMovesReloads)
+       ELSE UNCHANGED <<shown, fullFenced, refreshFenced>>
   /\ UNCHANGED <<runtimeVars, undelivered, stream, countVars, full, fullRead,
                  fullCand, collParts, collFenced, collRead, scopeRenews, refresh,
                  refreshRead, refreshCand, refreshes, outcome>>
@@ -378,7 +392,7 @@ RefreshRead ==
 RefreshPublish ==
   /\ refresh = "read"
   /\ refresh' = "idle"
-  /\ IF refreshFenced
+  /\ IF refreshFenced /\ RefreshFenced
        THEN /\ pending' = TRUE
             /\ UNCHANGED <<shown, fullFenced, collFenced>>
        ELSE /\ store' = refreshRead
