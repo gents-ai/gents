@@ -17,11 +17,13 @@ use gents_store::client_journal::runtime_directory::RuntimeDirectory;
 mod delivery;
 mod projection_store;
 mod remote;
+pub use delivery::{reread, Reread};
 pub use projection_store::{
     ObservedStore, ObservedStores, ObserverMetrics, ObserverMetricsSnapshot,
     RuntimeConnectionStatus, StoreProjectionRevision, StoreUpdateNotice,
 };
 use projection_store::{PartialPublication, RuntimeConnectionEvent};
+pub use remote::change_subscription;
 
 fn snapshot_retry_delay(failures: u32) -> Duration {
     remote::reconnect_delay(failures)

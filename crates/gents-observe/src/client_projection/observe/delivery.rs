@@ -5,7 +5,9 @@ use anyhow::{Context, Result};
 use gents_protocol::session::SessionScope;
 
 use super::{ObservedStore, ObserverMetrics};
-use crate::client_projection::query::{is_transcript_content_collection, CollectionRoot};
+use crate::client_projection::query::{
+    is_transcript_content_collection, CollectionRoot, PartialRead,
+};
 
 /// `ObserverResync.Change`: what a delivered change is, by its collection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -76,6 +78,28 @@ impl ScopedTarget {
                     requester_did: None,
                 })
                 .collect(),
+        }
+    }
+
+    /// The partial read of the scopes or documents the change names.
+    fn read(self) -> PartialRead {
+        match self {
+            Self::SessionScopes(scopes) => PartialRead {
+                scopes,
+                ..Default::default()
+            },
+            Self::RequestDocs(request_docs) => PartialRead {
+                request_docs,
+                ..Default::default()
+            },
+            Self::GoalDocs(goal_docs) => PartialRead {
+                goal_docs,
+                ..Default::default()
+            },
+            Self::GoalSessions(goal_sessions) => PartialRead {
+                goal_sessions,
+                ..Default::default()
+            },
         }
     }
 }
@@ -209,6 +233,57 @@ pub(super) fn route(change: Change) -> Delivery {
     }
 }
 
+/// What to read again for a delivered change (`ObserverResync.deliver`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reread {
+    Transcript,
+    Provenance,
+    /// The collections, session scopes or documents the change names.
+    Partial(PartialRead),
+    Node,
+}
+
+/// What one subscription envelope from `node_did`'s runtime asks to read
+/// again, as `deliver` routes it.
+pub fn reread(node_did: &str, collection: &str, envelope: &serde_json::Value) -> Result<Reread> {
+    let rows = changed_rows(collection, envelope)?;
+    let root = CollectionRoot::of(collection);
+    let target = scoped_target(node_did, collection, rows);
+    let read = match (route(Change::of(collection, root, target.as_ref())), target) {
+        (Delivery::InvalidateTranscript, _) => return Ok(Reread::Transcript),
+        (Delivery::InvalidateProvenance, _) => return Ok(Reread::Provenance),
+        (Delivery::Resync, _) => return Ok(Reread::Node),
+        (Delivery::ReloadCollection, _) => PartialRead {
+            roots: root.into_iter().collect(),
+            ..Default::default()
+        },
+        (Delivery::ReloadSessionScope | Delivery::ReloadRequestDocs, Some(target)) => target.read(),
+        (Delivery::ReloadSessionScope | Delivery::ReloadRequestDocs, None) => {
+            anyhow::bail!("a scoped change names its target")
+        }
+    };
+    Ok(Reread::Partial(read))
+}
+
+fn changed_rows<'a>(
+    collection: &str,
+    envelope: &'a serde_json::Value,
+) -> Result<&'a [serde_json::Value]> {
+    if envelope
+        .get("errors")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|errors| !errors.is_empty())
+    {
+        anyhow::bail!("runtime GraphQL subscription returned errors");
+    }
+    envelope
+        .get("data")
+        .and_then(|data| data.get(collection))
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .context("runtime subscription omitted selected root")
+}
+
 /// Applies one subscription envelope from the runtime of `store`'s node. A
 /// document change is a request event of that node's store
 /// (`ClientDataPublication.requestEvent`): it rejects the store's patches read
@@ -221,18 +296,7 @@ pub(super) fn deliver(
     collection: &str,
     envelope: &serde_json::Value,
 ) -> Result<()> {
-    if envelope
-        .get("errors")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|errors| !errors.is_empty())
-    {
-        anyhow::bail!("runtime GraphQL subscription returned errors");
-    }
-    let rows = envelope
-        .get("data")
-        .and_then(|data| data.get(collection))
-        .and_then(serde_json::Value::as_array)
-        .context("runtime subscription omitted selected root")?;
+    let rows = changed_rows(collection, envelope)?;
     metrics
         .events_received
         .fetch_add(rows.len() as u64, Ordering::Relaxed);
