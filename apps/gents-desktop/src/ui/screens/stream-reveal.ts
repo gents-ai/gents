@@ -4,6 +4,7 @@ import type {
   RenderedTimelineItem,
   RequestLifecycleState,
 } from "@source-inc/gents-desktop-client";
+import { readableReasoning } from "./tool-summary";
 
 const MIN_CPS = 45;
 const MIN_GAP_MS = 40;
@@ -361,6 +362,10 @@ export function keepLiveReplies(
   /** filled with the saved replies drawn with their live text: that text
       may lack the reply's end, so they are not yet the saved message */
   standIns?: Set<string>,
+  /** the live reasoning by request, kept with its text: a stand-in with no
+      reasoning of its own is drawn with it, so its Thinking line does not
+      vanish while the saved message loads */
+  reasonings?: Map<string, string>,
 ): RenderedTimelineItem[] {
   for (const item of items) {
     if (item.kind !== "liveAssistant" || !item.itemKey.startsWith(LIVE_PREFIX))
@@ -369,8 +374,24 @@ export function keepLiveReplies(
     const request = item.itemKey.slice(LIVE_PREFIX.length);
     live.delete(request);
     live.set(request, item.content);
-    if (live.size > kept) live.delete(live.keys().next().value!);
+    /* a row with no readable reasoning keeps the last readable one seen for
+       this request, so a stand-in can still show it */
+    if (reasonings && readableReasoning(item.reasoning))
+      reasonings.set(request, item.reasoning!);
+    if (live.size > kept) {
+      const oldest = live.keys().next().value!;
+      live.delete(oldest);
+      reasonings?.delete(oldest);
+    }
   }
+  /* live rows drawn with readable reasoning: their Thinking line is on screen */
+  const liveShowingReasoning = new Set(
+    items.flatMap((item) =>
+      item.kind === "liveAssistant" && readableReasoning(item.reasoning)
+        ? [item.itemKey]
+        : [],
+    ),
+  );
   const newest = new Map<string, number>();
   items.forEach((item, index) => {
     if (item.kind === "assistantMessage" && item.requestId)
@@ -383,12 +404,25 @@ export function keepLiveReplies(
     const text = live.get(item.requestId);
     if (text === undefined) return item;
     if (item.reconstruction.state !== "loading") {
-      if (item.reconstruction.state === "ready") live.delete(item.requestId);
+      if (item.reconstruction.state === "ready") {
+        live.delete(item.requestId);
+        reasonings?.delete(item.requestId);
+      }
       return item;
     }
     changed = true;
     standIns?.add(item.itemKey);
-    return { ...item, content: text, reconstruction: { state: "ready" as const } };
+    /* while a live row with readable reasoning is drawn it shows the Thinking
+       line itself; a copy here would draw it twice */
+    const carried = liveShowingReasoning.has(LIVE_PREFIX + item.requestId)
+      ? undefined
+      : reasonings?.get(item.requestId);
+    return {
+      ...item,
+      content: text,
+      reconstruction: { state: "ready" as const },
+      reasoning: item.reasoning?.trim() ? item.reasoning : (carried ?? item.reasoning),
+    };
   });
   return changed ? out : items;
 }
