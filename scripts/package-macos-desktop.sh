@@ -33,7 +33,7 @@ umask 022
 
 (
   cd apps/gents-desktop
-  npm run tauri -- build --config src-tauri/tauri.bundle.conf.json --ci --bundles app,dmg -- --locked
+  npm run tauri -- build --config src-tauri/tauri.bundle.conf.json --ci --bundles app,dmg --features vera -- --locked
 )
 app="$CARGO_TARGET_DIR/release/bundle/macos/Gents.app"
 codesign --verify --deep --strict --verbose=2 "$app"

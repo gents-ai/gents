@@ -203,7 +203,7 @@ async fn pipe_websocket(
             );
         }
     }
-    let config = defra_http::client_signed_create::websocket_config();
+    let config = defra_http::client_signed::websocket_config();
     let Ok((node, _)) =
         tokio_tungstenite::connect_async_with_config(request, Some(config), false).await
     else {

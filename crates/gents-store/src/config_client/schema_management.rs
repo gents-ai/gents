@@ -102,7 +102,13 @@ impl ConfigAccess {
 
     /// A schema grant never grants host filesystem access.
     pub async fn set_schema_migration(&self, config: defra_node::LensConfig) -> Result<Value> {
-        config.validate_for_http()?;
+        if config.lenses.iter().any(|lens| lens.path.is_some()) {
+            return Err(lens::Error::PathNotAllowed(
+                "a schema migration loads its lenses from inline module bytes, not a file path"
+                    .to_owned(),
+            )
+            .into());
+        }
         match self {
             Self::Local(local) => {
                 let context = local.request_context();

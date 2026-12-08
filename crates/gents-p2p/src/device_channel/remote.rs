@@ -20,7 +20,7 @@ pub enum ChannelError {
     #[error("the other device was not reached")]
     Transport(#[source] defra_node::Error),
     #[error("the other device's answer did not arrive")]
-    Stream(#[source] p2p::error::Error),
+    Stream(#[source] defra_node::defra_pinc::Error),
     #[error("the other device's answer is not a letter")]
     Malformed(#[source] serde_json::Error),
     #[error("the answer is not the other device's to this letter")]

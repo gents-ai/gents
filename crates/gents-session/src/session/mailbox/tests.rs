@@ -1045,7 +1045,7 @@ async fn remote_client_signs_conditional_mailbox_dismissal() -> anyhow::Result<(
             ).await
         })
     }).await?;
-    let row = &created["data"]["add_MailboxItem"][0];
+    let row = &created["data"]["create_MailboxItem"][0];
     let doc_id = row["_docID"].as_str().unwrap();
     let initial_cid = row["_version"][0]["cid"].as_str().unwrap();
     assert_eq!(
@@ -1087,7 +1087,7 @@ async fn remote_client_signs_conditional_mailbox_dismissal() -> anyhow::Result<(
             ).await
         })
     }).await?;
-    let question_id = created["data"]["add_MailboxItem"][0]["_docID"]
+    let question_id = created["data"]["create_MailboxItem"][0]["_docID"]
         .as_str()
         .unwrap();
     let error = crate::operations::mailbox::dismiss(&access, question_id)
@@ -1146,7 +1146,7 @@ async fn remote_dismissal_rebuilds_after_a_concurrent_item_write() -> anyhow::Re
             ).await
         })
     }).await?;
-    let doc_id = created["data"]["add_MailboxItem"][0]["_docID"]
+    let doc_id = created["data"]["create_MailboxItem"][0]["_docID"]
         .as_str()
         .unwrap()
         .to_owned();

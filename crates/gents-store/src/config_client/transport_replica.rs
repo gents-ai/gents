@@ -48,7 +48,7 @@ impl ReplicaOwnership for TransportReplica {
         collection: &schema::CollectionVersion,
         creator: &Did,
         provider: &dyn acp::DocumentACP,
-    ) -> acp::Result<bool> {
+    ) -> db::Result<bool> {
         // A gated genesis must be registered by its publisher. Registering it
         // as the receiver would lend the receiver's parent permission to the signer.
         if collection.policy_bindings().next().is_some() {
@@ -66,7 +66,7 @@ impl ReplicaOwnership for TransportReplica {
         let timer = AcpOpTimer::start("replica_group_member");
         let result = provider.replica_group_member(&self.0, creator).await;
         timer.finish_for_provider(provider, &self.0.resource, &self.0.relation, result.is_ok());
-        let member = result?;
+        let member = result.map_err(db::Error::DocumentAcp)?;
         Ok(!member)
     }
 

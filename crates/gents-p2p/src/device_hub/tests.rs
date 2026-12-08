@@ -48,7 +48,7 @@ fn a_configured_hub_replaces_the_listed_ones() {
 fn what_a_person_reads_names_no_internals() {
     for text in [
         DeviceHubError::Runtime(edge::EdgeError::Closed).to_string(),
-        DeviceHubError::Start(p2p::error::Error::Transport("bind".into())).to_string(),
+        DeviceHubError::Start(p2p::error::Error::Transport("bind".into()).into()).to_string(),
     ] {
         let lowered = text.to_lowercase();
         for internal in ["vera", "defradb", "pinc", "hub", "edge"] {
