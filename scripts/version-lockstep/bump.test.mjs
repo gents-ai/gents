@@ -251,13 +251,19 @@ test("a decoy version token in one manifest refuses the bump and changes nothing
   });
 });
 
-test("the starter bundle names exactly the core-pack manifest directories", () => {
+test("the starter bundle and the Engineer persona over it name exactly the core-pack manifest directories", () => {
   const bundle = JSON.parse(readFileSync(join(REAL_ROOT, "release/starter-bundle.json"), "utf8"));
   const sources = bundle.packs.map((pack) => pack.source.local);
   const dirs = listCarriers(REAL_ROOT)
     .filter((carrier) => carrier.kind === "coreManifest")
     .map((carrier) => carrier.path.split("/").slice(0, 2).join("/"));
-  assert.deepEqual([...sources].sort(), [...dirs].sort());
+  const engineer = "core-packs/engineer";
+  assert.deepEqual([...sources, engineer].sort(), [...dirs].sort());
+  const persona = JSON.parse(readFileSync(join(REAL_ROOT, engineer, "manifest.json"), "utf8"));
+  assert.deepEqual(
+    [...persona.dependencies].sort(),
+    bundle.packs.map((pack) => pack.coordinate).sort(),
+  );
   for (const pack of bundle.packs) {
     assert.equal(pack.coordinate, `gents/${pack.source.local.split("/").pop()}`);
   }

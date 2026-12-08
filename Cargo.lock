@@ -7020,6 +7020,7 @@ dependencies = [
  "dirs 5.0.1",
  "events",
  "futures",
+ "gents-core-packs",
  "gents-documents",
  "gents-fs-runner",
  "gents-inference",

@@ -218,13 +218,15 @@ core-packs:
 	@ls -l "$(CORE_PACKS_DIR)"
 
 # Each core pack's own suite (core-packs/test-pack.sh) against CORE_PACK_TOOL:
-# every pack of the starter bundle, or those of them CORE_PACK_TESTS names.
+# every pack of the starter bundle and the Engineer persona that depends on
+# them, or those of them CORE_PACK_TESTS names.
 core-packs-test:
 	@test -n "$(CORE_PACK_TOOL)" || { echo "usage: make core-packs-test CORE_PACK_TOOL=<gents binary> [CORE_PACK_TESTS=<packs>]" >&2; exit 2; }
 	@set -euo pipefail; \
-	packs="$$(python3 -c "$$STARTER_BUNDLE_PACKS" "$(GENTS_STARTER_BUNDLE_MANIFEST)")"; \
+	bundle_packs="$$(python3 -c "$$STARTER_BUNDLE_PACKS" "$(GENTS_STARTER_BUNDLE_MANIFEST)")"; \
+	packs="$$bundle_packs"$$'\n'"engineer core-packs/engineer"; \
 	for pack in $(CORE_PACK_TESTS); do \
-		grep -q "^$$pack " <<< "$$packs" || { echo "$$pack is not a pack of $(GENTS_STARTER_BUNDLE_MANIFEST)" >&2; exit 2; }; \
+		grep -q "^$$pack " <<< "$$packs" || { echo "$$pack is neither a pack of $(GENTS_STARTER_BUNDLE_MANIFEST) nor engineer" >&2; exit 2; }; \
 	done; \
 	runner="$(abspath core-packs/test-pack.sh)"; failed=""; \
 	while read -r pack source; do \

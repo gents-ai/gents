@@ -225,12 +225,16 @@ TS_PATHS = (
     "core-packs/pack_builder/manifest.json", "core-packs/web/manifest.json",
     "core-packs/dynamic_workflows/manifest.json", "core-packs/charts/manifest.json",
     "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
+    "core-packs/engineer/manifest.json",
     "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
 # The starter bundle manifest: the Makefile builds the packs it lists,
 # gents-core-packs compiles it in and the lockstep check in ts-packages holds
 # it to the core-pack directories, so it is an input of all three.
 STARTER_BUNDLE = "release/starter-bundle.json"
+# The Engineer persona pack: gents-core-packs compiles its prompt and its
+# self_config grant in.
+ENGINEER_PACK = "core-packs/engineer/"
 CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE)
 NOTARY_PATHS = (
     ".github/scripts/notarize-staged-artifact.sh",
@@ -414,11 +418,12 @@ def classify(path, members):
         return tags | {"proofs"}
     if under(path, CONTRACT_PATHS):
         return tags | {"contract"}
-    owner = "gents-core-packs" if path == STARTER_BUNDLE else crate_of(path, members)
+    embedded = path == STARTER_BUNDLE or path.startswith(ENGINEER_PACK)
+    owner = "gents-core-packs" if embedded else crate_of(path, members)
     if owner:
         # Q271 A: these carry the product version, which the lockstep check
         # reads in ts-packages, so they also select it.
-        if path in VERSION_CARRIER_FILES or path == STARTER_BUNDLE:
+        if path in VERSION_CARRIER_FILES or path in (STARTER_BUNDLE, ENGINEER_PACK + "manifest.json"):
             return tags | {f"crate:{owner}", "ts"}
         return tags | {f"crate:{owner}"}
     if under(path, TS_PATHS):

@@ -1064,7 +1064,7 @@ mod pack_page_tests {
 
     #[test]
     fn engineer_prompt_steers_to_native_tools_over_cli_or_home_internals() {
-        let prompt = gents_protocol::ENGINEER_PROMPT;
+        let prompt = gents_core_packs::engineer_prompt();
         for phrase in [
             "`read`, `edit`, `write`",
             "`script`",

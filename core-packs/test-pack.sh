@@ -274,7 +274,7 @@ slot_args() {
   profile="$(jq -r '.inference_profile_id' "$home.json")"
   while read -r dep; do
     manifests+=("$(dirname "$dir")/$dep/manifest.json")
-  done < <(jq -r '.dependencies // [] | .[]' "$dir/manifest.json")
+  done < <(jq -r '.dependencies // [] | .[] | split("/") | last' "$dir/manifest.json")
   while read -r slot; do
     printf -- '--inference-slot\n%s=%s\n' "$slot" "$profile"
   done < <(jq -rs '[.[] | .inference_slots // [] | .[] | select(.optional != true) | .name] | unique | .[]' "${manifests[@]}")

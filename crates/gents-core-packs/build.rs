@@ -4,9 +4,11 @@
 //! root) and, for each pack it lists, the archive `make core-packs` builds
 //! into `target/core-packs/` (or `GENTS_CORE_PACKS_DIR`). A build without the
 //! archives carries none, which init reports; `GENTS_REQUIRE_CORE_PACKS=1`,
-//! set by release builds, refuses a build missing any of them.
+//! set by release builds, refuses a build missing any of them. Also embeds
+//! the Engineer persona from `core-packs/engineer`: its prompt and the
+//! `self_config` grant of its Tools.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const PROFILES: [&str; 3] = ["standard", "tool_caller", "opt_in_dynamic"];
 
@@ -22,6 +24,46 @@ fn is_valid_pack_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+/// Writes `engineer.rs`: the Engineer's prompt and the `self_config` grant of
+/// the `engineer-tools` Tools in its pack's configuration.
+fn embed_engineer(workspace: &Path, out_dir: &Path) {
+    let pack = workspace.join("core-packs/engineer");
+    let prompt = pack.join("prompts/engineer.md");
+    let config_path = pack.join("pack_config.json");
+    println!("cargo:rerun-if-changed={}", prompt.display());
+    println!("cargo:rerun-if-changed={}", config_path.display());
+    let config: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&config_path)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", config_path.display())),
+    )
+    .unwrap_or_else(|error| panic!("{} is not JSON: {error}", config_path.display()));
+    let self_config = config["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|tools| tools["tools_id"] == "engineer-tools")
+        .map(|tools| &tools["self_config"])
+        .filter(|grant| grant.is_object())
+        .unwrap_or_else(|| {
+            panic!(
+                "{}: no Tools \"engineer-tools\" with a \"self_config\" object",
+                config_path.display()
+            )
+        });
+    let prompt = prompt
+        .canonicalize()
+        .unwrap_or_else(|error| panic!("reading {}: {error}", prompt.display()));
+    std::fs::write(
+        out_dir.join("engineer.rs"),
+        format!(
+            "pub static PROMPT: &str = include_str!({:?});\npub static SELF_CONFIG_JSON: &str = {:?};\n",
+            prompt.display().to_string(),
+            self_config.to_string()
+        ),
+    )
+    .expect("write engineer.rs");
 }
 
 fn main() {
@@ -134,9 +176,10 @@ fn main() {
         "GENTS_REQUIRE_CORE_PACKS=1 but these core packs are not built: {}; run `make core-packs`",
         missing.join(", ")
     );
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir")).join("archives.rs");
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir"));
+    embed_engineer(&workspace, &out_dir);
     std::fs::write(
-        out,
+        out_dir.join("archives.rs"),
         format!(
             "pub static ARCHIVES: &[(&str, &[u8])] = &[\n{}];\npub static MANIFEST: &[crate::StarterPack] = &[\n{}];\n",
             archives.concat(),

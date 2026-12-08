@@ -81,7 +81,7 @@ use ops::{decode_merged, validate_merged_selection, ApplyRequest};
 pub const ENGINEER_AGENT_TAG: &str = "gents:engineer";
 
 pub fn engineer_self_config() -> gents_documents::SelfConfigTools {
-    serde_json::from_str(gents_protocol::ENGINEER_SELF_CONFIG_JSON)
+    serde_json::from_str(gents_core_packs::engineer_self_config_json())
         .expect("bundled Engineer grant must match canonical SelfConfigTools")
 }
 

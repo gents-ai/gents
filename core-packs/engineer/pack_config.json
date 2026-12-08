@@ -1,0 +1,30 @@
+{
+  "agents": [
+    {
+      "agent_slot": "engineer",
+      "context_id": "engineer-context",
+      "inference_profile_id": "gents:inference-slot:engineer",
+      "tags": ["gents:engineer"]
+    }
+  ],
+  "contexts": [
+    {
+      "context_id": "engineer-context",
+      "system_prompt": "./prompts/engineer.md",
+      "tools_id": "engineer-tools"
+    }
+  ],
+  "tools": [
+    {
+      "tools_id": "engineer-tools",
+      "self_config": {
+        "enable_self_config": true,
+        "self_config_categories": ["node", "agent", "tools", "profile", "backend", "mcp_service", "automation", "policy"],
+        "self_config_no_lockout": true,
+        "self_config_preview": true,
+        "enable_pack_install": true,
+        "enable_pack_authority": true
+      }
+    }
+  ]
+}
