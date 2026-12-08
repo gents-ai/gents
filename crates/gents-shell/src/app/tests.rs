@@ -3023,8 +3023,10 @@ fn an_unsent_line_retries_under_its_identity_after_a_switch_away_and_back() {
     app.apply(Update::Node(studio.clone()));
     app.apply(Update::Node(rack));
     app.apply(Update::Node(studio));
+    app.apply(Update::Agents(crate::sample::agents()));
     sent(&intents);
     assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
+    press(&mut app, "i");
     type_text(&mut app, "/retry");
     press(&mut app, "enter");
     let again = Intent::Send {
