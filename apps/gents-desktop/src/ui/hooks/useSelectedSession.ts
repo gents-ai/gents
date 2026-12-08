@@ -3,6 +3,7 @@ import {
   sessionGoalShown,
   type DesktopSessionSnapshot,
   type SessionGoalShown,
+  type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
 
 import {
@@ -50,6 +51,15 @@ export function useSelectedSessionFields<T extends object | null>(
 ): T {
   const { store, selection } = useHeld();
   return useSessionFields(store, (state) => pick(selectedIn(state, selection)));
+}
+
+/** The selection's newest rows, drawn apart from it while its first read
+    runs. */
+export function useSelectedPreview(): SessionRowsView | null {
+  const { store, selection } = useHeld();
+  return useSessionValue(store, (state) =>
+    heldFor(state.preview, selection.selectedSessionId, selection.selectedNodeDid),
+  );
 }
 
 export function useSessionFacts(): SessionFacts | null {

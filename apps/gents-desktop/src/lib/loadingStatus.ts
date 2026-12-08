@@ -191,7 +191,7 @@ export function startupSteps(
 }
 
 export type SessionLoadState = {
-  phase: "idle" | "loading" | "pending" | "loaded" | "failed" | "cached";
+  phase: "idle" | "loading" | "pending" | "loaded" | "failed" | "cached" | "preview";
   sessionId: string | null;
   nodeDid: string | null;
   found: boolean | null;
@@ -296,6 +296,16 @@ export function projectSessionLoadingStatus({
           action: null,
         }
       : LOADING_STATUS;
+  }
+
+  if (loadMatches && sessionLoad.phase === "preview") {
+    return {
+      layer: "localDatabase",
+      phase: "loading",
+      title: "Loading session",
+      detail: "Showing the newest messages while the rest is read.",
+      action: null,
+    };
   }
 
   if (loadMatches && sessionLoad.phase === "failed") {
