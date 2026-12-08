@@ -42,7 +42,7 @@ async fn background_admission_contention_concurrent_turn() {
             "../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionConcurrent.json"
         ),
         "BackgroundAdmissionContention",
-        &[("StartAttempts", attempts), ("RenewAttempts", attempts)],
+        &[("StartAttempts", attempts)],
     );
     let n = trace.constants["N"].as_u64().unwrap() as usize;
     let limit = BackgroundLimit::resolve(trace.constants["Max"].as_i64());

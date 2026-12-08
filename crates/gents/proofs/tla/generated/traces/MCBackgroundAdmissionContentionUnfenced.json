@@ -5,10 +5,7 @@
     "Attempts": 100,
     "Max": 2,
     "N": 4,
-    "RedriveLostPoll": true,
     "RefuseConflicts": false,
-    "RenewAttempts": 4,
-    "RenewTicks": 1,
     "RenewalSpaced": true,
     "Renewals": 0,
     "SequentialAdmission": false,
@@ -27,7 +24,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -47,14 +43,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -110,7 +99,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -130,14 +118,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -197,7 +178,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -217,14 +197,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -280,7 +253,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -300,14 +272,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -367,7 +332,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -387,14 +351,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -450,7 +407,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -470,14 +426,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -537,7 +486,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -557,14 +505,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -620,7 +561,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -640,14 +580,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -707,7 +640,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -727,14 +659,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -790,7 +715,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           0,
@@ -810,14 +734,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -877,7 +794,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -897,14 +813,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -960,7 +869,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -980,14 +888,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1047,7 +948,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1067,14 +967,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1130,7 +1023,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1150,14 +1042,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1217,7 +1102,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1237,14 +1121,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1300,7 +1177,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1320,14 +1196,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1387,7 +1256,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1407,14 +1275,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1470,7 +1331,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1490,14 +1350,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1557,7 +1410,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1577,14 +1429,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1640,7 +1485,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1660,14 +1504,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1727,7 +1564,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1747,14 +1583,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1810,7 +1639,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1830,14 +1658,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1897,7 +1718,6 @@
           "running",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -1917,14 +1737,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,
@@ -1980,7 +1793,6 @@
           "none",
           "none"
         ],
-        "lease": "live",
         "liveSnap": [
           0,
           1,
@@ -2000,14 +1812,7 @@
           "start"
         ],
         "rCommits": 0,
-        "rLost": 0,
         "rOpen": false,
-        "rSnap": {
-          "req": 0,
-          "sess": 0
-        },
-        "rTicks": 1,
-        "rTries": 0,
         "receipts": [
           0,
           0,

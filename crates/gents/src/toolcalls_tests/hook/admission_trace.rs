@@ -230,12 +230,6 @@ async fn replay(trace: Trace) {
                     Some(Commit(RENEW))
                 );
             }
-            "RenewAbort" => {
-                assert_eq!(
-                    renewal.as_mut().unwrap().next_checkpoint().await,
-                    Some(Begin(RENEW))
-                );
-            }
             "RenewCommit" => assert_eq!(
                 renewal.take().unwrap().finish().await,
                 RenewalAttemptOutcome::Committed
@@ -266,13 +260,12 @@ async fn replay(trace: Trace) {
         .unwrap()
         .parse::<chrono::DateTime<chrono::Utc>>()
         .unwrap();
+    if let Some(before) = due_deadline {
+        assert!(deadline > before, "{} lease did not advance", trace.config);
+    }
     let mut properties = vec![
         ("BudgetBound", max_live <= limit.get()),
         ("NoConflictLoss", settled),
-        (
-            "LeaseLive",
-            due_deadline.map_or_else(|| deadline > chrono::Utc::now(), |before| deadline > before),
-        ),
     ];
     let red = match trace.config.as_str() {
         "MCBackgroundAdmissionContentionStartWitness" => {
@@ -310,6 +303,6 @@ async fn background_admission_contention_traces() {
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionStartWitness.json"),
         include_str!("../../../proofs/tla/generated/traces/MCBackgroundAdmissionContentionUnspaced.json"),
     ] {
-        replay(Trace::load(json, "BackgroundAdmissionContention", &[("RenewAttempts", attempts), ("StartAttempts", attempts)])).await;
+        replay(Trace::load(json, "BackgroundAdmissionContention", &[("StartAttempts", attempts)])).await;
     }
 }

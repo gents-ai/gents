@@ -25,6 +25,7 @@ pub enum ToolCallTerminal {
 pub trait SessionMessageCall: Sized + Send + Sync {
     type ReceiptBinding: Send + Sync;
     type DispatchStart: Send + Sync;
+    type AdmissionGuard: Send;
 
     fn doc_id(&self) -> Option<&str>;
     fn actor(&self) -> &identity::Did;
@@ -41,6 +42,12 @@ pub trait SessionMessageCall: Sized + Send + Sync {
     fn background_receipt_binding(&self) -> Result<Self::ReceiptBinding>;
     fn dispatch_start(&self) -> Result<Self::DispatchStart>;
     fn mark_started(&mut self, started_at: chrono::DateTime<chrono::Utc>);
+
+    /// Serializes background slot reservation for this call's request across
+    /// the commit transaction series (`start_running_in_txn`).
+    fn acquire_admission_gate(
+        &self,
+    ) -> impl std::future::Future<Output = Result<Option<Self::AdmissionGuard>>> + Send;
 
     /// The durable row `doc_id` read as this call's actor and scope, holding
     /// this call's signer.
@@ -458,17 +465,22 @@ where
         PlannedWrite::Request { .. } => "session_message.commit_request",
         PlannedWrite::Goal { .. } => "session_message.commit_goal",
     };
-    let (receipt, started_at, children) =
-        lifecycle.access()?.transact_write_with_finality(
-            label,
-            move |txn| {
+    let (receipt, started_at, children) = {
+        let _admission = lifecycle.acquire_admission_gate().await?;
+        lifecycle
+            .access()?
+            .transact_write_with_finality(label, move |txn| {
                 Box::pin(async move {
                     let started_at = start_dispatch::<C>(txn, start).await?;
                     let (enqueued, new_child) = if agent_new_create(plan).is_some() {
-                        let (enqueued, create) = stage_agent_new_in_txn(txn, goals, cause, plan).await?;
+                        let (enqueued, create) =
+                            stage_agent_new_in_txn(txn, goals, cause, plan).await?;
                         (enqueued, Some(create))
                     } else {
-                        (stage_planned_write_in_txn(txn, goals, cause, plan).await?, None)
+                        (
+                            stage_planned_write_in_txn(txn, goals, cause, plan).await?,
+                            None,
+                        )
                     };
                     let receipt = receipt_for(&enqueued);
                     let children = C::publish_background_receipt_in_txn(
@@ -491,21 +503,25 @@ where
                     }
                     Ok::<_, CommitError>((receipt, started_at, children))
                 })
-            },
-        )
-        .await
-    .map_err(|failure| {
-        let post_commit_or_unknown = matches!(
-            gents_store::config_client::TransactionFailure::config_client_error(&failure.error),
-            Some(gents_store::config_client::ConfigClientError::CommittedRelationshipsIncomplete { .. }
-                | gents_store::config_client::ConfigClientError::ClientAgentPublicationUnconfirmed(_))
-        );
-        if failure.unconfirmed || post_commit_or_unknown {
-                CommitError::Unconfirmed(Box::new(failure.error))
-            } else {
-                failure.error
-            }
-        })?;
+            })
+            .await
+            .map_err(|failure| {
+                let post_commit_or_unknown = matches!(
+                    gents_store::config_client::TransactionFailure::config_client_error(
+                        &failure.error
+                    ),
+                    Some(
+                        gents_store::config_client::ConfigClientError::CommittedRelationshipsIncomplete { .. }
+                            | gents_store::config_client::ConfigClientError::ClientAgentPublicationUnconfirmed(_)
+                    )
+                );
+                if failure.unconfirmed || post_commit_or_unknown {
+                    CommitError::Unconfirmed(Box::new(failure.error))
+                } else {
+                    failure.error
+                }
+            })?
+    };
     lifecycle.mark_started(started_at);
     gents_store::config_client::session_children::publish_session_children_with_access(
         &lifecycle.access()?,

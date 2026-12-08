@@ -6,13 +6,14 @@ use defra_node::Node as EmbeddedNode;
 
 use super::delivery::{BackgroundReceiptBinding, DispatchStart};
 use super::ToolCallLifecycle;
-use gents_protocol::tool_call::ToolCallState;
+use gents_protocol::tool_call::{AwaitMode, ToolCallState};
 use gents_session::session::message::{SessionMessageCall, ToolCallTerminal};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
 impl SessionMessageCall for ToolCallLifecycle {
     type ReceiptBinding = BackgroundReceiptBinding;
     type DispatchStart = DispatchStart;
+    type AdmissionGuard = tokio::sync::OwnedMutexGuard<()>;
 
     fn doc_id(&self) -> Option<&str> {
         ToolCallLifecycle::doc_id(self)
@@ -77,6 +78,14 @@ impl SessionMessageCall for ToolCallLifecycle {
 
     fn mark_started(&mut self, started_at: DateTime<Utc>) {
         ToolCallLifecycle::mark_started(self, started_at)
+    }
+
+    async fn acquire_admission_gate(&self) -> Result<Option<Self::AdmissionGuard>> {
+        if self.await_mode == AwaitMode::Background {
+            Ok(Some(self.admission_gate().await?))
+        } else {
+            Ok(None)
+        }
     }
 
     async fn reload(&self, node: &Arc<EmbeddedNode>, doc_id: &str) -> Result<Option<Self>> {

@@ -25,13 +25,10 @@
 \* The request's execution lease renewal (`lifecycle.renew_execution_lease`,
 \* `renew_in_transaction`) runs beside the turn on its own task. Each poll is
 \* one transaction that reads the request's lifecycle, generation, deadline
-\* and duration and CASes a new deadline. A renewal is due half a lease before
-\* its deadline and polls run every quarter lease, so after the poll that
-\* renewed it a lease period has one due poll with margin and one at its
-\* deadline: `RenewTicks` is that one. `RedriveLostPoll` selects the renewal
-\* owner's handling of a poll whose attempts all abort: TRUE re-drives it at
-\* once while the lease is live; FALSE waits for the next poll, the code
-\* before the fix.
+\* and duration and CASes a new deadline. Because background admission no
+\* longer writes the request document, renewal is the sole writer of `"req"` in
+\* this model and contends only by aborting open call transactions that read
+\* the request fence.
 \*
 \* Keys: "req" is the `AgentRequest` document; "sess" abstracts the
 \* session-scoped documents every call reads and writes (the request's
@@ -46,8 +43,8 @@
 \* newly created row, which is why the runtime runs one admission of a request
 \* at a time (`AdmissionGate`; Lean `Background.admitSerially`). Every attempt
 \* budget is bounded; exhausting it fails a call ("tool call persistence
-\* failed: DefraDB transaction conflict") with no owner to re-drive it, and
-\* ends a renewal poll, which only the renewal task can re-drive.
+\* failed: DefraDB transaction conflict") unless `RefuseConflicts` turns the
+\* exhausted conflict into a single-call refusal.
 \*
 \* `SequentialAdmission` selects the owned loop's order: it dispatches a
 \* non-read call such as `spawn_process` alone, and a read batch
@@ -70,12 +67,9 @@ CONSTANTS
   Max,                  \* MAX_BACKGROUNDED_TOOLS_PER_PARENT
   Attempts,             \* attempts of a sibling-contended admission or receipt
   StartAttempts,        \* attempts of a dispatch start (Standard, 4)
-  RenewAttempts,        \* attempts of one renewal poll (Standard, 4)
   Renewals,             \* renewal commits the turn may see
-  RenewTicks,           \* polls of one lease period before it lapses
   SequentialAdmission,  \* the owned loop's per-call order
   AdmissionGate,        \* the runtime runs one admission of a request at a time
-  RedriveLostPoll,      \* the renewal re-drives an exhausted poll at once
   RenewalSpaced,        \* the renewal cadence premise
   RefuseConflicts       \* an exhausted conflict refuses the call, not the turn
 
@@ -83,12 +77,9 @@ ASSUME /\ N \in Nat \ {0}
        /\ Max \in Nat \ {0}
        /\ Attempts \in Nat \ {0}
        /\ StartAttempts \in Nat \ {0}
-       /\ RenewAttempts \in Nat \ {0}
        /\ Renewals \in Nat
-       /\ RenewTicks \in Nat \ {0}
        /\ SequentialAdmission \in BOOLEAN
        /\ AdmissionGate \in BOOLEAN
-       /\ RedriveLostPoll \in BOOLEAN
        /\ RenewalSpaced \in BOOLEAN
        /\ RefuseConflicts \in BOOLEAN
 
@@ -118,15 +109,10 @@ VARIABLES
   rseen,    \* a renewal committed during the call's current attempt series
   startConflicted, \* some dispatch start attempt aborted
   rOpen,    \* a renewal attempt is in flight
-  rSnap,    \* key versions the open renewal attempt observed
-  rTries,   \* attempts spent on the current renewal poll
-  rCommits, \* renewals committed
-  rTicks,   \* polls left before the lease lapses
-  rLost,    \* renewal polls whose attempts all aborted
-  lease     \* "live" | "lapsed"
+  rCommits  \* renewals committed
 
 callVars == <<phase, open, snap, liveSnap, tries, refused, child, receipts>>
-renewVars == <<rOpen, rSnap, rTries, rCommits, rTicks, rLost, lease>>
+renewVars == <<rOpen, rCommits>>
 vars == <<ver, callVars, rseen, startConflicted, renewVars>>
 
 Live == Cardinality({c \in Calls : child[c] = "running"})
@@ -163,12 +149,7 @@ TypeOK ==
   /\ rseen \in [Calls -> BOOLEAN]
   /\ startConflicted \in BOOLEAN
   /\ rOpen \in BOOLEAN
-  /\ rSnap \in [Keys -> Nat]
-  /\ rTries \in Nat
   /\ rCommits \in 0..Renewals
-  /\ rTicks \in 0..RenewTicks
-  /\ rLost \in Nat
-  /\ lease \in {"live", "lapsed"}
 
 Init ==
   /\ ver = [k \in Keys |-> 0]
@@ -183,12 +164,7 @@ Init ==
   /\ rseen = [c \in Calls |-> FALSE]
   /\ startConflicted = FALSE
   /\ rOpen = FALSE
-  /\ rSnap = [k \in Keys |-> 0]
-  /\ rTries = 0
   /\ rCommits = 0
-  /\ rTicks = RenewTicks
-  /\ rLost = 0
-  /\ lease = "live"
 
 \* The owned loop starts call c only after every earlier call's
 \* `on_tool_call` returned its receipt.
@@ -203,13 +179,11 @@ GateFree(c) ==
   \/ phase[c] # "admit"
   \/ \A d \in Calls : d # c => ~(phase[d] = "admit" /\ tries[d] > 0)
 
-\* A lapsed lease fails every fence, so no call begins after it.
 Begin(c) ==
   /\ phase[c] \in Active
   /\ ~open[c]
   /\ MayStart(c)
   /\ GateFree(c)
-  /\ lease = "live"
   /\ open' = [open EXCEPT ![c] = TRUE]
   /\ snap' = [snap EXCEPT ![c] = ver]
   /\ liveSnap' = [liveSnap EXCEPT ![c] = Live]
@@ -298,35 +272,10 @@ ChildCompletes(c) ==
 \* A renewal poll that is due begins an attempt while the turn runs.
 RenewBegin ==
   /\ ~rOpen
-  /\ lease = "live"
   /\ rCommits < Renewals
   /\ TurnLive
   /\ rOpen' = TRUE
-  /\ rSnap' = ver
-  /\ rTries' = rTries + 1
-  /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rCommits, rTicks,
-                 rLost, lease>>
-
-RenewConflicts == \E k \in RenewKeys : ver[k] # rSnap[k]
-
-\* A poll whose attempts all abort returns an error. Re-driven, the renewal
-\* starts a fresh poll at once and the lease stays live: the turn's sibling
-\* writes of the request are finite, and none outlasts the quarter lease left
-\* after the due poll. Otherwise the poll is lost until the next one, and the
-\* lease lapses when the period has no poll left.
-RenewAbort ==
-  /\ rOpen
-  /\ RenewConflicts
-  /\ rOpen' = FALSE
-  /\ IF Replays(rTries, RenewAttempts)
-       THEN UNCHANGED <<rTries, rLost, rTicks, lease>>
-       ELSE /\ rTries' = 0
-            /\ rLost' = rLost + 1
-            /\ IF RedriveLostPoll
-                 THEN UNCHANGED <<rTicks, lease>>
-                 ELSE /\ rTicks' = rTicks - 1
-                      /\ lease' = IF rTicks = 1 THEN "lapsed" ELSE "live"
-  /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rSnap, rCommits>>
+  /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rCommits>>
 
 \* Under the cadence premise a renewal does not commit twice within one
 \* call's attempt series.
@@ -335,15 +284,12 @@ CadenceAllows ==
 
 RenewCommit ==
   /\ rOpen
-  /\ ~RenewConflicts
   /\ CadenceAllows
   /\ rOpen' = FALSE
-  /\ rTries' = 0
   /\ rCommits' = rCommits + 1
-  /\ rTicks' = RenewTicks
   /\ ver' = Bump(RenewKeys)
   /\ rseen' = [c \in Calls |-> rseen[c] \/ InSeries(c)]
-  /\ UNCHANGED <<callVars, startConflicted, rSnap, rLost, lease>>
+  /\ UNCHANGED <<callVars, startConflicted>>
 
 Next ==
   \/ \E c \in Calls :
@@ -354,7 +300,6 @@ Next ==
        \/ CommitReceipt(c)
        \/ ChildCompletes(c)
   \/ RenewBegin
-  \/ RenewAbort
   \/ RenewCommit
 
 \* The renewal task is the environment: no call waits for it, so it carries
@@ -381,13 +326,6 @@ ReceiptOnce ==
   \A c \in Calls :
     /\ receipts[c] <= 1
     /\ (receipts[c] = 1) <=> (phase[c] = "settled")
-
-\* No renewal poll loses all its attempts to a sibling writer.
-RenewalNeverLost == rLost = 0
-
-\* The lease never lapses while the turn runs: the weaker guarantee
-\* production gives, by re-driving an exhausted poll.
-LeaseLive == lease = "live"
 
 \* Diagnostic: a renewal commit never aborts a dispatch start. Violated by
 \* design: the traced conflict, which the start's attempts absorb.
