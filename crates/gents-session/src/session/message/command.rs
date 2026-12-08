@@ -79,9 +79,16 @@ fn positional_or_option_string(
     verb: &str,
 ) -> Result<String, AgentCommandError> {
     if argv.len() > 2 {
+        let extra_hint = match verb {
+            "new" => "; pass the prompt in options.prompt (or options.message)",
+            "message" => "; pass the message in options.message (or options.prompt)",
+            _ => "",
+        };
         return Err(AgentCommandError::new(
             "/argv",
-            format!("agent {verb} accepts at most one positional argument ({option_key})"),
+            format!(
+                "agent {verb} accepts at most one positional argument ({option_key}){extra_hint}"
+            ),
         ));
     }
     let positional = argv.get(1).map(|value| value.trim().to_owned());
@@ -148,6 +155,16 @@ fn optional_prompt_or_message(
         (Some(value), None) | (None, Some(value)) => Ok(Some(value)),
         (None, None) => Ok(None),
     }
+}
+
+fn optional_task_body(options: &Map<String, Value>) -> Result<Option<TaskBody>, AgentCommandError> {
+    if matches!(options.get("task"), Some(Value::String(_))) {
+        return Err(AgentCommandError::new(
+            "/options/task",
+            "options.task expects a structured TaskBody object (e.g. {\"task_id\": \"...\"}), not a string; pass plain text in options.prompt or options.message instead",
+        ));
+    }
+    optional_typed(options, "task", "/options/task")
 }
 
 fn optional_typed<T>(
@@ -230,8 +247,7 @@ impl AgentToolParams {
                     "new",
                 )?;
                 let prompt = optional_prompt_or_message(&self.options)?;
-                let task: Option<TaskBody> =
-                    optional_typed(&self.options, "task", "/options/task")?;
+                let task = optional_task_body(&self.options)?;
                 let title = optional_string(&self.options, "title", "/options/title")?;
                 Ok(AgentCommand::New(AgentNewArgs {
                     agent,
@@ -254,8 +270,7 @@ impl AgentToolParams {
                     "message",
                 )?;
                 let message = optional_prompt_or_message(&self.options)?;
-                let task: Option<TaskBody> =
-                    optional_typed(&self.options, "task", "/options/task")?;
+                let task = optional_task_body(&self.options)?;
                 let delivery: Option<AgentMessageDelivery> =
                     optional_typed(&self.options, "delivery", "/options/delivery")?;
                 Ok(AgentCommand::Message(AgentMessageArgs {
@@ -470,5 +485,29 @@ mod tests {
             }
             other => panic!("expected Message, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn agent_new_and_message_give_clear_hints_for_extra_positional_and_string_task() {
+        let extra_new =
+            parse_agent_command_str(r#"{"argv":["new","helper","do the work"]}"#).unwrap_err();
+        assert_eq!(extra_new.path, "/argv");
+        assert!(extra_new.message.contains("options.prompt"), "{extra_new}");
+
+        let extra_msg =
+            parse_agent_command_str(r#"{"argv":["message","sess-1","check status"]}"#).unwrap_err();
+        assert_eq!(extra_msg.path, "/argv");
+        assert!(extra_msg.message.contains("options.message"), "{extra_msg}");
+
+        let string_task = parse_agent_command_str(
+            r#"{"argv":["new","helper"],"options":{"task":"do the work"}}"#,
+        )
+        .unwrap_err();
+        assert_eq!(string_task.path, "/options/task");
+        assert!(
+            string_task.message.contains("TaskBody")
+                && string_task.message.contains("options.prompt"),
+            "{string_task}"
+        );
     }
 }

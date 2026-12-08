@@ -26,10 +26,13 @@ The host executes the queries and re-invokes the plugin with the original input 
 
 ## Writing documents (`writes`)
 
+`PluginSource.data` (`collections` + `ops` including `"insert"`, `"update"`, or `"delete"`) is **required** — without `data`, the host ignores `"writes"` and returns it as plain JSON output. Use `"insert"` (not `"create"`), omit any `stamped` fields from `write.fields` (the host stamps them automatically), and rely on `@index(unique: true)` in the collection SDL for `on_conflict` (`"ignore"` or `"fail"`).
+
 Attach `"writes"` to the final output: `"writes": [ { "op": "insert", "collection": "GameEvent", "fields": { "seq": 12 } } ]`. Up to 100 writes per call, committed atomically.
 
 ## Testing and wiring
 
 - Include `tests` (`input`/`expect` pairs) in `plugin build` covering every rule and refusal; any failing case aborts install and names the failure.
 - Exercise the installed artifact with `plugin run node/NAME`.
-- Installing a plugin does not select it: add its pinned entry to each caller's `Tools` (`integrations.plugins`), and update the pinned digest after any rebuild.
+- Installing a plugin does not select it: wire it into each caller's `Tools` with `pack wire node/NAME` (or preserve existing entries when updating `integrations.plugins`), and rebuilds automatically update existing pins (`selections_moved`).
+- To ship a plugin inside a pack, export it with `pack export --plugin-source NAME` (or declare it under `manifest.json` `plugins`) and select `<namespace>/NAME` — never pin `node/NAME` in `pack_config.json`.

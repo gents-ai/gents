@@ -115,6 +115,12 @@ pub fn parse_goal_command(raw_args: &str) -> Result<GoalCommand, GoalCommandErro
             Ok(GoalCommand::Create(args))
         }
         ["update"] => {
+            if params.options.contains_key("completion_evidence") {
+                return Err(GoalCommandError::new(
+                    "invalid goal update options: unknown field `completion_evidence`; use `reason` to record completion evidence",
+                    json!({"argv":["help","update"]}),
+                ));
+            }
             let args: UpdateGoalArgs = serde_json::from_value(Value::Object(params.options))
                 .map_err(|error| {
                     GoalCommandError::new(
@@ -154,7 +160,7 @@ pub fn goal_help(topic: Option<&str>, can_create: bool) -> Result<String, GoalCo
             Ok(text)
         }
         Some("update") => Ok(
-            r#"{"argv":["update"],"options":{"status"?:"active"|"complete"|"blocked","reason"?:"...","objective"?:"...","token_budget"?:N}}. Edit the active goal's objective or token budget, or mark it complete or blocked. Omit status when editing; edits apply only while the goal is active, and a refusal says how that goal can run again. Completion requires the objective to be achieved. Blocked pauses the goal and hands control to the user: use it when you need something only they can give, not because the work is hard. Options: status ("active" | "complete" | "blocked"), reason (concise completion evidence, or what you need from the user), objective (revised non-empty objective; omit to keep it), token_budget (positive aggregate goal budget 1..=9223372036854775807; omit to keep the goal's existing budget unchanged, because an omitted budget never clears or resets an explicit cap; budget changes apply to the active goal only, and the user raises or lifts the budget of a budget_limited goal)."#.to_owned(),
+            r#"{"argv":["update"],"options":{"status"?:"active"|"complete"|"blocked","reason"?:"...","objective"?:"...","token_budget"?:N}}. Edit the active goal's objective or token budget, or mark it complete or blocked. Update objective/token_budget in a separate call (omitting status) BEFORE setting status to complete or blocked; edits apply only while the goal is active, and a refusal says how that goal can run again. Completion requires the objective to be achieved. Blocked pauses the goal and hands control to the user: use it when you need something only they can give, not because the work is hard. Options: status ("active" | "complete" | "blocked"), reason (concise completion evidence — use reason, not completion_evidence — or what you need from the user), objective (revised non-empty objective; omit to keep it), token_budget (positive aggregate goal budget 1..=9223372036854775807; omit to keep the goal's existing budget unchanged, because an omitted budget never clears or resets an explicit cap; budget changes apply to the active goal only, and the user raises or lifts the budget of a budget_limited goal)."#.to_owned(),
         ),
         Some(other) => Err(GoalCommandError::new(
             format!("unknown goal help topic {other:?}; topics: get, create, update"),
@@ -243,6 +249,15 @@ mod tests {
             r#"{"argv":["update"],"options":{"status":"complete","session_id":"other-session"}}"#,
         )
         .is_err());
+        let evidence_err = parse_goal_command(
+            r#"{"argv":["update"],"options":{"status":"complete","completion_evidence":"done"}}"#,
+        )
+        .unwrap_err();
+        assert!(
+            evidence_err.reason.contains("use `reason`"),
+            "{}",
+            evidence_err.reason
+        );
     }
 
     #[test]

@@ -16,7 +16,7 @@ FROM ubuntu:24.04 AS toolchain
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         binutils build-essential ca-certificates clang cmake curl git libclang-dev \
-        libssl-dev pkg-config protobuf-compiler \
+        libssl-dev pkg-config protobuf-compiler python3 \
     && rm -rf /var/lib/apt/lists/*
 
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

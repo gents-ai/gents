@@ -257,7 +257,7 @@ pub enum GoalOperationError {
     RuntimeOnly,
     #[error("only a person may pause, stop or choose reset resume")]
     PersonOnly,
-    #[error("objective and token_budget can only be edited while status is active")]
+    #[error("objective and token_budget can only be edited while status is active; omit status and update objective/token_budget in a separate call before setting status to complete or blocked")]
     FieldsNeedKeep,
     #[error("goal edits require an editable goal; the current goal status is {} and {}", .0.as_str(), resume_path(*.0))]
     NotEditable(GoalStatus),

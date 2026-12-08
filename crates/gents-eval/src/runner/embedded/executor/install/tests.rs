@@ -713,6 +713,37 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
     )
     .await;
     assert!(error.is_err());
+
+    // Agent-authored collections with non-null scalars or indexes that still
+    // satisfy the nullable seed_schemas contract must resolve to the live SDL
+    // so client-signed seeding succeeds without a signing-wave mismatch.
+    let mut strict_spec = spec.clone();
+    strict_spec.fixtures.seed_schemas =
+        vec!["type WorkflowInput { correlation: String message: String }".into()];
+    install_schema(
+        &owner,
+        "type WorkflowInput { correlation: String! @index(unique: true) message: String! }",
+    )
+    .await
+    .unwrap();
+    let resolved = resolve_seed_signing_schema(&strict_spec, &home, "WorkflowInput")
+        .await
+        .unwrap();
+    let seeded = json!({"correlation":"seed-006", "message":"process this"});
+    create_document(
+        &client,
+        "eval.test.strict_agent_seed",
+        "WorkflowInput",
+        &seeded,
+        Some(&resolved),
+    )
+    .await
+    .unwrap();
+    let workflow_rows = owner
+        .execute("{ WorkflowInput { correlation message } }")
+        .await
+        .unwrap();
+    assert_eq!(workflow_rows["data"]["WorkflowInput"], json!([seeded]));
     assert_eq!(
         owner
             .execute("{ EvalSeedInput { correlation message } }")

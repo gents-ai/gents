@@ -771,6 +771,59 @@ pub(super) async fn create_document(
         .with_context(|| format!("creating a {collection} document"))
 }
 
+pub(super) async fn resolve_seed_signing_schema(
+    spec: &TrialSpec,
+    home: &EmbeddedHome,
+    collection: &str,
+) -> Result<String> {
+    let trusted = trusted_seed_schema(spec, collection)?;
+    let agent_authored = !spec.fixtures.seed_schemas.is_empty()
+        && spec.fixtures.seed_schemas.iter().any(|sdl| {
+            query::parse_sdl(sdl)
+                .ok()
+                .is_some_and(|schemas| schemas.iter().any(|schema| schema.name == collection))
+        });
+    if !agent_authored {
+        return Ok(trusted);
+    }
+    let local = ConfigAccess::local(home.node.clone());
+    let Ok(live_sdl) =
+        gents_pack::pack::authoring::export::collection_sdl(&local, collection).await
+    else {
+        return Ok(trusted);
+    };
+    if seed_live_schema_compatible(&trusted, &live_sdl)? {
+        Ok(live_sdl)
+    } else {
+        Ok(trusted)
+    }
+}
+
+fn seed_live_schema_compatible(trusted_sdl: &str, live_sdl: &str) -> Result<bool> {
+    let trusted = query::parse_sdl(trusted_sdl)?;
+    let live = query::parse_sdl(live_sdl)?;
+    let ([trusted], [live]) = (trusted.as_slice(), live.as_slice()) else {
+        return Ok(false);
+    };
+    if live.name != trusted.name
+        || gents_store::schema::catalog::is_runtime_collection(&live.name)
+        || live.policy != trusted.policy
+    {
+        return Ok(false);
+    }
+    for expected in trusted.fields.iter().filter(|f| !f.name.starts_with('_')) {
+        let Some(actual) = live.fields.iter().find(|f| f.name == expected.name) else {
+            return Ok(false);
+        };
+        let expected_type = expected.kind.graphql_type_name().replace('!', "");
+        let actual_type = actual.kind.graphql_type_name().replace('!', "");
+        if expected_type != actual_type {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn trusted_seed_schema(spec: &TrialSpec, collection: &str) -> Result<String> {
     let (manifest, assets) = read_pack(&spec.pack_dir)?;
     let digest = digest_declared_assets(&manifest, |path| {

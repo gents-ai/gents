@@ -35,7 +35,6 @@ pub(super) fn model_resources(categories: &BTreeSet<String>, pack: bool) -> Vec<
         if !resources.contains(&"page") {
             resources.push("page");
         }
-        resources.push("ux");
     }
     if categories.contains("policy") {
         resources.push("policy");
@@ -264,5 +263,32 @@ mod scope_tests {
                 .collect(),
             engineer: preset(),
         });
+    }
+
+    #[test]
+    fn model_resources_contains_no_duplicates_when_pack_and_tools_granted() {
+        let granted: BTreeSet<String> = [
+            "node",
+            "agent",
+            "tools",
+            "profile",
+            "backend",
+            "mcp_service",
+            "automation",
+            "policy",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let resources = model_resources(&granted, true);
+        let unique: BTreeSet<&str> = resources.iter().copied().collect();
+        assert_eq!(
+            resources.len(),
+            unique.len(),
+            "duplicate entries in model_resources: {resources:?}"
+        );
+        assert!(unique.contains("ux"));
+        assert!(unique.contains("pack"));
+        assert!(unique.contains("plugin"));
     }
 }

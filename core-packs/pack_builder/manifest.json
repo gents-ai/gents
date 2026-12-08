@@ -2,10 +2,14 @@
   "assets": [
     "README.md",
     "pack_config.json",
+    "skills/access/SKILL.md",
     "skills/automation/SKILL.md",
+    "skills/data/SKILL.md",
+    "skills/delegation/SKILL.md",
     "skills/packs/SKILL.md",
     "skills/pages/SKILL.md",
     "skills/plugins/SKILL.md",
+    "skills/troubleshoot/SKILL.md",
     "tests/install.json"
   ],
   "authors": [
@@ -13,7 +17,7 @@
   ],
   "config": "pack_config.json",
   "dependencies": [],
-  "description": "Focused Gents platform authoring skills (gents::*) for pages, WASM plugins, automation, and packs.",
+  "description": "Focused Gents platform authoring skills (gents::*) for data, access, pages, WASM plugins, automation, delegation, troubleshooting, and packs.",
   "inference_slots": [],
   "manifest_version": 1,
   "name": "pack_builder",
