@@ -200,7 +200,15 @@ impl EmbeddedExecutor {
             }
         };
         let spec = &spec;
-        let agent_did = match install(spec, &home, &workspace, self.core_pack_archives).await {
+        let agent_did = match install(
+            spec,
+            &home,
+            &workspace,
+            self.core_pack_archives,
+            self.isolation,
+        )
+        .await
+        {
             Ok(agent_did) => agent_did,
             Err(error) => {
                 close(home).await;
@@ -349,13 +357,14 @@ pub async fn install_subject_for_tests(
         host_bash,
         core_packs: core_packs.to_vec(),
         enabled_core_packs: enabled_core_packs.to_vec(),
+        inference_slots: Vec::new(),
         stages: Vec::new(),
         trial_dir,
         script_key: None,
         progress: Default::default(),
         review: Default::default(),
     };
-    let agent_did = install(&spec, &home, &workspace, archives).await?;
+    let agent_did = install(&spec, &home, &workspace, archives, isolation).await?;
     Ok(InstalledSubject {
         tool_ceiling: trial_tool_ceiling(
             &workspace,

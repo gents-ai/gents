@@ -175,6 +175,27 @@ pub fn resolved_authority_description(
     Ok(describe_plugin_authority(plugin, &manifold).map(|asks| (asks, manifold)))
 }
 
+/// What `plugin`, granted what it declares with the install `variables`,
+/// reaches on its host beyond its own sandbox: standing files, the network,
+/// the environment, subprocesses and a native service. `None` for a plugin
+/// that reaches none of them, whatever limits it declares.
+pub fn host_reach(
+    plugin: &PackPlugin,
+    variables: &BTreeMap<String, Option<String>>,
+) -> Result<Option<String>> {
+    let resolved =
+        resolve_plugin_variables(plugin, &|name| variables.get(name).cloned().flatten())?;
+    let manifold = Manifold {
+        crypto: false,
+        ..resolved_manifold(plugin, &resolved)?
+    };
+    let mut parts: Vec<String> = describe_manifold(&manifold).into_iter().collect();
+    if plugin.service.is_some() {
+        parts.push("a pack-owned native service".to_owned());
+    }
+    Ok((!parts.is_empty()).then(|| parts.join("; ")))
+}
+
 pub fn resolve_service_argv(
     service: &PluginService,
     variables: &BTreeMap<String, String>,
