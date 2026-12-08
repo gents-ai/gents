@@ -15,7 +15,9 @@ enable_goal_tools?: boolean | null,
 enable_goal_creation?: boolean | null,
 /**
  * The `sessions` read tool. Unset is enabled: compaction stubs name its
- * `output` read as the way to recover a trimmed tool result.
+ * `output` read as the way to recover a trimmed tool result. Stubs name it
+ * whether or not this tool is enabled, and keep a dispatch receipt's
+ * `session_id` and `request_id` in the stub text itself.
  */
 enable_session_history_tool?: boolean | null,
 /**

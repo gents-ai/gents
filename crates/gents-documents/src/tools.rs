@@ -450,7 +450,9 @@ pub struct BuiltInTools {
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_goal_creation: Option<bool>,
     /// The `sessions` read tool. Unset is enabled: compaction stubs name its
-    /// `output` read as the way to recover a trimmed tool result.
+    /// `output` read as the way to recover a trimmed tool result. Stubs name it
+    /// whether or not this tool is enabled, and keep a dispatch receipt's
+    /// `session_id` and `request_id` in the stub text itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_session_history_tool: Option<bool>,
