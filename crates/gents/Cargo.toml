@@ -61,7 +61,7 @@ defra-core.workspace = true
 defra-http.workspace = true
 defra-p2p-adapter.workspace = true
 gents-claude = { workspace = true, features = ["transport"] }
-gents-loop = { workspace = true, features = ["native"] }
+gents-loop.workspace = true
 gents-protocol.workspace = true
 defra-node.workspace = true
 events.workspace = true
@@ -83,7 +83,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tokio-tungstenite.workspace = true
 uuid.workspace = true
-rig-core.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 tokio-util = "0.7"
 tempfile = "3"

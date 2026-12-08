@@ -1,6 +1,9 @@
+pub mod collect_stream;
+pub mod counting_transport;
 #[cfg(test)]
 pub(crate) mod doubles;
 pub mod fixed_tool;
+pub mod owned_loop;
 pub mod scripted_provider;
 
 #[cfg(test)]

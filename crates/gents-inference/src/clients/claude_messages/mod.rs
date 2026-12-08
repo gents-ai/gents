@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 
 use thiserror::Error;
 
-use crate::llm::rig_compat::completion::CompletionError;
+use gents_loop::provider::error::CompletionError;
 
 use gents_claude::profile;
 
@@ -27,13 +27,13 @@ mod sse_body;
 mod sse_state;
 mod transport;
 
-#[cfg(test)]
-use crate::llm::rig_compat::model::StreamEnd;
 pub(crate) use error::non_success_message;
 #[cfg(test)]
 pub(crate) use error::{body_prefix, non_success_error, NON_SUCCESS_BODY_PREFIX_BYTES};
 #[cfg(test)]
 use gents_loop::claude_messages_body::ClaudeAccountContext;
+#[cfg(test)]
+use gents_loop::provider::completion::StreamEnd;
 pub(crate) use google::{GoogleCredentials, GoogleTokenSource};
 pub(crate) use route::ClaudeRoute;
 pub(crate) use send::open_messages_at;
@@ -99,7 +99,7 @@ pub enum MessagesParseError {
     /// The model declined the request: Anthropic closes the turn with
     /// `message_delta.stop_reason == "refusal"` and no usable content block.
     /// Resending the identical body earns the identical refusal, so this is a
-    /// permanent, non-retryable failure; Rig carries it to the loop only as this
+    /// permanent, non-retryable failure; it reaches the loop only as this
     /// display, which `gents_loop::error::ProviderReport` reads. Surfacing it here keeps the owned loop from mistaking a
     /// content-free refusal for a transient "no visible output" turn and
     /// resampling it until the transport budget is exhausted.

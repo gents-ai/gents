@@ -708,6 +708,49 @@ def promptAssemblyResponsesStorage : Family ResponsesStorageInput ResponsesStora
       encryptedInclude :=
         storage.includes.contains PromptAssembly.ResponsesStorage.encryptedReasoningInclude }
 
+def codexItemWire : PromptAssembly.ResponsesStorage.Item → Option String
+  | .system text => some text
+  | .other => none
+
+structure CodexRequestInput where
+  name : String
+  instructions : Option String
+  input : List (Option String)
+  params : List String
+  deriving Lean.ToJson
+
+structure CodexRequestOutput where
+  instructions : String
+  input : List (Option String)
+  params : List String
+  store : Option Bool
+  stream : Bool
+  encryptedInclude : Bool
+  strictTools : Bool
+  deriving Lean.ToJson
+
+/-- The body the ChatGPT Codex transport sends for a Responses body whose
+`input` holds a system item for each `some` text: production
+`patch_instructions_body`. -/
+@[conformance_family]
+def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput where
+  inputs := PromptAssembly.ResponsesStorage.codexCases.map fun c =>
+    { name := c.name, instructions := c.instructions
+      input := c.input.map codexItemWire, params := c.params }
+  model := fun i =>
+    let request := PromptAssembly.ResponsesStorage.codexRequest i.instructions
+      (i.input.map fun
+        | some text => .system text
+        | none => .other) i.params
+    { instructions := request.instructions
+      input := request.input.map codexItemWire
+      params := request.params
+      store := request.storage.store
+      stream := request.stream
+      encryptedInclude := request.storage.includes.contains
+        PromptAssembly.ResponsesStorage.encryptedReasoningInclude
+      strictTools := request.strictTools }
+
 structure ResponsesEffortInput where
   name : String
   endpoint : String

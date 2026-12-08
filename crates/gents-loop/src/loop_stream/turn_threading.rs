@@ -145,7 +145,7 @@ pub(super) fn close_streaming_turn(
         .collect()
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use gents_protocol::error_chain::ErrorChain;

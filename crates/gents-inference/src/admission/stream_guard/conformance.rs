@@ -2,11 +2,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{sync::Arc, time::Duration};
 
 use futures::{future::BoxFuture, StreamExt};
-use rig::streaming::{RawStreamingChoice, StreamingCompletionResponse};
+use gents_loop::provider::completion::StreamEnd;
+use gents_loop::provider::streaming::{ModelStream, RawStreamingChoice};
 use tokio::sync::{oneshot, Mutex};
 
 use super::StreamGuardLifecycle;
-use crate::llm::rig_compat::hold_stream_guard;
+use crate::llm::admitted::hold_stream_guard;
 use crate::test_support::doubles::{Finalizer, GuardDrop, NativeFinalizer};
 use gents_lean_vocab::families::storage_write_gate_contracts_stream_finalization as family;
 use gents_store::config_client::ConfigAccess;
@@ -31,11 +32,11 @@ async fn observe_finalization(case: &family::FinalizationInput) -> family::Final
     };
     let mut owner: BoxFuture<'static, ()> = if case.independently_scheduled {
         Box::pin(async move {
-            let inner =
-                StreamingCompletionResponse::stream(Box::pin(futures::stream::iter(vec![Ok(
-                    RawStreamingChoice::FinalResponse(()),
-                )])));
-            let mut guarded = hold_stream_guard(inner, finalizer);
+            let inner: ModelStream = futures::stream::iter(vec![Ok(
+                RawStreamingChoice::FinalResponse(StreamEnd::default()),
+            )])
+            .boxed();
+            let mut guarded = hold_stream_guard(inner, finalizer, false);
             assert!(guarded.next().await.is_some());
         })
     } else {
@@ -88,9 +89,10 @@ async fn native_gate_held_after_independent_completion() -> bool {
         .unwrap();
     let entered = Arc::new(tokio::sync::Notify::new());
     let storage_return = Arc::new(tokio::sync::Notify::new());
-    let inner = StreamingCompletionResponse::stream(Box::pin(futures::stream::iter(vec![Ok(
-        RawStreamingChoice::FinalResponse(()),
-    )])));
+    let inner: ModelStream = futures::stream::iter(vec![Ok(RawStreamingChoice::FinalResponse(
+        StreamEnd::default(),
+    ))])
+    .boxed();
     let mut guarded = hold_stream_guard(
         inner,
         NativeFinalizer {
@@ -98,6 +100,7 @@ async fn native_gate_held_after_independent_completion() -> bool {
             entered: entered.clone(),
             storage_return: storage_return.clone(),
         },
+        false,
     );
     tokio::time::timeout(Duration::from_secs(10), async {
         tokio::select! {
@@ -123,7 +126,7 @@ async fn native_gate_held_after_independent_completion() -> bool {
     sibling.expect("sibling canonical write");
     assert!(matches!(
         guarded.next().await,
-        Some(Ok(rig::streaming::StreamedAssistantContent::Final(_)))
+        Some(Ok(RawStreamingChoice::FinalResponse(_)))
     ));
     let response = node.execute("{ StreamGateFact { value } }").await;
     gents_store::graphql::ensure_no_errors(&response, "read stream gate facts").unwrap();

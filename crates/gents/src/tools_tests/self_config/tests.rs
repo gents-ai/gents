@@ -9,7 +9,7 @@ use gents_tools::builtin::self_config::test_support::{
     agent_inspect, agent_request, backend_request, protect_working_agent, tools_request,
 };
 
-fn offers_read(request: &rig::completion::CompletionRequest) -> bool {
+fn offers_read(request: &gents_loop::provider::completion::CompletionRequest) -> bool {
     request.tools.iter().any(|tool| tool.name == "read")
 }
 
@@ -25,14 +25,14 @@ fn root_read_model(path: String) -> ScriptedProvider {
             return Reply::text("root check complete");
         }
         Reply::turn(vec![
-            rig::streaming::RawStreamingChoice::ToolCall(
-                rig::streaming::RawStreamingToolCall::new(
+            gents_loop::provider::streaming::RawStreamingChoice::ToolCall(
+                gents_loop::provider::streaming::RawStreamingToolCall::new(
                     "root-read".into(),
                     "read".into(),
                     json!({"path": path}),
                 ),
             ),
-            rig::streaming::RawStreamingChoice::FinalResponse(()),
+            gents_loop::provider::streaming::RawStreamingChoice::FinalResponse(Default::default()),
         ])
     })
     .capturing_openai("scripted")

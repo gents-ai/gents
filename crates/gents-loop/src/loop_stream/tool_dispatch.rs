@@ -644,11 +644,11 @@ mod tests {
             };
             for split in 0..=payload.len() {
                 let activity = Arc::new(crate::provider_activity::ProviderActivity::default());
-                let body: rig::http_client::sse::BoxedStream = Box::pin(futures::stream::iter([
+                let body: crate::provider::http::BoxedStream = Box::pin(futures::stream::iter([
                     Ok(Bytes::copy_from_slice(&payload.as_bytes()[..split])),
                     Ok(Bytes::copy_from_slice(&payload.as_bytes()[split..])),
                 ]));
-                let response = rig::http_client::Response::builder()
+                let response = crate::provider::http::Response::builder()
                     .status(200)
                     .body(body)
                     .unwrap();

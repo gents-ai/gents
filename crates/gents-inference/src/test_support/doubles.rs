@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use bytes::Bytes;
 use futures::future::BoxFuture;
+use gents_loop::provider::completion::CachedInputTokensObservation;
 use gents_loop::provider_call::ProviderCall;
-use gents_loop::rig_compat::CachedInputTokensObservation;
 use gents_loop::tool::{Tool, ToolCallEnvelope, ToolDefinition};
 use gents_store::config_client::ConfigAccess;
 use serde::{Deserialize, Serialize};
@@ -18,11 +18,10 @@ use crate::admission::permit::AdmissionPermit;
 use crate::admission::stream_guard::StreamGuardLifecycle;
 use crate::admission::{AdmissionError, ProviderCallUsage};
 use crate::auth::credential::BearerSource;
-use crate::llm::rig_compat::http::{
-    self as http_client, BoxedStream, HeaderMap, LazyBody, MultipartForm, Request, Response,
-    StreamingResponse, Transport,
-};
 use crate::rendered_request::{encoding, CaptureBaseReader};
+use gents_loop::provider::http::{
+    self as http_client, BoxedStream, HeaderMap, Request, Response, StreamingResponse, Transport,
+};
 
 /// Returns scripted tokens in order, then repeats the last; `Err` entries fail the refresh.
 pub(crate) struct ScriptedBearer {
@@ -253,34 +252,6 @@ impl RecordingTransport {
 }
 
 impl Transport for RecordingTransport {
-    fn send(
-        &self,
-        _call: &ProviderCall,
-        request: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        self.sent.lock().unwrap().push(request.headers().clone());
-        let body = request.into_body();
-        if let Ok(value) = serde_json::from_slice(&body) {
-            self.bodies.lock().expect("capture lock").push(value);
-        }
-        async move {
-            let body: LazyBody<Bytes> = Box::pin(async { Ok(Bytes::from_static(b"{}")) });
-            Ok(Response::builder().status(200).body(body)?)
-        }
-    }
-
-    fn send_multipart(
-        &self,
-        _call: &ProviderCall,
-        request: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        self.sent.lock().unwrap().push(request.headers().clone());
-        async move {
-            let body: LazyBody<Bytes> = Box::pin(async { Ok(Bytes::from_static(b"{}")) });
-            Ok(Response::builder().status(200).body(body)?)
-        }
-    }
-
     fn send_streaming(
         &self,
         _call: &ProviderCall,
@@ -303,6 +274,65 @@ impl Transport for RecordingTransport {
                 map.extend(headers);
             }
             Ok(response.body(body)?)
+        }
+    }
+}
+
+/// Answers every send with `status`: a refusal at 400 and above, otherwise an
+/// empty answer carrying a Codex turn-state header.
+#[derive(Clone, Debug)]
+pub(crate) struct StatusTransport {
+    pub(crate) status: u16,
+}
+
+impl Transport for StatusTransport {
+    fn send_streaming(
+        &self,
+        _call: &ProviderCall,
+        _request: Request<Bytes>,
+    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
+        let status = self.status;
+        async move {
+            if status >= 400 {
+                return Err(http_client::Error::InvalidStatusCode(
+                    status.to_string().parse().expect("valid status"),
+                ));
+            }
+            let body: BoxedStream = Box::pin(futures::stream::empty());
+            Ok(Response::builder()
+                .status(status)
+                .header("x-codex-turn-state", "streaming-first")
+                .body(body)?)
+        }
+    }
+}
+
+/// A Chat Completions provider streaming one content delta, then its
+/// terminal event only when `terminal`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PartialChatTransport {
+    pub(crate) terminal: bool,
+}
+
+impl Transport for PartialChatTransport {
+    fn send_streaming(
+        &self,
+        _call: &ProviderCall,
+        _request: Request<Bytes>,
+    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
+        let terminal = self.terminal;
+        async move {
+            let mut chunks = vec![Ok(Bytes::from_static(
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n",
+            ))];
+            if terminal {
+                chunks.push(Ok(Bytes::from_static(b"data: [DONE]\n\n")));
+            }
+            let body: BoxedStream = Box::pin(futures::stream::iter(chunks));
+            Ok(Response::builder()
+                .status(200)
+                .header("content-type", "text/event-stream")
+                .body(body)?)
         }
     }
 }

@@ -64,7 +64,6 @@ futures-core = { version = "0.3" }
 futures-executor = { version = "0.3" }
 futures-io = { version = "0.3" }
 futures-sink = { version = "0.3" }
-futures-task = { version = "0.3" }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 generic-array = { version = "0.14", default-features = false, features = ["more_lengths", "zeroize"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
@@ -112,11 +111,12 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 pulley-interpreter-250b128af4f17eb8 = { package = "pulley-interpreter", version = "49", default-features = false, features = ["disas", "interp", "std"] }
 pulley-interpreter-dd80b6c4edb4134e = { package = "pulley-interpreter", version = "50", default-features = false, features = ["disas", "interp", "std"] }
 quote = { version = "1" }
+rand = { version = "0.8", default-features = false, features = ["std", "std_rng"] }
+rand_chacha = { version = "0.3", default-features = false, features = ["std"] }
 regex = { version = "1" }
 regex-automata = { version = "0.4" }
 regex-syntax = { version = "0.8" }
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "form", "http2", "json", "multipart", "query", "rustls", "stream", "system-proxy"] }
-rig-core = { git = "https://github.com/jackzampolin/rig", rev = "b12a51c9c544e1b0f5b3961e0293cf8868868730" }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "query", "rustls", "stream"] }
 rmcp = { version = "1", features = ["client", "reqwest", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 rustc-hash = { version = "2" }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "logging", "ring", "std", "tls12"] }
@@ -202,6 +202,8 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 prettyplease = { version = "0.2", default-features = false, features = ["verbatim"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = { version = "1" }
+rand = { version = "0.8", features = ["small_rng"] }
+rand_chacha = { version = "0.3", default-features = false, features = ["std"] }
 regex = { version = "1" }
 regex-automata = { version = "0.4", default-features = false, features = ["dfa-onepass", "hybrid", "meta", "nfa-backtrack", "perf-inline", "perf-literal", "std", "unicode"] }
 regex-syntax = { version = "0.8" }
@@ -236,8 +238,8 @@ zeroize = { version = "1" }
 [target.aarch64-apple-darwin.dependencies]
 core-foundation-sys = { version = "0.8" }
 errno = { version = "0.3" }
+futures-task = { version = "0.3", default-features = false, features = ["std"] }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system", "server-auto"] }
 ipnet = { version = "2", features = ["serde"] }
 mimalloc = { version = "0.1" }
@@ -265,8 +267,8 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 [target.x86_64-unknown-linux-gnu.dependencies]
 event-listener = { version = "5" }
 event-listener-strategy = { version = "0.5" }
+futures-task = { version = "0.3", default-features = false, features = ["std"] }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system", "server-auto"] }
 ipnet = { version = "2", features = ["serde"] }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }

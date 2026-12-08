@@ -141,12 +141,14 @@ pub enum AssistantCodecError {
     UnencodableToolInput,
 }
 
-/// The tool call's `input` as Claude Code replays it: the streamed text as
+/// The tool call's `input` as Claude Code replays it: the streamed text the
+/// shared owner accepts for the call's arguments as
 /// `JSON.stringify(JSON.parse(text))`, else the parsed arguments.
 fn tool_input(call: &ToolCall) -> Result<Box<RawValue>, AssistantCodecError> {
     call.raw_arguments
         .as_deref()
-        .and_then(|text| js_restringify(text).ok())
+        .and_then(|text| ToolCall::raw_arguments_for(&call.function.arguments, text))
+        .and_then(|text| js_restringify(&text).ok())
         .map_or_else(
             || {
                 to_raw_value(&call.function.arguments)
