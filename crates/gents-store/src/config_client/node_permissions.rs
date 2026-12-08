@@ -436,5 +436,5 @@ pub async fn holds_node_read(
     };
     nac.check_permission(&did, acp::nac::NodePermission::DocumentRead)
         .await
-        .map_err(ConfigClientError::NativePermissionObservation)
+        .map_err(|source| ConfigClientError::NativePermissionObservation(Box::new(source)))
 }

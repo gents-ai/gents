@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use vera_embedded::{HostConfig, HostedNode, TermRefusal};
 
+use super::super::host_answer::HostAnswer;
 use super::super::{recorded_deployment, vera_config, DocumentAcpError, Open, Result};
 use super::{
     abandon, finish_with_holder, parts, settle, starting, PendingSwitch, Settle, SharedDevice,
@@ -38,10 +39,10 @@ where
 /// `HostError::Start` carrying the `TermRefusal`, which `term_refusal`
 /// returns; `Superseded` carries the certificate of the later term.
 fn outcome(error: &defra_node::Error) -> (Start, Option<String>) {
-    let defra_node::Error::EmbeddedVera(host) = error else {
+    let defra_node::Error::EmbeddedVera(hosted) = error else {
         return (Start::Other, None);
     };
-    match host.term_refusal() {
+    match hosted.term_refusal() {
         Some(TermRefusal::NotCertified) => (Start::NotCertified, None),
         Some(TermRefusal::Superseded(certificate)) => (
             Start::Superseded,

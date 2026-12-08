@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use db::{Error, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use storage::corekv::{Error, IterOptions, Result};
+use storage::corekv::IterOptions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(super) struct IndexedAgent {
@@ -71,11 +72,17 @@ impl ToolProjectionIndex {
     }
 
     pub(super) async fn is_ready(&self, system: &db::DocumentMutationView) -> Result<bool> {
-        system.has(self.ready_key().as_bytes()).await
+        system
+            .has(self.ready_key().as_bytes())
+            .await
+            .map_err(Into::into)
     }
 
     pub(super) async fn mark_ready(&self, system: &db::DocumentMutationView) -> Result<()> {
-        system.set(self.ready_key().as_bytes(), b"1").await
+        system
+            .set(self.ready_key().as_bytes(), b"1")
+            .await
+            .map_err(Into::into)
     }
 
     pub(super) async fn clear_all(&self, system: &db::DocumentMutationView) -> Result<()> {
@@ -120,7 +127,10 @@ impl ToolProjectionIndex {
                 write_json(system, &self.agent_key(agent_doc), entry).await
             }
             Some(_) => Ok(()),
-            None if prior.is_some() => system.delete(self.agent_key(agent_doc).as_bytes()).await,
+            None if prior.is_some() => system
+                .delete(self.agent_key(agent_doc).as_bytes())
+                .await
+                .map_err(Into::into),
             None => Ok(()),
         }
     }
@@ -173,11 +183,10 @@ impl ToolProjectionIndex {
                 write_json(system, &self.context_key(context_doc), entry).await
             }
             Some(_) => Ok(()),
-            None if prior.is_some() => {
-                system
-                    .delete(self.context_key(context_doc).as_bytes())
-                    .await
-            }
+            None if prior.is_some() => system
+                .delete(self.context_key(context_doc).as_bytes())
+                .await
+                .map_err(Into::into),
             None => Ok(()),
         }
     }
@@ -252,7 +261,10 @@ impl ToolProjectionIndex {
                 write_json(system, &self.tools_key(tools_doc), entry).await
             }
             Some(_) => Ok(()),
-            None if prior.is_some() => system.delete(self.tools_key(tools_doc).as_bytes()).await,
+            None if prior.is_some() => system
+                .delete(self.tools_key(tools_doc).as_bytes())
+                .await
+                .map_err(Into::into),
             None => Ok(()),
         }
     }
@@ -291,11 +303,10 @@ impl ToolProjectionIndex {
                 write_json(system, &self.surface_key(surface_doc), entry).await
             }
             Some(_) => Ok(()),
-            None if prior.is_some() => {
-                system
-                    .delete(self.surface_key(surface_doc).as_bytes())
-                    .await
-            }
+            None if prior.is_some() => system
+                .delete(self.surface_key(surface_doc).as_bytes())
+                .await
+                .map_err(Into::into),
             None => Ok(()),
         }
     }
@@ -458,17 +469,18 @@ where
     let Some(bytes) = system.get(key.as_bytes()).await? else {
         return Ok(None);
     };
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|error| Error::Other(error.to_string()))
+    Ok(Some(
+        serde_json::from_slice(&bytes).map_err(document::Error::JsonParse)?,
+    ))
 }
 
 async fn write_json<T>(system: &db::DocumentMutationView, key: &str, value: &T) -> Result<()>
 where
     T: Serialize,
 {
-    let bytes = serde_json::to_vec(value).map_err(|error| Error::Other(error.to_string()))?;
-    system.set(key.as_bytes(), &bytes).await
+    let bytes =
+        serde_json::to_vec(value).map_err(|error| Error::Serialization(error.to_string()))?;
+    system.set(key.as_bytes(), &bytes).await.map_err(Into::into)
 }
 
 async fn scan_keys(system: &db::DocumentMutationView, prefix: &[u8]) -> Result<Vec<Vec<u8>>> {
@@ -492,9 +504,8 @@ async fn scan_suffixes(
     let mut suffixes = BTreeSet::new();
     for key in keys {
         if let Some(rest) = key.strip_prefix(prefix.as_bytes()) {
-            let suffix = std::str::from_utf8(rest)
-                .map_err(|error| Error::Other(error.to_string()))?
-                .to_owned();
+            let suffix = String::from_utf8(rest.to_vec())
+                .map_err(|error| Error::text_decode("tool projection index key", error))?;
             suffixes.insert(suffix);
         }
     }

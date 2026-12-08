@@ -1,4 +1,4 @@
-use storage::corekv::{Error, Result};
+use db::{Error, Result};
 
 use super::tool_permission_projection::ToolPermissionProjection;
 use crate::config_client::transport_publication::{

@@ -6,7 +6,9 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
-use vera_embedded::{DiscardedSubmission, HostError, TermCertificate};
+use vera_embedded::{DiscardedSubmission, TermCertificate};
+
+use super::host_answer::HostAnswer;
 
 use super::devices::DeviceList;
 use super::role::{self, PendingHandover, PendingSwitch};
@@ -35,7 +37,7 @@ pub(crate) fn address_of(data: &Path, key: &str) -> Result<SocketAddr> {
 /// `error`: a refusal leaves the node in the part it had and drops the
 /// pending switch; a switch that failed after Vera accepted the certificate
 /// leaves the pending switch for the next start to settle.
-fn failed_takeover(data: &Path, error: HostError) -> DocumentAcpError {
+fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError {
     if !error.node_runs() {
         return DocumentAcpError::NotMoved(Box::new(error));
     }
