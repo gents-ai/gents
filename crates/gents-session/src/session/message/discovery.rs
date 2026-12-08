@@ -457,13 +457,16 @@ pub async fn agent_session_list(
             // The newest request of any state, queued or finished included,
             // under the same ordering and purpose filter as `agent read`'s
             // default view. `request_id` above stays the active request only.
-            let latest = crate::session::load_latest_request(
-                &access,
-                &scope.node_did,
+            let (latest_request_id, latest_request_lifecycle_state) = latest_request_fields(
                 &scope.session_id,
-                Some(scope.requester_did.as_deref()),
-            )
-            .await?;
+                crate::session::load_latest_request(
+                    &access,
+                    &scope.node_did,
+                    &scope.session_id,
+                    Some(scope.requester_did.as_deref()),
+                )
+                .await,
+            );
             result.push(json!({
                 "session_id": session.session_id, "node_did": session.node_did,
                 "agent": agent, "agent_did": session.agent_did,
@@ -472,8 +475,8 @@ pub async fn agent_session_list(
                 "stopped_at": session.stopped_at,
                 "request_id": active.as_ref().map(|request| &request.request_id),
                 "lifecycle_state": active.as_ref().and_then(|request| request.lifecycle_state),
-                "latest_request_id": latest.as_ref().map(|fact| &fact.observed.request_id),
-                "latest_request_lifecycle_state": latest.as_ref().map(|fact| fact.observed.lifecycle_state),
+                "latest_request_id": latest_request_id,
+                "latest_request_lifecycle_state": latest_request_lifecycle_state,
                 "last_activity_at": last_activity(session),
                 "can_message": listed.can_message, "can_interrupt": listed.can_interrupt
             }));
@@ -491,4 +494,105 @@ pub async fn agent_session_list(
     Ok(
         json!({"ok": true, "sessions": result, "next_cursor": if exhausted { None } else { next_cursor }}),
     )
+}
+
+/// The `latest_request_id` and `latest_request_lifecycle_state` values of one
+/// listed row. A loader error for this session leaves both `null` and is
+/// logged with the session id, so one bad session never fails the listing;
+/// `agent read` still reports the same error.
+fn latest_request_fields(
+    session_id: &str,
+    loaded: Result<Option<crate::session::SessionRequestFact>>,
+) -> (Value, Value) {
+    match loaded {
+        Ok(Some(fact)) => (
+            json!(fact.observed.request_id),
+            json!(fact.observed.lifecycle_state),
+        ),
+        Ok(None) => (Value::Null, Value::Null),
+        Err(error) => {
+            tracing::warn!(
+                session_id,
+                error = %format!("{error:#}"),
+                "latest request unavailable for listed session"
+            );
+            (Value::Null, Value::Null)
+        }
+    }
+}
+
+#[cfg(test)]
+mod latest_request_field_tests {
+    use super::*;
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn fields_with_log(
+        loaded: Result<Option<crate::session::SessionRequestFact>>,
+    ) -> ((Value, Value), String) {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        let fields = tracing::subscriber::with_default(subscriber, || {
+            latest_request_fields("listed-session", loaded)
+        });
+        let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        (fields, log)
+    }
+
+    #[test]
+    fn a_loader_error_nulls_both_fields_and_logs_the_session() {
+        let ((id, state), log) = fields_with_log(Err(anyhow::anyhow!(
+            "request-head selection found duplicate logical request roots"
+        )));
+        assert_eq!(id, Value::Null);
+        assert_eq!(state, Value::Null);
+        assert!(log.contains("WARN"), "{log}");
+        assert!(log.contains("listed-session"), "{log}");
+        assert!(log.contains("duplicate logical request roots"), "{log}");
+    }
+
+    #[test]
+    fn a_loaded_request_fills_both_fields_without_a_warning() {
+        let fact = crate::session::SessionRequestFact {
+            node_did: "node".to_owned(),
+            session_id: "listed-session".to_owned(),
+            requester_did: Some("caller".to_owned()),
+            agent_did: "worker".to_owned(),
+            created_at: "2026-12-08T00:00:00Z".to_owned(),
+            terminalized_at: None,
+            hop: 0,
+            observed: gents_protocol::session::SessionRequestObservation {
+                request_doc_id: "doc".to_owned(),
+                request_id: "request-1".to_owned(),
+                lifecycle_state: RequestLifecycleState::Pending,
+            },
+        };
+        let ((id, state), log) = fields_with_log(Ok(Some(fact)));
+        assert_eq!(id, "request-1");
+        assert_eq!(state, json!(RequestLifecycleState::Pending));
+        assert_eq!(state, "pending");
+        assert!(log.is_empty(), "{log}");
+
+        let ((id, state), log) = fields_with_log(Ok(None));
+        assert_eq!((id, state), (Value::Null, Value::Null));
+        assert!(log.is_empty(), "{log}");
+    }
 }

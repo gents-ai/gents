@@ -157,7 +157,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "sessions",
             "usage": { "argv": ["sessions"], "options": { "status": "busy", "limit": 20 } },
-            "description": "Find existing sessions you may message (plus the session that started you, which heads page 1 outside limit and accepts no messages). Archived sessions are hidden by default. Each row's request_id and lifecycle_state name the running request (null when idle); latest_request_id and latest_request_lifecycle_state name the newest request, including queued and finished ones (null when this node has none).",
+            "description": "Find existing sessions you may message (plus the session that started you, which heads page 1 outside limit and accepts no messages). Archived sessions are hidden by default. Each row's request_id and lifecycle_state name the running request (null when idle); latest_request_id and latest_request_lifecycle_state name the newest request, including queued and finished ones (null when this node has none or cannot read it).",
             "options": {
                 "agent": "Filter by target name or agent ID.",
                 "status": "busy | idle.",

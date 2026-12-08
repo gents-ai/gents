@@ -16,7 +16,9 @@ source consistency checks, not a separate runtime compatibility version.
 - `agent sessions` rows add `latest_request_id` and `latest_request_lifecycle_state`:
   the session's newest request in any state, queued and finished ones
   included, with the same choice of request as `agent read`'s default view.
-  Both are `null` when this node holds none of the session's requests.
+  Both are `null` when this node holds none of the session's requests, or
+  when that session's latest request cannot be read; the rest of the
+  listing is still returned.
   `request_id` and `lifecycle_state` still name only the running request,
   and the `started_you` row is unchanged.
 - Enrollment requests may name one-time X25519 and ML-KEM-768 sealing keys and

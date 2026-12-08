@@ -323,10 +323,10 @@ async fn listed_session_names_its_latest_request_while_queued_running_finished_a
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-/// Current behaviour, pinned rather than designed. The shared loader refuses
-/// two visible request rows with one `request_id` in a session, and the
-/// listing passes any loader error on. From this node such a pair does not
-/// arise: the owned publication path refuses the reused id, and an unowned
+/// The shared loader refuses two visible request rows with one `request_id`
+/// in a session; the listing then shows that row's two latest fields as
+/// `null` (unit-tested beside `latest_request_fields`). From this node such a
+/// pair does not arise: the owned publication path refuses the reused id, and an unowned
 /// raw row with that id is not visible to the lister, so the listing (and
 /// `agent read`) still name the original request.
 #[tokio::test]
