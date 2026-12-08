@@ -26,9 +26,7 @@ use diff::diff_counts;
 use gents_store::config_client::placement_fence::PlacementFence;
 use proposal_outcome::{proposal_outcome, ProposalOutcome};
 pub(crate) use slot::SlotFailurePolicy;
-use slot::{
-    spawn_slot_with_layout, spawn_slots, AgentSlot, AgentSlotState, SlotConfig, WorkerLayout,
-};
+use slot::{spawn_slot_with_layout, spawn_slots, AgentSlot, SlotConfig, WorkerLayout};
 
 #[derive(Debug, thiserror::Error)]
 enum ActivationError {
