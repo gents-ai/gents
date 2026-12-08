@@ -102,6 +102,10 @@ function harnessSessionContext(
 }
 
 const HARNESS_READY_RECONSTRUCTION: MessageReconstructionView = { state: "ready" };
+/** the reconstruction of a saved reply still loading (client package type: ReconstructionState "loading") */
+const HARNESS_LOADING_RECONSTRUCTION: MessageReconstructionView = { state: "loading" };
+/** how long a loading saved reply stays loading before it is ready */
+const HARNESS_LOADING_MS = 400;
 
 function harnessRequestOutcome(
   overrides: Partial<RequestOutcomeView> = {},
@@ -370,6 +374,12 @@ export type MobilePerformanceBridgeCall = {
   durationMs: number;
   requestBytes: number;
   responseBytes: number;
+  /** `performance.now()` when the call started */
+  startedAt?: number;
+  /** for `fetchSessionLiveDelta` only, what the app received */
+  outcome?: string;
+  mode?: string;
+  deliveredChars?: number;
 };
 
 export type MobilePerformanceCommit = {
@@ -408,10 +418,27 @@ export type MobilePerformanceHarnessController = {
   pendingOlderPages(): number;
   releaseOlderPages(): void;
   setHistorySize(items: number): void;
-  endReply(step: { live: "keep" | "drop"; saved: boolean; completed: boolean }): void;
+  /** jitter spike: `items` rows of mixed heights in place of the uniform fixture */
+  setMixedHistory(items: number): void;
+  /** `savedText` is the saved reply's text when it differs
+      from the live text (trimmed or reformatted); absent, the live text is saved */
+  endReply(step: {
+    live: "keep" | "drop";
+    saved: boolean;
+    completed: boolean;
+    savedText?: string;
+    /** variant d of the jitter matrix: the saved reply is loading (empty, with the live text shown as its stand-in) until HARNESS_LOADING_MS later, then ready */
+    loading?: boolean;
+    /** the request the saved reply shares with the live row; default: the one beginReply named */
+    requestId?: string;
+  }): void;
+  /** appends to the live tail's `reasoning` (a thought the
+      app shows above the reply), as the backend streams it */
+  streamReasoning(text: string): void;
   /** a new reply begins at the end of the transcript: an empty live tail
       that `streamText` then grows, the turn running */
-  beginReply(): void;
+  /** `requestId` keys the live row `live-assistant-<requestId>`, as a real reply's row is keyed; absent, `large-live` */
+  beginReply(options?: { requestId?: string }): void;
   /**
    * A message the person sent, as the bridge shows it: first the pending
    * turn, then the saved prompt row, before the live tail. Every stand-in
@@ -420,7 +447,10 @@ export type MobilePerformanceHarnessController = {
    */
   userTurn(stage: "pending" | "saved"): void;
   holdSends(): void;
-  liveTool(state: "running" | "done"): void;
+  /** `beforeLive` places the group above the live row, where
+      the app's bridge puts it (the bridge snapshot's projection.rs / timeline.rs); `end`, the
+      default, keeps the spike's placement */
+  liveTool(state: "running" | "done", placement?: "end" | "beforeLive"): void;
 };
 
 type DesktopUiHarness = {
@@ -1461,6 +1491,10 @@ export function createDesktopUiHarness(
   }
 
   let liveReply = "";
+  /* the live tail's reasoning, carried to the saved reply; the live row's key; the request it names */
+  let liveReasoning: string | null = null;
+  let liveKey = "large-live";
+  let liveRequestId: string | null = null;
   function appendStreamChunk() {
     streamSequence += 1;
     const session = sessions.get("session-large");
@@ -1469,7 +1503,7 @@ export function createDesktopUiHarness(
     }
     let liveContent = "";
     const timelineItems = session.timelineItems.map((item) =>
-      item.kind === "liveAssistant" && item.itemKey === "large-live"
+      item.kind === "liveAssistant" && item.itemKey === liveKey
         ? (() => {
             liveContent = `${item.content ?? ""} stream-chunk-${streamSequence}`;
             return { ...item, content: liveContent };
@@ -3434,7 +3468,7 @@ export function createDesktopUiHarness(
               throw new Error("mobile performance fixture lost session-large");
             }
             const timelineItems = session.timelineItems.map((item, index) =>
-              item.kind === "liveAssistant" && item.itemKey === "large-live"
+              item.kind === "liveAssistant" && item.itemKey === liveKey
                 ? {
                     kind: "assistantMessage" as const,
                     itemKey: item.itemKey,
@@ -3463,6 +3497,10 @@ export function createDesktopUiHarness(
           },
           setHistorySize(items) {
             sessions.set("session-large", createLargePerformanceSession(items));
+            syncSessions();
+          },
+          setMixedHistory(items) {
+            sessions.set("session-large", createMixedPerformanceSession(items));
             syncSessions();
           },
           holdOlderPages() {
@@ -3497,7 +3535,23 @@ export function createDesktopUiHarness(
             syncSessions();
             notify("store", true);
           },
-          endReply({ live, saved, completed }) {
+          streamReasoning(text) {
+            const session = sessions.get("session-large");
+            if (!session) {
+              throw new Error("mobile performance fixture lost session-large");
+            }
+            sessions.set("session-large", {
+              ...session,
+              timelineItems: session.timelineItems.map((item) =>
+                item.kind === "liveAssistant"
+                  ? { ...item, reasoning: `${item.reasoning ?? ""}${text}` }
+                  : item,
+              ),
+            });
+            syncSessions();
+            notify("store", true);
+          },
+          endReply({ live, saved, completed, savedText, loading, requestId }) {
             const session = sessions.get("session-large");
             if (!session) {
               throw new Error("mobile performance fixture lost session-large");
@@ -3507,20 +3561,25 @@ export function createDesktopUiHarness(
             );
             if (tail?.kind === "liveAssistant" && tail.content) {
               liveReply = tail.content;
+              liveReasoning = tail.reasoning ?? null;
             }
             const without = session.timelineItems.filter(
               (item) =>
                 item.itemKey !== "large-reply" &&
                 (live === "keep" || item.kind !== "liveAssistant"),
             );
+            const reqId = requestId ?? liveRequestId;
             const reply = {
               kind: "assistantMessage" as const,
               itemKey: "large-reply",
+              ...(reqId !== null ? { requestId: reqId } : {}),
               sequence: session.timelineItems.length,
-              content: liveReply,
-              reasoning: null,
+              content: loading ? "" : (savedText ?? liveReply),
+              reasoning: loading ? null : liveReasoning,
               timestamp: STARTED_AT,
-              reconstruction: HARNESS_READY_RECONSTRUCTION,
+              reconstruction: loading
+                ? HARNESS_LOADING_RECONSTRUCTION
+                : HARNESS_READY_RECONSTRUCTION,
             };
             const tailAt = without.findIndex((item) => item.kind === "liveAssistant");
             const timelineItems = !saved
@@ -3536,8 +3595,36 @@ export function createDesktopUiHarness(
             });
             syncSessions();
             notify("store");
+            if (loading === true && saved) {
+              /* variant d: the loading stand-in becomes the ready reply, with the live reasoning and the full text, as the bridge would send it */
+              window.setTimeout(() => {
+                const current = sessions.get("session-large");
+                if (!current) return;
+                const ready = {
+                  ...reply,
+                  content: savedText ?? liveReply,
+                  reasoning: liveReasoning,
+                  reconstruction: HARNESS_READY_RECONSTRUCTION,
+                };
+                sessions.set("session-large", {
+                  ...current,
+                  timelineItems: current.timelineItems.map(
+                    (item: (typeof current.timelineItems)[number]) =>
+                      item.kind === "assistantMessage" && item.itemKey === "large-reply"
+                        ? ready
+                        : item,
+                  ),
+                });
+                syncSessions();
+                notify("store");
+              }, HARNESS_LOADING_MS);
+            }
           },
-          beginReply() {
+          beginReply(options) {
+            liveRequestId = options?.requestId ?? null;
+            liveKey =
+              liveRequestId === null ? "large-live" : `live-assistant-${liveRequestId}`;
+            liveReasoning = null;
             const session = sessions.get("session-large");
             if (!session) {
               throw new Error("mobile performance fixture lost session-large");
@@ -3552,7 +3639,7 @@ export function createDesktopUiHarness(
                 ),
                 {
                   kind: "liveAssistant" as const,
-                  itemKey: "large-live",
+                  itemKey: liveKey,
                   content: "",
                   reasoning: null,
                 },
@@ -3609,7 +3696,7 @@ export function createDesktopUiHarness(
           holdSends() {
             sendsHeld = true;
           },
-          liveTool(state) {
+          liveTool(state, placement = "end") {
             const session = sessions.get("session-large");
             if (!session) {
               throw new Error("mobile performance fixture lost session-large");
@@ -3642,14 +3729,16 @@ export function createDesktopUiHarness(
                 },
               ],
             };
+            const rest = session.timelineItems.filter(
+              (item) => item.itemKey !== group.itemKey,
+            );
+            const liveAt = rest.findIndex((item) => item.kind === "liveAssistant");
             sessions.set("session-large", {
               ...session,
-              timelineItems: [
-                ...session.timelineItems.filter(
-                  (item) => item.itemKey !== group.itemKey,
-                ),
-                group,
-              ],
+              timelineItems:
+                placement === "beforeLive" && liveAt >= 0
+                  ? [...rest.slice(0, liveAt), group, ...rest.slice(liveAt)]
+                  : [...rest, group],
             });
             syncSessions();
             notify("store");
@@ -3723,11 +3812,28 @@ export function createDesktopUiHarness(
           return async (...args: unknown[]) => {
             const startedAt = window.performance.now();
             const result = await value(...args);
+            const delta =
+              String(property) === "fetchSessionLiveDelta" &&
+              result &&
+              typeof result === "object"
+                ? (result as {
+                    outcome?: string;
+                    content?: { mode?: string; value?: string } | null;
+                  })
+                : null;
             bridgeCalls.push({
               command: String(property),
               durationMs: window.performance.now() - startedAt,
               requestBytes: serializedBytes(args),
               responseBytes: serializedBytes(result),
+              startedAt,
+              ...(delta
+                ? {
+                    outcome: delta.outcome,
+                    mode: delta.content?.mode,
+                    deliveredChars: delta.content?.value?.length ?? 0,
+                  }
+                : {}),
             });
             return result;
           };
@@ -3741,6 +3847,119 @@ export function createDesktopUiHarness(
     scenario,
     performance,
     sharing: isSharingScenario(scenario) ? createHarnessSharing(scenario) : undefined,
+  };
+}
+
+/* jitter spike: a long session whose rows differ in height (prose, long
+   prose, code, lists, tool groups), so rows far up the thread are not all one
+   size and a guessed height is often wrong when the row is first drawn. */
+function createMixedPerformanceSession(items: number): DesktopSessionSnapshot {
+  const paragraph = (index: number, n: number) =>
+    `Mixed fixture row ${index}, paragraph ${n}: stable prose with \`inline code\` and enough words to wrap onto a second line in the reading column.`;
+  const codeBlock = (index: number) =>
+    [
+      "```ts",
+      ...Array.from(
+        { length: 14 },
+        (_, n) => `const value${index}_${n} = compute(${n}); // row ${index}`,
+      ),
+      "```",
+    ].join("\n");
+  const bullets = (index: number) =>
+    Array.from({ length: 8 }, (_, n) => `- item ${n} of row ${index}`).join("\n");
+  const toolGroup = (index: number) => ({
+    kind: "toolGroup" as const,
+    itemKey: `mixed-tools-${index}`,
+    messageSequence: index,
+    tools: Array.from({ length: 3 }, (_, n) => ({
+      itemKey: `mixed-exec-${index}-${n}`,
+      toolName: "gents_exec",
+      statusKind: "success",
+      reconstruction: HARNESS_READY_RECONSTRUCTION,
+      presentation: {
+        kind: "command" as const,
+        command: `cargo test -p gents row_${index}_${n}`,
+        exitCode: 0,
+        timedOut: false,
+        failed: false,
+        durationMs: null,
+        cwd: null,
+        executionMode: "read_only",
+        networkMode: "disabled",
+        stdout:
+          n === 0
+            ? Array.from(
+                { length: 12 },
+                (_, line) => `output line ${line} of row ${index}`,
+              ).join("\n")
+            : "",
+        stderr: "",
+        fallbackOutput: null,
+      },
+      partialOutputTail: null,
+    })),
+  });
+  const timelineItems = Array.from({ length: items }, (_, index) => {
+    if (index === items - 1) {
+      return {
+        kind: "liveAssistant" as const,
+        itemKey: "mixed-live",
+        content: "stream-start",
+        reasoning: null,
+      };
+    }
+    if (index % 2 === 0) {
+      return {
+        kind: "userMessage" as const,
+        itemKey: `mixed-user-${index}`,
+        requestId: `mixed-request-${index}`,
+        ownsTurn: true,
+        sequence: index,
+        content:
+          index % 8 === 0
+            ? `${paragraph(index, 0)}\n\n${paragraph(index, 1)}`
+            : `User question ${index}: a short line about the session.`,
+        timestamp: STARTED_AT,
+        reconstruction: HARNESS_READY_RECONSTRUCTION,
+      };
+    }
+    const kind = (index >> 1) % 5;
+    if (kind === 3) return toolGroup(index);
+    const content =
+      kind === 0
+        ? paragraph(index, 0)
+        : kind === 1
+          ? Array.from({ length: 5 }, (_, n) => paragraph(index, n)).join("\n\n")
+          : kind === 2
+            ? codeBlock(index)
+            : bullets(index);
+    return {
+      kind: "assistantMessage" as const,
+      itemKey: `mixed-assistant-${index}`,
+      sequence: index,
+      content,
+      reasoning: null,
+      timestamp: STARTED_AT,
+      reconstruction: HARNESS_READY_RECONSTRUCTION,
+    };
+  }) as DesktopSessionSnapshot["timelineItems"];
+  return {
+    sessionId: "session-large",
+    nodeDid: NODE_DID,
+    agentDid: DEFAULT_AGENT_DID,
+    title: "Mixed local transcript — 600 timeline items",
+    previewText: "stream-start",
+    status: "active",
+    turnState: "running",
+    latestRequestId: "mixed-request-live",
+    goal: verifiedNoGoal("session-large"),
+    retryEligibility: { eligible: false, denialReason: null },
+    latestRequestOutcome: null,
+    pendingTurn: null,
+    queuedTurns: [],
+    foldedInputs: [],
+    context: harnessSessionContext(),
+    timelineItems,
   };
 }
 
