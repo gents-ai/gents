@@ -1,4 +1,0 @@
----- MODULE MCBackgroundAdmissionContentionRenewalWitness ----
-EXTENDS BackgroundAdmissionContention
-
-====

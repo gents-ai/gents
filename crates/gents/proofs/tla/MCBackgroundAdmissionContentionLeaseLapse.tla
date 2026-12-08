@@ -1,4 +1,0 @@
----- MODULE MCBackgroundAdmissionContentionLeaseLapse ----
-EXTENDS BackgroundAdmissionContention
-
-====

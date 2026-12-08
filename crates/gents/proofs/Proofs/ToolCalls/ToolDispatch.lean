@@ -51,4 +51,32 @@ theorem a_call_past_its_deadline_at_dispatch_is_never_started (readyAfterDeadlin
     dispatchUnderDeadline true readyAfterDeadline fails =
       { called := false, settlement := .timedOut } := rfl
 
+/-- What a store failure met while persisting a tool-call write ends. A
+transaction conflict that outlasted the owner's attempts wrote nothing the call
+depends on (the owner reports whether the commit aborted, and the denial
+settles the row from what it then reads), so the call alone is refused and the
+model may call again. Any other storage failure leaves the call's state
+unknown to the loop, so the turn ends. -/
+inductive PersistenceFailure where
+  | transactionConflict
+  | storage
+  deriving DecidableEq, Repr
+
+inductive PersistenceAction where
+  | denyRetryable
+  | terminate
+  deriving DecidableEq, Repr
+
+def persistenceFailureAction : PersistenceFailure → PersistenceAction
+  | .transactionConflict => .denyRetryable
+  | .storage => .terminate
+
+theorem a_conflict_never_ends_the_turn (failure : PersistenceFailure)
+    (h : failure = .transactionConflict) : persistenceFailureAction failure ≠ .terminate := by
+  subst h; decide
+
+theorem only_a_non_conflict_ends_the_turn (failure : PersistenceFailure)
+    (h : persistenceFailureAction failure = .terminate) : failure = .storage := by
+  cases failure <;> simp_all [persistenceFailureAction]
+
 end ToolDispatch

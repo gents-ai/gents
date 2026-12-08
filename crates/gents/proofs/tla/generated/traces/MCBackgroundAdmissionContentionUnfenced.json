@@ -1,8 +1,8 @@
 {
   "config": "MCBackgroundAdmissionContentionUnfenced",
   "constants": {
+    "AdmissionGate": false,
     "Attempts": 100,
-    "BumpSequence": false,
     "Max": 2,
     "N": 4,
     "RedriveLostPoll": true,

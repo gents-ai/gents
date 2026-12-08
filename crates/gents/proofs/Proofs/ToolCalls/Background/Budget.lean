@@ -1,5 +1,4 @@
 import Proofs.Shared.Basic
-import Proofs.Store.TransactionFence
 
 namespace Background
 
@@ -40,20 +39,44 @@ theorem valid_backgroundLimit_is_configured (configured : Nat)
 /-- The native owner counts running background rows and reserved spawn children,
 excluding accepted calls that have not reserved capacity, against the parent
 Agent's resolved `limit`, and reserves or transitions to running in the same
-transaction. The count is a filtered read the store does not validate; the
-admission also bumps the parent request's `background_admission_sequence`,
-which every admission under that parent writes, so of two concurrent
-admissions the second to commit aborts and counts again
-(`admissions_of_one_parent_are_fenced`, `BackgroundAdmissionContention.tla`). -/
+transaction. The count is a filtered read the store does not validate, so two
+concurrent admissions could both count the same room. The runtime is the only
+admitter of its requests (one active runtime per node), so it runs the
+admissions under one parent one at a time and each counts what the previous one
+committed (`admitSerially`); no write to the request document is needed. -/
 def admitBackground (limit liveCount : Nat) : Option Nat :=
   if liveCount < limit then some (liveCount + 1) else none
 
-/-- Two admissions under one parent both write its request document. -/
-theorem admissions_of_one_parent_are_fenced (a b : TransactionFence.Footprint)
-    (parent : TransactionFence.Doc) (ha : a.writes.contains parent = true)
-    (hb : b.writes.contains parent = true) :
-    TransactionFence.fencedAgainst a b = true ∧ TransactionFence.fencedAgainst b a = true :=
-  TransactionFence.a_common_write_fences_both_orders a b parent ha hb
+/-- Admissions under one parent, one at a time, each counting the rows the
+previous one committed; `live` is the count before the first. -/
+def admitSerially (limit : Nat) : Nat → Nat → Nat
+  | live, 0 => live
+  | live, n + 1 =>
+      admitSerially limit
+        (match admitBackground limit live with
+          | some admitted => admitted
+          | none => live) n
+
+/-- However many admissions arrive together, they fill the room under the limit
+and no more. -/
+theorem admit_serially_fills_exactly_the_room (limit n : Nat) :
+    ∀ live, live ≤ limit → admitSerially limit live n = min (live + n) limit := by
+  induction n with
+  | zero => intro live h; simp [admitSerially]; omega
+  | succ n ih =>
+      intro live h
+      by_cases hl : live < limit
+      · have := ih (live + 1) (by omega)
+        simp [admitSerially, admitBackground, hl, this]; omega
+      · have hle : live = limit := by omega
+        have := ih live h
+        simp [admitSerially, admitBackground, hl] at *
+        omega
+
+theorem admit_serially_never_exceeds_limit (limit live n : Nat) (h : live ≤ limit) :
+    admitSerially limit live n ≤ limit := by
+  rw [admit_serially_fills_exactly_the_room limit n live h]
+  exact Nat.min_le_right _ _
 
 /-- Recovery transfers an already-running physical invocation into the background
 owner. It creates no execution; the transferred row continues to count when
