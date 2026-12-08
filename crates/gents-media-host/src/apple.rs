@@ -58,16 +58,7 @@ impl Device {
                     })?;
             }
             let input_format = input.outputFormatForBus(0);
-            ensure!(
-                input_format.sampleRate() >= 1.0,
-                "No microphone is available. Connect one and start voice again."
-            );
-            ensure!(
-                input_format.commonFormat() == AVAudioCommonFormat::PCMFormatFloat32
-                    && !input_format.isInterleaved()
-                    && input_format.channelCount() > 0,
-                "The microphone's audio format is unsupported."
-            );
+            validate_input_format(&input_format)?;
             Ok(Self {
                 engine,
                 input,
@@ -203,5 +194,63 @@ impl Drop for Device {
         // SAFETY: stopping returns only after the render callbacks stop, so
         // the blocks may be released after it.
         unsafe { self.engine.stop() };
+    }
+}
+
+fn validate_input_format(format: &AVAudioFormat) -> Result<()> {
+    // SAFETY: reads immutable format properties from a valid AVAudioFormat.
+    unsafe {
+        ensure!(
+            format.sampleRate() >= 1.0,
+            "No microphone is available. Connect one and start voice again."
+        );
+        ensure!(
+            format.commonFormat() == AVAudioCommonFormat::PCMFormatFloat32
+                && !format.isInterleaved()
+                && format.channelCount() > 0,
+            "The microphone's audio format is unsupported."
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_format_requires_non_interleaved_float32() {
+        // SAFETY: constructing in-memory AVAudioFormat instances requires no hardware.
+        unsafe {
+            let ok = AVAudioFormat::initWithCommonFormat_sampleRate_channels_interleaved(
+                AVAudioFormat::alloc(),
+                AVAudioCommonFormat::PCMFormatFloat32,
+                48_000.0,
+                1,
+                false,
+            )
+            .expect("valid float32 format");
+            assert!(validate_input_format(&ok).is_ok());
+
+            let interleaved = AVAudioFormat::initWithCommonFormat_sampleRate_channels_interleaved(
+                AVAudioFormat::alloc(),
+                AVAudioCommonFormat::PCMFormatFloat32,
+                48_000.0,
+                2,
+                true,
+            )
+            .expect("interleaved float32 format");
+            assert!(validate_input_format(&interleaved).is_err());
+
+            let int16 = AVAudioFormat::initWithCommonFormat_sampleRate_channels_interleaved(
+                AVAudioFormat::alloc(),
+                AVAudioCommonFormat::PCMFormatInt16,
+                48_000.0,
+                1,
+                false,
+            )
+            .expect("int16 format");
+            assert!(validate_input_format(&int16).is_err());
+        }
     }
 }

@@ -1026,6 +1026,7 @@ mod tests {
             sampling: SamplingConfig::default(),
             skills: Vec::new(),
             oauth_pool: Vec::new(),
+            request_workers: None,
         }
     }
 
