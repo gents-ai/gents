@@ -3,19 +3,33 @@ use crate::call::lifecycle::ToolCallLifecycle;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::request::streaming::AcceptedToolCall;
 
+/// Where in a tool call's life the store failed (Lean `PersistenceStage`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolPersistenceStage {
+    Dispatch,
+    Result,
+}
+
 /// Lean `ToolDispatch.persistenceFailureAction`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolPersistenceAction {
     DenyRetryable,
+    ReportUnstoredResult,
     Terminate,
 }
 
-pub fn tool_persistence_action(error: &anyhow::Error) -> ToolPersistenceAction {
-    if gents_store::config_client::is_classified_transaction_conflict(error) {
-        ToolPersistenceAction::DenyRetryable
-    } else {
-        ToolPersistenceAction::Terminate
+pub fn tool_persistence_action(
+    stage: ToolPersistenceStage,
+    error: &anyhow::Error,
+) -> ToolPersistenceAction {
+    match (
+        stage,
+        gents_store::config_client::is_classified_transaction_conflict(error),
+    ) {
+        (ToolPersistenceStage::Dispatch, true) => ToolPersistenceAction::DenyRetryable,
+        (ToolPersistenceStage::Result, true) => ToolPersistenceAction::ReportUnstoredResult,
+        (_, false) => ToolPersistenceAction::Terminate,
     }
 }
 

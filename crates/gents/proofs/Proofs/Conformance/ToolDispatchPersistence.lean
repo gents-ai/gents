@@ -3,7 +3,7 @@ import Proofs.Conformance.Family
 
 namespace ToolDispatch
 
-deriving instance Lean.ToJson for PersistenceFailure, PersistenceAction
+deriving instance Lean.ToJson for PersistenceFailure, PersistenceStage, PersistenceAction
 
 attribute [conformance_function] persistenceFailureAction
 

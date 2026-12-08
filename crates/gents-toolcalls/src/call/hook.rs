@@ -661,8 +661,12 @@ impl DefraSessionHook {
         accepted: Option<&gents_session::request::streaming::AcceptedToolCall>,
     ) -> ToolCallHookAction {
         self.counters.failures.fetch_add(1, Ordering::Relaxed);
-        match persistence::tool_persistence_action(error) {
-            persistence::ToolPersistenceAction::Terminate => {
+        match persistence::tool_persistence_action(
+            persistence::ToolPersistenceStage::Dispatch,
+            error,
+        ) {
+            persistence::ToolPersistenceAction::Terminate
+            | persistence::ToolPersistenceAction::ReportUnstoredResult => {
                 tracing::error!(error = %error, context = %context, "tool call persistence failed; dispatch denied");
                 ToolCallHookAction::Terminate {
                     reason: format!("tool call persistence failed: {error}"),
@@ -1429,13 +1433,20 @@ mod conformance {
 
     #[test]
     fn a_tool_persistence_conflict_is_refused_and_any_other_failure_ends_the_turn() {
-        use crate::call::hook::persistence::tool_persistence_action;
+        use crate::call::hook::persistence::{tool_persistence_action, ToolPersistenceStage};
 
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "snake_case")]
         enum Failure {
             TransactionConflict,
             Storage,
+        }
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Stage {
+            Dispatch,
+            Result,
         }
 
         gents_lean_vocab::families::tool_dispatch_persistence_failure_action::replay(|input| {
@@ -1445,7 +1456,11 @@ mod conformance {
                 }
                 Failure::Storage => anyhow::anyhow!("storage failed"),
             };
-            tool_persistence_action(&error)
+            let stage = match input.persistence_stage {
+                Stage::Dispatch => ToolPersistenceStage::Dispatch,
+                Stage::Result => ToolPersistenceStage::Result,
+            };
+            tool_persistence_action(stage, &error)
         });
     }
 }

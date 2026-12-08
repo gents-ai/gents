@@ -1,5 +1,5 @@
 ---- MODULE BackgroundAdmissionContention ----
-\* lean: TransactionReplay.disposition
+\* lean: TransactionReplay.disposition, ToolDispatch.persistenceFailureAction
 \* crates: gents-toolcalls, gents-session, gents-store
 \* traces: violates
 \* Concurrent writers of one request's `AgentRequest` row and session
@@ -63,7 +63,7 @@
 \* call's transaction is retrying. FALSE lets renewals commit back to back.
 \* trace actors: Begin, Abort, CommitStart, CommitAdmission, CommitReceipt => open
 \* trace actors: ChildCompletes => child
-EXTENDS Naturals, FiniteSets, LeanDecision_TransactionReplay
+EXTENDS Naturals, FiniteSets, LeanDecision_TransactionReplay, LeanDecision_ToolDispatch
 
 CONSTANTS
   N,                    \* calls in one assistant turn, admitted in order 1..N
@@ -76,7 +76,8 @@ CONSTANTS
   SequentialAdmission,  \* the owned loop's per-call order
   AdmissionGate,        \* the runtime runs one admission of a request at a time
   RedriveLostPoll,      \* the renewal re-drives an exhausted poll at once
-  RenewalSpaced         \* the renewal cadence premise
+  RenewalSpaced,        \* the renewal cadence premise
+  RefuseConflicts       \* an exhausted conflict refuses the call, not the turn
 
 ASSUME /\ N \in Nat \ {0}
        /\ Max \in Nat \ {0}
@@ -89,6 +90,7 @@ ASSUME /\ N \in Nat \ {0}
        /\ AdmissionGate \in BOOLEAN
        /\ RedriveLostPoll \in BOOLEAN
        /\ RenewalSpaced \in BOOLEAN
+       /\ RefuseConflicts \in BOOLEAN
 
 Calls == 1..N
 Keys == {"req", "sess"}
@@ -105,7 +107,7 @@ Active == {"start", "admit", "publish"}
 
 VARIABLES
   ver,      \* committed version of each key
-  phase,    \* "start" | "admit" | "publish" | "settled" | "lost"
+  phase,    \* "start" | "admit" | "publish" | "settled" | "refused" | "lost"
   open,     \* an attempt of the call's current transaction is in flight
   snap,     \* key versions the open attempt observed
   liveSnap, \* live background count the open admission attempt observed
@@ -150,7 +152,7 @@ InSeries(c) == phase[c] \in Active /\ tries[c] > 0
 
 TypeOK ==
   /\ ver \in [Keys -> Nat]
-  /\ phase \in [Calls -> Active \cup {"settled", "lost"}]
+  /\ phase \in [Calls -> Active \cup {"settled", "refused", "lost"}]
   /\ open \in [Calls -> BOOLEAN]
   /\ snap \in [Calls -> [Keys -> Nat]]
   /\ liveSnap \in [Calls -> Nat]
@@ -192,7 +194,7 @@ Init ==
 \* `on_tool_call` returned its receipt.
 MayStart(c) ==
   \/ ~SequentialAdmission
-  \/ \A d \in Calls : d < c => phase[d] \in {"settled", "lost"}
+  \/ \A d \in Calls : d < c => phase[d] \in {"settled", "refused", "lost"}
 
 \* The in-process admission gate of one request is held from a call's first
 \* admission attempt until its admission commits or fails.
@@ -217,15 +219,25 @@ Begin(c) ==
 
 Conflicts(c) == \E k \in KeysOf(c) : ver[k] # snap[c][k]
 
+\* What the last abort does to the call: Lean `ToolDispatch.persistenceFailureAction`
+\* refuses the call alone, at dispatch and after its tool ran; without the
+\* refusal the turn ends and the call is lost.
+Exhausted(c) ==
+  IF RefuseConflicts
+     /\ persistenceFailureAction(IF phase[c] = "publish" THEN "result" ELSE "dispatch",
+                                 "transaction_conflict") # "terminate"
+    THEN "refused"
+    ELSE "lost"
+
 \* A conflicting commit aborts. The attempt loop retries only while its
-\* budget lasts; the last abort fails the call with no owner to re-drive it.
+\* budget lasts; the last abort ends the call.
 Abort(c) ==
   /\ open[c]
   /\ Conflicts(c)
   /\ open' = [open EXCEPT ![c] = FALSE]
   /\ phase' = IF Replays(tries[c], BudgetOf(c))
                 THEN phase
-                ELSE [phase EXCEPT ![c] = "lost"]
+                ELSE [phase EXCEPT ![c] = Exhausted(c)]
   /\ startConflicted' = (startConflicted \/ phase[c] = "start")
   /\ UNCHANGED <<ver, snap, liveSnap, tries, refused, child, receipts, rseen,
                  renewVars>>

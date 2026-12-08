@@ -25,7 +25,7 @@ pub mod helpers;
 mod prompt_hook;
 pub mod session_message;
 
-pub use conflict_denial::{tool_persistence_action, ToolPersistenceAction};
+pub use conflict_denial::{tool_persistence_action, ToolPersistenceAction, ToolPersistenceStage};
 pub(crate) use helpers::count_live_backgrounded_rows_in;
 pub(crate) use helpers::BackgroundSlotRefusal;
 use helpers::*;
