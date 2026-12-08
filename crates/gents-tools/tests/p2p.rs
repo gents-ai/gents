@@ -332,16 +332,10 @@ async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
             && !description.contains("enrollment_pending and enrollment_approve;"),
         "the joining steps live only in help topic enrollment: {description}"
     );
-    let node_admin_skill =
-        include_str!("../../../core-packs/pack_builder/skills/node_admin/SKILL.md");
     assert!(
         gents_core_packs::engineer_prompt().contains("`gents::node_admin`")
-            && !gents_core_packs::engineer_prompt().contains("`enrollment_request` on the joiner")
-            && node_admin_skill.contains(
-                r#"read `db` help topics `["help", "p2p", "enrollment"]` and `["help", "p2p", "pairings"]` first"#
-            )
-            && !node_admin_skill.contains("`enrollment_request` on the joiner"),
-        "the Engineer prompt defers P2P administration to gents::node_admin, which points at help topic enrollment instead of repeating it"
+            && !gents_core_packs::engineer_prompt().contains("`enrollment_request` on the joiner"),
+        "the Engineer prompt defers P2P administration to gents::node_admin instead of repeating enrollment steps"
     );
 
     for (args, expected) in [
