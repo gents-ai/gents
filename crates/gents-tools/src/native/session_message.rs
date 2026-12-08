@@ -176,6 +176,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "read",
             "usage": { "argv": ["read", "<session_id>"], "options": { "view": "last" } },
+            "usage_by_request_id": { "argv": ["read"], "options": { "request_id": "<request_id>", "view": "last" } },
             "description": "Inspect a reachable session. last returns the latest assistant message and request state; recent pages backward through bounded text/tool summaries; status shows work in flight, queued steering, and Goal. With options.request_id and no session_id, reads the one same-node session that owns a request you made (last or status only).",
             "options": {
                 "session_id": "Target session_id (may also be passed positionally as argv[1]). Optional when request_id is given.",
@@ -627,6 +628,52 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("detached daemons"));
+    }
+
+    #[tokio::test]
+    async fn read_help_examples_both_pass_argument_checks() {
+        let agent = AgentTool::new(AgentToolConfig {
+            enabled: true,
+            targets: Vec::new(),
+        });
+        let envelope = ToolCallEnvelope::default();
+        let call = |argv: Vec<String>, options: serde_json::Map<String, Value>| {
+            agent.call(AgentToolParams { argv, options }, &envelope)
+        };
+        let help = call(vec!["help".into(), "read".into()], Default::default())
+            .await
+            .unwrap();
+        let help: Value = serde_json::from_str(&help).unwrap();
+        assert_eq!(help["verb"], "read");
+        assert_eq!(help["usage"]["argv"], json!(["read", "<session_id>"]));
+        assert_eq!(help["usage_by_request_id"]["argv"], json!(["read"]));
+        assert_eq!(
+            help["usage_by_request_id"]["options"]["request_id"],
+            "<request_id>"
+        );
+
+        // Each example parses and validates; the tool then defers to the
+        // session hook, which is the only place a read runs.
+        for key in ["usage", "usage_by_request_id"] {
+            let example = &help[key];
+            let argv = serde_json::from_value(example["argv"].clone()).unwrap();
+            let options = example["options"].as_object().unwrap().clone();
+            let error = call(argv, options).await.unwrap_err().to_string();
+            assert!(
+                error.contains("runs only through the session hook"),
+                "{key}: {error}"
+            );
+        }
+
+        // Without either id the same call is refused as bad arguments.
+        let error = call(vec!["read".into()], Default::default())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("session_id or options.request_id is required"),
+            "{error}"
+        );
     }
 
     #[test]
