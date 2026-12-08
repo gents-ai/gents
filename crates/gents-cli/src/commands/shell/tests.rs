@@ -26,7 +26,7 @@ use gents_store::graphql::escape_graphql_string;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::source::{self, Opening};
 use super::testing::{question, shown_rows, text_message, At};
@@ -42,6 +42,12 @@ const SHORT_WAIT: Duration = Duration::from_secs(1);
 
 /// A root only a read of the whole node reads.
 const NODE_READ: &str = "DatastoreToolSurface";
+
+/// The alias only a read of some sessions' scopes posts.
+const SCOPE_READ: &str = "node_root";
+
+/// A field only a read of a session's lineage, which reads its subagents, selects.
+const LINEAGE_READ: &str = "caused_by_parent_request_doc_id";
 
 /// The fixture runtime the nodes here run as.
 pub(super) const OWNER: &str = gents_session::test_support::lineage_fixtures::FIXTURE_DID;
@@ -656,6 +662,24 @@ struct Shared {
     held: watch::Sender<bool>,
     /// While true, every read of the whole node waits before it is answered.
     node_reads_held: watch::Sender<bool>,
+    /// Answers the test holds: each the answer to the next query posted that contains its text.
+    held_answers: Mutex<Vec<(&'static str, Holding)>>,
+}
+
+/// The server's side of a held answer: it says when the answer is read, then waits.
+type Holding = (oneshot::Sender<()>, oneshot::Receiver<()>);
+
+/// An answer the fake holds until this drops.
+struct HeldAnswer {
+    answered: oneshot::Receiver<()>,
+    _release: oneshot::Sender<()>,
+}
+
+impl HeldAnswer {
+    /// Returns once the held query has read the node.
+    async fn answered(&mut self) {
+        within(&mut self.answered).await.unwrap();
+    }
 }
 
 /// A node's GraphQL as the shell reaches it, with each subscription held here, so a test sends
@@ -683,6 +707,7 @@ impl FakeGraphql {
             streams: Mutex::default(),
             held: watch::channel(false).0,
             node_reads_held: watch::channel(false).0,
+            held_answers: Mutex::default(),
         });
         let app = Router::new().fallback(serve).with_state(shared.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
@@ -766,13 +791,28 @@ impl FakeGraphql {
         self.shared.node_reads_held.send_replace(held);
     }
 
+    /// Holds the answer to the next query posted that contains `text`, read from the node when
+    /// it was posted, until the returned hold drops, as one slow read would.
+    fn hold_answer(&self, text: &'static str) -> HeldAnswer {
+        let (answer, answered) = oneshot::channel();
+        let (release, held) = oneshot::channel();
+        let holding = (text, (answer, held));
+        self.shared.held_answers.lock().unwrap().push(holding);
+        HeldAnswer {
+            answered,
+            _release: release,
+        }
+    }
+
     /// The reads of the whole node posted so far.
     fn node_reads(&self) -> usize {
+        self.reads(NODE_READ)
+    }
+
+    /// The queries posted so far that contain `text`.
+    fn reads(&self, text: &str) -> usize {
         let queries = self.queries();
-        queries
-            .iter()
-            .filter(|query| query.contains(NODE_READ))
-            .count()
+        queries.iter().filter(|query| query.contains(text)).count()
     }
 
     /// Ends the chat's subscription to `collection` at its bearer's expiry, as the runtime
@@ -836,6 +876,7 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
         });
     }
     let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+    let mut held_answer = None;
     if parts.uri.path() == "/api/v0/graphql" {
         let posted: Value = serde_json::from_slice(&body).unwrap_or_default();
         let query = posted_query(&posted);
@@ -852,6 +893,11 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
             let body = Body::from_stream(events);
             return ([(header::CONTENT_TYPE, "text/event-stream")], body).into_response();
         }
+        held_answer = {
+            let mut held = shared.held_answers.lock().unwrap();
+            let at = held.iter().position(|(text, _)| query.contains(text));
+            at.map(|at| held.remove(at).1)
+        };
         if query.contains(NODE_READ) {
             let mut held = shared.node_reads_held.subscribe();
             let _ = held.wait_for(|held| !held).await;
@@ -877,6 +923,10 @@ async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Reques
     let status = axum::http::StatusCode::from_u16(answer.status().as_u16()).unwrap();
     let kind = answer.headers().get("content-type").cloned();
     let bytes = answer.bytes().await.unwrap();
+    if let Some((answered, held)) = held_answer {
+        let _ = answered.send(());
+        let _ = held.await;
+    }
     let mut response = Response::new(Body::from(bytes));
     *response.status_mut() = status;
     if let Some(kind) = kind.and_then(|kind| header::HeaderValue::from_bytes(kind.as_bytes()).ok())
@@ -2169,6 +2219,142 @@ async fn a_scope_holding_a_trigger_caused_request_is_read_with_the_node() {
     let turn_ended = |update: &Update| matches!(update, Update::TurnEnded { .. });
     let read = shell.until(turn_ended).await;
     assert_eq!(read.last(), Some(&ended("s1", "t1")));
+}
+
+/// A read of the whole node that fails is read again after the back-off, so the list shows
+/// the node's sessions.
+#[tokio::test]
+async fn a_failed_node_read_is_read_again() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let script = move |query: &str| {
+        let fails =
+            query.contains(NODE_READ) && !failed.swap(true, std::sync::atomic::Ordering::SeqCst);
+        fails.then(|| json!({"errors": [{"message": "the node is restarting"}]}))
+    };
+    let fake = FakeGraphql::start(node, script).await;
+    let shell = open_shell(fake.work());
+
+    shell.until(|update| lists(update, "s1")).await;
+}
+
+/// A read of the whole node that an opening's newer read overtook publishes nothing, so a turn
+/// the opening read as ended is not shown running again.
+#[tokio::test]
+async fn a_node_read_an_opening_overtook_shows_nothing_older() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let running = node.request("s1", "t1", "processing").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+
+    let mut older = fake.hold_answer(NODE_READ);
+    fake.chat_changed("AgentSession");
+    older.answered().await;
+    fake.node
+        .update(&running, r#"lifecycle_state: "completed""#)
+        .await;
+    fake.node.session("s2", "a").await;
+    fake.node.request("s2", "t2", "pending").await;
+    open(&shell, "s1");
+    let mut told = shell.until(|update| is_opened(update, "s1")).await;
+    drop(older);
+    told.extend(shell.until(|update| lists(update, "s2")).await);
+
+    assert!(!told.contains(&turn("s1", "t1")), "{told:#?}");
+}
+
+/// A read of a scope that an opening's read overtook reads the scope again, so the list shows
+/// the session its change named.
+#[tokio::test]
+async fn a_scope_read_an_opening_overtook_reads_the_scope_again() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+
+    fake.node.session("s2", "a").await;
+    fake.node.request("s2", "t2", "pending").await;
+    let mut held = fake.hold_answer(SCOPE_READ);
+    fake.scope_changed("AgentSession", "s2", OWNER);
+    held.answered().await;
+    open(&shell, "s1");
+    shell.until(|update| is_opened(update, "s1")).await;
+    drop(held);
+
+    shell.until(|update| lists(update, "s2")).await;
+}
+
+/// An opening whose read a scope's read overtook shows the session from its own read, and
+/// reads the node again, so the list shows the session too.
+#[tokio::test]
+async fn an_opening_a_scope_read_overtook_shows_its_own_read() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    open(&shell, "s1");
+    let background = |update: &Update| matches!(update, Update::Background { .. });
+    shell.until(background).await;
+
+    fake.node.session("s2", "a").await;
+    fake.node.request("s2", "t2", "pending").await;
+    fake.node.session("s3", "a").await;
+    let said = fake.node.request("s3", "t3", "completed").await;
+    fake.node.text(&said, 0, MessageRole::User, "hello").await;
+    let mut scope = fake.hold_answer(SCOPE_READ);
+    fake.scope_changed("AgentSession", "s2", OWNER);
+    scope.answered().await;
+    let mut opening = fake.hold_answer(NODE_READ);
+    open(&shell, "s3");
+    opening.answered().await;
+    let lineage = fake.reads(LINEAGE_READ);
+    drop(scope);
+    fake.posted(LINEAGE_READ, lineage + 1).await;
+    drop(opening);
+
+    let opened = Update::Opened {
+        session: "s3".to_string(),
+        lines: vec![line("hello", Tone::You, "m0"), blank()],
+    };
+    let told = shell.until(|update| is_opened(update, "s3")).await;
+    assert_eq!(told.last(), Some(&opened));
+    shell.until(|update| lists(update, "s3")).await;
+}
+
+/// A trigger-caused request's change patches its row alone, so its end is told while a read of
+/// the whole node is held.
+#[tokio::test]
+async fn a_trigger_caused_requests_change_patches_its_row() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let caused = r#"content: "work", caused_by_trigger_id: "trigger""#;
+    let running = node.request_with("s1", "t1", "processing", caused).await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    open(&shell, "s1");
+    shell.until(|update| is_rows_of(update, "s1")).await;
+
+    fake.hold_node_reads(true);
+    fake.node
+        .update(&running, r#"lifecycle_state: "completed""#)
+        .await;
+    let row = json!({
+        "_docID": running.doc_id, "_deleted": false, "session_id": "s1",
+        "requester_did": OWNER, "caused_by_trigger_id": "trigger",
+    });
+    let document = change_subscription("AgentRequest", Some(OWNER));
+    fake.send_next(&document, "AgentRequest", row);
+
+    let turn_ended = |update: &Update| matches!(update, Update::TurnEnded { .. });
+    let read = shell.until(turn_ended).await;
+    assert_eq!(read.last(), Some(&ended("s1", "t1")));
+    fake.hold_node_reads(false);
 }
 
 /// A sent turn's own line, reply and end are read from its session's scope and transcript, so

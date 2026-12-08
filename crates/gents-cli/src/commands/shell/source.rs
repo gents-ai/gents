@@ -8,8 +8,9 @@ use gents_observe::client_file_review::tool_file_changes_on;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView};
 use gents_observe::client_projection::canonical_output::CanonicalLiveText;
 use gents_observe::client_projection::observe::{
-    change_subscription, requeue, reread, settle_collection_reload, CollectionSettlement,
-    ObservedStore, ObservedStores, ObserverMetrics, Requeue, Reread,
+    change_subscription, requeue, reread, retry, settle_collection_reload, settle_node_reload,
+    snapshot_retry_delay, CollectionSettlement, ObservedStore, ObservedStores, Requeue, Reread,
+    Retry, Settlement,
 };
 use gents_observe::client_projection::query::{
     load_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
@@ -98,9 +99,8 @@ pub(super) async fn run(
         tree,
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
-    let mut source = Source::new(updates, work, home, runtime.clone(), watching);
-    source.principal = node.did.clone();
-    source.store = ObservedStores::new().ensure(&source.principal);
+    let principal = node.did.clone();
+    let mut source = Source::new(updates, work, home, runtime.clone(), watching, principal);
     source.node = node;
     source.local = local;
     source.tree = tree;
@@ -150,12 +150,8 @@ pub(super) async fn run(
     if let Some(error) = failed {
         source.tell(Update::Notice(chat_not_live(&error)));
     }
-    match load_node_snapshot_on(&work.access(), &source.principal).await {
-        Ok(store) => {
-            source.store.replace_snapshot(store);
-        }
-        Err(error) => source.tell(Update::Notice(format!("{error:#}"))),
-    }
+    let (settled, error) = read_node(&work.access(), &source.principal, &source.store).await;
+    source.node_settled(settled, error);
     source.listed = items::sessions(&source.store.snapshot(), &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
     let asked = read_mailbox(work.clone(), true).await;
@@ -391,6 +387,8 @@ enum Watched {
     /// The sent replies' requests as read again.
     Replied(Vec<AgentRequestRow>),
     Chatted(Box<ChatRead>),
+    /// The back-off after a failed read of the node is over: read it again.
+    NodeDue,
     Tree(Result<Vec<Change>, String>),
     /// A sign-in's answer, with the token `CancelSignIn` cancels for it.
     SignedIn(CancellationToken, Result<SavedAccount, String>),
@@ -549,8 +547,8 @@ type Edits = RapidHashMap<String, Option<Vec<Change>>>;
 struct ChatRead {
     /// The chat subscriptions it opened first, those that were not live.
     changes: Vec<(&'static str, Option<Result<Changes, String>>)>,
-    /// The whole node's read, published, when it was stale.
-    node: Option<Result<(), String>>,
+    /// How the whole node's read settled, with its error, when the node was stale.
+    node: Option<(Settlement, Option<String>)>,
     /// The stale scopes' read and how it settled, when the node was not stale.
     scopes: Option<(PartialRead, CollectionSettlement)>,
     sessions: Vec<SessionRead>,
@@ -594,26 +592,17 @@ async fn read_chat(
         changes.push((collection, watch(&work, &document, true).await));
     }
     let access = work.access();
-    let read_node = match stale.node {
-        true => Some(load_node_snapshot_on(&access, &node).await),
+    let node_read = match stale.node {
+        true => Some(read_node(&access, &node, &store).await),
         false => None,
     };
-    let read_node = read_node.map(|read| match read {
-        Ok(read) => {
-            store.replace_snapshot(read);
-            Ok(())
-        }
-        Err(error) => Err(format!("{error:#}")),
-    });
     let scopes = match stale.node || stale.scopes.is_empty() {
         true => None,
         false => {
             let captured = store.capture_read();
             let read = load_partial_read_on(&access, &node, &stale.scopes).await;
-            let metrics = ObserverMetrics::default();
             let scopes = stale.scopes.clone();
-            let settled = settle_collection_reload(&store, &captured, scopes, read, &metrics);
-            Some((stale.scopes.clone(), settled))
+            Some(settle_collection_reload(&store, &captured, scopes, read))
         }
     };
     let observed = store.snapshot();
@@ -623,10 +612,22 @@ async fn read_chat(
     }
     ChatRead {
         changes,
-        node: read_node,
-        scopes,
+        node: node_read,
+        scopes: scopes.map(|settled| (stale.scopes, settled)),
         sessions,
     }
+}
+
+/// The node's read, published through the fence captured before it, with its error.
+async fn read_node(
+    access: &ConfigAccess,
+    node: &str,
+    store: &ObservedStore,
+) -> (Settlement, Option<String>) {
+    let captured = store.capture_read();
+    let read = load_node_snapshot_on(access, node).await;
+    let error = read.as_ref().err().map(|error| format!("{error:#}"));
+    (settle_node_reload(store, &captured, read), error)
 }
 
 /// `stale` says what to read beside the live text of a running turn: the transcript, and the
@@ -801,6 +802,8 @@ struct Source {
     /// A chat reread is out, and `chat_again` is what one more asked for meanwhile reads.
     chatting: bool,
     chat_again: Option<Stale>,
+    /// The reads of the node that failed in a row, which the next one's back-off grows with.
+    node_failures: u32,
     edits: Edits,
     /// Requests the user stopped: one still running until the runtime stops it is not shown
     /// as the tab's turn again.
@@ -870,6 +873,7 @@ impl Source {
         home: PathBuf,
         runtime: Handle,
         watching: mpsc::UnboundedSender<Watched>,
+        principal: String,
     ) -> Source {
         Source {
             updates,
@@ -883,11 +887,12 @@ impl Source {
             readiness_live: false,
             reading_agents: false,
             agents_again: false,
-            store: ObservedStores::new().ensure(""),
+            store: ObservedStores::new().ensure(&principal),
             listed: Vec::new(),
             chat_live: RapidHashSet::new(),
             chatting: false,
             chat_again: None,
+            node_failures: 0,
             edits: RapidHashMap::new(),
             interrupted: RapidHashSet::new(),
             parents: RapidHashMap::new(),
@@ -903,7 +908,7 @@ impl Source {
             again: false,
             jobs: Shown::new(),
             background: Shown::new(),
-            principal: String::new(),
+            principal,
             node: this_computer(),
             local: this_computer(),
             mailbox_live: false,
@@ -1867,6 +1872,10 @@ impl Source {
             Watched::Asked(asked) => self.asked(*asked),
             Watched::Replied(read) => self.replied(read),
             Watched::Chatted(read) => self.chatted(*read),
+            Watched::NodeDue => self.reread_chat(Stale {
+                node: true,
+                ..Default::default()
+            }),
             Watched::Tree(tree) => {
                 self.reading_tree = false;
                 self.tell(Update::WorkingTree(tree));
@@ -2047,8 +2056,7 @@ impl Source {
             return;
         };
         if self.chatting {
-            self.chat_again = Some(self.chat_again.take().unwrap_or_default().and(stale));
-            return;
+            return self.owe(stale);
         }
         self.chatting = true;
         let subscribe = CHAT
@@ -2083,11 +2091,7 @@ impl Source {
         }
         let settled = read.scopes.as_ref().map(|(_, settled)| *settled);
         let published = match read.node {
-            Some(Ok(())) => true,
-            Some(Err(error)) => {
-                self.tell(Update::Notice(error));
-                false
-            }
+            Some((node, error)) => self.node_settled(node, error),
             None => settled == Some(CollectionSettlement::Published),
         };
         if published {
@@ -2111,12 +2115,42 @@ impl Source {
                 }),
             };
             if let Some(again) = again {
-                self.chat_again = Some(self.chat_again.take().unwrap_or_default().and(again));
+                self.owe(again);
             }
         }
         if let Some(stale) = self.chat_again.take() {
             self.reread_chat(stale);
         }
+    }
+
+    /// What the chat read after the one out reads, `stale` with it.
+    fn owe(&mut self, stale: Stale) {
+        self.chat_again = Some(self.chat_again.take().unwrap_or_default().and(stale));
+    }
+
+    /// Tells a failed read of the node and asks for the read `ObserverResync.retry` names;
+    /// true when it published.
+    fn node_settled(&mut self, settled: Settlement, error: Option<String>) -> bool {
+        if let Some(error) = error {
+            self.tell(Update::Notice(error));
+        }
+        let failures = std::mem::take(&mut self.node_failures);
+        match retry(settled) {
+            Retry::Nothing => {}
+            Retry::Now => self.owe(Stale {
+                node: true,
+                ..Default::default()
+            }),
+            Retry::Backoff => {
+                self.node_failures = failures.saturating_add(1);
+                let (due, delay) = (self.watching.clone(), snapshot_retry_delay(failures));
+                self.spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    let _ = due.send(Watched::NodeDue);
+                });
+            }
+        }
+        settled == Settlement::Published
     }
 
     /// A read for an earlier opening of its tab is older than that opening told, so it tells
@@ -2292,22 +2326,11 @@ impl Source {
         };
         let access = work.access();
         let captured = self.store.capture_read();
-        match load_node_snapshot_on(&access, &self.principal).await {
-            Ok(store) => {
-                if !self
-                    .store
-                    .replace_reloaded_snapshot_at_read(&captured, store)
-                {
-                    self.reread_chat(Stale {
-                        node: true,
-                        ..Default::default()
-                    });
-                }
-            }
+        let fresh = match load_node_snapshot_on(&access, &self.principal).await {
+            Ok(fresh) => fresh,
             Err(error) => return self.tell(Update::Notice(format!("{error:#}"))),
-        }
-        let observed = self.store.snapshot();
-        let listed = observed.sessions.iter();
+        };
+        let listed = fresh.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
         let found = listed.find(|row| row.session_id == session);
         let kept = self
@@ -2328,7 +2351,17 @@ impl Source {
             ..Default::default()
         };
         let node = &self.principal;
-        let read = read_session(&access, node, &observed, asked, &every, &self.edits).await;
+        let read = read_session(&access, node, &fresh, asked, &every, &self.edits).await;
+        let turn = turn_of(&fresh, &self.principal, &self.interrupted, &session);
+        if !self
+            .store
+            .replace_reloaded_snapshot_at_read(&captured, fresh)
+        {
+            self.reread_chat(Stale {
+                node: true,
+                ..Default::default()
+            });
+        }
         let transcript = match read.transcript {
             Some(Ok(transcript)) => transcript,
             Some(Err(error)) => return self.tell(Update::Notice(error)),
@@ -2338,7 +2371,6 @@ impl Source {
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
-        let turn = turn_of(&observed, &self.principal, &self.interrupted, &session);
         let chat = self.chats.entry(session.clone()).or_default();
         chat.opened += 1;
         chat.requester = requester;
@@ -2705,7 +2737,14 @@ mod tests {
         let (watching, watched) = mpsc::unbounded_channel();
         let off = Err(OFF.to_string());
         let runtime = test_runtime_handle();
-        let source = Source::new(updates, off, PathBuf::new(), runtime, watching);
+        let source = Source::new(
+            updates,
+            off,
+            PathBuf::new(),
+            runtime,
+            watching,
+            String::new(),
+        );
         (source, told, watched)
     }
 
@@ -2961,7 +3000,14 @@ mod tests {
         let (updates, told) = std::sync::mpsc::channel();
         let (watching, watched) = mpsc::unbounded_channel();
         let runtime = test_runtime_handle();
-        let source = Source::new(updates, work, home.path().into(), runtime, watching);
+        let source = Source::new(
+            updates,
+            work,
+            home.path().into(),
+            runtime,
+            watching,
+            String::new(),
+        );
         let told = Arc::new(std::sync::Mutex::new(told));
         (source, told, watched, [home, keys])
     }

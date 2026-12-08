@@ -2006,6 +2006,31 @@ def settle (n : Slot) : Settlement → Slot
       { n with loading := false, pending := false, waiting := false, armed := false,
                collections := false, reloadingCollections := false, status := .refused }
 
+/-- What a settled full load reads next. -/
+inductive Retry where
+  | nothing
+  /-- The node's full load, at once. -/
+  | now
+  /-- The node's full load, once the back-off timer fires. -/
+  | backoff
+  deriving DecidableEq, Repr
+
+/-- A published load reads nothing more, nor does a refused one, which only
+fresh credentials answer. A superseded one reads the node again at once: a
+newer publication rejected its rows. A transport failure reads it again after
+the back-off, so an unreachable runtime is not read in a loop. -/
+def retry : Settlement → Retry
+  | .published | .refused => .nothing
+  | .superseded => .now
+  | .transportFailed => .backoff
+
+/-- `settle` queues the full load `retry` names, behind the timer when it names
+the back-off. -/
+theorem settle_queues_retry (n : Slot) (outcome : Settlement) (h : outcome ≠ .refused) :
+    (settle n outcome).pending = (n.pending || retry outcome != .nothing) ∧
+      (settle n outcome).waiting = (n.waiting || retry outcome == .backoff) := by
+  cases outcome <;> simp_all [settle, retry]
+
 /-- A refusal the stream reports settles the slot as a refused load does. -/
 def streamRefused (n : Slot) : Slot := settle n .refused
 

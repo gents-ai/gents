@@ -62,8 +62,9 @@
 \* such observer of its own node: its feeds' request and session changes
 \* route through `ObserverResync.deliver`, one chat read is out at a time and
 \* a change meanwhile asks for one more (`OneReadPerNode`), and opening a
-\* session is the direct refresh. Its full read publishes without the fence,
-\* so its configurations have no node change after the first full load.
+\* session is the direct refresh. Every read of its node, the first, one a
+\* feed's renewal or a requeue asks for, publishes through the fence as the
+\* full reload does (`FullFenced`).
 \*
 \* Each boolean constant but `EventFence` is TRUE in the fixed design and
 \* breaks one guard; `EventFence` is FALSE in it.
@@ -86,10 +87,12 @@ CONSTANTS
   PartialMovesFence, \* a published partial read moves the store fence
   TriggeredDefers,   \* a scope holding a trigger-caused request waits for the full reload
   RefreshFenced,     \* a direct refresh publishes only through its fence
+  FullFenced,        \* a full reload publishes only through its fence
   EventFence         \* a request event rejects a partial read in flight
 
 ASSUME \A flag \in {CollectionsFenced, RequeueRejected, FailureResyncs, OneReadPerNode,
-                    PartialMovesFence, TriggeredDefers, RefreshFenced, EventFence} :
+                    PartialMovesFence, TriggeredDefers, RefreshFenced, FullFenced,
+                    EventFence} :
          flag \in BOOLEAN
 
 Collections == {"cfg", "ses", "req"}
@@ -302,7 +305,7 @@ ReadFull ==
 PublishFull ==
   /\ full = "read"
   /\ full' = "idle"
-  /\ IF fullFenced
+  /\ IF fullFenced /\ FullFenced
        THEN /\ pending' = TRUE
             /\ outcome' = "rejected"
             /\ UNCHANGED <<shown, collFenced, refreshFenced>>

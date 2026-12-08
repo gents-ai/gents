@@ -1257,8 +1257,8 @@ async fn session_and_request_change_events_name_their_session_scope() {
 
 /// Premise of the shell's chat feed: on a change subscription filtered to its
 /// node, a session's and a request's change event names its session scope, so
-/// `reread` reads that scope alone, and a session's deletion is delivered
-/// marked deleted, so it reads the node.
+/// `reread` reads that scope alone, and a session's or a request's deletion
+/// is delivered marked deleted, so it reads the node.
 #[tokio::test]
 async fn a_node_filtered_change_subscription_names_the_session_scope() {
     use gents_protocol::schemas::{AGENT_REQUEST_NAME, AGENT_SESSION_NAME};
@@ -1320,6 +1320,10 @@ async fn a_node_filtered_change_subscription_names_the_session_scope() {
         "mutation {{ delete_AgentSession(docID: \"{session_doc}\") {{ _docID }} }}"
     ))
     .await;
+    write(format!(
+        "mutation {{ delete_AgentRequest(docID: \"{request_doc}\") {{ _docID }} }}"
+    ))
+    .await;
 
     let scope = Reread::Partial(PartialRead {
         scopes: BTreeSet::from([SessionScope {
@@ -1353,6 +1357,16 @@ async fn a_node_filtered_change_subscription_names_the_session_scope() {
             "{changed}"
         );
     }
+    let deleted = next(&mut requests).await;
+    assert_eq!(
+        reread(&node, AGENT_REQUEST_NAME, &deleted).unwrap(),
+        Reread::Node,
+        "{deleted}"
+    );
+    assert_eq!(
+        deleted["data"][AGENT_REQUEST_NAME][0]["_deleted"], true,
+        "{deleted}"
+    );
     drop((sessions, requests));
     fixture.stop().await;
 }
@@ -2217,13 +2231,8 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
                             "refused" => Err(SnapshotReadError::NodeUnavailable),
                             _ => Err(SnapshotReadError::from(anyhow::anyhow!("unreachable"))),
                         };
-                        let settlement = settle_collection_reload(
-                            &store,
-                            &captured,
-                            read.clone(),
-                            rows,
-                            &metrics,
-                        );
+                        let settlement =
+                            settle_collection_reload(&store, &captured, read.clone(), rows);
                         queue.settle_collections(&node_did, settlement, read);
                         let name = match settlement {
                             CollectionSettlement::Published => "published",
