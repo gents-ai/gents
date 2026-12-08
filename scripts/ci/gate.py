@@ -222,10 +222,7 @@ TS_PATHS = (
     "scripts/check-desktop-package-boundaries.mjs",
     "scripts/clean-desktop-package-dist.mjs", "scripts/pack-desktop-packages.sh",
     "scripts/packed-desktop-consumer/", ".github/scripts/install-browser-deps.sh",
-    "core-packs/pack_builder/manifest.json", "core-packs/web/manifest.json",
-    "core-packs/dynamic_workflows/manifest.json", "core-packs/charts/manifest.json",
-    "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
-    "core-packs/engineer/manifest.json",
+    "core-packs/pack_builder/manifest.json", "core-packs/engineer/manifest.json",
     "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
 # The starter bundle manifest: the Makefile builds the packs it lists,
@@ -235,7 +232,10 @@ STARTER_BUNDLE = "release/starter-bundle.json"
 # The Engineer persona pack: gents-core-packs compiles its prompt and its
 # self_config grant in.
 ENGINEER_PACK = "core-packs/engineer/"
-CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE)
+CORE_PACK_PATHS = (
+    "core-packs/", "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE,
+    "scripts/resolve-starter-pack-source.sh", "scripts/starter-bundle-stamp.sh",
+)
 NOTARY_PATHS = (
     ".github/scripts/notarize-staged-artifact.sh",
     ".github/scripts/notary_json.py",

@@ -4,10 +4,12 @@
 //! root) and, for each pack it lists, the archive `make core-packs` builds
 //! into `target/core-packs/` (or `GENTS_CORE_PACKS_DIR`). A build without the
 //! archives carries none, which init reports; `GENTS_REQUIRE_CORE_PACKS=1`,
-//! set by release builds, refuses a build missing any of them. Also embeds
+//! set by release builds, refuses a build missing any of them, and one whose
+//! archives `make core-packs` built from another manifest. Also embeds
 //! the Engineer persona from `core-packs/engineer`: its prompt and the
 //! `self_config` grant of its Tools.
 
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 const PROFILES: [&str; 3] = ["standard", "tool_caller", "opt_in_dynamic"];
@@ -24,6 +26,109 @@ fn is_valid_pack_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+/// Refuses a pack whose `source` is neither `local`, a directory of the
+/// workspace named after the pack, nor `git`, a path named after the pack in
+/// a repository at a full commit SHA.
+fn check_source(
+    workspace: &Path,
+    manifest_path: &Path,
+    coordinate: &str,
+    name: &str,
+    source: &serde_json::Value,
+) {
+    let manifest = manifest_path.display();
+    let kinds = source.as_object().filter(|kinds| kinds.len() == 1);
+    if let Some(local) = kinds.and_then(|kinds| kinds.get("local")) {
+        let directory = local.as_str().map(|local| workspace.join(local));
+        assert!(
+            directory
+                .is_some_and(|dir| dir.is_dir() && dir.file_name().is_some_and(|base| base == name)),
+            "{manifest}: {coordinate} has source.local {local}, which is not a directory named {name} in the workspace"
+        );
+    } else if let Some(git) = kinds.and_then(|kinds| kinds.get("git")) {
+        let field = |key: &str| git[key].as_str().unwrap_or_default();
+        let (repo, rev, path) = (field("repo"), field("rev"), field("path"));
+        assert!(
+            !repo.is_empty() && !repo.starts_with('-') && !repo.contains(char::is_whitespace),
+            "{manifest}: {coordinate} has source.git.repo {}, which is not a repository URL",
+            git["repo"]
+        );
+        assert!(
+            rev.len() == 40
+                && rev
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+            "{manifest}: {coordinate} has source.git.rev {}, which is not a full lowercase commit SHA",
+            git["rev"]
+        );
+        let segments: Vec<&str> = path.split('/').collect();
+        assert!(
+            !path.contains(char::is_whitespace)
+                && segments.last() == Some(&name)
+                && segments
+                    .iter()
+                    .all(|segment| !matches!(*segment, "" | "." | "..")),
+            "{manifest}: {coordinate} has source.git.path {}, which is not a relative path to a directory named {name}",
+            git["path"]
+        );
+    } else {
+        panic!(
+            "{manifest}: {coordinate} has a \"source\" that is neither \"local\" nor \"git\": {source}"
+        );
+    }
+}
+
+/// The plugin names a pack lists under `plugins`: `make core-packs` holds them
+/// to the `plugins` of the pack's own manifest.
+fn plugins(manifest_path: &Path, coordinate: &str, pack: &serde_json::Value) -> Vec<String> {
+    pack["plugins"]
+        .as_array()
+        .and_then(|plugins| {
+            plugins
+                .iter()
+                .map(|plugin| {
+                    plugin
+                        .as_str()
+                        .filter(|name| is_valid_pack_name(name))
+                        .map(str::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "{}: {coordinate} needs \"plugins\", an array of snake_case plugin names: {}",
+                manifest_path.display(),
+                pack["plugins"]
+            )
+        })
+}
+
+/// Refuses archives `make core-packs` built from another starter bundle
+/// manifest than `manifest_bytes`. The first `+`-separated field of the
+/// `SOURCE` it writes beside them is the manifest's SHA-256
+/// (`scripts/starter-bundle-stamp.sh`).
+///
+/// External premise: `.github/scripts/fetch-release-core-packs.sh` downloads
+/// the archives and their checksums without a `SOURCE`, so a directory
+/// without one is not checked.
+fn check_archives_source(dir: &Path, manifest_path: &Path, manifest_bytes: &[u8]) {
+    let source = dir.join("SOURCE");
+    if !source.is_file() {
+        return;
+    }
+    println!("cargo:rerun-if-changed={}", source.display());
+    let stamp = std::fs::read_to_string(&source)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", source.display()));
+    let built = stamp.trim().split('+').next().unwrap_or_default();
+    let current = format!("{:x}", Sha256::digest(manifest_bytes));
+    assert!(
+        built == current,
+        "GENTS_REQUIRE_CORE_PACKS=1 but the core packs in {} were built from a starter bundle manifest with SHA-256 {built}, not {} ({current}); run `make core-packs`",
+        dir.display(),
+        manifest_path.display()
+    );
 }
 
 /// Writes `engineer.rs`: the Engineer's prompt and the `self_config` grant of
@@ -78,14 +183,18 @@ fn main() {
             .unwrap_or_else(|| PathBuf::from("release/starter-bundle.json")),
     );
     println!("cargo:rerun-if-changed={}", manifest_path.display());
-    let manifest: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(&manifest_path)
-            .unwrap_or_else(|error| panic!("reading {}: {error}", manifest_path.display())),
-    )
-    .unwrap_or_else(|error| panic!("{} is not JSON: {error}", manifest_path.display()));
+    let manifest_bytes = std::fs::read(&manifest_path)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", manifest_path.display()));
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)
+        .unwrap_or_else(|error| panic!("{} is not JSON: {error}", manifest_path.display()));
     let packs = manifest["packs"]
         .as_array()
         .unwrap_or_else(|| panic!("{} has no \"packs\" array", manifest_path.display()));
+    assert!(
+        !packs.is_empty(),
+        "{}: \"packs\" lists no packs",
+        manifest_path.display()
+    );
 
     let dir = std::env::var_os("GENTS_CORE_PACKS_DIR")
         .map(PathBuf::from)
@@ -97,6 +206,9 @@ fn main() {
     std::fs::create_dir_all(&dir).expect("create the core packs directory");
     println!("cargo:rerun-if-changed={}", dir.display());
     let required = std::env::var("GENTS_REQUIRE_CORE_PACKS").is_ok_and(|value| value == "1");
+    if required {
+        check_archives_source(&dir, &manifest_path, &manifest_bytes);
+    }
 
     let mut coordinates = Vec::new();
     let mut archives = Vec::new();
@@ -126,17 +238,12 @@ fn main() {
                     manifest_path.display()
                 )
             });
-        let source = pack["source"]["local"].as_str().unwrap_or_else(|| {
-            panic!(
-                "{}: {coordinate} needs a string \"source\".\"local\"",
-                manifest_path.display()
-            )
-        });
-        let source_dir = workspace.join(source);
-        assert!(
-            source_dir.is_dir() && source_dir.file_name().is_some_and(|base| base == name),
-            "{}: {coordinate} has source.local {source:?}, which is not a directory named {name} in the workspace",
-            manifest_path.display()
+        check_source(
+            &workspace,
+            &manifest_path,
+            coordinate,
+            name,
+            &pack["source"],
         );
         assert!(
             !coordinates.contains(&coordinate),
@@ -155,7 +262,8 @@ fn main() {
         };
         coordinates.push(coordinate);
         metas.push(format!(
-            "    crate::StarterPack {{ coordinate: {coordinate:?}, profile: {profile_variant}, purpose: {:?}, without: {:?} }},\n",
+            "    crate::StarterPack {{ coordinate: {coordinate:?}, profile: {profile_variant}, plugins: &{:?}, purpose: {:?}, without: {:?} }},\n",
+            plugins(&manifest_path, coordinate, pack),
             field("purpose"),
             field("without"),
         ));

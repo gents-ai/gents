@@ -41,12 +41,14 @@ impl StarterProfile {
 }
 
 /// One pack of a release's starter bundle: its coordinate, how it is wired,
-/// what it is for and what the Engineer lacks without it, as the init
-/// notice, `gents config pack starter` and the desktop's card say it.
+/// the plugins its own manifest declares, what it is for and what the
+/// Engineer lacks without it, as the init notice, `gents config pack starter`
+/// and the desktop's card say it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StarterPack {
     pub coordinate: &'static str,
     pub profile: StarterProfile,
+    pub plugins: &'static [&'static str],
     pub purpose: &'static str,
     pub without: &'static str,
 }

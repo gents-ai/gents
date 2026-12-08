@@ -1,9 +1,0 @@
-{
-  "install": {
-    "documents": [],
-    "plugins": [
-      "charts"
-    ],
-    "slots": []
-  }
-}

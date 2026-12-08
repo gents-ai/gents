@@ -7,7 +7,7 @@ use gents_protocol::tool_names::{
     SELF_CONFIG_TOOL_NAMES,
 };
 
-use super::registry::{array, case_paths, definition, json, repo, suites, Suite};
+use super::registry::{array, case_paths, definition, suites, Suite};
 use super::rules::{findings, Rule, Subject};
 
 const RULES: &str = "crates/gents/tests/fixtures/configurator_evals/AGENTS.md";
@@ -117,12 +117,7 @@ fn known_tools(suites: &[Suite]) -> BTreeSet<String> {
         .map(|name| (*name).to_owned())
         .collect();
     for pack in StarterBundle::embedded().packs() {
-        let (_, name) = pack.coordinate.split_once('/').unwrap();
-        let manifest = json(&repo().join("core-packs").join(name).join("manifest.json"));
-        tools.extend(
-            array(&manifest["plugins"])
-                .filter_map(|plugin| plugin["name"].as_str().map(str::to_owned)),
-        );
+        tools.extend(pack.plugins.iter().map(|name| (*name).to_owned()));
     }
     for suite in suites {
         for case in definition(&suite.dir).cases {

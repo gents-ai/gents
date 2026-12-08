@@ -258,11 +258,16 @@ def launcher_divergences(root, built_here):
     elif built_here:
         packs = pathlib.Path(os.environ.get("GENTS_CORE_PACKS_DIR") or root / "target/core-packs")
         stamp = (packs / "SOURCE").read_text().strip() if (packs / "SOURCE").is_file() else None
-        tree = git(root, "rev-parse", "HEAD:core-packs")
-        current = tree and tree + ("-dirty" if git(root, "status", "--porcelain", "--", "core-packs") else "")
-        if not stamp or stamp != current:
-            narrows("core_packs_not_rebuilt", f"the core packs this gents embeds were built from core-packs "
-                    f"{stamp or 'of unknown source'}, not this checkout's {current or 'unknown'}; run "
+        current = subprocess.run(["bash", "scripts/starter-bundle-stamp.sh"], cwd=root, capture_output=True,
+                                 text=True).stdout.strip()
+        if (stamp and stamp.endswith("-unpinned")) or current.endswith("-unpinned"):
+            narrows("core_packs_unpinned", f"the core packs this gents embeds ({stamp or 'unknown'}) or this "
+                    f"checkout's ({current or 'unknown'}) come from an unpinned working tree of the packs "
+                    f"repository, whose contents no stamp records; unset GENTS_PACKS_UNPINNED and run "
+                    f"`make core-packs` before building")
+        elif not stamp or "unknown" in current or stamp != current:
+            narrows("core_packs_not_rebuilt", f"the core packs this gents embeds were built from sources "
+                    f"{stamp or 'unknown'}, not this checkout's {current or 'unknown'}; run "
                     f"`make core-packs` before building")
     else:
         narrows("core_packs_unchecked", "the core packs GENTS_BIN embeds are not checked against this checkout")

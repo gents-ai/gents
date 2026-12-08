@@ -677,6 +677,7 @@ pub(crate) mod tests {
     const OPT_IN: StarterPack = StarterPack {
         coordinate: "gents/dynamic_workflows",
         profile: StarterProfile::OptInDynamic,
+        plugins: &[],
         purpose: "an opt-in fixture",
         without: "Without it the fixture runs no workflows.",
     };
@@ -687,6 +688,7 @@ pub(crate) mod tests {
         StarterPack {
             coordinate: WEB,
             profile: StarterProfile::Standard,
+            plugins: &[],
             purpose: "a standard fixture",
             without: "Without it the fixture reads no web.",
         },
@@ -694,6 +696,7 @@ pub(crate) mod tests {
         StarterPack {
             coordinate: "gents/script",
             profile: StarterProfile::ToolCaller,
+            plugins: &[],
             purpose: "a tool-calling fixture",
             without: "Without it the fixture runs no scripts.",
         },

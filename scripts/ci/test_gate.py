@@ -230,7 +230,7 @@ class Selection(unittest.TestCase):
             self.assertEqual(len(selection["affected"]), len(MEMBERS))
 
     def test_core_pack_inputs_are_flagged(self):
-        self.assertTrue(select("core-packs/web/pack.json")["core_packs"])
+        self.assertTrue(select("core-packs/pack_builder/pack_config.json")["core_packs"])
         self.assertTrue(select("crates/gents-pack/src/lib.rs")["core_packs"])
         self.assertFalse(select("crates/gents-cli/src/lib.rs")["core_packs"])
 
