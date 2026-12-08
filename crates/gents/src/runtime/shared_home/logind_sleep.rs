@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use super::{hand_over_on_leave_bounded, Moved};
+use super::{hand_over_on_leave_bounded, Moved, SLEEP_ALLOWANCE};
 use crate::runtime::sleep_handover::{hand_over_before_sleep, logind::LogindSleep};
 
 pub(super) async fn watch(node: Arc<defra_node::Node>, shutdown: watch::Receiver<bool>) {
@@ -25,5 +25,5 @@ pub(super) async fn watch(node: Arc<defra_node::Node>, shutdown: watch::Receiver
             }
         }
     };
-    hand_over_before_sleep(signals, leave, shutdown).await;
+    hand_over_before_sleep(signals, SLEEP_ALLOWANCE, leave, shutdown).await;
 }

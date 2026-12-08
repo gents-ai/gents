@@ -7,10 +7,6 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-/// The longest a hand-over before sleep may take, as on macOS: the rest of
-/// the time the system allows stays with the system.
-pub(crate) const SLEEP_ALLOWANCE: Duration = Duration::from_secs(5);
-
 /// What the system tells a program about sleep.
 pub(crate) trait SleepSignals: Send {
     /// While held, the system waits for its release before it sleeps, at
@@ -35,11 +31,13 @@ pub(crate) enum SleepSignalError {
 }
 
 /// Until `shutdown`: before each sleep `signals` announces, run `leave` with
-/// the time left of the system's allowance and release the delay lock once
-/// it finished or that time ran out, so the system sleeps either way. A
-/// hand-over that did not finish leaves the device as `leave` left it.
+/// `allowance` or the system's allowance, whichever is shorter, and release
+/// the delay lock once it finished or that time ran out, so the system sleeps
+/// either way. A hand-over that did not finish leaves the device as `leave`
+/// left it.
 pub(crate) async fn hand_over_before_sleep<S, L, F>(
     mut signals: S,
+    allowance: Duration,
     mut leave: L,
     mut shutdown: watch::Receiver<bool>,
 ) where
@@ -60,7 +58,7 @@ pub(crate) async fn hand_over_before_sleep<S, L, F>(
                 let Some(held) = lock.take() else {
                     continue;
                 };
-                let budget = SLEEP_ALLOWANCE.min(signals.allowance());
+                let budget = allowance.min(signals.allowance());
                 tokio::select! {
                     biased;
                     _ = shutdown.wait_for(|stopping| *stopping) => return,

@@ -2,10 +2,14 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::{hand_over_before_sleep, SLEEP_ALLOWANCE};
+use super::hand_over_before_sleep;
 use crate::test_support::sleep_signals::{scripted_sleep, SleepEvent};
 
 type Leave = futures::future::BoxFuture<'static, ()>;
+
+/// Shorter than every scripted system's allowance unless a test says
+/// otherwise.
+const ALLOWANCE: Duration = Duration::from_secs(5);
 
 /// Each call of a hand-over: its budget, and the sender that lets it end.
 type Calls = mpsc::UnboundedReceiver<(Duration, oneshot::Sender<()>)>;
@@ -29,12 +33,17 @@ async fn sleep_waits_for_the_hand_over_and_the_lock_is_taken_again_on_waking() {
     let (signals, mut system) = scripted_sleep(Duration::from_secs(30), 0);
     let (leave, mut called) = held_leave();
     let (_stop, shutdown) = watch::channel(false);
-    let watcher = tokio::spawn(hand_over_before_sleep(signals, leave, shutdown));
+    let watcher = tokio::spawn(hand_over_before_sleep(signals, ALLOWANCE, leave, shutdown));
 
     assert_eq!(system.event().await, Some(SleepEvent::Locked));
     system.suspend();
     let (budget, finish) = called.recv().await.expect("the hand-over ran");
-    assert_eq!(budget, SLEEP_ALLOWANCE);
+    assert_eq!(budget, ALLOWANCE);
+    assert_eq!(
+        system.seen(),
+        None,
+        "the lock is held while the hand-over runs"
+    );
     finish.send(()).expect("the hand-over waits");
     assert_eq!(system.event().await, Some(SleepEvent::Released));
     system.wake();
@@ -54,7 +63,7 @@ async fn a_hand_over_that_does_not_finish_releases_the_lock_within_the_allowance
     let (signals, mut system) = scripted_sleep(allowance, 0);
     let (leave, mut called) = held_leave();
     let (_stop, shutdown) = watch::channel(false);
-    let _watcher = tokio::spawn(hand_over_before_sleep(signals, leave, shutdown));
+    let _watcher = tokio::spawn(hand_over_before_sleep(signals, ALLOWANCE, leave, shutdown));
 
     assert_eq!(system.event().await, Some(SleepEvent::Locked));
     system.suspend();
@@ -69,7 +78,7 @@ async fn without_a_lock_the_system_sleeps_unheld_and_the_lock_is_asked_again_on_
     let (signals, mut system) = scripted_sleep(Duration::from_secs(5), 1);
     let (leave, mut called) = held_leave();
     let (_stop, shutdown) = watch::channel(false);
-    let watcher = tokio::spawn(hand_over_before_sleep(signals, leave, shutdown));
+    let watcher = tokio::spawn(hand_over_before_sleep(signals, ALLOWANCE, leave, shutdown));
 
     assert_eq!(system.event().await, Some(SleepEvent::Refused));
     system.suspend();
@@ -91,7 +100,7 @@ async fn shutdown_during_a_hand_over_releases_the_lock() {
     let (signals, mut system) = scripted_sleep(Duration::from_secs(30), 0);
     let (leave, mut called) = held_leave();
     let (stop, shutdown) = watch::channel(false);
-    let watcher = tokio::spawn(hand_over_before_sleep(signals, leave, shutdown));
+    let watcher = tokio::spawn(hand_over_before_sleep(signals, ALLOWANCE, leave, shutdown));
 
     assert_eq!(system.event().await, Some(SleepEvent::Locked));
     system.suspend();

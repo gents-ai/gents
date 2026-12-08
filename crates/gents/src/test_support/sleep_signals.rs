@@ -35,6 +35,11 @@ impl SleepAnnouncer {
         self.events
     }
 
+    /// What the system saw and the test did not read yet, without waiting.
+    pub(crate) fn seen(&mut self) -> Option<SleepEvent> {
+        self.events.try_recv().ok()
+    }
+
     /// The next thing the system saw; `None` once the watcher dropped it.
     pub(crate) async fn event(&mut self) -> Option<SleepEvent> {
         self.events.recv().await

@@ -11,6 +11,12 @@ mod logind_sleep;
 #[cfg(target_os = "macos")]
 mod macos_sleep;
 
+/// The longest a hand-over before sleep may take. The system allows more
+/// (IOKit 30 seconds, logind its `InhibitDelayMaxUSec`); the rest stays with
+/// the system.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const SLEEP_ALLOWANCE: Duration = Duration::from_secs(5);
+
 pub async fn hand_over_on_leave(node: &Arc<defra_node::Node>) -> Result<Moved, DocumentAcpError> {
     let Some(desk) = gents_store::node_extension::attached::<HomeDesk>(node) else {
         return Ok(Moved::Stayed);
