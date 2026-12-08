@@ -3,8 +3,9 @@ name: Live Engineer eval
 # Engineer evals against the fleet's local model, scripts/evals/live_engineer_eval.py
 # deciding each outcome and recording it in result.json: per case the trials,
 # passes, pass rate with its 95% interval, tokens and tool calls per passing
-# trial, and for the run the model, the Gents revision, the command-execution
-# mode and the isolation. Sampling is the target's own.
+# trial, and for the run the model, the Gents revision, the suites revision,
+# the command-execution mode and the isolation. Sampling is the target's own.
+# The suites are the gents-ai/engineer commit this workflow pins.
 #
 # - Dispatch, scope `case` (default): one case on the shipped Engineer, run
 #   unrestricted as `gents init --tool-package yolo` grants it, each trial in
@@ -109,6 +110,13 @@ jobs:
           persist-credentials: false
           path: live-eval-src
 
+      - uses: actions/checkout@v7
+        with:
+          repository: gents-ai/engineer
+          ref: adefc2868084eb098c10c719394aa0c5e1c93424
+          persist-credentials: false
+          path: live-eval-suites
+
       - name: Check the model endpoint
         id: probe
         run: |
@@ -179,6 +187,7 @@ jobs:
             XDG_STATE_HOME="${isolated}/state" XDG_CACHE_HOME="${isolated}/cache" XDG_RUNTIME_DIR="${isolated}/run" \
             DBUS_SESSION_BUS_ADDRESS= \
             python3 scripts/evals/live_engineer_eval.py run ${LIVE_EVAL_MODEL_FLAG:+"$LIVE_EVAL_MODEL_FLAG"} --scope "${LIVE_EVAL_SCOPE}" --out "${LIVE_EVAL_OUT}" \
+              --suites-dir "${GITHUB_WORKSPACE}/live-eval-suites/suites" \
               --gents "${CARGO_TARGET_DIR}/fast-dev/gents" --image "${LIVE_EVAL_IMAGE:-}" \
               --container-root "${LIVE_EVAL_CONTAINER_ROOT}" --home "${LIVE_EVAL_DIR}/home" \
               --trials "${LIVE_EVAL_TRIALS}" --concurrency "${LIVE_EVAL_CONCURRENCY}" \

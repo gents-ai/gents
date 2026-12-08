@@ -129,3 +129,49 @@ fn eval_cancel_writes_the_marker_before_opening_the_home() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn verify_suites_exits_1_with_its_json_report_when_a_suite_has_problems() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let suite = tempdir.path().join("suites/desk");
+    std::fs::create_dir_all(&suite)?;
+    std::fs::write(
+        suite.join("suite.json"),
+        r#"{"id": "../desk", "title": "Desk", "coverage": []}"#,
+    )?;
+    let verify = |extra: &[&str]| {
+        std::process::Command::new(cli_bin())
+            .env("HOME", tempdir.path())
+            .env("RUST_LOG", "error")
+            .args(["utils", "eval", "verify-suites"])
+            .arg(tempdir.path().join("suites"))
+            .args(extra)
+            .output()
+            .context("running gents")
+    };
+
+    let output = verify(&["--json", "--suite", "../desk"])?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "problems exit 1: {stderr}");
+    let report: serde_json::Value =
+        serde_json::from_slice(&output.stdout).context("the report is JSON on stdout")?;
+    let problems = report["problems"].as_array().context("problems")?;
+    assert!(
+        problems.iter().any(|problem| problem["area"] == "suite"
+            && problem["at"] == "desk/suite.json"
+            && problem["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.contains("is not a plain name"))),
+        "{report}"
+    );
+
+    let output = verify(&["--vectors-dir", "/no/such/vectors"])?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("is not a directory"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}

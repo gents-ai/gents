@@ -41,6 +41,11 @@ if [[ "${GENTS_EVAL_AGENT_MEMORY:-default}" = off ]]; then
   fi
 fi
 
+if ! grep -q GENTS_EVAL_SUITES_DIR "$SRC/scripts/evals/suites.py"; then
+  echo "this eval image cannot read a suites directory outside its source tree; rebuild it from a newer commit" >&2
+  exit 3
+fi
+
 python3 -B /launcher/relay.py forward --port "$PORT" --socket /relay/model.sock >"$EVAL/relay-forward.log" 2>&1 </dev/null &
 for _ in $(seq 1 50); do
   python3 -c 'import socket,sys; socket.create_connection(("127.0.0.1", int(sys.argv[1])), 1).close()' "$PORT" 2>/dev/null && break

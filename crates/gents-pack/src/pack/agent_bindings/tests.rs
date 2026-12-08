@@ -117,6 +117,94 @@ fn offline_authoring_keeps_slots_out_of_canonical_agents() {
     }
 }
 
+#[test]
+fn a_config_decoded_apart_from_its_manifest_reads_its_sidecars_and_holds_its_agents() {
+    let options = PackInstallOptions {
+        node_did: "did:test:node".into(),
+    };
+    let authored = json!({
+        "agents": [{"agent_slot": "worker", "display_name": "Worker",
+            "inference_profile_id": "gents:inference-slot:model"}],
+        "contexts": [{"context_id": "worker-context", "display_name": "Worker",
+            "system_prompt": "./agents/worker/system_prompt.md"}],
+        "eval_definitions": [{
+            "definition_id": "desk", "comparability_version": 1,
+            "subject": {"kind": "agent", "inference_slots": ["engineer"]},
+            "cases": ["./cases/dock.json"]
+        }]
+    });
+    let case = json!({
+        "case_id": "dock", "split": "train",
+        "stages": [{"stage_id": "ask", "prompt": "Which pier?", "checks": []}]
+    });
+    let staged = |path: &str| -> Result<Vec<u8>> {
+        match path {
+            "agents/worker/system_prompt.md" => Ok(b"You run the dock.\n".to_vec()),
+            "cases/dock.json" => Ok(serde_json::to_vec(&case)?),
+            other => anyhow::bail!("nothing is staged at {other}"),
+        }
+    };
+    let decoded =
+        super::decode_pack_authoring_config(authored.clone(), &options, &staged, &|_| None)
+            .unwrap();
+    assert!(decoded.agents.is_empty());
+    assert_eq!(
+        decoded.contexts[0].system_prompt.as_deref(),
+        Some("You run the dock.\n")
+    );
+    assert_eq!(decoded.eval_definitions[0].cases[0].case_id, "dock");
+
+    let unstaged = super::decode_pack_authoring_config(
+        authored.clone(),
+        &options,
+        &|path| anyhow::bail!("nothing is staged at {path}"),
+        &|_| None,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{unstaged:#}").contains("reading pack sidecar"),
+        "{unstaged:#}"
+    );
+
+    let not_a_case = super::decode_pack_authoring_config(
+        authored.clone(),
+        &options,
+        &|path| Ok(format!("./{path}").into_bytes()),
+        &|_| None,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{not_a_case:#}").contains("is not one EvalCase"),
+        "{not_a_case:#}"
+    );
+
+    for (field, value, refusal) in [
+        (
+            "display_name",
+            json!(7),
+            "invalid value for agent template field",
+        ),
+        (
+            "tags",
+            json!("desk"),
+            "invalid value for agent template field",
+        ),
+        ("unexpected", json!(true), "unknown agent template field"),
+        ("updated_at", json!("now"), "agent template cannot author"),
+        (
+            "node_did",
+            json!("did:test:other"),
+            "agent template owner does not match",
+        ),
+    ] {
+        let mut invalid = authored.clone();
+        invalid["agents"][0][field] = value;
+        let error =
+            super::decode_pack_authoring_config(invalid, &options, &staged, &|_| None).unwrap_err();
+        assert!(format!("{error:#}").contains(refusal), "{field}: {error:#}");
+    }
+}
+
 async fn load(
     access: &ConfigAccess,
     node: &Arc<defra_node::Node>,
