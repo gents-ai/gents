@@ -1,6 +1,8 @@
 import type { FleetStore } from "../../../hooks/fleetStore";
 import type { SelectionStore } from "../../../hooks/selectionStore";
+import { Bell } from "lucide-react";
 import { toast } from "sonner";
+import { showChoice } from "../../components/ChoiceToast";
 import { flag, notifyKinds, notifyOffered, preferences } from "@/preferences";
 import { navigate, type Route } from "../router";
 import { changesBetween, type NotifyEvent, type NotifyKind } from "./events";
@@ -62,12 +64,15 @@ const defaults = (): NotifyDeps => ({
   offered: notifyOffered,
   markOffered: () => preferences.markNotifyOffered(),
   askOffer: (missed, turnOn) =>
-    void toast("Get notified when a session finishes or needs you?", {
+    showChoice({
       id: "notify-permission-offer",
+      title: "Get notified when a session finishes or needs you?",
       description: missed.title,
-      duration: Infinity,
-      action: { label: "Turn on", onClick: turnOn },
-      cancel: { label: "Not now", onClick: () => {} },
+      icon: Bell,
+      choices: [
+        { label: "Not now", onSelect: () => {} },
+        { label: "Turn on", onSelect: turnOn },
+      ],
     }),
   failed: (message) => void toast.error(message),
 });
