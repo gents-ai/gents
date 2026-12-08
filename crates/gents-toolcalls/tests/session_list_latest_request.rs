@@ -252,6 +252,13 @@ async fn listed_session_names_its_latest_request_while_queued_running_finished_a
     .await
     .unwrap();
     assert_eq!(side.session_id, child.session_id);
+    // Same node, session and requester as the normal request, so only the
+    // purpose filter can skip it (not the requester scope).
+    assert_eq!(side.node_did, queued.node_did);
+    assert_eq!(
+        side.requester_did, queued.requester_did,
+        "the side request is in the lister's requester scope"
+    );
     assert!(
         chrono::DateTime::parse_from_rfc3339(&side.created_at).unwrap()
             > chrono::DateTime::parse_from_rfc3339(&queued.created_at).unwrap(),
@@ -280,6 +287,161 @@ async fn listed_session_names_its_latest_request_while_queued_running_finished_a
         "pending",
     )
     .await;
+
+    // The child's own listing shows its starter row, which never carries the
+    // latest-request fields.
+    let from_child = agent_session_list(
+        &node,
+        &child,
+        &AgentToolConfig {
+            enabled: true,
+            targets: Vec::new(),
+        },
+        &AgentSessionListArgs::default(),
+    )
+    .await
+    .unwrap();
+    let starter = from_child["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["relationship"] == "started_you")
+        .unwrap_or_else(|| panic!("the child lists its starter: {from_child}"))
+        .clone();
+    assert_eq!(starter["session_id"], caller.session_id, "{starter}");
+    assert!(
+        starter.get("latest_request_id").is_none() && starter.get("latest_request_state").is_none(),
+        "the starter row has no latest-request fields: {starter}"
+    );
+
+    drop(caller_owner);
+    node.shutdown().await.expect("shut down test node");
+    std::fs::remove_dir_all(&message.admission.path).unwrap();
+}
+
+/// Current behaviour, pinned rather than designed. The shared loader refuses
+/// two visible request rows with one `request_id` in a session, and the
+/// listing passes any loader error on. From this node such a pair does not
+/// arise: the owned publication path refuses the reused id, and an unowned
+/// raw row with that id is not visible to the lister, so the listing (and
+/// `agent read`) still name the original request.
+#[tokio::test]
+async fn a_reused_request_id_does_not_reach_the_listing() {
+    let (message, caller_owner) =
+        published_session_message_with_owner(options("session-list-duplicate-root"))
+            .await
+            .unwrap();
+    let caller = caller_owner.request().clone();
+    let node = message.admission.node.clone();
+    let child = gents_session::request::binding::load_agent_request_by_doc_id_with_access(
+        &owner(&message),
+        &message.caused_request_doc_id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    materialize_session(&owner(&message), &child).await;
+    let tools = AgentToolConfig {
+        enabled: true,
+        targets: Vec::new(),
+    };
+
+    let signer = signer(&message);
+    let duplicate = |content: &str| {
+        gents_protocol::request_admission::AgentRequestCreate::base(
+            gents_protocol::request_admission::RequestPurpose::Normal,
+            child.request_id.clone(),
+            gents_protocol::request_admission::RequestScope::new(
+                child.node_did.clone(),
+                child
+                    .requester_did
+                    .clone()
+                    .expect("the child has a requester"),
+                child.agent_did.clone(),
+                child.session_id.clone(),
+            ),
+            content,
+            "interactive",
+            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
+                gents_store::identity::NodeIdentity::did(&signer).to_string(),
+            ),
+        )
+    };
+
+    // The owned publication path refuses the reused id.
+    let mut owned = duplicate("a second root with the same request id");
+    gents_session::request::admission::sign_agent_request_create(&signer, &mut owned)
+        .await
+        .unwrap();
+    let published: anyhow::Result<String> =
+        gents_store::config_client::ConfigAccess::local_with_agent_signer(
+            node.clone(),
+            identity::Did::new(child.agent_did.as_str()).unwrap(),
+            signer.clone(),
+        )
+        .unwrap()
+        .transact_write("test.session_list.duplicate_root", |txn| {
+            let owned = &owned;
+            Box::pin(async move {
+                Ok(
+                    gents_session::request::lifecycle::runtime_publication::publish(txn, owned)
+                        .await?,
+                )
+            })
+        })
+        .await;
+    let refused = published.expect_err("a reused request id is refused");
+    assert!(
+        format!("{refused:#}").contains("is already held"),
+        "{refused:#}"
+    );
+
+    // An unowned raw row with the same id is stored, but the lister cannot see it.
+    let mut raw = duplicate("an unowned root with the same request id");
+    gents_session::request::admission::sign_agent_request_create(&signer, &mut raw)
+        .await
+        .unwrap();
+    let response = gents_store::config_client::ConfigAccess::write_local_response(
+        &node,
+        "test.session_list.duplicate_root_raw",
+        &raw.graphql_mutation().unwrap(),
+    )
+    .await
+    .unwrap();
+    gents_store::graphql::ensure_no_errors(&response, "unowned duplicate root").unwrap();
+    let by_id = format!(
+        r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+        gents_store::graphql::escape_graphql_string(&child.request_id)
+    );
+    let stored = node.execute(&by_id).await;
+    assert_eq!(
+        stored.data.as_ref().unwrap()["AgentRequest"]
+            .as_array()
+            .map(Vec::len),
+        Some(1),
+        "the unowned row is stored: {:?}",
+        stored.data
+    );
+    let seen = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(caller.agent_did.as_str()).unwrap(),
+    )
+    .execute(&by_id)
+    .await
+    .unwrap();
+    assert_eq!(
+        seen["data"]["AgentRequest"].as_array().map(Vec::len),
+        Some(1),
+        "the lister sees one row with this id: {seen}"
+    );
+    assert_ne!(
+        seen["data"]["AgentRequest"][0]["_docID"],
+        stored.data.as_ref().unwrap()["AgentRequest"][0]["_docID"],
+        "and it is the original, not the unowned row"
+    );
+
+    agreed_row(&node, &caller, &tools, &child, &child.request_id, "pending").await;
 
     drop(caller_owner);
     node.shutdown().await.expect("shut down test node");
