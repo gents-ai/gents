@@ -153,7 +153,7 @@ export function holdLive(
         kind: "liveAssistant",
         itemKey: held.itemKey,
         content: held.content,
-        reasoning: null,
+        reasoning: held.reasoning,
       },
     ],
     held,
