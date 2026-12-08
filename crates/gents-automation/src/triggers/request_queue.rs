@@ -75,6 +75,10 @@ impl RequestQueue {
         lock(&self.queued).len()
     }
 
+    pub fn is_closed(&self) -> bool {
+        self.sender.is_closed()
+    }
+
     pub fn same_channel(&self, other: &Self) -> bool {
         self.sender.same_channel(&other.sender)
     }

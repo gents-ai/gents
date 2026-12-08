@@ -19,6 +19,8 @@ pub(in crate::runtime::agent) mod configuration_admission;
 use configuration_admission::{
     routed_configuration_admission, ConfigurationAdmission, DeferredRequests,
 };
+pub(in crate::runtime::agent) mod send_action;
+use send_action::{send_action, SendAction, SendObservation};
 pub(in crate::runtime::agent) mod session_selection;
 pub(in crate::runtime::agent) mod supervision;
 use session_selection::{
@@ -363,50 +365,39 @@ where
                 if let Some(dispatch_attempted) = &admission_gate.dispatch_attempted {
                     let _ = dispatch_attempted.send(request.request_id.clone());
                 }
-                match admission_changed.has_changed() {
-                    Ok(false) => {}
-                    Ok(true) if *admission_changed.borrow_and_update() => {
-                        pending_request = Some(request);
-                        continue;
-                    }
-                    _ => return Ok(()),
+                let queue = dispatcher.for_request(&request);
+                let mut observed = observe_send(
+                    &mut admission_changed,
+                    &mut shutdown,
+                    &mut active_snapshot_rx,
+                    queue.is_closed(),
+                );
+                let mut action = send_action(observed);
+                if action == SendAction::Send && queue.send(request.clone()).is_err() {
+                    observed.queue_closed = true;
+                    action = send_action(observed);
                 }
-                match shutdown.has_changed() {
-                    Ok(false) => {}
-                    Ok(true) if !*shutdown.borrow_and_update() => {
+                match action {
+                    SendAction::Send => {}
+                    SendAction::Stop => return Ok(()),
+                    SendAction::Reroute => pending_request = Some(request),
+                    SendAction::WaitForSnapshot => {
+                        tracing::warn!(
+                            request_id = %request.request_id,
+                            agent_did = %resolution.agent_did,
+                            "executor queue closed; waiting for a newer snapshot"
+                        );
+                        if !wait_for_snapshot_change(
+                            &mut active_snapshot_rx,
+                            &mut admission_changed,
+                            &mut shutdown,
+                        )
+                        .await
+                        {
+                            return Ok(());
+                        }
                         pending_request = Some(request);
-                        continue;
                     }
-                    _ => return Ok(()),
-                }
-                match active_snapshot_rx.has_changed() {
-                    Ok(false) => {}
-                    Ok(true) => {
-                        pending_request = Some(request);
-                        continue;
-                    }
-                    Err(_) => return Ok(()),
-                }
-                if dispatcher
-                    .for_request(&request)
-                    .send(request.clone())
-                    .is_err()
-                {
-                    tracing::warn!(
-                        request_id = %request.request_id,
-                        agent_did = %resolution.agent_did,
-                        "executor queue closed; waiting for a newer snapshot"
-                    );
-                    if !wait_for_snapshot_change(
-                        &mut active_snapshot_rx,
-                        &mut admission_changed,
-                        &mut shutdown,
-                    )
-                    .await
-                    {
-                        return Ok(());
-                    }
-                    pending_request = Some(request);
                 }
             }
             EffectiveAgentAdmission::Unavailable {
@@ -457,6 +448,50 @@ where
                 )?;
             }
         }
+    }
+}
+
+fn observe_send(
+    admission_changed: &mut watch::Receiver<bool>,
+    shutdown: &mut watch::Receiver<bool>,
+    active_snapshot_rx: &mut watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
+    queue_closed: bool,
+) -> SendObservation {
+    let mut route_changed = false;
+    let admission_closed = match admission_changed.has_changed() {
+        Ok(false) => false,
+        Ok(true) => {
+            let open = *admission_changed.borrow_and_update();
+            route_changed |= open;
+            !open
+        }
+        Err(_) => true,
+    };
+    let shutdown = match shutdown.has_changed() {
+        Ok(false) => false,
+        Ok(true) => {
+            let stopping = *shutdown.borrow_and_update();
+            route_changed |= !stopping;
+            stopping
+        }
+        Err(_) => true,
+    };
+    match active_snapshot_rx.has_changed() {
+        Ok(changed) => route_changed |= changed,
+        Err(_) => {
+            return SendObservation {
+                admission_closed: true,
+                shutdown,
+                route_changed,
+                queue_closed,
+            }
+        }
+    }
+    SendObservation {
+        admission_closed,
+        shutdown,
+        route_changed,
+        queue_closed,
     }
 }
 

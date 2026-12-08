@@ -2,6 +2,7 @@ import Proofs.Runtime.BackendHealth.Observation
 import Proofs.Runtime.RuntimeReconcile.HttpAccess
 import Proofs.Runtime.RuntimeReconcile.MetricsScrapeAccess
 import Proofs.Runtime.RuntimeReconcile.UpdateHandoff
+import Proofs.Runtime.RouterSend
 import Proofs.Conformance.Family
 
 namespace Proofs.BackendHealth
@@ -24,7 +25,12 @@ namespace RuntimeReconcile.UpdateHandoff
 deriving instance Lean.ToJson for Phase, Registrant, HelperRegistration
 end RuntimeReconcile.UpdateHandoff
 
+namespace RouterSend
+deriving instance Lean.ToJson for Action
+end RouterSend
+
 attribute [conformance_function]
+  RouterSend.action
   Proofs.BackendHealth.HealthState.blocksRouting
   Proofs.BackendHealth.awaitProbeRequest
   Proofs.BackendHealth.probeEvent
