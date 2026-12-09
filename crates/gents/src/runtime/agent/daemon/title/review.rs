@@ -142,6 +142,8 @@ where
                                 &parent,
                                 gents_protocol::request_admission::RequestPurpose::AccessReview,
                                 content,
+                                chrono::Utc::now()
+                                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                                 Some(
                                     (chrono::Utc::now() + chrono::Duration::seconds(60))
                                         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),

@@ -15,77 +15,6 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-/// A title-audit side request of `parent`'s session, created exactly one second
-/// after `parent`.
-/// Built the same way as `write_pending_auxiliary_request`; keep the two in step.
-async fn write_side_request_one_second_later(
-    node: &Arc<defra_node::Node>,
-    parent: &AgentRequest,
-    signer: &gents_store::identity::ManagedAgentSigner,
-) -> AgentRequest {
-    use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
-    use gents_session::request::lifecycle::materialize::{
-        build_signed_request, ParentLink, RequestIdentity, RequestSigner, RequestSpec,
-    };
-    let created_at = (chrono::DateTime::parse_from_rfc3339(&parent.created_at).unwrap()
-        + chrono::Duration::seconds(1))
-    .with_timezone(&chrono::Utc)
-    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let identity = RequestIdentity {
-        request_id: uuid::Uuid::new_v4().to_string(),
-        node_did: parent.node_did.clone(),
-        requester_did: Some(parent.agent_did.clone()),
-        agent_did: parent.agent_did.clone(),
-        session_id: parent.session_id.clone(),
-        content: "Name this conversation".to_owned(),
-        execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-        created_at,
-    };
-    let admission =
-        AgentRequestAdmissionRecord::runtime_local_control(&parent.agent_did, &parent.request_id);
-    let spec = RequestSpec {
-        parent: Some(ParentLink {
-            parent_request_id: parent.request_id.clone(),
-            parent_request_doc_id: parent.doc_id.clone(),
-            ..Default::default()
-        }),
-        ..RequestSpec::new(RequestPurpose::TitleAudit, identity, admission)
-    };
-    let create = build_signed_request(spec, RequestSigner::Identity(signer))
-        .await
-        .unwrap();
-    let access = gents_store::config_client::ConfigAccess::local_with_agent_signer(
-        node.clone(),
-        identity::Did::new(parent.agent_did.clone()).unwrap(),
-        signer.clone(),
-    )
-    .unwrap();
-    access
-        .transact_write("lifecycle.materialize_auxiliary", |txn| {
-            let create = &create;
-            Box::pin(async move {
-                let doc =
-                    gents_session::request::lifecycle::runtime_publication::publish(txn, create)
-                        .await?;
-                let response = txn
-                    .execute(&format!(
-                        "{{ AgentRequest(docIDs: [\"{}\"]) {{ {} }} }}",
-                        gents_store::graphql::escape_graphql_string(&doc),
-                        gents_protocol::row::AGENT_REQUEST_FIELDS,
-                    ))
-                    .await?;
-                let rows: Vec<gents_protocol::row::AgentRequestRow> =
-                    serde_json::from_value(response["data"]["AgentRequest"].clone())?;
-                let [row] = rows.as_slice() else {
-                    anyhow::bail!("side request publication omitted its request")
-                };
-                Ok(AgentRequest::try_from(row.clone())?)
-            })
-        })
-        .await
-        .unwrap()
-}
-
 fn options(name: &str) -> PublishedAdmissionOptions {
     PublishedAdmissionOptions {
         name: name.to_owned(),
@@ -314,7 +243,21 @@ async fn listed_session_names_its_latest_request_while_queued_running_finished_a
     .await
     .unwrap()
     .unwrap();
-    let side = write_side_request_one_second_later(&node, &queued, &signer(&message)).await;
+    let one_second_later = (chrono::DateTime::parse_from_rfc3339(&queued.created_at).unwrap()
+        + chrono::Duration::seconds(1))
+    .with_timezone(&chrono::Utc)
+    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let side = gents_session::request::lifecycle::materialize::write_pending_auxiliary_request(
+        &node,
+        &queued,
+        gents_protocol::request_admission::RequestPurpose::TitleAudit,
+        "Name this conversation".to_owned(),
+        one_second_later,
+        None,
+        &signer(&message),
+    )
+    .await
+    .unwrap();
     assert_eq!(side.session_id, child.session_id);
     // Same node, session and requester as the normal request, so only the
     // purpose filter can skip it (not the requester scope).

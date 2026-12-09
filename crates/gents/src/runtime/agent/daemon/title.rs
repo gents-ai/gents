@@ -140,6 +140,7 @@ where
                     &parent,
                     RequestPurpose::TitleAudit,
                     parent.content.clone(),
+                    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                     None,
                     &signer,
                 )

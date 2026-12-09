@@ -1172,6 +1172,7 @@ async fn title_capture_uses_parent_session_and_managed_agent_native_signatures()
             &parent,
             RequestPurpose::TitleAudit,
             parent.content.clone(),
+            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             None,
             &signer,
         )

@@ -489,6 +489,7 @@ pub async fn write_pending_auxiliary_request(
     parent: &AgentRequest,
     purpose: gents_protocol::request_admission::RequestPurpose,
     content: String,
+    created_at: String,
     valid_until: Option<String>,
     signer: &gents_store::identity::ManagedAgentSigner,
 ) -> Result<AgentRequest> {
@@ -509,7 +510,7 @@ pub async fn write_pending_auxiliary_request(
         session_id: parent.session_id.clone(),
         content,
         execution_origin: ExecutionOrigin::Interactive,
-        created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        created_at,
     };
     let admission =
         AgentRequestAdmissionRecord::runtime_local_control(&parent.agent_did, &parent.request_id);

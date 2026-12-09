@@ -43,6 +43,7 @@ async fn claimed_title_fixture() -> TitleFixture {
         parent.lifecycle.request(),
         RequestPurpose::TitleAudit,
         parent.lifecycle.request().content.clone(),
+        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         None,
         &parent.agent.managed_agent_signer().unwrap(),
     )

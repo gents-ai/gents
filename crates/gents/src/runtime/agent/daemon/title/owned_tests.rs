@@ -1286,6 +1286,7 @@ impl TitleFixture {
                 &parent,
                 purpose,
                 content.unwrap_or_else(|| parent.content.clone()),
+                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 (purpose == RequestPurpose::AccessReview).then(|| {
                     (written_at + chrono::Duration::seconds(60))
                         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
