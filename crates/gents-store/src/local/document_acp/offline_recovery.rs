@@ -3,6 +3,7 @@ use std::{path::Path, sync::Arc};
 use anyhow::{ensure, Context as _, Result};
 use gents_protocol::operations::p2p::AccountRecoveryReceipt;
 
+use super::host_answer::HostAnswer as _;
 use super::{role, switch, terms, AccountRecoveryProposal, Open, SharedDevice, VeraConnection};
 use crate::client_journal::paths::DesktopPaths;
 use crate::config_client::{
