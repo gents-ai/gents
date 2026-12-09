@@ -310,16 +310,28 @@ impl ActorContext {
     }
 
     async fn handle_node_info(&self) -> Vec<u8> {
+        use sha2::{Digest as _, Sha256};
+
         let self_did = self.node.node_identity_did().unwrap_or("").to_owned();
         let listen_addrs = match gents_p2p::node_access::operations(&self.node) {
             Some(p2p) => p2p.listen_addresses().await.unwrap_or_default(),
             None => Vec::new(),
         };
+        let mut hasher = Sha256::new();
+        for _ in 0..3 {
+            hasher.update(uuid::Uuid::new_v4().as_bytes());
+        }
+        let entropy_hex: String = hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         ok_json(json!({
             "ok": true,
             "pack_id": self.pack_id,
             "self_did": self_did,
             "listen_addrs": listen_addrs,
+            "entropy_hex": entropy_hex,
         }))
     }
 

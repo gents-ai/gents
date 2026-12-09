@@ -2055,3 +2055,45 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
         "{refused:#}"
     );
 }
+
+#[tokio::test]
+async fn event_source_create_refuses_protected_collections() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-event-source-protected").await;
+    let mut cfg = config(&["automation"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+
+    for collection in gents_documents::PROTECTED_DATASTORE_COLLECTIONS {
+        let payload = json!({
+            "argv": ["event-source", "create"],
+            "target_id": format!("protected-{collection}"),
+            "set": {"source_collection": collection},
+        });
+        let err = tool
+            .call(
+                payload.to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect_err(&format!(
+                "event-source create must refuse protected collection {collection}"
+            ));
+        let msg = err.to_string();
+        assert!(
+            msg.contains("protected") && msg.contains(collection),
+            "expected protected-collection refusal for {collection}, got: {msg}"
+        );
+    }
+}

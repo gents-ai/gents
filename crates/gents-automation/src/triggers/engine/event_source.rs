@@ -176,6 +176,7 @@ impl SourceSchemaCache {
         node: &EmbeddedNode,
     ) -> anyhow::Result<Vec<String>> {
         gents_store::graphql::validate_collection_identifier(collection)?;
+        gents_documents::reject_protected_collection_name(collection)?;
         let mut guard = self.by_collection.lock().await;
         if let Some(fields) = guard.get(collection) {
             return Ok(fields.clone());
@@ -198,6 +199,7 @@ impl SourceSchemaCache {
 /// before being spliced in and escaped as the string literal it fills.
 pub(crate) fn source_fields_query(collection: &str) -> anyhow::Result<String> {
     gents_store::graphql::validate_collection_identifier(collection)?;
+    gents_documents::reject_protected_collection_name(collection)?;
     Ok(format!(
         r#"query {{
             __type(name: "{}") {{
@@ -2437,5 +2439,18 @@ mod native_route_tests {
                 delivered: fields(&HandoffRoute::from_fields(&observed)),
             }
         });
+    }
+
+    #[test]
+    fn source_fields_query_refuses_protected_collections() {
+        for collection in gents_documents::PROTECTED_DATASTORE_COLLECTIONS {
+            let err = super::source_fields_query(collection)
+                .expect_err(&format!("expected {collection} to be refused"));
+            assert!(
+                err.to_string().contains("protected"),
+                "expected protected refusal for {collection}, got: {err}"
+            );
+        }
+        assert!(super::source_fields_query("FireOutcome").is_ok());
     }
 }
