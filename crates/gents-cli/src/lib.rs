@@ -10,6 +10,7 @@ use gents_service::home_state::read_init_config;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_graphql_endpoint;
 use gents_service::home_state::resolve_home_dir;
+use gents_service::keychain_wait;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -618,7 +619,10 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
         let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
         match gents_service::lifecycle::perform(&manager, &action)? {
             ServiceLifecycleReceipt::Status { service, network } => {
-                print!("{}\n{}\n", service.summary(), network.summary());
+                let wait = current_keychain_wait(&manager.config().user_home)
+                    .map(|message| format!("{message}\n"))
+                    .unwrap_or_default();
+                print!("{}\n{}\n{wait}", service.summary(), network.summary());
             }
             ServiceLifecycleReceipt::Uninstalled {
                 definition,
@@ -638,6 +642,16 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
         Ok(())
     })
     .await
+}
+
+pub(crate) fn current_keychain_wait(user_home: &Path) -> Option<String> {
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let record = keychain_wait::read(&keychain_wait::wait_file(user_home))?;
+    record
+        .is_current(now_unix, keychain_wait::process_exists)
+        .then(|| keychain_wait::message(&record))
 }
 
 fn absolutize(path: PathBuf) -> Result<PathBuf> {

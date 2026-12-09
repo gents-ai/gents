@@ -14,6 +14,7 @@ use std::io::IsTerminal as _;
 use crate::cli::args::StatusArgs;
 use crate::cli::output_format::OutputFormat;
 use crate::config_writes::ConfigAccess;
+use crate::current_keychain_wait;
 use crate::print_json;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_graphql_endpoint;
@@ -34,7 +35,14 @@ pub(crate) async fn status(args: StatusArgs) -> Result<()> {
             if gents_store::client_error::BridgeError::carried_by(&error).is_some_and(|cause| {
                 cause.code == gents_store::client_error::BridgeErrorCode::EndpointUnreachable
             }) {
-                error.context("check the runtime address or run `gents` to set up this home and start its runtime, then retry `gents status`")
+                let error = error.context("check the runtime address or run `gents` to set up this home and start its runtime, then retry `gents status`");
+                match std::env::home_dir()
+                    .as_deref()
+                    .and_then(current_keychain_wait)
+                {
+                    Some(message) => error.context(message),
+                    None => error,
+                }
             } else {
                 error
             }
