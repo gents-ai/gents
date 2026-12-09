@@ -10,6 +10,24 @@ runtime for headless hosts, are attached to each
 first run and using Gents are documented at
 [docs.gents.xyz](https://docs.gents.xyz).
 
+## Encrypted bulletin on a shared Vera home
+
+On a Vera-enabled build, create a fresh home with
+`gents init --document-acp vera --shared --vera-sealed-bulletin`. Vera commits
+the setting in genesis, and paired devices inherit it. The flag applies
+only to new homes.
+
+Use `gents utils bulletin --help` for the bulletin commands. Stop the
+local runtime before using them. On the active home, run
+`enroll-signing-key` with the account's client signer, then reopen the
+home to use the enrolled key. On a paired reader, run `stage-reader`
+without a seed file to use the protected device key. Share the reader
+public key and acceptance proof with the namespace owner.
+
+Keep the encrypted envelope until publication is confirmed so a retry
+can submit the same bytes. Use `publish --details` to obtain a certified
+branch fence and pass it to the reader's `open --after`.
+
 ## Contributing
 
 Building from source is covered in [DEVELOPMENT.md](DEVELOPMENT.md); the rules
