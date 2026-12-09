@@ -2,7 +2,10 @@
 
 use gents_store::local::document_acp::{signed_by, RelayedAddress, Standing};
 use serde::{Deserialize, Serialize};
-use vera_embedded::{AdministrativeRequest, DeviceApproval, TermCertificate, TermChange};
+use vera_embedded::{
+    AdministrativeRequest, DeviceApproval, DeviceTransportEnrollmentContext, TermCertificate,
+    TermChange,
+};
 
 use super::admission::AskKind;
 use super::Verdict;
@@ -29,12 +32,18 @@ pub enum Ask {
     VoterEnrollment {
         expires_at: u64,
     },
+    TransportEnrollment {
+        context: DeviceTransportEnrollmentContext,
+        retained: Option<[u8; 32]>,
+    },
 }
 
 impl Ask {
     pub(super) fn kind(&self) -> AskKind {
         match self {
-            Self::Standing | Self::VoterEnrollment { .. } => AskKind::Standing,
+            Self::Standing | Self::VoterEnrollment { .. } | Self::TransportEnrollment { .. } => {
+                AskKind::Standing
+            }
             Self::RefreshAddress { .. } => AskKind::RefreshAddress,
             Self::ApproveTerm { .. } => AskKind::ApproveTerm,
             Self::TakeOver { .. } => AskKind::TakeOver,
@@ -47,6 +56,7 @@ impl Ask {
     pub(super) fn names(&self, from: &str, to: &str) -> bool {
         match self {
             Self::Standing | Self::RefreshAddress { .. } | Self::VoterEnrollment { .. } => true,
+            Self::TransportEnrollment { context, .. } => hex::encode(context.device) == to,
             Self::ApproveTerm { change } => {
                 let holder = hex::encode(change.holder.as_slice());
                 holder == from || holder == to
@@ -79,6 +89,10 @@ pub enum Answer {
     TookOver,
     VoterEnrollment {
         request: Box<AdministrativeRequest>,
+    },
+    TransportEnrollment {
+        key_id: [u8; 32],
+        proof: String,
     },
     /// The device did not confirm that it took the home over and may already
     /// have switched; the sender must remain fenced and reconcile rather than

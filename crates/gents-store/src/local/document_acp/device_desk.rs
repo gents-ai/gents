@@ -787,6 +787,17 @@ pub trait DevicePeer: super::TermApprover {
         expires_at: u64,
     ) -> std::result::Result<vera_embedded::AdministrativeRequest, ApprovalError>;
 
+    /// Request proof of possession of this peer's device-local hybrid transport key.
+    async fn transport_enrollment(
+        &self,
+        _context: vera_embedded::DeviceTransportEnrollmentContext,
+        _retained: Option<[u8; 32]>,
+    ) -> std::result::Result<super::device_transport::StagedDeviceTransport, ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid transport enrollment is unavailable".into(),
+        ))
+    }
+
     /// Have the device take the home over under `certificate`, which names
     /// it.
     async fn take_over(
