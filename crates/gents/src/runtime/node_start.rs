@@ -101,6 +101,7 @@ async fn start_with_plugins(
         None
     };
     let mut composition = gents_automation::lifecycle_hooks::composition();
+    composition.attach(gents_pack::actor::PackActorCallRouter::new())?;
     let pack_router = p2p.is_some().then(gents_pack::actor::PackStreamRouter::new);
     if let Some(router) = &pack_router {
         composition.attach(router.clone())?;

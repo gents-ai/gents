@@ -1,6 +1,5 @@
+use gents_loop::provider::streaming::{RawStreamingChoice, ToolCallDeltaContent};
 use rapidhash::{HashSetExt, RapidHashSet};
-use rig::streaming::{RawStreamingChoice, ToolCallDeltaContent};
-use serde_json::Value;
 
 use super::MessagesSseState;
 
@@ -35,17 +34,8 @@ fn the_parser_keeps_the_streamed_tool_text_and_the_response_request_id() {
         (name.as_str(), internal_call_id),
         ("echo", &call.internal_call_id)
     );
-    assert_eq!(
-        call.additional_params
-            .as_ref()
-            .and_then(|params| params.get(gents_loop::rig_compat::RAW_TOOL_ARGUMENTS_PARAM))
-            .and_then(Value::as_str),
-        Some(streamed)
-    );
-    assert_eq!(
-        gents_loop::rig_compat::observed_request_id(response).as_deref(),
-        Some("req_011")
-    );
+    assert_eq!(call.raw_arguments.as_deref(), Some(streamed));
+    assert_eq!(response.request_id.as_deref(), Some("req_011"));
 }
 
 #[test]
@@ -86,8 +76,5 @@ fn the_finish_fallback_keeps_the_response_request_id() {
             _ => None,
         })
         .expect("a final response");
-    assert_eq!(
-        gents_loop::rig_compat::observed_request_id(response).as_deref(),
-        Some("req_fallback")
-    );
+    assert_eq!(response.request_id.as_deref(), Some("req_fallback"));
 }

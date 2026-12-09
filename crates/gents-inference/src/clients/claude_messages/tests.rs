@@ -2,9 +2,10 @@ use rapidhash::{HashSetExt, RapidHashSet};
 
 use bytes::Bytes;
 use futures::{FutureExt, StreamExt};
-use rig::completion::{CompletionRequest, ToolDefinition};
-use rig::http_client;
-use rig::streaming::{RawStreamingChoice, ToolCallDeltaContent};
+use gents_loop::provider::completion::CompletionRequest;
+use gents_loop::provider::http as http_client;
+use gents_loop::provider::streaming::{RawStreamingChoice, ToolCallDeltaContent};
+use gents_loop::tool::ToolDefinition;
 use serde_json::{json, Value};
 
 use super::*;
@@ -93,12 +94,13 @@ fn request_from_native(
     history: Vec<Message>,
     tools: Vec<ToolDefinition>,
 ) -> CompletionRequest {
-    let rig_history = crate::llm::rig_compat::to_rig_messages(&history);
+    let history = preamble
+        .map(Message::system)
+        .into_iter()
+        .chain(history)
+        .collect();
     CompletionRequest {
-        model: None,
-        preamble: preamble.map(str::to_string),
-        chat_history: rig::OneOrMany::many(rig_history).expect("at least one row"),
-        documents: Vec::new(),
+        chat_history: history,
         tools,
         temperature: None,
         max_tokens: Some(128),
@@ -138,9 +140,9 @@ fn messages_body_includes_gents_tools_and_system() {
 
 #[test]
 fn messages_body_system_is_identity_only_without_preamble() {
-    for preamble in [None, Some(String::new()), Some("   ".to_string())] {
-        let mut request = echo_request();
-        request.preamble = preamble;
+    for preamble in [None, Some(""), Some("   ")] {
+        let request =
+            request_from_native(preamble, vec![Message::user("use echo")], vec![echo_tool()]);
         let body = build_messages_body("claude-sonnet-5", &request).unwrap();
         let system = body["system"].as_array().expect("system array");
         assert_eq!(system.len(), 2, "{body}");
@@ -603,7 +605,7 @@ async fn chunk_boundaries_do_not_change_the_event_sequence() {
             .chunks(chunk_len)
             .map(|c| Ok(Bytes::copy_from_slice(c)))
             .collect();
-        let body: http_client::sse::BoxedStream = Box::pin(futures::stream::iter(chunks));
+        let body: http_client::BoxedStream = Box::pin(futures::stream::iter(chunks));
         let events: Vec<String> = stream_sse_body(body, MessagesSseState::new(surface.clone()))
             .map(|e| event_key(&e.expect("event")))
             .collect()
@@ -624,16 +626,13 @@ async fn split_multibyte_sse_signature_retains_exact_utf8() {
         .chunks(1)
         .map(|chunk| Ok(Bytes::copy_from_slice(chunk)))
         .collect::<Vec<Result<Bytes, http_client::Error>>>();
-    let body: http_client::sse::BoxedStream = Box::pin(futures::stream::iter(chunks));
-    let events = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        stream_sse_body(body, MessagesSseState::new(RapidHashSet::new())).collect::<Vec<_>>(),
-    )
-    .await
-    .expect("bounded SSE decode");
+    let body: http_client::BoxedStream = Box::pin(futures::stream::iter(chunks));
+    let events = stream_sse_body(body, MessagesSseState::new(RapidHashSet::new()))
+        .collect::<Vec<_>>()
+        .await;
     assert!(events.iter().any(|event| match event {
         Ok(RawStreamingChoice::Reasoning { content, .. }) => matches!(
-            crate::llm::rig_compat::from_rig_reasoning_part(content),
+            content.clone(),
             ReasoningContent::Text { signature: Some(signature), .. } if signature == "署名"
         ),
         _ => false,
@@ -645,14 +644,11 @@ async fn split_multibyte_sse_signature_retains_exact_utf8() {
 async fn malformed_utf8_fails_after_prior_valid_sse_events() {
     let mut bytes = sse_fixture_text("prior").into_bytes();
     bytes.extend_from_slice(b"data: \xff\n\n");
-    let body: http_client::sse::BoxedStream =
+    let body: http_client::BoxedStream =
         Box::pin(futures::stream::once(async { Ok(Bytes::from(bytes)) }));
-    let events = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        stream_sse_body(body, MessagesSseState::new(RapidHashSet::new())).collect::<Vec<_>>(),
-    )
-    .await
-    .expect("bounded SSE decode");
+    let events = stream_sse_body(body, MessagesSseState::new(RapidHashSet::new()))
+        .collect::<Vec<_>>()
+        .await;
     assert!(events
         .iter()
         .any(|event| matches!(event, Ok(RawStreamingChoice::Message(text)) if text == "prior")));
@@ -666,9 +662,33 @@ async fn malformed_utf8_fails_after_prior_valid_sse_events() {
 }
 
 #[tokio::test]
+async fn the_stream_ends_at_message_stop_without_awaiting_the_rest_of_the_body() {
+    let mut sse = sse_fixture_text("done");
+    sse.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+    let sent: Result<Bytes, http_client::Error> = Ok(Bytes::from(sse));
+    let body: http_client::BoxedStream =
+        Box::pin(futures::stream::iter([sent]).chain(futures::stream::pending()));
+    let events: Vec<_> = stream_sse_body(body, MessagesSseState::new(RapidHashSet::new()))
+        .collect()
+        .await;
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, Ok(RawStreamingChoice::Message(text)) if text == "done")));
+    assert!(matches!(
+        events.last(),
+        Some(Ok(RawStreamingChoice::FinalResponse(_)))
+    ));
+    let finals = events
+        .iter()
+        .filter(|event| matches!(event, Ok(RawStreamingChoice::FinalResponse(_))))
+        .count();
+    assert_eq!(finals, 1);
+}
+
+#[tokio::test]
 async fn first_text_event_is_observable_before_the_body_is_exhausted() {
     let (tx, rx) = futures::channel::mpsc::unbounded::<Result<Bytes, http_client::Error>>();
-    let body: http_client::sse::BoxedStream = Box::pin(rx);
+    let body: http_client::BoxedStream = Box::pin(rx);
     let mut events = Box::pin(stream_sse_body(
         body,
         MessagesSseState::new(RapidHashSet::new()),
@@ -736,7 +756,7 @@ async fn cancellation_drains_received_signature_without_polling_provider_again()
         let mut first = Some(Bytes::from_static(
             b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"partial-sig\"}}\n\n",
         ));
-        let body: http_client::sse::BoxedStream =
+        let body: http_client::BoxedStream =
             Box::pin(futures::stream::poll_fn(move |_| {
                 body_polls.fetch_add(1, Ordering::SeqCst);
                 match first.take() {
@@ -818,16 +838,14 @@ fn claude_sse_dispatch_cases_drive_the_stream_state() {
                 text: Some(reasoning.clone()),
                 ..base("reasoning_delta")
             },
-            RawStreamingChoice::Reasoning { content, .. } => {
-                match crate::llm::rig_compat::from_rig_reasoning_part(content) {
-                    ReasoningContent::Text { text, signature } => sse::SseEmitted {
-                        text: Some(text),
-                        signature,
-                        ..base("reasoning")
-                    },
-                    other => panic!("unmodeled reasoning {other:?}"),
-                }
-            }
+            RawStreamingChoice::Reasoning { content, .. } => match content.clone() {
+                ReasoningContent::Text { text, signature } => sse::SseEmitted {
+                    text: Some(text),
+                    signature,
+                    ..base("reasoning")
+                },
+                other => panic!("unmodeled reasoning {other:?}"),
+            },
             RawStreamingChoice::ToolCall(call) => sse::SseEmitted {
                 id: Some(tool_number(&call.id)),
                 name: Some(call.name.clone()),
@@ -878,7 +896,7 @@ fn claude_sse_dispatch_cases_drive_the_stream_state() {
     }
 
     fn failure(error: &MessagesParseError) -> String {
-        // Rig carries these failures to the loop only as text, so each modeled
+        // These failures reach the loop only as text, so each modeled
         // cause must also be the one the loop's classifier reads from it.
         let report = gents_loop::error::ProviderReport::classify_failure_text(&error.to_string());
         let fail_closed_tool_use = || {
@@ -1036,9 +1054,7 @@ fn claude_wire_start_cases_drive_native_parser() {
                         let RawStreamingChoice::Reasoning { content, .. } = event else {
                             return None;
                         };
-                        let ReasoningContent::Text { text, signature } =
-                            crate::llm::rig_compat::from_rig_reasoning_part(content)
-                        else {
+                        let ReasoningContent::Text { text, signature } = content.clone() else {
                             panic!("modeled text reasoning")
                         };
                         Some(family::StartBlock {
@@ -1114,8 +1130,8 @@ async fn transport_429_usage_cap_reports_reset_time() {
     .await
     .err()
     .expect("429");
-    let classified = crate::llm::rig_compat::classify_completion_error(
-        &rig::agent::StreamingError::Completion(err),
+    let classified = gents_loop::provider::error::classify_completion_error(
+        &gents_loop::provider::error::StreamingError::Completion(err),
     )
     .error;
     assert!(!classified.is_retryable());
@@ -1481,7 +1497,7 @@ fn structured_output_schema_is_sent_next_to_the_reasoning_effort() {
         "properties": {"goal": {"type": "string"}},
         "required": ["goal"],
     });
-    request.output_schema = Some(schema.clone());
+    request.output_schema = Some(schema.as_value().clone());
     let body = build_messages_body("claude-sonnet-5", &request).unwrap();
     assert_eq!(body["output_config"]["effort"], "high");
     assert_eq!(
@@ -1493,7 +1509,7 @@ fn structured_output_schema_is_sent_next_to_the_reasoning_effort() {
 #[test]
 fn an_unsendable_structured_output_schema_is_an_error_not_a_dropped_field() {
     let mut request = echo_request();
-    request.output_schema = Some(schemars::Schema::from(true));
+    request.output_schema = Some(json!(true));
     let error = build_messages_body("claude-sonnet-5", &request)
         .expect_err("a non-object schema cannot be sent as output_config.format");
     assert!(

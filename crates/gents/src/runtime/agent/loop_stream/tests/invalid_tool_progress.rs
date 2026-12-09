@@ -25,13 +25,13 @@ async fn invalid_tool_progress_composition_drives_owned_loop() {
                 };
                 vec![
                     invalid_progress_call(index, fixture),
-                    RawStreamingChoice::FinalResponse(()),
+                    RawStreamingChoice::FinalResponse(Default::default()),
                 ]
             })
             .collect::<Vec<_>>();
         turns.push(vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]);
         let model = scripted(turns);
         let mut config = owned_config_for(64, &lifecycle);

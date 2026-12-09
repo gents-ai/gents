@@ -224,6 +224,7 @@ async fn trial_projection(
 ) -> Result<(NodeProjection, gents_pack::plugin::store::StoreGuard)> {
     let (plugins, guard) = crate::runtime::node_start::installed_plugins(home).await?;
     let mut composition = gents_automation::lifecycle_hooks::composition();
+    composition.attach(gents_pack::actor::PackActorCallRouter::new())?;
     if let Some(router) = pack_router {
         composition.attach(router)?;
     }

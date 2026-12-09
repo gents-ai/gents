@@ -7,16 +7,16 @@ use gents_automation::test_support::loop_stream::*;
 use gents_inference::llm::message::{Message, ToolResultContent};
 use gents_inference::llm::ToolCallHookAction;
 use gents_loop::loop_stream::*;
+use gents_loop::provider::streaming::{RawStreamingChoice, RawStreamingToolCall};
 use gents_loop::tool::ToolDyn;
 use gents_toolcalls::call::hook::fixtures::*;
-use rig::streaming::{RawStreamingChoice, RawStreamingToolCall};
 use std::sync::Arc;
 #[tokio::test]
 async fn other_provider_loop_has_no_codex_affinity() {
     let (_db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let model = scripted([vec![
         RawStreamingChoice::Message("done".into()),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]])
     .observed(Arc::new(|_, call| {
         assert!(call.routing_affinity.is_none());
@@ -58,7 +58,7 @@ async fn invalid_tool_budget_closes_eighth_result_and_cancels_accepted_ninth() {
         if batched {
             chunks.push(invalid_progress_call(8, "success"));
         }
-        chunks.push(RawStreamingChoice::FinalResponse(()));
+        chunks.push(RawStreamingChoice::FinalResponse(Default::default()));
         let model = scripted([chunks]);
         let stream = run_loop_stream(
             model.clone(),
@@ -149,13 +149,13 @@ async fn malformed_bash_feedback_reaches_next_request_and_corrected_argv_succeed
                     "bash".into(),
                     args,
                 )),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ]
         })
         .collect::<Vec<_>>();
     turns.push(vec![
         RawStreamingChoice::Message("reviewed".into()),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]);
     let model = scripted(turns);
     let tools = gents_tools::native::ToolSet::builder()
@@ -183,14 +183,7 @@ async fn malformed_bash_feedback_reaches_next_request_and_corrected_argv_succeed
     assert!(collected.error.is_none(), "{:?}", collected.error);
     let requests = model.requests();
     assert_eq!(requests.len(), 3);
-    let feedback = serde_json::to_string(
-        &requests[1]
-            .chat_history
-            .iter()
-            .map(gents_inference::llm::rig_compat::from_rig_message)
-            .collect::<Vec<_>>(),
-    )
-    .unwrap();
+    let feedback = serde_json::to_string(&requests[1].chat_history).unwrap();
     assert!(
         feedback.contains("bash-format-0"),
         "feedback must match the first call ID"
@@ -199,14 +192,7 @@ async fn malformed_bash_feedback_reaches_next_request_and_corrected_argv_succeed
         feedback.contains("executable") && feedback.contains("args"),
         "{feedback}"
     );
-    let corrected = serde_json::to_string(
-        &requests[2]
-            .chat_history
-            .iter()
-            .map(gents_inference::llm::rig_compat::from_rig_message)
-            .collect::<Vec<_>>(),
-    )
-    .unwrap();
+    let corrected = serde_json::to_string(&requests[2].chat_history).unwrap();
     assert!(
         corrected.contains("visible-proof.txt"),
         "successful corrected result must reach provider: {corrected}"
@@ -259,13 +245,13 @@ async fn empty_bash_arguments_exhaust_owned_loop_without_side_effects() {
                         "bash".into(),
                         arguments.clone(),
                     )),
-                    RawStreamingChoice::FinalResponse(()),
+                    RawStreamingChoice::FinalResponse(Default::default()),
                 ]
             })
             .collect::<Vec<_>>();
         turns.push(vec![
             RawStreamingChoice::Message("unreached".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]);
         let model = scripted(turns);
         let tools = gents_tools::native::ToolSet::builder()
@@ -337,13 +323,13 @@ async fn repeated_identical_bash_failure_stops_the_loop() {
                     "bash".into(),
                     serde_json::json!({"command":"ls","args":["missing-dir"]}),
                 )),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ]
         })
         .collect::<Vec<_>>();
     turns.push(vec![
         RawStreamingChoice::Message("unreached".into()),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]);
     let model = scripted(turns);
     let tools = gents_tools::native::ToolSet::builder()
@@ -396,13 +382,13 @@ async fn repeated_failures_are_identified_as_the_lean_model_derives_them() {
                         "envelope_shaped".into(),
                         serde_json::json!({}),
                     )),
-                    RawStreamingChoice::FinalResponse(()),
+                    RawStreamingChoice::FinalResponse(Default::default()),
                 ]
             })
             .collect::<Vec<_>>();
         turns.push(vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]);
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let stream = run_loop_stream(
@@ -477,11 +463,11 @@ async fn corrupt_589_tool_args_salvage_runs_and_history_stays_object_shaped() {
                 "describe_tool".to_string(),
                 poison,
             )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("done".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(DescribeTool {
@@ -529,11 +515,11 @@ async fn nonobject_tool_args_never_reach_durable_history_or_provider() {
                 "describe_tool".to_string(),
                 serde_json::json!([]),
             )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("ok".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(DescribeTool {
@@ -604,11 +590,11 @@ async fn unavailable_goal_attribution_stops_the_provider_before_another_turn() {
                 gents_protocol::goal_names::GOAL_TOOL_NAME.into(),
                 serde_json::json!({"argv":["get"]}),
             )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("repeat the failed status".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let stream = run_loop_stream(
@@ -794,13 +780,13 @@ async fn threaded_assistant_turns_carry_ids_as_the_lean_model_threads_them() {
                     "echo".to_string(),
                     serde_json::json!({}),
                 )));
-                chunks.push(RawStreamingChoice::FinalResponse(()));
+                chunks.push(RawStreamingChoice::FinalResponse(Default::default()));
                 chunks
             })
             .collect::<Vec<_>>();
         turns.push(vec![
             RawStreamingChoice::Message("done".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]);
         let model = scripted(turns);
         let stream = run_loop_stream(

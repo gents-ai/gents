@@ -1,8 +1,7 @@
-use rig::client::CompletionClient;
-use rig::completion::{CompletionModel, ToolDefinition};
-use rig::OneOrMany;
+use gents_loop::provider::ProviderClient;
+use gents_loop::tool::ToolDefinition;
 
-use crate::llm::rig_compat::model::LiftedModel;
+use gents_loop::test_support::collect_stream::collect_stream;
 
 use super::*;
 use crate::auth::credential::test_support::{seed_credential, test_node};
@@ -13,12 +12,13 @@ fn request_from_native(
     history: Vec<Message>,
     tools: Vec<ToolDefinition>,
 ) -> CompletionRequest {
-    let rig_history = crate::llm::rig_compat::to_rig_messages(&history);
+    let history = preamble
+        .map(Message::system)
+        .into_iter()
+        .chain(history)
+        .collect();
     CompletionRequest {
-        model: None,
-        preamble: preamble.map(str::to_string),
-        chat_history: OneOrMany::many(rig_history).expect("at least one row"),
-        documents: Vec::new(),
+        chat_history: history,
         tools,
         temperature: None,
         max_tokens: Some(128),
@@ -59,22 +59,21 @@ async fn fixture_stream_maps_tool_use_without_touching_the_bearer() {
         ),
     ]);
     let client = test_client();
-    let model = client.clone().lifted().completion_model("claude-sonnet-5");
-    let mut stream = model.stream(echo_tool_request()).await.expect("stream");
-    use rig::streaming::StreamedAssistantContent;
+    let model = client.completion_model("claude-sonnet-5");
+    let mut stream = model
+        .stream(&echo_tool_request(), &Default::default())
+        .await
+        .expect("stream");
+    use gents_loop::provider::streaming::RawStreamingChoice;
     let mut calls = Vec::new();
     let mut usage = None;
     while let Some(item) = stream.next().await {
         match item.expect("chunk") {
-            StreamedAssistantContent::ToolCall { tool_call, .. } => {
-                calls.push((
-                    tool_call.id,
-                    tool_call.function.name,
-                    tool_call.function.arguments,
-                ));
+            RawStreamingChoice::ToolCall(call) => {
+                calls.push((call.id, call.name, call.arguments));
             }
-            StreamedAssistantContent::ToolCallDelta { .. } => {}
-            StreamedAssistantContent::Final(final_response) => {
+            RawStreamingChoice::ToolCallDelta { .. } => {}
+            RawStreamingChoice::FinalResponse(final_response) => {
                 usage = final_response.usage;
                 break;
             }
@@ -104,17 +103,11 @@ async fn messages_http_fixture_streams_text_turn_on_empty_surface() {
     crate::clients::claude_messages::install_messages_sse_fixtures(vec![
         crate::clients::claude_messages::sse_fixture_final_text("pong"),
     ]);
-    let model = test_client().lifted().completion_model("claude-sonnet-5");
-    let response = model.completion(ping_request()).await.expect("text turn");
-    let text = response
-        .choice
-        .iter()
-        .filter_map(|content| match content {
-            rig::completion::AssistantContent::Text(text) => Some(text.text.clone()),
-            _ => None,
-        })
-        .collect::<String>();
-    assert_eq!(text, "pong");
+    let model = test_client().completion_model("claude-sonnet-5");
+    let response = collect_stream(&model, &ping_request(), &Default::default())
+        .await
+        .expect("text turn");
+    assert_eq!(response.text, "pong");
 }
 
 #[tokio::test]
@@ -122,9 +115,8 @@ async fn live_path_without_fixture_asks_the_bearer_and_fails_closed_on_bearer_er
     let _guard = crate::clients::claude_messages::lock_fixtures_for_test().await;
     let client =
         ClaudeSubscriptionClient::with_bearer(Arc::new(StaticBearer::failing("no credential")));
-    let model = client.clone().lifted().completion_model("claude-sonnet-5");
-    let err = model
-        .completion(ping_request())
+    let model = client.completion_model("claude-sonnet-5");
+    let err = collect_stream(&model, &ping_request(), &Default::default())
         .await
         .expect_err("bearer error");
     assert!(
@@ -143,14 +135,12 @@ async fn fixture_queue_serves_one_body_per_call_then_asks_the_bearer() {
     ]);
     let client =
         ClaudeSubscriptionClient::with_bearer(Arc::new(StaticBearer::failing("no credential")));
-    let model = client.clone().lifted().completion_model("claude-sonnet-5");
-    model
-        .completion(ping_request())
+    let model = client.completion_model("claude-sonnet-5");
+    collect_stream(&model, &ping_request(), &Default::default())
         .await
         .expect("first call served");
     assert_eq!(client.accounts[0].bearer.bearer_calls(), 0);
-    let err = model
-        .completion(ping_request())
+    let err = collect_stream(&model, &ping_request(), &Default::default())
         .await
         .expect_err("queue drained → live bearer read");
     assert!(
@@ -411,7 +401,7 @@ mod pool_client {
     ) -> (
         Arc<UsageCache>,
         ClaudeSubscriptionClient<StaticBearer>,
-        LiftedModel<ClaudeSubscriptionModel<StaticBearer>>,
+        ClaudeSubscriptionModel<StaticBearer>,
     ) {
         let cache = Arc::new(UsageCache::default());
         let node = test_node().await;
@@ -443,7 +433,7 @@ mod pool_client {
             }),
             route: ClaudeRoute::first_party(crate::clients::claude_messages::MESSAGES_URI),
         };
-        let model = client.clone().lifted().completion_model("claude-sonnet-5");
+        let model = client.completion_model("claude-sonnet-5");
         (cache, client, model)
     }
 
@@ -476,14 +466,14 @@ mod pool_client {
         )
         .await;
         let (cache, _client, model) = pool_model(&["id-a", "id-b"]).await;
-        let rotation = model.0.rotation.as_ref().expect("rotation");
+        let rotation = model.rotation.as_ref().expect("rotation");
         let err = open_rotated(
             &Default::default(),
             &ClaudeRoute::first_party(&url),
             "claude-sonnet-5",
             &session_request("s"),
             RapidHashSet::new(),
-            &model.0.accounts,
+            &model.accounts,
             rotation,
         )
         .await
@@ -492,8 +482,8 @@ mod pool_client {
         let text = err.to_string();
         assert!(text.contains("account-rotated"), "{text}");
         assert!(text.contains("usage-exhausted"), "{text}");
-        let failure = crate::llm::rig_compat::classify_completion_error(
-            &rig::agent::StreamingError::Completion(err),
+        let failure = gents_loop::provider::error::classify_completion_error(
+            &gents_loop::provider::error::StreamingError::Completion(err),
         );
         assert!(failure.report.account_limited);
         assert_eq!(
@@ -514,21 +504,21 @@ mod pool_client {
         cache
             .claude_accounts()
             .reject(&"id-b".to_string(), now, 4_102_448_400);
-        let rotation = model.0.rotation.as_ref().expect("rotation");
+        let rotation = model.rotation.as_ref().expect("rotation");
         let err = open_rotated(
             &Default::default(),
             &ClaudeRoute::first_party("http://127.0.0.1:1"),
             "claude-sonnet-5",
             &ping_request(),
             RapidHashSet::new(),
-            &model.0.accounts,
+            &model.accounts,
             rotation,
         )
         .await
         .err()
         .expect("exhausted");
-        let failure = crate::llm::rig_compat::classify_completion_error(
-            &rig::agent::StreamingError::Completion(err),
+        let failure = gents_loop::provider::error::classify_completion_error(
+            &gents_loop::provider::error::StreamingError::Completion(err),
         );
         assert!(!failure.report.account_limited);
         match failure.error {
@@ -548,8 +538,12 @@ mod pool_client {
             crate::clients::claude_messages::sse_fixture_final_text("two"),
         ]);
         let (cache, _client, model) = pool_model(&["id-a", "id-b"]).await;
-        model.completion(session_request("s1")).await.expect("s1");
-        model.completion(session_request("s2")).await.expect("s2");
+        collect_stream(&model, &session_request("s1"), &Default::default())
+            .await
+            .expect("s1");
+        collect_stream(&model, &session_request("s2"), &Default::default())
+            .await
+            .expect("s2");
         let ids: Vec<String> = vec!["id-a".into(), "id-b".into()];
         assert_eq!(choose(&cache, &ids, "s1").as_deref(), Some("id-a"));
         assert_eq!(choose(&cache, &ids, "s2").as_deref(), Some("id-b"));

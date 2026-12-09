@@ -147,12 +147,14 @@ async fn revoked_user_is_refused_by_the_served_runtime() {
     let read = access.execute("{ Node { _docID } }").await.unwrap_err();
     assert!(read.is_permission_denied(), "{read}");
     assert!(access.subscribe(subscription).await.is_err());
-    assert!(
-        tokio::time::timeout(Duration::from_secs(2), open.recv())
-            .await
-            .is_err(),
-        "the existing stream stays silent after revocation"
-    );
+    match tokio::time::timeout(Duration::from_secs(2), open.recv()).await {
+        Err(_) | Ok(Ok(None)) => {}
+        Ok(Err(error)) => assert!(
+            error.is_permission_denied(),
+            "the existing stream ended for a non-access reason: {error}"
+        ),
+        Ok(Ok(Some(row))) => panic!("the existing stream delivered a row after revocation: {row}"),
+    }
     let hidden =
         gents_observe::client_projection::query::load_node_snapshot_on(&access, home.node_did())
             .await

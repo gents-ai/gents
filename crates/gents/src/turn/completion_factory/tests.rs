@@ -60,9 +60,7 @@ fn openrouter_additional_params_require_parameters() {
 
     assert_eq!(
         value,
-        rig::providers::openrouter::ProviderPreferences::new()
-            .require_parameters(true)
-            .to_json()
+        serde_json::json!({ "provider": { "require_parameters": true } })
     );
 }
 
@@ -88,11 +86,11 @@ fn generated_responses_storage_cases_drive_loop_config() {
             0,
             CaptureScopeKind::Inference,
         );
-        let request = rig::completion::CompletionRequest {
-            model: None,
-            preamble: config.preamble.clone(),
-            chat_history: rig::one_or_many::OneOrMany::one(rig::completion::Message::user("hi")),
-            documents: Vec::new(),
+        let request = gents_loop::provider::completion::CompletionRequest {
+            chat_history: vec![
+                gents_protocol::message::Message::system("preamble"),
+                gents_protocol::message::Message::user("hi"),
+            ],
             tools: Vec::new(),
             temperature: None,
             max_tokens: None,
@@ -141,11 +139,11 @@ fn generated_responses_effort_cases_drive_loop_config() {
             0,
             CaptureScopeKind::Inference,
         );
-        let request = rig::completion::CompletionRequest {
-            model: None,
-            preamble: config.preamble.clone(),
-            chat_history: rig::one_or_many::OneOrMany::one(rig::completion::Message::user("hi")),
-            documents: Vec::new(),
+        let request = gents_loop::provider::completion::CompletionRequest {
+            chat_history: vec![
+                gents_protocol::message::Message::system("preamble"),
+                gents_protocol::message::Message::user("hi"),
+            ],
             tools: Vec::new(),
             temperature: None,
             max_tokens: None,
@@ -533,13 +531,8 @@ async fn every_loop_config_arms_the_capture_scope_it_was_built_for() {
                 &call,
                 0,
                 0,
-                rig::completion::CompletionRequest {
-                    model: None,
-                    preamble: None,
-                    chat_history: rig::one_or_many::OneOrMany::one(rig::completion::Message::user(
-                        "hi",
-                    )),
-                    documents: Vec::new(),
+                gents_loop::provider::completion::CompletionRequest {
+                    chat_history: vec![gents_protocol::message::Message::user("hi")],
                     tools: Vec::new(),
                     temperature: None,
                     max_tokens: None,
@@ -582,11 +575,11 @@ fn service_tier_loop_config_follows_the_lean_model() {
         agent.openai_wire_api = wire;
         agent.service_tier = tier;
         let config = loop_config(&agent, "preamble".into(), 0, CaptureScopeKind::Inference);
-        let request = rig::completion::CompletionRequest {
-            model: None,
-            preamble: config.preamble.clone(),
-            chat_history: rig::one_or_many::OneOrMany::one(rig::completion::Message::user("hi")),
-            documents: Vec::new(),
+        let request = gents_loop::provider::completion::CompletionRequest {
+            chat_history: vec![
+                gents_protocol::message::Message::system("preamble"),
+                gents_protocol::message::Message::user("hi"),
+            ],
             tools: Vec::new(),
             temperature: None,
             max_tokens: None,

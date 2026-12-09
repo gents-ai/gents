@@ -63,8 +63,9 @@ impl gents_loop::tool::Tool for LoadSkillTool {
     async fn definition(&self, _prompt: String) -> gents_loop::tool::ToolDefinition {
         gents_loop::tool::ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Load a skill's instructions by name or skill_id and follow them. Load \
-                the catalog entry matching the task before acting or reading tool help."
+            description: "Load a skill's instructions by name or skill_id. Load a matching skill \
+                when entering an unfamiliar platform area or authoring/debugging a resource you \
+                have not loaded this session; use tool help for current arguments."
                 .to_string(),
             parameters: serde_json::json!({
                 "type": "object",

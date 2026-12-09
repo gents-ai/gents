@@ -100,14 +100,17 @@ class HostileFiles(unittest.TestCase):
 
 
 class HostileRun(unittest.TestCase):
+    """A run whose run.json names the suites directory every run shares."""
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(directory.cleanup)
         self.run_dir = pathlib.Path(directory.name) / "run"
         write(self.run_dir / "targets" / "replica-a.json", TARGET)
-        source = self.run_dir / "source"
-        write(source / "scripts/evals/matrix.json", {"default": ["s1"]})
-        fixtures = source / orchestrate.FIXTURES
+        self.fixtures = self.run_dir.parent.resolve() / "suites-checkout"
+        self.matrix = self.fixtures / "matrix.json"
+        write(self.matrix, {"default": ["s1"]})
+        fixtures = self.fixtures
         for suite in ("s1", "s2"):
             write(fixtures / f"ladder/{suite}/suite.json", {"id": suite, "title": suite, "coverage": []})
             write(fixtures / f"ladder/{suite}/pack_config.json",
@@ -117,12 +120,291 @@ class HostileRun(unittest.TestCase):
                        "suites": ["s1"], "cases": [], "splits": ["train"],
                        "trials": 1, "per_replica": 1, "per_trial": 1, "cpuset_pool": "off", "seed_base": 1000,
                        "command_execution": "unrestricted", "replicas": ["replica-a"],
-                       "limits": {"cpus": "4", "memory": "8g", "pids": 4096, "disk": "1m", "trial_secs": 60}}
+                       "limits": {"cpus": "4", "memory": "8g", "pids": 4096, "disk": "1m", "trial_secs": 60},
+                       "suites_dir": str(self.fixtures), "suites_commit": None}
         write(self.run_dir / "run.json", self.config)
+
+    def started(self, run):
+        slots, suites = run.plan()
+        with patch.object(run, "docker", return_value=""), patch.object(orchestrate.subprocess, "run") as docker:
+            docker.side_effect = [subprocess.CalledProcessError(125, "docker run"), None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.run_slot(slots[0], run.replicas[0], Mock(), suites["s1"], None)
+        return docker.call_args_list[0].args[0], suites
+
+    def test_a_trial_mounts_only_its_filtered_suite_and_the_suites_directory_is_left_as_it_was(self):
+        write(self.fixtures / "ladder/s1/cases/held.json", {"case_id": "held", "split": "held_out"})
+        before = {path: path.read_bytes() for path in self.fixtures.rglob("*") if path.is_file()}
+        start, suites = self.started(orchestrate.Run(self.run_dir))
+        mounts = [start[index + 1] for index, argument in enumerate(start) if argument == "--mount"]
+        view = suites["s1"]["view"]
+        self.assertIn(f"type=bind,src={view},dst={orchestrate.SUITES_MOUNT},readonly", mounts)
+        self.assertEqual(view, self.run_dir.resolve() / "views/s1")
+        self.assertFalse((view / "ladder/s1/cases/held.json").exists())
+        self.assertFalse(any(f"src={self.fixtures}" in mount for mount in mounts))
+        self.assertEqual(sum(mount.endswith(",readonly") for mount in mounts), len(mounts))
+        self.assertIn(f"{orchestrate.registry.SUITES_DIR}={orchestrate.SUITES_MOUNT}", start)
+        self.assertEqual({path: path.read_bytes() for path in self.fixtures.rglob("*") if path.is_file()}, before)
+
+    def test_the_image_and_its_release_check_have_the_suite_mount_point(self):
+        evals = pathlib.Path(__file__).resolve().parents[1]
+        for path in (evals / "container/Dockerfile", evals.parents[1] / ".github/workflows/release-container.yml"):
+            self.assertRegex(path.read_text(), rf"(?m)[ \t]{orchestrate.SUITES_MOUNT}([ \t;\\)]|$)", path.name)
+        entrypoint = (evals / "container/entrypoint.sh").read_text()
+        self.assertIn(orchestrate.registry.SUITES_DIR, entrypoint)
+
+    def test_a_run_that_names_no_suites_directory_is_refused(self):
+        config = self.config.copy()
+        config.pop("suites_dir")
+        write(self.run_dir / "run.json", config)
+        with self.assertRaisesRegex(ValueError, "suites_dir None must be an absolute path"):
+            orchestrate.Run(self.run_dir)
+
+    def resumed(self):
+        """The slots a first `run` plans, and the Run a later `run` of the same directory makes."""
+        write(self.fixtures / "ladder/s1/vectors/s1-case.json", {"expected": "answer"})
+        slots, suites = orchestrate.Run(self.run_dir).plan()
+        self.assertEqual(slots, ["s1.s1-case.t0"])
+        stamp = json.loads((self.run_dir / "stamps/s1.json").read_text())
+        self.assertEqual(sorted(stamp), ["inputs_sha256", "source", "splits", "suites_commit", "view_sha256"])
+        return slots, suites["s1"]["view"], orchestrate.Run(self.run_dir)
+
+    def refused(self, run, *named):
+        with patch.object(run, "run_slot") as run_slot, self.assertRaises(SystemExit) as refusal:
+            run.plan()
+        for part in ("start a new run directory", *named):
+            self.assertIn(part, str(refusal.exception))
+        run_slot.assert_not_called()
+        self.assertEqual(sorted(path.name for path in (self.run_dir / "slots").iterdir()), ["s1.s1-case.t0"])
+
+    def finish(self, slot_id):
+        write(self.run_dir / "slots" / slot_id / "state.json", {"state": "done", "attempt": 1})
+
+    def test_a_resumed_run_plans_from_its_view_of_unchanged_suites(self):
+        slots, view, run = self.resumed()
+        write(self.fixtures / "ladder/s1/vectors/s1-case.json", {"expected": "another answer"})
+        write(self.fixtures / "ladder/s1/cases/held.json", {"case_id": "held", "split": "held_out"})
+        write(self.fixtures / "ladder/s2/cases/a.json", {"case_id": "s2-other", "split": "train"})
+        with patch.object(run, "stage", wraps=run.stage) as stage:
+            self.assertEqual(run.plan()[0], slots)
+            stage.assert_not_called()
+        self.finish(slots[0])
+        self.assertEqual(orchestrate.Run(self.run_dir).plan()[0], slots)
+
+    def test_a_resumed_run_is_refused_when_its_staged_view_was_changed(self):
+        for finished in (False, True):
+            for change in (lambda view: write(view / "ladder/s1/cases/a.json", {"case_id": "frozen", "split": "train"}),
+                           lambda view: write(view / "ladder/s1/vectors/s1-case.json", {"expected": "answer"}),
+                           lambda view: (view / "ladder/s1/suite.json").unlink()):
+                with self.subTest(finished=finished, change=change):
+                    for name in ("views", "stamps", "slots", "plan.json"):
+                        path = self.run_dir / name
+                        path.unlink() if path.is_file() else orchestrate.shutil.rmtree(path, ignore_errors=True)
+                    slots, view, run = self.resumed()
+                    if finished:
+                        self.finish(slots[0])
+                    made = json.loads((self.run_dir / "stamps/s1.json").read_text())["view_sha256"]
+                    change(view)
+                    self.refused(run, "suite s1", f"staged a view with sha256 {made}")
+
+    def test_a_run_with_finished_slots_never_makes_a_missing_view_stamp_or_plan_again(self):
+        for lose in (lambda: (self.run_dir / "stamps/s1.json").unlink(),
+                     lambda: orchestrate.shutil.rmtree(self.run_dir / "views/s1"),
+                     lambda: (self.run_dir / "plan.json").unlink(),
+                     lambda: write(self.run_dir / "plan.json", {"suites_commit": None, "slots": {}})):
+            with self.subTest(lose=lose):
+                for name in ("views", "stamps", "slots", "plan.json"):
+                    path = self.run_dir / name
+                    path.unlink() if path.is_file() else orchestrate.shutil.rmtree(path, ignore_errors=True)
+                slots, _, run = self.resumed()
+                lose()
+                with patch.object(run, "stage", wraps=run.stage) as stage:
+                    self.assertEqual(run.plan()[0], slots, "an unstarted run stages and plans again")
+                self.finish(slots[0])
+                lose()
+                with patch.object(run, "stage", wraps=run.stage) as stage:
+                    self.refused(run, "has finished slots")
+                    stage.assert_not_called()
+
+    def test_the_slot_plan_is_kept_and_a_finished_run_resumes_only_that_plan(self):
+        slots, _, run = self.resumed()
+        plan = json.loads((self.run_dir / "plan.json").read_text())
+        self.assertEqual(plan, {"suites_commit": None, "slots": {
+            "s1.s1-case.t0": {"suite": "s1", "case_id": "s1-case", "split": "train", "trial_index": 0, "seed_base": 1000}}})
+        self.finish(slots[0])
+        for change, refusal in (({"trials": 2}, "finished slots under the slot plan"),
+                                ({"seed_base": 7}, "finished slots under the slot plan"),
+                                ({"suites": ["s1", "s2"]}, "suite s2: run hostile has finished slots")):
+            with self.subTest(change=change):
+                write(self.run_dir / "run.json", {**self.config, **change})
+                with self.assertRaisesRegex(SystemExit, refusal):
+                    orchestrate.Run(self.run_dir).plan()
+                self.assertEqual(json.loads((self.run_dir / "plan.json").read_text()), plan)
+        write(self.run_dir / "run.json", self.config)
+        self.assertEqual(orchestrate.Run(self.run_dir).plan()[0], slots)
+
+    def test_a_resumed_run_is_refused_when_a_suite_input_changed(self):
+        for change in (lambda: write(self.fixtures / "ladder/s1/cases/a.json", {"case_id": "s1-case", "split": "train", "stages": []}),
+                       lambda: write(self.fixtures / "ladder/s1/suite.json", {"id": "s1", "title": "renamed", "coverage": []}),
+                       lambda: write(self.fixtures / "ladder/s1/fixtures/seed.txt", "added"),
+                       lambda: (self.fixtures / "ladder/s1/fixtures/seed.txt").unlink(),
+                       lambda: write(self.fixtures / "ladder/s1/cases/a.json", {"case_id": "s1-case", "split": "validation"})):
+            with self.subTest(change=change):
+                for name in ("views", "stamps", "slots"):
+                    orchestrate.shutil.rmtree(self.run_dir / name, ignore_errors=True)
+                _, _, run = self.resumed()
+                made = json.loads((self.run_dir / "stamps/s1.json").read_text())["inputs_sha256"]
+                change()
+                self.refused(run, "suite s1", f"inputs sha256 {made}, which now has")
+
+    def test_the_suites_must_be_at_the_recorded_commit_before_and_after_the_views_are_staged(self):
+        recorded = "a" * 40
+        write(self.run_dir / "run.json", {**self.config, "suites_commit": recorded})
+        for now in ("b" * 40, recorded + "-dirty", None):
+            with self.subTest(now=now), patch.object(orchestrate.registry, "revision", return_value=now), \
+                 self.assertRaisesRegex(SystemExit, f"at commit {recorded}, which before its views are staged is at commit {now}"):
+                orchestrate.Run(self.run_dir).plan()
+            self.assertFalse((self.run_dir / "views").exists())
+        run = orchestrate.Run(self.run_dir)
+        with patch.object(orchestrate.registry, "revision", side_effect=[recorded, "b" * 40]), \
+             self.assertRaisesRegex(SystemExit, "which after its views were staged is at commit " + "b" * 40):
+            run.plan()
+        self.assertIsNone(run.suites_commit)
+        self.assertFalse((self.run_dir / "slots").exists())
+        self.assertFalse((self.run_dir / "plan.json").exists())
+        with patch.object(orchestrate.registry, "revision", return_value=recorded):
+            slots, _ = run.plan()
+            self.assertEqual(orchestrate.summarize(run, slots)["suites_commit"], recorded)
+        with patch.object(orchestrate.registry, "revision", return_value="b" * 40):
+            self.refused(orchestrate.Run(self.run_dir), "recorded its suites directory")
+
+    def test_a_suite_that_changes_while_it_is_staged_is_refused_and_leaves_no_view(self):
+        run = orchestrate.Run(self.run_dir)
+        stage = run.stage
+
+        def racing(source_root, destination, *rest):
+            stage(source_root, destination, *rest)
+            write(self.fixtures / "ladder/s1/cases/a.json", {"case_id": "swapped", "split": "train"})
+
+        with patch.object(run, "stage", side_effect=racing), self.assertRaisesRegex(SystemExit, "changed while run hostile staged it"):
+            run.plan()
+        self.assertFalse((self.run_dir / "views/s1").exists())
+        self.assertFalse((self.run_dir / "stamps/s1.json").exists())
+        self.assertFalse((self.run_dir / "slots").exists())
+
+    def test_the_summary_publishes_the_revision_the_plan_validated(self):
+        write(self.fixtures / ".gitignore", "")
+        for arguments in (["init", "--quiet"], ["add", "--all"],
+                          ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                           "commit", "--quiet", "--message", "suites"]):
+            subprocess.run(["git", "-C", str(self.fixtures), *arguments], check=True, capture_output=True)
+        head = subprocess.check_output(["git", "-C", str(self.fixtures), "rev-parse", "HEAD"], text=True).strip()
+        write(self.run_dir / "run.json", {**self.config, "suites_commit": head})
+        run = orchestrate.Run(self.run_dir)
+        slots, suites = run.plan()
+        self.assertFalse((suites["s1"]["view"] / ".git").exists())
+        self.assertEqual(orchestrate.summarize(run, slots)["suites_commit"], head)
+        self.assertEqual(json.loads((self.run_dir / "plan.json").read_text())["suites_commit"], head)
+        with patch.object(orchestrate.Run, "docker", return_value=""), patch("builtins.print"):
+            orchestrate.status(self.run_dir)
+        self.assertEqual(json.loads((self.run_dir / "summary.json").read_text())["suites_commit"], head)
+        subprocess.run(["git", "-C", str(self.fixtures), "config", "status.showUntrackedFiles", "no"], check=True)
+        write(self.fixtures / "ladder/s2/untracked.txt", "outside the selected suite")
+        with self.assertRaisesRegex(SystemExit, f"at commit {head}, which before its views are staged is at commit {head}-dirty"):
+            orchestrate.Run(self.run_dir).plan()
+
+    def test_suite_ids_never_collide_with_the_orchestrators_stamps_or_staging(self):
+        ids = ["desk", "desk.stamp.json", "desk.tmp", "desk.json", "desk.json.tmp"]
+        for suite in ids:
+            write(self.fixtures / f"desks/{suite}/suite.json", {"id": suite, "title": suite, "coverage": []})
+            write(self.fixtures / f"desks/{suite}/pack_config.json",
+                  {"eval_definitions": [{"definition_id": f"{suite}-definition", "cases": ["./cases/a.json"]}]})
+            write(self.fixtures / f"desks/{suite}/cases/a.json", {"case_id": "only", "split": "train"})
+        write(self.run_dir / "run.json", {**self.config, "suites": ids, "order": "lexical"})
+        for _ in range(2):
+            slots, suites = orchestrate.Run(self.run_dir).plan()
+            self.assertEqual(slots, [f"{suite}.only.t0" for suite in ids])
+            for suite in ids:
+                view = suites[suite]["view"]
+                self.assertEqual(view, self.run_dir.resolve() / "views" / suite)
+                self.assertEqual(json.loads((view / f"desks/{suite}/suite.json").read_text())["id"], suite)
+                self.assertTrue((self.run_dir / "stamps" / f"{suite}.json").is_file())
+        self.assertEqual(sorted(path.name for path in (self.run_dir / "views").iterdir()), sorted(ids))
+        self.assertEqual(sorted(path.name for path in (self.run_dir / "stamps").iterdir()),
+                         sorted(f"{suite}.json" for suite in ids))
+        self.assertEqual(list((self.run_dir / "tmp").iterdir()), [])
+
+    def test_named_suites_are_planned_without_the_default_list(self):
+        write(self.matrix, {"default": ["s1", "absent-from-this-checkout"]})
+        slots, _ = orchestrate.Run(self.run_dir).plan()
+        self.assertEqual(slots, ["s1.s1-case.t0"])
+        write(self.matrix, "{not json")
+        self.assertEqual(orchestrate.Run(self.run_dir).plan()[0], slots)
+        write(self.run_dir / "run.json", {**self.config, "suites": ["absent-from-this-checkout"]})
+        with self.assertRaisesRegex(SystemExit, "unknown suite 'absent-from-this-checkout'"):
+            orchestrate.Run(self.run_dir).plan()
+        write(self.matrix, {"default": ["s1", "absent-from-this-checkout"]})
+        write(self.run_dir / "run.json", {**self.config, "suites": ["all"]})
+        with self.assertRaisesRegex(SystemExit, "default names no suite.json"):
+            orchestrate.Run(self.run_dir).plan()
+
+    def test_no_view_or_override_carries_grader_vectors_or_a_git_directory(self):
+        for root in (self.fixtures / "ladder/s1", self.run_dir / "overrides/subject"):
+            write(root / "vectors/s1-case.json", {"expected": "answer"})
+            write(root / ".git/HEAD", "ref: refs/heads/main\n")
+            write(root / "fixtures/vectors/embedding.json", [0.5])
+            write(root / "manifest.json", {"assets": ["pack_config.json", "vectors/s1-case.json", ".git/HEAD",
+                                                      "fixtures/vectors/embedding.json"]})
+        write(self.run_dir / "overrides/subject/pack_config.json", {"agents": []})
+        run = orchestrate.Run(self.run_dir)
+        start, suites = self.started(run)
+        mounts = [start[index + 1] for index, argument in enumerate(start) if argument == "--mount"]
+        staged = self.run_dir.resolve() / "overrides-staged/view"
+        self.assertIn(f"type=bind,src={staged},dst=/overrides,readonly", mounts)
+        self.assertFalse(any(f"src={self.run_dir.resolve() / 'overrides'}," in mount for mount in mounts))
+        for root in (suites["s1"]["view"] / "ladder/s1", staged / "subject"):
+            with self.subTest(root=root):
+                self.assertFalse((root / "vectors").exists())
+                self.assertFalse((root / ".git").exists())
+                self.assertTrue((root / "fixtures/vectors/embedding.json").is_file())
+                self.assertEqual(json.loads((root / "manifest.json").read_text())["assets"],
+                                 ["pack_config.json", "fixtures/vectors/embedding.json"])
+                self.assertFalse(any("answer" in path.read_text() for path in root.rglob("*") if path.is_file()))
+        write(self.run_dir / "overrides/definition/pack_config.json",
+              {"eval_definitions": [{"definition_id": "s1-definition", "cases": ["./cases/a.json"]}]})
+        write(self.run_dir / "overrides/definition/cases/a.json", {"case_id": "s1-case", "split": "train"})
+        write(self.run_dir / "overrides/definition/vectors/s1-case.json", {"expected": "answer"})
+        write(self.run_dir / "overrides/definition/.git/HEAD", "ref: refs/heads/main\n")
+        with self.assertRaisesRegex(SystemExit, "overrides: run hostile planned its slots from a view"):
+            orchestrate.Run(self.run_dir).plan()
+        orchestrate.shutil.rmtree(self.run_dir / "overrides-staged")
+        orchestrate.Run(self.run_dir).plan()
+        for name in ("definition", "subject"):
+            self.assertFalse((staged / name / "vectors").exists())
+            self.assertFalse((staged / name / ".git").exists())
+
+    def test_a_run_without_its_suites_is_refused_before_any_slot(self):
+        orchestrate.shutil.rmtree(self.fixtures)
+        with self.assertRaisesRegex(SystemExit, "has no suites at"):
+            orchestrate.Run(self.run_dir).plan()
+        self.assertFalse((self.run_dir / "slots").exists())
+
+    def test_the_default_list_falls_back_to_the_one_staged_with_the_run(self):
+        self.matrix.unlink()
+        write(self.run_dir / "source/scripts/evals/matrix.json", {"default": ["s2"]})
+        write(self.run_dir / "run.json", {**self.config, "suites": ["all"]})
+        slots, _ = orchestrate.Run(self.run_dir).plan()
+        self.assertEqual(slots, ["s2.s2-case.t0"])
+
+    def test_the_summary_records_where_the_suites_came_from(self):
+        run = orchestrate.Run(self.run_dir)
+        slots, _ = run.plan()
+        summary = orchestrate.summarize(run, slots)
+        self.assertEqual((summary["suites_dir"], summary["suites_commit"]), (str(self.fixtures), None))
 
     def test_a_case_id_that_is_not_a_plain_name_is_refused_before_any_mount(self):
         for case_id in ("a,dst=/etc", "../a", "a b", "a\nb", ""):
-            write(self.run_dir / "source" / orchestrate.FIXTURES / "ladder/s1/cases/a.json",
+            write(self.fixtures / "ladder/s1/cases/a.json",
                   {"case_id": case_id, "split": "train"})
             with self.assertRaises(ValueError, msg=case_id):
                 orchestrate.Run(self.run_dir).plan()
@@ -133,7 +415,8 @@ class HostileRun(unittest.TestCase):
                            ("image_id", "gents-eval:abc"), ("image_id", IMAGE_ID + "a"),
                            ("limits", {"disk": "1g,uid=0", "trial_secs": 60}), ("command_execution", "yes"),
                            ("cpuset_pool", "4-7 --privileged"), ("cpuset_pool", "7-4"), ("per_trial", 0),
-                           ("per_trial", "2"), ("order", "random"), ("export_jsonl", "yes")):
+                           ("per_trial", "2"), ("order", "random"), ("export_jsonl", "yes"),
+                           ("suites_dir", "suites"), ("suites_dir", 7)):
             write(self.run_dir / "run.json", {**self.config, key: value})
             with self.assertRaises(ValueError, msg=key):
                 orchestrate.Run(self.run_dir)
@@ -193,13 +476,16 @@ class HostileRun(unittest.TestCase):
         self.assertFalse((view / "ladder/s2").exists())
 
     def test_suite_view_filters_cases_strictly_to_requested_splits(self):
-        src = self.run_dir / "source" / orchestrate.FIXTURES / "ladder/s1"
+        src = self.fixtures / "ladder/s1"
         write(src / "README.md", "# s1\n")
         write(src / "fixtures/seed.txt", "fixture-data\n")
         write(src / "cases/train_case.json", {"case_id": "train-case", "split": "train"})
         write(src / "cases/val_case.json", {"case_id": "val-case", "split": "validation"})
         write(src / "cases/held_case.json", {"case_id": "held-case", "split": "held_out"})
         write(src / "cases/unreferenced_held.json", {"case_id": "orphan-held", "split": "held_out"})
+        write(src / "vectors/held_case.json", {"case_id": "held-case", "expected": "held-out answer"})
+        write(src / "vectors/train_case.json", {"case_id": "train-case", "expected": "train answer"})
+        write(src / "fixtures/vectors/embedding.json", [0.5])
         (src / "cases/a.json").unlink()
         write(src / "pack_config.json", {
             "eval_definitions": [{
@@ -224,6 +510,7 @@ class HostileRun(unittest.TestCase):
                 "cases/train_case.json",
                 "cases/val_case.json",
                 "cases/held_case.json",
+                "vectors/train_case.json",
             ],
             "config": "pack_config.json",
         })
@@ -238,6 +525,7 @@ class HostileRun(unittest.TestCase):
             with self.subTest(splits=splits):
                 if (self.run_dir / "slots").exists():
                     orchestrate.shutil.rmtree(self.run_dir / "slots")
+                self.assertEqual(list((self.run_dir / "tmp").iterdir()) if (self.run_dir / "tmp").exists() else [], [])
                 write(self.run_dir / "run.json", {**self.config, "splits": splits})
                 _, suites = orchestrate.Run(self.run_dir).plan()
                 suite_dir = suites["s1"]["view"] / "ladder/s1"
@@ -256,6 +544,9 @@ class HostileRun(unittest.TestCase):
                 self.assertTrue((suite_dir / "suite.json").is_file())
                 self.assertTrue((suite_dir / "README.md").is_file())
                 self.assertEqual((suite_dir / "fixtures/seed.txt").read_text(), "fixture-data\n")
+                self.assertFalse((suite_dir / "vectors").exists())
+                self.assertTrue((suite_dir / "fixtures/vectors/embedding.json").is_file())
+                self.assertFalse(any("answer" in path.read_text() for path in suite_dir.rglob("*") if path.is_file()))
 
         # overrides/definition is also filtered to the requested splits before mounting.
         override_def = self.run_dir / "overrides" / "definition"
@@ -267,6 +558,7 @@ class HostileRun(unittest.TestCase):
         })
         write(override_def / "cases/train_case.json", {"case_id": "train-case", "split": "train"})
         write(override_def / "cases/held_case.json", {"case_id": "held-case", "split": "held_out"})
+        write(override_def / "vectors/held_case.json", {"case_id": "held-case", "expected": "held-out answer"})
         write(self.run_dir / "run.json", {**self.config, "splits": ["train"]})
         run = orchestrate.Run(self.run_dir)
         start = Barrier(8)
@@ -282,10 +574,12 @@ class HostileRun(unittest.TestCase):
                 self.assertTrue(all(worker.result() == mounts for worker in workers))
             stage.assert_called_once()
         self.assertEqual(len(mounts), 2)
-        self.assertIn("overrides-view", mounts[1])
-        override_view = self.run_dir / "overrides-view" / "definition"
+        self.assertIn("overrides-staged/view", mounts[1])
+        override_view = self.run_dir / "overrides-staged" / "view" / "definition"
         self.assertTrue((override_view / "cases/train_case.json").is_file())
         self.assertFalse((override_view / "cases/held_case.json").exists())
+        self.assertFalse((override_view / "vectors").exists())
+        self.assertEqual(run.plan()[0], ["s1.train-case.t0"])
 
         for bad_splits in ([], ["unknown"], "train"):
             with self.subTest(bad_splits=bad_splits):
@@ -294,7 +588,7 @@ class HostileRun(unittest.TestCase):
                     orchestrate.Run(self.run_dir)
 
     def test_case_selection_keeps_only_named_cases_in_selected_splits(self):
-        root = self.run_dir / "source" / orchestrate.FIXTURES / "ladder/s1"
+        root = self.fixtures / "ladder/s1"
         write(root / "cases/b.json", {"case_id": "other", "split": "train"})
         write(root / "pack_config.json",
               {"eval_definitions": [{"definition_id": "s1-definition", "cases": ["./cases/a.json", "./cases/b.json"]}]})
@@ -399,8 +693,8 @@ class HostileRun(unittest.TestCase):
         self.assertIn("boom on launch", failed.stderr)
 
     def test_lpt_orders_heavier_cases_first_with_deterministic_tie_breaking_and_lexical_opt_out(self):
-        fixtures = self.run_dir / "source" / orchestrate.FIXTURES
-        write(self.run_dir / "source/scripts/evals/matrix.json", {"default": ["s1", "s2"]})
+        fixtures = self.fixtures
+        write(self.matrix, {"default": ["s1", "s2"]})
         write(fixtures / "ladder/s1/pack_config.json",
               {"eval_definitions": [{"definition_id": "s1-definition",
                                      "cases": ["./cases/fast.json", "./cases/tie-a.json"]}]})
@@ -452,7 +746,7 @@ class HostileRun(unittest.TestCase):
         ])
 
     def test_lpt_retries_keep_heavy_slot_ahead_of_light_tail_slots(self):
-        fixtures = self.run_dir / "source" / orchestrate.FIXTURES
+        fixtures = self.fixtures
         write(fixtures / "ladder/s1/pack_config.json",
               {"eval_definitions": [{"definition_id": "s1-definition",
                                      "cases": ["./cases/fast.json", "./cases/heavy.json"]}]})
@@ -630,20 +924,37 @@ class HostileRun(unittest.TestCase):
         )
         bad_order = subprocess.run(
             ["bash", str(script), "start", "--name", "bad-order", "--image", "gents-eval:abc",
-             "--target", str(target), "--order", "bogus"],
+             "--target", str(target), "--order", "bogus", "--suites-dir", str(self.fixtures)],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(bad_order.returncode, 2)
 
+        for arguments, named in (([], {}), (["--suites-dir", str(self.run_dir / "absent")], {}),
+                                 ([], {"GENTS_EVAL_SUITES_DIR": str(self.run_dir / "absent")})):
+            with self.subTest(arguments=arguments, named=named):
+                unnamed = subprocess.run(
+                    ["bash", str(script), "start", "--name", "no-suites", "--image", "gents-eval:abc",
+                     "--target", str(target), *arguments],
+                    env={**env, **named}, capture_output=True, text=True,
+                )
+                self.assertEqual(unnamed.returncode, 2, unnamed.stderr)
+                self.assertRegex(unnamed.stderr, "pass --suites-dir DIR or set GENTS_EVAL_SUITES_DIR|no suites directory")
+                self.assertFalse((self.run_dir.parent / "no-suites").exists())
+
         started = subprocess.run(
             ["bash", str(script), "start", "--name", "with-flags", "--image", "gents-eval:abc",
-             "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl", "--agent-memory", "off"],
-            env=env, capture_output=True, text=True,
+             "--target", str(target), "--suite", "workflows", "--order", "lexical", "--export-jsonl", "--agent-memory", "off",
+             "--suites-dir", str(self.fixtures)],
+            env={**env, "GENTS_EVAL_SUITES_DIR": str(self.run_dir / "absent")}, capture_output=True, text=True,
         )
         self.assertEqual(started.returncode, 0, started.stderr)
         staged = self.run_dir.parent / "with-flags" / "run.json"
         self.assertTrue(staged.is_file(), started.stderr)
         cfg = json.loads(staged.read_text())
+        self.assertEqual((cfg["suites_dir"], cfg["suites_commit"]), (str(self.fixtures.resolve()), None))
+        self.assertEqual(sorted(path.relative_to(staged.parent / "source").as_posix()
+                                for path in (staged.parent / "source").rglob("*") if path.is_file()),
+                         ["scripts/evals/matrix.json"])
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
         self.assertEqual(cfg["agent_memory"], "off")
@@ -651,15 +962,61 @@ class HostileRun(unittest.TestCase):
         defaulted = subprocess.run(
             ["bash", str(script), "start", "--name", "default-flags", "--image", "gents-eval:abc",
              "--target", str(target), "--suite", "workflows"],
-            env=env, capture_output=True, text=True,
+            env={**env, "GENTS_EVAL_SUITES_DIR": str(self.fixtures)}, capture_output=True, text=True,
         )
         self.assertEqual(defaulted.returncode, 0, defaulted.stderr)
         staged_default = self.run_dir.parent / "default-flags" / "run.json"
         self.assertTrue(staged_default.is_file(), defaulted.stderr)
         cfg_default = json.loads(staged_default.read_text())
+        self.assertEqual(cfg_default["suites_dir"], str(self.fixtures.resolve()))
         self.assertEqual(cfg_default["order"], "lpt")
         self.assertFalse(cfg_default["export_jsonl"])
         self.assertEqual(cfg_default["agent_memory"], "default")
+
+    def test_start_records_untracked_suites_as_dirty_and_refuses_a_failed_git_status(self):
+        script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        bin_dir = self.run_dir.parent / "bin-revision"
+        bin_dir.mkdir()
+        for name, body in (("docker", f"echo '{IMAGE_ID} {head}'\n"), ("setsid", "printf '{}' > summary.json\nexit 0\n")):
+            (bin_dir / name).write_text("#!/usr/bin/env bash\n" + body)
+            (bin_dir / name).chmod(0o755)
+        for arguments in (["init", "--quiet"], ["add", "--all"],
+                          ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                           "commit", "--quiet", "--message", "suites"],
+                          ["config", "status.showUntrackedFiles", "no"]):
+            subprocess.run(["git", "-C", str(self.fixtures), *arguments], check=True, capture_output=True)
+        suites_head = subprocess.check_output(["git", "-C", str(self.fixtures), "rev-parse", "HEAD"], text=True).strip()
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GENTS_EVAL_CONTAINER_HOST="local",
+                   GENTS_EVAL_CONTAINER_ROOT=str(self.run_dir.parent), GENTS_EVAL_SUITES_DIR=str(self.fixtures))
+
+        def start(name, **extra):
+            return subprocess.run(
+                ["bash", str(script), "start", "--name", name, "--image", "gents-eval:abc",
+                 "--target", str(self.run_dir / "targets" / "replica-a.json"), "--suite", "s1"],
+                env={**env, **extra}, capture_output=True, text=True)
+
+        def recorded(name):
+            return json.loads((self.run_dir.parent / name / "run.json").read_text())["suites_commit"]
+
+        self.assertEqual(start("clean").returncode, 0)
+        self.assertEqual(recorded("clean"), suites_head)
+        self.assertEqual(recorded("clean"), orchestrate.registry.revision(self.fixtures))
+        write(self.fixtures / "ladder/s1/vectors/untracked.json", {"expected": "answer"})
+        self.assertEqual(start("untracked").returncode, 0)
+        self.assertEqual(recorded("untracked"), f"{suites_head}-dirty")
+        self.assertEqual(recorded("untracked"), orchestrate.registry.revision(self.fixtures))
+
+        real_git = orchestrate.shutil.which("git")
+        failing = self.run_dir.parent / "bin-failing-git"
+        failing.mkdir()
+        (failing / "git").write_text(f"#!/usr/bin/env bash\n[ \"$1\" = status ] && exit 128\nexec {real_git} \"$@\"\n")
+        (failing / "git").chmod(0o755)
+        refused = start("unknown", PATH=f"{failing}:{env['PATH']}")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("git status failed", refused.stderr)
+        self.assertFalse((self.run_dir.parent / "unknown").exists())
 
     def test_start_accepts_pulled_registry_image_and_hints_pull_when_missing(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
@@ -684,6 +1041,7 @@ class HostileRun(unittest.TestCase):
             PATH=f"{bin_dir}:{os.environ['PATH']}",
             GENTS_EVAL_CONTAINER_HOST="local",
             GENTS_EVAL_CONTAINER_ROOT=str(self.run_dir.parent),
+            GENTS_EVAL_SUITES_DIR=str(self.fixtures),
         )
         missing = subprocess.run(
             ["bash", str(script), "start", "--name", "missing-registry", "--image", image,

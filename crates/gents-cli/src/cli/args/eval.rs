@@ -103,6 +103,18 @@ pub(crate) enum EvalCommand {
                       trial installs the definition's core packs on it as init installs them."
     )]
     Subject(EvalSubjectArgs),
+    #[command(
+        name = "verify-suites",
+        about = "Verify a checkout of eval suites offline: definitions, authoring rules, staged fixtures and grader vectors",
+        long_about = "Verify every suite under a directory without a home, a runtime or a store: \
+                      each suite.json and its definition against the shipped checks and core \
+                      packs, the authoring rules 1 to 4 of the suites' AGENTS.md, continuation \
+                      and enabled invariants, the pack manifests and configurations cases stage \
+                      against the pack loader, and every grader vector under \
+                      <suite>/vectors/<case>.json replayed against the shipped checks. Exits \
+                      non-zero when anything fails."
+    )]
+    VerifySuites(EvalVerifySuitesArgs),
 }
 
 impl EvalCommand {
@@ -141,7 +153,7 @@ impl EvalCommand {
             Self::Watch(args) => &args.scope,
             Self::Gc(args) => &args.scope,
             Self::Init(args) => &args.scope,
-            Self::Checks(_) | Self::Subject(_) => &NO_SCOPE,
+            Self::Checks(_) | Self::Subject(_) | Self::VerifySuites(_) => &NO_SCOPE,
         }
     }
 }
@@ -334,6 +346,23 @@ pub(crate) struct EvalChecksArgs {
     /// when any check is unknown or its params are refused.
     #[arg(long, value_name = "FILE|-", conflicts_with = "json")]
     pub(crate) validate_case: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct EvalVerifySuitesArgs {
+    /// The directory holding the suites, each a directory with `suite.json`
+    /// beside its `pack_config.json`, and optionally `matrix.json`.
+    #[arg(value_name = "SUITES_DIR")]
+    pub(crate) suites_dir: PathBuf,
+    /// Verify only the suite of this id.
+    #[arg(long, value_name = "ID")]
+    pub(crate) suite: Option<String>,
+    /// Read grader vectors from `<DIR>/<suite path>/<case file>` instead of
+    /// each suite's own `vectors/` directory.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) vectors_dir: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) json: bool,
 }
 
 #[derive(clap::Args)]

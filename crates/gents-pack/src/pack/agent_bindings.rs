@@ -591,70 +591,46 @@ impl AuthoredPackConfig {
     }
 }
 
-pub fn load_pack_authoring_config(
-    manifest: &PackManifest,
-    options: &PackInstallOptions,
-    read_asset: &dyn Fn(&str) -> Result<Vec<u8>>,
-    environment: &dyn Fn(&str) -> Option<String>,
-) -> Result<AuthoredPackConfig> {
-    super::validate_pack_manifest(manifest)?;
-    let mut value: Value = match manifest.config.as_deref() {
-        Some(path) => serde_json::from_slice(&read_asset(path)?)?,
-        None => serde_json::json!({}),
-    };
-    let original = value.clone();
-    // No Agent exists offline, so a slot's DID variable reads as a stand-in.
-    let authored = authored_slots(&value)?;
-    let environment = &|name: &str| match name.strip_prefix(AGENT_DID_VARIABLE_PREFIX) {
+/// A slot's DID variable reads as a stand-in offline, where no Agent exists.
+fn authoring_environment<'a>(
+    authored: &'a [String],
+    environment: &'a dyn Fn(&str) -> Option<String>,
+) -> impl Fn(&str) -> Option<String> + 'a {
+    move |name| match name.strip_prefix(AGENT_DID_VARIABLE_PREFIX) {
         Some(slot) => authored
             .iter()
             .any(|authored| authored == slot)
             .then(|| format!("did:pack:slot:{slot}")),
         None => environment(name),
-    };
-    super::loader::interpolate_values(&mut value, &|name| {
+    }
+}
+
+fn interpolate_authored(
+    value: &mut Value,
+    options: &PackInstallOptions,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<()> {
+    super::loader::interpolate_values(value, &|name| {
         if name == "GENTS_PACK_NODE_DID" {
             Some(options.node_did.clone())
         } else {
             environment(name)
         }
-    })?;
-    let slots = authored_slots(&value)?;
-    let declared = manifest
-        .metadata
-        .inference_slots
-        .iter()
-        .flat_map(|slot| {
-            slot.agents
-                .iter()
-                .map(move |agent| (agent.as_str(), slot.name.as_str()))
-        })
-        .collect::<Vec<_>>();
-    anyhow::ensure!(
-        declared.len() == slots.len(),
-        "every authored agent slot must appear in exactly one inference slot"
-    );
+    })
+}
+
+/// What an authored agent template holds whatever inference slot its
+/// manifest gives it: known Agent fields of the schema's types, owned by the
+/// installation.
+fn validate_agent_templates(value: &Value, options: &PackInstallOptions) -> Result<()> {
     let schema = query::parse_sdl(gents_protocol::schemas::AGENT)?.remove(0);
-    let agents = value
+    for agent in value
         .get("agents")
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    for (agent, slot) in agents.iter().zip(&slots) {
+        .into_iter()
+        .flatten()
+    {
         let object = agent.as_object().context("agent must be an object")?;
-        let assigned = declared
-            .iter()
-            .filter(|(agent, _)| *agent == slot)
-            .collect::<Vec<_>>();
-        anyhow::ensure!(
-            assigned.len() == 1,
-            "agent slot {slot:?} must appear in exactly one inference slot"
-        );
-        anyhow::ensure!(
-            agent["inference_profile_id"].as_str()
-                == Some(super::inference_slot_reference(assigned[0].1).as_str()),
-            "agent slot {slot:?} must use its declared inference slot"
-        );
         for (field, value) in object {
             if field == "agent_slot" {
                 continue;
@@ -689,6 +665,100 @@ pub fn load_pack_authoring_config(
             );
         }
     }
+    Ok(())
+}
+
+/// Decodes an authored configuration apart from its manifest: its agents hold
+/// the authoring form, with no inference slot to hold them to, and each `./`
+/// sidecar is read through `read_sidecar` by its path beside the
+/// configuration, with no manifest to declare it.
+pub fn decode_pack_authoring_config(
+    value: Value,
+    options: &PackInstallOptions,
+    read_sidecar: &dyn Fn(&str) -> Result<Vec<u8>>,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<PackConfig> {
+    let authored = authored_slots(&value)?;
+    let environment = &authoring_environment(&authored, environment);
+    let mut interpolated = value.clone();
+    interpolate_authored(&mut interpolated, options, environment)?;
+    validate_agent_templates(&interpolated, options)?;
+    let mut non_agents = value;
+    non_agents
+        .as_object_mut()
+        .context("pack must be an object")?
+        .remove("agents");
+    super::loader::decode_pack_config(
+        non_agents,
+        Some(options),
+        environment,
+        &|_, _, reference| {
+            let relative = reference.strip_prefix("./").unwrap_or(reference);
+            anyhow::ensure!(
+                super::asset_path::is_distributable_asset(relative)
+                    && super::asset_path::has_canonical_asset_spelling(relative),
+                "unsafe/non-canonical pack sidecar path: {relative}; {}",
+                super::asset_path::canonical_asset_spelling_rule()
+            );
+            let bytes = read_sidecar(relative)
+                .with_context(|| format!("reading pack sidecar {relative}"))?;
+            String::from_utf8(bytes)
+                .with_context(|| format!("pack sidecar {relative} is not UTF-8"))
+        },
+    )
+}
+
+pub fn load_pack_authoring_config(
+    manifest: &PackManifest,
+    options: &PackInstallOptions,
+    read_asset: &dyn Fn(&str) -> Result<Vec<u8>>,
+    environment: &dyn Fn(&str) -> Option<String>,
+) -> Result<AuthoredPackConfig> {
+    super::validate_pack_manifest(manifest)?;
+    let mut value: Value = match manifest.config.as_deref() {
+        Some(path) => serde_json::from_slice(&read_asset(path)?)?,
+        None => serde_json::json!({}),
+    };
+    let original = value.clone();
+    let authored = authored_slots(&value)?;
+    let environment = &authoring_environment(&authored, environment);
+    interpolate_authored(&mut value, options, environment)?;
+    let slots = authored_slots(&value)?;
+    let declared = manifest
+        .metadata
+        .inference_slots
+        .iter()
+        .flat_map(|slot| {
+            slot.agents
+                .iter()
+                .map(move |agent| (agent.as_str(), slot.name.as_str()))
+        })
+        .collect::<Vec<_>>();
+    anyhow::ensure!(
+        declared.len() == slots.len(),
+        "every authored agent slot must appear in exactly one inference slot"
+    );
+    let agents = value
+        .get("agents")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for (agent, slot) in agents.iter().zip(&slots) {
+        let assigned = declared
+            .iter()
+            .filter(|(agent, _)| *agent == slot)
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            assigned.len() == 1,
+            "agent slot {slot:?} must appear in exactly one inference slot"
+        );
+        anyhow::ensure!(
+            agent["inference_profile_id"].as_str()
+                == Some(super::inference_slot_reference(assigned[0].1).as_str()),
+            "agent slot {slot:?} must use its declared inference slot"
+        );
+    }
+    validate_agent_templates(&value, options)?;
     validate_slot_references(&value, &slots, &declared_dependencies(manifest), None)?;
     let mut non_agents = original;
     non_agents

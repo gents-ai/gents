@@ -25,8 +25,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 
 WORKDIR /src
 COPY rust-toolchain.toml /src/rust-toolchain.toml
-COPY core-packs/rust-toolchain.toml /src/core-packs/rust-toolchain.toml
-# Both toolchain files name one channel; the core packs add the WASI target.
+# Install the workspace toolchain channel plus the WASI target for core-pack plugins.
 RUN channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" \
     && test -n "$channel" \
     && rustup toolchain install "$channel" --profile minimal \
@@ -97,11 +96,12 @@ ENV GENTS_IMAGE_COMMIT=$GENTS_COMMIT \
     PATH=/opt/gents/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # `--allow-host-bash` is refused anywhere this marker is missing or writable;
 # the launcher runs the image read-only.
+# The launcher mounts a trial's suite on /opt/gents/suites.
 RUN test -n "$GENTS_COMMIT" \
     && cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt \
     && version_output="$(gents runtime version)" \
     && printf '%s\n' "$version_output" \
     && printf '%s\n' "$version_output" | grep -F "$GENTS_COMMIT" >/dev/null \
-    && mkdir -p /workspace /home/user /opt/gents/src/crates/gents/tests/fixtures/configurator_evals /etc/gents \
+    && mkdir -p /workspace /home/user /opt/gents/suites /etc/gents \
     && printf '%s\n' "$GENTS_COMMIT" > /etc/gents/eval-container
 WORKDIR /eval

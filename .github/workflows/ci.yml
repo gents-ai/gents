@@ -90,7 +90,7 @@ env:
   RUSTC_WRAPPER: sccache
   RUST_BACKTRACE: "1"
   RUST_TEST_THREADS: ${{ vars.RUST_TEST_THREADS || vars.CARGO_BUILD_JOBS || '12' }}
-  SCCACHE_CACHE_SIZE: ${{ vars.SCCACHE_CACHE_SIZE || '120G' }}
+  SCCACHE_CACHE_SIZE: ${{ vars.SCCACHE_CACHE_SIZE || '500G' }}
   # The host service and clients normalize every registered checkout root.
   SCCACHE_BASEDIRS: ${{ vars.SCCACHE_BASEDIRS }}
   SCCACHE_DIR: ${{ vars.SCCACHE_DIR || '/Users/admin/.cache/sccache' }}
@@ -327,6 +327,7 @@ jobs:
           python3 scripts/evals/test_suites.py
           python3 scripts/evals/test_ladder_batch.py
           python3 scripts/evals/test_live_engineer_eval.py
+          python3 scripts/evals/test_release_evidence.py
           bash -n scripts/evals/run-container.sh scripts/evals/container/entrypoint.sh
           shellcheck scripts/evals/run-container.sh scripts/evals/container/entrypoint.sh
           python3 scripts/evals/container/test_relay.py

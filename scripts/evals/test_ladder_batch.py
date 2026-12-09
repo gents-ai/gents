@@ -17,15 +17,21 @@ class LadderBatchTests(unittest.TestCase):
         self.scripts.mkdir(parents=True)
         shutil.copy(source / "scripts/evals/run-ladder.sh", self.scripts)
         shutil.copy(source / "scripts/evals/suites.py", self.scripts)
-        matrix = json.loads((source / "scripts/evals/matrix.json").read_text())
-        matrix["default"] = matrix["default"][:2]
-        (self.scripts / "matrix.json").write_text(json.dumps(matrix))
+        (self.scripts / "matrix.json").write_text(json.dumps({"default": ["first-rung", "second-rung"]}))
         shutil.copytree(source / "scripts/evals/targets", self.scripts / "targets")
-        fixtures = pathlib.Path("crates/gents/tests/fixtures/configurator_evals")
-        registered = {json.loads(path.read_text())["id"]: path.parent.relative_to(source / fixtures)
-                      for path in (source / fixtures).rglob("suite.json")}
-        for relative in [registered[suite] for suite in matrix["default"]]:
-            shutil.copytree(source / fixtures / relative, self.root / fixtures / relative)
+        self.fixtures = self.root / "suites"
+        for suite in ("first-rung", "second-rung", "outside-the-default"):
+            directory = self.fixtures / suite.replace("-", "_")
+            (directory / "cases").mkdir(parents=True)
+            (directory / "suite.json").write_text(json.dumps({"id": suite, "title": suite, "coverage": ["x"]}))
+            (directory / "pack_config.json").write_text(json.dumps({"eval_definitions": [{
+                "definition_id": f"{suite}-definition", "subject": {},
+                "cases": ["./cases/train.json", "./cases/validation.json", "./cases/held_out.json"]}]}))
+            for split in ("train", "validation", "held_out"):
+                (directory / f"cases/{split}.json").write_text(json.dumps(
+                    {"case_id": f"{suite}-{split}", "split": split, "stages": []}))
+                (directory / "vectors").mkdir(exist_ok=True)
+                (directory / f"vectors/{split}.json").write_text(json.dumps({"expected": "answer"}))
         self.home = self.root / "eval-home"
         self.home.mkdir()
         (self.home / "init.json").write_text(json.dumps({"node_did": "did:test:node"}))
@@ -85,7 +91,8 @@ elif args[:2] != ["config", "apply"]:
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
                         GENTS_BIN=str(stub), GENTS_EVAL_HOME=str(self.home), GENTS_EVAL_PORT="9507",
                         GENTS_EVAL_WATCH="0", GENTS_EVAL_TARGET="workstation-1",
-                        GENTS_EVAL_SPLITS="train validation", GENTS_EVAL_PER_TRIAL="3", CALL_LOG=str(self.log))
+                        GENTS_EVAL_SPLITS="train validation", GENTS_EVAL_PER_TRIAL="3", CALL_LOG=str(self.log),
+                        GENTS_EVAL_SUITES_DIR=str(self.fixtures))
 
     def run_ladder(self, *arguments, **environment):
         return subprocess.run(["bash", str(self.scripts / "run-ladder.sh"), *arguments],
@@ -112,6 +119,112 @@ elif args[:2] != ["config", "apply"]:
                 self.assertNotIn(forbidden, args)
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(len(ids), 4)
+        definitions = [pathlib.Path(call[call.index("--root") + 1]) for call in calls if call[:2] == ["config", "apply"]][1:]
+        self.assertEqual([root.name for root in definitions], ["first-rung", "second-rung"])
+        for root in definitions:
+            self.assertTrue((root / "cases/train.json").is_file())
+            self.assertFalse((root / "vectors").exists(), "a trial's definition carries no grader vectors")
+
+    def test_the_subject_and_definition_are_staged_without_vectors_or_git_and_the_suites_are_kept(self):
+        for suite in ("first_rung", "second_rung"):
+            (self.fixtures / suite / ".git").mkdir()
+            (self.fixtures / suite / ".git/HEAD").write_text("ref: refs/heads/main\n")
+            (self.fixtures / suite / "answers").symlink_to("vectors")
+        before = {path.relative_to(self.fixtures).as_posix(): path.read_bytes() if path.is_file() else None
+                  for path in self.fixtures.rglob("*")}
+        stub = self.bin / "gents"
+        stub.write_text(stub.read_text().replace(
+            '    suite = pathlib.Path(args[args.index("--suite") + 1])\n',
+            '    suite = pathlib.Path(args[args.index("--suite") + 1])\n'
+            '    with open(os.environ["SUBJECT_SOURCES"], "a") as seen:\n'
+            '        seen.write(json.dumps(sorted(p.relative_to(suite).as_posix() for p in suite.rglob("*"))) + "\\n")\n'))
+        sources = self.root / "subject-sources.jsonl"
+        result = self.run_ladder("all", "--concurrency", "3", SUBJECT_SOURCES=str(sources))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        seen = [json.loads(line) for line in sources.read_text().splitlines()]
+        self.assertEqual(len(seen), 2)
+        for entries in seen:
+            self.assertEqual(entries, ["cases", "cases/held_out.json", "cases/train.json", "cases/validation.json",
+                                       "pack_config.json", "suite.json"])
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        for root in [pathlib.Path(call[call.index("--root") + 1]) for call in calls if call[:2] == ["config", "apply"]][1:]:
+            self.assertEqual(sorted(path.name for path in root.iterdir()), ["cases", "pack_config.json", "suite.json"])
+        self.assertEqual({path.relative_to(self.fixtures).as_posix(): path.read_bytes() if path.is_file() else None
+                          for path in self.fixtures.rglob("*")}, before)
+
+    def test_a_definition_source_that_overlaps_its_copy_is_refused_and_kept(self):
+        definitions = self.home / "definitions"
+        for source in (definitions / "first-rung", definitions, self.home):
+            with self.subTest(source=source):
+                (definitions / "first-rung/cases").mkdir(parents=True, exist_ok=True)
+                kept = definitions / "first-rung/cases/kept.json"
+                kept.write_text("{}")
+                result = self.run_ladder("first-rung", "--concurrency", "3", GENTS_EVAL_DEFINITION_SOURCE=str(source))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("overlap", result.stderr)
+                self.assertEqual(kept.read_text(), "{}")
+                self.assertFalse(any(call[:2] == ["config", "apply"] and "definitions" in " ".join(call)
+                                     for call in map(json.loads, self.log.read_text().splitlines())))
+
+    def test_a_definition_override_is_staged_without_its_vectors_and_left_as_it_was(self):
+        override = self.root / "override"
+        shutil.copytree(self.fixtures / "first_rung", override)
+        self.assertTrue((override / "vectors/train.json").is_file())
+        result = self.run_ladder("all", "--concurrency", "3", GENTS_EVAL_DEFINITION_SOURCE=str(override))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for level in ("first-rung", "second-rung"):
+            self.assertFalse((self.home / "definitions" / level / "vectors").exists())
+            self.assertTrue((self.home / "definitions" / level / "cases/train.json").is_file())
+        self.assertTrue((override / "vectors/train.json").is_file())
+
+    def applied_definitions(self):
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        roots = [pathlib.Path(call[call.index("--root") + 1]) for call in calls if call[:2] == ["config", "apply"]]
+        return [json.loads((root / "pack_config.json").read_text())["eval_definitions"][0]["definition_id"]
+                for root in roots[1:]]
+
+    def test_the_flag_names_the_suites_directory_over_the_environment(self):
+        empty = self.root / "empty"
+        empty.mkdir()
+        result = self.run_ladder("all", "--suites-dir", str(self.fixtures), "--concurrency", "3",
+                                 GENTS_EVAL_SUITES_DIR=str(empty))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.applied_definitions(), ["first-rung-definition", "second-rung-definition"])
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        subjects = [pathlib.Path(call[call.index("--suite") + 1]) for call in calls if call[:3] == ["utils", "eval", "subject"]]
+        self.assertEqual([subject.name for subject in subjects], ["first_rung", "second_rung"])
+        self.assertFalse(any(self.fixtures.resolve() in subject.resolve().parents for subject in subjects),
+                         "a subject is layered from a staged copy, never the suites directory")
+
+    def test_the_suites_directory_own_default_list_is_the_one_all_runs(self):
+        (self.fixtures / "matrix.json").write_text(json.dumps({"default": ["second-rung", "outside-the-default"]}))
+        result = self.run_ladder("all", "--concurrency", "3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.applied_definitions(), ["second-rung-definition", "outside-the-default-definition"])
+
+    def test_a_suite_id_that_is_not_a_plain_name_stops_before_any_cli_call_or_removal(self):
+        kept = self.root / "kept"
+        kept.mkdir()
+        (kept / "file").write_text("kept")
+        for suite_id in ("../../kept", "..", ".", "a/b", "-rf", "a b"):
+            (self.scripts / "suites.py").write_text(
+                "import sys\nprint({'select': %r, 'command-execution': 'off'}[sys.argv[1]])\n" % suite_id)
+            with self.subTest(suite_id=suite_id):
+                result = self.run_ladder("all")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(f"suite id {suite_id} is not a plain name", result.stderr)
+                self.assertFalse(self.log.exists())
+                self.assertEqual((kept / "file").read_text(), "kept")
+                self.assertFalse((self.home / "definitions").exists())
+
+    def test_no_suites_directory_stops_before_any_cli_call(self):
+        self.env.pop("GENTS_EVAL_SUITES_DIR")
+        for arguments in (["all"], ["list"]):
+            with self.subTest(arguments=arguments):
+                result = self.run_ladder(*arguments)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("pass --suites-dir DIR or set GENTS_EVAL_SUITES_DIR", result.stderr)
+                self.assertFalse(self.log.exists())
 
     def inference_config(self):
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -253,8 +366,7 @@ elif args[:2] != ["config", "apply"]:
         self.assertFalse(self.log.exists())
 
     def test_rejects_empty_selected_runs_without_batch(self):
-        fixtures = self.root / "crates/gents/tests/fixtures/configurator_evals"
-        for pack in fixtures.rglob("pack_config.json"):
+        for pack in self.fixtures.rglob("pack_config.json"):
             config = json.loads(pack.read_text())
             for definition in config.get("eval_definitions", []):
                 definition["cases"] = []

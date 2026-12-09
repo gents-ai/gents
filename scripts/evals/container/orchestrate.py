@@ -4,7 +4,20 @@
     orchestrate.py status RUN_DIR   slot states and the summary so far
 
 A slot is one trial of one case, and each attempt at it is one `--network none`
-container. The host writes the slot's spec and target into `control/`, which
+container. The run's suites are read from the docker host directory its
+run.json names as `suites_dir`, an absolute path that is never written and is
+shared by every run. A trial sees only its own suite, filtered to the run's
+splits and without its grader vectors or `.git`, mounted read-only at
+SUITES_MOUNT with GENTS_EVAL_SUITES_DIR naming it. That view is made once,
+under `views/`, with its stamp under `stamps/` and its staging under `tmp/`,
+and the run's slots are planned from it; the stamp records the suites commit,
+the digest of what the view was made from and the digest of the view itself.
+The suites directory must be at the commit run.json records both before and
+after the views are staged, and `plan.json` records that commit and the slot
+plan. A later `run` whose suites directory, view, stamp or slot plan no longer
+matches is refused before any slot, and once a slot is done nothing missing is
+made again. The host writes the
+slot's spec and target into `control/`, which
 the container mounts read-only at /slot; the trial writes only to /eval, a
 size-limited tmpfs, and /tmp. PID 1 is an inert `sleep` that outlives the
 attempt's wall-clock limit by EXPORT_MARGIN_SECS, so an orphaned container
@@ -73,7 +86,7 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 SPLITS = {"train", "validation", "held_out"}
 COMMAND_EXECUTION = {"off", "unrestricted"}
 ORDER = {"lpt", "lexical"}
-FIXTURES = str(registry.FIXTURES)
+SUITES_MOUNT = "/opt/gents/suites"
 
 
 class Untrusted(Exception):
@@ -380,6 +393,23 @@ def validated_divergences(divergences):
     return found
 
 
+def inputs_digest(source_root, excluded):
+    """sha256 over the sorted relative paths and bytes of what SOURCE_ROOT gives a view: all but EXCLUDED."""
+    entries = []
+    for walk_root, dirnames, filenames in os.walk(source_root):
+        here = pathlib.Path(walk_root)
+        relative = {name: (here / name).relative_to(source_root).as_posix() for name in (*dirnames, *filenames)}
+        links = [name for name in dirnames if (here / name).is_symlink()]
+        entries += [relative[name] for name in (*filenames, *links) if relative[name] not in excluded]
+        dirnames[:] = [name for name in dirnames if relative[name] not in excluded]
+    digest = hashlib.sha256()
+    for entry in sorted(entries):
+        path = source_root / entry
+        data = os.readlink(path).encode() if path.is_symlink() else path.read_bytes()
+        digest.update(f"{entry}\0{len(data)}\0".encode() + data)
+    return digest.hexdigest()
+
+
 class BoundedReader:
     def __init__(self, stream, limit):
         self.stream, self.limit, self.read_bytes = stream, limit, 0
@@ -509,6 +539,10 @@ class Run:
         self.export_jsonl = self.config.get("export_jsonl", False)
         if not isinstance(self.export_jsonl, bool):
             raise ValueError("export_jsonl must be a boolean")
+        suites_dir = self.config.get("suites_dir")
+        if not isinstance(suites_dir, str) or not os.path.isabs(suites_dir):
+            raise ValueError(f"suites_dir {suites_dir!r} must be an absolute path on the docker host")
+        self.fixtures = pathlib.Path(suites_dir)
         self.replicas = [Replica(self.dir, name) for name in self.config["replicas"]]
         self.stopping = threading.Event()
         self.running = {}
@@ -516,6 +550,8 @@ class Run:
         self.slot_weights = {}
         self.lock = threading.Lock()
         self.cpusets = None
+        self.suites_commit = None
+        self.overrides_view = None
 
     def docker(self, *args, **kwargs):
         return subprocess.run(["docker", *args], check=True, text=True, capture_output=True, **kwargs).stdout
@@ -523,14 +559,16 @@ class Run:
     def source(self, *parts):
         return self.dir.joinpath("source", *parts)
 
-    def stage_filtered_definition(self, source_root, destination, label):
-        """Copy one eval definition directory into `destination`, keeping only
-        declared cases whose split is in this run's requested `splits`."""
+    def selection(self, source_root, label):
+        """One eval definition directory's pack_config.json holding only the
+        declared cases whose split is in this run's requested `splits`, and the
+        relative paths a view of it leaves out: every other case and the
+        grader vectors, which hold the expected answers."""
         resolved_root = source_root.resolve()
         requested_splits = set(self.config["splits"])
         pack_config = load(source_root / "pack_config.json")
         kept_rel = set()
-        excluded_rel = set()
+        excluded_rel = set(registry.WITHHELD)
         for definition in pack_config.get("eval_definitions", []):
             filtered_cases = []
             for entry in definition.get("cases", []):
@@ -544,7 +582,10 @@ class Run:
                     except ValueError:
                         raise ValueError(f"case path {entry!r} escapes {label}") from None
                     case = load(case_path)
-                    if case.get("split") in requested_splits:
+                    case_id = checked(f"case of {label}", case["case_id"])
+                    if case["split"] not in SPLITS:
+                        raise SystemExit(f"case {case_id} has unknown split {case['split']!r}")
+                    if case["split"] in requested_splits:
                         filtered_cases.append(entry)
                         kept_rel.update((unresolved, resolved_rel))
                     else:
@@ -570,7 +611,10 @@ class Run:
                     rel = candidate.relative_to(source_root).as_posix()
                     if rel not in kept_rel:
                         excluded_rel.add(rel)
+        return pack_config, excluded_rel
 
+    def stage(self, source_root, destination, excluded_rel, pack_config=None):
+        """Copy `source_root` into `destination` without `excluded_rel`, with `pack_config` as its own when given."""
         def ignore_excluded(directory, names):
             dir_path = pathlib.Path(directory)
             ignored = []
@@ -581,109 +625,208 @@ class Run:
             return ignored
 
         shutil.copytree(source_root, destination, symlinks=True, ignore=ignore_excluded)
-        dump(destination / "pack_config.json", pack_config)
+        if pack_config is not None:
+            dump(destination / "pack_config.json", pack_config)
         manifest_path = destination / "manifest.json"
-        if manifest_path.is_file():
+        if manifest_path.is_file() and not manifest_path.is_symlink():
             manifest = load(manifest_path)
-            if isinstance(manifest.get("assets"), list):
+            if isinstance(manifest, dict) and isinstance(manifest.get("assets"), list):
                 manifest["assets"] = [
                     asset for asset in manifest["assets"]
-                    if not (isinstance(asset, str) and posixpath.normpath(asset) in excluded_rel)
+                    if not (isinstance(asset, str) and not excluded_rel.isdisjoint(
+                        (posixpath.normpath(asset), *map(str, pathlib.PurePosixPath(posixpath.normpath(asset)).parents))))
                 ]
                 dump(manifest_path, manifest)
+
+    def stage_filtered_definition(self, source_root, destination, label):
+        pack_config, excluded_rel = self.selection(source_root, label)
+        self.stage(source_root, destination, excluded_rel, pack_config)
+
+    def completed(self):
+        """Whether any slot is done or its state cannot be read: such a run resumes only what it planned."""
+        slots = self.dir / "slots"
+        if not slots.is_dir():
+            return False
+        for slot in slots.iterdir():
+            try:
+                if self.done(slot.name):
+                    return True
+            except (OSError, ValueError, AttributeError):
+                return True
+        return False
+
+    def staged_view(self, label, view, stamp, staging, current, build):
+        """The view `build` stages for the inputs CURRENT names, made once. Its stamp holds CURRENT and the
+        digest of the view. A view that no longer has that digest, or whose stamp names other inputs, is
+        refused; a missing view or stamp, or one made for other splits, is made again only while no slot is done."""
+        def refuse(reason):
+            raise SystemExit(f"{label}: run {self.name} {reason}; start a new run directory")
+
+        def described(inputs):
+            return (f"splits {' '.join(inputs.get('splits') or [])}, commit {inputs.get('suites_commit')}, "
+                    f"inputs sha256 {inputs.get('inputs_sha256')}")
+
+        made = load(stamp) if stamp.is_file() else None
+        present = view.is_dir() and not view.is_symlink()
+        if made is not None and not isinstance(made, dict):
+            refuse(f"has an unreadable stamp {stamp}")
+        if made is not None and present and {key: made.get(key) for key in current} == current:
+            found = inputs_digest(view, ())
+            if found != made.get("view_sha256"):
+                refuse(f"staged a view with sha256 {made.get('view_sha256')}, which now has sha256 {found}")
+            return view
+        completed = self.completed()
+        if made is None or not present:
+            if completed:
+                refuse(f"has finished slots but its staged view {view} or stamp {stamp} is missing")
+        elif completed or made.get("splits") == current["splits"]:
+            refuse(f"planned its slots from a view of {made.get('source')} with {described(made)}, "
+                   f"which now has {described(current)}")
+        for directory in (view.parent, stamp.parent, staging.parent):
+            directory.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(staging, ignore_errors=True)
+        build(staging)
+        shutil.rmtree(view, ignore_errors=True)
+        stamp.unlink(missing_ok=True)
+        os.replace(staging, view)
+        dump(stamp, {**current, "view_sha256": inputs_digest(view, ())})
+        return view
+
+    def staged_overrides(self):
+        """The run's overrides as its trials see them: the definition filtered to the run's splits, and
+        nothing WITHHELD at the top of the definition, the subject or any other directory."""
+        directory = self.dir / "overrides"
+        parent = self.dir / "overrides-staged"
+        current = {"source": str(directory), "splits": sorted(set(self.config["splits"])),
+                   "inputs_sha256": inputs_digest(directory, ())}
+
+        def build(staging):
+            staging.mkdir()
+            for child in directory.iterdir():
+                if child.is_dir() and not child.is_symlink():
+                    if child.name == "definition":
+                        self.stage_filtered_definition(child, staging / child.name, "overrides/definition")
+                    else:
+                        self.stage(child, staging / child.name, set(registry.WITHHELD))
+                else:
+                    shutil.copy2(child, staging / child.name, follow_symlinks=False)
+            if inputs_digest(directory, ()) != current["inputs_sha256"]:
+                raise SystemExit(f"overrides: {directory} changed while run {self.name} staged it; start a new run directory")
+
+        return self.staged_view("overrides", parent / "view", parent / "stamp.json", parent / "tmp", current, build)
 
     def overrides(self):
         directory = self.dir / "overrides"
         if not (directory.is_dir() and any(directory.iterdir())):
             return []
-        definition = directory / "definition"
-        if not definition.is_dir():
-            return ["--mount", f"type=bind,src={mount_path(directory)},dst=/overrides,readonly"]
-        view = self.dir / "overrides-view"
-        stamp = self.dir / "overrides-view.splits.json"
-        expected = sorted(set(self.config["splits"]))
         with self.lock:
-            if not view.exists() or not stamp.is_file() or load(stamp) != expected:
-                staging = view.with_name(view.name + ".tmp")
-                shutil.rmtree(staging, ignore_errors=True)
-                staging.mkdir(parents=True, exist_ok=True)
-                for child in directory.iterdir():
-                    if child.name == "definition":
-                        self.stage_filtered_definition(child, staging / "definition", "overrides/definition")
-                    elif child.is_dir() and not child.is_symlink():
-                        shutil.copytree(child, staging / child.name, symlinks=True)
-                    else:
-                        shutil.copy2(child, staging / child.name, follow_symlinks=False)
-                shutil.rmtree(view, ignore_errors=True)
-                os.replace(staging, view)
-                dump(stamp, expected)
-        return ["--mount", f"type=bind,src={mount_path(view)},dst=/overrides,readonly"]
+            if self.overrides_view is None:
+                self.overrides_view = self.staged_overrides()
+        return ["--mount", f"type=bind,src={mount_path(self.overrides_view)},dst=/overrides,readonly"]
 
     def definition_dir(self, suite):
-        override = self.dir / "overrides" / "definition"
-        return override if override.is_dir() else self.source(FIXTURES, suite["path"])
+        """Where a suite's slots are planned from: the definition its trials apply, as they see it."""
+        if (self.dir / "overrides" / "definition").is_dir():
+            self.overrides()
+            return self.overrides_view / "definition"
+        return suite["view"] / suite["path"]
 
     def suite_view(self, suite):
-        """The fixtures one suite's trials see: its own directory filtered to the run's splits."""
-        view = self.dir / "suites" / suite["id"]
-        stamp = self.dir / "suites" / f"{suite['id']}.splits.json"
-        expected = sorted(set(self.config["splits"]))
-        if not view.exists() or not stamp.is_file() or load(stamp) != expected:
-            source_root = self.source(FIXTURES, suite["path"])
-            staging = view.with_name(view.name + ".tmp")
-            shutil.rmtree(staging, ignore_errors=True)
-            self.stage_filtered_definition(source_root, staging / suite["path"], f"suite {suite['id']}")
-            shutil.rmtree(view, ignore_errors=True)
-            os.replace(staging, view)
-            dump(stamp, expected)
-        return view
+        """The fixtures one suite's trials see: its own directory filtered to the run's splits, made once.
+        A view whose suites directory is now at another commit or gives it other inputs is refused."""
+        source_root = self.fixtures / suite["path"]
+        pack_config, excluded_rel = self.selection(source_root, f"suite {suite['id']}")
+        current = {"source": str(self.fixtures), "splits": sorted(set(self.config["splits"])),
+                   "suites_commit": self.config.get("suites_commit"),
+                   "inputs_sha256": inputs_digest(source_root, excluded_rel)}
+
+        def build(staging):
+            self.stage(source_root, staging / suite["path"], excluded_rel, pack_config)
+            if inputs_digest(source_root, excluded_rel) != current["inputs_sha256"]:
+                raise SystemExit(f"suite {suite['id']}: {source_root} changed while run {self.name} staged it; "
+                                 "start a new run directory")
+
+        return self.staged_view(f"suite {suite['id']}", self.dir / "views" / suite["id"],
+                                self.dir / "stamps" / f"{suite['id']}.json", self.dir / "tmp" / suite["id"],
+                                current, build)
+
+    def checked_suites_commit(self, when):
+        """The suites directory's revision, which must be the one run.json records."""
+        recorded, found = self.config.get("suites_commit"), registry.revision(self.fixtures)
+        if found != recorded:
+            raise SystemExit(f"run {self.name} recorded its suites directory {self.fixtures} at commit {recorded}, "
+                             f"which {when} is at commit {found}; start a new run directory")
+        return found
+
+    def registered(self):
+        """The suite ids the run selects and every registered suite. Only `all` reads the default list, so a
+        run of named suites is not refused for a default list that names suites this directory lacks."""
+        requested = self.config["suites"]
+        if "all" not in requested:
+            return requested, registry.suites(self.fixtures)
+        matrix = registry.matrix(self.source(), self.fixtures)
+        return [s for selection in requested for s in (matrix["default"] if selection == "all" else [selection])], matrix["suites"]
 
     def plan(self):
-        matrix = registry.matrix(self.source())
-        selected = [s for selection in self.config["suites"]
-                    for s in (matrix["default"] if selection == "all" else [selection])]
-        selected_suites = []
+        if not self.fixtures.is_dir():
+            raise SystemExit(f"run {self.name} has no suites at {self.fixtures}: name the suites directory as "
+                             "suites_dir in run.json (run-container.sh start --suites-dir)")
+        self.checked_suites_commit("before its views are staged")
+        selected, registered = self.registered()
+        suites = {}
         eligible = []
         for suite_id in selected:
-            suite = next((s for s in matrix["suites"] if s["id"] == suite_id), None)
+            suite = next((s for s in registered if s["id"] == suite_id), None)
             if suite is None:
                 raise SystemExit(f"unknown suite {suite_id!r}; see scripts/evals/run-ladder.sh list")
             checked("suite", suite_id)
-            selected_suites.append((suite_id, suite))
-            root = self.definition_dir(suite)
+            suites[suite_id] = {**suite, "view": self.suite_view(suite)}
+            root = self.definition_dir(suites[suite_id])
             definition = load(root / "pack_config.json")["eval_definitions"][0]
             for relative in definition["cases"]:
                 case = load(root / relative)
-                case_id = checked(f"case of suite {suite_id}", case["case_id"])
-                split = case["split"]
-                if split not in SPLITS:
-                    raise SystemExit(f"case {case_id} has unknown split {split!r}")
-                if split in self.config["splits"] and (not self.cases or case_id in self.cases):
-                    eligible.append((suite_id, case_id, split, case_weight(case)))
+                if not self.cases or case["case_id"] in self.cases:
+                    eligible.append((suite_id, case["case_id"], case["split"], case_weight(case)))
+        self.suites_commit = self.checked_suites_commit("after its views were staged")
         missing = self.cases - {case_id for _, case_id, _, _ in eligible}
         if missing:
             raise SystemExit(f"cases absent from the selected suite and splits: {', '.join(sorted(missing))}")
         if not eligible:
             raise SystemExit("the selected suites and splits contain no cases")
-        suites = {suite_id: {**suite, "view": self.suite_view(suite)} for suite_id, suite in selected_suites}
         planned = []
+        specs = {}
         self.slot_weights = {}
         for suite_id, case_id, split, weight in eligible:
             for trial_index in range(self.config["trials"]):
                 slot_id = checked("slot", f"{suite_id}.{case_id}.t{trial_index}")
-                control = self.dir / "slots" / slot_id / "control"
-                if not (control / "slot.json").exists():
-                    control.mkdir(parents=True, exist_ok=True)
-                    dump(control / "slot.json", {
-                        "suite": suite_id, "case_id": case_id, "split": split,
-                        "trial_index": trial_index,
-                        "seed_base": self.config["seed_base"] + trial_index,
-                    })
+                specs[slot_id] = {
+                    "suite": suite_id, "case_id": case_id, "split": split,
+                    "trial_index": trial_index,
+                    "seed_base": self.config["seed_base"] + trial_index,
+                }
                 self.slot_weights[slot_id] = weight
                 planned.append((slot_id, weight, trial_index, suite_id, case_id))
+        self.record_plan({"suites_commit": self.suites_commit, "slots": dict(sorted(specs.items()))})
+        for slot_id, spec in specs.items():
+            control = self.dir / "slots" / slot_id / "control"
+            if not (control / "slot.json").is_file() or load(control / "slot.json") != spec:
+                control.mkdir(parents=True, exist_ok=True)
+                dump(control / "slot.json", spec)
         if self.order == "lpt":
             planned.sort(key=lambda item: (*(-value for value in item[1]), item[2], item[3], item[4]))
         return [item[0] for item in planned], suites
+
+    def record_plan(self, plan):
+        """Keep the run's slot plan in plan.json. Once a slot is done the plan it was run under is the only one resumed."""
+        path = self.dir / "plan.json"
+        if self.completed():
+            if not path.is_file():
+                raise SystemExit(f"run {self.name} has finished slots but no plan.json; start a new run directory")
+            if load(path) != plan:
+                raise SystemExit(f"run {self.name} has finished slots under the slot plan in {path}, which its suites "
+                                 "and run.json no longer give; start a new run directory")
+        else:
+            dump(path, plan)
 
     def slot_priority(self, slot_id, tries, index):
         if self.order == "lpt":
@@ -770,6 +913,7 @@ class Run:
         environment["GENTS_EVAL_COMMAND_EXECUTION"] = self.config["command_execution"]
         environment["GENTS_EVAL_AGENT_MEMORY"] = self.agent_memory
         environment["GENTS_EVAL_PER_TRIAL"] = str(self.config["per_trial"])
+        environment[registry.SUITES_DIR] = SUITES_MOUNT
         if self.config["command_execution"] == "unrestricted":
             environment["GENTS_EVAL_ALLOW_HOST_BASH"] = "1"
         if self.export_jsonl:
@@ -794,7 +938,7 @@ class Run:
             "--mount", f"type=bind,src={mount_path(control)},dst=/slot,readonly",
             "--mount", f"type=bind,src={mount_path(sockets)},dst=/relay,readonly",
             "--mount", f"type=bind,src={mount_path(self.dir / 'launcher')},dst=/launcher,readonly",
-            "--mount", f"type=bind,src={mount_path(suite['view'])},dst=/opt/gents/src/{FIXTURES},readonly",
+            "--mount", f"type=bind,src={mount_path(suite['view'])},dst={SUITES_MOUNT},readonly",
             *self.overrides(),
             self.config["image_id"], "sleep", str(exec_timeout + EXPORT_MARGIN_SECS),
         ]
@@ -1070,6 +1214,7 @@ def summarize(run, slots):
     summary = {
         "run": run.name, "image": run.config["image"], "image_id": run.config["image_id"],
         "image_commit": run.config.get("image_commit"),
+        "suites_dir": run.config.get("suites_dir"), "suites_commit": run.suites_commit,
         "command_execution": run.config["command_execution"],
         "agent_memory": run.agent_memory,
         "results": "unauthenticated" if host_bash else "grader-written",
@@ -1101,6 +1246,8 @@ def summarize(run, slots):
 
 def status(run_dir):
     run = Run(run_dir)
+    plan = run.dir / "plan.json"
+    run.suites_commit = load(plan).get("suites_commit") if plan.is_file() else None
     slots = sorted(path.name for path in (run.dir / "slots").iterdir() if (path / "control" / "slot.json").exists())
     running = run.docker("ps", "--filter", f"label=gents-eval-run={run.name}",
                          "--format", '{{.Label "gents-eval-slot"}}').split()
