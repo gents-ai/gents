@@ -7,7 +7,6 @@ use crate::app::transcript::ChatLine;
 use crate::keys::KeySet;
 use crate::sample::{MenuId, Running, Tone};
 
-/// What the shell asks of its source.
 /// How the runtime ended a request before claiming it (Lean
 /// `ClientOptimisticSend.Ending`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +17,19 @@ pub enum Ending {
     Replaced,
 }
 
+impl Ending {
+    /// The model's name for it, which the shell also shows.
+    pub fn name(self) -> &'static str {
+        match self {
+            Ending::Interrupted => "interrupted",
+            Ending::Failed => "failed",
+            Ending::Expired => "expired",
+            Ending::Replaced => "replaced",
+        }
+    }
+}
+
+/// What the shell asks of its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
     Open {

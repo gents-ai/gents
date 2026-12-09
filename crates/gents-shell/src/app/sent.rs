@@ -72,16 +72,6 @@ pub(crate) fn own_line(status: Status, published: bool, ended: Option<Ending>) -
     }
 }
 
-/// How an own line says its request ended unclaimed.
-fn ended_mark(ending: Ending) -> &'static str {
-    match ending {
-        Ending::Interrupted => "not sent   interrupted",
-        Ending::Failed => "not sent   failed",
-        Ending::Expired => "not sent   expired",
-        Ending::Replaced => "not sent   replaced",
-    }
-}
-
 /// Lean `ClientOptimisticSend.working`: a tab shows its agent working while it follows a turn
 /// or a message it sent is pending.
 pub(crate) fn working(turn: bool, statuses: impl IntoIterator<Item = Status>) -> bool {
@@ -239,9 +229,9 @@ impl App {
         };
         match own_line(status, false, Some(ending)) {
             Some(Drawn::Ended(ending)) => {
-                let mark = ended_mark(ending);
+                let mark = format!("not sent   {}", ending.name());
                 let shown = &mut tab.lines[at];
-                if !shown.text.ends_with(mark) {
+                if !shown.text.ends_with(&mark) {
                     let text = sent.map_or_else(|| shown.text.clone(), |sent| sent.text);
                     shown.text = format!("{text}\n{mark}");
                 }
@@ -372,15 +362,6 @@ mod conformance {
             Status::Confirmed => "confirmed",
             Status::Failed => "failed",
             Status::Discarded => "discarded",
-        }
-    }
-
-    fn ending(ending: Ending) -> &'static str {
-        match ending {
-            Ending::Interrupted => "interrupted",
-            Ending::Failed => "failed",
-            Ending::Expired => "expired",
-            Ending::Replaced => "replaced",
         }
     }
 
@@ -520,12 +501,12 @@ mod conformance {
             ];
             let ended = case["ended"].as_str().map(|token| {
                 let mut endings = endings.into_iter();
-                endings.find(|shown| ending(*shown) == token).unwrap()
+                endings.find(|shown| shown.name() == token).unwrap()
             });
             let drawn = own_line(status, case["published"] == true, ended);
             let drawn = drawn.map(|drawn| match drawn {
                 Drawn::View(token) => serde_json::json!({ "view": shown(token) }),
-                Drawn::Ended(ended) => serde_json::json!({ "ended": ending(ended) }),
+                Drawn::Ended(ended) => serde_json::json!({ "ended": ended.name() }),
             });
             assert_eq!(drawn.unwrap_or_default(), case["line"], "{case}");
         }
