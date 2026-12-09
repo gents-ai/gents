@@ -433,6 +433,7 @@ pub(super) fn automation_request(
             // a collection missing here is a typo that would never fire.
             if target == SelfConfigTarget::EventSource {
                 if let Some(collection) = merged.get("source_collection").and_then(Value::as_str) {
+                    gents_documents::reject_protected_collection_name(collection)?;
                     anyhow::ensure!(
                         gents_documents::collection_is_installed(txn, collection).await?,
                         "event source source_collection {collection:?} is not an installed collection; install its schema first with the schema tool (argv:[\"help\",\"collection\"])"

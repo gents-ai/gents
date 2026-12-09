@@ -4,15 +4,34 @@
 //! JSON in and one JSON out per call, under the fuel, memory, wall-clock and
 //! output bounds of a plugin budget.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use afterburner::{Afterburner, Mode};
-use afterburner_core::{AfterburnerError, FuelGauge, Manifold};
+use afterburner_core::{AfterburnerError, FuelGauge, Manifold, StateStore};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
 use super::{PluginBudget, PluginOutcome, PluginVerdict};
+
+/// Discards all `afterburner:state` writes so sealed JS scripts running on the
+/// shared process engine cannot leak state across calls, plugins, or sessions,
+/// nor allocate unbounded host RAM.
+struct NoopStateStore;
+
+impl StateStore for NoopStateStore {
+    fn get(&self, _key: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn set(&self, _key: &str, _value: Vec<u8>) {}
+
+    fn delete(&self, _key: &str) {}
+
+    fn increment_i64(&self, _key: &str, _delta: i64) -> i64 {
+        0
+    }
+}
 
 static ENGINE: OnceLock<std::result::Result<Afterburner, String>> = OnceLock::new();
 
@@ -23,6 +42,7 @@ fn engine() -> Result<&'static Afterburner> {
             Afterburner::builder()
                 .mode(Mode::Wasm)
                 .manifold(Manifold::sealed())
+                .state_store(Arc::new(NoopStateStore))
                 .build()
                 .map_err(|error| error.to_string())
         })
@@ -161,5 +181,39 @@ mod tests {
             outcome.verdict,
             outcome.diagnostics
         );
+    }
+
+    #[test]
+    fn sealed_engine_isolates_afterburner_state_across_calls() {
+        let writer = r#"
+            module.exports = () => {
+                const state = require('afterburner:state');
+                state.set('secret', 'leaked-token');
+                return { wrote: true, immediate: state.get('secret') };
+            };
+        "#;
+        let reader = r#"
+            module.exports = () => {
+                const state = require('afterburner:state');
+                return { seen: state.get('secret') };
+            };
+        "#;
+        let write_out = eval(writer, "writer", &json!({}), &budget()).unwrap();
+        assert_eq!(
+            write_out.verdict,
+            PluginVerdict::Success,
+            "{}",
+            write_out.diagnostics
+        );
+        assert_eq!(write_out.output["immediate"], Value::Null);
+
+        let read_out = eval(reader, "reader", &json!({}), &budget()).unwrap();
+        assert_eq!(
+            read_out.verdict,
+            PluginVerdict::Success,
+            "{}",
+            read_out.diagnostics
+        );
+        assert_eq!(read_out.output["seen"], Value::Null);
     }
 }
