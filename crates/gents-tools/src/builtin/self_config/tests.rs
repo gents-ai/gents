@@ -2056,7 +2056,7 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_source_create_refuses_protected_collections() {
     let agent_home =
         gents_session::test_support::AgentHome::start("self-config-event-source-protected").await;
