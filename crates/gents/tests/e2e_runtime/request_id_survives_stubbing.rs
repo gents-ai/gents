@@ -4,7 +4,6 @@
 //! the call's stored output. Real embedded runtime over the scripted backend.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use gents::DocumentRuntimeOptions;
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
@@ -18,8 +17,7 @@ use gents_session::request::lifecycle::{
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
-use gents_store::test_support::snapshot_reader::SnapshotReader;
-use gents_store::test_support::TestStore;
+use gents_store::test_support::{rows_when, TestStore};
 use gents_store::{collection::Collection, identity::NodeIdentity};
 use gents_tools::surface::ToolCeiling;
 use serde_json::{json, Value};
@@ -224,28 +222,20 @@ impl Fixture {
             .expect("publish client request");
     }
 
-    /// Model request bodies whose current user input carries `marker`.
-    fn bodies(&self, marker: &str) -> Vec<Value> {
-        self.backend
-            .observed_completion_bodies()
-            .into_iter()
-            .filter(|body| !is_title_body(body))
-            .filter(|body| last_user(body).is_some_and(|text| text.contains(marker)))
-            .collect()
-    }
-
+    /// The first `count` or more model request bodies whose current user
+    /// input carries `marker`, waiting for the backend to record them.
     async fn wait_bodies(&self, marker: &str, count: usize) -> Vec<Value> {
-        for _ in 0..600 {
-            let bodies = self.bodies(marker);
-            if bodies.len() >= count {
-                return bodies;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!(
-            "timed out waiting for {count} model requests for {marker}; have {}",
-            self.bodies(marker).len()
-        );
+        self.backend
+            .wait_for_completion_bodies(&format!("{count} model requests for {marker}"), |bodies| {
+                let matching: Vec<Value> = bodies
+                    .iter()
+                    .filter(|body| !is_title_body(body))
+                    .filter(|body| last_user(body).is_some_and(|text| text.contains(marker)))
+                    .cloned()
+                    .collect();
+                (matching.len() >= count).then_some(matching)
+            })
+            .await
     }
 
     fn tool_call(&self, marker: &str, call_id: &str, tool: &str, arguments: &Value) {
@@ -271,63 +261,35 @@ impl Fixture {
         }
     }
 
-    async fn rows(&self, session_id: &str) -> Vec<Value> {
-        let rows = self
-            .agent_access
-            .read_data(&format!(
-                r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ request_id lifecycle_state }} }}"#,
-                escape_graphql_string(session_id)
-            ))
-            .await;
-        rows["AgentRequest"].as_array().cloned().unwrap_or_default()
-    }
-
-    async fn state_of(&self, request_id: &str) -> Option<String> {
-        let rows = self
-            .agent_access
-            .read_data(&format!(
-                r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
-                escape_graphql_string(request_id)
-            ))
-            .await;
-        rows["AgentRequest"][0]["lifecycle_state"]
-            .as_str()
-            .map(str::to_owned)
-    }
-
     async fn wait_completed(&self, request_id: &str) {
-        for _ in 0..600 {
-            if self.state_of(request_id).await.as_deref() == Some("completed") {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!(
-            "request {request_id} never completed; now {:?}",
-            self.state_of(request_id).await
+        let query = format!(
+            r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+            escape_graphql_string(request_id)
         );
+        rows_when(&self.agent_access, "AgentRequest", &query, |data| {
+            data["AgentRequest"][0]["lifecycle_state"] == "completed"
+        })
+        .await;
     }
 
     /// Every request of `session_id` is terminal.
     async fn wait_idle(&self, session_id: &str) {
-        for _ in 0..600 {
-            let rows = self.rows(session_id).await;
-            if !rows.is_empty()
-                && rows.iter().all(|row| {
-                    matches!(
-                        row["lifecycle_state"].as_str(),
-                        Some("completed" | "failed" | "interrupted" | "superseded" | "dead")
-                    )
-                })
-            {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!(
-            "session {session_id} never became idle: {:?}",
-            self.rows(session_id).await
+        let query = format!(
+            r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ request_id lifecycle_state }} }}"#,
+            escape_graphql_string(session_id)
         );
+        rows_when(&self.agent_access, "AgentRequest", &query, |data| {
+            data["AgentRequest"].as_array().is_some_and(|rows| {
+                !rows.is_empty()
+                    && rows.iter().all(|row| {
+                        matches!(
+                            row["lifecycle_state"].as_str(),
+                            Some("completed" | "failed" | "interrupted" | "superseded" | "dead")
+                        )
+                    })
+            })
+        })
+        .await;
     }
 }
 
