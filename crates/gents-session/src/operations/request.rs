@@ -1064,17 +1064,18 @@ mod tests {
         )
         .await;
         let binding = gents_inference::test_support::default_agent(&signed_home).await;
-        let original = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
-            .ids("req-wait-original", "sess-wait-successor")
-            .drive(crate::test_support::Stage::Submitted)
-            .await;
-        let original_doc_id = original.doc_id.clone();
         let mut successor =
             crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
                 .ids("req-wait-successor", "sess-wait-successor")
                 .drive(crate::test_support::Stage::Executing)
                 .await;
         let successor_doc_id = successor.doc_id.clone();
+        // The session runs one request at a time, so the original queues behind the successor.
+        let original = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+            .ids("req-wait-original", "sess-wait-successor")
+            .drive(crate::test_support::Stage::Submitted)
+            .await;
+        let original_doc_id = original.doc_id.clone();
         assert_ne!(original_doc_id, successor_doc_id);
 
         let replacement = crate::request::lifecycle::queue::supersede_pending_mutation(
