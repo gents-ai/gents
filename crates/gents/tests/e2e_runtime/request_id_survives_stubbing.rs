@@ -272,6 +272,18 @@ impl Fixture {
         .await;
     }
 
+    async fn wait_tool_call_completed(&self, call_id: &str) {
+        let query = format!(
+            r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, tool_call_id: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+            escape_graphql_string(SESSION),
+            escape_graphql_string(call_id),
+        );
+        rows_when(&self.agent_access, "AgentToolCall", &query, |data| {
+            data["AgentToolCall"][0]["lifecycle_state"] == "completed"
+        })
+        .await;
+    }
+
     /// Every request of `session_id` is terminal.
     async fn wait_idle(&self, session_id: &str) {
         let query = format!(
@@ -383,6 +395,7 @@ async fn agent_new_ids_survive_into_the_next_request() {
     fixture.wait_completed(&child_request).await;
     fixture.spare_replies(CHILD);
     fixture.wait_idle(&child_session).await;
+    fixture.wait_tool_call_completed(CALL_NEW).await;
     fixture.wait_idle(SESSION).await;
 
     // Step 2: request 2 dispatches with request 1 as history.
