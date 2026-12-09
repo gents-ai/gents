@@ -4298,3 +4298,25 @@ fn the_welcome_status_row_adds_tab_to_every_set() {
     let emacs = "tab agent   ctrl-x o next pane   alt-x jump";
     assert!(status_row(&App::new(Emacs, 132, 36)).starts_with(emacs));
 }
+
+#[test]
+fn a_continued_session_has_no_welcome() {
+    let (mut app, _intents) = crate::testing::connected(Regular, 132, 36);
+    app.apply(Update::Continue {
+        session: "s1".to_string(),
+        agent: None,
+    });
+    let s = screen(&app);
+    assert_eq!(find(&s, "YOUR AGENTS"), None, "{s:#?}");
+    assert_eq!(app.placeholder(usize::MAX), "Message Engineer");
+}
+
+#[test]
+fn the_tab_hint_goes_once_the_box_has_text() {
+    for set in [Regular, Vim, Emacs] {
+        let mut app = App::new(set, 132, 36);
+        assert!(status_row(&app).contains("tab agent"), "{set:?}");
+        type_text(&mut app, "a");
+        assert!(!status_row(&app).contains("tab agent"), "{set:?}");
+    }
+}

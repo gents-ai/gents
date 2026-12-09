@@ -177,7 +177,7 @@ fn hints(app: &App) -> Vec<Hint> {
         return hints;
     }
     let (mut hints, stop) = match (set, app.mode) {
-        (KeySet::Regular, _) if app.on_welcome() => {
+        (KeySet::Regular, _) if app.switches_agent() => {
             let mut hints = vec![
                 ("enter", "send"),
                 ("tab", "agent"),
@@ -224,7 +224,7 @@ fn hints(app: &App) -> Vec<Hint> {
             Some("esc"),
         ),
     };
-    if app.on_welcome() {
+    if app.switches_agent() {
         match (set, app.mode) {
             (KeySet::Vim, Mode::Input) => hints.insert(2, ("tab", "agent")),
             (KeySet::Emacs, _) => hints.insert(0, ("tab", "agent")),

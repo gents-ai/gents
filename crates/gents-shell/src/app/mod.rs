@@ -701,6 +701,7 @@ impl App {
         let name = self.agent_name(&agent);
         let first = &mut self.tabs[0];
         first.session = Some(session.clone());
+        first.welcome = false;
         first.agent = name;
         first.agent_id = agent.clone();
         first.opening = Some(Instant::now());
@@ -1319,13 +1320,13 @@ impl App {
     }
 
     /// The tab still shows the welcome and no session, so its agent can be picked.
-    pub(crate) fn on_welcome(&self) -> bool {
+    fn on_welcome(&self) -> bool {
         let tab = &self.tabs[self.active];
         tab.welcome && tab.session.is_none()
     }
 
     /// Tab on the welcome's empty box.
-    fn switches_agent(&self) -> bool {
+    pub(crate) fn switches_agent(&self) -> bool {
         let input = self.focus == Pane::Agent && self.ctx() == KeyCtx::Input;
         input && self.on_welcome() && self.tabs[self.active].input.is_empty()
     }
