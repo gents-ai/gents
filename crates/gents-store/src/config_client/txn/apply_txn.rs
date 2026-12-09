@@ -21,7 +21,7 @@ pub(super) enum TxnBackend<'a> {
     Http {
         endpoint: &'a GraphqlEndpoint,
         id: String,
-        client: reqwest::Client,
+        client: net::http::Client,
     },
     Embedded {
         node: Arc<EmbeddedNode>,
@@ -74,7 +74,7 @@ pub struct ConfigApplyTxn<'a> {
 pub(super) struct RevocationCommitGuard {
     node: Arc<EmbeddedNode>,
     fence: Arc<crate::config_client::relationship_fence::RelationshipRevocationFence>,
-    _gate: tokio::sync::OwnedMutexGuard<()>,
+    _gate: nuclei::sync::OwnedMutexGuard<()>,
     tx_begin_grant_seq: u64,
     staged: Vec<crate::config_client::relationship_fence::StagedRevocation>,
 }
@@ -465,11 +465,16 @@ impl<'a> ConfigApplyTxn<'a> {
             if read_only {
                 return Err(ConfigClientError::ClientAgentTransportRequired);
             }
-            let client = tokio::task::spawn_blocking(reqwest::Client::new)
-                .await
-                .map_err(ConfigClientError::BeginTask)?;
+            let client = nuclei::task::spawn_blocking(|| {
+                gents_protocol::graphql::http_client_builder()
+                    .and_then(net::http::ClientBuilder::build)
+                    .map_err(|source| ConfigClientError::HttpClientBuild(Box::new(source)))
+            })
+            .join()
+            .await
+            .map_err(|error| ConfigClientError::BeginTask(error.to_string()))??;
             let rollback_on_drop = RollbackOnDrop::PackReplay {
-                runtime: crate::drop_cleanup::DropCleanup::current(),
+                runtime: crate::drop_cleanup::DropCleanup::for_endpoint(endpoint),
                 replay: replay.clone(),
                 armed: true,
             };
@@ -502,11 +507,20 @@ impl<'a> ConfigApplyTxn<'a> {
                 operation: None,
             });
         }
-        let (client, id, relationship_fence_epoch, rollback_on_drop) = tokio::spawn(
-            begin_http_owned(endpoint.clone(), cancellation_rollback_scheduled, read_only),
-        )
-        .await
-        .map_err(ConfigClientError::BeginTask)??;
+        let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+        let begin_endpoint = endpoint.clone();
+        nuclei::spawn(async move {
+            let outcome =
+                begin_http_owned(begin_endpoint, cancellation_rollback_scheduled, read_only).await;
+            // If the caller dropped before receiving the handle, `send` drops
+            // `RollbackOnDrop` immediately so the server-side transaction rolls back.
+            let _ = done_tx.send(outcome);
+        })
+        .detach();
+        let (client, id, relationship_fence_epoch, rollback_on_drop) =
+            done_rx.await.map_err(|_| {
+                ConfigClientError::BeginTask("transaction begin task did not complete".to_owned())
+            })??;
         let txn = Self {
             backend: TxnBackend::Http {
                 endpoint,

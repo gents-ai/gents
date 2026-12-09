@@ -257,7 +257,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_request_is_preflighted_before_any_trial_starts() {
         use super::super::testing::{deps, executor, Fixture};
         let fixture = Fixture::new().await;
@@ -266,11 +266,7 @@ mod tests {
         let args = fixture_args(&fixture, json!([fixture_entry(&fixture, "valid"), invalid]));
         let executor = executor(&[]);
         let registry = gents_eval::checks::CheckRegistry::builtin();
-        let deps = deps(
-            &executor,
-            &registry,
-            tokio_util::sync::CancellationToken::new(),
-        );
+        let deps = deps(&executor, &registry, nuclei::sync::CancellationToken::new());
         let error = run(&fixture.ctx, &args, &deps, &mut Vec::new())
             .await
             .unwrap_err();
@@ -281,7 +277,7 @@ mod tests {
         assert!(executor.calls.lock().unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn reports_remain_separate_and_saved_plan_resumes_without_repeating_trials() {
         use super::super::testing::{deps, executor, Fixture};
         let fixture = Fixture::new().await;
@@ -294,11 +290,7 @@ mod tests {
         );
         let executor = executor(&[]);
         let registry = gents_eval::checks::CheckRegistry::builtin();
-        let deps = deps(
-            &executor,
-            &registry,
-            tokio_util::sync::CancellationToken::new(),
-        );
+        let deps = deps(&executor, &registry, nuclei::sync::CancellationToken::new());
         for _ in 0..2 {
             let mut out = Vec::new();
             run(&fixture.ctx, &args, &deps, &mut out).await.unwrap();
@@ -314,7 +306,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancellation_reports_all_runs_and_saved_plan_can_finish_them() {
         use super::super::testing::{deps, executor, Fixture};
         let fixture = Fixture::new().await;
@@ -327,7 +319,7 @@ mod tests {
         );
         let executor = executor(&[]);
         let registry = gents_eval::checks::CheckRegistry::builtin();
-        let cancel = tokio_util::sync::CancellationToken::new();
+        let cancel = nuclei::sync::CancellationToken::new();
         cancel.cancel();
         let cancelled = deps(&executor, &registry, cancel);
         let mut out = Vec::new();
@@ -342,11 +334,7 @@ mod tests {
             .iter()
             .all(|row| row["error"].is_string()));
         assert!(executor.calls.lock().unwrap().is_empty());
-        let resumed = deps(
-            &executor,
-            &registry,
-            tokio_util::sync::CancellationToken::new(),
-        );
+        let resumed = deps(&executor, &registry, nuclei::sync::CancellationToken::new());
         run(&fixture.ctx, &args, &resumed, &mut Vec::new())
             .await
             .unwrap();
@@ -365,7 +353,7 @@ mod tests {
         assert_eq!(parsed.args.concurrency, 3);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn output_failure_still_drains_every_started_run() {
         use super::super::testing::{deps, executor, Fixture};
         struct BrokenOutput;
@@ -388,11 +376,7 @@ mod tests {
         args.json = false;
         let executor = executor(&[]);
         let registry = gents_eval::checks::CheckRegistry::builtin();
-        let deps = deps(
-            &executor,
-            &registry,
-            tokio_util::sync::CancellationToken::new(),
-        );
+        let deps = deps(&executor, &registry, nuclei::sync::CancellationToken::new());
         assert!(run(&fixture.ctx, &args, &deps, &mut BrokenOutput)
             .await
             .is_err());

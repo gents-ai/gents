@@ -18,14 +18,14 @@ impl ClientRuntime {
         let endpoint = self
             .operator_observation_graphql(node_did)
             .context("Connect to the runtime to read file changes.")?;
-        let mut url = reqwest::Url::parse(endpoint.url())?;
+        let mut url = url::Url::parse(endpoint.url())?;
         let prefix = url
             .path()
             .strip_suffix("/api/v0/graphql")
             .context("runtime endpoint has no canonical GraphQL path")?;
         url.set_path(&format!("{prefix}{FILE_INVENTORY_OPERATOR_PATH}"));
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+        let client = gents_protocol::graphql::http_client_builder()?
+            .no_redirect()
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
         let request = DirectFileInventoryRequest {

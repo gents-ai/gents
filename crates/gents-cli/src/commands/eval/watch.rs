@@ -164,14 +164,14 @@ where
         let documents = match documents {
             Some(documents) => documents,
             None if runner_alive(&dir) => {
-                tokio::time::sleep(args.interval).await;
+                nuclei::time::sleep(args.interval).await;
                 continue;
             }
             None => open().await?,
         };
         if !runner_alive(&dir) {
             if let Documents::Open(_) = &documents {
-                tokio::time::sleep(args.interval.min(STALE_WINDOW)).await;
+                nuclei::time::sleep(args.interval.min(STALE_WINDOW)).await;
                 if runner_alive(&dir) {
                     continue;
                 }
@@ -181,17 +181,17 @@ where
                 opened => opened,
             };
             let grace = STALE_WINDOW.max(args.interval.saturating_mul(3));
-            let deadline = tokio::time::Instant::now().checked_add(grace);
+            let deadline = nuclei::time::Instant::now().checked_add(grace);
             let mut held_again = false;
             while let Documents::Locked(reason) = &documents {
                 if runner_alive(&dir) {
                     held_again = true;
                     break;
                 }
-                if deadline.is_none_or(|deadline| tokio::time::Instant::now() >= deadline) {
+                if deadline.is_none_or(|deadline| nuclei::time::Instant::now() >= deadline) {
                     anyhow::bail!("stopped: report unavailable: {reason}");
                 }
-                tokio::time::sleep(args.interval).await;
+                nuclei::time::sleep(args.interval).await;
                 documents = open().await?;
             }
             if held_again {
@@ -207,7 +207,7 @@ where
             return ending(ctx, &args.run_id, &dir, args.json, out).await;
         }
         drop(documents);
-        tokio::time::sleep(args.interval).await;
+        nuclei::time::sleep(args.interval).await;
     }
 }
 

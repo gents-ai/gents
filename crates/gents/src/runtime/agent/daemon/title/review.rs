@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde::{Deserialize, Serialize};
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 use super::{AgentDaemon, AuxiliaryResult, AuxiliaryTask};
 use crate::runtime::agent::loop_stream::AggregateTokenBudget;
@@ -365,13 +365,13 @@ where
             Arc::new(Vec::new()),
             config,
         ));
-        let result = tokio::select! {
+        let result = nuclei::select! {
             biased;
             _ = execution.cancellation.cancelled() => None,
             _ = async { let _ = shutdown.wait_for(|value| *value).await; } => None,
             result = super::super::request::prepare_unless_interrupted(
                 interrupt,
-                tokio::time::timeout(REVIEW_TIMEOUT, call),
+                nuclei::time::timeout(REVIEW_TIMEOUT, call),
             ) => result,
         };
         let Some(result) = result else {

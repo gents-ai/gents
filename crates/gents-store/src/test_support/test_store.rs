@@ -140,7 +140,8 @@ impl TestStore {
             .expect("tempdir");
         let src = template_dir.to_path_buf();
         let dst = tempdir.path().to_path_buf();
-        tokio::task::spawn_blocking(move || clone_template_home(&src, &dst))
+        nuclei::task::spawn_blocking(move || clone_template_home(&src, &dst))
+            .join()
             .await
             .expect("clone template task")
             .expect("clone template home");
@@ -166,7 +167,8 @@ impl TestStore {
                 .tempdir()
                 .expect("tempdir");
             let (did, key) = (node_did.to_owned(), tempdir.path().join("node.key"));
-            tokio::task::spawn_blocking(move || super::write_held_identity_key(&did, &key))
+            nuclei::task::spawn_blocking(move || super::write_held_identity_key(&did, &key))
+                .join()
                 .await
                 .expect("write the node key");
             let mut store =
@@ -235,12 +237,13 @@ impl TestStore {
             plugins: Vec::new(),
             composition: composition.clone(),
         };
-        tokio::fs::create_dir_all(path).await?;
-        let fresh = !tokio::fs::try_exists(path.join("data").join("MANIFEST")).await?;
+        nuclei::fs::create_dir_all(path).await?;
+        let fresh = !nuclei::fs::try_exists(path.join("data").join("MANIFEST")).await?;
         let serving = HomeServing {
             routes: None,
             configure,
             durability: storage::backends::DurabilityMode::Eventual,
+            edge: Some(super::test_edge()),
         };
         let home = ServedHome::open_at(path.to_path_buf(), serving, projection).await?;
         if !fresh && ensure_retained_schemas {

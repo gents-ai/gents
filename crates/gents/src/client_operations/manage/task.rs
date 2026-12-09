@@ -159,7 +159,7 @@ mod tests {
     use crate::client_test_support::ServedRuntimeHome;
     use serde_json::{json, Value};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn access_reviewer_setup_preserves_policy_and_rejects_task_side_effects() -> Result<()> {
         let runtime = ServedRuntimeHome::start().await;
         let owner = runtime.node_did();
@@ -228,7 +228,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn automation_replacements_preserve_scoped_references_and_goal_hook_rules() -> Result<()>
     {
         let runtime = ServedRuntimeHome::start().await;

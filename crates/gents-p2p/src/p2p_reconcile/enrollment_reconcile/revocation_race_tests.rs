@@ -17,11 +17,12 @@ const ROUTES: &str =
 
 fn serve_authority(store: GraphqlEnrollmentStore) -> EnrollmentAuthorityHandle {
     let (mut owner, handle) = enrollment_authority_channel();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         while let Some(command) = owner.commands.recv().await {
             handle_authority_command(&store, &owner.sender, command).await;
         }
-    });
+    })
+    .detach();
     handle
 }
 
@@ -79,17 +80,17 @@ async fn replay(trace: &Trace) {
         "the member is enrolled before the race"
     );
 
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
     let reconcile = ConfigApplyTxn::with_successful_mutation_pause_at(
         1,
         reached.clone(),
         release.clone(),
         reconcile_data_plane(server, admin.did(), &store, &before),
     );
-    tokio::pin!(reconcile);
+    let mut reconcile = std::pin::pin!(reconcile);
     let revoke = store.revoke_request(&enrolled.request_id);
-    tokio::pin!(revoke);
+    let mut revoke = std::pin::pin!(revoke);
     let routes = |label: &'static str| {
         let server = server.clone();
         async move {
@@ -113,7 +114,7 @@ async fn replay(trace: &Trace) {
     for step in &trace.steps {
         match step.action.as_str() {
             "RouteRead" => {
-                tokio::select! {
+                nuclei::select! {
                     () = reached.notified() => {}
                     settled = &mut reconcile => panic!("route write settled before commit: {settled:?}"),
                 }
@@ -192,7 +193,7 @@ async fn replay(trace: &Trace) {
     server.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn enrollment_route_fence_traces() {
     for json in [
         include_str!("../../../../gents/proofs/tla/generated/traces/MCEnrollmentRouteFence.sample-1.json"),

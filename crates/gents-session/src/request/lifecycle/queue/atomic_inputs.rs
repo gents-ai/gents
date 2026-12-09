@@ -3,7 +3,7 @@ use super::*;
 use rapidhash::RapidHashMap;
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 type BackgroundCompletionGate = Mutex<()>;
 

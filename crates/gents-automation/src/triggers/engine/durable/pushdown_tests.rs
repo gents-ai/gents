@@ -2,7 +2,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_session::request::lifecycle::test_support::{agent_access, request_row, test_node};
 use gents_session::request::lifecycle::TriggerLineage;
 
-#[tokio::test]
+#[nuclei::test]
 async fn latest_only_supersession_settles_parked_and_resuming_fires() {
     use gents_session::request::lifecycle::backend_wait::{wake_parked_execution, WakeResult};
     for resuming in [false, true] {

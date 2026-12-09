@@ -4,7 +4,6 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::net::TcpListener;
 
 #[derive(Clone, Default)]
 struct RecordingGraphqlState {
@@ -31,10 +30,9 @@ impl RecordingGraphqlState {
 
 async fn start_recording_graphql() -> (String, RecordingGraphqlState) {
     let state = RecordingGraphqlState::default();
-    let listener = TcpListener::bind("127.0.0.1:0")
+    let (listener, addr) = gents_store::http_server::bind_loopback()
         .await
         .expect("bind recording GraphQL listener");
-    let addr = listener.local_addr().expect("recording GraphQL addr");
     let app = Router::new()
         .route("/api/v0/graphql", post(recording_graphql_handler))
         .route("/api/v0/tx", post(recording_tx_begin_handler))
@@ -43,11 +41,7 @@ async fn start_recording_graphql() -> (String, RecordingGraphqlState) {
             post(recording_tx_commit_handler).delete(recording_tx_discard_handler),
         )
         .with_state(state.clone());
-    tokio::spawn(async move {
-        axum::serve(listener, app)
-            .await
-            .expect("recording GraphQL server");
-    });
+    gents_store::test_support::spawn_test_router_on(listener, app).detach();
     (format!("http://{addr}/api/v0/graphql"), state)
 }
 
@@ -119,7 +113,7 @@ async fn recording_graphql_handler(
     Json(json!({ "data": { "doc_0": { "_docID": "task-doc" } } }))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_apply_txn_round_trip_against_recorder() {
     let (graphql, recorder) = start_recording_graphql().await;
     let access = ConfigAccess::graphql(graphql);
@@ -146,7 +140,7 @@ async fn config_apply_txn_round_trip_against_recorder() {
     assert_eq!((begin_count, commit_count, discard_count), (1, 1, 0));
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_apply_txn_discard_leaves_committed_empty() {
     let (graphql, recorder) = start_recording_graphql().await;
     let access = ConfigAccess::graphql(graphql);

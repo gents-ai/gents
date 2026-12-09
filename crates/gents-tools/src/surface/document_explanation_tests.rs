@@ -45,7 +45,7 @@ fn document_explanation_resolves_target_owner_separately_from_destination() {
     assert!(build(&[target.clone(), target]).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn measured_explanation_uses_scoped_endpoint_health_not_registry_presence() {
     let node = Arc::new(
         gents_store::test_support::node_builder()

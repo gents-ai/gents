@@ -10,12 +10,12 @@ use super::execution_policy::{authorize_renewal, is_live, renewable_lifecycle, L
 use gents_store::graphql::response_has_documents;
 
 pub(super) struct RenewalTask {
-    task: tokio::task::JoinHandle<()>,
-    lost: tokio_util::sync::CancellationToken,
+    task: nuclei::Task<()>,
+    lost: nuclei::sync::CancellationToken,
     /// Leaf gate shared with `RequestLifecycle` terminalization so a
     /// background renewal never opens or commits on `AgentRequest` while
     /// `terminalize_execution` is in flight (`tla/TerminalizeRenewalContention`).
-    gate: Arc<tokio::sync::Mutex<()>>,
+    gate: Arc<nuclei::sync::Mutex<()>>,
 }
 
 impl Drop for RenewalTask {
@@ -34,11 +34,11 @@ impl RenewalTask {
         duration_ms: u64,
         initial_deadline_ms: i64,
     ) -> Self {
-        let lost = tokio_util::sync::CancellationToken::new();
+        let lost = nuclei::sync::CancellationToken::new();
         let observed_lost = lost.clone();
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let gate = Arc::new(nuclei::sync::Mutex::new(()));
         let task_gate = Arc::clone(&gate);
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
             run_renewal_loop(
                 node,
                 actor,
@@ -55,11 +55,11 @@ impl RenewalTask {
         Self { task, lost, gate }
     }
 
-    pub(super) fn ownership_lost(&self) -> tokio_util::sync::CancellationToken {
+    pub(super) fn ownership_lost(&self) -> nuclei::sync::CancellationToken {
         self.lost.clone()
     }
 
-    pub(super) fn gate(&self) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn gate(&self) -> Arc<nuclei::sync::Mutex<()>> {
         Arc::clone(&self.gate)
     }
 }
@@ -73,8 +73,8 @@ async fn run_renewal_loop(
     generation: String,
     duration_ms: u64,
     initial_deadline_ms: i64,
-    observed_lost: tokio_util::sync::CancellationToken,
-    task_gate: Arc<tokio::sync::Mutex<()>>,
+    observed_lost: nuclei::sync::CancellationToken,
+    task_gate: Arc<nuclei::sync::Mutex<()>>,
 ) {
     let error_backoff = Duration::from_millis((duration_ms / 4).max(1));
     let mut next_due_ms = i64::try_from(duration_ms)
@@ -161,13 +161,13 @@ async fn sleep_until_renewal_due(
     generation: &str,
 ) {
     let Some(due_ms) = due_ms else {
-        tokio::time::sleep(error_backoff).await;
+        nuclei::time::sleep(error_backoff).await;
         return;
     };
     let wait_ms = ((due_ms - Utc::now().timestamp_millis()).max(0) as u64).max(min_backoff_ms);
     if wait_ms > 0 {
-        let target = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
-        tokio::time::sleep_until(target).await;
+        let target = nuclei::time::Instant::now() + Duration::from_millis(wait_ms);
+        nuclei::time::sleep_until(target).await;
     }
     let delay_ms = (Utc::now().timestamp_millis() - due_ms).max(0) as u64;
     if delay_ms >= (duration_ms / 2).max(1) {
@@ -228,7 +228,7 @@ pub async fn renew_once_at_with_access(
 }
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     static RENEWAL_RECHECK_TIME: DateTime<Utc>;
 }
 
@@ -280,7 +280,7 @@ async fn renew_once_with_time(
     request_doc_id: &str,
     generation: &str,
     time_override: RenewalTimeOverride,
-    gate: Option<&tokio::sync::Mutex<()>>,
+    gate: Option<&nuclei::sync::Mutex<()>>,
 ) -> Result<RenewalAttemptOutcome> {
     renew_once_observed(
         node,
@@ -302,7 +302,7 @@ async fn renew_once_observed(
     request_doc_id: &str,
     generation: &str,
     time_override: RenewalTimeOverride,
-    gate: Option<&tokio::sync::Mutex<()>>,
+    gate: Option<&nuclei::sync::Mutex<()>>,
 ) -> Result<ObservedRenewal> {
     loop {
         let attempt = {

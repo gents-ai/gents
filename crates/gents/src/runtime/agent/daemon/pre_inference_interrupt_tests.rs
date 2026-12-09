@@ -123,7 +123,7 @@ async fn request_terminal_row(
         .context("AgentRequest read selected no row for the claimed request")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_while_preparing_provider_input_terminalizes_through_the_owner() {
     let (db, user, access, agent_config) = held_daemon_fixture("pre-inference-interrupt").await;
     let node = db.node.clone();
@@ -138,7 +138,7 @@ async fn interrupt_while_preparing_provider_input_terminalizes_through_the_owner
         false,
         &[],
     );
-    let entered = Arc::new(tokio::sync::Notify::new());
+    let entered = Arc::new(nuclei::sync::Notify::new());
     let provider_calls = provider_call_counting_model();
     let mut daemon = AgentDaemon::new(AgentDaemonInit {
         node: node.clone(),
@@ -182,15 +182,15 @@ async fn interrupt_while_preparing_provider_input_terminalizes_through_the_owner
     let request_doc_id = request.doc_id.clone();
     let requester_did = request.requester_did.clone();
 
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let capture = InterruptionCapture::default();
     let process = daemon
         .process_request(request, shutdown_rx)
         .with_subscriber(capture.subscriber());
-    tokio::pin!(process);
+    let mut process = std::pin::pin!(process);
 
-    let settled_in = tokio::time::timeout(Duration::from_secs(20), async {
-        tokio::select! {
+    let settled_in = nuclei::time::timeout(Duration::from_secs(20), async {
+        nuclei::select! {
             _ = entered.notified() => {},
             _ = &mut process => panic!("daemon exited before reaching the pre-inference window"),
         }
@@ -244,7 +244,7 @@ async fn interrupt_while_preparing_provider_input_terminalizes_through_the_owner
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_latched_at_the_claim_terminalizes_before_execution_begins() {
     let (db, user, access, agent_config) = held_daemon_fixture("pre-inference-interrupt").await;
     let node = db.node.clone();
@@ -344,18 +344,16 @@ async fn interrupt_latched_at_the_claim_terminalizes_before_execution_begins() {
         "the window under test runs before execution begins: {claimed}"
     );
 
-    let (interrupt_tx, mut interrupt_rx) = tokio::sync::watch::channel::<
+    let (interrupt_tx, mut interrupt_rx) = nuclei::sync::watch::channel::<
         Option<gents_session::request::interrupt::InterruptIntent>,
     >(None);
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let _observer = tokio_util::task::AbortOnDropHandle::new(
-        gents_session::request::interrupt::spawn_request_interrupt_observer(
-            node.clone(),
-            agent_access.clone(),
-            lifecycle.request(),
-            interrupt_tx,
-            shutdown_rx.clone(),
-        ),
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+    let _observer = gents_session::request::interrupt::spawn_request_interrupt_observer(
+        node.clone(),
+        agent_access.clone(),
+        lifecycle.request(),
+        interrupt_tx,
+        shutdown_rx.clone(),
     );
     gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
         &agent_access,
@@ -365,7 +363,7 @@ async fn interrupt_latched_at_the_claim_terminalizes_before_execution_begins() {
     )
     .await
     .expect("latch interrupt");
-    tokio::time::timeout(Duration::from_secs(20), async {
+    nuclei::time::timeout(Duration::from_secs(20), async {
         interrupt_rx
             .wait_for(|intent| intent.is_some())
             .await
@@ -447,7 +445,7 @@ async fn interrupt_latched_at_the_claim_terminalizes_before_execution_begins() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_while_restoring_the_provider_checkpoint_terminalizes_through_the_owner() {
     let (db, user, access, agent_config) = held_daemon_fixture("pre-inference-interrupt").await;
     let node = db.node.clone();
@@ -500,8 +498,8 @@ async fn interrupt_while_restoring_the_provider_checkpoint_terminalizes_through_
     let request_doc_id = request.doc_id.clone();
     let requester_did = request.requester_did.clone();
 
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let reached = Arc::new(nuclei::sync::Notify::new());
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let capture = InterruptionCapture::default();
     let process = gents_store::config_client::ConfigApplyTxn::with_read_pause(
         "reduction_index: ASC",
@@ -509,10 +507,10 @@ async fn interrupt_while_restoring_the_provider_checkpoint_terminalizes_through_
         daemon.process_request(request, shutdown_rx),
     )
     .with_subscriber(capture.subscriber());
-    tokio::pin!(process);
+    let mut process = std::pin::pin!(process);
 
-    let settled_in = tokio::time::timeout(Duration::from_secs(20), async {
-        tokio::select! {
+    let settled_in = nuclei::time::timeout(Duration::from_secs(20), async {
+        nuclei::select! {
             _ = reached.notified() => {},
             exited = &mut process => panic!("daemon exited before restoring its provider checkpoint: {exited:?}"),
         }
@@ -554,7 +552,7 @@ async fn interrupt_while_restoring_the_provider_checkpoint_terminalizes_through_
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn interrupt_while_hashing_a_sealed_workspace_kills_git_and_keeps_its_index() {
     use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation};
 
@@ -611,11 +609,11 @@ async fn interrupt_while_hashing_a_sealed_workspace_kills_git_and_keeps_its_inde
     std::fs::write(dir.join(".git/info/attributes"), "* filter=park\n").unwrap();
     let index_before = std::fs::read(dir.join(".git/index")).unwrap();
 
-    let (interrupt_tx, mut interrupt_rx) = tokio::sync::watch::channel::<
+    let (interrupt_tx, mut interrupt_rx) = nuclei::sync::watch::channel::<
         Option<gents_session::request::interrupt::InterruptIntent>,
     >(None);
     let dest = dir.to_path_buf();
-    let hashing = tokio::spawn(async move {
+    let hashing = nuclei::spawn(async move {
         super::super::request::prepare_unless_interrupted(
             &mut interrupt_rx,
             gents_session::workspace::adapter::working_tree_hash(&dest, None),
@@ -625,13 +623,12 @@ async fn interrupt_while_hashing_a_sealed_workspace_kills_git_and_keeps_its_inde
     });
 
     let marker_reader = marker.clone();
-    let filter_pid = tokio::time::timeout(
+    let filter_pid = nuclei::time::timeout(
         Duration::from_secs(20),
-        tokio::task::spawn_blocking(move || std::fs::read_to_string(&marker_reader)),
+        nuclei::task::spawn_blocking(move || std::fs::read_to_string(&marker_reader)),
     )
     .await
     .expect("git add must reach the parking clean filter")
-    .expect("filter pid reader task")
     .expect("read filter pid fifo")
     .trim()
     .parse::<i32>()
@@ -643,10 +640,9 @@ async fn interrupt_while_hashing_a_sealed_workspace_kills_git_and_keeps_its_inde
             at: chrono::Utc::now(),
         }))
         .unwrap();
-    let outcome = tokio::time::timeout(Duration::from_secs(10), hashing)
+    let outcome = nuclei::time::timeout(Duration::from_secs(10), hashing)
         .await
-        .expect("an interrupt during hashing must not wait for Git")
-        .expect("hashing task joins");
+        .expect("an interrupt during hashing must not wait for Git");
     assert!(
         outcome.is_none(),
         "the interrupt wins over hashing: {outcome:?}"

@@ -251,7 +251,7 @@ impl DefraSessionHook {
             lifecycle.tool_call_id() == background_tool_call_id,
             "spawned admission returned an unexpected stable process handle"
         );
-        let cancellation_token = tokio_util::sync::CancellationToken::new();
+        let cancellation_token = nuclei::sync::CancellationToken::new();
         let execution_tool_doc_id = lifecycle
             .doc_id()
             .ok_or_else(|| anyhow::anyhow!("spawned background lifecycle lacks physical identity"))?
@@ -269,7 +269,7 @@ impl DefraSessionHook {
             let mut hook = self.clone();
             let mut parents = rapidhash::RapidHashMap::default();
             parents.insert(background_tool_call_id.clone(), lifecycle.clone());
-            hook.in_flight_lifecycles = Arc::new(tokio::sync::Mutex::new(parents));
+            hook.in_flight_lifecycles = Arc::new(nuclei::sync::Mutex::new(parents));
             hook.effect_tool_calls = Default::default();
             hook.effect_lifecycles = Default::default();
             Some(gents_loop::loop_stream::tool_effect_dispatcher(
@@ -307,7 +307,7 @@ impl DefraSessionHook {
             dispatcher.clone(),
             process_tool,
         );
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let execution = AssertUnwindSafe(async {
                 if process_tool {
                     gents_loop::tool_call_lifecycle::runtime::call_tool_managed_with_cleanup(
@@ -365,7 +365,8 @@ impl DefraSessionHook {
                 execution,
             )
             .await;
-        });
+        })
+        .detach();
 
         Ok(self.skip_tool_result(PROCESS_TOOL_NAME, receipt))
     }

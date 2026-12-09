@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::*;
 use crate::builtin::db::DbTool;
 
-#[tokio::test]
+#[nuclei::test]
 async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type Reports { duty: String @fulltext rank: String }")
@@ -171,7 +171,7 @@ async fn seeded_node() -> Arc<defra_node::Node> {
     node
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oversized_field_is_truncated_json_stays_valid() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -240,7 +240,7 @@ async fn oversized_field_is_truncated_json_stays_valid() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn returns_only_rows_matching_the_filter() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -274,7 +274,7 @@ async fn returns_only_rows_matching_the_filter() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rejects_query_against_collection_outside_scope() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(
@@ -303,7 +303,7 @@ async fn rejects_query_against_collection_outside_scope() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn protected_collections_are_refused_by_reads_and_discovery() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -351,7 +351,7 @@ async fn protected_collections_are_refused_by_reads_and_discovery() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_tool_call_created_at_suggests_started_and_completed_at() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -378,7 +378,7 @@ async fn invalid_tool_call_created_at_suggests_started_and_completed_at() {
     assert!(msg.contains("tool_call_key"), "inventory missing: {msg}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_agent_request_fields_get_suggestions() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -419,7 +419,7 @@ async fn invalid_agent_request_fields_get_suggestions() {
     assert!(msg.contains("created_at"), "suggestion missing: {msg}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_filter_key_gets_diagnostics() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -442,7 +442,7 @@ async fn invalid_filter_key_gets_diagnostics() {
     assert!(msg.contains("started_at"), "suggestion missing: {msg}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wildcard_fields_returns_field_inventory() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -476,7 +476,7 @@ async fn wildcard_fields_returns_field_inventory() {
     assert!(!names.contains(&"_version"), "internals hidden: {names:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_lists_exactly_the_fields_the_model_leaves_visible() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -506,7 +506,7 @@ async fn discovery_lists_exactly_the_fields_the_model_leaves_visible() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_respects_collection_scope() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(
@@ -534,7 +534,7 @@ async fn discovery_respects_collection_scope() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unknown_collection_reports_does_not_exist() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -579,7 +579,7 @@ async fn unknown_collection_reports_does_not_exist() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
@@ -632,7 +632,7 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn count_is_filtered_total_and_find_is_a_stable_page() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type Ticket { name: String priority: Int status: String }")
@@ -667,7 +667,7 @@ async fn count_is_filtered_total_and_find_is_a_stable_page() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn equal_collection_grants_read_only_the_bound_principals_acp_rows() {
     let keys = tempfile::tempdir().unwrap();
     let alice =
@@ -839,7 +839,7 @@ async fn equal_collection_grants_read_only_the_bound_principals_acp_rows() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn explain_preserves_native_plan_and_requires_explicit_execution() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type PlanTicket { reference: String status: String @index }")
@@ -921,7 +921,7 @@ async fn explain_preserves_native_plan_and_requires_explicit_execution() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
     let node = seeded_node().await;
     for (holds_tools, expected) in [
@@ -968,7 +968,7 @@ async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn find_signer_names_who_wrote_a_document_not_who_it_claims() {
     let keys = tempfile::tempdir().unwrap();
     let node_key =
@@ -1145,7 +1145,7 @@ async fn run_query(tool: &DefraQueryTool, args: Value) -> std::result::Result<Va
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn relationship_selections_follow_grants_and_acp() {
     let keys = tempfile::tempdir().unwrap();
     let owner =
@@ -1308,7 +1308,7 @@ async fn relationship_selections_follow_grants_and_acp() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn vector_search_ranks_by_the_fields_index_metric() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type CatalogItem { sku: String coordinates: [Float32!] @index(vector: {dimensions: 3, flat: {metric: EUCLIDEAN}}) }")
@@ -1359,7 +1359,7 @@ async fn vector_search_ranks_by_the_fields_index_metric() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn definition_documents_verb_only_argv_and_option_properties() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     let tool = DbTool::for_query(DefraQueryTool::new(node.clone(), CollectionScope::all()));
@@ -1408,7 +1408,7 @@ async fn definition_documents_verb_only_argv_and_option_properties() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn find_with_explain_option_returns_executable_explain_recovery() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type DeliveryAudit { reference: String status: String priority: Int }")
@@ -1568,7 +1568,7 @@ async fn find_with_explain_option_returns_executable_explain_recovery() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn positional_collection_help_and_option_mistakes_return_actionable_recovery() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type Reports { duty: String @fulltext rank: String }")
@@ -1712,7 +1712,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refuses_zero_limit() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
     node.add_collection("type PageItem { label: String }")

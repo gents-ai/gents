@@ -12,9 +12,9 @@ use gents_store::config_client::ConfigAccess;
 use gents_tools::session_index::{
     index_sessions_by_ids, reindex_sessions, SessionIndexOptions, TriggerKind,
 };
+use nuclei::sync::CancellationToken;
 use rapidhash::RapidHashSet;
 use serde_json::Value;
-use tokio_util::sync::CancellationToken;
 
 const AGENT_REQUEST_COLLECTION: &str = "AgentRequest";
 const AGENT_MESSAGE_COLLECTION: &str = "AgentMessage";
@@ -60,12 +60,12 @@ impl SessionSearchIndexer {
 
     async fn run(&mut self) -> Result<()> {
         self.sweep_all_agents().await;
-        let mut sweep_tick = tokio::time::interval(PERIODIC_SWEEP_INTERVAL);
-        sweep_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut sweep_tick = nuclei::time::interval(PERIODIC_SWEEP_INTERVAL);
+        sweep_tick.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
         sweep_tick.reset();
 
         loop {
-            let batch = tokio::select! {
+            let batch = nuclei::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
                 _ = sweep_tick.tick() => {

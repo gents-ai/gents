@@ -24,7 +24,7 @@ const KEY: &str = "sekret-key-0123";
 #[derive(Clone)]
 enum Reply {
     Text,
-    Paired(Arc<tokio::sync::Barrier>),
+    Paired(Arc<nuclei::sync::Barrier>),
     Status(u16),
     Hang,
     Big(usize),
@@ -42,6 +42,7 @@ struct Fake {
     in_flight: Arc<AtomicUsize>,
     max_in_flight: Arc<AtomicUsize>,
     pools: Arc<gents_inference::admission::BackendCallPools>,
+    _server: nuclei::Task<()>,
 }
 
 impl Fake {
@@ -114,23 +115,19 @@ impl Fake {
             in_flight: Arc::default(),
             max_in_flight: Arc::default(),
         };
-        let fake = Self {
-            url: String::new(),
-            seen: shared.seen.clone(),
-            in_flight: shared.in_flight.clone(),
-            max_in_flight: shared.max_in_flight.clone(),
-            pools: Arc::default(),
-        };
         let app = axum::Router::new()
             .route("/v1/chat/completions", post(handle))
-            .with_state(shared);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!(
-            "http://{}/v1/chat/completions",
-            listener.local_addr().unwrap()
-        );
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        Self { url, ..fake }
+            .with_state(shared.clone());
+        let (addr, _server) = gents_store::test_support::spawn_test_router(app).await;
+        let url = format!("http://{addr}/v1/chat/completions");
+        Self {
+            url,
+            seen: shared.seen,
+            in_flight: shared.in_flight,
+            max_in_flight: shared.max_in_flight,
+            pools: Arc::default(),
+            _server,
+        }
     }
 
     fn endpoint(&self, max_concurrent: usize) -> ModelEndpoint {
@@ -190,7 +187,7 @@ fn executor(home: &tempfile::TempDir, models: impl ModelResolver + 'static) -> P
     PluginExecutor::new(Some(home.path().to_owned())).with_models(Arc::new(models))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unbound_slot_adds_no_model_calls_key_and_runs_as_before() {
     let (home, record) = installed(&asking(vec![request("a")]), false, false);
     let input = json!({"n": 1});
@@ -209,7 +206,7 @@ async fn an_unbound_slot_adds_no_model_calls_key_and_runs_as_before() {
     assert_eq!(call.outcome.output, input);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_bound_slot_answers_the_plugins_requests_and_echoes_its_state() {
     let fake = Arc::new(Fake::start(Reply::Text).await);
     let image = json!({"mime": "image/png", "data_base64": "AAAA"});
@@ -248,9 +245,9 @@ async fn a_bound_slot_answers_the_plugins_requests_and_echoes_its_state() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_backend_concurrency_cap_is_honoured() {
-    let fake = Arc::new(Fake::start(Reply::Paired(Arc::new(tokio::sync::Barrier::new(2)))).await);
+    let fake = Arc::new(Fake::start(Reply::Paired(Arc::new(nuclei::sync::Barrier::new(2)))).await);
     let canned = asking((0..6).map(|n| request(&n.to_string())).collect());
     let (home, record) = installed_within(&canned, false, 30);
     let call = executor(&home, fixed(&fake, 2, Duration::from_secs(30)))
@@ -267,7 +264,7 @@ async fn the_backend_concurrency_cap_is_honoured() {
     assert_eq!(fake.in_flight.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_server_error_becomes_an_error_result_without_the_endpoint() {
     let fake = Arc::new(Fake::start(Reply::Status(500)).await);
     let (home, record) = installed(&asking(vec![request("a")]), false, true);
@@ -287,7 +284,7 @@ async fn a_server_error_becomes_an_error_result_without_the_endpoint() {
     assert!(!text.contains("127.0.0.1") && !text.contains(KEY), "{text}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_request_that_times_out_becomes_an_error_result() {
     let fake = Arc::new(Fake::start(Reply::Hang).await);
     let (home, record) = installed(&asking(vec![request("a")]), false, true);
@@ -306,7 +303,7 @@ async fn a_request_that_times_out_becomes_an_error_result() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_key_is_sent_as_a_bearer_and_never_reaches_the_plugin() {
     let fake = Arc::new(Fake::start(Reply::Text).await);
     let (home, record) = installed(&asking(vec![request("a")]), false, true);
@@ -333,7 +330,7 @@ async fn the_key_is_sent_as_a_bearer_and_never_reaches_the_plugin() {
     assert!(!format!("{:?}", fake.endpoint(1)).contains(KEY));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_that_never_stops_asking_is_cut_at_the_round_cap() {
     let fake = Arc::new(Fake::start(Reply::Text).await);
     let (home, record) = installed(&asking(vec![request("a")]), true, true);
@@ -370,7 +367,7 @@ async fn a_plugin_that_never_stops_asking_is_cut_at_the_round_cap() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_bound_slot_with_no_resolver_fails_loudly() {
     let (home, record) = installed(&asking(vec![request("a")]), false, true);
     let error = PluginExecutor::new(Some(home.path().to_owned()))
@@ -399,7 +396,7 @@ fn requests(ids: &[&str]) -> Vec<Request> {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn two_failed_rounds_in_a_row_short_circuit_every_later_request() {
     let fake = Fake::start(Reply::Status(500)).await;
     let mut session = session(&fake);
@@ -420,7 +417,7 @@ async fn two_failed_rounds_in_a_row_short_circuit_every_later_request() {
         .is_some_and(|error| error.contains("not answering"))));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn one_answered_request_resets_the_failed_round_count() {
     let fake = Fake::start(Reply::Text).await;
     let mut session = session(&fake);
@@ -465,7 +462,7 @@ fn malformed_model_calls_are_named() {
     assert_eq!(ok.state, Some(json!({"page": 7})));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_profile_resolves_to_its_chat_completions_endpoint() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "plugin-model-profile",
@@ -503,27 +500,28 @@ async fn a_profile_resolves_to_its_chat_completions_endpoint() {
     assert!(format!("{error:#}").contains("unavailable"), "{error:#}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_plugin_profile_uses_immediate_actor_and_rechecks_each_request() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let key_dir = dir.path().to_owned();
-    let (owner, runtime) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (owner, runtime) = nuclei::task::spawn_blocking(move || -> Result<_> {
         Ok((
             gents_store::identity::KeyIdentity::load_or_create(key_dir.join("node"), None)?,
             gents_store::identity::KeyIdentity::load_or_create(key_dir.join("runtime"), None)?,
         ))
     })
-    .await??;
+    .await?;
     let agent_binding = gents_store::identity::provision_agent_identity(&runtime)?;
     let sibling_binding = gents_store::identity::provision_agent_identity(&runtime)?;
     let agent = gents_store::identity::resolve_agent_identity(&runtime, &agent_binding)?;
     let sibling = gents_store::identity::resolve_agent_identity(&runtime, &sibling_binding)?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
         .await?
-        .into_std()?;
+        .into_inner();
     let address = listener.local_addr()?;
     let node = Arc::new(
         defra_node::Node::builder()
+            .with_edge(gents_store::test_support::test_edge())
             .enable_signing()
             .with_node_identity_did(runtime.did())
             .with_node_acp_owner(owner.did().to_owned())
@@ -839,7 +837,7 @@ fn binding_slots_survives_a_reinstall_and_unbinding_clears_it() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_model_tool_gets_its_model_answers_through_the_same_path() {
     use crate::plugin::tool::PluginTool;
     use gents_documents::PluginToolRef;
@@ -874,7 +872,7 @@ async fn a_model_tool_gets_its_model_answers_through_the_same_path() {
     assert_eq!(fake.requests(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn model_tool_without_data_grant_passes_its_selected_agent() -> Result<()> {
     use crate::plugin::tool::PluginTool;
     use gents_documents::PluginToolRef;
@@ -953,14 +951,14 @@ fn installed_within(
     (home, record)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn model_time_running_out_leaves_the_plugin_a_final_round_to_finish() {
     let fake = Arc::new(Fake::start(Reply::Hang).await);
     // Keep the endpoint timeout beyond the plugin deadline and leave three
     // seconds for guest startup and scheduling in the final-round reserve.
     let (home, record) = installed_within(&asking(vec![request("a")]), false, 24);
     let executor = executor(&home, fixed(&fake, 1, Duration::from_secs(30)));
-    let call = tokio::time::timeout(
+    let call = nuclei::time::timeout(
         Duration::from_secs(60),
         executor.call(
             &record,
@@ -980,7 +978,7 @@ async fn model_time_running_out_leaves_the_plugin_a_final_round_to_finish() {
     assert_eq!(fake.requests(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_that_asks_again_in_its_final_round_is_a_timeout() {
     let fake = Arc::new(Fake::start(Reply::Hang).await);
     let (home, record) = installed_within(&asking(vec![request("a")]), true, 6);
@@ -996,7 +994,7 @@ async fn a_plugin_that_asks_again_in_its_final_round_is_a_timeout() {
     assert_eq!(fake.requests(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stale_binding_runs_the_plugin_without_a_model_and_says_so() {
     let (home, record) = installed(&asking(vec![request("a")]), false, true);
     let input = json!({"n": 1});
@@ -1022,14 +1020,14 @@ async fn a_stale_binding_runs_the_plugin_without_a_model_and_says_so() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sessions_on_one_backend_share_its_concurrency_cap() {
-    let fake = Fake::start(Reply::Paired(Arc::new(tokio::sync::Barrier::new(2)))).await;
+    let fake = Fake::start(Reply::Paired(Arc::new(nuclei::sync::Barrier::new(2)))).await;
     let mut first = Session::new(fake.endpoint(2)).unwrap();
     let mut second = Session::new(fake.endpoint(2)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     let ids = ["a", "b", "c", "d"];
-    let (one, two) = tokio::join!(
+    let (one, two) = nuclei::join!(
         first.serve(requests(&ids), deadline),
         second.serve(requests(&ids), deadline)
     );
@@ -1038,7 +1036,7 @@ async fn sessions_on_one_backend_share_its_concurrency_cap() {
     assert_eq!(fake.max_in_flight.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn requests_past_the_call_request_limit_get_error_results() {
     let fake = Fake::start(Reply::Text).await;
     let mut session = session(&fake);
@@ -1061,7 +1059,7 @@ async fn requests_past_the_call_request_limit_get_error_results() {
     assert_eq!(session.failed_rounds, 0, "a limit is not a dead endpoint");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn answers_past_the_call_byte_budget_become_errors_and_stop_sending() {
     let fake = Fake::start(Reply::Text).await;
     let mut session = session(&fake);
@@ -1081,7 +1079,7 @@ async fn answers_past_the_call_byte_budget_become_errors_and_stop_sending() {
     assert_eq!(fake.requests(), 3);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_answer_is_cut_at_max_result_bytes() {
     let deadline = Instant::now() + Duration::from_secs(30);
     let exact = Fake::start(Reply::Big(MAX_RESULT_BYTES)).await;
@@ -1098,7 +1096,7 @@ async fn an_answer_is_cut_at_max_result_bytes() {
         .contains("larger than"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_redirect_is_refused_and_never_followed() {
     let target = Fake::start(Reply::Text).await;
     let fake = Fake::start(Reply::Redirect(target.url.clone())).await;
@@ -1111,7 +1109,7 @@ async fn a_redirect_is_refused_and_never_followed() {
     assert_eq!(target.requests(), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn max_tokens_is_capped_by_the_profile_and_defaulted_when_unset() {
     assert_eq!(token_limit(Some(9999), Some(100)), 100);
     assert_eq!(token_limit(Some(50), Some(100)), 50);
@@ -1132,7 +1130,7 @@ async fn max_tokens_is_capped_by_the_profile_and_defaulted_when_unset() {
     assert_eq!(seen[1].body["max_tokens"], DEFAULT_MAX_TOKENS);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_round_over_the_request_limit_is_bad_output_and_sends_nothing() {
     let fake = Arc::new(Fake::start(Reply::Text).await);
     let many = (0..=MAX_REQUESTS_PER_ROUND)
@@ -1152,7 +1150,7 @@ async fn a_round_over_the_request_limit_is_bad_output_and_sends_nothing() {
     assert_eq!(fake.requests(), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn caller_state_and_model_results_are_stripped_and_null_input_is_an_object() {
     let fake = Arc::new(Fake::start(Reply::Text).await);
     let (home, record) = installed(&asking(vec![request("a")]), false, true);
@@ -1188,7 +1186,7 @@ async fn caller_state_and_model_results_are_stripped_and_null_input_is_an_object
     assert_eq!(call.outcome.output["model_calls"], true);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fuel_is_spent_across_rounds() {
     let fake = Fake::start(Reply::Text).await;
     let seen = Arc::new(Mutex::new(Vec::new()));

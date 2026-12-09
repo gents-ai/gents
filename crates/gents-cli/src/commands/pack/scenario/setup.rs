@@ -285,7 +285,7 @@ pub(super) fn spawn_server_with_pack(
     pack: &Path,
     tool_root_env: Option<(&Path, &str)>,
     inference_bindings: &[String],
-) -> Result<tokio::process::Child> {
+) -> Result<nuclei::process::Child> {
     let root = path_arg(pack);
     let environment = tool_root_env
         .map(|(path, name)| vec![(name, path.to_string_lossy().into_owned())])

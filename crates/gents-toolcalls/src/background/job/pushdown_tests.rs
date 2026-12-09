@@ -519,7 +519,7 @@ fn observed_row(row: &RecoveryFacts) -> PluginJobRow {
 /// `redrive_running_jobs` applies to each running job row: a stale row is
 /// killed or re-driven one step, and a row that is not stale is untouched.
 /// Lean's measures stay with its own `recovery_regressions`.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_plugin_job_recovery_cases_drive_redrive_owner() {
     for case in gents_lean_vocab::families::plugin_job_recoveries::cases() {
         let name = case.input.name.clone();

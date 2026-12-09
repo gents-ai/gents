@@ -10,7 +10,7 @@ fn response(chunks: Vec<http_client::Result<Bytes>>, status: u16) -> StreamingRe
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_stream_requires_explicit_terminal_across_all_chunk_boundaries() {
     for (protocol, payload) in [
         (
@@ -51,7 +51,7 @@ async fn provider_stream_requires_explicit_terminal_across_all_chunk_boundaries(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_stream_partial_empty_and_unterminated_final_are_unexpected_eof() {
     for payload in [
         "",
@@ -77,7 +77,7 @@ async fn provider_stream_partial_empty_and_unterminated_final_are_unexpected_eof
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_stream_preserves_http_errors_and_non_completion_bodies() {
     for (status, protocol) in [
         (429, Some(ProviderStreamProtocol::ChatCompletions)),
@@ -140,7 +140,7 @@ where
     panic!("the stream produced neither error nor final response");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_response_ending_at_raw_http_eof_fails_with_or_without_the_guard() {
     use crate::rendered_request::RenderedRequestCapturingHttpClient;
     use crate::test_support::doubles::PartialChatTransport;

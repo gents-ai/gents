@@ -14,7 +14,7 @@ use crate::support::interrupt::wait_for_request_terminal_state;
 const MODEL: &str = "default";
 const SESSION_ID: &str = "e2e-live-session-search-index";
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_indexer_indexes_live_native_turns_contiguously() {
     let backend = ScriptedBackend::start(
         MODEL,

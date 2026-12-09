@@ -1,5 +1,5 @@
 use gents_store::node_scope::ContextCalls as _;
-#[tokio::test]
+#[nuclei::test]
 async fn applied_state_persist_collapses_duplicates_and_recovers_a_missing_row() {
     use gents_store::identity::NodeIdentity;
     let tempdir = tempfile::tempdir().unwrap();
@@ -143,7 +143,7 @@ fn nullable_graphql_arrays_emit_null_when_empty() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn applied_pairing_is_runtime_owned_and_deferred_until_node_exists() -> anyhow::Result<()> {
     use gents_store::config_client::{
         ConfigAccess, GraphqlEndpoint, NodePermission, PairingObservation, PairingReadReason,
@@ -380,10 +380,10 @@ async fn applied_pairing_is_runtime_owned_and_deferred_until_node_exists() -> an
         let endpoint =
             GraphqlEndpoint::as_principal(format!("http://{address}/api/v0/graphql"), actor.did())
                 .with_client_signing_capability(actor.client_signing_capability()?)?;
-        let response = reqwest::Client::new()
+        let response = net::http::Client::new(gents_store::test_support::test_edge())
             .post(endpoint.url())
             .header(
-                reqwest::header::AUTHORIZATION,
+                net::http::header::AUTHORIZATION,
                 endpoint
                     .runtime_authorization()
                     .await?

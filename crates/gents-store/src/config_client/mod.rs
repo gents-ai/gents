@@ -253,7 +253,7 @@ pub struct GraphqlEndpoint {
     url: String,
     principal_did: Option<String>,
     client_authentication: Arc<runtime_endpoints::EndpointAuthentication>,
-    delegated_authorization: Option<reqwest::header::HeaderValue>,
+    delegated_authorization: Option<net::http::header::HeaderValue>,
     client_signed_agent_creates: bool,
     client_signing_capability: Option<ClientSigningCapability>,
     delegation_audience: held_audience::HeldAudienceCell,
@@ -431,7 +431,7 @@ impl GraphqlEndpoint {
         if !(authorization.starts_with("Bearer ") && authorization.len() > 7) {
             return Err(ConfigClientError::BearerRequired);
         }
-        let mut header = reqwest::header::HeaderValue::from_str(authorization)
+        let mut header = net::http::header::HeaderValue::from_str(authorization)
             .map_err(ConfigClientError::AuthorizationHeader)?;
         header.set_sensitive(true);
         Ok(Self {
@@ -588,7 +588,7 @@ impl GraphqlEndpoint {
     /// The endpoint authority a request to it carries in `Host`: DefraDB's
     /// token audience, with the port only when it is not the scheme default.
     pub(crate) fn audience(&self) -> Result<String> {
-        let url = reqwest::Url::parse(self.url.trim()).map_err(|source| {
+        let url = url::Url::parse(self.url.trim()).map_err(|source| {
             ConfigClientError::ParseEndpoint {
                 url: self.url.clone(),
                 source,
@@ -671,8 +671,8 @@ impl GraphqlEndpoint {
     /// delegation credentials are as for any request.
     pub(crate) fn authorize_subscription(
         &self,
-        request: reqwest::RequestBuilder,
-    ) -> Result<reqwest::RequestBuilder> {
+        request: net::http::RequestBuilder,
+    ) -> Result<net::http::RequestBuilder> {
         let minted = match (&self.principal_did, &self.client_signing_capability) {
             (Some(did), Some(capability))
                 if self.delegated_authorization.is_none()
@@ -689,7 +689,7 @@ impl GraphqlEndpoint {
         };
         let value = match minted {
             Some(authorization) => {
-                let mut value = reqwest::header::HeaderValue::from_str(&authorization)
+                let mut value = net::http::header::HeaderValue::from_str(&authorization)
                     .map_err(ConfigClientError::BearerHeader)?;
                 value.set_sensitive(true);
                 Some(value)
@@ -697,16 +697,16 @@ impl GraphqlEndpoint {
             None => self.authorization_header()?,
         };
         Ok(match value {
-            Some(value) => request.header(reqwest::header::AUTHORIZATION, value),
+            Some(value) => request.header(net::http::header::AUTHORIZATION, value),
             None => request,
         })
     }
 
-    fn authorization_header(&self) -> Result<Option<reqwest::header::HeaderValue>> {
+    fn authorization_header(&self) -> Result<Option<net::http::header::HeaderValue>> {
         let Some(authorization) = self.authorization()? else {
             return Ok(None);
         };
-        let mut value = reqwest::header::HeaderValue::from_str(&authorization)
+        let mut value = net::http::header::HeaderValue::from_str(&authorization)
             .map_err(ConfigClientError::BearerHeader)?;
         value.set_sensitive(true);
         Ok(Some(value))
@@ -717,15 +717,18 @@ impl GraphqlEndpoint {
     /// (`Identity.HeldAudience.resendUnit`), never the request alone.
     pub(crate) fn authorize_in_transaction(
         &self,
-        request: reqwest::RequestBuilder,
+        request: net::http::RequestBuilder,
         id: &str,
-    ) -> Result<reqwest::RequestBuilder> {
+    ) -> Result<net::http::RequestBuilder> {
         Ok(self.authorize(request)?.header("x-defradb-tx", id))
     }
 
-    pub fn authorize(&self, request: reqwest::RequestBuilder) -> Result<reqwest::RequestBuilder> {
+    pub fn authorize(
+        &self,
+        request: net::http::RequestBuilder,
+    ) -> Result<net::http::RequestBuilder> {
         Ok(match self.authorization_header()? {
-            Some(value) => request.header(reqwest::header::AUTHORIZATION, value),
+            Some(value) => request.header(net::http::header::AUTHORIZATION, value),
             None => request,
         })
     }
@@ -1199,19 +1202,19 @@ impl ConfigAccess {
                     .send_resolving(|graphql| {
                         Ok(graphql
                             .authorize(client.post(&url))?
-                            .header(reqwest::header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                            .header(net::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")
                             .body(sdl.to_owned()))
                     })
                     .await?
                     .map_err(|source| ConfigClientError::PostSchema {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     })?;
                 let status = response.status();
                 let bytes = response.bytes().await.map_err(|source| {
                     ConfigClientError::ReadSchemaResponse {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     }
                 })?;
                 if !status.is_success() {
@@ -1272,18 +1275,18 @@ impl ConfigAccess {
                     .await?
                     .map_err(|source| ConfigClientError::FetchCollectionVersions {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     })?
                     .error_for_status()
                     .map_err(|source| ConfigClientError::FetchCollectionVersions {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     })?
                     .json()
                     .await
                     .map_err(|source| ConfigClientError::DecodeCollectionVersions {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     })?;
                 Ok(versions
                     .as_array()
@@ -1336,18 +1339,18 @@ impl ConfigAccess {
                     .await?
                     .map_err(|source| ConfigClientError::FetchCollectionVersions {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     })?
                     .error_for_status()
                     .map_err(|source| ConfigClientError::FetchCollectionVersions {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     })?
                     .json()
                     .await
                     .map_err(|source| ConfigClientError::DecodeCollectionVersions {
                         url: url.clone(),
-                        source,
+                        source: Box::new(source),
                     })?;
                 Ok(versions.as_array().and_then(|versions| {
                     versions

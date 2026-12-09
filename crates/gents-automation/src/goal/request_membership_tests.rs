@@ -7,7 +7,7 @@ fn physical_doc(doc_id: &str) -> u64 {
         .unwrap_or_else(|| panic!("{doc_id} is not a fixture document"))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_membership_observations_keep_model_roots_and_linear_receipt_work() {
     let cases = gents_lean_vocab::families::goal_request_head_contracts_membership::cases::<
         InputDisposition,

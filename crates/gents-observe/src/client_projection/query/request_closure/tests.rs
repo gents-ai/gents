@@ -125,7 +125,7 @@ fn modeled_docs(docs: &RapidHashMap<u64, String>, rows: &[AgentRequestRow]) -> V
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_request_closures_use_exact_database_dependencies() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -217,7 +217,7 @@ async fn generated_request_closures_use_exact_database_dependencies() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn partial_twin_seed_keeps_the_full_projection_order() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -285,7 +285,7 @@ async fn partial_twin_seed_keeps_the_full_projection_order() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_scope_stays_a_leaf_without_querying() {
     let seeds = vec![AgentRequestRow {
         doc_id: Some("legacy".into()),

@@ -12,7 +12,7 @@ use crate::support::live_inference::{
 };
 use crate::support::trial_store;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_tool_turn_captures_are_attributed_and_reconstructable() {
     let target = live_target().await;
     let db = trial_store("live-tool-turn-captures").await;
@@ -20,7 +20,7 @@ async fn live_tool_turn_captures_are_attributed_and_reconstructable() {
     let access = &actors.fixture.access;
     let workspace = tempfile::tempdir().unwrap();
     let marker = format!("capture-file-{}", uuid::Uuid::new_v4());
-    tokio::fs::write(workspace.path().join("capture.txt"), &marker)
+    nuclei::fs::write(workspace.path().join("capture.txt"), &marker)
         .await
         .unwrap();
     configure_agent_tools_as(

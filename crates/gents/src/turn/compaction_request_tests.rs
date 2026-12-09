@@ -82,7 +82,7 @@ impl CompactionFixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_summarizer_and_its_fallback_arm_distinct_capture_scopes() {
     use gents_inference::rendered_request::scope::{armed_labels, test_scope, CaptureScopeKind};
     use gents_inference::rendered_request::RenderedRequestCaptureSink;
@@ -173,7 +173,7 @@ async fn the_summarizer_and_its_fallback_arm_distinct_capture_scopes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn integration_compaction_persists_entry_and_prompt_builder_uses_it() {
     let mut fixture = CompactionFixture::new(
         "compaction-integration",

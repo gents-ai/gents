@@ -246,7 +246,7 @@ pub(super) struct ClientLifecycle<'a>(pub(super) &'a DesktopAppState);
 impl gents_service::repair::ClientExclusion for ClientLifecycle<'_> {
     async fn exclude(
         &self,
-    ) -> Result<tokio::sync::OwnedMutexGuard<()>, gents_service::repair::RepairFailure> {
+    ) -> Result<nuclei::sync::OwnedMutexGuard<()>, gents_service::repair::RepairFailure> {
         drain_managed_runtime_pairing(self.0).await;
         crate::tauri_commands::lifecycle::exclusion::exclude_client(self.0)
             .await

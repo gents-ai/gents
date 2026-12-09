@@ -4,7 +4,7 @@ use crate::test_support::{
     fork_reader_node, history_on, sequenced_history_on, session_rewrite_rows,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn history_reconstruction_scans_a_shared_request_once() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -35,7 +35,7 @@ async fn history_reconstruction_scans_a_shared_request_once() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn history_reconstruction_batches_distinct_requests() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -139,7 +139,7 @@ async fn stored_sequences(
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn compaction_entries_track_files_cumulatively() {
     use gents_store::identity::NodeIdentity;
     let (db, user, agent, access, requests) =
@@ -288,7 +288,7 @@ async fn compaction_entries_track_files_cumulatively() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn compaction_save_stores_only_a_cursor_naming_a_stored_message() {
     use gents_lean_vocab::families::contracts_compaction_cursor_save as family;
     use gents_store::identity::NodeIdentity;
@@ -406,7 +406,7 @@ async fn compaction_save_stores_only_a_cursor_naming_a_stored_message() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_compactions_from_one_generation_persist_exactly_one_fact() {
     use gents_store::identity::NodeIdentity;
     let (db, user, agent, access, requests) =
@@ -464,7 +464,7 @@ async fn concurrent_compactions_from_one_generation_persist_exactly_one_fact() {
         "right summary",
         2,
     );
-    let (left, right) = tokio::join!(left, right);
+    let (left, right) = nuclei::join!(left, right);
     assert_ne!(
         left.is_ok(),
         right.is_ok(),
@@ -498,7 +498,7 @@ async fn concurrent_compactions_from_one_generation_persist_exactly_one_fact() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exact_compaction_redelivery_is_idempotent() {
     use gents_store::identity::NodeIdentity;
     let (db, user, agent, access, requests) =
@@ -583,7 +583,7 @@ async fn exact_compaction_redelivery_is_idempotent() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn history_sequence_cursor_loads_only_the_sparse_suffix() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -680,7 +680,7 @@ async fn history_sequence_cursor_loads_only_the_sparse_suffix() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn close_session_preserves_creation_time() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -720,7 +720,7 @@ async fn close_session_preserves_creation_time() {
     assert_eq!(row["created_at"], original_created_at);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn create_session_with_id_is_idempotent() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "session-idempotent",
@@ -777,7 +777,7 @@ async fn create_session_with_id_is_idempotent() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn create_session_with_agent_did_rejects_mismatched_existing_binding() {
     use gents_store::identity::NodeIdentity;
 
@@ -860,7 +860,7 @@ async fn create_session_with_agent_did_rejects_mismatched_existing_binding() {
     assert!(error.to_string().contains("agent mismatch"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn editing_a_canonical_user_message_forks_its_prefix_and_preserves_the_source() {
     use gents_store::identity::NodeIdentity;
     const SOURCE: &str = "edit-source";
@@ -980,7 +980,7 @@ async fn delete_session_rows(
     assert!(remaining["data"][collection].as_array().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_fork_of_a_fork_and_a_fork_without_its_source_read_from_their_own_copies() {
     use gents_store::config_client::NodePermission;
     use gents_store::identity::NodeIdentity;
@@ -1047,9 +1047,8 @@ async fn a_fork_of_a_fork_and_a_fork_without_its_source_read_from_their_own_copi
     assert_eq!(times(&grandchild.session_id).await, originals[..2]);
 
     let sharee =
-        tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("fork-sharee"))
-            .await
-            .unwrap();
+        nuclei::task::spawn_blocking(|| gents_store::test_support::test_identity("fork-sharee"))
+            .await;
     let sharee_did = identity::Did::new(sharee.did()).unwrap();
     let admin = gents_store::config_client::ConfigAccess::local_as(
         db.node.clone(),
@@ -1130,7 +1129,7 @@ async fn a_fork_of_a_fork_and_a_fork_without_its_source_read_from_their_own_copi
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_fork_reuses_canonical_request_reads_for_the_retained_prefix() {
     use gents_store::identity::NodeIdentity as _;
     const RETAINED: usize = 200;
@@ -1278,7 +1277,7 @@ async fn edit_fork_reuses_canonical_request_reads_for_the_retained_prefix() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fork_rolls_back_at_every_mutation_position() {
     use gents_store::identity::NodeIdentity;
     const SOURCE: &str = "fork-rollback-source";
@@ -1382,7 +1381,7 @@ async fn fork_rolls_back_at_every_mutation_position() {
 /// Another linker marking the child between the signed marker and its commit
 /// aborts that commit with DefraDB's own conflict; the rebuilt marker re-reads,
 /// grants again and accepts the child as linked (signed-conflict rebuild).
-#[tokio::test]
+#[nuclei::test]
 async fn fork_child_marker_rebuilds_after_a_concurrent_child_write() {
     use gents_store::identity::NodeIdentity;
     const SOURCE: &str = "fork-marker-race-source";
@@ -1496,7 +1495,7 @@ async fn fork_child_marker_rebuilds_after_a_concurrent_child_write() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn compaction_save_fault_leaves_chain_and_generation_intact() {
     use gents_store::identity::NodeIdentity;
     const SESSION: &str = "compaction-rollback";
@@ -1624,7 +1623,7 @@ async fn compaction_save_fault_leaves_chain_and_generation_intact() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn history_reads_exact_node_and_requester_scope() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -1728,7 +1727,7 @@ async fn history_reads_exact_node_and_requester_scope() {
         .expect("shut down foreign test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authored_keys_are_immutable_and_sequences_are_node_scoped() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -1845,7 +1844,7 @@ async fn authored_keys_are_immutable_and_sequences_are_node_scoped() {
         .expect("shut down second test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn compaction_chains_with_equal_session_labels_remain_owner_scoped() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -2055,7 +2054,7 @@ pub(crate) async fn publish_shared_signed_history(
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_keyed_appends_resolve_sequence_conflicts_without_duplicates() {
     use crate::request::streaming::DefraStreamWriter;
     use gents_store::identity::NodeIdentity;
@@ -2083,7 +2082,7 @@ async fn concurrent_keyed_appends_resolve_sequence_conflicts_without_duplicates(
     lifecycle.begin_owned_execution(&writer).await.unwrap();
     let left_message = Message::user("left");
     let right_message = Message::user("right");
-    let (left, right) = tokio::join!(
+    let (left, right) = nuclei::join!(
         writer.publish_authored_message(&lifecycle, "left", &left_message),
         writer.publish_authored_message(&lifecycle, "right", &right_message),
     );
@@ -2125,7 +2124,7 @@ async fn concurrent_keyed_appends_resolve_sequence_conflicts_without_duplicates(
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn single_header_transaction_matches_bulk_coordinate_validation() {
     use gents_protocol::output::rows::{
         decode_transcript_message_row, transcript_message_create_variables, AGENT_MESSAGE_FIELDS,
@@ -2270,7 +2269,7 @@ async fn single_header_transaction_matches_bulk_coordinate_validation() {
         .expect("shut down foreign test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unsigned_starter_cannot_populate_the_index() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -2357,7 +2356,7 @@ async fn unsigned_starter_cannot_populate_the_index() {
 /// commit with DefraDB's own conflict. `session.fork` and `session.edit_fork`
 /// re-read the source and copy it again under the same child identity
 /// (signed-conflict rebuild), so each creates its child exactly once.
-#[tokio::test]
+#[nuclei::test]
 async fn forks_rebuild_after_a_concurrent_source_session_write() {
     use gents_store::config_client::ConfigApplyTxn;
     use gents_store::identity::NodeIdentity;
@@ -2467,7 +2466,7 @@ async fn forks_rebuild_after_a_concurrent_source_session_write() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_immutable_compaction_write_decisions_match_lean_owner() {
     use gents_lean_vocab::families::immutable_compaction_write_decision as family;
     use gents_store::identity::NodeIdentity as _;
@@ -2726,7 +2725,7 @@ async fn generated_immutable_compaction_write_decisions_match_lean_owner() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn compaction_entry_is_create_only_and_pins_exact_source_versions() {
     use gents_store::identity::NodeIdentity as _;
 
@@ -2876,7 +2875,7 @@ async fn compaction_entry_is_create_only_and_pins_exact_source_versions() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fork_copies_and_validates_pinned_compaction_source_message_versions() {
     use gents_store::identity::NodeIdentity as _;
 

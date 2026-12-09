@@ -19,8 +19,8 @@ use gents_loop::provider::error::CompletionError;
 use gents_loop::provider::http::{self as http_client, Request};
 use gents_loop::provider::streaming::RawStreamingChoice;
 use gents_loop::provider_call::ProviderCall;
+use net::http::header::HeaderValue;
 use rapidhash::RapidHashSet;
-use reqwest::header::HeaderValue;
 
 use gents_claude::bedrock as bedrock_rules;
 use gents_claude::headers::{self, AgentHeaders, Auth, HeaderContext};
@@ -408,7 +408,7 @@ where
         let Some(wait) = replay.refreshed(fresh != token, rand::random()) else {
             return Err(failure);
         };
-        tokio::time::sleep(wait).await;
+        nuclei::time::sleep(wait).await;
         token = fresh;
     };
     let status = response.status();

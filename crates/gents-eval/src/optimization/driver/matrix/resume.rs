@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicBool;
 
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::fixtures::{
     base_executor, budgets, fail, repeating_proposer, script, script_attempts, CANDIDATE_PROMPT,
@@ -22,7 +22,7 @@ use crate::test_support::doubles::{
 };
 use gents_documents::EvalSplit;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_resumed_job_reaches_the_journal_of_its_uninterrupted_twin() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -100,7 +100,7 @@ async fn a_resumed_job_reaches_the_journal_of_its_uninterrupted_twin() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_resumed_job_with_no_budget_slack_reaches_the_journal_of_its_twin() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -153,7 +153,7 @@ async fn a_resumed_job_with_no_budget_slack_reaches_the_journal_of_its_twin() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_job_stopped_before_its_held_out_run_resumes_to_the_journal_of_its_twin() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -273,7 +273,7 @@ async fn assert_twin_after_cancel_inside(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_job_stopped_inside_its_validation_run_resumes_to_the_journal_of_its_twin() {
     assert_twin_after_cancel_inside(
         &accepting_executor_with_retry(),
@@ -284,7 +284,7 @@ async fn a_job_stopped_inside_its_validation_run_resumes_to_the_journal_of_its_t
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_job_stopped_inside_its_rerun_resumes_to_the_journal_of_its_twin() {
     let executor = script_attempts(
         base_executor(),
@@ -297,7 +297,7 @@ async fn a_job_stopped_inside_its_rerun_resumes_to_the_journal_of_its_twin() {
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_job_stopped_inside_its_held_out_run_resumes_to_the_journal_of_its_twin() {
     assert_twin_after_cancel_inside(
         &accepting_executor_with_retry(),
@@ -308,7 +308,7 @@ async fn a_job_stopped_inside_its_held_out_run_resumes_to_the_journal_of_its_twi
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_job_created_without_frozen_resumes_to_the_journal_of_its_twin() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -354,7 +354,7 @@ async fn a_job_created_without_frozen_resumes_to_the_journal_of_its_twin() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cancelled_validation_run_journals_no_decision_and_the_job_resumes() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());

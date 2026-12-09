@@ -17,7 +17,7 @@ fn agent_delivery_matches_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remote_delivery_waits_for_authenticated_http_transport() {
     use gents_store::identity::NodeIdentity;
     let node_db = gents_store::test_support::TestStore::start(

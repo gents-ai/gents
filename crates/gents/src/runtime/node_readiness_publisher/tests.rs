@@ -6,7 +6,7 @@ use crate::test_support::readiness::{
     CapturingReadinessWriter, ControlledReadinessWriter, WritePlan,
 };
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn generated_readiness_publication_traces_write_only_semantic_changes() {
     for case in gents_lean_vocab::families::contracts_readiness_publication::cases() {
         let (attempts_tx, mut attempts_rx) = mpsc::unbounded_channel();
@@ -16,7 +16,7 @@ async fn generated_readiness_publication_traces_write_only_semantic_changes() {
                 case.input.states.len()
             ])),
             attempts: attempts_tx,
-            persisted: tokio::sync::Mutex::new(Vec::new()),
+            persisted: nuclei::sync::Mutex::new(Vec::new()),
         });
         let (owner, publisher) = NodeReadinessPublisherHandle::start_with_writer(
             writer,
@@ -51,8 +51,8 @@ async fn generated_readiness_publication_traces_write_only_semantic_changes() {
                 assert_eq!(attempt, written);
             }
             publishes.push(attempt.is_some());
-            tokio::time::advance(Duration::from_secs(3600)).await;
-            tokio::task::yield_now().await;
+            nuclei::time::advance(Duration::from_secs(3600)).await;
+            nuclei::task::yield_now().await;
             assert!(
                 attempts_rx.try_recv().is_err(),
                 "idle time must not publish readiness"
@@ -67,7 +67,7 @@ async fn generated_readiness_publication_traces_write_only_semantic_changes() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_process_writes_follow_the_lean_transition() {
     use gents_lean_vocab::families::process_state_next as family;
     for case in family::cases() {
@@ -123,7 +123,7 @@ async fn test_publisher() -> (
     (db, owner, publisher)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replacement_ready_cannot_clear_demotion_until_source_generation_advances() {
     let (_db, owner, publisher) = test_publisher().await;
     publisher.initialize("general").await.unwrap();
@@ -194,7 +194,7 @@ async fn replacement_ready_cannot_clear_demotion_until_source_generation_advance
     owner.close().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_source_leaves_committed_standing_and_observation_usable() {
     let (_db, owner, publisher) = test_publisher().await;
     publisher.initialize("general").await.unwrap();
@@ -279,7 +279,7 @@ async fn invalid_source_leaves_committed_standing_and_observation_usable() {
     owner.close().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unchanged_demoted_slot_stays_demoted_across_unrelated_global_generation() {
     let (_db, owner, publisher) = test_publisher().await;
     publisher.initialize("general").await.unwrap();
@@ -325,7 +325,7 @@ async fn unchanged_demoted_slot_stays_demoted_across_unrelated_global_generation
     owner.close().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn semantic_noop_and_stale_commands_do_not_emit_watch_revisions() {
     let (_db, owner, publisher) = test_publisher().await;
     publisher.initialize("general").await.unwrap();
@@ -336,7 +336,7 @@ async fn semantic_noop_and_stale_commands_do_not_emit_watch_revisions() {
     publisher.register_slot("general", 2).await.unwrap();
     assert!(!publisher.retire_slot("general", 1).await.unwrap());
     assert!(
-        tokio::time::timeout(Duration::from_millis(50), observation.changed())
+        nuclei::time::timeout(Duration::from_millis(50), observation.changed())
             .await
             .is_err()
     );
@@ -720,7 +720,7 @@ async fn assert_success_stays_private(fixture: &RecoveryFixture) {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readiness_parent_recovery_matches_native_owner_and_model() {
     for case in gents_lean_vocab::families::identity_operations_readiness_recovery::cases() {
         let input = &case.input;
@@ -744,7 +744,7 @@ async fn readiness_parent_recovery_matches_native_owner_and_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readiness_recovery_refuses_rows_the_runtime_does_not_own() {
     for case in
         gents_lean_vocab::families::identity_operations_readiness_recovery_foreign_owner::cases()
@@ -758,7 +758,7 @@ async fn readiness_recovery_refuses_rows_the_runtime_does_not_own() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn published_readiness_observation_matches_model() {
     use gents_store::config_client::ConfigAccess;
     use gents_store::identity::NodeIdentity;
@@ -859,7 +859,7 @@ async fn published_readiness_observation_matches_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readiness_binding_preflight_matches_model() {
     let policy_binding = format!(
         " @policy(id: \"{}\", resource: \"operations\")",

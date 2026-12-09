@@ -984,7 +984,7 @@ impl<'a> NodePacks<'a> {
             .context("assets and plugins packs live in the node home")?;
         let home = writer.home();
         let guard = writer
-            .lock_until(tokio::time::Instant::now() + crate::plugin::store::LEASE_WAIT)
+            .lock_until(nuclei::time::Instant::now() + crate::plugin::store::LEASE_WAIT)
             .await?;
         let (namespace, _) = registry::split_pack_coordinate(coordinate);
         let plugins: BTreeSet<String> = record
@@ -1032,12 +1032,13 @@ impl<'a> NodePacks<'a> {
         .await
         .map_err(anyhow::Error::from)?;
         let bytes_writer = writer.clone();
-        let removal = tokio::task::spawn_blocking(move || {
+        let removal = nuclei::task::spawn_blocking(move || {
             super::home_removal::release_removed_plugin_bytes(&bytes_writer, &mut removal)
                 .map(|()| removal)
         })
+        .join()
         .await
-        .context("plugin byte release task did not finish")??;
+        .map_err(|error| anyhow::anyhow!("plugin byte release task did not finish: {error}"))??;
         Ok(removal)
     }
 

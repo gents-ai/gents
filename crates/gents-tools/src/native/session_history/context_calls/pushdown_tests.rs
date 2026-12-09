@@ -45,7 +45,7 @@ async fn call(
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_order_and_physical_scope_survive_index_hints() {
     let db = gents_store::test_support::TestStore::start(
         "indexed-context-scopes",
@@ -232,7 +232,7 @@ async fn inference_order_and_physical_scope_survive_index_hints() {
         .contains("request identity does not match"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_calls_page_past_foreign_rows_and_nullable_cursor_keys() {
     let db = gents_store::test_support::TestStore::start(
         "paged-context-null-keys",
@@ -264,7 +264,7 @@ async fn retained_calls_page_past_foreign_rows_and_nullable_cursor_keys() {
     assert_eq!(rows[0]["call_id"], "a-retained-empty-hint");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_call_selection_pages_the_scoped_requests() {
     let db = gents_store::test_support::TestStore::start(
         "paged-context-retained-requests",

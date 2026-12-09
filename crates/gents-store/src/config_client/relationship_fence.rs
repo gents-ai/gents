@@ -87,14 +87,14 @@ struct FenceState {
 /// Per-node revocation fence serializing detached grant completion against
 /// concurrent owner revocations (`tla/DetachedGrantRevocationFence.tla`).
 pub(crate) struct RelationshipRevocationFence {
-    gate: Arc<tokio::sync::Mutex<()>>,
+    gate: Arc<nuclei::sync::Mutex<()>>,
     state: Mutex<FenceState>,
 }
 
 impl Default for RelationshipRevocationFence {
     fn default() -> Self {
         Self {
-            gate: Arc::new(tokio::sync::Mutex::new(())),
+            gate: Arc::new(nuclei::sync::Mutex::new(())),
             state: Mutex::new(FenceState::default()),
         }
     }
@@ -195,7 +195,7 @@ impl RelationshipRevocationFence {
         }
     }
 
-    pub(crate) async fn lock_gate(&self) -> tokio::sync::OwnedMutexGuard<()> {
+    pub(crate) async fn lock_gate(&self) -> nuclei::sync::OwnedMutexGuard<()> {
         Arc::clone(&self.gate).lock_owned().await
     }
 

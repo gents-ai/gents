@@ -16,7 +16,7 @@ const TOKEN_ENDPOINT: TokenEndpoint = TokenEndpoint {
 pub(crate) async fn refresh_claude_token(
     endpoint: &str,
     refresh_token: &str,
-    http: &reqwest::Client,
+    http: &net::http::Client,
 ) -> Result<RefreshedTokens, OAuthAuthProblem> {
     // Gents stores no granted-scope list, so the owner's default refresh scopes apply.
     let post = oauth::refresh_request(&oauth::RefreshRequest {
@@ -72,7 +72,7 @@ pub(crate) async fn refresh_claude_token(
 /// Maps a failed token call onto the credential problem: the Claude owner's classification
 /// decides a signed-out or on-hold account, and the shared endpoint semantics decide the rest
 /// (an unreadable 401 is an invalid token and a 403 is the plan gate).
-fn refresh_problem(status: reqwest::StatusCode, body: &[u8]) -> OAuthAuthProblem {
+fn refresh_problem(status: net::http::StatusCode, body: &[u8]) -> OAuthAuthProblem {
     match oauth::classify_failure(Some(status.as_u16()), body) {
         RefreshFailure::SignedOut => OAuthAuthProblem::Expired,
         RefreshFailure::AccountOnHold => OAuthAuthProblem::Other(format!(
@@ -95,12 +95,12 @@ mod tests {
         body: &'static str,
     ) -> (Result<RefreshedTokens, OAuthAuthProblem>, String) {
         let (url, handle) = one_shot_token_server(status, body).await;
-        let http = reqwest::Client::new();
+        let http = net::http::Client::new(gents_store::test_support::test_edge());
         let result = refresh_claude_token(&url, "refresh-OLD", &http).await;
-        (result, handle.await.expect("server"))
+        (result, handle.join().await.expect("server"))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_posts_json_with_client_id_and_scope() {
         let (result, request) = refresh_against(
             200,
@@ -127,16 +127,16 @@ mod tests {
         assert_eq!(refreshed.id_token, None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_keeps_old_refresh_token_when_not_rotated() {
         let (result, _) =
             refresh_against(200, r#"{"access_token":"access-NEW","expires_in":3600}"#).await;
         assert_eq!(result.expect("refreshed").refresh_token, "refresh-OLD");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn claude_refresh_failure_class_matches_the_lean_model() {
-        let http = reqwest::Client::new();
+        let http = net::http::Client::new(gents_store::test_support::test_edge());
         for case in gents_lean_vocab::families::claude_refresh_failure_class::cases::<String>() {
             let body: &'static str = Box::leak(
                 match &case.input.error_code {
@@ -148,7 +148,7 @@ mod tests {
             let status = u16::try_from(case.input.status).unwrap();
             let (url, handle) = one_shot_token_server(status, body).await;
             let result = refresh_claude_token(&url, "refresh-OLD", &http).await;
-            handle.await.expect("server");
+            handle.join().await.expect("server");
             let class = match result {
                 Err(OAuthAuthProblem::Expired) => "expired",
                 Err(OAuthAuthProblem::NotEntitled) => "not_entitled",
@@ -159,7 +159,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_400_invalid_grant_is_expired_but_other_400_is_other() {
         let (result, _) = refresh_against(
             400,
@@ -173,7 +173,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_account_on_hold_is_an_actionable_problem() {
         let (result, _) = refresh_against(
             400,
@@ -189,7 +189,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_server_error_and_invalid_scope_are_other() {
         for (status, body) in [
             (500, r#"{"error":"server_error"}"#),
@@ -206,7 +206,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_response_without_lifetime_is_rejected() {
         let (result, _) = refresh_against(200, r#"{"access_token":"access-NEW"}"#).await;
         assert!(matches!(

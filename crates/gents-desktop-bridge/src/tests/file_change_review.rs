@@ -20,13 +20,12 @@ use super::support::{
     attach_host, fixture_job_progress, seed_served_job_row, served_desktop, ServedDesktop,
 };
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn file_change_reviews_enforce_scope_concurrency_retryability_and_max_host_frames() {
     use crate::host::{protocol, ClientHost};
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
+    use nuclei::sync::CancellationToken;
     use std::{sync::Arc, time::Duration};
-    use tokio_util::sync::CancellationToken;
 
     let served = served_desktop().await;
     let core = served.core.clone();
@@ -280,7 +279,7 @@ async fn file_change_reviews_enforce_scope_concurrency_retryability_and_max_host
         ))
         .await
         .unwrap();
-    let response = tokio::time::timeout(Duration::from_secs(30), async {
+    let response = nuclei::time::timeout(Duration::from_secs(30), async {
         loop {
             let frame = client.next().await.unwrap().unwrap();
             let response: serde_json::Value = serde_json::from_slice(&frame).unwrap();
@@ -301,7 +300,7 @@ async fn file_change_reviews_enforce_scope_concurrency_retryability_and_max_host
     );
     stop.cancel();
     drop(client);
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
     drop(core);
     served.shutdown().await;
 }

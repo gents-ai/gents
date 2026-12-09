@@ -20,7 +20,7 @@ fn write_file(path: &Path, body: &str) {
     fs::write(path, body).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn export_dataset_covers_native_and_imported_sessions_with_fail_closed_scrubbing() {
     let home = AgentHome::start("dataset-export-e2e").await;
     let node_did = home.store.node_identity.did().to_owned();

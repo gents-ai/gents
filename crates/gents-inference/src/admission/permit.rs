@@ -5,7 +5,7 @@ use futures::future::BoxFuture;
 use gents_loop::provider::completion::CachedInputTokensObservation;
 use gents_loop::provider_limit::ProviderLimit;
 use gents_protocol::provider_limit::RecordedProviderLimit;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::client::AdmissionError;
 use super::controller::{InferenceCallRecord, PoolPermit};

@@ -202,7 +202,7 @@ pub(super) async fn single_claimer_watcher_never_claims_foreign_replica() {
         "foreign replica must not be claimable via try_fetch_request"
     );
 
-    let scanned = tokio::time::timeout(Duration::from_millis(750), watcher.next_request()).await;
+    let scanned = nuclei::time::timeout(Duration::from_millis(750), watcher.next_request()).await;
     assert!(
         scanned.is_err(),
         "watcher scan (next_request) must never yield a foreign replica, got {scanned:?}"

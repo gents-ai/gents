@@ -199,7 +199,7 @@ pub async fn admit_managed_enrollment_as(
     )
     .await?
     .ok_or_else(|| EnrollmentDecisionRejected {
-        status: reqwest::StatusCode::CONFLICT,
+        status: net::http::StatusCode::CONFLICT,
         message: format!(
             "enrollment request {request_id} is not pending; nothing was granted or approved"
         ),

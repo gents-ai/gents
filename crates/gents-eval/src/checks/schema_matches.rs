@@ -373,7 +373,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn native_schema_evidence_grades_indexes_relations_and_wrong_contracts() {
         let node_db = gents_store::test_support::TestStore::start(
             "native-schema-evidence-grades-indexes-re",

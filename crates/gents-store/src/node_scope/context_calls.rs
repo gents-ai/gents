@@ -746,7 +746,8 @@ impl ContextCalls for Node {
         reader: &str,
     ) -> defra_node::Result<(Vec<u8>, Vec<u8>)> {
         let reader = Did::new(reader)?;
-        if let Some(owner) = self.nac_manager().owner().await {
+        let nac = std::sync::Arc::clone(self.nac_manager());
+        if let Some(owner) = super::on_pool(self, move || async move { nac.owner().await }).await? {
             let owner = RequestContext::default().with_identity(Some(owner.to_string()));
             self.add_nac_actor_relationship_as(
                 &owner,

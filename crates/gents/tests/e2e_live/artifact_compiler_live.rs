@@ -32,7 +32,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "macOS compiler qualification: run the built live test executable directly without parent Cargo"]
 async fn live_compiler_keeps_sealed_sources_unchanged() {
     let db = trial_store("artifact-compiler-live").await;
@@ -111,7 +111,7 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
         .await
         .expect("bound the artifact live profile as the node's client key");
 
-    let (fixture, repo, files) = tokio::task::spawn_blocking(|| {
+    let (fixture, repo, files) = nuclei::task::spawn_blocking(|| {
         let fixture = tempfile::tempdir().unwrap();
         let parent = std::fs::canonicalize(fixture.path()).unwrap();
         let repo = parent.join("repo");
@@ -131,8 +131,7 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
         git(&repo, &["commit", "-m", "sealed compiler fixture"]);
         (fixture, repo, files)
     })
-    .await
-    .unwrap();
+    .await;
     let _fixture = fixture;
 
     crate::support::fixtures::configure_agent_tools_as(
@@ -164,9 +163,8 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
     .await;
     let workspace_id = uuid::Uuid::new_v4().to_string();
     let revision_repo = repo.clone();
-    let revision = tokio::task::spawn_blocking(move || git(&revision_repo, &["rev-parse", "HEAD"]))
-        .await
-        .unwrap();
+    let revision =
+        nuclei::task::spawn_blocking(move || git(&revision_repo, &["rev-parse", "HEAD"])).await;
     let sealed = gents_session::workspace::provision_read_only_workspace(
         &access,
         &actors.agent_access,
@@ -187,7 +185,7 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let source = std::path::PathBuf::from(&placement.host_path);
     let snapshot_source = source.clone();
-    let (before_tree, gitdir, before_metadata) = tokio::task::spawn_blocking(move || {
+    let (before_tree, gitdir, before_metadata) = nuclei::task::spawn_blocking(move || {
         let source = snapshot_source;
         let before_tree = git(&source, &["rev-parse", "HEAD^{tree}"]);
         let gitdir = std::path::PathBuf::from(git(&source, &["rev-parse", "--absolute-git-dir"]));
@@ -198,8 +196,7 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
 
         (before_tree, gitdir, before_metadata)
     })
-    .await
-    .unwrap();
+    .await;
 
     let agent = Gents::from_default_agent_documents(
         db.node.clone(),
@@ -228,8 +225,8 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
     request.workspace_owner_node_did = Some(did.clone());
     request.workspace_seal_hash = sealed.workspace.seal_hash.clone();
     actors.create_signed(request).await;
-    let (tx, rx) = tokio::sync::watch::channel(false);
-    let handle = tokio::spawn(agent.run(rx));
+    let (tx, rx) = nuclei::sync::watch::channel(false);
+    let handle = nuclei::spawn(agent.run(rx));
     let booted = BootedAgent::new(tx, handle, did.clone());
     wait_for_runtime_ready(&db.node, &did).await;
     let terminal = wait_for_request_terminal(&access, "artifact-live-request").await;
@@ -241,7 +238,7 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
     let payloads = fetch_tool_call_payloads_for_request_as(&access, "artifact-live-request").await;
     booted.shutdown().await;
     if let Some(path) = std::env::var_os("GENTS_ARTIFACT_LIVE_EVIDENCE") {
-        tokio::fs::write(
+        nuclei::fs::write(
             path,
             serde_json::to_vec_pretty(
                 &json!({"endpoint":target.endpoint(),"model":target.model(),"terminal":terminal,"evidence":evidence}),
@@ -291,7 +288,7 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
         .any(|binding| binding["request_doc_id"] == row["_docID"]
             && binding["authority"] == "readOnly"
             && binding["seal_hash"] == row["workspace_seal_hash"]));
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         for (path, bytes) in files {
             assert_eq!(std::fs::read(source.join(path)).unwrap(), bytes.as_bytes());
         }
@@ -302,6 +299,5 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
         assert!(git(&source, &["status", "--porcelain=v1"]).is_empty());
         assert!(!source.join("target").exists());
     })
-    .await
-    .unwrap();
+    .await;
 }

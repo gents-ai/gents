@@ -69,7 +69,7 @@ async fn recovered(node: &Arc<defra_node::Node>, client: &str) -> Result<()> {
     ensure_recovered(node, &access, client, "node", "agent").await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn crash_after_the_executor_grant_leaves_host_unfinished() -> Result<()> {
     let (node, client) = client_node().await?;
     interrupted(&node, &client, None).await?;
@@ -84,7 +84,7 @@ async fn crash_after_the_executor_grant_leaves_host_unfinished() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn crash_after_the_host_request_leaves_host_pending() -> Result<()> {
     let (node, client) = client_node().await?;
     interrupted(&node, &client, Some(PublicationStage::Host)).await?;
@@ -108,7 +108,7 @@ async fn crash_after_the_host_request_leaves_host_pending() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_is_terminal_only_after_the_host_grant() -> Result<()> {
     let (node, client) = client_node().await?;
     let observer = Observer::new(
@@ -139,7 +139,7 @@ async fn publication_is_terminal_only_after_the_host_grant() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_without_a_host_grant_is_refused() -> Result<()> {
     let (node, client) = client_node().await?;
     let observer = Observer::new(
@@ -194,7 +194,7 @@ fn host_binding_names_the_agent_document_and_its_node() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn matching_attempt_id_cannot_replace_physical_grant_bindings() -> Result<()> {
     let node = Arc::new(crate::test_support::node_builder().build().await?);
     crate::schema::ensure_runtime_schemas(&node).await?;
@@ -252,7 +252,7 @@ async fn matching_attempt_id_cannot_replace_physical_grant_bindings() -> Result<
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_host_credential_is_retained_before_commit() -> Result<()> {
     let (node, client) = client_node().await?;
     let observer = Observer::new(

@@ -82,7 +82,7 @@ fn metadata_wire_erases_and_rejects_image_bytes() {
     assert!(serde_json::from_value::<FileImageMetadata>(image).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_direct_inventory_uses_native_reader_and_agent_owner() {
     use gents_lean_vocab::families::file_inventory_contracts_direct_reader_snapshot as direct_reader;
     use gents_store::config_client::ConfigAccess;
@@ -106,9 +106,8 @@ async fn generated_direct_inventory_uses_native_reader_and_agent_owner() {
         tool.complete("retained terminal").await.unwrap();
         let key_path = fixture.path.join("reader.key");
         let reader =
-            tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(key_path, None))
+            nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(key_path, None))
                 .await
-                .unwrap()
                 .unwrap();
         assert_ne!(reader.did(), tool.requester_did().unwrap());
         let reader_did: identity::Did = reader.did().parse().unwrap();
@@ -313,7 +312,7 @@ async fn generated_direct_inventory_uses_native_reader_and_agent_owner() {
             );
         }
         node.shutdown().await.expect("node shutdown");
-        tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+        nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     }
 }
 
@@ -342,7 +341,7 @@ fn assert_stored_versions(stored: &Value) {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_file_effects_retain_exact_images_without_borrowing_parent_order() {
     for case in
         gents_lean_vocab::families::file_inventory_contracts_order_window_plugin_effect::cases()
@@ -368,7 +367,7 @@ async fn plugin_file_effect_entries_are_ordered() -> bool {
     let root = tempfile::tempdir().unwrap();
     let root_path = std::fs::canonicalize(root.path()).unwrap();
     let path = root_path.join("file.txt");
-    tokio::fs::write(&path, "before\n").await.unwrap();
+    nuclei::fs::write(&path, "before\n").await.unwrap();
     let writer_tool = WriteFileTool::new(ToolContext::new(root_path.clone(), false).unwrap());
     let registry = LiveToolOutputRegistry::default();
     let access = parent.access().unwrap();
@@ -392,7 +391,7 @@ async fn plugin_file_effect_entries_are_ordered() -> bool {
             live_output: Some(writer),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
@@ -517,13 +516,13 @@ async fn plugin_file_effect_entries_are_ordered() -> bool {
         .unwrap();
     assert_eq!(snapshot.binding(), repeated.binding());
     assert_eq!(snapshot.entries(), repeated.entries());
-    assert_eq!(tokio::fs::read(&path).await.unwrap(), b"second effect\n");
+    assert_eq!(nuclei::fs::read(&path).await.unwrap(), b"second effect\n");
     fixture.node.shutdown().await.expect("shut down test node");
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     ordered[0]
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_output() {
     let admission = published_admission(PublishedAdmissionOptions {
         name: "file-change-native-terminal".into(),
@@ -550,7 +549,7 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
         live_output: Some(writer),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();

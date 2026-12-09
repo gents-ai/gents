@@ -15,7 +15,7 @@ use gents_inference::test_support::scripted_backend::{
 };
 use gents_store::test_support::snapshot_reader::SnapshotReader;
 use gents_store::test_support::STALL_CEILING;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
 const JOB_CRASH_WORKER_READY: &str = "GENTS_PLUGIN_JOB_CRASH_WORKER_READY";
 const SESSION: &str = "plugin-job-restart-session";
@@ -78,14 +78,13 @@ async fn job_row_fields(h: &JobHarness, row_doc_id: &str) -> Value {
 async fn run_job_crash_worker(ready_path: &Path) {
     let handshake = ready_path.parent().expect("handshake parent");
     let parent = handshake.to_owned();
-    let home = tokio::task::spawn_blocking(move || {
+    let home = nuclei::task::spawn_blocking(move || {
         tempfile::Builder::new()
             .prefix("worker-data-")
             .tempdir_in(parent)
             .unwrap()
     })
-    .await
-    .unwrap();
+    .await;
     let db = trial_store_at(home.path()).await;
     let child_plans = SLOTS
         .iter()
@@ -100,7 +99,7 @@ async fn run_job_crash_worker(ready_path: &Path) {
             )
         })
         .collect();
-    let plan = tokio::task::spawn_blocking(restart_job_plan).await.unwrap();
+    let plan = nuclei::task::spawn_blocking(restart_job_plan).await;
     let h = boot_job_harness_with_liveness(
         db,
         handshake.join("plugin-home"),
@@ -121,7 +120,7 @@ async fn run_job_crash_worker(ready_path: &Path) {
         .access
         .subscribe_changes("AgentRequest")
         .await;
-    let child_states = tokio::time::timeout(STALL_CEILING, async {
+    let child_states = nuclei::time::timeout(STALL_CEILING, async {
         loop {
             let states = child_states(&h, &row_doc_id).await;
             if states.iter().any(|(_, state)| state == "processing") {
@@ -138,7 +137,7 @@ async fn run_job_crash_worker(ready_path: &Path) {
         child_ids: child_states.into_iter().map(|(id, _)| id).collect(),
         row_doc_id,
     };
-    let mut connection = tokio::net::UnixStream::connect(ready_path).await.unwrap();
+    let mut connection = nuclei::net::UnixStream::connect(ready_path).await.unwrap();
     connection
         .write_all(&serde_json::to_vec(&ready).unwrap())
         .await
@@ -148,22 +147,21 @@ async fn run_job_crash_worker(ready_path: &Path) {
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn plugin_job_survives_a_restart_mid_panel() {
     if let Some(ready_path) = std::env::var_os(JOB_CRASH_WORKER_READY) {
         run_job_crash_worker(Path::new(&ready_path)).await;
         unreachable!();
     }
-    let handshake = tokio::task::spawn_blocking(tempfile::tempdir)
+    let handshake = nuclei::task::spawn_blocking(tempfile::tempdir)
         .await
-        .unwrap()
         .unwrap();
-    tokio::fs::create_dir(handshake.path().join("plugin-home"))
+    nuclei::fs::create_dir(handshake.path().join("plugin-home"))
         .await
         .unwrap();
     let ready_path = handshake.path().join("ready.sock");
-    let listener = tokio::net::UnixListener::bind(&ready_path).unwrap();
-    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+    let listener = nuclei::net::UnixListener::bind(&ready_path).unwrap();
+    let mut child = nuclei::process::Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
         .arg("e2e_background::plugin_job_restart::plugin_job_survives_a_restart_mid_panel")
         .arg("--nocapture")
@@ -171,7 +169,7 @@ async fn plugin_job_survives_a_restart_mid_panel() {
         .kill_on_drop(true)
         .spawn()
         .expect("spawn the job crash worker");
-    let ready = tokio::time::timeout(STALL_CEILING, async {
+    let ready = nuclei::time::timeout(STALL_CEILING, async {
         let (mut connection, _) = listener.accept().await.unwrap();
         let mut bytes = Vec::new();
         connection.read_to_end(&mut bytes).await.unwrap();

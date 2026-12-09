@@ -81,7 +81,7 @@ fn client_authored_sdls_are_relation_free() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[nuclei::test]
 async fn client_authored_collections_stay_fresh_apply_compatible() {
     let server_arm = async {
         let server = fresh_node().await;
@@ -102,7 +102,7 @@ async fn client_authored_collections_stay_fresh_apply_compatible() {
         }
         client
     };
-    let (server, client) = tokio::join!(server_arm, client_arm);
+    let (server, client) = nuclei::join!(server_arm, client_arm);
 
     let mut mismatches = Vec::new();
     for &name in CLIENT_AUTHORED_COLLECTIONS {
@@ -129,7 +129,7 @@ async fn client_authored_collections_stay_fresh_apply_compatible() {
     client.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[nuclei::test]
 async fn identity_policy_catalog_matches_applied_schemas() {
     use gents_protocol::schemas::{
         BuiltInPolicy, HomePolicyIds, ALL, ALL_COLLECTION_NAMES, CLIENT_JOURNAL_POLICY_RESOURCE,
@@ -214,7 +214,7 @@ async fn identity_policy_catalog_matches_applied_schemas() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[nuclei::test]
 async fn unbound_identity_collection_is_rejected_without_data_changes() {
     use gents_protocol::schemas::{
         identity_policy_resource, BuiltInPolicy, DATA_PLANE_PAIRING_DESIRED,

@@ -218,7 +218,7 @@ struct RunnerEvents {
     backoff_began: bool,
 }
 
-struct ObservesRunner(tokio::sync::watch::Sender<RunnerEvents>);
+struct ObservesRunner(nuclei::sync::watch::Sender<RunnerEvents>);
 
 impl<S> tracing_subscriber::Layer<S> for ObservesRunner
 where
@@ -255,7 +255,7 @@ where
 /// Waits until `done` holds for the run's events, failing with the last one
 /// once none has arrived for [`STALL_CEILING`].
 async fn runner_when(
-    events: &mut tokio::sync::watch::Receiver<RunnerEvents>,
+    events: &mut nuclei::sync::watch::Receiver<RunnerEvents>,
     what: &str,
     done: impl Fn(&RunnerEvents) -> bool,
 ) {
@@ -263,7 +263,7 @@ async fn runner_when(
         if done(&events.borrow_and_update()) {
             return;
         }
-        match tokio::time::timeout(STALL_CEILING, events.changed()).await {
+        match nuclei::time::timeout(STALL_CEILING, events.changed()).await {
             Ok(changed) => changed.expect("the test's subscriber outlives the run"),
             Err(_) => panic!(
                 "{what}: no runner event for {STALL_CEILING:?}; the last was {:?}",
@@ -273,12 +273,12 @@ async fn runner_when(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_marker_written_during_the_backoff_ends_the_wait() {
     use tracing_subscriber::layer::SubscriberExt;
 
     enable_scoped_event_capture();
-    let (observed, mut events) = tokio::sync::watch::channel(RunnerEvents::default());
+    let (observed, mut events) = nuclei::sync::watch::channel(RunnerEvents::default());
     let subscriber = tracing::Dispatch::new(
         tracing_subscriber::Registry::default().with(ObservesRunner(observed)),
     );
@@ -322,7 +322,7 @@ async fn a_marker_written_during_the_backoff_ends_the_wait() {
     let executor =
         ScriptedExecutor::new().with_default(ScriptedExecutor::not_evidence("did:key:trial"));
     let registry = CheckRegistry::builtin();
-    let outcome = tokio::select! {
+    let outcome = nuclei::select! {
         outcome = run(
             &launching.access,
             &request,

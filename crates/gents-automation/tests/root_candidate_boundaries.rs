@@ -11,7 +11,7 @@ use gents_loop::provider::streaming::{RawStreamingChoice, RawStreamingToolCall};
 use gents_loop::tool::ToolDyn;
 use gents_toolcalls::call::hook::fixtures::*;
 use std::sync::Arc;
-#[tokio::test]
+#[nuclei::test]
 async fn other_provider_loop_has_no_codex_affinity() {
     let (_db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let model = scripted([vec![
@@ -47,7 +47,7 @@ async fn other_provider_loop_has_no_codex_affinity() {
 /// `max_turns` bound every other path. The only clock left is the claimed
 /// request's own deadline (60 s in the fixture), which the product enforces:
 /// past it a tool call ends with "tool call deadline exceeded".
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_tool_budget_closes_eighth_result_and_cancels_accepted_ninth() {
     for batched in [false, true] {
         let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
@@ -128,7 +128,7 @@ async fn invalid_tool_budget_closes_eighth_result_and_cancels_accepted_ninth() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_bash_feedback_reaches_next_request_and_corrected_argv_succeeds() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let node = db.node.clone();
@@ -231,7 +231,7 @@ async fn malformed_bash_feedback_reaches_next_request_and_corrected_argv_succeed
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn empty_bash_arguments_exhaust_owned_loop_without_side_effects() {
     for arguments in [serde_json::json!({}), serde_json::json!("")] {
         let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
@@ -310,7 +310,7 @@ async fn empty_bash_arguments_exhaust_owned_loop_without_side_effects() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_identical_bash_failure_stops_the_loop() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let node = db.node.clone();
@@ -367,7 +367,7 @@ async fn repeated_identical_bash_failure_stops_the_loop() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_failures_are_identified_as_the_lean_model_derives_them() {
     for case in
         gents_lean_vocab::families::repeated_failure_identity_streak::cases::<String, String>()
@@ -449,7 +449,7 @@ async fn repeated_failures_are_identified_as_the_lean_model_derives_them() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn corrupt_589_tool_args_salvage_runs_and_history_stays_object_shaped() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let node = db.node.clone();
@@ -504,7 +504,7 @@ async fn corrupt_589_tool_args_salvage_runs_and_history_stays_object_shaped() {
     drop(node);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn nonobject_tool_args_never_reach_durable_history_or_provider() {
     let (_db, hook, writer, mut lifecycle) = owned_test_hook().await;
 
@@ -575,7 +575,7 @@ async fn nonobject_tool_args_never_reach_durable_history_or_provider() {
     assert_all_history_tool_args_object_shaped(&histories[1]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unavailable_goal_attribution_stops_the_provider_before_another_turn() {
     let (_db, hook, writer, mut lifecycle) = owned_test_hook_with_unattributable_request().await;
     let hook = hook
@@ -720,7 +720,7 @@ fn part_segments(part: &ToolResultContent, source: &str, image_bytes: usize) -> 
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_results_reach_the_provider_as_the_lean_model_threads_them() {
     const PLUGIN_RESPONSE: &str = r#"{"height":2,"width":2}"#;
     let oversized = std::iter::repeat_n("x".repeat(200), 10_000)
@@ -765,7 +765,7 @@ async fn tool_results_reach_the_provider_as_the_lean_model_threads_them() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn threaded_assistant_turns_carry_ids_as_the_lean_model_threads_them() {
     for case in gents_lean_vocab::families::tool_result_threading_assistant_ids::cases::<String>() {
         let tool_turns = case.input.tool_turns as usize;
@@ -826,7 +826,7 @@ async fn threaded_assistant_turns_carry_ids_as_the_lean_model_threads_them() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn spawn_process_rejects_unadvertised_arguments_before_spawned_admission() {
     for args in [
         r#"{"argv":["spawn","bash"],"options":{"arguments":[],"command":"ls","timeout_secs":"25"}}"#,

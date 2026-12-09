@@ -1,13 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
 use tauri::Manager;
-use tokio_util::codec::LengthDelimitedCodec;
 
 use super::*;
-use tokio::sync::watch;
 
 use super::single_flight::run_detached_client_start;
 use crate::config::{BootstrapPolicy, BridgeConfig, HomePolicy};
@@ -35,7 +31,7 @@ async fn listener_reservation_blocks_store_open_until_released_and_exclusion_clo
         .manage(DesktopAppState::new(policy))
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .unwrap();
-    let (progress, receiver) = watch::channel(ClientStartProgress::Pending);
+    let (progress, receiver) = nuclei::sync::watch::channel(ClientStartProgress::Pending);
     run_detached_client_start(app.handle().clone(), paths.clone(), progress).await;
     let error = wait_for_client_start_progress(receiver).await.unwrap_err();
     assert_eq!(error.code, BridgeErrorCode::ClientStartFailed);
@@ -45,7 +41,7 @@ async fn listener_reservation_blocks_store_open_until_released_and_exclusion_clo
     drop(claim);
     drop(listener);
 
-    let (progress, receiver) = watch::channel(ClientStartProgress::Pending);
+    let (progress, receiver) = nuclei::sync::watch::channel(ClientStartProgress::Pending);
     run_detached_client_start(app.handle().clone(), paths.clone(), progress).await;
     wait_for_client_start_progress(receiver).await.unwrap();
     let state = app.state::<DesktopAppState>();
@@ -53,30 +49,26 @@ async fn listener_reservation_blocks_store_open_until_released_and_exclusion_clo
     let client_did = core.node_identity().did().to_owned();
     let released = core.store_release();
     drop(core);
-    let stream = local::connect(&paths).await.unwrap();
-    let mut client = LengthDelimitedCodec::builder().new_framed(stream);
-    client
-        .send(Bytes::from(
-            serde_json::to_vec(&serde_json::json!({
-                "kind": "hello",
-                "version": protocol::PROTOCOL_VERSION,
-            }))
-            .unwrap(),
-        ))
-        .await
-        .unwrap();
+    let mut stream = crate::host::framing::FrameStream::new(
+        local::connect(&paths).await.unwrap(),
+        protocol::MAX_FRAME_BYTES,
+    );
+    let hello_payload = serde_json::to_vec(&serde_json::json!({
+        "kind": "hello",
+        "version": protocol::PROTOCOL_VERSION,
+    }))
+    .unwrap();
+    stream.send(&hello_payload).await.unwrap();
     let hello: serde_json::Value =
-        serde_json::from_slice(&client.next().await.unwrap().unwrap()).unwrap();
+        serde_json::from_slice(&stream.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(hello["version"], protocol::PROTOCOL_VERSION);
-    client
-        .send(Bytes::from_static(
-            br#"{"kind":"call","id":1,"command":{"name":"desktop_client_snapshot","args":{}}}"#,
-        ))
+    stream
+        .send(br#"{"kind":"call","id":1,"command":{"name":"desktop_client_snapshot","args":{}}}"#)
         .await
         .unwrap();
     loop {
         let reply: serde_json::Value =
-            serde_json::from_slice(&client.next().await.unwrap().unwrap()).unwrap();
+            serde_json::from_slice(&stream.next().await.unwrap().unwrap()).unwrap();
         if reply["kind"] == "response" {
             assert!(reply["error"].is_null(), "{reply}");
             assert_eq!(reply["result"]["client"]["clientDid"], client_did);
@@ -86,9 +78,7 @@ async fn listener_reservation_blocks_store_open_until_released_and_exclusion_clo
     }
     let exclusion = exclude_client(&state).await.unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
-        while let Some(frame) = client.next().await {
-            frame.unwrap();
-        }
+        while stream.next().await.transpose().unwrap().is_some() {}
     })
     .await
     .expect("exclusion closes the native attachment");

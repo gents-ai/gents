@@ -533,7 +533,7 @@ pub(super) async fn wait_for_runtime_reconcile_phase(
             expected_reconcile_phase
         );
         for _ in 0..10 {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     }
 }

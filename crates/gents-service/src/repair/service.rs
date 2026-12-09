@@ -215,7 +215,7 @@ pub async fn gather_facts(
 ) -> Result<ServiceFacts> {
     let config = manager.config().clone();
     let chosen_home = chosen.to_path_buf();
-    let (mut facts, installed) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (mut facts, installed) = nuclei::task::spawn_blocking(move || -> Result<_> {
         let manager = NativeServiceManager::new(config.clone())?;
         let installed_home = manager.installed_home()?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -274,7 +274,7 @@ pub async fn gather_facts(
         let installed = None;
         Ok((facts, installed))
     })
-    .await??;
+    .await?;
     let initialized_did = read_initialized_did(chosen).await;
     facts.port = observe_port(server, initialized_did.as_deref()).await;
     facts.foreign_program = match installed.clone() {
@@ -284,10 +284,8 @@ pub async fn gather_facts(
         _ => false,
     };
     if let Some(installed) = installed.filter(|_| facts.foreign_program) {
-        facts.previous_version = tokio::task::spawn_blocking(move || bundle_version(&installed))
-            .await
-            .ok()
-            .flatten();
+        facts.previous_version =
+            nuclei::task::spawn_blocking(move || bundle_version(&installed)).await;
     }
     if facts.job_running
         && facts.definition_home.as_deref() == Some(chosen)
@@ -335,7 +333,7 @@ fn compares_program(facts: &ServiceFacts, chosen: &Path) -> bool {
 }
 async fn program_is_foreign(installed: PathBuf, program: &ServiceProgram) -> bool {
     let program = program.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let canonical =
             |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         program.resolve().is_ok_and(|ours| {
@@ -352,7 +350,6 @@ async fn program_is_foreign(installed: PathBuf, program: &ServiceProgram) -> boo
         })
     })
     .await
-    .unwrap_or(false)
 }
 pub struct AppliedRepair {
     pub backup_path: PathBuf,
@@ -571,10 +568,8 @@ where
     F: FnOnce(&NativeServiceManager) -> Result<T> + Send + 'static,
 {
     let config = config.clone();
-    tokio::task::spawn_blocking(move || work(&NativeServiceManager::new(config)?))
+    nuclei::task::spawn_blocking(move || work(&NativeServiceManager::new(config)?))
         .await
-        .map_err(anyhow::Error::from)
-        .and_then(|result| result)
         .map_err(|error| Blocker::ServiceUpdateFailed {
             reason: format!("{error:#}"),
         })

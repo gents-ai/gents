@@ -373,7 +373,7 @@ fn latest_request_fact(rows: Vec<SessionRequestFact>) -> Result<Option<SessionRe
 }
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     static REQUEST_FACT_BATCH_QUERIES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 

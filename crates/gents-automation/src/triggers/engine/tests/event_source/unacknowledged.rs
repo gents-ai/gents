@@ -96,7 +96,7 @@ async fn ping_node(schema: &str, emit_outcome: bool) -> gents_store::test_suppor
     db
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn seeded_arrival_delivery_does_not_wait_for_the_mutation_gate() {
     let db = ping_node(
         "type OutcomePing { message: String handoff_id: String }",
@@ -119,7 +119,7 @@ async fn seeded_arrival_delivery_does_not_wait_for_the_mutation_gate() {
     let held = gents_store::config_client::ConfigApplyTxn::begin_local(&node, None)
         .await
         .unwrap();
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("seeded arrival reads must not wait for the mutation gate")
         .expect("source remains open");
@@ -149,7 +149,7 @@ async fn first_delivery_on(schema: &str, emit_outcome: bool) -> (Delivery, FireI
     source = source.with_rescan_interval(RESCAN);
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let writer = node.clone();
-    let created = tokio::spawn(async move {
+    let created = nuclei::spawn(async move {
         listen_rx.wait_for(|&n| n >= 1).await.unwrap();
         let response = gents_store::config_client::ConfigAccess::local(writer)
             .write(
@@ -160,11 +160,11 @@ async fn first_delivery_on(schema: &str, emit_outcome: bool) -> (Delivery, FireI
             .unwrap();
         gents_store::graphql::created_doc_id(&response, "OutcomePing").unwrap()
     });
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("the seeded document was never delivered")
         .expect("source closed");
-    let doc_id = created.await.unwrap();
+    let doc_id = created.await;
     assert_eq!(
         intent.event_vars["source_doc_id"].as_str(),
         Some(doc_id.as_str())
@@ -231,10 +231,10 @@ impl Delivery {
         window: Duration,
         answer: impl Fn(&FireIntent) -> Option<FireResult>,
     ) -> usize {
-        let deadline = tokio::time::Instant::now() + window;
+        let deadline = nuclei::time::Instant::now() + window;
         let mut emitted = 0;
         while let Ok(Some(intent)) =
-            tokio::time::timeout_at(deadline, self.source.next_fire()).await
+            nuclei::time::timeout_at(deadline, self.source.next_fire()).await
         {
             emitted += 1;
             match answer(&intent) {
@@ -262,7 +262,7 @@ impl Delivery {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refused_fire_fails_once_visibly_and_is_delivered_once_after_reconfiguration() {
     let (mut delivery, intent) = first_delivery(true).await;
     let before = delivery.cursor().await;
@@ -310,7 +310,7 @@ async fn refused_fire_fails_once_visibly_and_is_delivered_once_after_reconfigura
         .send(ping_snapshot(&delivery.node, 2, false).await)
         .unwrap();
     let node = delivery.node.clone();
-    let intent = tokio::time::timeout(STALL_CEILING, delivery.source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, delivery.source.next_fire())
         .await
         .expect("the pending arrival was not retried after the configuration changed")
         .expect("source closed");
@@ -332,7 +332,7 @@ async fn refused_fire_fails_once_visibly_and_is_delivered_once_after_reconfigura
     assert_eq!(receipts["TriggerFire"].as_array().unwrap().len(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transient_fire_failure_retries_on_a_bounded_backoff() {
     let (mut delivery, intent) = first_delivery(false).await;
     let before = delivery.cursor().await;
@@ -352,7 +352,7 @@ async fn transient_fire_failure_retries_on_a_bounded_backoff() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unacknowledged_fire_records_its_reason_on_the_trigger() {
     let (mut delivery, intent) = first_delivery(false).await;
     let before = delivery.cursor().await;
@@ -372,10 +372,10 @@ async fn an_unacknowledged_fire_records_its_reason_on_the_trigger() {
         Some(delivery.doc_id.as_str()),
         "{trigger}"
     );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(2);
     let mut redrives = 0;
     while let Ok(Some(retried)) =
-        tokio::time::timeout_at(deadline, delivery.source.next_fire()).await
+        nuclei::time::timeout_at(deadline, delivery.source.next_fire()).await
     {
         redrives += 1;
         drop(retried);
@@ -391,7 +391,7 @@ async fn an_unacknowledged_fire_records_its_reason_on_the_trigger() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_driver_that_dies_mid_dispatch_records_the_fire_as_unacknowledged() {
     let (delivery, intent) = first_delivery(false).await;
     let engine = TriggerEngine::new(
@@ -400,10 +400,10 @@ async fn a_driver_that_dies_mid_dispatch_records_the_fire_as_unacknowledged() {
     );
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let driver = tokio::spawn(async move {
+    let driver = nuclei::spawn(async move {
         engine.dispatch(intent).await;
     });
-    let joined = driver.await;
+    let joined = driver.join().await;
     std::panic::set_hook(previous_hook);
     joined.expect_err("the materializer must have killed the driver");
     let trigger = delivery
@@ -416,7 +416,7 @@ async fn a_driver_that_dies_mid_dispatch_records_the_fire_as_unacknowledged() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_acknowledged_fire_records_no_unacknowledged_status() {
     let (delivery, intent) = first_delivery(false).await;
     (intent.on_result)(FireResult::Errored {
@@ -443,12 +443,12 @@ async fn an_acknowledged_fire_records_no_unacknowledged_status() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refused_fire_is_retried_once_when_its_source_document_is_repaired() {
     repaired_document_is_delivered_once(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refused_fire_repair_is_found_without_its_notification() {
     repaired_document_is_delivered_once(true).await;
 }
@@ -480,7 +480,7 @@ async fn repaired_document_is_delivered_once(drop_notification: bool) {
         delivery.source.drop_subscription();
     }
     let node = delivery.node.clone();
-    let intent = tokio::time::timeout(STALL_CEILING, delivery.source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, delivery.source.next_fire())
         .await
         .expect("the repaired document was not retried")
         .expect("source closed");
@@ -491,7 +491,7 @@ async fn repaired_document_is_delivered_once(drop_notification: bool) {
     assert!(delivery.pending_documents().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn deleted_refused_document_releases_its_trigger() {
     let (mut delivery, intent) = first_delivery(true).await;
     assert!(matches!(
@@ -514,7 +514,7 @@ async fn deleted_refused_document_releases_its_trigger() {
     assert!(delivery.pending_documents().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reconcile_subscriptions_reads_existing_acp_cursor_without_actor_error() {
     let db = ping_node(
         "type OutcomePing { message: String handoff_id: String }",
@@ -558,7 +558,7 @@ async fn reconcile_subscriptions_reads_existing_acp_cursor_without_actor_error()
         .await
         .unwrap();
     let doc_id = gents_store::graphql::created_doc_id(&response, "OutcomePing").unwrap();
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire timed out waiting for OutcomePing")
         .expect("next_fire returned None");

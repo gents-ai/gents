@@ -12,7 +12,7 @@ use gents_claude::bedrock as rules;
 use gents_claude::headers::HeaderValue;
 use gents_claude::sigv4::{escape_uri, SigV4Error};
 use gents_loop::claude_messages_body::ClaudeRequestPlan;
-use tokio::sync::OnceCell;
+use nuclei::sync::OnceCell;
 
 use super::aws::sign_request;
 use super::route::{AwsSigning, BedrockRoute, ClaudeRoute};
@@ -113,7 +113,7 @@ async fn fetch_profiles(
     let mut ids = Vec::new();
     let mut next: Option<String> = None;
     for _ in 0..MAX_PROFILE_PAGES {
-        let page = tokio::time::timeout(
+        let page = nuclei::time::timeout(
             PROFILE_TIMEOUT,
             fetch_page(&client, bedrock, signing, token, next.as_deref()),
         )

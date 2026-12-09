@@ -22,11 +22,11 @@ mod prepare;
 type RequestDeadline = Option<DateTime<Utc>>;
 
 pub(super) struct RequestSignals<'a> {
-    pub(super) shutdown: &'a mut tokio::sync::watch::Receiver<bool>,
-    pub(super) interrupt_rx: &'a mut tokio::sync::watch::Receiver<
+    pub(super) shutdown: &'a mut nuclei::sync::watch::Receiver<bool>,
+    pub(super) interrupt_rx: &'a mut nuclei::sync::watch::Receiver<
         Option<gents_session::request::interrupt::InterruptIntent>,
     >,
-    pub(super) request_token: &'a tokio_util::sync::CancellationToken,
+    pub(super) request_token: &'a nuclei::sync::CancellationToken,
 }
 
 const RETRY_CONTINUATION: &str = "Continue the failed request from the recorded progress. Use recorded tool outcomes; do not repeat completed actions.";
@@ -166,7 +166,7 @@ pub(super) async fn render_request_context_message(
 
 async fn await_with_request_deadline<F, T>(
     deadline: RequestDeadline,
-    driven: Option<&tokio::sync::Notify>,
+    driven: Option<&nuclei::sync::Notify>,
     future: F,
     context: &str,
 ) -> Result<T>
@@ -175,7 +175,7 @@ where
 {
     let future = future.into_future();
     if let Some(cut) = driven {
-        return tokio::select! {
+        return nuclei::select! {
             biased;
             item = future => Ok(item),
             () = cut.notified() => Err(request_deadline_error(deadline, context)),
@@ -184,7 +184,7 @@ where
     match request_deadline_remaining(deadline) {
         None => Ok(future.await),
         Some(remaining) if remaining.is_zero() => Err(request_deadline_error(deadline, context)),
-        Some(remaining) => tokio::time::timeout(remaining, future)
+        Some(remaining) => nuclei::time::timeout(remaining, future)
             .await
             .map_err(|_| request_deadline_error(deadline, context)),
     }
@@ -402,7 +402,7 @@ where
                         .with_cancellation(inference_token.clone(), terminal_failure_reason.clone()),
                 );
                 let stream = async {
-                        tokio::select! {
+                        nuclei::select! {
                             biased;
                             _ = shutdown.changed() => {
                                 Err(anyhow!("shutdown requested before inference stream started"))
@@ -571,7 +571,7 @@ pub(super) mod tests {
     /// signals `pause.0` and waits for `pause.1`, then completes `successor`.
     fn wake_input_model(
         successor: Option<WakeSuccessor>,
-        pause: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
+        pause: Option<(Arc<nuclei::sync::Notify>, Arc<nuclei::sync::Notify>)>,
     ) -> ScriptedProvider {
         let successor = Arc::new(std::sync::Mutex::new(successor));
         let pause = Arc::new(std::sync::Mutex::new(pause));
@@ -1101,7 +1101,7 @@ pub(super) mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn daemon_request_path_stamps_requester_lineage_on_hook_messages() {
         use gents_protocol::request_lifecycle::RequestLifecycleState;
 
@@ -1158,7 +1158,7 @@ pub(super) mod tests {
                 ),
         })
         .unwrap();
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
 
         daemon
             .process_request(request.clone(), shutdown_rx)
@@ -1247,7 +1247,7 @@ pub(super) mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn successor_background_wake_moves_notification_after_previous_answer() {
         use gents_protocol::request_lifecycle::RequestLifecycleState;
 
@@ -1348,7 +1348,7 @@ pub(super) mod tests {
             ),
         })
         .unwrap();
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
         daemon
             .process_request(wake.clone(), shutdown_rx)
             .await
@@ -1425,7 +1425,7 @@ pub(super) mod tests {
             vec![agent_config.agent_identity.clone()],
         )
         .expect("request watcher");
-        let successor = tokio::time::timeout(Duration::from_secs(2), async {
+        let successor = nuclei::time::timeout(Duration::from_secs(2), async {
             loop {
                 let request = gents_session::request::watcher::Watcher::next_request(&mut watcher)
                     .await
@@ -1444,7 +1444,7 @@ pub(super) mod tests {
         .unwrap()
         .unwrap();
         assert_ne!(successor.doc_id, wake.doc_id);
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
         daemon
             .process_request(successor.clone(), shutdown_rx)
             .await
@@ -1532,7 +1532,7 @@ pub(super) mod tests {
         std::fs::remove_dir_all(admission.path).unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn started_daemon_rechecks_workspace_root_policy_for_each_fresh_request() {
         let (db, user, user_access, agent_config) =
             held_daemon_fixture("daemon-workspace-root").await;
@@ -1601,7 +1601,7 @@ pub(super) mod tests {
             ceiling_root: Some(selected.clone()),
             node_home: None,
         }));
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
 
         let first_doc_id = first.doc_id.clone();
         daemon
@@ -1667,7 +1667,7 @@ pub(super) mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn daemon_final_claim_leaves_cross_actor_enrollment_requests_blocked() {
         let (db, member, member_access, agent_config) =
             held_daemon_fixture("daemon-enrollment-final-claim").await;
@@ -1744,7 +1744,7 @@ pub(super) mod tests {
             ),
         })
         .unwrap();
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
 
         // A member-signed enrollment request is cross-actor work for the
         // target Agent. Without atomic requester authorization in the claim

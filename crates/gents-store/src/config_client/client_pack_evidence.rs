@@ -159,8 +159,8 @@ pub enum PackEvidenceError {
     Delete(#[source] Box<db::Error>),
     #[error("verifying client mutation evidence")]
     Verify(#[source] Box<db::Error>),
-    #[error("joining client evidence work")]
-    Join(#[from] tokio::task::JoinError),
+    #[error("joining client evidence work: {0}")]
+    Join(String),
     #[error("encoding the approved pack relationship")]
     Encoding(#[from] serde_json::Error),
     #[error("signing or verifying the approved pack relationship")]
@@ -360,14 +360,16 @@ pub async fn prepare_pack_evidence_from_history(
         ) => {
             let doc_id = doc_id.clone();
             Some(
-                tokio::task::spawn_blocking(move || {
+                nuclei::task::spawn_blocking(move || {
                     let response: query::QueryResponse = serde_json::from_value(history)
                         .map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
                     db::stream::signing::update::snapshot_from_response(&doc_id, &response).map_err(
                         |source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)),
                     )
                 })
-                .await??,
+                .join()
+                .await
+                .map_err(|error| PackEvidenceError::Join(error.to_string()))??,
             )
         }
         _ => return Err(PackEvidenceError::Mismatch),
@@ -386,7 +388,7 @@ async fn prepare_pack_evidence_observed(
     let requested = mutation.clone();
     let signing = (*actor.config).clone();
     let graph =
-        tokio::task::spawn_blocking(move || -> Result<PackGraphEvidence, PackEvidenceError> {
+        nuclei::task::spawn_blocking(move || -> Result<PackGraphEvidence, PackEvidenceError> {
             let crdts = storage::Crdts::default();
             match requested {
                 PackMutation::Create { input, .. } => Ok(PackGraphEvidence::Create(
@@ -418,15 +420,19 @@ async fn prepare_pack_evidence_observed(
                 )),
             }
         })
-        .await??;
+        .join()
+        .await
+        .map_err(|error| PackEvidenceError::Join(error.to_string()))??;
     let payload_scope = scope.clone();
     let payload_actor = actor.did().to_owned();
     let payload_mutation = mutation.clone();
-    let (graph, payload) = tokio::task::spawn_blocking(move || {
+    let (graph, payload) = nuclei::task::spawn_blocking(move || {
         let payload = graph_payload(&payload_scope, &payload_actor, &payload_mutation, &graph)?;
         Ok::<_, PackEvidenceError>((graph, payload))
     })
-    .await??;
+    .join()
+    .await
+    .map_err(|error| PackEvidenceError::Join(error.to_string()))??;
     let signature = sign_client_payload(actor, payload).await?;
     Ok(PackEvidence {
         scope: scope.clone(),
@@ -455,7 +461,7 @@ pub(super) async fn verify_pack_evidence(
     let checked_scope = scope.clone();
     let checked_actor = actor.to_owned();
     let checked_mutation = mutation.clone();
-    let evidence = tokio::task::spawn_blocking(move || {
+    let evidence = nuclei::task::spawn_blocking(move || {
         let payload = graph_payload(
             &checked_scope,
             &checked_actor,
@@ -467,7 +473,9 @@ pub(super) async fn verify_pack_evidence(
         }
         Ok::<_, PackEvidenceError>(evidence)
     })
-    .await??;
+    .join()
+    .await
+    .map_err(|error| PackEvidenceError::Join(error.to_string()))??;
     let schema = trusted_schema(mutation, txn.home_policy_ids().await?)?;
     let observed = match mutation {
         PackMutation::Create { .. } => None,
@@ -477,7 +485,7 @@ pub(super) async fn verify_pack_evidence(
     };
     let mutation = mutation.clone();
     let actor = actor.to_owned();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let crdts = storage::Crdts::default();
         match (mutation, evidence.graph) {
             (PackMutation::Create { input, .. }, PackGraphEvidence::Create(evidence)) => {
@@ -519,7 +527,9 @@ pub(super) async fn verify_pack_evidence(
             _ => Err(PackEvidenceError::Mismatch),
         }
     })
-    .await?
+    .join()
+    .await
+    .map_err(|error| PackEvidenceError::Join(error.to_string()))?
 }
 
 impl ConfigApplyTxn<'_> {
@@ -553,7 +563,7 @@ impl ConfigApplyTxn<'_> {
         let observed = snapshot(self, doc_id).await?;
         let schema = trusted_schema(mutation, self.home_policy_ids().await?)?;
         let requested = mutation.clone();
-        let graph = tokio::task::spawn_blocking(move || match (requested, evidence.graph) {
+        let graph = nuclei::task::spawn_blocking(move || match (requested, evidence.graph) {
             (PackMutation::Update { doc_id, input, .. }, PackGraphEvidence::Update(evidence)) => {
                 VerifiedClientMutation::verify_update(
                     &storage::Crdts::default(),
@@ -571,7 +581,9 @@ impl ConfigApplyTxn<'_> {
             }
             _ => Err(PackEvidenceError::Mismatch),
         })
-        .await??;
+        .join()
+        .await
+        .map_err(|error| PackEvidenceError::Join(error.to_string()))??;
         apply_pack_evidence(
             self,
             mutation,
@@ -632,7 +644,7 @@ mod tests {
     use crate::identity::{KeyIdentity, NodeIdentity};
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn hosted_schema_approval_conforms_to_lean() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let user = KeyIdentity::load_or_create(dir.path().join("user"), None)?;
@@ -755,7 +767,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn verified_pack_evidence_binds_mutation_actor_and_snapshot() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let actor = KeyIdentity::load_or_create(directory.path().join("user.key"), None)?;

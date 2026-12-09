@@ -25,29 +25,25 @@ pub struct ProvisionOptions {
     pub registry: Option<String>,
 }
 
-/// Provisioning drives `init`, whose node opening is not `Send`, on a blocking
-/// thread of `runtime`; that runtime's threads must have the large stacks the
+/// Provisioning drives `init`, whose node opening is not `Send`, on a pinned
+/// worker of `edge`; that runtime's threads must have the large stacks the
 /// provisioning depth needs.
-pub async fn ensure_standard_home(
-    runtime: &tokio::runtime::Handle,
-    options: ProvisionOptions,
-) -> Result<()> {
-    ensure_standard_home_with_core_packs(runtime, options, gents_core_packs::archives()).await
+pub async fn ensure_standard_home(edge: &edge::Edge, options: ProvisionOptions) -> Result<()> {
+    ensure_standard_home_with_core_packs(edge, options, gents_core_packs::archives()).await
 }
 
 /// [`ensure_standard_home`] with the core pack archives `archives` in place of
 /// the ones this build carries.
 #[doc(hidden)]
 pub async fn ensure_standard_home_with_core_packs(
-    runtime: &tokio::runtime::Handle,
+    edge: &edge::Edge,
     options: ProvisionOptions,
     archives: &'static [(&'static str, &'static [u8])],
 ) -> Result<()> {
-    gents_store::local::storage_backend::drive_unsendable(runtime, move || {
-        ensure_standard_home_inner(options, archives)
-    })
-    .await
-    .context("joining managed Gents provision task")?
+    edge.spawn_pinned(move || ensure_standard_home_inner(options, archives))
+        .within(std::time::Duration::MAX)
+        .await
+        .map_err(|error| anyhow::anyhow!("joining managed Gents provision task: {error}"))?
 }
 
 async fn ensure_standard_home_inner(

@@ -2,11 +2,11 @@ use super::*;
 use crate::runtime::agent::ProcessLifecycleState;
 use crate::test_support::observers::RecordingProcessObserver;
 use crate::test_support::readiness::{AcceptingReadinessWriter, PendingReadyWriter};
+use nuclei::sync::{Notify, Semaphore};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use tokio::sync::{Notify, Semaphore};
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_startup_admission_opens_only_after_a_durable_ready() {
     use gents_lean_vocab::families::runtime_startup_admission_become_ready as family;
     for case in family::cases() {
@@ -40,7 +40,7 @@ async fn generated_startup_admission_opens_only_after_a_durable_ready() {
         }
         let task = {
             let coordinator = coordinator.clone();
-            tokio::spawn(async move { coordinator.become_ready().await })
+            nuclei::spawn(async move { coordinator.become_ready().await })
         };
         let (pending_before_write, gate_before_write) = if case.input.closing {
             (false, gate.is_open().await)
@@ -51,7 +51,7 @@ async fn generated_startup_admission_opens_only_after_a_durable_ready() {
             writer.release.add_permits(1);
             (pending, gate)
         };
-        let applied = task.await.unwrap().unwrap();
+        let applied = task.await.unwrap();
         case.check(family::ReadyObservation {
             pending_before_write,
             gate_before_write,
@@ -86,7 +86,7 @@ enum Run {
 /// What each run leaves durable and tells the observer: Recovering only when
 /// startup recovery found stuck work, and Shutdown only once nothing this
 /// process admitted can still be active.
-#[tokio::test]
+#[nuclei::test]
 async fn the_durable_process_state_and_the_observer_tell_the_same_story() {
     use gents_protocol::node_readiness::NodeReadinessProcessState as Durable;
     let db = gents_store::test_support::TestStore::start(
@@ -171,7 +171,7 @@ async fn the_durable_process_state_and_the_observer_tell_the_same_story() {
 /// A router restart reopens admission only while the runtime is not closing.
 /// Shutdown closes the gate under the lifecycle lock; the restart's reopen takes
 /// that lock too, so once shutdown has begun the gate stays closed.
-#[tokio::test]
+#[nuclei::test]
 async fn a_router_restart_never_reopens_admission_once_shutdown_has_begun() {
     let db = gents_store::test_support::TestStore::start(
         "router-restart-admission",

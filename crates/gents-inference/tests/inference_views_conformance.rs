@@ -4,7 +4,7 @@ use gents_inference::views::profiles::ProfileList;
 use gents_inference::views::settings::{ExecutionList, RetryPolicyList, SamplingList};
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_view_exposure_follows_reader_acp_on_served_node() -> Result<()> {
     let cases = gents_lean_vocab::families::inference_views_exposure::cases();
     anyhow::ensure!(!cases.is_empty(), "Lean emitted no inference view cases");
@@ -15,10 +15,10 @@ async fn inference_view_exposure_follows_reader_acp_on_served_node() -> Result<(
     .await
     .into_parts();
     let node_did = db.node_identity.did();
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("inference-view-reader")
     })
-    .await?;
+    .await;
     let reader_did = identity::Did::new(reader.did())?;
     for permission in [
         acp::nac::NodePermission::DocumentRead,
@@ -219,7 +219,7 @@ async fn inference_view_exposure_follows_reader_acp_on_served_node() -> Result<(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_settings_views_read_back_every_written_field() -> Result<()> {
     let (db, _owner, access) = gents_documents::test_support::SignedHome::start(
         "inference-view-read-back",

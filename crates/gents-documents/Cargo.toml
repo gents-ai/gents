@@ -38,11 +38,13 @@ serde_yaml.workspace = true
 schemars = "1"
 sha2.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+nuclei.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
-reqwest = { workspace = true, features = ["stream"] }
+edge.workspace = true
+net.workspace = true
+url.workspace = true
 tempfile = "3"
 
 [dev-dependencies]

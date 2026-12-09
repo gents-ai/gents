@@ -130,7 +130,7 @@ pub(super) async fn run_prepare_steps(
             tool_root.clone(),
             step.clone(),
         );
-        let (runner, budget, bound) = tokio::task::spawn_blocking(move || {
+        let (runner, budget, bound) = nuclei::task::spawn_blocking(move || {
             admit_prepare_step(
                 &pack,
                 &distribution,
@@ -140,7 +140,7 @@ pub(super) async fn run_prepare_steps(
             )
         })
         .await
-        .context("admitting a scenario prepare step")??;
+        .context("admitting a scenario prepare step")?;
         match &bound {
             Some(bound) => {
                 tracing::info!(
@@ -235,7 +235,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_prepare_step_binds_only_the_operator_directory() {
         let fixture = crate::commands::plugin::testing::build_bind_plugin_fixture();
         let distribution: gents_pack::pack::PackManifest =
@@ -335,7 +335,7 @@ mod tests {
         assert!(bound.is_some());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_prepare_step_runs_from_an_asset_only_pack_copy() {
         let fixture = crate::commands::plugin::testing::build_bind_plugin_fixture();
         let distribution: gents_pack::pack::PackManifest =
@@ -407,7 +407,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_prepare_step_fetches_through_the_host_from_a_granted_host() {
         let port = crate::commands::plugin::testing::hello_server().await;
         let dir = crate::commands::plugin::testing::http_plugin_pack(port);
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(fields.get("hello").map(String::as_str), Some("true"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_prepare_plugin_declaring_authority_requires_grant_authority() {
         let fixture = crate::commands::plugin::testing::build_bind_plugin_fixture();
         let mut distribution: gents_pack::pack::PackManifest =

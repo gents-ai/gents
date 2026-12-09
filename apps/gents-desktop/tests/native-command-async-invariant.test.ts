@@ -21,18 +21,24 @@ describe("native command async invariants", () => {
   it("never blocks async work on a Tauri command thread", () => {
     const offenders = rustSources(COMMANDS_DIR)
       .filter((path) => path !== STARTUP_SOURCE)
-      .filter((path) =>
-        readFileSync(path, "utf8").includes("tauri::async_runtime::block_on"),
-      );
+      .filter((path) => {
+        const content = readFileSync(path, "utf8");
+        return (
+          content.includes("tauri::async_runtime::block_on") ||
+          content.includes("desktop_edge().block_on")
+        );
+      });
 
     expect(offenders).toEqual([]);
   });
 
   it("only blocks runtime startup on its dedicated background thread", () => {
     const source = readFileSync(STARTUP_SOURCE, "utf8");
-    const occurrences = source.match(/tauri::async_runtime::block_on/g) ?? [];
+    const tauriOccurrences = source.match(/tauri::async_runtime::block_on/g) ?? [];
+    const edgeOccurrences = source.match(/desktop_edge\(\)\.block_on/g) ?? [];
 
-    expect(occurrences).toHaveLength(1);
+    expect(tauriOccurrences).toHaveLength(0);
+    expect(edgeOccurrences).toHaveLength(1);
     expect(source).toContain(
       "ClientRuntime::start_with_paths_reporting_stages(paths, options, stage_tx)",
     );

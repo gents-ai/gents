@@ -839,7 +839,7 @@ mod tests {
         assert!(diagnostics.epochs.is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn diagnostics_reads_actual_scoped_head_across_requesters_without_session_cache(
     ) -> Result<()> {
         use gents_store::identity::NodeIdentity as _;

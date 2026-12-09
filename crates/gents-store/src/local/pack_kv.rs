@@ -122,13 +122,9 @@ impl PackKvStore {
         T: Send + 'static,
     {
         let store = Arc::clone(&self.store);
-        workers::run_on(
-            self.pool.as_ref(),
-            workers::Target::LeastLoaded,
-            move || f(store),
-        )
-        .await
-        .map_err(|err| PackKvError::WorkerPool(err.to_string()))?
+        crate::node_scope::on_worker_pool(self.pool.as_ref(), move || f(store))
+            .await
+            .map_err(|err| PackKvError::WorkerPool(err.to_string()))?
     }
 
     pub async fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, PackKvError> {
@@ -231,7 +227,7 @@ mod tests {
     use crate::node_extension::Extensions;
     use crate::test_support::TestStore;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pack_kv_isolates_namespaces_and_persists_across_reopen() {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut store = TestStore::open_at(dir.path(), None, Extensions::none())

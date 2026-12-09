@@ -2,7 +2,7 @@ use super::*;
 use gents_store::identity::NodeIdentity;
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_while_approval_waits_never_requires_a_process_record() {
     use gents_tools::plugin::approval::workspace;
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
@@ -45,7 +45,7 @@ async fn cancelling_while_approval_waits_never_requires_a_process_record() {
             Some(&selection),
         )
         .unwrap();
-        let entered = Arc::new(tokio::sync::Notify::new());
+        let entered = Arc::new(nuclei::sync::Notify::new());
         let signal = entered.clone();
         let context = workspace::for_request(
             Some(harness._dir.path()),
@@ -80,7 +80,7 @@ async fn cancelling_while_approval_waits_never_requires_a_process_record() {
         };
         let receipt: serde_json::Value = serde_json::from_str(&reason).unwrap();
         let child = receipt["tool_call_id"].as_str().unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(60), entered.notified())
+        nuclei::time::timeout(std::time::Duration::from_secs(60), entered.notified())
             .await
             .expect("approval was not reached");
         let session = harness.hook.session_id().await.unwrap();
@@ -228,8 +228,8 @@ async fn background_command_consent(
     .unwrap()
     .unwrap();
     let reviews = Arc::new(AtomicU64::new(0));
-    let entered = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
+    let entered = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
     if reviewer_available {
         let reviews = reviews.clone();
         let entered = entered.clone();
@@ -275,13 +275,13 @@ async fn background_command_consent(
     let receipt: serde_json::Value = serde_json::from_str(&reason).unwrap();
     let child = receipt["tool_call_id"].as_str().expect("background handle");
     if revoke && supported {
-        tokio::time::timeout(std::time::Duration::from_secs(60), entered.notified())
+        nuclei::time::timeout(std::time::Duration::from_secs(60), entered.notified())
             .await
             .expect("background review did not start");
         workspace::save_mode(harness._dir.path(), &key, 1, workspace::Mode::Ask, None).unwrap();
         release.notify_one();
     }
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(60),
         executions.wait_for_completion(child),
     )
@@ -319,7 +319,7 @@ async fn background_command_consent(
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[tokio::test]
+#[nuclei::test]
 async fn background_commands_keep_workspace_consent_after_dispatch() {
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;
@@ -334,7 +334,7 @@ async fn background_commands_keep_workspace_consent_after_dispatch() {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-#[tokio::test]
+#[nuclei::test]
 async fn background_commands_without_a_sandbox_never_run() {
     if gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;
@@ -349,7 +349,7 @@ async fn background_commands_without_a_sandbox_never_run() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn spawn_process_rejects_target_policy_before_spawned_admission() {
     for case in gents_lean_vocab::families::dispatch_observation_contracts_spawned_target::cases() {
         for target in DeniedTarget::ALL {

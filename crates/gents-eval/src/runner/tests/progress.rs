@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_support::doubles::{ReportsLive, StageReporting};
 
-#[tokio::test]
+#[nuclei::test]
 async fn progress_names_the_stage_an_in_flight_slot_is_in_and_forgets_it_at_the_end() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-progress");
@@ -77,7 +77,7 @@ fn snapshot(requests: u64) -> LiveSnapshot {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_slots_live_snapshot_is_in_progress_and_its_last_is_kept_with_its_evidence() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-live");

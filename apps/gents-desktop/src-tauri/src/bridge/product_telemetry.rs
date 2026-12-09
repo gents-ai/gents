@@ -8,7 +8,7 @@ use std::{
 use tokio::sync::{watch, Mutex, Semaphore};
 
 struct Config {
-    endpoint: reqwest::Url,
+    endpoint: url::Url,
     website: String,
 }
 
@@ -28,7 +28,7 @@ impl Config {
     }
 
     fn parse(endpoint: &str, website: &str) -> Option<Self> {
-        let endpoint = reqwest::Url::parse(endpoint).ok()?;
+        let endpoint = url::Url::parse(endpoint).ok()?;
         if endpoint.scheme() != "https"
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
@@ -175,10 +175,19 @@ impl ProductTelemetry {
         let Some(config) = &self.config else {
             return;
         };
-        let Ok(client) = reqwest::Client::builder()
+        let Ok(user_agent) = net::http::header::HeaderValue::from_str(&format!(
+            "GentsDesktop/{}",
+            env!("CARGO_PKG_VERSION")
+        )) else {
+            return;
+        };
+        let mut default_headers = net::http::HeaderMap::new();
+        default_headers.insert(net::http::header::USER_AGENT, user_agent);
+        let edge = gents_desktop_bridge::runtime_setup::desktop_edge();
+        let Ok(client) = net::http::Client::builder(edge.clone())
             .timeout(Duration::from_secs(3))
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(format!("GentsDesktop/{}", env!("CARGO_PKG_VERSION")))
+            .no_redirect()
+            .default_headers(default_headers)
             .build()
         else {
             return;
@@ -235,7 +244,7 @@ mod tests {
         ProductTelemetry::with_config(
             path,
             Some(Config {
-                endpoint: reqwest::Url::parse("https://example.invalid/api/send").unwrap(),
+                endpoint: url::Url::parse("https://example.invalid/api/send").unwrap(),
                 website: "test-site".into(),
             }),
         )
@@ -364,18 +373,14 @@ mod tests {
                 ),
             )
             .with_state(events.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
+        let (address, server) = gents_store::test_support::spawn_test_router(app).await;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("consent");
         let configured_owner = || {
             ProductTelemetry::with_config(
                 path.clone(),
                 Some(Config {
-                    endpoint: reqwest::Url::parse(&format!("http://{address}/api/send")).unwrap(),
+                    endpoint: url::Url::parse(&format!("http://{address}/api/send")).unwrap(),
                     website: "12345678-1234-1234-1234-123456789abc".into(),
                 }),
             )
@@ -402,7 +407,6 @@ mod tests {
         configured_owner().send_app_opened().await;
         assert_eq!(events.lock().await.len(), 1);
         server.abort();
-        let _ = server.await;
     }
 
     #[tokio::test]
@@ -423,11 +427,7 @@ mod tests {
                 }),
             )
             .with_state((count.clone(), arrived.clone()));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
+        let (address, server) = gents_store::test_support::spawn_test_router(app).await;
         for case in gents_lean_vocab::families::client_telemetry_trace::cases::<String>() {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("consent");
@@ -440,8 +440,7 @@ mod tests {
                 Arc::new(ProductTelemetry::with_config(
                     path.clone(),
                     configured.then(|| Config {
-                        endpoint: reqwest::Url::parse(&format!("http://{address}/api/send"))
-                            .unwrap(),
+                        endpoint: url::Url::parse(&format!("http://{address}/api/send")).unwrap(),
                         website: "12345678-1234-1234-1234-123456789abc".into(),
                     }),
                 ))
@@ -514,6 +513,5 @@ mod tests {
             case.check(observed);
         }
         server.abort();
-        let _ = server.await;
     }
 }

@@ -3,8 +3,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{watch, Semaphore};
-use tokio_util::{sync::CancellationToken, task::TaskTracker};
+use nuclei::sync::{watch, CancellationToken, Semaphore};
 
 use super::documents::{load_invocation, CallbackInvocationDoc};
 use super::run::run_owned_invocation;
@@ -23,14 +22,14 @@ pub(crate) struct CallbackWorkers {
     permits: Arc<Semaphore>,
     saturated: Arc<AtomicBool>,
     slot_freed: watch::Sender<u64>,
-    tasks: TaskTracker,
+    tasks: edge::Scope,
     cancel: CancellationToken,
 }
 
 struct ActiveWorker {
     active: Arc<Mutex<RapidHashMap<String, String>>>,
     id: String,
-    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    permit: Option<nuclei::sync::OwnedSemaphorePermit>,
     slot_freed: watch::Sender<u64>,
 }
 
@@ -47,16 +46,21 @@ impl Drop for ActiveWorker {
 }
 
 impl CallbackWorkers {
-    pub(super) fn new(limit: usize, cancel: CancellationToken) -> Self {
+    pub(super) fn on(edge: &edge::Edge, limit: usize, cancel: CancellationToken) -> Self {
         let (slot_freed, _) = watch::channel(0u64);
         Self {
             active: Arc::default(),
             permits: Arc::new(Semaphore::new(limit)),
             saturated: Arc::new(AtomicBool::new(false)),
             slot_freed,
-            tasks: TaskTracker::new(),
+            tasks: edge.scope(),
             cancel,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn new(limit: usize, cancel: CancellationToken) -> Self {
+        Self::on(&gents_store::test_support::test_edge(), limit, cancel)
     }
 
     pub(super) fn subscribe_slot_freed(&self) -> watch::Receiver<u64> {
@@ -113,10 +117,10 @@ impl CallbackWorkers {
             permit: Some(permit),
             slot_freed: self.slot_freed.clone(),
         };
-        self.tasks.spawn(async move {
+        drop(self.tasks.edge().spawn(async move {
             let _worker = worker;
             task.await;
-        });
+        }));
         true
     }
 
@@ -138,7 +142,7 @@ impl CallbackWorkers {
 
     pub(super) async fn drain(&self) {
         self.tasks.close();
-        self.tasks.wait().await;
+        let _ = self.tasks.drain(std::time::Duration::MAX).await;
     }
 
     pub(super) fn dispatch(
@@ -219,13 +223,13 @@ impl CallbackEngine {
 mod tests {
     use super::*;
     use gents_store::test_support::STALL_CEILING;
+    use nuclei::sync::oneshot;
     use std::time::Duration;
-    use tokio::sync::oneshot;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn execution_overlaps_with_a_bound_and_deduplicates_active_attempts() {
         let workers = CallbackWorkers::new(2, CancellationToken::new());
-        let (entered_tx, mut entered) = tokio::sync::mpsc::unbounded_channel();
+        let (entered_tx, mut entered) = nuclei::sync::mpsc::unbounded_channel();
         let mut releases = Vec::new();
         for id in ["one", "two"] {
             let (release, waiting) = oneshot::channel();
@@ -237,7 +241,7 @@ mod tests {
             }));
         }
         for _ in 0..2 {
-            tokio::time::timeout(STALL_CEILING, entered.recv())
+            nuclei::time::timeout(STALL_CEILING, entered.recv())
                 .await
                 .unwrap()
                 .unwrap();
@@ -256,7 +260,7 @@ mod tests {
         // one synchronous drop on this current-thread runtime, so the permit
         // coming back is the event that it has left.
         drop(
-            tokio::time::timeout(STALL_CEILING, workers.permits.acquire())
+            nuclei::time::timeout(STALL_CEILING, workers.permits.acquire())
                 .await
                 .expect("the released attempt returns its permit")
                 .unwrap(),
@@ -269,7 +273,7 @@ mod tests {
             })
         );
         assert_eq!(
-            tokio::time::timeout(STALL_CEILING, entered.recv())
+            nuclei::time::timeout(STALL_CEILING, entered.recv())
                 .await
                 .unwrap()
                 .unwrap(),
@@ -281,7 +285,7 @@ mod tests {
         assert_eq!(workers.permits.available_permits(), 2);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn shutdown_stops_admission_and_drains_the_running_attempt() {
         let cancel = CancellationToken::new();
         let workers = CallbackWorkers::new(1, cancel.clone());
@@ -296,33 +300,32 @@ mod tests {
             panic!("started after shutdown")
         }));
         assert!(!workers.contains("pending"));
-        let drained = workers.drain();
-        tokio::pin!(drained);
+        let mut drained = std::pin::pin!(workers.drain());
         // A negative check without a settled point: a drain cannot finish
         // while its attempt is held, so load can only make this pass.
         assert!(
-            tokio::time::timeout(Duration::from_millis(20), &mut drained)
+            nuclei::time::timeout(Duration::from_millis(20), drained.as_mut())
                 .await
                 .is_err()
         );
         release.send(()).unwrap();
-        tokio::time::timeout(STALL_CEILING, drained).await.unwrap();
+        nuclei::time::timeout(STALL_CEILING, drained).await.unwrap();
         assert!(!workers.contains("running"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn saturation_tracks_capacity_rejection_and_notifies_after_active_and_permit_drop() {
         let cancel = CancellationToken::new();
         let unsaturated = CallbackWorkers::new(2, cancel.clone());
         let (dup_release, dup_waiting) = oneshot::channel();
-        let (dup_entered_tx, mut dup_entered) = tokio::sync::mpsc::unbounded_channel();
+        let (dup_entered_tx, mut dup_entered) = nuclei::sync::mpsc::unbounded_channel();
         assert!(
             unsaturated.schedule("dup".into(), "busy".into(), async move {
                 dup_entered_tx.send(()).unwrap();
                 dup_waiting.await.unwrap();
             })
         );
-        tokio::time::timeout(STALL_CEILING, dup_entered.recv())
+        nuclei::time::timeout(STALL_CEILING, dup_entered.recv())
             .await
             .unwrap()
             .unwrap();
@@ -336,13 +339,13 @@ mod tests {
 
         let workers = CallbackWorkers::new(1, cancel);
         let mut slot_freed = workers.subscribe_slot_freed();
-        let (entered_tx, mut entered) = tokio::sync::mpsc::unbounded_channel();
+        let (entered_tx, mut entered) = nuclei::sync::mpsc::unbounded_channel();
         let (release, waiting) = oneshot::channel();
         assert!(workers.schedule("one".into(), "busy".into(), async move {
             entered_tx.send(()).unwrap();
             waiting.await.unwrap();
         }));
-        tokio::time::timeout(STALL_CEILING, entered.recv())
+        nuclei::time::timeout(STALL_CEILING, entered.recv())
             .await
             .unwrap()
             .unwrap();
@@ -357,7 +360,7 @@ mod tests {
         assert!(workers.is_saturated());
 
         release.send(()).unwrap();
-        tokio::time::timeout(STALL_CEILING, slot_freed.changed())
+        nuclei::time::timeout(STALL_CEILING, slot_freed.changed())
             .await
             .unwrap()
             .unwrap();

@@ -4,10 +4,10 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use nuclei::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use nuclei::sync::Mutex;
 use rapidhash::RapidHashMap;
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::Mutex;
 
 use gents_pack::plugin::store::InstalledPlugin;
 use gents_session::exec::{
@@ -76,7 +76,7 @@ struct Service {
     plugin_coordinate: String,
     pack_digest: String,
     log_path: PathBuf,
-    drains: Vec<tokio::task::JoinHandle<()>>,
+    drains: Vec<nuclei::Task<()>>,
 }
 
 impl Drop for Service {
@@ -187,7 +187,7 @@ impl Services {
         let home_verify = home.to_path_buf();
         let digest_verify = digest.to_owned();
         let decl_verify = record.declaration.clone();
-        let archive = tokio::task::spawn_blocking(
+        let archive = nuclei::task::spawn_blocking(
             move || -> Result<gents_pack::pack::archive::PackArchive> {
                 let archive =
                     gents_pack::pack::store::PackStore::new(&home_verify).open(&digest_verify)?;
@@ -203,8 +203,9 @@ impl Services {
                 Ok(archive)
             },
         )
+        .join()
         .await
-        .context("opening plugin service archive task failed")??;
+        .map_err(|error| anyhow::anyhow!("opening plugin service archive task failed: {error}"))??;
         let remaining_after_retire = services.len().saturating_sub(obsolete.len());
         if remaining_after_retire >= 8 {
             return optional_start(
@@ -219,7 +220,7 @@ impl Services {
             }
         }
         let home_owned = home.to_path_buf();
-        let (state, pack) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, PathBuf)> {
+        let (state, pack) = nuclei::task::spawn_blocking(move || -> Result<(PathBuf, PathBuf)> {
             let root = home_owned.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
             std::fs::create_dir_all(&root)?;
             let state = tempfile::Builder::new()
@@ -230,8 +231,9 @@ impl Services {
             gents_pack::pack::materialize::materialize(&archive, &pack)?;
             Ok((state, pack))
         })
+        .join()
         .await
-        .context("materializing plugin service task failed")??;
+        .map_err(|error| anyhow::anyhow!("materializing plugin service task failed: {error}"))??;
         let pack_str = pack.to_string_lossy();
         let state_str = state.to_string_lossy();
         let argv = gents_pack::plugin::authority::resolve_service_argv_with_paths(
@@ -355,8 +357,8 @@ impl Service {
         let tail = Arc::new(StdMutex::new(Vec::new()));
         let captured = tail.clone();
         let log_path = state.join("service.stderr.log");
-        let mut log = tokio::fs::File::create(&log_path).await?;
-        let stderr_task = tokio::spawn(async move {
+        let mut log = nuclei::fs::File::create(&log_path).await?;
+        let stderr_task = nuclei::spawn(async move {
             let mut buf = [0; 4096];
             let mut saved = 0usize;
             while let Ok(count) = stderr.read(&mut buf).await {
@@ -382,12 +384,28 @@ impl Service {
             drains: vec![stderr_task],
         };
         let mut reader = BufReader::new(stdout);
-        let ready = tokio::time::timeout(Duration::from_secs(u64::from(timeout)), async {
+        let ready = nuclei::time::timeout(Duration::from_secs(u64::from(timeout)), async {
             let mut line = Vec::new();
-            (&mut reader)
-                .take(65537)
-                .read_until(b'\n', &mut line)
-                .await?;
+            const MAX_READY_LINE: usize = 65536;
+            loop {
+                let available = reader.fill_buf().await?;
+                if available.is_empty() {
+                    break;
+                }
+                if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+                    let take = (pos + 1).min(MAX_READY_LINE + 1 - line.len());
+                    line.extend_from_slice(&available[..take]);
+                    reader.consume(pos + 1);
+                    break;
+                }
+                let take = available.len().min(MAX_READY_LINE + 1 - line.len());
+                line.extend_from_slice(&available[..take]);
+                let len = available.len();
+                reader.consume(len);
+                if line.len() > MAX_READY_LINE {
+                    break;
+                }
+            }
             anyhow::ensure!(
                 line.len() <= 65536 && line.last() == Some(&b'\n'),
                 "service must emit one bounded JSON readiness line on stdout"
@@ -412,8 +430,8 @@ impl Service {
                 anyhow::bail!("{error:#}; service stderr: {detail}");
             }
         }
-        service.drains.push(tokio::spawn(async move {
-            let _ = tokio::io::copy(&mut reader, &mut tokio::io::sink()).await;
+        service.drains.push(nuclei::spawn(async move {
+            let _ = nuclei::io::copy(&mut reader, &mut nuclei::io::sink()).await;
         }));
         Ok(service)
     }
@@ -423,7 +441,7 @@ impl Service {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn optional_service_failure_reaches_wasm_without_submitting_work() {
         let state = tempfile::tempdir().unwrap();
         for optional in [false, true] {
@@ -489,7 +507,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn caller_cannot_forge_readiness_or_start_without_consent() {
         let home = tempfile::tempdir().unwrap();
         let record: InstalledPlugin = serde_json::from_value(serde_json::json!({
@@ -514,7 +532,7 @@ mod tests {
         assert!(services.0.lock().await.is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn reinstall_retires_changed_service_specifications_only_for_its_owner() {
         let home = tempfile::tempdir().unwrap();
         let mut record: InstalledPlugin = serde_json::from_value(serde_json::json!({
@@ -593,7 +611,7 @@ mod tests {
         assert_ne!(unsafe { libc::kill(old_pid, 0) }, 0);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn readiness_and_drop_own_the_process_group() {
         use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation};
 
@@ -626,7 +644,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn exited_service_keeps_identity_until_cleanup_and_then_stays_retired() {
         use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation};
 
@@ -674,7 +692,7 @@ mod tests {
         assert!(service.process.is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn invalid_readiness_kills_term_resistant_descendants() {
         let dir = tempfile::tempdir().unwrap();
         let result = Service::start(
@@ -716,7 +734,7 @@ wait"#
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancelled_cached_retirement_kills_descendants_without_restarting() {
         use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation};
 
@@ -770,7 +788,7 @@ wait"#
         assert!(service.process.as_mut().unwrap().has_exited().unwrap());
         let services = Services::default();
         services.0.lock().await.insert(key.clone(), service);
-        assert!(tokio::time::timeout(
+        assert!(nuclei::time::timeout(
             Duration::from_millis(20),
             services.prepare(home.path(), &record, &mut serde_json::json!({}))
         )
@@ -794,7 +812,7 @@ wait"#
             .exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn capacity_failure_is_optional_but_archive_mismatch_is_not() {
         let home = tempfile::tempdir().unwrap();
         let source = tempfile::tempdir().unwrap();
@@ -884,7 +902,7 @@ wait"#
             .exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn invalid_readiness_and_timeout_are_failures() {
         let dir = tempfile::tempdir().unwrap();
         for command in ["echo not-json; exec sleep 60", "exec sleep 60"] {
@@ -902,7 +920,7 @@ wait"#
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn reconfiguring_install_variables_within_one_archive_replaces_the_running_service() {
         let home = tempfile::tempdir().unwrap();
         let source = tempfile::tempdir().unwrap();
@@ -1044,7 +1062,7 @@ wait"#
         assert_eq!(services.0.lock().await.len(), 8);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pack_upgrade_with_unchanged_service_specification_replaces_running_service() {
         let home = tempfile::tempdir().unwrap();
         let declaration = serde_json::json!({

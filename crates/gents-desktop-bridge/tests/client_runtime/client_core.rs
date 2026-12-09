@@ -6,7 +6,7 @@ use gents_desktop_bridge::client_test_support::file_journal_options;
 use gents_protocol::runtime_connection::RuntimeConnection;
 use gents_store::client_journal::paths::DesktopPaths;
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn runtime_directory_and_client_identity_survive_reopen_without_a_peer() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let paths = DesktopPaths::from_root(directory.path());

@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use gents_store::schema::ensure_runtime_schemas;
 use serde_json::Value;
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_list_json_filters_and_lists_backgrounded_tool_calls() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let node_home = tempdir.path().join("node-home");

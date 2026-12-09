@@ -953,7 +953,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn spawn_creates_one_request_with_the_job_row_as_calling_edge() {
         let harness = harness("job-stage-edge").await;
         let kept = spawn("kept", 0, "do this", "Kept", None);
@@ -993,7 +993,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn signed_staged_slot_can_be_interrupted_only_by_its_caller() {
         let harness = harness("job-slot-authority").await;
         // The claim admits the child's cwd from disk, so it must exist.
@@ -1090,7 +1090,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_later_same_key_spawn_that_admission_dropped_is_not_staged() {
         let harness = harness("job-stage-same-key").await;
         let first = spawn("kept", 0, "first", "Kept", None);
@@ -1118,7 +1118,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn ambiguous_step_commit_recovers_only_the_same_staged_requests() {
         let harness = harness("job-stage-recover").await;
         let kept = spawn("kept", 0, "first", "Kept", None);
@@ -1165,7 +1165,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn spawn_replay_with_the_same_fingerprint_is_a_no_op() {
         let harness = harness("job-stage-replay").await;
         let kept = spawn("kept", 0, "same", "Kept", None);
@@ -1196,7 +1196,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn spawn_fingerprint_mismatch_is_an_integrity_error() {
         let harness = harness("job-stage-mismatch").await;
         let kept = spawn("kept", 0, "first", "Kept", None);
@@ -1234,7 +1234,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn message_k_is_one_plus_the_admitted_messages_of_the_slot_attempt() {
         let harness = harness("job-stage-message").await;
         // A message is delivered into the slot attempt's existing session.
@@ -1289,7 +1289,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn child_carries_the_spawn_title_guest_prompt_and_admitted_cwd() {
         let harness = harness("job-stage-child").await;
         let kept = spawn("kept", 0, "guest prompt", "Spawn Title", Some("/admitted"));
@@ -1319,7 +1319,7 @@ mod tests {
         harness.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn child_of_a_relative_cwd_gets_the_path_admission_checked() {
         let harness = harness("job-stage-relative-cwd").await;
         let kept = spawn(

@@ -20,9 +20,9 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::Engine as _;
+use nuclei::sync::{mpsc, OnceCell};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, OnceCell};
 
 use self::browser::{Browser, Cdp, Event};
 use self::report::{Audit, ConsoleEntry, DoorCall, PageStatus, ThemeReport, UxPreviewReport};
@@ -365,7 +365,7 @@ impl Door {
         {
             return (404, "text/plain", Vec::new());
         }
-        match tokio::fs::read(self.assets.join(relative)).await {
+        match nuclei::fs::read(self.assets.join(relative)).await {
             Ok(body) => {
                 let content_type = match relative.extension().and_then(|ext| ext.to_str()) {
                     Some("html") => "text/html",
@@ -529,11 +529,11 @@ fn pump(
     capture: Shared,
     mut events: mpsc::UnboundedReceiver<Event>,
 ) {
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         while let Some(Event { method, params }) = events.recv().await {
             match method.as_str() {
                 "Fetch.requestPaused" => {
-                    tokio::spawn(fulfil(cdp.clone(), door.clone(), root.clone(), params));
+                    nuclei::spawn(fulfil(cdp.clone(), door.clone(), root.clone(), params)).detach();
                 }
                 "Target.attachedToTarget" => {
                     let session = params["sessionId"].as_str().unwrap_or_default().to_owned();
@@ -542,7 +542,7 @@ fn pump(
                         lock(&capture).frame_session = Some(session.clone());
                     }
                     let cdp = cdp.clone();
-                    tokio::spawn(async move {
+                    nuclei::spawn(async move {
                         if frame {
                             let _ = cdp.send(Some(&session), "Runtime.enable", json!({})).await;
                             let _ = cdp.send(Some(&session), "Log.enable", json!({})).await;
@@ -550,7 +550,8 @@ fn pump(
                         let _ = cdp
                             .send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}))
                             .await;
-                    });
+                    })
+                    .detach();
                 }
                 "Runtime.consoleAPICalled" if params["type"] == "error" => {
                     lock(&capture).console("error", console_text(&params));
@@ -570,7 +571,8 @@ fn pump(
                 _ => {}
             }
         }
-    });
+    })
+    .detach();
 }
 
 async fn evaluate(cdp: &Cdp, session: &str, expression: &str) -> Result<Value> {
@@ -659,7 +661,7 @@ async fn render_theme(
         .decode(shot["data"].as_str().context("screenshot data")?)
         .context("decoding the screenshot")?;
     let path = out.join(format!("{theme}.png"));
-    tokio::fs::write(&path, png)
+    nuclei::fs::write(&path, png)
         .await
         .with_context(|| format!("writing {}", path.display()))?;
     let captured = std::mem::take(&mut *lock(capture));
@@ -747,7 +749,7 @@ async fn drive(
 async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxPreviewReport> {
     let assets = assets_dir(request.assets.as_deref())?;
     let browser_path = browser::find()?;
-    tokio::fs::create_dir_all(&request.out)
+    nuclei::fs::create_dir_all(&request.out)
         .await
         .with_context(|| format!("creating {}", request.out.display()))?;
     let label = target.label.clone();
@@ -783,7 +785,7 @@ async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxP
         out: request.out.clone(),
         themes: themes?,
     };
-    tokio::fs::write(&report.report, serde_json::to_vec_pretty(&report)?)
+    nuclei::fs::write(&report.report, serde_json::to_vec_pretty(&report)?)
         .await
         .with_context(|| format!("writing {}", report.report.display()))?;
     Ok(report)
@@ -792,7 +794,7 @@ async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxP
 /// Renders `target` at light and dark and writes one PNG per theme and
 /// `report.json` into `request.out`.
 pub async fn run(request: PreviewRequest, target: PreviewTarget) -> Result<UxPreviewReport> {
-    tokio::time::timeout(RUN_DEADLINE, run_inner(request, target))
+    nuclei::time::timeout(RUN_DEADLINE, run_inner(request, target))
         .await
         .map_err(|_| {
             anyhow!(

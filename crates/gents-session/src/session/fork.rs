@@ -1465,7 +1465,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn retained_edit_fork_survives_reopen_without_copying_or_rechecking_current_agent() {
         use crate::session::publish_signed_history;
         use crate::test_support::{fork_reader_node, history_on, session_rewrite_rows};
@@ -1545,11 +1545,10 @@ mod tests {
                 .unwrap(),
             history
         );
-        let foreign = tokio::task::spawn_blocking(|| {
+        let foreign = nuclei::task::spawn_blocking(|| {
             gents_store::test_support::test_identity("retained-foreign")
         })
-        .await
-        .unwrap();
+        .await;
         for changed in [
             ForkParams {
                 boundary: ForkBoundary::BeforeMessageKey(&keys[1]),

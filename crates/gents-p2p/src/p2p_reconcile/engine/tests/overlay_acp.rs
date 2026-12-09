@@ -2,7 +2,7 @@
 /// runtime Node: its native ACP follows the Lean `household_pairing_overlay` cases for
 /// every actor, before and after the parent relationship is revoked, and the
 /// revocation survives a restart.
-#[tokio::test]
+#[nuclei::test]
 async fn data_plane_overlay_acp_follows_the_configuration_model() -> anyhow::Result<()> {
     use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};
     use gents_store::identity::NodeIdentity as _;
@@ -215,7 +215,7 @@ async fn data_plane_overlay_acp_follows_the_configuration_model() -> anyhow::Res
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_install_takes_its_scope_from_authority_read_after_the_teardown() {
     let address = "stable-peer@127.0.0.1:4100";
     let route = |collections: &[&str]| PairingDesired {
@@ -270,7 +270,7 @@ async fn an_install_takes_its_scope_from_authority_read_after_the_teardown() {
     assert!(outcome.live_route_matches);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_reinstall_undone_before_its_teardown_leaves_the_route_standing() {
     let address = "stable-peer@127.0.0.1:4100";
     let route = |collections: &[&str]| PairingDesired {

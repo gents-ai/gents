@@ -40,7 +40,7 @@ pub struct StoreLock {
 #[derive(Debug)]
 struct HeldStore {
     lock: crate::local::file_lock::FileLock,
-    released: tokio::sync::watch::Sender<()>,
+    released: nuclei::sync::watch::Sender<()>,
 }
 
 impl HeldStore {
@@ -245,9 +245,10 @@ async fn join_abandoned_release_waiter(data_dir: &Path, wait: Duration) -> Resul
         return Ok(());
     };
     let key = data_dir.to_path_buf();
-    let joined = tokio::task::spawn_blocking(move || waiter.join_within(wait))
+    let joined = nuclei::task::spawn_blocking(move || waiter.join_within(wait))
+        .join()
         .await
-        .map_err(HomeError::JoinReleaseWaiter)?;
+        .map_err(|error| HomeError::JoinReleaseWaiter(error.to_string()))?;
     match joined {
         Ok(()) => Ok(()),
         Err(waiter) => {
@@ -315,7 +316,7 @@ pub(super) async fn wait_for_engine_release_within(data_dir: &Path, wait: Durati
         data_dir = %data_dir.display(),
         "waiting for a stopped node's storage engine to release the data directory"
     );
-    let (send, receive) = tokio::sync::oneshot::channel();
+    let (send, receive) = nuclei::sync::oneshot::channel();
     let (done, done_receive) = std::sync::mpsc::channel();
     let worker = std::thread::Builder::new()
         .name("gents-store-engine-wait".into())
@@ -332,7 +333,7 @@ pub(super) async fn wait_for_engine_release_within(data_dir: &Path, wait: Durati
             thread: worker,
         },
     );
-    match tokio::time::timeout(wait, receive).await {
+    match nuclei::time::timeout(wait, receive).await {
         Ok(waited) => {
             drop(take_release_waiter(data_dir));
             waited
@@ -351,7 +352,7 @@ pub(super) async fn wait_for_engine_release_within(data_dir: &Path, wait: Durati
 /// A holder's stop, retire or quit is acknowledged only after this resolves
 /// (Lean `ClientInstallation.acknowledgement_requires_closed_store`).
 #[derive(Debug, Clone)]
-pub struct StoreRelease(Option<tokio::sync::watch::Receiver<()>>);
+pub struct StoreRelease(Option<nuclei::sync::watch::Receiver<()>>);
 
 impl StoreRelease {
     pub async fn released(self) {
@@ -495,7 +496,7 @@ async fn acquire_target(
             );
             let (receive, worker) = start_store_acquire_waiter(home_dir, target)?;
             drop(worker);
-            match tokio::time::timeout(release_wait, receive).await {
+            match nuclei::time::timeout(release_wait, receive).await {
                 Ok(acquired) => acquired.map_err(HomeError::ReleaseWaiterStopped)?,
                 Err(_) => Err(HomeError::LockHeld(held)),
             }
@@ -507,11 +508,11 @@ fn start_store_acquire_waiter(
     home_dir: &Path,
     target: StoreTarget,
 ) -> Result<(
-    tokio::sync::oneshot::Receiver<Result<StoreLock>>,
+    nuclei::sync::oneshot::Receiver<Result<StoreLock>>,
     std::thread::JoinHandle<()>,
 )> {
     let home_dir = home_dir.to_path_buf();
-    let (send, receive) = tokio::sync::oneshot::channel();
+    let (send, receive) = nuclei::sync::oneshot::channel();
     let worker = std::thread::Builder::new()
         .name("gents-store-acquire-wait".into())
         .spawn(move || {
@@ -538,12 +539,12 @@ pub(super) fn start_store_release_waiter(
     home_dir: &Path,
     data_dir: &Path,
 ) -> Result<(
-    tokio::sync::oneshot::Receiver<Result<()>>,
+    nuclei::sync::oneshot::Receiver<Result<()>>,
     std::thread::JoinHandle<()>,
 )> {
     let home_dir = home_dir.to_path_buf();
     let data_dir = data_dir.to_path_buf();
-    let (send, receive) = tokio::sync::oneshot::channel();
+    let (send, receive) = nuclei::sync::oneshot::channel();
     let worker = std::thread::Builder::new()
         .name("gents-store-release-wait".into())
         .spawn(move || {
@@ -636,7 +637,7 @@ fn lock_target(home_dir: &Path, target: StoreTarget, wait: bool) -> Result<Store
     Ok(StoreLock {
         held: Some(HeldStore {
             lock: crate::local::file_lock::FileLock::adopt(file),
-            released: tokio::sync::watch::Sender::new(()),
+            released: nuclei::sync::watch::Sender::new(()),
         }),
         path,
         data_dir,
@@ -692,11 +693,11 @@ pub async fn reserve_runtime_startup(home_dir: &Path) -> Result<RuntimeStartupRe
 pub(super) fn start_runtime_startup_waiter(
     home_dir: &Path,
 ) -> Result<(
-    tokio::sync::oneshot::Receiver<Result<RuntimeStartupReservation>>,
+    nuclei::sync::oneshot::Receiver<Result<RuntimeStartupReservation>>,
     std::thread::JoinHandle<()>,
 )> {
     let home_dir = home_dir.to_path_buf();
-    let (send, receive) = tokio::sync::oneshot::channel();
+    let (send, receive) = nuclei::sync::oneshot::channel();
     let worker = std::thread::Builder::new()
         .name("gents-runtime-startup-wait".into())
         .spawn(move || {

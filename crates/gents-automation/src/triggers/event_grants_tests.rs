@@ -99,7 +99,7 @@ fn modeled_source(generation: &Value, owner: &str) -> Value {
         "group":group,"workspace_authority":generation["workspace_authority"]})
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_configuration_publication_rebinding_and_revocation_use_native_grants() -> Result<()>
 {
     let directory = tempfile::tempdir()?;

@@ -168,7 +168,7 @@ pub fn served_endpoint(graphql: &str) -> gents_store::config_client::GraphqlEndp
 }
 
 fn graphql_port(graphql: &str) -> Option<u16> {
-    reqwest::Url::parse(graphql).ok().and_then(|url| url.port())
+    url::Url::parse(graphql).ok().and_then(|url| url.port())
 }
 
 fn endpoint_for(

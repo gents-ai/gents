@@ -58,7 +58,7 @@ mod tests {
     use super::*;
     use gents_store::identity::NodeIdentity as _;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn installed_domain_schema_resolves_document_response_without_static_registration() {
         let node = super::super::tests::test_node().await;
         let item = super::super::tests::stamp_create(
@@ -160,7 +160,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn invalid_response_schema_cannot_create_an_attention_item() {
         let node = super::super::tests::test_node().await;
         node.add_collection("type InvalidResponse { mailbox_item_key: String }")

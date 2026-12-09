@@ -4,11 +4,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gents_store::test_support::{STALL_CEILING, UNREACHED_DEADLINE};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::net::{TcpListener, TcpStream};
 
 use super::*;
-use crate::tauri_commands::ux_plugins::UxDataCallResult;
+#[cfg(feature = "tauri-host")]
+use crate::tauri_commands::ux_plugins::UxDataCallResult as WatchSnapshotPayload;
+
+#[cfg(not(feature = "tauri-host"))]
+#[derive(Deserialize)]
+struct WatchSnapshotPayload {
+    output: serde_json::Value,
+}
 
 const TIMING: WatchTiming = WatchTiming {
     connect: UNREACHED_DEADLINE,
@@ -58,9 +65,7 @@ fn assert_modeled(transitions: &[Transition]) -> Vec<WatchNotice> {
 }
 
 async fn assert_modeled_async(transitions: Vec<Transition>) -> Vec<WatchNotice> {
-    tokio::task::spawn_blocking(move || assert_modeled(&transitions))
-        .await
-        .unwrap()
+    nuclei::task::spawn_blocking(move || assert_modeled(&transitions)).await
 }
 
 const EVENTS: [WatchEvent; 7] = [
@@ -173,7 +178,7 @@ fn snapshot(rev: u64) -> String {
 struct Runtime {
     url: String,
     connections: Arc<AtomicUsize>,
-    task: tokio::task::JoinHandle<()>,
+    task: nuclei::Task<()>,
 }
 
 impl Runtime {
@@ -182,19 +187,21 @@ impl Runtime {
     }
 
     async fn serve_then(replies: Vec<Reply>, rest: Option<Reply>) -> Self {
+        let _ = gents_store::test_support::test_edge();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
         let connections = Arc::new(AtomicUsize::new(0));
         let replies = Arc::new(Mutex::new(VecDeque::from(replies)));
         let counted = connections.clone();
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
+            let mut handlers = nuclei::task::JoinSet::new();
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
                 };
                 counted.fetch_add(1, Ordering::SeqCst);
                 let reply = replies.lock().unwrap().pop_front().or_else(|| rest.clone());
-                tokio::spawn(answer(socket, reply));
+                handlers.spawn(answer(socket, reply));
             }
         });
         Self {
@@ -344,7 +351,7 @@ async fn watch_with_timing(
         next.map_err(|error| error())
     };
     let seen = Mutex::new(Vec::new());
-    let deliver = |delivery: WatchDelivery<UxDataCallResult>| {
+    let deliver = |delivery: WatchDelivery<WatchSnapshotPayload>| {
         if !open {
             return false;
         }
@@ -370,7 +377,7 @@ async fn watch_with_timing(
         }
     };
     let started = Instant::now();
-    let final_phase = tokio::time::timeout(
+    let final_phase = nuclei::time::timeout(
         STALL_CEILING,
         run(timing, acquire, &request(), deliver, &cancel, observe),
     )
@@ -404,7 +411,7 @@ fn unavailable(reason: TerminalReason) -> Seen {
 
 /// Regression: one read timeout used to emit "Pack updates are unavailable."
 /// and end the watch for good (TLA `MCPackUxWatchTransient`).
-#[tokio::test]
+#[nuclei::test]
 async fn read_timeout_reconnects_and_delivers_a_fresh_snapshot() {
     let runtime = Runtime::serve(vec![
         Reply::Frames(vec![snapshot(1)], After::Hang),
@@ -445,7 +452,7 @@ async fn read_timeout_reconnects_and_delivers_a_fresh_snapshot() {
 /// so a runtime restart on a new port ended the watch (TLA
 /// `MCPackUxWatchStaleEndpoint`). A clean end resets the count and sends no
 /// notice.
-#[tokio::test]
+#[nuclei::test]
 async fn a_restarted_runtime_is_reached_through_the_reacquired_endpoint() {
     let old = Runtime::serve(vec![Reply::Frames(vec![snapshot(1)], After::Close)]).await;
     let old_endpoint = old.endpoint();
@@ -475,7 +482,7 @@ async fn a_restarted_runtime_is_reached_through_the_reacquired_endpoint() {
 
 /// The runtime's `error` event is a failure of an accepted stream: it keeps
 /// the count rather than resetting it.
-#[tokio::test]
+#[nuclei::test]
 async fn the_runtime_error_event_and_a_restarting_client_are_retried() {
     let runtime = Runtime::serve(vec![
         Reply::Frames(
@@ -514,7 +521,7 @@ async fn the_runtime_error_event_and_a_restarting_client_are_retried() {
 /// Regression: a runtime that accepted every connect and then emitted its
 /// `error` event reset the failure count on each accept, so it was
 /// reconnected every two seconds forever (TLA `MCPackUxWatchResetOnAccept`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_runtime_that_fails_every_accepted_stream_ends_the_watch() {
     let runtime = Runtime::serve_then(
         Vec::new(),
@@ -546,7 +553,7 @@ async fn a_runtime_that_fails_every_accepted_stream_ends_the_watch() {
 /// Each attempt after a failure starts no sooner than the modeled delay
 /// after the previous attempt started, and a runtime that never recovers
 /// ends the watch after the budget and says so (TLA `MCPackUxWatchUnbounded`).
-#[tokio::test]
+#[nuclei::test]
 async fn an_unavailable_runtime_is_retried_at_the_modeled_spacing_then_reported() {
     let runtime = Runtime::serve_then(Vec::new(), Some(Reply::Status(503))).await;
     let outcome = watch(vec![Ok(runtime.endpoint())], None, true, false).await;
@@ -584,7 +591,7 @@ async fn an_unavailable_runtime_is_retried_at_the_modeled_spacing_then_reported(
     outcome.assert_modeled().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_authorization_refusal_names_its_cause_and_stops() {
     let runtime = Runtime::serve(vec![Reply::Status(401)]).await;
     let outcome = watch(vec![Ok(runtime.endpoint())], None, true, false).await;
@@ -601,7 +608,7 @@ async fn an_authorization_refusal_names_its_cause_and_stops() {
 
 /// Regression: every access failure was treated as transient, so a runtime
 /// record that names another home was retried forever and silently.
-#[tokio::test]
+#[nuclei::test]
 async fn an_unreachable_runtime_record_is_permanent() {
     let outcome = watch(vec![Err(OTHER_HOME)], None, true, false).await;
     assert_eq!(
@@ -615,7 +622,7 @@ async fn an_unreachable_runtime_record_is_permanent() {
     outcome.assert_modeled().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rejected_queries_and_malformed_events_are_terminal() {
     let oversized = format!("event: next\ndata: {}", "x".repeat(MAX_EVENT_BYTES + 1));
     for reply in [
@@ -642,7 +649,7 @@ async fn rejected_queries_and_malformed_events_are_terminal() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancellation_during_backoff_and_a_closed_channel_send_nothing() {
     let runtime = Runtime::serve(vec![Reply::Status(503)]).await;
     let outcome = watch(vec![Ok(runtime.endpoint())], None, true, true).await;
@@ -663,7 +670,7 @@ async fn cancellation_during_backoff_and_a_closed_channel_send_nothing() {
 
 /// A page whose channel closed while the task backs off is cancelled by the
 /// notice it cannot receive, rather than reconnecting for nobody.
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_notice_cancels_the_watch() {
     let runtime = Runtime::serve(vec![Reply::Status(503)]).await;
     let outcome = watch(vec![Ok(runtime.endpoint())], None, false, false).await;

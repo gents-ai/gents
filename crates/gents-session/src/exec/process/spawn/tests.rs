@@ -3,7 +3,7 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
 use std::path::PathBuf;
 
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::super::{run_managed_exec, ManagedExecOutcome, ManagedExecRequest};
 
@@ -47,14 +47,14 @@ fn complete_output(outcome: ManagedExecOutcome) -> Vec<u8> {
     stdout
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn supplied_path_preserves_relative_cwd_argv_zero_and_environment() {
     #[cfg(target_os = "macos")]
     {
         const FIXTURE: &str = "GENTS_SUPPLIED_PATH_RELATIVE_FIXTURE";
         if let Some(root) = std::env::var_os(FIXTURE) {
             exercise_supplied_path_preserves_relative_cwd_argv_zero_and_environment().await;
-            tokio::fs::write(PathBuf::from(root).join("verified"), b"complete")
+            nuclei::fs::write(PathBuf::from(root).join("verified"), b"complete")
                 .await
                 .unwrap();
             return;
@@ -91,7 +91,7 @@ async fn exercise_supplied_path_preserves_relative_cwd_argv_zero_and_environment
     assert_eq!(stdout, b"fixture-shell|bin|unset");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn supplied_path_retains_native_permission_search() {
     let directory = tempfile::tempdir().unwrap();
     for name in ["first", "second"] {
@@ -115,7 +115,7 @@ async fn supplied_path_retains_native_permission_search() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn supplied_path_preserves_native_spawn_errors() {
     let root = tempfile::tempdir().unwrap();
     let denied = root.path().join("denied");
@@ -129,7 +129,7 @@ async fn supplied_path_preserves_native_spawn_errors() {
         ("sh\0", root.path().to_path_buf(), "/bin"),
     ] {
         use std::os::unix::process::CommandExt;
-        let mut reference = tokio::process::Command::new(program);
+        let mut reference = nuclei::process::Command::new(program);
         reference.current_dir(&cwd).env_clear().env("PATH", path);
         reference.as_std_mut().arg0(program);
         let expected = reference.spawn().expect_err("invalid native spawn").kind();
@@ -146,7 +146,7 @@ async fn supplied_path_preserves_native_spawn_errors() {
 /// file any process holds open for writing (ETXTBSY), and a sibling test's
 /// spawn copies this process's descriptors into its child until that child
 /// execs. `tla/ScriptFixtureExec.tla` checks the interleaving.
-#[tokio::test]
+#[nuclei::test]
 async fn supplied_path_retains_native_script_fallback() {
     let directory =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/exec/process/spawn/script-fallback");
@@ -157,13 +157,13 @@ async fn supplied_path_retains_native_script_fallback() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_spawns_release_unrelated_output_writers() {
     concurrent_spawn_fixture(false).await;
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn permission_search_releases_unrelated_output_writers() {
     concurrent_spawn_fixture(true).await;
 }
@@ -182,7 +182,7 @@ async fn concurrent_spawn_fixture(permission_search: bool) {
     let source = root.path().join("fork_delay.c");
     let library = root.path().join("fork_delay.dylib");
     std::fs::write(&source, include_str!("fork_delay.c")).unwrap();
-    let compiler = tokio::process::Command::new("/usr/bin/xcrun")
+    let compiler = nuclei::process::Command::new("/usr/bin/xcrun")
         .args(["--sdk", "macosx", "clang", "-dynamiclib", "-o"])
         .arg(&library)
         .arg(&source)
@@ -219,31 +219,23 @@ async fn run_isolated_capture_test(
 ) {
     let stdout_path = root.join("probe.stdout");
     let stderr_path = root.join("probe.stderr");
-    let stdout = tokio::fs::File::create(&stdout_path)
-        .await
-        .unwrap()
-        .into_std()
-        .await;
-    let stderr = tokio::fs::File::create(&stderr_path)
-        .await
-        .unwrap()
-        .into_std()
-        .await;
-    let mut child = super::super::ManagedChild::new(
-        tokio::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test_name, "--nocapture"])
-            .current_dir(root)
-            .env_clear()
-            .envs(environment)
-            .stdin(std::process::Stdio::null())
-            .stdout(stdout)
-            .stderr(stderr)
-            .kill_on_drop(true)
-            .process_group(0)
-            .spawn()
-            .unwrap(),
-    );
-    let status = tokio::time::timeout(std::time::Duration::from_secs(30), child.inner.wait()).await;
+    use std::os::unix::process::CommandExt as _;
+    let stdout = std::fs::File::create(&stdout_path).unwrap();
+    let stderr = std::fs::File::create(&stderr_path).unwrap();
+    let mut command = nuclei::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", test_name, "--nocapture"])
+        .current_dir(root)
+        .env_clear()
+        .envs(environment)
+        .stdin(std::process::Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr)
+        .kill_on_drop(true);
+    command.as_std_mut().process_group(0);
+    let mut child = super::super::ManagedChild::new(command.spawn().unwrap());
+    let status =
+        nuclei::time::timeout(std::time::Duration::from_secs(30), child.inner.wait()).await;
     if matches!(&status, Ok(Ok(_))) {
         child.mark_finished(true);
     } else {
@@ -258,7 +250,7 @@ async fn run_isolated_capture_test(
         String::from_utf8_lossy(&stderr)
     );
     assert_eq!(
-        tokio::fs::read(root.join("verified")).await.unwrap(),
+        nuclei::fs::read(root.join("verified")).await.unwrap(),
         b"complete"
     );
 }
@@ -267,9 +259,9 @@ async fn run_isolated_capture_test(
 /// File capture isolates that driver; the probe itself still checks managed
 /// stdout/stderr completeness before publishing its verified marker.
 async fn probe_output(path: &Path) -> Vec<u8> {
-    use tokio::io::AsyncReadExt;
+    use nuclei::io::AsyncReadExt;
     let mut bytes = Vec::new();
-    tokio::fs::File::open(path)
+    nuclei::fs::File::open(path)
         .await
         .unwrap()
         .take(64 * 1024 + 1)
@@ -332,8 +324,8 @@ fn exercise_concurrent_spawns(root: &Path, permission_search: bool) {
     );
 
     let first = std::thread::spawn(|| {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        nuclei::Builder::new()
+            .worker_threads(0)
             .build()
             .unwrap()
             .block_on(capture(
@@ -374,8 +366,8 @@ fn exercise_concurrent_spawns(root: &Path, permission_search: bool) {
         assert!(n > 0, "first spawn marker timed out");
     }
     let second = std::thread::spawn(move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        nuclei::Builder::new()
+            .worker_threads(0)
             .build()
             .unwrap()
             .block_on(async {
@@ -406,12 +398,12 @@ fn exercise_concurrent_spawns(root: &Path, permission_search: bool) {
 /// would otherwise inherit the exhausted table and fail with EBADF, and a
 /// descriptor a concurrent test closes would let the probe pipe land below
 /// OPEN_MAX.
-#[tokio::test]
+#[nuclei::test]
 async fn spawn_succeeds_when_pipes_exceed_open_max() {
     const FIXTURE: &str = "GENTS_SPAWN_OPEN_MAX_FIXTURE";
     if let Some(root) = std::env::var_os(FIXTURE) {
         exercise_spawn_succeeds_when_pipes_exceed_open_max().await;
-        tokio::fs::write(PathBuf::from(root).join("verified"), b"complete")
+        nuclei::fs::write(PathBuf::from(root).join("verified"), b"complete")
             .await
             .unwrap();
         return;

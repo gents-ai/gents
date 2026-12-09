@@ -62,7 +62,7 @@ async fn display_names(
     super::stored(node, owner, "Task", "display_name").await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stored_update_or_delete_runs_on_its_users_verified_permission_alone(
 ) -> anyhow::Result<()> {
     let Fixture {

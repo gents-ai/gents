@@ -58,7 +58,7 @@ pub(super) async fn choose(
     };
 
     eprintln!("Looking for models...");
-    let client = reqwest::Client::builder()
+    let client = gents_protocol::graphql::http_client_builder()?
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(10))
         .build()?;

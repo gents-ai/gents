@@ -22,10 +22,10 @@ async fn publish(provider: DocumentAcp) -> anyhow::Result<Published> {
     let agent = household.derive_agent()?;
     household.create_agent(&agent).await?;
     let path = household.directory.path().join("user.key");
-    let raw = tokio::task::spawn_blocking(move || {
+    let raw = nuclei::task::spawn_blocking(move || {
         gents_store::identity::load_or_create_file_identity(&path)
     })
-    .await??;
+    .await?;
     let user = ClientUser(household.user.clone(), raw);
     let access = household.as_user()?;
     let published = async {
@@ -127,7 +127,7 @@ async fn publish(provider: DocumentAcp) -> anyhow::Result<Published> {
 /// works both and the Agent's session administrators may delete them. The
 /// client stages those relationships in its HTTP transaction, on either kind
 /// of home.
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_request_publishes_its_relationships() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         assert_eq!(

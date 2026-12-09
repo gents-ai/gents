@@ -3,9 +3,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde_json::Value;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 use super::capture::runs::prior_runs;
 use super::capture::{capture_documents_with_access, run_captures_with_access, CaptureBindings};
@@ -298,7 +298,7 @@ async fn observe_stage_terminal(
 ) -> (Result<TerminalObservation>, bool) {
     let watch_started = std::time::Instant::now();
     let stopped;
-    let observed = tokio::select! {
+    let observed = nuclei::select! {
         observed = await_submitted_terminal_with_access(node, access, request_id, remaining, GRACE, &NoHook) => {
             stopped = false;
             observed
@@ -375,7 +375,7 @@ async fn submit_and_observe(
     let submit = submit(spec, env, stage, deadline, started);
     // A cancel that lands between the request write and its return ends here
     // without interrupt_and_settle; the trial home is torn down with it.
-    let submitted = tokio::select! {
+    let submitted = nuclei::select! {
         biased;
         () = cancel.cancelled() => return ObservedStage::cancelled(),
         submitted = submit => submitted,
@@ -391,7 +391,7 @@ async fn submit_and_observe(
         Ok((seed_doc_id, StageSubmission::Skipped { already_quiet })) => {
             if stage.settle && !already_quiet && !runtime.handle.is_finished() {
                 let budget = remaining_of(deadline, started);
-                tokio::select! {
+                nuclei::select! {
                     biased;
                     () = cancel.cancelled() => {}
                     quiet = settle_home(&access, budget) => match quiet {
@@ -469,7 +469,7 @@ async fn submit_and_observe(
     let settling = stage.settle && !stopped && !runtime.handle.is_finished() && observed.is_some();
     if settling {
         let budget = remaining_of(deadline, started);
-        tokio::select! {
+        nuclei::select! {
             biased;
             () = cancel.cancelled() => {}
             quiet = settle_home(&access, budget) => match quiet {
@@ -729,7 +729,7 @@ async fn continue_until_done(
             break;
         }
         let request_id = uuid::Uuid::new_v4().to_string();
-        let observed = tokio::select! {
+        let observed = nuclei::select! {
             biased;
             () = cancel.cancelled() => break,
             observed = await_session_goal_observation_ready(
@@ -771,13 +771,13 @@ async fn continue_until_done(
         }
         prods += 1;
         tracing::info!(target: "gents::eval", trial_id = %spec.trial_id, prods, "continuation prod sent");
-        tokio::select! {
+        nuclei::select! {
             biased;
             () = cancel.cancelled() => break,
             _ = await_submitted_terminal_with_access(&home.node, &access, &request_id, remaining, GRACE, &NoHook) => {}
         }
         let remaining = remaining_of(deadline, started);
-        tokio::select! {
+        nuclei::select! {
             biased;
             () = cancel.cancelled() => break,
             _ = settle_home(&access, remaining) => {}
@@ -788,7 +788,7 @@ async fn continue_until_done(
 
 pub(super) async fn runtime_exited(runtime: &RunningRuntime) {
     while !runtime.handle.is_finished() {
-        tokio::time::sleep(POLL).await;
+        nuclei::time::sleep(POLL).await;
     }
 }
 

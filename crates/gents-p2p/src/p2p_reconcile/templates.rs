@@ -321,7 +321,7 @@ mod tests {
         assert!(to_replication_filters(&filters).is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn replicated_schema_reads_require_registered_collections() {
         let node = std::sync::Arc::new(
             gents_store::test_support::node_builder()
@@ -575,7 +575,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn household_policy_registrations_follow_native_policy_ids() -> anyhow::Result<()> {
         use acp::policy_yaml::{build_policy, parse_policy_yaml};
         use acp::ZanzibarStore;
@@ -615,7 +615,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn household_policy_actions_drive_native_acp() -> anyhow::Result<()> {
         use acp::{
             policy_yaml::{build_policy, parse_policy_yaml},

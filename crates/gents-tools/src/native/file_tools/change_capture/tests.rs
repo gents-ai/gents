@@ -81,7 +81,7 @@ fn images_preserve_permission_observations_and_refuse_symlink_content() {
     assert!(value.get("data").is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn incomplete_images_retain_the_original_without_claiming_a_finished_mutation() {
     let registry = LiveToolOutputRegistry::default();
     let writer = registry.writer_for("physical-tool").await;
@@ -93,7 +93,7 @@ async fn incomplete_images_retain_the_original_without_claiming_a_finished_mutat
         live_output: Some(writer),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();
@@ -126,7 +126,7 @@ async fn incomplete_images_retain_the_original_without_claiming_a_finished_mutat
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn previews_and_rejected_edits_do_not_publish_file_images() {
     use crate::native::args::{EditArgs, EditFileArgs};
     use crate::native::file_tools::edit_file::EditFileTool;
@@ -141,7 +141,7 @@ async fn previews_and_rejected_edits_do_not_publish_file_images() {
         live_output: Some(writer),
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();

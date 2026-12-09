@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::pack::archive::{pack_dir, PackArchive};
 use crate::pack::PackSource;
 
-#[tokio::test]
+#[nuclei::test]
 async fn asset_install_keeps_portable_source_across_reinstall() {
     let fixture = std::path::PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),

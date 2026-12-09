@@ -6,8 +6,8 @@ use gents_eval::checks::CheckRegistry;
 use gents_eval::optimization::Proposer;
 use gents_eval::runner::embedded::EmbeddedExecutor;
 use gents_eval::runner::{RunOptions, TrialExecutor};
+use nuclei::sync::CancellationToken;
 use serde::Serialize;
-use tokio_util::sync::CancellationToken;
 
 use crate::cli::{EvalCommand, EvalScopeArgs};
 
@@ -15,16 +15,13 @@ pub(crate) struct EvalContext {
     pub(crate) access: gents_store::config_client::ConfigAccess,
     pub(crate) home_dir: PathBuf,
     pub(crate) owner: String,
-    pub(crate) runtime: tokio::runtime::Handle,
+    pub(crate) runtime: edge::Edge,
     pub(crate) evaluator: std::sync::Arc<dyn gents_store::identity::NodeIdentity>,
     pub(crate) client_signing: gents_store::config_client::ClientSigningCapability,
 }
 
 impl EvalContext {
-    pub(crate) async fn resolve(
-        scope: &EvalScopeArgs,
-        runtime: tokio::runtime::Handle,
-    ) -> Result<Self> {
+    pub(crate) async fn resolve(scope: &EvalScopeArgs, runtime: edge::Edge) -> Result<Self> {
         let (access, home_dir) =
             crate::resolve_config_access(scope.home.as_deref(), scope.graphql.as_deref()).await?;
         let owner = gents_service::home_state::resolve_node_did(Some(&home_dir), None)?;
@@ -103,7 +100,7 @@ pub(crate) fn usage_error(command: &EvalCommand) -> Option<String> {
     }
 }
 
-pub(crate) async fn dispatch(command: EvalCommand, runtime: tokio::runtime::Handle) -> Result<()> {
+pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Result<()> {
     let contained = command.allows_host_bash();
     if contained {
         containment::verify()?;
@@ -230,7 +227,7 @@ pub(crate) async fn execute(
 /// home's embedded node.
 async fn cancel_without_context(
     args: &crate::cli::EvalRunIdArgs,
-    runtime: tokio::runtime::Handle,
+    runtime: edge::Edge,
 ) -> Result<()> {
     let home_dir = gents_service::home_state::resolve_home_dir(args.scope.home.as_deref());
     let purpose = async {
@@ -245,10 +242,7 @@ async fn cancel_without_context(
 /// `gents utils eval watch` from argv. The process hosting the run may hold the
 /// home's embedded node; then the watch reads the files the runner leaves
 /// and tries the node again only once no live process holds the run.
-async fn watch_while_held(
-    args: &crate::cli::EvalWatchArgs,
-    runtime: tokio::runtime::Handle,
-) -> Result<()> {
+async fn watch_while_held(args: &crate::cli::EvalWatchArgs, runtime: edge::Edge) -> Result<()> {
     use std::io::IsTerminal;
 
     let stdout = std::io::stdout();
@@ -289,9 +283,9 @@ async fn watch_while_held(
         }
     };
     let result = if screen.is_some() {
-        tokio::select! {
+        nuclei::select! {
             result = watched => result,
-            _ = tokio::signal::ctrl_c() => Ok(()),
+            _ = nuclei::signal::ctrl_c() => Ok(()),
         }
     } else {
         watched.await
@@ -308,12 +302,13 @@ async fn watch_while_held(
 pub(crate) fn cancel_on_ctrl_c(first_warning: &'static str) -> CancellationToken {
     let token = CancellationToken::new();
     let cancel = token.clone();
-    tokio::spawn(async move {
-        on_interrupts(tokio::signal::ctrl_c, &cancel, first_warning, || {
+    nuclei::spawn(async move {
+        on_interrupts(nuclei::signal::ctrl_c, &cancel, first_warning, || {
             std::process::exit(130)
         })
         .await;
-    });
+    })
+    .detach();
     token
 }
 
@@ -352,11 +347,11 @@ pub(crate) async fn follow_progress<T>(
     progress: &mut impl Progress,
     running: impl std::future::Future<Output = T>,
 ) -> T {
-    tokio::pin!(running);
-    let mut ticker = tokio::time::interval(PROGRESS_INTERVAL);
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut running = std::pin::pin!(running);
+    let mut ticker = nuclei::time::interval(PROGRESS_INTERVAL);
+    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let result = loop {
-        tokio::select! {
+        nuclei::select! {
             result = &mut running => break result,
             () = async {
                 ticker.tick().await;

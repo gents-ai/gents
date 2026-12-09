@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use defra_node::Node as EmbeddedNode;
 use events::Bus;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::reconcile::reconcile_peer_tick_with_replay;
 use super::remote_topology::{canonical_replicator_address, read_actual};

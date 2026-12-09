@@ -162,7 +162,7 @@ async fn fires(
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_fires_reads_this_nodes_failed_triggers_with_their_errors() {
     let home = EmbeddedHome::create_temp("trigger-error").await.unwrap();
     let since = "2026-06-01T00:00:00Z";
@@ -197,7 +197,7 @@ async fn failed_fires_reads_this_nodes_failed_triggers_with_their_errors() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_ignores_unrelated_and_stale_trigger_failures() {
     let home = EmbeddedHome::create_temp("seed-trigger-scope")
         .await
@@ -264,7 +264,7 @@ async fn a_seed_ignores_unrelated_and_stale_trigger_failures() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unreadable_trigger_status_is_an_error() {
     let node = EmbeddedNode::builder().build().await.unwrap();
     let read = failed_fires(&node, "did:key:trial", "2026-06-01T00:00:00Z", Some("seed")).await;
@@ -272,7 +272,7 @@ async fn an_unreadable_trigger_status_is_an_error() {
     assert!(read.is_err(), "{read:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unacknowledged_fire_reads_as_the_runtime_losing_it() {
     let home = EmbeddedHome::create_temp("seed-trigger-unacknowledged")
         .await
@@ -305,7 +305,7 @@ async fn an_unacknowledged_fire_reads_as_the_runtime_losing_it() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_trigger_error_from_before_the_stage_is_not_read() {
     let home = EmbeddedHome::create_temp("trigger-stale").await.unwrap();
     seed_trigger(&home, "stale", "error", Some("old"), "2026-01-01T00:00:00Z").await;
@@ -318,7 +318,7 @@ async fn a_trigger_error_from_before_the_stage_is_not_read() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_same_second_trigger_failure_before_stage_start_is_not_read() {
     let home = EmbeddedHome::create_temp("trigger-subsecond")
         .await
@@ -387,7 +387,7 @@ fn stage_outcomes_match_the_lean_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not_not_evidence() {
     use crate::runner::embedded::executor::tests::configured_trial;
     use crate::runner::embedded::observe::InferenceCallEvidence;

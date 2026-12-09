@@ -44,7 +44,7 @@ fn decode_timeline_session_rows(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn canonical_session_reads_require_exact_owner_and_requester_scope() {
         use gents_protocol::session::{SessionProvenance, SessionTitle, SessionTitleSource};
         use gents_store::identity::NodeIdentity;

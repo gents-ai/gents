@@ -600,7 +600,7 @@ mod storage_failure_tests {
         Json(json!({}))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn storage_full_http_transactions_stop_without_replaying_or_discarding_consumed_handles()
     {
         for case in gents_lean_vocab::families::storage_failure_contracts_full_transaction::cases()
@@ -618,13 +618,11 @@ mod storage_failure_tests {
                     .route("/api/v0/graphql", post(write))
                     .route("/api/v0/tx/{id}", post(commit).delete(rollback))
                     .with_state(failure);
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-                let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-                    axum::serve(listener, app).await.unwrap();
-                }));
+                let (address, handle) = crate::test_support::spawn_test_router(app).await;
+                let endpoint = format!("http://{address}/api/v0/graphql");
+                let _server = handle;
                 let access = ConfigAccess::Graphql(GraphqlEndpoint::anonymous(endpoint));
-                let error = tokio::time::timeout(
+                let error = nuclei::time::timeout(
                     Duration::from_secs(10),
                     access.transact_idempotent(
                         IdempotentTransactionRetry::FiveAttempts,

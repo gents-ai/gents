@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use futures::future::BoxFuture;
+use nuclei::sync::watch;
 use serde::Serialize;
-use tokio::sync::watch;
 
 use super::request_queue::RequestQueue;
 

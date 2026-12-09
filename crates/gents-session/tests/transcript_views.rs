@@ -62,7 +62,7 @@ fn source(kind: Source, same: bool) -> OutputSource {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
     let db = gents_store::test_support::TestStore::start(
         "transcript-views",
@@ -70,14 +70,14 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
     )
     .await;
     let owner = ConfigAccess::local_as(db.node.clone(), db.node_identity.did().parse()?);
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("transcript-view-reader")
     })
-    .await?;
-    let stranger = tokio::task::spawn_blocking(|| {
+    .await;
+    let stranger = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("transcript-view-stranger")
     })
-    .await?;
+    .await;
     let reader_did = reader.did().parse()?;
     GrantSet::OperatorUser.grant(&owner, &reader_did).await?;
     GrantSet::OperatorUser

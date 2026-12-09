@@ -8,9 +8,9 @@ use anyhow::{bail, Context, Result};
 use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
 use gents_desktop_bridge::host::{local, ClientHost};
 use gents_store::client_journal::paths::DesktopPaths;
-use tokio::io::AsyncWriteExt;
-use tokio::process::{Child, Command};
-use tokio_util::sync::CancellationToken;
+use nuclei::io::AsyncWriteExt;
+use nuclei::process::{Child, Command};
+use nuclei::sync::CancellationToken;
 
 /// A private bootstrap has no attachment owner until the core reports ready.
 /// Dropping its parent must also dismiss an outstanding system authentication
@@ -53,22 +53,34 @@ fn prevent_startup_system_interaction(
         .transpose()
 }
 
-pub async fn serve(paths: DesktopPaths, editor_store: bool, interactive: bool) -> Result<()> {
+pub async fn serve(
+    paths: DesktopPaths,
+    editor_store: bool,
+    interactive: bool,
+    edge: edge::Edge,
+) -> Result<()> {
     let _system_interaction = prevent_startup_system_interaction(editor_store, interactive)?;
     let build = installation_build().await?;
     let provider = editor_store.then(|| {
         Arc::new(crate::editor_store::Provider::new(
             paths.root().to_owned(),
             interactive,
-            tokio::io::join(tokio::io::stdin(), tokio::io::stdout()),
+            gents_desktop_bridge::host::framing::JoinStream::new(
+                nuclei::io::stdin(),
+                nuclei::io::stdout(),
+            ),
         ))
     });
     let options = match &provider {
         Some(provider) => ClientRuntimeOptions {
             store_key_provider: Some(provider.clone()),
+            edge: Some(edge),
             ..Default::default()
         },
-        None => ClientRuntimeOptions::default(),
+        None => ClientRuntimeOptions {
+            edge: Some(edge),
+            ..Default::default()
+        },
     };
     let core = match ClientRuntime::start_with_paths_and_options(paths, options).await {
         Ok(core) => Arc::new(core),
@@ -96,15 +108,15 @@ pub async fn serve(paths: DesktopPaths, editor_store: bool, interactive: bool) -
     drop(provider);
     let stop = CancellationToken::new();
     let interrupt = stop.clone();
-    let signal = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
+    let signal = nuclei::spawn(async move {
+        if nuclei::signal::ctrl_c().await.is_ok() {
             interrupt.cancel();
         }
     });
     let host = Arc::new(ClientHost::for_installation(core, build));
     let result = listener.serve_until_idle(host.clone(), stop).await;
     signal.abort();
-    let _ = signal.await;
+    let _ = signal.join().await;
     // Only an installation whose store is released answers the retirement
     // that stopped it (Lean `ClientInstallation` `close`, then `acknowledge`).
     let closed = host.close_and_acknowledge_retirement().await;
@@ -117,10 +129,10 @@ pub async fn attach(paths: DesktopPaths, editor_store: bool, interactive: bool) 
     let _system_interaction = prevent_startup_system_interaction(editor_store, interactive)?;
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{signal, SignalKind};
+        use nuclei::signal::unix::{signal, SignalKind};
         let mut terminate = signal(SignalKind::terminate())?;
         let mut interrupt = signal(SignalKind::interrupt())?;
-        tokio::select! {
+        nuclei::select! {
             result = attach_inner(paths, editor_store, interactive) => result,
             _ = terminate.recv() => Ok(()),
             _ = interrupt.recv() => Ok(()),
@@ -139,10 +151,13 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
     crate::windows_stdio::prevent_inheritance()
         .context("keeping attachment pipes out of the shared client process")?;
     let mut bootstrap = editor_store.then(|| {
-        crate::editor_store::frames(tokio::io::join(tokio::io::stdin(), tokio::io::stdout()))
+        crate::editor_store::frames(gents_desktop_bridge::host::framing::JoinStream::new(
+            nuclei::io::stdin(),
+            nuclei::io::stdout(),
+        ))
     });
     let mut bootstrap_finished = false;
-    let connection = tokio::time::timeout(Duration::from_secs(90), async {
+    let connection = nuclei::time::timeout(Duration::from_secs(90), async {
         if matches!(inspect_installation(&paths).await?, Installation::Current) {
             let connection = local::connect(&paths).await?;
             if let Some(bootstrap) = &mut bootstrap {
@@ -196,7 +211,7 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
         #[cfg(unix)]
         command.as_std_mut().process_group(0);
         #[cfg(windows)]
-        command.creation_flags(
+        command.as_std_mut().creation_flags(
             windows_sys::Win32::System::Threading::CREATE_NO_WINDOW
                 | windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP,
         );
@@ -205,10 +220,11 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
             ready: !editor_store,
         };
         if let Some(bootstrap) = &mut bootstrap {
-            use futures::SinkExt;
             let input = child.process.stdin.take().context("missing private store input")?;
             let output = child.process.stdout.take().context("missing private store output")?;
-            let mut private = crate::editor_store::frames(tokio::io::join(output, input));
+            let mut private = crate::editor_store::frames(
+                gents_desktop_bridge::host::framing::JoinStream::new(output, input),
+            );
             loop {
                 let frame = crate::editor_store::receive(&mut private).await?;
                 let message: crate::editor_store::Message = serde_json::from_slice(&frame)
@@ -231,7 +247,7 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
             if let Some(status) = child.process.try_wait()? {
                 bail!("client host exited with {status}; inspect the Gents output for the startup error");
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            nuclei::time::sleep(Duration::from_millis(100)).await;
         }
     })
     .await
@@ -254,22 +270,22 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
         }
     };
     drop(bootstrap);
-    let (mut reader, mut writer) = tokio::io::split(connection);
+    let (mut reader, mut writer) = nuclei::io::split(connection);
     let input = async {
-        tokio::io::copy(&mut tokio::io::stdin(), &mut writer).await?;
+        nuclei::io::copy(&mut nuclei::io::stdin(), &mut writer).await?;
         writer.shutdown().await
     };
     let output = async {
-        tokio::io::copy(&mut reader, &mut tokio::io::stdout()).await?;
+        nuclei::io::copy(&mut reader, &mut nuclei::io::stdout()).await?;
         Result::<(), std::io::Error>::Ok(())
     };
     #[cfg(unix)]
     {
         // If editor stdin ends first, finish sending its bytes and drain the
         // host's final replies before returning.
-        tokio::pin!(input);
-        tokio::pin!(output);
-        tokio::select! {
+        let mut input = std::pin::pin!(input);
+        let mut output = std::pin::pin!(output);
+        nuclei::select! {
             result = &mut output => result?,
             result = &mut input => {
                 result?;
@@ -278,7 +294,7 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
         }
     }
     #[cfg(windows)]
-    tokio::select! {
+    nuclei::select! {
         result = input => result?,
         result = output => result?,
     }
@@ -293,14 +309,14 @@ enum Installation {
 }
 
 async fn installation_build() -> Result<String> {
-    tokio::task::spawn_blocking(|| {
+    nuclei::task::spawn_blocking(|| {
         let file = std::fs::File::open(std::env::current_exe()?)?;
         let mut hasher = blake3::Hasher::new();
         hasher.update_reader(file)?;
-        Ok(hasher.finalize().to_hex().to_string())
+        Ok::<_, anyhow::Error>(hasher.finalize().to_hex().to_string())
     })
     .await
-    .context("reading client installation build identity")?
+    .context("reading client installation build identity")
 }
 
 async fn inspect_installation(paths: &DesktopPaths) -> Result<Installation> {
@@ -312,14 +328,12 @@ async fn inspect_installation(paths: &DesktopPaths) -> Result<Installation> {
 
 async fn inspect_connection<S>(connection: S) -> Result<Installation>
 where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    S: nuclei::io::AsyncRead + nuclei::io::AsyncWrite + Unpin,
 {
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
+    use gents_desktop_bridge::host::framing::FrameStream;
     use gents_desktop_bridge::host::protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION};
-    let mut frames = tokio_util::codec::LengthDelimitedCodec::builder()
-        .max_frame_length(MAX_FRAME_BYTES)
-        .new_framed(connection);
+    let mut frames = FrameStream::new(connection, MAX_FRAME_BYTES);
     frames
         .send(Bytes::from(serde_json::to_vec(&serde_json::json!({
             "kind":"hello", "version":PROTOCOL_VERSION
@@ -367,11 +381,9 @@ where
 
 async fn retire_installation(paths: &DesktopPaths, expected: &str) -> Result<()> {
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
+    use gents_desktop_bridge::host::framing::FrameStream;
     use gents_desktop_bridge::host::protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION};
-    let mut frames = tokio_util::codec::LengthDelimitedCodec::builder()
-        .max_frame_length(MAX_FRAME_BYTES)
-        .new_framed(local::connect(paths).await?);
+    let mut frames = FrameStream::new(local::connect(paths).await?, MAX_FRAME_BYTES);
     frames
         .send(Bytes::from(serde_json::to_vec(&serde_json::json!({
             "kind":"hello", "version":PROTOCOL_VERSION
@@ -410,12 +422,11 @@ async fn retire_installation(paths: &DesktopPaths, expected: &str) -> Result<()>
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
+    use gents_desktop_bridge::host::framing::FrameStream;
     use gents_desktop_bridge::host::protocol::{ClientCommand, MAX_FRAME_BYTES, PROTOCOL_VERSION};
     use serde_json::{json, Value};
-    use tokio_util::codec::LengthDelimitedCodec;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_running_handshake_distinguishes_current_embedded_legacy_and_outdated_hosts() {
         for (metadata, usable) in [
             (
@@ -436,7 +447,7 @@ mod tests {
                 false,
             ),
         ] {
-            let (client, server) = tokio::io::duplex(64 * 1024);
+            let (client, server) = nuclei::io::duplex(64 * 1024);
             let mut commands = ClientCommand::NAMES.to_vec();
             if metadata["installationBuild"] == "different-incompatible-build" {
                 commands.retain(|name| *name != ClientCommand::NAMES[0]);
@@ -448,9 +459,7 @@ mod tests {
                 .unwrap()
                 .extend(metadata.as_object().unwrap().clone());
             let serve = async {
-                let mut server = LengthDelimitedCodec::builder()
-                    .max_frame_length(MAX_FRAME_BYTES)
-                    .new_framed(server);
+                let mut server = FrameStream::new(server, MAX_FRAME_BYTES);
                 let request: Value =
                     serde_json::from_slice(&server.next().await.unwrap().unwrap()).unwrap();
                 assert_eq!(
@@ -462,7 +471,7 @@ mod tests {
                     .await
                     .unwrap();
             };
-            let (observed, ()) = tokio::join!(inspect_connection(client), serve);
+            let (observed, ()) = nuclei::join!(inspect_connection(client), serve);
             assert_eq!(
                 matches!(observed.unwrap(), Installation::Current),
                 usable,
@@ -471,14 +480,12 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn missing_or_invalid_initialization_does_not_claim_a_known_outdated_host() {
         for reply in [None, Some(json!({ "kind": "updated", "sequence": 1 }))] {
-            let (client, server) = tokio::io::duplex(64 * 1024);
+            let (client, server) = nuclei::io::duplex(64 * 1024);
             let serve = async {
-                let mut server = LengthDelimitedCodec::builder()
-                    .max_frame_length(MAX_FRAME_BYTES)
-                    .new_framed(server);
+                let mut server = FrameStream::new(server, MAX_FRAME_BYTES);
                 server.next().await.unwrap().unwrap();
                 if let Some(reply) = reply {
                     server
@@ -487,7 +494,7 @@ mod tests {
                         .unwrap();
                 }
             };
-            let (observed, ()) = tokio::join!(inspect_connection(client), serve);
+            let (observed, ()) = nuclei::join!(inspect_connection(client), serve);
             assert!(
                 observed.is_err(),
                 "an unidentified host must not be selected for retirement"

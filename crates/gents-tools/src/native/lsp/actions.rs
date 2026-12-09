@@ -327,7 +327,7 @@ async fn workspace_action(
     client: &LspClient,
     action: LspAction,
     req: &ActionRequest,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    cancel: Option<&nuclei::sync::CancellationToken>,
 ) -> Result<String, ToolError> {
     match action {
         LspAction::Symbols => {
@@ -377,7 +377,7 @@ async fn raw_request(
     context: &ToolContext,
     client: &LspClient,
     req: &ActionRequest,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    cancel: Option<&nuclei::sync::CancellationToken>,
 ) -> Result<String, ToolError> {
     let method = req
         .query

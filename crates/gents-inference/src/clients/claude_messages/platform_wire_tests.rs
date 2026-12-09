@@ -162,7 +162,7 @@ fn assert_platform_request(wire: &Wire, route: &ClaudeRoute, path: &str) {
     assert!(!body.contains("cch=00000"), "{body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_gateway_sends_a_bearer_jwt_without_a_client_request_id() {
     let _guard = lock_fixtures_for_test().await;
     let (_server, wire, route) = exchange(BackendProviderKind::ClaudeGateway, "", None).await;
@@ -177,7 +177,7 @@ async fn a_gateway_sends_a_bearer_jwt_without_a_client_request_id() {
     assert!(body.contains("cc_gateway=env;"), "{body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_signed_in_gateway_marks_its_attribution_from_the_jwt_it_sends() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![reply("200 OK", sse_body())]).await;
@@ -219,7 +219,7 @@ async fn a_signed_in_gateway_marks_its_attribution_from_the_jwt_it_sends() {
     assert!(body.contains("cc_gateway=1;"), "{body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn foundry_sends_an_api_key_under_its_anthropic_base() {
     let _guard = lock_fixtures_for_test().await;
     let foundry = settings(|s| s.resource = Some("my-resource".into()));
@@ -237,7 +237,7 @@ async fn foundry_sends_an_api_key_under_its_anthropic_base() {
     assert!(betas.contains("web-search"), "{betas}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn foundry_sends_a_static_token_as_a_bearer_when_the_backend_says_so() {
     let _guard = lock_fixtures_for_test().await;
     let foundry = settings(|s| {
@@ -259,7 +259,7 @@ async fn foundry_sends_a_static_token_as_a_bearer_when_the_backend_says_so() {
     assert_eq!(names(&wire), expected_names(&["Authorization"]));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claude_platform_on_aws_sends_the_key_and_the_workspace() {
     let _guard = lock_fixtures_for_test().await;
     let aws = settings(|s| {
@@ -280,7 +280,7 @@ async fn claude_platform_on_aws_sends_the_key_and_the_workspace() {
     assert!(betas.contains("prompt-caching-scope"), "{betas}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claude_platform_on_aws_sends_a_client_request_id_only_on_its_default_url() {
     let _guard = lock_fixtures_for_test().await;
     let aws = settings(|s| {
@@ -340,7 +340,7 @@ async fn claude_platform_on_aws_sends_a_client_request_id_only_on_its_default_ur
     assert!(!other.client_request_id_header);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mantle_sends_the_bearer_token_under_its_anthropic_base() {
     let _guard = lock_fixtures_for_test().await;
     let mantle = settings(|s| s.region = Some("us-east-1".into()));
@@ -363,7 +363,7 @@ async fn mantle_sends_the_bearer_token_under_its_anthropic_base() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_rejected_credential_is_reported_without_a_second_send() {
     let _guard = lock_fixtures_for_test().await;
     let server = Server::start(vec![
@@ -448,7 +448,7 @@ fn a_platform_account_has_no_account_uuid_and_a_device_id_per_node_and_backend()
     assert!(!a.subscriber && !a.api_key);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_scripted_backend_answers_the_messages_client() {
     use crate::test_support::scripted_backend::{ScriptedBackend, StreamScript};
     let _guard = lock_fixtures_for_test().await;

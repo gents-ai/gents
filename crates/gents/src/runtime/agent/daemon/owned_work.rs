@@ -94,8 +94,8 @@ where
         lifecycle: &mut RequestLifecycle,
         stream_writer: &DefraStreamWriter,
         request: &AgentRequest,
-        shutdown: tokio::sync::watch::Receiver<bool>,
-        interrupt_rx: tokio::sync::watch::Receiver<
+        shutdown: nuclei::sync::watch::Receiver<bool>,
+        interrupt_rx: nuclei::sync::watch::Receiver<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >,
         hook_record: Option<&gents_toolcalls::call::task_hooks::TaskHookRecordHandle>,

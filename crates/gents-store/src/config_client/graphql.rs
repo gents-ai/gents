@@ -16,17 +16,18 @@ type Result<T, E = ConfigClientError> = std::result::Result<T, E>;
 /// (`tla/CommitResponseWait.tla`, `ClientWindow`). Keepalive probes end a
 /// connection whose host is gone (`NoKeepalive`); a live server that stops
 /// answering holds the request until the server bounds it (`Wedged`).
-pub(super) async fn http_client() -> Result<&'static reqwest::Client> {
-    static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
+pub(super) async fn http_client() -> Result<&'static net::http::Client> {
+    static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
     CLIENT
         .get_or_try_init(|| async {
-            tokio::task::spawn_blocking(|| {
+            nuclei::task::spawn_blocking(|| {
                 gents_protocol::graphql::store_http_client_builder()
-                    .build()
-                    .map_err(ConfigClientError::HttpClientBuild)
+                    .and_then(net::http::ClientBuilder::build)
+                    .map_err(|source| ConfigClientError::HttpClientBuild(Box::new(source)))
             })
+            .join()
             .await
-            .map_err(ConfigClientError::HttpClientJoin)?
+            .map_err(|error| ConfigClientError::HttpClientJoin(error.to_string()))?
         })
         .await
 }
@@ -94,17 +95,17 @@ async fn auto_commit_once(
 
 async fn answer_mutation(
     endpoint: &GraphqlEndpoint,
-    response: std::result::Result<reqwest::Response, reqwest::Error>,
+    response: std::result::Result<net::http::Response, net::Error>,
 ) -> Result<Value> {
     let response = response
         .map_err(|source| ConfigClientError::PostMutation {
             endpoint: endpoint.to_string(),
-            source,
+            source: Box::new(source),
         })?
         .error_for_status()
         .map_err(|source| ConfigClientError::ReadMutationResponse {
             endpoint: endpoint.to_string(),
-            source,
+            source: Box::new(source),
         })?;
     let value: Value =
         response
@@ -112,7 +113,7 @@ async fn answer_mutation(
             .await
             .map_err(|source| ConfigClientError::DecodeMutationResponse {
                 endpoint: endpoint.to_string(),
-                source,
+                source: Box::new(source),
             })?;
     if graphql_response_has_errors(&value) {
         return Err(gents_protocol::database_error::GraphqlFailure::new(
@@ -134,7 +135,7 @@ pub(super) async fn query_with_options(
     let (answered, presented) = query_once(endpoint, query, variables, options).await;
     let refused = match &answered {
         Err(ConfigClientError::Protocol(error)) => {
-            error.transport_error().and_then(reqwest::Error::status)
+            error.transport_error().and_then(net::Error::status)
         }
         _ => None,
     };
@@ -188,7 +189,7 @@ async fn send_query(
 pub(super) async fn txn_begin(
     endpoint: &GraphqlEndpoint,
     read_only: bool,
-) -> Result<(reqwest::Client, String, u64)> {
+) -> Result<(net::http::Client, String, u64)> {
     let client = http_client().await?.clone();
     let path = format!("{}/tx", graphql_api_base(endpoint.url())?);
     let url = if read_only {
@@ -201,7 +202,7 @@ pub(super) async fn txn_begin(
         .await?
         .map_err(|source| ConfigClientError::PostTxBegin {
             endpoint: endpoint.to_string(),
-            source,
+            source: Box::new(source),
         })?;
     let status = response.status();
     let fence_epoch = response
@@ -213,7 +214,7 @@ pub(super) async fn txn_begin(
     let bytes = response
         .bytes()
         .await
-        .map_err(ConfigClientError::ReadTxBegin)?;
+        .map_err(|source| ConfigClientError::ReadTxBegin(Box::new(source)))?;
     if !status.is_success() {
         if let Some(source) = storage_full_response(&bytes) {
             return Err(ConfigClientError::TxBeginStorageFull {
@@ -244,7 +245,7 @@ pub(super) async fn txn_begin(
 pub(super) async fn txn_execute(
     endpoint: &GraphqlEndpoint,
     id: &str,
-    client: &reqwest::Client,
+    client: &net::http::Client,
     query: &str,
     variables: &Value,
 ) -> Result<Value> {
@@ -255,12 +256,12 @@ pub(super) async fn txn_execute(
         .await
         .map_err(|source| ConfigClientError::PostTxGraphql {
             endpoint: endpoint.to_string(),
-            source,
+            source: Box::new(source),
         })?
         .error_for_status()
         .map_err(|source| ConfigClientError::ReadTxGraphql {
             endpoint: endpoint.to_string(),
-            source,
+            source: Box::new(source),
         })?;
     let value: Value =
         response
@@ -268,7 +269,7 @@ pub(super) async fn txn_execute(
             .await
             .map_err(|source| ConfigClientError::DecodeTxGraphql {
                 endpoint: endpoint.to_string(),
-                source,
+                source: Box::new(source),
             })?;
     validate_txn_response(value)
 }
@@ -301,7 +302,7 @@ pub(super) enum TxnCommitError {
 pub(super) async fn txn_commit(
     endpoint: &GraphqlEndpoint,
     id: &str,
-    client: &reqwest::Client,
+    client: &net::http::Client,
 ) -> std::result::Result<(), TxnCommitError> {
     let api_base = graphql_api_base(endpoint.url()).map_err(TxnCommitError::CleanupRequired)?;
     let response = endpoint
@@ -313,12 +314,12 @@ pub(super) async fn txn_commit(
         .map_err(|source| {
             TxnCommitError::CleanupRequired(ConfigClientError::PostTxCommit {
                 endpoint: endpoint.to_string(),
-                source,
+                source: Box::new(source),
             })
         })?;
     let status = response.status();
     let bytes = response.bytes().await.map_err(|source| {
-        TxnCommitError::TransactionConsumed(ConfigClientError::ReadTxCommit(source))
+        TxnCommitError::TransactionConsumed(ConfigClientError::ReadTxCommit(Box::new(source)))
     })?;
     if status.is_success() {
         return Ok(());
@@ -334,12 +335,12 @@ pub(super) async fn txn_commit(
             },
         ));
     }
-    if status == reqwest::StatusCode::CONFLICT && is_confirmed_commit_conflict(&bytes) {
+    if status == net::http::StatusCode::CONFLICT && is_confirmed_commit_conflict(&bytes) {
         return Err(TxnCommitError::ConfirmedConflict(
             retry::transaction_conflict(ConflictSource::HttpStatusTextFallback),
         ));
     }
-    if status == reqwest::StatusCode::CONFLICT && retry::is_transaction_conflict_text(&body) {
+    if status == net::http::StatusCode::CONFLICT && retry::is_transaction_conflict_text(&body) {
         return Err(TxnCommitError::TransactionConsumed(
             retry::transaction_conflict(ConflictSource::HttpStatusTextFallback),
         ));
@@ -368,7 +369,7 @@ fn is_confirmed_commit_conflict(bytes: &[u8]) -> bool {
 pub(super) async fn txn_discard(
     endpoint: &GraphqlEndpoint,
     id: &str,
-    client: &reqwest::Client,
+    client: &net::http::Client,
 ) -> Result<()> {
     let response = endpoint
         .authorize_runtime(client.delete(format!("{}/tx/{id}", graphql_api_base(endpoint.url())?)))
@@ -377,13 +378,13 @@ pub(super) async fn txn_discard(
         .await
         .map_err(|source| ConfigClientError::PostTxDiscard {
             endpoint: endpoint.to_string(),
-            source,
+            source: Box::new(source),
         })?;
     let status = response.status();
     let bytes = response
         .bytes()
         .await
-        .map_err(ConfigClientError::ReadTxDiscard)?;
+        .map_err(|source| ConfigClientError::ReadTxDiscard(Box::new(source)))?;
     if !status.is_success() {
         return Err(ConfigClientError::TxDiscardStatus {
             status,
@@ -472,7 +473,7 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn transaction_http_preserves_variables_and_transaction_header() {
         use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
         let expected =
@@ -496,11 +497,8 @@ mod tests {
                     ),
                 )
                 .with_state(expected.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/graphql", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
+        let (address, server) = crate::test_support::spawn_test_router(app).await;
+        let endpoint = format!("http://{address}/graphql");
         let client = http_client().await.unwrap().clone();
         let result = txn_execute(
             &GraphqlEndpoint::anonymous(endpoint),
@@ -519,7 +517,7 @@ mod tests {
     /// bearer is reused only until half its lifetime has passed. With
     /// 2-second bearers, the statement sent 1.1 s after the begin carries a
     /// newer one.
-    #[tokio::test]
+    #[nuclei::test]
     async fn http_transaction_renews_a_half_spent_bearer() {
         use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
         use base64::Engine as _;
@@ -558,9 +556,8 @@ mod tests {
                 }),
             )
             .with_state(Arc::clone(&seen));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (address, server) = crate::test_support::spawn_test_router(app).await;
+        let endpoint = format!("http://{address}/api/v0/graphql");
 
         let key = tempfile::tempdir().unwrap();
         let identity =
@@ -576,7 +573,7 @@ mod tests {
         )
         .transact_write("test.per_request_bearer", |txn| {
             Box::pin(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+                nuclei::time::sleep(std::time::Duration::from_millis(1100)).await;
                 txn.execute("mutation { create_X(input: {}) { _docID } }")
                     .await
             })
@@ -606,7 +603,7 @@ mod tests {
         assert!(issued_at(&seen[2].1) >= issued_at(&seen[1].1), "{seen:?}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn readonly_transaction_sends_defradb_read_only_begin_flag() {
         use axum::{extract::State, http::Uri, routing::post, Json, Router};
         use std::sync::{Arc, Mutex};
@@ -631,9 +628,8 @@ mod tests {
             )
             .route("/api/v0/tx/{id}", post(|| async { "" }))
             .with_state(Arc::clone(&begins));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (address, server) = crate::test_support::spawn_test_router(app).await;
+        let endpoint = format!("http://{address}/api/v0/graphql");
 
         let result = super::super::ConfigAccess::graphql(endpoint.clone())
             .transact_readonly("test.http_readonly", |txn| {
@@ -664,40 +660,57 @@ mod tests {
     /// up the clock is paused, and a paused clock jumps to the next timer
     /// whenever both sides wait, so a client timer of any length would fire
     /// before the server's hour.
-    #[tokio::test]
-    async fn a_commit_the_server_answers_late_is_confirmed() {
+    #[test]
+    fn a_commit_the_server_answers_late_is_confirmed() {
         use axum::{
             routing::{get, post},
             Router,
         };
 
-        let app = Router::new()
-            .route("/api/v0/version", get(|| async { "" }))
-            .route(
-                "/api/v0/tx/{id}",
-                post(|| async {
-                    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-                    ""
-                }),
-            );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = http_client().await.unwrap().clone();
-        let version = endpoint.replace("/graphql", "/version");
-        client.get(version).send().await.unwrap();
-        tokio::time::pause();
-        let started = tokio::time::Instant::now();
-        let result = txn_commit(&GraphqlEndpoint::anonymous(endpoint), "17", &client).await;
-        server.abort();
-        if let Err(
-            TxnCommitError::CleanupRequired(error)
-            | TxnCommitError::TransactionConsumed(error)
-            | TxnCommitError::ConfirmedConflict(error),
-        ) = result
-        {
-            panic!("the server's commit is confirmed: {error:?}");
-        }
-        assert!(started.elapsed() >= std::time::Duration::from_secs(3600));
+        crate::test_support::paused_edge(|edge| async move {
+            let app = Router::new()
+                .route("/api/v0/version", get(|| async { "" }))
+                .route(
+                    "/api/v0/tx/{id}",
+                    post(|| async {
+                        nuclei::time::sleep(std::time::Duration::from_secs(3600)).await;
+                        ""
+                    }),
+                );
+            let (listener, address) = crate::http_server::bind_loopback()
+                .await
+                .expect("bind loopback test router");
+            let server_edge = edge.clone();
+            let server = nuclei::spawn(async move {
+                let _ = crate::http_server::serve_router_on(listener, app, server_edge).await;
+            });
+            let endpoint = format!("http://{address}/api/v0/graphql");
+            let client = gents_protocol::graphql::store_http_client_builder_on(edge)
+                .build()
+                .expect("build store HTTP client on paused edge");
+            let version = endpoint.replace("/graphql", "/version");
+            // Close the probe connection so hyper's pool idle reaper (which
+            // compares against std::time::Instant::now()) does not spin while
+            // the paused nuclei clock jumps forward for the hour-long commit.
+            client
+                .get(version)
+                .header(net::http::header::CONNECTION, "close")
+                .send()
+                .await
+                .unwrap();
+            let started = nuclei::time::Instant::now();
+            let result = txn_commit(&GraphqlEndpoint::anonymous(endpoint), "17", &client).await;
+            server.abort();
+            let _ = server.join().await;
+            if let Err(
+                TxnCommitError::CleanupRequired(error)
+                | TxnCommitError::TransactionConsumed(error)
+                | TxnCommitError::ConfirmedConflict(error),
+            ) = result
+            {
+                panic!("the server's commit is confirmed: {error:?}");
+            }
+            assert!(started.elapsed() >= std::time::Duration::from_secs(3600));
+        });
     }
 }

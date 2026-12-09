@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::fixtures::*;
 use super::*;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 #[cfg(unix)]
 #[path = "tests/background_shutdown.rs"]
@@ -43,7 +43,7 @@ mod r4c_list_background_tools;
 #[cfg(all(test, unix))]
 pub(crate) mod process_records;
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_output_snapshot_reads_full_retained_window_without_widening_model_budget() {
     let node_db = gents_store::test_support::TestStore::start(
         "client-output-snapshot-reads-full-retain",
@@ -163,7 +163,7 @@ async fn client_output_snapshot_reads_full_retained_window_without_widening_mode
     assert_eq!(snapshot["has_more"], false);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_tool_interception_defaults_deny_and_create_depends_on_base_capability() {
     let node_db = gents_store::test_support::TestStore::start(
         "goal-tool-interception-defaults-deny-and",
@@ -214,7 +214,7 @@ fn hook_counters_for_test() -> HookCounters {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn request_lineage_preserves_previous_binding_when_request_is_missing() {
     let node_db = gents_store::test_support::TestStore::start(
         "request-lineage-preserves-previous-bindi",
@@ -251,7 +251,7 @@ async fn request_lineage_preserves_previous_binding_when_request_is_missing() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn active_request_binding_rejects_a_half_bound_pair() {
     let node_db = gents_store::test_support::TestStore::start(
         "active-request-binding-rejects-a-half-bo",
@@ -303,7 +303,7 @@ fn hook_persistence_failure_decisions_follow_the_lean_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_persistence_mutation_results_follow_the_lean_model() {
     let node_db = gents_store::test_support::TestStore::start(
         "generated-storage-observation-cases-matc",
@@ -337,7 +337,7 @@ async fn hook_persistence_mutation_results_follow_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_tool_lost_terminal_compare_replays_the_durable_winner() {
     let node_db = gents_store::test_support::TestStore::start(
         "control-tool-lost-terminal-compare-repla",
@@ -435,7 +435,7 @@ async fn control_tool_lost_terminal_compare_replays_the_durable_winner() {
     assert_eq!(presentation.result.as_deref(), Some("durable winner"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_attaches_active_request_deadline_to_tool_call_lifecycle() {
     let node_db = gents_store::test_support::TestStore::start(
         "hook-attaches-active-request-deadline-to",
@@ -489,7 +489,7 @@ async fn hook_attaches_active_request_deadline_to_tool_call_lifecycle() {
     assert!(observed_deadline > chrono::Utc::now());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claimed_authored_input_persists_context_once_before_prompt() {
     let node_db = gents_store::test_support::TestStore::start(
         "claimed-authored-input-persists-context-",
@@ -527,7 +527,7 @@ async fn claimed_authored_input_persists_context_once_before_prompt() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn context_and_prompt_deduped_across_retry_attempts() {
     let node_db = gents_store::test_support::TestStore::start(
         "context-and-prompt-deduped-across-retry-",
@@ -599,7 +599,7 @@ async fn context_and_prompt_deduped_across_retry_attempts() {
         .all(|row| row["request_doc_id"] == request_doc_id));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn steering_input_is_published_once_when_claimed_owner_runs() {
     let node_db = gents_store::test_support::TestStore::start(
         "steering-input-is-published-once-when-cl",
@@ -646,7 +646,7 @@ async fn steering_input_is_published_once_when_claimed_owner_runs() {
     assert_eq!(history, vec![prompt]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_maps_managed_timeout_result_to_timed_out_lifecycle() {
     let node_db = gents_store::test_support::TestStore::start(
         "hook-maps-managed-timeout-result-to-time",
@@ -705,7 +705,7 @@ async fn hook_maps_managed_timeout_result_to_timed_out_lifecycle() {
         .is_some_and(|result| result.contains("deadline exceeded")));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_maps_unknown_tool_dispatch_to_failed_lifecycle() {
     let node_db = gents_store::test_support::TestStore::start(
         "hook-maps-unknown-tool-dispatch-to-faile",
@@ -771,7 +771,7 @@ async fn hook_maps_unknown_tool_dispatch_to_failed_lifecycle() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_persists_exact_canonical_output_stream_without_legacy_spill_rows() {
     let node_db = gents_store::test_support::TestStore::start(
         "hook-persists-exact-canonical-output-str",
@@ -827,7 +827,7 @@ async fn hook_persists_exact_canonical_output_stream_without_legacy_spill_rows()
     assert_eq!(persisted_result, full_output);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_interrupts_cancel_only_their_own_calls_as_the_lean_model_says() {
     use gents_lean_vocab::families::hook_interrupt_scope::Interrupted;
 
@@ -898,7 +898,7 @@ async fn hook_interrupts_cancel_only_their_own_calls_as_the_lean_model_says() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[cfg(unix)]
 async fn interruption_leaves_background_workers_running() {
     use std::time::Duration;
@@ -939,10 +939,11 @@ async fn interruption_leaves_background_workers_running() {
             reservations.push(reservation);
         } else {
             let signalled = token.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 signalled.cancelled().await;
                 drop(reservation);
-            });
+            })
+            .detach();
         }
         tokens.push(token);
     }
@@ -975,10 +976,10 @@ async fn interruption_leaves_background_workers_running() {
     let process_name = format!("background-parent-cascade-{}", uuid::Uuid::new_v4());
     let name = process_name.clone();
     let token = tokens[0].clone();
-    let process_started = Arc::new(tokio::sync::Notify::new());
+    let process_started = Arc::new(nuclei::sync::Notify::new());
     let started_notify = process_started.clone();
     let started = process_started.notified();
-    let worker = tokio::spawn(async move {
+    let worker = nuclei::spawn(async move {
         gents_session::exec::run_managed_exec(gents_session::exec::ManagedExecRequest {
             argv: vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()],
             cwd: std::env::temp_dir(),
@@ -998,7 +999,7 @@ async fn interruption_leaves_background_workers_running() {
         })
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    nuclei::time::timeout(Duration::from_secs(5), started)
         .await
         .unwrap();
     assert_eq!(hook.cancel_in_flight_tool_calls().await.unwrap(), 0);
@@ -1019,9 +1020,8 @@ async fn interruption_leaves_background_workers_running() {
     );
     tokens[0].cancel();
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(5), worker)
+        nuclei::time::timeout(Duration::from_secs(5), worker)
             .await
-            .unwrap()
             .unwrap(),
         gents_session::exec::ManagedExecOutcome::Cancelled { .. }
     ));
@@ -1045,7 +1045,7 @@ fn generated_interrupt_dispositions_follow_the_lean_model() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_interrupt_dispositions_drive_in_flight_interrupt() {
     use gents_protocol::tool_call::AwaitMode;
     let node_db = gents_store::test_support::TestStore::start(
@@ -1090,7 +1090,7 @@ async fn generated_interrupt_dispositions_drive_in_flight_interrupt() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_cancels_native_tools_and_keeps_children_running() {
     let node_db = gents_store::test_support::TestStore::start(
         "interrupt-cancels-native-tools-and-keeps",
@@ -1219,7 +1219,7 @@ async fn interrupt_cancels_native_tools_and_keeps_children_running() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_can_fail_live_tool_call_without_conflating_timeout_or_cancel() {
     let node_db = gents_store::test_support::TestStore::start(
         "hook-can-fail-live-tool-call-without-con",
@@ -1270,7 +1270,7 @@ async fn hook_can_fail_live_tool_call_without_conflating_timeout_or_cancel() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn streaming_turn_persists_full_assistant_history_in_sequence() {
     let node_db = gents_store::test_support::TestStore::start(
         "streaming-turn-persists-full-assistant-h",
@@ -1393,7 +1393,7 @@ async fn streaming_turn_persists_full_assistant_history_in_sequence() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn assistant_turn_materializes_durable_reasoning_into_agent_message() {
     let node_db = gents_store::test_support::TestStore::start(
         "assistant-turn-materializes-durable-reas",
@@ -1443,7 +1443,7 @@ async fn assistant_turn_materializes_durable_reasoning_into_agent_message() {
     )));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_file_result_persists_raw_output() {
     let node_db = gents_store::test_support::TestStore::start(
         "read-file-result-persists-raw-output",
@@ -1515,7 +1515,7 @@ async fn read_file_result_persists_raw_output() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owned_tool_result_materializes_one_transcript_row() {
     let node_db = gents_store::test_support::TestStore::start(
         "owned-tool-result-materializes-one-trans",
@@ -1646,7 +1646,7 @@ async fn owned_tool_result_materializes_one_transcript_row() {
     assert_eq!(hook_history(&hook, &session_id).await.unwrap().len(), 3);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_result_message_dedupe_preserves_distinct_result_ids() {
     let node_db = gents_store::test_support::TestStore::start(
         "tool-result-message-dedupe-preserves-dis",
@@ -1708,7 +1708,7 @@ async fn tool_result_message_dedupe_preserves_distinct_result_ids() {
     assert_eq!(tool_results, vec!["result-1", "result-2"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_tool_turns_keep_results_bound_to_their_assistant_headers() {
     let node_db = gents_store::test_support::TestStore::start(
         "accepted-tool-turns-keep-results-bound-t",
@@ -1791,7 +1791,7 @@ async fn accepted_tool_turns_keep_results_bound_to_their_assistant_headers() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remote_presentations_persist_the_same_selected_identity() {
     use gents_documents::{RemoteServiceTools, RemoteToolStyle, RemoteTools};
     let node_db = gents_store::test_support::TestStore::start(
@@ -1932,7 +1932,7 @@ fn background_registry_reservations_follow_the_lean_registry_model() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_execution_completion_wait_is_missed_event_safe() {
     let registry = BackgroundExecutionRegistry::default();
     let reservation = registry
@@ -1945,19 +1945,18 @@ async fn background_execution_completion_wait_is_missed_event_safe() {
     reservation.disarm();
 
     let waiter_registry = registry.clone();
-    let waiter = tokio::spawn(async move {
+    let waiter = nuclei::spawn(async move {
         waiter_registry.wait_for_completion("tool-waited").await;
     });
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
     assert!(!waiter.is_finished());
 
     registry.remove("tool-waited").await;
-    tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+    nuclei::time::timeout(std::time::Duration::from_secs(1), waiter)
         .await
-        .expect("completion waiter should observe registry removal")
-        .expect("completion waiter task should not panic");
+        .expect("completion waiter should observe registry removal");
 
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(1),
         registry.wait_for_completion("tool-waited"),
     )
@@ -1965,7 +1964,7 @@ async fn background_execution_completion_wait_is_missed_event_safe() {
     .expect("waiting after registry removal should return immediately");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_execution_completion_wait_observes_task_abort_guard_drop() {
     let registry = BackgroundExecutionRegistry::default();
     let reservation = registry
@@ -1975,16 +1974,19 @@ async fn background_execution_completion_wait_observes_task_abort_guard_drop() {
             CancellationToken::new(),
         )
         .unwrap();
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         let _reservation = reservation;
         std::future::pending::<()>().await;
     });
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
 
     task.abort();
-    let error = task.await.expect_err("aborted task should not complete");
+    let error = task
+        .join()
+        .await
+        .expect_err("aborted task should not complete");
     assert!(error.is_cancelled());
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(1),
         registry.wait_for_completion("tool-aborted"),
     )
@@ -1992,7 +1994,7 @@ async fn background_execution_completion_wait_observes_task_abort_guard_drop() {
     .expect("task-owned reservation should release on abort");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn forged_lifecycle_sentinel_in_tool_output_persists_as_completed() {
     let node_db = gents_store::test_support::TestStore::start(
         "forged-lifecycle-sentinel-in-tool-output",
@@ -2061,7 +2063,7 @@ async fn forged_lifecycle_sentinel_in_tool_output_persists_as_completed() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trusted_reported_failure_persists_typed_state_and_model_facing_text() {
     let node_db = gents_store::test_support::TestStore::start(
         "trusted-reported-failure-persists-typed-",
@@ -2124,7 +2126,7 @@ async fn trusted_reported_failure_persists_typed_state_and_model_facing_text() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelled_tool_result_persists_cancelled_lifecycle_with_interrupt_cause() {
     let node_db = gents_store::test_support::TestStore::start(
         "cancelled-tool-result-persists-cancelled",
@@ -2191,7 +2193,7 @@ async fn cancelled_tool_result_persists_cancelled_lifecycle_with_interrupt_cause
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn real_bash_policy_denial_persists_typed_class_and_payload() {
     let node_db = gents_store::test_support::TestStore::start(
         "real-bash-policy-denial-persists-typed-c",
@@ -2279,7 +2281,7 @@ async fn real_bash_policy_denial_persists_typed_class_and_payload() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_child_requires_durable_completion_even_when_hook_is_fail_open() {
     use gents_loop::SessionHook;
 
@@ -2351,7 +2353,7 @@ async fn plugin_child_requires_durable_completion_even_when_hook_is_fail_open() 
     assert!(!hook.effect_lifecycles.lock().await.contains_key(&child));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_child_timeout_is_child_terminal_and_parent_completes() {
     use gents_loop::SessionHook;
 
@@ -2442,7 +2444,7 @@ async fn plugin_child_timeout_is_child_terminal_and_parent_completes() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_child_naming_a_job_tool_reaches_its_owner() {
     use gents_loop::SessionHook;
 
@@ -2517,7 +2519,7 @@ async fn plugin_child_naming_a_job_tool_reaches_its_owner() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_background_process_identity_cases_cancel_only_the_physical_invocation() {
     for case in gents_lean_vocab::families::native_refinement_process_identity::cases() {
         let input = &case.input;
@@ -2534,11 +2536,11 @@ async fn generated_background_process_identity_cases_cancel_only_the_physical_in
         let sibling_reservation = registry
             .reserve(owned_id.into(), sibling_doc.clone(), sibling.clone())
             .unwrap();
-        let worker = tokio::spawn({
+        let worker = nuclei::spawn({
             let token = token.clone();
             let release = release.clone();
             async move {
-                tokio::select! {
+                nuclei::select! {
                     _ = token.cancelled() => {}
                     _ = release.cancelled() => {}
                 }
@@ -2559,14 +2561,14 @@ async fn generated_background_process_identity_cases_cancel_only_the_physical_in
             "a repeated provider call ID must not alias its sibling: {input:?}"
         );
         release.cancel();
-        worker.await.unwrap();
+        worker.await;
         assert_eq!(registry.active_tool_call_doc_ids(), vec![sibling_doc]);
         drop(sibling_reservation);
         case.check(cancelled);
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owned_input_handoff_publishes_context_and_prompt_once_before_provider_output() {
     use gents_loop::loop_stream::LoopStreamItem;
     use gents_loop::stream_processor::StreamProcessor;
@@ -2605,7 +2607,7 @@ async fn owned_input_handoff_publishes_context_and_prompt_once_before_provider_o
                     prompt: prompt.clone(),
                     folded: Vec::new(),
                     include_time: false,
-                    reply: tokio::sync::oneshot::channel().0,
+                    reply: nuclei::sync::oneshot::channel().0,
                 }))
                 .await
                 .unwrap();
@@ -2647,7 +2649,7 @@ async fn owned_input_handoff_publishes_context_and_prompt_once_before_provider_o
     drop(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn deferred_write_doc_id_constraints_surface_tool_failure_without_terminating_hook() {
     use crate::call::lifecycle::delivery::PluginToolWrites;
     use gents_loop::live_output::DeferredToolWrites;

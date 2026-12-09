@@ -73,7 +73,7 @@ async fn replay(trace: Trace) {
         match step.action.as_str() {
             "Receive" => {
                 received += 1;
-                tokio::time::timeout(STALL_CEILING, receipts.wait_for(|count| *count >= received))
+                nuclei::time::timeout(STALL_CEILING, receipts.wait_for(|count| *count >= received))
                     .await
                     .expect("provider receipt stalled")
                     .unwrap();
@@ -145,7 +145,7 @@ async fn replay(trace: Trace) {
     backend.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn received_chunks_survive_the_terminal_drain() {
     for json in [
         include_str!("../../proofs/tla/generated/traces/MCInterruptPartialOutputNoDrainFlush.json"),

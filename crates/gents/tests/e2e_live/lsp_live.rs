@@ -41,10 +41,10 @@ fn lsp_config() -> String {
     serde_json::to_string(&config).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn lsp_live_model_uses_rust_analyzer() {
     let target = live_target().await;
-    let config = tokio::task::spawn_blocking(|| {
+    let config = nuclei::task::spawn_blocking(|| {
         let version = std::process::Command::new("rust-analyzer")
             .arg("--version")
             .output()
@@ -55,15 +55,13 @@ async fn lsp_live_model_uses_rust_analyzer() {
         );
         lsp_config()
     })
-    .await
-    .unwrap();
-    let workspace = tokio::task::spawn_blocking(tempfile::tempdir)
+    .await;
+    let workspace = nuclei::task::spawn_blocking(tempfile::tempdir)
         .await
-        .unwrap()
         .unwrap();
     let root = workspace.path().to_owned();
     let files_root = root.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         std::fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust-toolchain.toml"),
             files_root.join("rust-toolchain.toml"),
@@ -73,7 +71,7 @@ async fn lsp_live_model_uses_rust_analyzer() {
             "[package]\nname = \"lsp-live-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n").unwrap();
         std::fs::write(files_root.join("src/lib.rs"),
             "pub struct Harbor { pub berths: u16 }\npub fn berth_count(harbor: &Harbor) -> u16 { harbor.berths }\n").unwrap();
-    }).await.unwrap();
+    }).await;
     let db = trial_store("lsp-live").await;
     let actors = bind_target(&db, &target).await;
     configure_agent_tools_as(

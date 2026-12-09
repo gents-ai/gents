@@ -110,7 +110,7 @@ fn devices() -> (Arc<MemoryDesk>, Arc<MemoryDesk>, MemoryDesk) {
     (asked, asking, stranger)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_listed_device_is_answered_once_per_letter() {
     let (asked, asking, _) = devices();
     let handler = DeviceChannelHandler::new(asked.clone());
@@ -145,7 +145,7 @@ async fn a_listed_device_is_answered_once_per_letter() {
     assert_eq!(asked.approvals.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_forged_stale_misdirected_or_unconcerned_letter_is_refused() {
     let (asked, asking, stranger) = devices();
     let handler = DeviceChannelHandler::new(asked.clone());
@@ -229,7 +229,7 @@ async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node
     )
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn letters_travel_between_two_nodes_and_a_replay_is_refused() -> anyhow::Result<()> {
     use gents_store::local::document_acp::{DevicePeer as _, TermApprover as _};
     let (asked, asking, _) = devices();
@@ -304,7 +304,7 @@ async fn letters_travel_between_two_nodes_and_a_replay_is_refused() -> anyhow::R
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn an_unconfirmed_takeover_travels_as_unconfirmed_not_refused() -> anyhow::Result<()> {
     use gents_store::local::document_acp::{DevicePeer as _, TakeOverError};
     let (asked, asking, _) = devices();
@@ -326,7 +326,7 @@ async fn an_unconfirmed_takeover_travels_as_unconfirmed_not_refused() -> anyhow:
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_nonces_survive_handler_restart() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let asked = Arc::new(MemoryDesk::new(1, HOME).with_nonces_path(dir.path().join("nonces.json")));
@@ -367,7 +367,7 @@ async fn accepted_nonces_survive_handler_restart() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn corrupt_nonce_file_fails_closed() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("nonces.json");

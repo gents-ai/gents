@@ -10,7 +10,7 @@ pub use gents_loop::account_usage;
 use gents_loop::account_usage::{
     usage_from_headers, UsagePlan, UsageReport, UsageSource, READ_SKIP_WINDOW,
 };
-use reqwest::header::HeaderMap;
+use net::http::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -178,8 +178,8 @@ pub fn usage_view(
 #[derive(Debug, Default)]
 pub struct UsageCache {
     endpoints: UsageEndpoints,
-    entries: tokio::sync::Mutex<rapidhash::RapidHashMap<CacheKey, UsageObservation>>,
-    recorded: tokio::sync::watch::Sender<u64>,
+    entries: nuclei::sync::Mutex<rapidhash::RapidHashMap<CacheKey, UsageObservation>>,
+    recorded: nuclei::sync::watch::Sender<u64>,
     claude_accounts: gents_claude::pool::AccountPool<String>,
 }
 
@@ -211,7 +211,7 @@ impl UsageCache {
     /// A reporter records off the response path (`UsageReporter::observe`),
     /// so a reader that expects an observation subscribes before it reads
     /// (TLA+ `UsageRecordObservation`).
-    pub fn subscribe_records(&self) -> tokio::sync::watch::Receiver<u64> {
+    pub fn subscribe_records(&self) -> nuclei::sync::watch::Receiver<u64> {
         self.recorded.subscribe()
     }
 
@@ -411,13 +411,14 @@ impl UsageReporter {
             return;
         }
         let reporter = self.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             if let Err(error) =
                 record_usage(&reporter.cache, &reporter.node, &reporter.account, report).await
             {
                 tracing::warn!(error = %error, "recording provider usage failed");
             }
-        });
+        })
+        .detach();
     }
 }
 
@@ -522,11 +523,11 @@ pub async fn read_account_usage(
         return Ok(UsageRead::SkippedRecent);
     }
 
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let http = gents_protocol::graphql::http_client_builder()?
+        .no_redirect()
         .timeout(READ_TIMEOUT)
         .build()?;
-    let (request, parse): (reqwest::RequestBuilder, UsageParser) = match api_key {
+    let (request, parse): (net::http::RequestBuilder, UsageParser) = match api_key {
         Some(key) => (
             http.get(format!("{}/key", backend.endpoint.trim_end_matches('/')))
                 .bearer_auth(key),
@@ -549,7 +550,7 @@ pub async fn read_account_usage(
             let Ok(token) = bearer.current_bearer().await else {
                 return Ok(unavailable("sign-in expired"));
             };
-            let (request, parse): (reqwest::RequestBuilder, UsageParser) = match kind {
+            let (request, parse): (net::http::RequestBuilder, UsageParser) = match kind {
                 Kind::ChatGptCodex => (
                     http.get(codex_usage_url(&backend.endpoint)).headers(
                         crate::clients::chatgpt_codex::build_chatgpt_codex_headers(

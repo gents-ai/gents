@@ -1,6 +1,6 @@
 use gents_documents::BackendAuth;
 
-#[tokio::test]
+#[nuclei::test]
 async fn oauth_account_scope_matches_lean() {
     use crate::auth::credential::{
         resolve_oauth_credential, resolve_oauth_pool, upsert_oauth_credential_on, AccountPick,

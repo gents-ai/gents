@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use tokio::process::Child;
+use nuclei::process::Child;
 
 use gents_host::cli_process::path_arg;
 use gents_protocol::row::decode_node_readiness_snapshot;
@@ -19,7 +19,7 @@ pub(super) fn spawn_server_with_args_and_env(
 ) -> Result<Child> {
     let file = std::fs::File::create(log).with_context(|| format!("creating {}", log.display()))?;
     let errfile = file.try_clone()?;
-    let mut cmd = tokio::process::Command::new(bin);
+    let mut cmd = nuclei::process::Command::new(bin);
     cmd.args([
         "server",
         "--home",
@@ -43,7 +43,7 @@ pub(super) fn spawn_server_with_args_and_env(
     cmd.envs(environment.iter().map(|(key, value)| (*key, value)));
     cmd.env("GENTS_OPENAI_CHAT_COMPLETIONS", "1");
     cmd.stdout(file).stderr(errfile).kill_on_drop(true);
-    gents_session::exec::native_spawn::spawn_tokio(&mut cmd).context("spawning pack server")
+    gents_session::exec::native_spawn::spawn_nuclei(&mut cmd).context("spawning pack server")
 }
 
 pub(super) async fn wait_runtime_ready(
@@ -70,13 +70,13 @@ pub(super) async fn wait_runtime_ready(
         if let Ok(Some(status)) = server.try_wait() {
             bail!("pack server exited before its runtime became ready ({status})");
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        nuclei::time::sleep(Duration::from_millis(500)).await;
     }
     bail!("timed out waiting for the pack runtime at {graphql} to become ready")
 }
 
-pub(super) async fn wait_http(url: &str, server: &mut Child) -> Result<()> {
-    let client = reqwest::Client::new();
+pub(super) async fn wait_http(edge: edge::Edge, url: &str, server: &mut Child) -> Result<()> {
+    let client = net::http::Client::new(edge);
     for _ in 0..600 {
         if client
             .get(url)
@@ -91,7 +91,7 @@ pub(super) async fn wait_http(url: &str, server: &mut Child) -> Result<()> {
         if let Ok(Some(status)) = server.try_wait() {
             bail!("pack server exited before becoming ready ({status})");
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        nuclei::time::sleep(Duration::from_millis(200)).await;
     }
     bail!("timed out waiting for the pack server at {url}")
 }

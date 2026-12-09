@@ -27,7 +27,7 @@ fn task_id(same_node: bool, same_agent: bool, readable: bool) -> String {
     format!("view-{same_node}-{same_agent}-{readable}")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_view_runner_preserves_actor_and_scope_on_served_node() -> anyhow::Result<()> {
     let db = gents_store::test_support::TestStore::start(
         "shared-view-runner",
@@ -36,10 +36,10 @@ async fn shared_view_runner_preserves_actor_and_scope_on_served_node() -> anyhow
     .await;
     let owner =
         ConfigAccess::local_as(db.node.clone(), identity::Did::new(db.node_identity.did())?);
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("shared-view-reader")
     })
-    .await?;
+    .await;
     let reader_did = identity::Did::new(reader.did())?;
     GrantSet::OperatorUser.grant(&owner, &reader_did).await?;
     let mut documents = Vec::new();

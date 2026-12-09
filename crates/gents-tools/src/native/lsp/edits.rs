@@ -196,7 +196,7 @@ fn validate_edit_paths(context: &ToolContext, prepared: &[PreparedEdit]) -> Resu
 
 pub async fn acquire_mutation_locks(
     prepared: &[PreparedEdit],
-) -> Vec<tokio::sync::OwnedMutexGuard<()>> {
+) -> Vec<nuclei::sync::OwnedMutexGuard<()>> {
     let mut keys: Vec<PathBuf> = prepared
         .iter()
         .flat_map(|edit| {
@@ -290,7 +290,8 @@ pub(super) async fn apply_prepared_with_held_locks(
 
     let context = context.clone();
     let prepared = prepared.to_vec();
-    tokio::task::spawn_blocking(move || apply_located(&context, &prepared))
+    nuclei::task::spawn_blocking(move || apply_located(&context, &prepared))
+        .join()
         .await
         .map_err(|err| {
             ToolError::reported_failure(FailureClass::ToolReturnedError, err.to_string())

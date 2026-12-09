@@ -440,7 +440,7 @@ pub(super) async fn read_page(
     include_facts: bool,
 ) -> anyhow::Result<CarryPage> {
     let probe = page_limit + 1;
-    let (problems, attempts, outcomes) = tokio::try_join!(
+    let (problems, attempts, outcomes) = nuclei::try_join!(
         execute_unless_exhausted(
             txn,
             position.problems.as_deref(),

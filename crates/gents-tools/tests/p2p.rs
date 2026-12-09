@@ -37,7 +37,7 @@ async fn call(tool: &P2pTool, value: Value) -> Value {
     serde_json::from_str(&output).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn node_requested_enrollment_is_approved_by_the_offering_node() {
     let server = gents_session::test_support::test_p2p_db("engineer-enroll-server").await;
     let candidate = gents_session::test_support::test_p2p_db("engineer-enroll-candidate").await;
@@ -200,7 +200,7 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
     assert!(unbound.contains("not registered"), "{unbound}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn p2p_administration_admits_as_the_lean_model() {
     let db = gents_session::test_support::test_p2p_db("engineer-p2p-owned").await;
     let (transport_peer, _) = wait_for_peer_identity(&db.node).await;
@@ -261,7 +261,7 @@ async fn p2p_administration_admits_as_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn help_scopes_pairing_to_explicit_application_opt_in() {
     let db = gents_session::test_support::test_p2p_db("engineer-p2p-discovery").await;
     let tool = P2pTool::new(db.node.clone(), Some(db.node_identity.clone()), None, false);
@@ -297,7 +297,7 @@ async fn help_scopes_pairing_to_explicit_application_opt_in() {
         .is_some());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
     let db = gents_session::test_support::test_p2p_db("engineer-p2p-typed").await;
     let tool = P2pTool::new(db.node.clone(), Some(db.node_identity.clone()), None, true);
@@ -367,7 +367,7 @@ async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn deny_is_signed_and_a_shared_offer_names_the_single_use_rule() {
     let server = gents_session::test_support::test_p2p_home("engineer-deny-server").await;
     let first = gents_session::test_support::test_p2p_db("engineer-deny-first").await;
@@ -546,7 +546,7 @@ async fn provision_agent_with_node_relation(
     home.agent_access(&binding)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_approval_decision_standing_replays_lean_on_signed_home() {
     use gents_lean_vocab::families::identity_enrollment_grant_non_approval_decision as family;
     let home = gents_documents::test_support::SignedHome::start(
@@ -598,7 +598,7 @@ async fn non_approval_decision_standing_replays_lean_on_signed_home() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing() {
     let server = gents_session::test_support::test_p2p_home("engineer-acp-server").await;
     let candidate = gents_session::test_support::test_p2p_db("engineer-acp-candidate").await;
@@ -772,7 +772,7 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
     assert_eq!(denied["outcome"]["state"], "denied", "{denied}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn p2p_help_flags_and_options_validation() {
     let store = gents_session::test_support::test_p2p_db("p2p-help-flags").await;
     let tool = P2pTool::new(

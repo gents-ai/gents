@@ -16,7 +16,7 @@ use gents_protocol::transcript::SourceBoundary;
 
 use super::output_replay_fixture::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_oneshot_continuation_resolves_its_own_physical_capture_scope() {
     use gents_protocol::rendered_request::CaptureScopeKind;
 
@@ -92,7 +92,7 @@ async fn signed_oneshot_continuation_resolves_its_own_physical_capture_scope() {
     assert!(without_scope.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recovered_stopped_reasoning_replays_only_with_its_authenticated_prefix() {
     use gents_protocol::message::AssistantContent;
     let fixture = fixture_with_provider_payload_options(
@@ -175,7 +175,7 @@ async fn recovered_stopped_reasoning_replays_only_with_its_authenticated_prefix(
 /// Lean `claude_reasoning_only_is_not_replayed`: a recovered turn that kept
 /// only its stopped reasoning, with no ordinary content, is no replay base on
 /// the Claude wire, even beside its authenticated capture.
-#[tokio::test]
+#[nuclei::test]
 async fn recovered_reasoning_without_text_is_not_replayed_on_the_claude_wire() {
     use gents_protocol::message::AssistantContent;
     let fixture = fixture_with_provider_payload_options(
@@ -232,7 +232,7 @@ async fn recovered_reasoning_without_text_is_not_replayed_on_the_claude_wire() {
     assert!(no_reasoning(&selected), "{selected:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_capture_restores_exact_authenticated_suffix_and_rejects_rewritten_prefix() {
     use gents_protocol::message::AssistantContent;
 
@@ -314,7 +314,7 @@ async fn signed_capture_restores_exact_authenticated_suffix_and_rejects_rewritte
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_or_foreign_capture_cannot_authorize_reasoning_suffix() {
     let missing = signed_fixture().await;
     let candidate = missing.candidates().await.unwrap().remove(0);
@@ -360,7 +360,7 @@ async fn missing_or_foreign_capture_cannot_authorize_reasoning_suffix() {
     assert!(foreign_evidence.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exact_capture_source_binds_canonical_assistant_across_request_versions() {
     let observed = fixture().await;
     let candidates = observed.candidates().await.unwrap();
@@ -428,7 +428,7 @@ async fn exact_capture_source_binds_canonical_assistant_across_request_versions(
     assert_eq!(evidence[0].issuer, projection.issuer);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authored_assistant_is_history_not_provider_continuation() {
     let mut observed = fixture().await;
     observed.insert_authored_assistant().await;
@@ -438,7 +438,7 @@ async fn authored_assistant_is_history_not_provider_continuation() {
     assert_eq!(candidates[0].sequence, 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replay_rejects_forged_high_water_and_storage_rejects_sequence_twins() {
     let observed = fixture().await;
     let mut forged = observed.boundary.clone();
@@ -478,7 +478,7 @@ async fn replay_rejects_forged_high_water_and_storage_rejects_sequence_twins() {
     assert!(observed.candidates().await.is_ok());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unverifiable_capture_drops_its_reasoning_without_failing_the_request() {
     use gents_protocol::message::AssistantContent;
 
@@ -533,7 +533,7 @@ async fn unverifiable_capture_drops_its_reasoning_without_failing_the_request() 
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replay_resolution_reads_shared_request_once_and_keeps_every_physical_candidate() {
     let mut fixture = signed_fixture().await;
     fixture
@@ -646,7 +646,7 @@ async fn load_with_fault(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn historical_request_store_faults_propagate_instead_of_dropping_reasoning() {
     let fixture = signed_fixture().await;
     assert!(fixture
@@ -806,7 +806,7 @@ async fn historical_request_store_faults_propagate_instead_of_dropping_reasoning
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_pass_with_many_selected_turns_batches_capture_rows_and_block_commits() {
     let turns = 4;
     let mut fixture = signed_fixture().await;
@@ -947,7 +947,7 @@ async fn a_pass_with_many_selected_turns_batches_capture_rows_and_block_commits(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_capture_pinning_a_block_that_does_not_hash_drops_only_its_own_turn() {
     let turns = 3u32;
     let corrupt_turn = turns - 1;

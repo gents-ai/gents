@@ -369,7 +369,7 @@ async fn call_tool(tool: &dyn ToolDyn, args: Value) -> Value {
     serde_json::from_str(&text).expect("tool output is JSON")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     let db = AgentHome::start("external-import").await;
     let fixtures = build_fixture_homes();
@@ -920,7 +920,7 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     assert_eq!(apply_tool["sessions_appended"].as_u64(), Some(1));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn external_import_real_world_adapter_hygiene() {
     let db = AgentHome::start("external-import-hygiene").await;
     let temp = tempfile::tempdir().expect("tempdir");
@@ -1381,7 +1381,7 @@ async fn external_import_real_world_adapter_hygiene() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn external_import_persists_deduplicated_inference_calls_and_backfills_idempotently() {
     let db = AgentHome::start("ext-import-inference-usage").await;
     let node_did = db.node_identity.did().to_owned();

@@ -19,7 +19,7 @@ use gents_protocol::job::DataWrite;
 use serde_json::{Map, Value};
 
 use super::documents::{
-    create_callback_result_mutation, update_invocation_mutation, CallbackInvocationDoc,
+    create_callback_result_mutation, update_invocation_in_txn, CallbackInvocationDoc,
     CallbackResultDoc,
 };
 use super::run::{deny, encode_journal, persist_journal, CallbackAccess};
@@ -293,7 +293,6 @@ async fn commit_success(
     succeeded.action_journal = Some(encode_journal(journal));
     succeeded.lifecycle_state = LIFECYCLE_SUCCEEDED.to_owned();
     succeeded.error = None;
-    let update = update_invocation_mutation(&succeeded, Some(LIFECYCLE_RUNNING));
     let result = CallbackResultDoc {
         result_id: format!("res-{}", invocation.invocation_id),
         invocation_id: invocation.invocation_id.clone(),
@@ -328,19 +327,17 @@ async fn commit_success(
     access
         .transact_write("callback.plugin_result", |txn| {
             let creates = &creates;
-            let update = &update;
+            let succeeded = &succeeded;
             let result = &result;
             let invocation_id = &invocation_id;
             let writes = &writes;
             let stamps = &stamps;
             let data_actor = &data_actor;
             Box::pin(async move {
-                let updated = txn.execute(update).await?;
+                let updated =
+                    update_invocation_in_txn(txn, succeeded, Some(LIFECYCLE_RUNNING)).await?;
                 anyhow::ensure!(
-                    updated
-                        .pointer("/data/update_CallbackInvocation")
-                        .and_then(Value::as_array)
-                        .is_some_and(|rows| !rows.is_empty()),
+                    updated,
                     "CallbackInvocation {invocation_id} is no longer running"
                 );
                 for create in creates {
@@ -557,7 +554,7 @@ mod tests {
             node.clone(),
             owner.into(),
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         );
         engine.snapshots = Some(crate::triggers::callback::test_snapshot());
         engine.plugins = std::sync::Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
@@ -585,7 +582,7 @@ mod tests {
         serde_json::from_value(response["data"][collection].clone()).unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_created_document_runs_the_plugin_and_its_output_starts_the_next_stage() {
         let (_, record) = gents_pack::plugin::test_fixtures::installed_echo();
         let (db, _home) = run_echo_binding(&record.digest).await;
@@ -616,7 +613,7 @@ mod tests {
         assert_eq!(results[0]["caused_by_correlation"], "run-7");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn another_artifact_under_the_same_name_is_denied_and_writes_nothing() {
         let (db, _home) = run_echo_binding(&format!("sha256:{}", "0".repeat(64))).await;
         let node = db.node.clone();
@@ -721,7 +718,7 @@ mod tests {
         run_plugin_binding(installed, &digest, None, None, "").await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn callback_write_commits_atomically_with_its_callback_result() {
         let (db, _home) = run_data_plugin(
             "data_calls",
@@ -754,7 +751,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn callback_job_only_stamp_refuses_and_commits_nothing() {
         let (db, _home) = run_data_plugin(
             "data_calls",
@@ -789,7 +786,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn callback_is_offered_data_calls_but_never_job_calls() {
         let canned = echoed_with("offered", json!([]));
         let (db, _home) = run_data_plugin("data_calls", canned.clone()).await;
@@ -811,7 +808,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_bound_plugin_node_reads_the_one_file_its_source_names() {
         let root = tempfile::tempdir().unwrap();
         let docs = root.path().join("docs");
@@ -840,7 +837,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_bound_plugin_node_refuses_a_path_outside_the_allowed_folders_and_never_asks() {
         let root = tempfile::tempdir().unwrap();
         let docs = root.path().join("docs");
@@ -864,7 +861,7 @@ mod tests {
             .is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_plugin_stage_writes_only_where_the_operator_allowed_writing() {
         let writer = || {
             gents_pack::plugin::test_fixtures::installed_plugin(

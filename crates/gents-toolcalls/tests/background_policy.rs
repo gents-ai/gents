@@ -13,7 +13,7 @@ use gents_toolcalls::test_support::background_hook::{
 };
 use gents_toolcalls::test_support::doubles::{PendingTool, StaticTool};
 
-#[tokio::test]
+#[nuclei::test]
 async fn configured_background_lifetimes_and_waits_follow_the_target() {
     let executions = BackgroundExecutionRegistry::default();
     let fixture = budget_hook_fixture(
@@ -148,7 +148,7 @@ async fn configured_background_lifetimes_and_waits_follow_the_target() {
         .remove(&hook_execution_fixture_key(&hook, &request_id));
     node.shutdown().await.expect("shut down test node");
 }
-#[tokio::test]
+#[nuclei::test]
 async fn background_completion_summary_honors_the_configured_output_budget() {
     let output = "x".repeat(100);
     let output_budget = 10;
@@ -326,7 +326,7 @@ async fn background_completion_summary_honors_the_configured_output_budget() {
         .remove(&hook_execution_fixture_key(&hook, &request_id));
     node.shutdown().await.expect("shut down test node");
 }
-#[tokio::test]
+#[nuclei::test]
 async fn call_tool_persists_concrete_dispatch_identity_without_rewriting_alias() {
     use gents_documents::{RemoteServiceTools, RemoteToolStyle, RemoteTools};
 

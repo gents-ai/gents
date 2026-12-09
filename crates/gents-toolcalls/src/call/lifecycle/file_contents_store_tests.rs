@@ -5,7 +5,7 @@ use gents_session::file_contents::{resolve, store, ContentReader};
 use gents_store::config_client::ConfigAccess;
 use gents_store::node_scope::ContextCalls as _;
 
-#[tokio::test]
+#[nuclei::test]
 async fn observations_in_one_session_have_separate_file_documents_and_read_back_exactly() {
     use crate::call::lifecycle::admission_fixture::{
         published_admission, PublishedAdmissionOptions,
@@ -146,7 +146,7 @@ async fn observations_in_one_session_have_separate_file_documents_and_read_back_
     std::fs::remove_dir_all(admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_edits_of_one_path_keep_observation_documents_distinct() {
     use crate::call::lifecycle::admission_fixture::{
         published_admission, PublishedAdmissionOptions,
@@ -181,7 +181,7 @@ async fn concurrent_edits_of_one_path_keep_observation_documents_distinct() {
     };
     let left = edit("tool-left", None, b"left\n");
     let right = edit("tool-right", None, b"right\n");
-    let (stored_left, stored_right) = tokio::join!(write(left.clone()), write(right.clone()));
+    let (stored_left, stored_right) = nuclei::join!(write(left.clone()), write(right.clone()));
     let (stored_left, stored_right) = (stored_left.unwrap(), stored_right.unwrap());
     assert_ne!(
         stored_left.changes[0].content_doc_id,

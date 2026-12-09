@@ -110,7 +110,7 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(5);
 impl TermApprover for RemoteDevice {
     async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
         let answer =
-            tokio::time::timeout(RPC_TIMEOUT, self.ask(Ask::ApproveTerm { change: *change }))
+            nuclei::time::timeout(RPC_TIMEOUT, self.ask(Ask::ApproveTerm { change: *change }))
                 .await
                 .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
         match answer {
@@ -136,7 +136,7 @@ impl DevicePeer for RemoteDevice {
 
     async fn standing(&self) -> Result<Standing, ApprovalError> {
         const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
-        let answer = tokio::time::timeout(PROBE_TIMEOUT, self.ask(Ask::Standing))
+        let answer = nuclei::time::timeout(PROBE_TIMEOUT, self.ask(Ask::Standing))
             .await
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
         match answer {
@@ -151,7 +151,7 @@ impl DevicePeer for RemoteDevice {
     }
 
     async fn take_over(&self, certificate: &TermCertificate) -> Result<(), TakeOverError> {
-        let answer = tokio::time::timeout(
+        let answer = nuclei::time::timeout(
             RPC_TIMEOUT,
             self.ask(Ask::TakeOver {
                 certificate: Box::new(certificate.clone()),

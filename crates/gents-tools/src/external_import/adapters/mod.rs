@@ -584,7 +584,7 @@ pub(crate) fn sanitize_tool_arg(raw: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    if let Ok(parsed) = reqwest::Url::parse(trimmed) {
+    if let Ok(parsed) = url::Url::parse(trimmed) {
         if matches!(parsed.scheme(), "http" | "https") {
             let host = parsed.host_str().unwrap_or("");
             let path = parsed.path();
@@ -839,7 +839,7 @@ pub(crate) fn scan_skills_dir(
     }
 }
 
-fn url_carries_credentials(url: &reqwest::Url) -> bool {
+fn url_carries_credentials(url: &url::Url) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return true;
     }
@@ -869,7 +869,7 @@ pub(crate) fn push_mcp_server_json(
         .map(str::trim)
         .filter(|value| !value.is_empty());
     if let Some(endpoint) = url {
-        if let Ok(parsed) = reqwest::Url::parse(endpoint) {
+        if let Ok(parsed) = url::Url::parse(endpoint) {
             if matches!(parsed.scheme(), "http" | "https") {
                 let service_id = format!("imported-{}-{}", source.as_str(), slugify(name));
                 if url_carries_credentials(&parsed) {

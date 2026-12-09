@@ -143,75 +143,96 @@ pub(super) async fn apply_pack_documents_with_plugins(
         previous: Vec::new(),
         installed: Vec::new(),
     };
-    tokio::spawn(async move {
-        let approval = match held_user {
-            Some(held_user) => {
-                Some(held_user_approval(&held_user, &access, writer.home(), &install).await?)
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
+        let outcome: Result<
+            (
+                super::installation::InstallReport,
+                Vec<crate::plugin::store::InstalledPlugin>,
+            ),
+            super::PackChangeError,
+        > = async move {
+            let approval = match held_user {
+                Some(held_user) => {
+                    Some(held_user_approval(&held_user, &access, writer.home(), &install).await?)
+                }
+                None => None,
+            };
+            let staged = crate::plugin::install::stage_pack_graph(
+                &writer,
+                vec![input],
+                consent,
+                &install.owner,
+                gents_store::drop_cleanup::DropCleanup::for_access(&access),
+            )
+            .await?;
+            #[cfg(test)]
+            let pause = super::installation::InstallationPause::claim(std::iter::once(
+                install.pack.coordinate.clone(),
+            ));
+            #[cfg(test)]
+            if let Some(pause) = &pause {
+                pause.hold().await;
             }
-            None => None,
-        };
-        let staged =
-            crate::plugin::install::stage_pack_graph(&writer, vec![input], consent, &install.owner)
-                .await?;
-        #[cfg(test)]
-        let pause = super::installation::InstallationPause::claim(std::iter::once(
-            install.pack.coordinate.clone(),
-        ));
-        #[cfg(test)]
-        if let Some(pause) = &pause {
-            pause.hold().await;
-        }
-        let plugins = staged.installed.clone();
-        install.pack.plugins = plugins
-            .iter()
-            .map(|plugin| super::installation::InstalledPackPlugin {
-                name: plugin.name.clone(),
-                digest: plugin.digest.clone(),
-            })
-            .collect();
-        install.previous = crate::plugin::store::projected_plugins(&staged.previous_plugins());
-        install.installed = crate::plugin::store::projected_plugins(&plugins);
-        let install = &install;
-        let result = match approval {
-            Some((scope, approver)) => access
-                .transact_verified_pack_with_approver(
-                    "pack.documents.install",
-                    scope,
-                    approver,
-                    |txn| Box::pin(async move { install.apply(txn.approved_interpreter()?).await }),
-                )
-                .await
-                .map_err(|failure| (failure.error, failure.unconfirmed)),
-            None => access
-                .transact_signed_conflict_rebuild_with_finality("pack.documents.install", |txn| {
-                    Box::pin(install.apply(txn))
+            let plugins = staged.installed.clone();
+            install.pack.plugins = plugins
+                .iter()
+                .map(|plugin| super::installation::InstalledPackPlugin {
+                    name: plugin.name.clone(),
+                    digest: plugin.digest.clone(),
                 })
-                .await
-                .map_err(|failure| (failure.error, failure.unconfirmed)),
-        };
-        let rejected = matches!(&result, Err((_, false)));
-        let finished = staged.finish(!rejected).await;
-        #[cfg(test)]
-        if let Some(pause) = &pause {
-            pause.completed.notify_one();
+                .collect();
+            install.previous = crate::plugin::store::projected_plugins(&staged.previous_plugins());
+            install.installed = crate::plugin::store::projected_plugins(&plugins);
+            let install = &install;
+            let result = match approval {
+                Some((scope, approver)) => access
+                    .transact_verified_pack_with_approver(
+                        "pack.documents.install",
+                        scope,
+                        approver,
+                        |txn| {
+                            Box::pin(
+                                async move { install.apply(txn.approved_interpreter()?).await },
+                            )
+                        },
+                    )
+                    .await
+                    .map_err(|failure| (failure.error, failure.unconfirmed)),
+                None => access
+                    .transact_signed_conflict_rebuild_with_finality(
+                        "pack.documents.install",
+                        |txn| Box::pin(install.apply(txn)),
+                    )
+                    .await
+                    .map_err(|failure| (failure.error, failure.unconfirmed)),
+            };
+            let rejected = matches!(&result, Err((_, false)));
+            let finished = staged.finish(!rejected).await;
+            #[cfg(test)]
+            if let Some(pause) = &pause {
+                pause.completed.notify_one();
+            }
+            match (result, finished) {
+                (Ok(report), Ok(())) => Ok((report, plugins)),
+                (Ok(_), Err(cleanup)) => Err(cleanup
+                    .context("plugin store cleanup failed after committed pack transaction")
+                    .into()),
+                (Err((error, _)), Err(cleanup)) => Err(error
+                    .into_anyhow()
+                    .context(format!("plugin store cleanup failed: {cleanup:#}"))
+                    .into()),
+                (Err((error, _)), Ok(())) => Err(error.after_plugin_stage(rejected)),
+            }
         }
-        match (result, finished) {
-            (Ok(report), Ok(())) => Ok((report, plugins)),
-            (Ok(_), Err(cleanup)) => Err(cleanup
-                .context("plugin store cleanup failed after committed pack transaction")
-                .into()),
-            (Err((error, _)), Err(cleanup)) => Err(error
-                .into_anyhow()
-                .context(format!("plugin store cleanup failed: {cleanup:#}"))
-                .into()),
-            (Err((error, _)), Ok(())) => Err(error.after_plugin_stage(rejected)),
-        }
+        .await;
+        let _ = done_tx.send(outcome);
     })
-    .await
-    .map_err(|error| {
-        super::PackChangeError::from(
-            anyhow::Error::new(error).context("owned pack installation task failed"),
-        )
+    .detach();
+    done_rx.await.map_err(|_| {
+        super::PackChangeError::from(anyhow::anyhow!(
+            "owned pack installation task did not complete"
+        ))
     })?
 }
 

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use events::{Bus, ChannelBus, EventName, Message, Subscription, Update};
 use gents_store::subscription_source::{ChangeSubscription, UpdateSubscriptionSource};
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 #[derive(Clone)]
 pub struct MockUpdateSubscriptionSource {
@@ -37,16 +37,16 @@ impl MockUpdateSubscriptionSource {
     }
 
     pub async fn wait_for_subscribers(&self, expected: usize, timeout: Duration) -> bool {
-        let deadline = tokio::time::Instant::now() + timeout;
+        let deadline = nuclei::time::Instant::now() + timeout;
         loop {
             if self.subscriber_count.load(Ordering::SeqCst) >= expected {
                 return true;
             }
-            let now = tokio::time::Instant::now();
+            let now = nuclei::time::Instant::now();
             if now >= deadline {
                 return false;
             }
-            if tokio::time::timeout_at(deadline, self.subscriber_notify.notified())
+            if nuclei::time::timeout_at(deadline, self.subscriber_notify.notified())
                 .await
                 .is_err()
             {

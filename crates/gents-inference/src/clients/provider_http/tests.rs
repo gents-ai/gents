@@ -3,7 +3,7 @@ use std::time::Duration;
 use futures::StreamExt;
 use gents_loop::provider::ProviderClient;
 use gents_loop::provider::ProviderModel;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
 use gents_loop::error::InferenceError;
@@ -23,11 +23,11 @@ pub(crate) async fn server_for(
     headers: &'static [(&'static str, &'static str)],
     body: &'static str,
 ) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         for _ in 0..requests {
             let (mut socket, _) = listener.accept().await.expect("accept");
             let mut buf = Vec::new();
@@ -61,7 +61,8 @@ pub(crate) async fn server_for(
             socket.write_all(response.as_bytes()).await.expect("write");
             socket.shutdown().await.ok();
         }
-    });
+    })
+    .detach();
     url
 }
 
@@ -88,7 +89,7 @@ async fn body_of(response: http_client::StreamingResponse) -> Bytes {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn credential_client_does_not_follow_redirects() {
     let url = one_shot_server("302 Found", &[("location", "/other")], "").await;
     let request = Request::builder()
@@ -108,7 +109,7 @@ async fn credential_client_does_not_follow_redirects() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn streaming_429_keeps_anthropic_unified_reset() {
     let url = one_shot_server(
         "429 Too Many Requests",
@@ -142,7 +143,7 @@ async fn streaming_429_keeps_anthropic_unified_reset() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_429_honors_short_retry_after() {
     let url = one_shot_server(
         "429 Too Many Requests",
@@ -166,7 +167,7 @@ async fn a_429_honors_short_retry_after() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn success_passes_the_body_through() {
     let url = one_shot_server("200 OK", &[], r#"{"ok":true}"#).await;
     let response = ProviderHttpClient::default()
@@ -179,7 +180,7 @@ async fn success_passes_the_body_through() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn codex_usage_limit_survives_the_responses_stream() {
     let url = one_shot_server(
         "429 Too Many Requests",
@@ -224,7 +225,7 @@ async fn codex_usage_limit_survives_the_responses_stream() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn overloaded_529_with_overage_rejected_stays_transient() {
     let url = one_shot_server(
         "529 Overloaded",
@@ -269,7 +270,7 @@ async fn openrouter_stream_error(url: &str) -> gents_loop::provider::error::Comp
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn openrouter_credits_402_is_a_usage_limit() {
     let url = one_shot_server(
         "402 Payment Required",
@@ -293,7 +294,7 @@ async fn openrouter_credits_402_is_a_usage_limit() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn openrouter_in_flight_402_waits_for_retry_after() {
     let url = one_shot_server(
         "402 Payment Required",
@@ -348,7 +349,10 @@ async fn usage_client(
     (
         db,
         account,
-        ProviderHttpClient::with_usage(ReqwestClient::new(), reporter),
+        ProviderHttpClient::with_usage(
+            HttpClient::new(gents_store::test_support::test_edge()),
+            reporter,
+        ),
     )
 }
 
@@ -372,7 +376,7 @@ where
         if let Some(value) = read().await {
             return value;
         }
-        match tokio::time::timeout(STALL_CEILING, records.changed()).await {
+        match nuclei::time::timeout(STALL_CEILING, records.changed()).await {
             Ok(Ok(())) => {}
             Ok(Err(_)) => panic!("{what}: the usage cache closed after {seen} records"),
             Err(_) => {
@@ -401,7 +405,7 @@ const CODEX_USAGE_HEADERS: &[(&str, &str)] = &[
     ("x-codex-primary-window-minutes", "300"),
 ];
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_capture_success_send_records_header_windows() {
     let cache: std::sync::Arc<crate::usage_observation::UsageCache> = std::sync::Arc::default();
     let (db, account, client) = usage_client(&cache, "backend-usage-send").await;
@@ -420,7 +424,7 @@ async fn usage_capture_success_send_records_header_windows() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_capture_streaming_success_records_header_windows() {
     let cache: std::sync::Arc<crate::usage_observation::UsageCache> = std::sync::Arc::default();
     let (db, account, client) = usage_client(&cache, "backend-usage-stream").await;
@@ -436,7 +440,7 @@ async fn usage_capture_streaming_success_records_header_windows() {
     assert_eq!(stored.report.windows[0].used_pct, 12.0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_capture_rejected_records_error_source_and_keeps_the_marker() {
     let cache: std::sync::Arc<crate::usage_observation::UsageCache> = std::sync::Arc::default();
     let (db, account, client) = usage_client(&cache, "backend-usage-rejected").await;
@@ -467,12 +471,13 @@ async fn usage_capture_rejected_records_error_source_and_keeps_the_marker() {
     assert_eq!(window.source, gents_loop::account_usage::UsageSource::Error);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_capture_requires_no_persistent_schema() {
     use gents_store::identity::NodeIdentity;
-    let identity = tokio::task::spawn_blocking(|| {
+    let identity = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("provider-no-schema")
     })
+    .join()
     .await
     .unwrap();
     let node = std::sync::Arc::new(
@@ -486,7 +491,10 @@ async fn usage_capture_requires_no_persistent_schema() {
     let account = usage_account(identity.did(), "backend-usage-failure");
     let reporter =
         crate::usage_observation::UsageReporter::new(cache.clone(), node.clone(), account.clone());
-    let client = ProviderHttpClient::with_usage(ReqwestClient::new(), reporter);
+    let client = ProviderHttpClient::with_usage(
+        HttpClient::new(gents_store::test_support::test_edge()),
+        reporter,
+    );
     let url = one_shot_server("200 OK", CODEX_USAGE_HEADERS, r#"{"ok":true}"#).await;
     let response = client
         .send_streaming(&Default::default(), post(&url))
@@ -502,15 +510,15 @@ async fn usage_capture_requires_no_persistent_schema() {
 
 #[test]
 fn provider_rejection_errors_carry_no_request_headers() {
-    let mut headers = reqwest::header::HeaderMap::new();
+    let mut headers = net::http::header::HeaderMap::new();
     headers.insert(
-        reqwest::header::AUTHORIZATION,
+        net::http::header::AUTHORIZATION,
         "Bearer sk-ant-api03-HEADERSECRET".parse().unwrap(),
     );
     headers.insert("x-api-key", "sk-proj-HEADERSECRET".parse().unwrap());
     headers.insert("retry-after", "30".parse().unwrap());
     let error = rejected_response_error(
-        reqwest::StatusCode::TOO_MANY_REQUESTS,
+        net::http::StatusCode::TOO_MANY_REQUESTS,
         &headers,
         r#"{"error":{"type":"rate_limit_error"}}"#,
     );
@@ -576,7 +584,7 @@ async fn answered_without_a_body(
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_call_right_after_another_reuses_its_connection() {
     let (backend, client) = idle_pool();
     answered_without_a_body(&client, &backend).await;
@@ -586,27 +594,97 @@ async fn a_call_right_after_another_reuses_its_connection() {
 }
 
 /// A local server closes a connection kept alive for 5 s as the next request
-/// arrives on it; a call after such a pause goes out on a fresh connection.
-#[tokio::test]
+/// arrives on it; `POOL_IDLE_TIMEOUT` is shorter than 5 s and evicting an idle
+/// connection forces the next call onto a fresh connection.
+#[nuclei::test]
 async fn a_call_after_a_local_servers_keep_alive_timeout_opens_a_fresh_connection() {
-    let (backend, client) = idle_pool();
-    answered_without_a_body(&client, &backend).await;
-    assert_eq!(backend.accepted_connections(), 1);
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(5)).await;
-    tokio::time::resume();
+    assert!(
+        POOL_IDLE_TIMEOUT < Duration::from_secs(5),
+        "provider pool idle timeout must stay below local servers' 5 s keep-alive timeout"
+    );
 
-    answered_without_a_body(&client, &backend).await;
-    assert_eq!(backend.accepted_connections(), 2);
-    assert_eq!(backend.observed_completion_requests(), 2);
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let first_closed = Arc::new(nuclei::sync::Notify::new());
+
+    let server_accepted = Arc::clone(&accepted);
+    let server_closed = Arc::clone(&first_closed);
+    let server = nuclei::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let conn_id = server_accepted.fetch_add(1, Ordering::SeqCst);
+            let closed = Arc::clone(&server_closed);
+            nuclei::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let mut pending = Vec::new();
+                loop {
+                    let read = match stream.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => n,
+                    };
+                    pending.extend_from_slice(&buf[..read]);
+                    if pending.windows(4).any(|w| w == b"\r\n\r\n") {
+                        pending.clear();
+                        let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: keep-alive\r\n\r\n";
+                        if stream.write_all(reply).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                if conn_id == 0 {
+                    closed.notify_waiters();
+                }
+            })
+            .detach();
+        }
+    });
+
+    let client = ProviderHttpClient::new(
+        ProviderHttpClient::credential_client_with_idle_timeout(Duration::from_millis(25)).unwrap(),
+    );
+    let url = format!("http://{addr}/chat/completions");
+    let call = gents_loop::provider_call::ProviderCall::default();
+    let send = || {
+        let request = Request::builder()
+            .method("POST")
+            .uri(&url)
+            .body(Bytes::from_static(b"{}"))
+            .expect("request");
+        client.send_streaming(&call, request)
+    };
+
+    let first_closed_wait = first_closed.notified();
+    futures::pin_mut!(first_closed_wait);
+    first_closed_wait.as_mut().enable();
+
+    let first = send().await.expect("first call succeeds");
+    assert_eq!(first.status(), StatusCode::OK);
+    drop(first);
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, first_closed_wait)
+        .await
+        .expect("idle pool timeout should close the first connection");
+
+    let second = send()
+        .await
+        .expect("second call succeeds on a fresh connection");
+    assert_eq!(second.status(), StatusCode::OK);
+    drop(second);
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+
+    server.abort();
+    let _ = server.join().await;
 }
 
 /// A server that reads a request and drops its connection without a response
 /// byte may have begun the completion, so the transport does not send it
 /// again: the call fails with the transport error, which the owned loop reads
 /// as transient and retries under its transport budget.
-#[tokio::test]
+#[nuclei::test]
 async fn a_request_the_server_read_and_dropped_unanswered_is_not_sent_again() {
     use crate::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
     let replies = std::sync::atomic::AtomicUsize::new(0);
@@ -636,4 +714,77 @@ async fn a_request_the_server_read_and_dropped_unanswered_is_not_sent_again() {
         matches!(classified, InferenceError::TransientFailure { .. }),
         "the loop retries a transport failure under its own budget: {classified:?}"
     );
+}
+
+#[nuclei::test]
+async fn redacted_net_error_never_leaks_query_secrets_across_formats_or_sources() {
+    use std::error::Error as _;
+
+    const SECRET: &str = "TOPSECRET";
+    let secret_url = format!("https://generativelanguage.googleapis.com/v1/models?key={SECRET}");
+    // Produce a real `net::http::Error::Connect` against an unbound loopback port.
+    let closed_port = {
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        listener.local_addr().expect("addr").port()
+    };
+    let connect_url = format!("http://127.0.0.1:{closed_port}/v1/models?key={SECRET}");
+    let edge = gents_store::test_support::test_edge();
+    let connect_err = net::http::Client::builder(edge)
+        .timeout(Duration::from_secs(2))
+        .build()
+        .expect("build client")
+        .get(&connect_url)
+        .send()
+        .await
+        .expect_err("closed port must fail with connect error");
+
+    let cases: Vec<(&str, net::Error)> = vec![
+        (
+            "Builder",
+            net::Error::from(net::http::Error::Builder(format!(
+                "invalid url {secret_url}"
+            ))),
+        ),
+        (
+            "Timeout",
+            net::Error::from(net::http::Error::Timeout {
+                url: secret_url.clone(),
+                connecting: false,
+            }),
+        ),
+        (
+            "Status",
+            net::Error::from(net::http::Error::Status {
+                url: secret_url,
+                status: StatusCode::UNAUTHORIZED,
+            }),
+        ),
+        ("Connect", connect_err),
+    ];
+
+    for (label, raw) in cases {
+        let redacted = RedactedNetError(raw);
+        for (fmt_kind, rendered) in [
+            ("Display", format!("{redacted}")),
+            ("AltDisplay", format!("{redacted:#}")),
+            ("Debug", format!("{redacted:?}")),
+            ("AltDebug", format!("{redacted:#?}")),
+        ] {
+            assert!(
+                !rendered.contains(SECRET),
+                "{label} leaked secret in {fmt_kind}: {rendered}"
+            );
+        }
+        let mut cursor = redacted.source();
+        while let Some(cause) = cursor {
+            let rendered = format!("{cause} | {cause:?}");
+            assert!(
+                !rendered.contains(SECRET),
+                "{label} leaked secret in source chain: {rendered}"
+            );
+            cursor = cause.source();
+        }
+    }
 }

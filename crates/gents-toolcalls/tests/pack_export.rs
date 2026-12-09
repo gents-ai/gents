@@ -94,7 +94,7 @@ async fn rows(access: &ConfigAccess, query: &str) -> Value {
     access.execute(query).await.unwrap()["data"].clone()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_built_on_the_node_exports_as_the_packs_plugin_and_runs_where_it_installs() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "pack-export-plugin",

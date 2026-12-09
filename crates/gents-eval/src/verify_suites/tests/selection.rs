@@ -10,7 +10,7 @@ fn garbage(suites: &Suites, relative: &str) {
     std::fs::write(path, "{ not json").unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn one_suite_is_verified_without_the_problems_of_another() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -51,7 +51,7 @@ async fn one_suite_is_verified_without_the_problems_of_another() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_suite_whose_own_file_does_not_load_reports_that_instead_of_being_unknown() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -88,7 +88,7 @@ async fn a_suite_whose_own_file_does_not_load_reports_that_instead_of_being_unkn
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_hidden_directory_and_a_suites_own_directory_hold_no_other_suite() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -100,7 +100,7 @@ async fn a_hidden_directory_and_a_suites_own_directory_hold_no_other_suite() {
     assert_eq!(report.suites.len(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn every_suite_is_verified_against_the_launchers_default_list_when_the_suites_hold_none() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);

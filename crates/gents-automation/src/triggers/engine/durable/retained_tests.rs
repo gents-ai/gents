@@ -109,7 +109,7 @@ async fn outcome_rows(access: &ConfigAccess) -> Vec<Value> {
         .await.unwrap()["data"]["FireOutcome"].as_array().unwrap().clone()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_task_outcomes_follow_modeled_assignment_history() {
     for case in gents_lean_vocab::families::trigger_delivery_retained_outcome_recovery::cases() {
         let name = case.input.name.as_str();

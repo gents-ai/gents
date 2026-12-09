@@ -2,7 +2,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::Result;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -12,9 +11,10 @@ use gents_store::config_client::{
     ConfigAccess, ConfigApplyTxn, PackApprovalError, PackApprovalScope, PackEffectApprover,
     PackEvidence, PackMutation, PackRelationship, PackRelationshipEvidence, PackSchemaEvidence,
 };
+use gents_store::ws::{Message, ServerWebSocket as WebSocket, WsUpgrade as WebSocketUpgrade};
+use nuclei::sync::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::sync::Mutex;
 
 use super::failure::{RefusalIdentifiers, SessionFailure};
 use super::{decode_install_request, delegated_install_access, refused, InstallRequest, MAX_BODY};
@@ -149,7 +149,7 @@ pub async fn install_session(
         .max_message_size(MAX_BODY.saturating_add(128))
         .max_frame_size(MAX_BODY.saturating_add(128))
         .on_upgrade(move |socket| async move {
-            if let Err(error) = tokio::spawn(run(
+            nuclei::spawn(run(
                 socket,
                 state,
                 store,
@@ -158,10 +158,7 @@ pub async fn install_session(
                 runtime_access,
                 actor,
             ))
-            .await
-            {
-                tracing::error!(%error, "hosted pack session task failed");
-            }
+            .await;
         })
 }
 
@@ -169,7 +166,7 @@ async fn receive(socket: &mut WebSocket, refresher: &Refresher) -> Result<Client
     loop {
         match socket.next().await {
             Some(Ok(Message::Text(text))) => {
-                match tokio::task::spawn_blocking(move || serde_json::from_str(&text)).await?? {
+                match nuclei::task::spawn_blocking(move || serde_json::from_str(&text)).await? {
                     ClientMessage::Delegation { authorization } => {
                         refresher.adopt(&authorization)?
                     }
@@ -184,7 +181,7 @@ async fn receive(socket: &mut WebSocket, refresher: &Refresher) -> Result<Client
 }
 
 async fn send(socket: &mut WebSocket, value: Value) -> Result<()> {
-    let encoded = tokio::task::spawn_blocking(move || serde_json::to_string(&value)).await??;
+    let encoded = nuclei::task::spawn_blocking(move || serde_json::to_string(&value)).await?;
     socket.send(Message::Text(encoded.into())).await?;
     Ok(())
 }
@@ -459,7 +456,7 @@ async fn run_inner(
             "hosted pack session cannot wire plugins"
         );
         let node_did = state.node_did.clone();
-        tokio::task::spawn_blocking(move || decode_install_request(request, &node_did)).await?
+        nuclei::task::spawn_blocking(move || decode_install_request(request, &node_did)).await
     }
     .await
     .map_err(SessionFailure::not_installed(Class::InvalidRequest))?;
@@ -578,6 +575,7 @@ async fn run_inner(
             prepared.clone(),
             received.request.grant_authority,
             received.request.explicit,
+            gents_store::drop_cleanup::DropCleanup::for_access(&access),
         )
         .await?;
         Ok::<_, anyhow::Error>(Ok((received, prepared, stage, planned)))
@@ -593,7 +591,7 @@ async fn run_inner(
             .iter()
             .map(|source| source.shared_archive())
             .collect::<Vec<_>>();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let mut leases = Vec::new();
             let mut dependency_assets = Vec::new();
             for dependency in &dependencies {
@@ -623,7 +621,6 @@ async fn run_inner(
         })
         .await
         .map_err(SessionFailure::not_installed(Class::PreparationFailed))?
-        .map_err(SessionFailure::not_installed(Class::PreparationFailed))?
     } else {
         (String::new(), Vec::new(), Vec::new())
     };
@@ -641,7 +638,7 @@ async fn run_inner(
     )
     .await
     .map_err(SessionFailure::not_installed(Class::SchemaPreparation))?;
-    let evidence = match tokio::time::timeout(
+    let evidence = match nuclei::time::timeout(
         std::time::Duration::from_secs(300),
         receive(&mut *socket.lock().await, &refresher),
     )
@@ -784,9 +781,8 @@ async fn preview(
     request: InstallRequest,
 ) -> std::result::Result<Value, SessionFailure> {
     let node_did = state.node_did.clone();
-    let received = tokio::task::spawn_blocking(move || decode_install_request(request, &node_did))
+    let received = nuclei::task::spawn_blocking(move || decode_install_request(request, &node_did))
         .await
-        .map_err(SessionFailure::not_installed(Class::InvalidRequest))?
         .map_err(SessionFailure::not_installed(Class::InvalidRequest))?;
     if !received.root.manifest().has_documents() {
         return Err(SessionFailure::not_installed(Class::InvalidRequest)(

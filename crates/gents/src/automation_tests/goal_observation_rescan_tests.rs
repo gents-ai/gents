@@ -6,8 +6,8 @@ use gents_automation::goal::operator_resume::support::{Fixture, SESSION};
 use gents_automation::goal::*;
 use gents_protocol::goal_control::GoalRevision;
 use gents_store::identity::NodeIdentity;
+use nuclei::sync::CancellationToken;
 use serde_json::json;
-use tokio_util::sync::CancellationToken;
 
 async fn fixture() -> Fixture {
     let before = json!({"status":"active","sequence":0,"last_continued_from":null,
@@ -16,7 +16,7 @@ async fn fixture() -> Fixture {
     Fixture::new(&before).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_rescans_recover_lost_notifications() {
     use gents_lean_vocab::families::goal_observation_contracts_recovery as wire;
     for case in gents_lean_vocab::families::goal_observation_contracts_recovery::cases() {
@@ -30,7 +30,7 @@ async fn generated_goal_rescans_recover_lost_notifications() {
             let (changes_tx, changes) = futures::channel::mpsc::unbounded();
             let changes_tx = (!closed_feed).then_some(changes_tx);
             let (ticks_tx, ticks) = futures::channel::mpsc::unbounded();
-            let waiting = Arc::new(tokio::sync::Notify::new());
+            let waiting = Arc::new(nuclei::sync::Notify::new());
             let unavailable = gents_automation::triggers::runtime_snapshot::UnavailableAgent::new(
                 gents_protocol::node_readiness::AgentReadinessUnavailableReason::BackendNotConfigured,
                 "fixture",
@@ -60,7 +60,7 @@ async fn generated_goal_rescans_recover_lost_notifications() {
                     agent_executor_capacities: Default::default(),
                 },
             );
-            let (_snapshot_tx, snapshot_rx) = tokio::sync::watch::channel(snapshot);
+            let (_snapshot_tx, snapshot_rx) = nuclei::sync::watch::channel(snapshot);
             let run =
                 crate::runtime::agent::session_commands::run_session_command_reconciler_observing(
                     f.node.clone(),
@@ -73,9 +73,9 @@ async fn generated_goal_rescans_recover_lost_notifications() {
                     },
                     Some(snapshot_rx),
                 );
-            tokio::pin!(run);
-            tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                tokio::select! {
+            let mut run = std::pin::pin!(run);
+            nuclei::time::timeout(std::time::Duration::from_secs(10), async {
+                nuclei::select! {
                     result = &mut run => panic!("reconciler stopped before its first wait: {result:?}"),
                     () = waiting.notified() => {}
                 }
@@ -144,8 +144,8 @@ async fn generated_goal_rescans_recover_lost_notifications() {
             );
             let _ = waiting.notified().now_or_never();
             ticks_tx.unbounded_send(()).unwrap();
-            tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                tokio::select! {
+            nuclei::time::timeout(std::time::Duration::from_secs(10), async {
+                nuclei::select! {
                     result = &mut run => panic!("reconciler stopped during durable refresh: {result:?}"),
                     () = waiting.notified() => {}
                 }

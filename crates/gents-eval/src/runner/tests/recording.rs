@@ -3,7 +3,7 @@ use crate::test_support::doubles::{
     DiscardingExecutor, FaultingRecorder, FeedbackCheck, SettlesOnCancel,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_two_cell_run_completes_every_slot_and_writes_verdicts_before_completion() {
     let (launching, pack) = launching("captured_rows_count").await;
     let request = request(&launching, &pack, "run-1");
@@ -93,7 +93,7 @@ async fn a_two_cell_run_completes_every_slot_and_writes_verdicts_before_completi
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_crash_after_create_trial_is_repaired_by_resume() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-1");
@@ -159,7 +159,7 @@ async fn a_crash_after_create_trial_is_repaired_by_resume() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_trial_whose_row_cannot_be_written_is_handed_back_to_the_executor() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-1");
@@ -214,7 +214,7 @@ async fn a_trial_whose_row_cannot_be_written_is_handed_back_to_the_executor() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_error_in_one_trial_drains_the_trials_in_flight() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-drain");
@@ -242,7 +242,7 @@ async fn an_error_in_one_trial_drains_the_trials_in_flight() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn feedback_is_dropped_off_train() {
     let (launching, pack) = launching("feedback_check").await;
     let registry = CheckRegistry::builtin().with(Box::new(FeedbackCheck {
@@ -291,7 +291,7 @@ async fn feedback_is_dropped_off_train() {
     assert_eq!(verdicts[0].feedback.as_deref(), Some("more rows next time"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrency_32_writes_the_same_documents_as_one() {
     async fn run_at(
         concurrency: u32,

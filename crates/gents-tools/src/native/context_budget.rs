@@ -794,7 +794,7 @@ mod tests {
             session_id: Some(session_id.into()),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
@@ -911,7 +911,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_budget_tool_ignores_other_agents_and_sessions_on_the_node() {
         let node = seeded_node().await;
         seed_foreign_dispatches(&node).await;
@@ -955,7 +955,7 @@ mod tests {
         assert_eq!(parsed.last_request, None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn fallback_context_window_does_not_use_another_nodes_profile() {
         let node = seeded_node().await;
         let tool = ContextBudgetTool::new(Arc::clone(&node), "did:key:z-context");
@@ -984,7 +984,7 @@ mod tests {
         assert_eq!(scoped.max_tokens, None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_budget_tool_fails_closed_without_caller_identity() {
         let node = seeded_node().await;
         let tool = ContextBudgetTool::new(node, "did:key:z-context");
@@ -1077,7 +1077,7 @@ mod tests {
         assert_eq!(latest_request_context(&[row(1, &older)]).unwrap(), None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_budget_tool_reports_persisted_context_signal() {
         let node = seeded_node().await;
         let tool = ContextBudgetTool::new(node, "did:key:z-context");

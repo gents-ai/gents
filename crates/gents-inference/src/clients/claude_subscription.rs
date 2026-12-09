@@ -11,7 +11,7 @@ use gents_loop::provider::error::CompletionError;
 use gents_loop::provider::streaming::ModelStream;
 use gents_loop::provider::streaming::RawStreamingChoice;
 use gents_loop::provider::{ProviderClient, ProviderModel};
-use reqwest::StatusCode;
+use net::http::StatusCode;
 
 use chrono::DateTime;
 use gents_claude::metadata::device_id;

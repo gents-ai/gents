@@ -8,8 +8,8 @@ use std::task::{Context, Poll};
 
 use futures::{Stream, StreamExt};
 use gents_lean_vocab::families::storage_write_gate_stream_waiter_schedule as family;
+use nuclei::sync::oneshot;
 use serde::{Deserialize, Serialize};
-use tokio::sync::oneshot;
 
 use super::{MutationWriteGate, MutationWriteGuard};
 use crate::config_client::write_telemetry::WriteOperation;
@@ -79,7 +79,7 @@ fn actual_owner(gate: &MutationWriteGate) -> String {
         .unwrap_or_else(|| "none".to_owned())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lean_stream_waiter_schedules_match_the_canonical_write_gate() {
     for case in family::cases::<Event>() {
         let gate = Arc::new(MutationWriteGate::new());
@@ -96,7 +96,7 @@ async fn lean_stream_waiter_schedules_match_the_canonical_write_gate() {
                     .expect("fill remaining permits so the modeled waiter is next"),
             );
         }
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
         let stream_acquired = Arc::new(AtomicBool::new(false));
         let generator_dropped = Arc::new(AtomicBool::new(false));
         let yielded = Arc::new(AtomicUsize::new(0));

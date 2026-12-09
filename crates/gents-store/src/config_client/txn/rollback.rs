@@ -22,12 +22,12 @@ use crate::drop_cleanup::DropCleanup;
 pub(super) async fn cleanup_while_holding_write_gate<G, F, T>(
     write_guard: Option<G>,
     cleanup: F,
-) -> std::result::Result<T, tokio::time::error::Elapsed>
+) -> std::result::Result<T, nuclei::time::error::Elapsed>
 where
     F: Future<Output = T>,
 {
     let _write_guard = write_guard;
-    tokio::time::timeout(EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT, cleanup).await
+    nuclei::time::timeout(EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT, cleanup).await
 }
 
 // Cleanup owners may drop on threads without a Tokio context, so each retains
@@ -42,7 +42,7 @@ pub(super) enum RollbackOnDrop {
         runtime: DropCleanup,
         endpoint: GraphqlEndpoint,
         id: String,
-        client: reqwest::Client,
+        client: net::http::Client,
         armed: bool,
     },
     Embedded {
@@ -60,8 +60,8 @@ pub(super) enum RollbackOnDrop {
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) struct RollbackDropCleanupPause {
-    pub(crate) started: Arc<tokio::sync::Notify>,
-    pub(crate) release: Arc<tokio::sync::Notify>,
+    pub(crate) started: Arc<nuclei::sync::Notify>,
+    pub(crate) release: Arc<nuclei::sync::Notify>,
 }
 
 impl RollbackOnDrop {
@@ -221,7 +221,7 @@ where
         operation,
         write_guard,
     } = begin;
-    let (registered, registration) = tokio::sync::oneshot::channel();
+    let (registered, registration) = nuclei::sync::oneshot::channel();
     let owner_node = Arc::clone(&node);
     let mut native_owner: BoxFuture<'static, Result<()>> = Box::pin(async move {
         let transaction = owner_node.new_txn(read_only).await.map_err(|error| {
@@ -235,8 +235,8 @@ where
         Ok(())
     });
     let started = Instant::now();
-    let result = tokio::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, async {
-        tokio::select! {
+    let result = nuclei::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, async {
+        nuclei::select! {
             result = &mut native_owner => {
                 result?;
                 Err(ConfigClientError::OwnerEndedBeforeRegistration)
@@ -250,7 +250,7 @@ where
         embedded_phase_timeout("begin", EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT)
     })??;
     let rollback = RollbackOnDrop::Embedded {
-        runtime: DropCleanup::current(),
+        runtime: DropCleanup::for_node(&node),
         node: Arc::clone(&node),
         native_gate,
         native_owner: StdMutex::new(Some(native_owner)),
@@ -269,12 +269,12 @@ pub(super) async fn begin_http_owned(
     endpoint: GraphqlEndpoint,
     cancellation_rollback_scheduled: Arc<AtomicBool>,
     read_only: bool,
-) -> Result<(reqwest::Client, String, u64, RollbackOnDrop)> {
+) -> Result<(net::http::Client, String, u64, RollbackOnDrop)> {
     let (client, id, fence_epoch) = graphql::txn_begin(&endpoint, read_only)
         .await
         .map_err(retry::transaction_storage_failure)?;
     let rollback = RollbackOnDrop::Http {
-        runtime: DropCleanup::current(),
+        runtime: DropCleanup::for_endpoint(&endpoint),
         endpoint: endpoint.clone(),
         id: id.clone(),
         client: client.clone(),

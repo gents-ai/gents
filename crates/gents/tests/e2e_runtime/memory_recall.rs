@@ -11,8 +11,8 @@ use gents_loop::tool_call_lifecycle::runtime::{
 };
 use gents_protocol::node_readiness::{AgentReadinessState, NodeReadinessProcessState};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use crate::support::interrupt::wait_for_request_terminal_state;
 
@@ -89,12 +89,12 @@ async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool
         .expect("updating memory setting on the agent succeeds");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn memory_disabled_agent_does_not_inject_or_expose_memory() {
     no_memory_is_injected("memory-disabled-explicit", Some(false)).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_that_did_not_ask_for_injection_reads_memory_only_through_the_tool() {
     no_memory_is_injected("memory-injection-unset", None).await;
 }
@@ -216,7 +216,7 @@ async fn no_memory_is_injected(home_name: &str, memory_tool: Option<bool>) {
     runtime.shutdown().await.expect("the runtime shuts down");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn memory_is_explicit_tool_pull_and_not_auto_injected() {
     let backend = ScriptedBackend::start_with_plans(
         MODEL,
@@ -369,7 +369,7 @@ async fn memory_is_explicit_tool_pull_and_not_auto_injected() {
     runtime.shutdown().await.expect("the runtime shuts down");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn opt_in_memory_recall_injects_experience_block() {
     let backend = ScriptedBackend::start(
         MODEL,

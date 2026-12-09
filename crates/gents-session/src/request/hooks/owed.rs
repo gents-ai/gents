@@ -1164,7 +1164,7 @@ mod halted_sessions_tests {
             .unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn halted_sessions_filters_expired_stopped_sessions_before_extra_queries() {
         let db = AgentHome::start("owed-expired-stopped").await;
         let expired =

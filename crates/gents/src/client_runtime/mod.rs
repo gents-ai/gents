@@ -29,18 +29,22 @@ const SERVE_READY_TIMEOUT: Duration = Duration::from_secs(60);
 /// Space readiness probes while waiting for an external runtime to start.
 const SERVE_READY_POLL: Duration = Duration::from_millis(500);
 
-async fn runtime_http_client() -> Result<&'static reqwest::Client> {
-    static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
+async fn runtime_http_client() -> Result<&'static net::http::Client> {
+    static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
     CLIENT
         .get_or_try_init(|| async {
-            tokio::task::spawn_blocking(|| {
-                reqwest::Client::builder()
-                    .pool_idle_timeout(gents_protocol::graphql::POOLED_CONNECTION_IDLE_LIMIT)
-                    .timeout(HTTP_TIMEOUT)
-                    .redirect(reqwest::redirect::Policy::none())
-                    .build()
+            nuclei::task::spawn_blocking(|| {
+                gents_protocol::graphql::http_client_builder().and_then(|builder| {
+                    builder
+                        .pool_idle_timeout(Some(
+                            gents_protocol::graphql::POOLED_CONNECTION_IDLE_LIMIT,
+                        ))
+                        .timeout(HTTP_TIMEOUT)
+                        .no_redirect()
+                        .build()
+                })
             })
-            .await?
+            .await
             .map_err(anyhow::Error::from)
         })
         .await
@@ -143,7 +147,7 @@ pub fn runtime_status_url(server_address: &str) -> Result<String> {
     } else {
         format!("http://{trimmed}")
     };
-    let mut url = reqwest::Url::parse(&with_scheme)
+    let mut url = url::Url::parse(&with_scheme)
         .map_err(|error| anyhow::anyhow!("server_address is not a valid URL: {error}"))?;
     let path = url.path().trim_end_matches('/');
     if let Some(prefix) = path.strip_suffix("/api/v0/graphql") {
@@ -202,7 +206,7 @@ pub fn runtime_graphql_url(endpoint: &str) -> Result<String> {
     } else {
         format!("http://{trimmed}")
     };
-    let mut url = reqwest::Url::parse(&with_scheme)
+    let mut url = url::Url::parse(&with_scheme)
         .map_err(|error| anyhow::anyhow!("graphql endpoint is not a valid URL: {error}"))?;
     let path = url.path().trim_end_matches('/').to_string();
     if !path.ends_with("/graphql") {
@@ -215,7 +219,7 @@ pub fn runtime_graphql_url(endpoint: &str) -> Result<String> {
 }
 
 pub fn graphql_endpoint_for_desktop_access(status_url: &str) -> Option<String> {
-    let mut url = reqwest::Url::parse(status_url).ok()?;
+    let mut url = url::Url::parse(status_url).ok()?;
     let base = url.path().strip_suffix("/status")?;
     url.set_path(&format!("{base}/api/v0/graphql"));
     url.set_query(None);
@@ -286,10 +290,11 @@ async fn load_status_signer(
     paths: DesktopPaths,
 ) -> Option<gents_store::config_client::ClientSigningCapability> {
     use gents_store::identity::NodeIdentity as _;
-    match tokio::task::spawn_blocking(move || {
+    match nuclei::task::spawn_blocking(move || {
         gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(&paths)
             .and_then(|user| Ok(user.client_signing_capability()?))
     })
+    .join()
     .await
     {
         Ok(Ok(capability)) => Some(capability),
@@ -324,7 +329,7 @@ pub async fn fetch_runtime_status_for_node(
 enum RuntimeStatusRead {
     Payload(Value),
     /// The runtime answered 401 or 403 to the caller's signed request.
-    Refused(reqwest::StatusCode),
+    Refused(net::http::StatusCode),
 }
 
 async fn read_runtime_status(
@@ -343,15 +348,16 @@ async fn read_runtime_status(
     {
         Ok(result) => result,
         Err(error) => {
-            if let Some(status) = error
-                .transport_error()
-                .and_then(reqwest::Error::status)
-                .filter(|status| {
-                    matches!(
-                        *status,
-                        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
-                    )
-                })
+            if let Some(status) =
+                error
+                    .transport_error()
+                    .and_then(net::Error::status)
+                    .filter(|status| {
+                        matches!(
+                            *status,
+                            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
+                        )
+                    })
             {
                 return Ok(RuntimeStatusRead::Refused(status));
             }
@@ -366,7 +372,7 @@ async fn read_runtime_status(
     })?;
     if matches!(
         response.status(),
-        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+        net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
     ) {
         let status = response.status();
         let body = response.bytes().await.unwrap_or_default();
@@ -404,7 +410,7 @@ pub async fn fetch_runtime_connection_payload(endpoint: &str) -> Result<Value> {
 }
 
 pub async fn fetch_runtime_connection_payload_with_client(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     endpoint: &str,
 ) -> Result<Value> {
     let status_url = runtime_status_url(endpoint)?;
@@ -514,19 +520,19 @@ pub async fn discover_standard_runtime(node_home: &Path) -> Result<StandardRunti
 /// Discovery proceeds only once the live `/status` reports this identity
 /// ready; this is the one place discovery binds the saved route to the live DID.
 async fn await_serving_runtime(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     runtime: &StoredRuntimeState,
 ) -> Result<()> {
     await_serving_runtime_within(client, runtime, SERVE_READY_TIMEOUT).await
 }
 
 async fn await_serving_runtime_within(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     runtime: &StoredRuntimeState,
     timeout: Duration,
 ) -> Result<()> {
     let status_url = runtime_status_url(&runtime.graphql)?;
-    let deadline = tokio::time::Instant::now() + timeout;
+    let deadline = nuclei::time::Instant::now() + timeout;
     loop {
         let waiting = match http_get_json::<Value>(client, &status_url).await {
             Ok(status) => match serving_runtime(&status, &runtime.node_did)? {
@@ -549,10 +555,10 @@ async fn await_serving_runtime_within(
                 timeout.as_secs()
             )),
         };
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             return Err(waiting);
         }
-        tokio::time::sleep(SERVE_READY_POLL).await;
+        nuclei::time::sleep(SERVE_READY_POLL).await;
     }
 }
 

@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use chrono::{DateTime, SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::watch;
-use tokio::time::MissedTickBehavior;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
+use nuclei::time::MissedTickBehavior;
 
 use crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use crate::triggers::snapshot_observer::RuntimeSnapshotObserver;
@@ -152,7 +152,7 @@ pub struct EventSource {
     unacknowledged_cleanup: gents_store::drop_cleanup::CleanupTracker,
     /// Periodic live rescan that closes the lossy-subscription gap; the
     /// interval is stored so busy `next_fire()` calls do not reset the cadence.
-    rescan_tick: tokio::time::Interval,
+    rescan_tick: nuclei::time::Interval,
     rescan_interval: Duration,
 }
 
@@ -166,7 +166,7 @@ pub struct EventSource {
 /// keyword is dropped.
 #[derive(Default)]
 pub(crate) struct SourceSchemaCache {
-    by_collection: tokio::sync::Mutex<RapidHashMap<String, Vec<String>>>,
+    by_collection: nuclei::sync::Mutex<RapidHashMap<String, Vec<String>>>,
 }
 
 impl SourceSchemaCache {
@@ -229,13 +229,13 @@ pub(crate) fn source_fields_from(
         .collect())
 }
 
-fn event_source_rescan_tick(interval: Duration) -> tokio::time::Interval {
+fn event_source_rescan_tick(interval: Duration) -> nuclei::time::Interval {
     let interval = if interval.is_zero() {
         EVENT_SOURCE_RESCAN_INTERVAL
     } else {
         interval
     };
-    let mut tick = tokio::time::interval(interval);
+    let mut tick = nuclei::time::interval(interval);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     tick
 }
@@ -699,7 +699,7 @@ impl EventSource {
         let mut deferred_by_doc: RapidHashMap<String, RapidHashSet<String>> = RapidHashMap::new();
         for actor in actors {
             let access = self.agent_access(snapshot, &actor)?;
-            let rows = tokio::select! {
+            let rows = nuclei::select! {
                 biased;
                 _ = self.cancel.cancelled() => anyhow::bail!("event source seeding cancelled"),
                 rows = super::event_delivery::source_scan::load_source_rows(&access, collection,
@@ -735,7 +735,7 @@ impl EventSource {
                 .filter(|filter| !filter.is_empty())
                 .unwrap_or("{}");
             gents_store::graphql::validate_graphql_filter_fragment(filter)?;
-            let rows = tokio::select! {
+            let rows = nuclei::select! {
                 biased;
                 _ = self.cancel.cancelled() => anyhow::bail!("event source correlation seeding cancelled"),
                 rows = super::event_delivery::source_scan::load_source_rows(&access, collection, Some(&field), Some(filter)) => rows?,
@@ -815,10 +815,10 @@ impl EventSource {
                 }
             }
             if attempt < SEEN_DOCS_SEED_MAX_ATTEMPTS {
-                tokio::select! {
+                nuclei::select! {
                     biased;
                     _ = self.cancel.cancelled() => anyhow::bail!("event source seeding cancelled"),
-                    _ = tokio::time::sleep(SEEN_DOCS_SEED_RETRY_DELAY) => {}
+                    _ = nuclei::time::sleep(SEEN_DOCS_SEED_RETRY_DELAY) => {}
                 }
             }
         }
@@ -1659,7 +1659,7 @@ impl EventSource {
         source_doc_id: String,
         result: crate::triggers::engine::FireResult,
     ) {
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
             let (status, error_value, fire_delta) = match &result {
                 crate::triggers::engine::FireResult::Fired { request_id: id }
@@ -1710,7 +1710,8 @@ impl EventSource {
                     "event trigger runtime-field update failed"
                 );
             }
-        });
+        })
+        .detach();
     }
 
     /// A fire whose result never reached the acknowledgment channel has no
@@ -2098,12 +2099,13 @@ impl UnacknowledgedGuard {
         source_doc_id: String,
         tracker: &gents_store::drop_cleanup::CleanupTracker,
     ) -> Self {
+        let runtime = gents_store::drop_cleanup::DropCleanup::tracked_for_node(&node, tracker);
         Self {
             node,
             node_did,
             trigger_id,
             source_doc_id,
-            runtime: gents_store::drop_cleanup::DropCleanup::tracked(tracker),
+            runtime,
             armed: std::cell::Cell::new(true),
         }
     }
@@ -2164,7 +2166,7 @@ impl TriggerSource for EventSource {
                 }
 
                 if self.subscription.is_none() || self.desired_collections.is_empty() {
-                    tokio::select! {
+                    nuclei::select! {
                         biased;
                         _ = self.cancel.cancelled() => return None,
                         _ = self.rescan_tick.tick(), if !self.desired_collections.is_empty() => {
@@ -2193,7 +2195,7 @@ impl TriggerSource for EventSource {
                         .subscription
                         .as_mut()
                         .expect("subscription is Some when desired_collections is non-empty");
-                    tokio::select! {
+                    nuclei::select! {
                         biased;
                         _ = self.cancel.cancelled() => return None,
                         res = self.snapshot_rx.changed() => {

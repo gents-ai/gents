@@ -174,7 +174,7 @@ impl DeliveryFixture {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn authenticated_requester_observes_owner_terminal() {
     let fixture = DeliveryFixture::new("convergence-http-owner").await;
     let request_id = "convergence-http-live";
@@ -251,7 +251,7 @@ async fn authenticated_requester_observes_owner_terminal() {
     fixture.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn discovery_replicates_while_request_documents_remain_runtime_local() {
     let fixture = DeliveryFixture::new("convergence-discovery").await;
     let request_id = "convergence-private-request";

@@ -5,7 +5,7 @@ use clap::Parser;
 use gents_eval::checks::CheckRegistry;
 use gents_eval::optimization::{Proposal, Proposer, ScriptedProposer};
 use gents_store::collection::Collection;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::execute;
 use crate::cli::{Cli, Command, OptimizationCommand, UtilsCommand};

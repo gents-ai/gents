@@ -67,7 +67,7 @@ async fn request_with_detached_epoch(
         sig: Vec::new(),
     };
     command.sig = capability.sign(command.signing_payload()).await?;
-    let mut url = reqwest::Url::parse(endpoint.url().trim()).map_err(|source| {
+    let mut url = url::Url::parse(endpoint.url().trim()).map_err(|source| {
         ConfigClientError::ParseEndpoint {
             url: endpoint.url().to_owned(),
             source,

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use defra_p2p_adapter::ReplicationFilter;
-use reqwest::{header::CONTENT_TYPE, Client, Method};
+use net::http::{header::CONTENT_TYPE, Client, Method};
 use serde::{Deserialize, Serialize};
 
 use defra_node::Node as EmbeddedNode;
@@ -63,11 +63,10 @@ impl HttpRemoteP2pAdmin {
                 ))
             })?
             .to_string();
-        let client = Client::builder()
-            .timeout(DEFAULT_RPC_TIMEOUT)
-            .build()
-            .map_err(|e| RemoteP2pAdminError::LocalError(format!("reqwest build: {e}")))?;
-        let api_base_path = reqwest::Url::parse(&api_base)
+        let client = gents_protocol::graphql::http_client_builder()
+            .and_then(|builder| builder.timeout(DEFAULT_RPC_TIMEOUT).build())
+            .map_err(|e| RemoteP2pAdminError::LocalError(format!("http client build: {e}")))?;
+        let api_base_path = url::Url::parse(&api_base)
             .map_err(|e| RemoteP2pAdminError::LocalError(format!("invalid API base URL: {e}")))?
             .path()
             .trim_end_matches('/')
@@ -91,7 +90,7 @@ impl HttpRemoteP2pAdmin {
         method: Method,
         path: &str,
         body: Option<Vec<u8>>,
-    ) -> RemoteP2pAdminResult<reqwest::Response> {
+    ) -> RemoteP2pAdminResult<net::http::Response> {
         let mut request = self.client.request(method.clone(), self.url(path));
         if let Some(actor) = self.actor.as_ref() {
             let signed_path = signed_admin_path(&self.api_base_path, path);
@@ -111,7 +110,7 @@ impl HttpRemoteP2pAdmin {
         if let Some(body) = body {
             request = request.header(CONTENT_TYPE, "application/json").body(body);
         }
-        request.send().await.map_err(map_reqwest_err)
+        request.send().await.map_err(map_http_err)
     }
 
     async fn json_send<T>(
@@ -119,7 +118,7 @@ impl HttpRemoteP2pAdmin {
         method: Method,
         path: &str,
         body: &T,
-    ) -> RemoteP2pAdminResult<reqwest::Response>
+    ) -> RemoteP2pAdminResult<net::http::Response>
     where
         T: Serialize + ?Sized,
     {
@@ -282,7 +281,7 @@ pub(crate) fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn map_reqwest_err(e: reqwest::Error) -> RemoteP2pAdminError {
+fn map_http_err(e: net::Error) -> RemoteP2pAdminError {
     if e.is_timeout() {
         RemoteP2pAdminError::RpcTimeout
     } else {
@@ -290,15 +289,15 @@ fn map_reqwest_err(e: reqwest::Error) -> RemoteP2pAdminError {
     }
 }
 
-async fn check_status(resp: reqwest::Response) -> RemoteP2pAdminResult<reqwest::Response> {
+async fn check_status(resp: net::http::Response) -> RemoteP2pAdminResult<net::http::Response> {
     let status = resp.status();
     if status.is_success() {
         Ok(resp)
-    } else if status == reqwest::StatusCode::UNAUTHORIZED
-        || status == reqwest::StatusCode::FORBIDDEN
+    } else if status == net::http::StatusCode::UNAUTHORIZED
+        || status == net::http::StatusCode::FORBIDDEN
     {
         Err(RemoteP2pAdminError::RemoteUnauthorized)
-    } else if status == reqwest::StatusCode::NOT_FOUND {
+    } else if status == net::http::StatusCode::NOT_FOUND {
         let body = resp.text().await.unwrap_or_default();
         Err(RemoteP2pAdminError::RemoteNotFound(body))
     } else {
@@ -315,15 +314,105 @@ mod tests {
     use gents_store::client_journal::paths::DesktopPaths;
     use gents_store::client_journal::principal_identity::PrincipalIdentity;
 
-    use wiremock::matchers::{body_bytes, header, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    struct RouteResponse {
+        method: String,
+        path: String,
+        actor_did: Option<String>,
+        signature: Option<String>,
+        body: Option<Vec<u8>>,
+        response_body: Vec<u8>,
+    }
 
-    fn admin_for(server: &MockServer) -> HttpRemoteP2pAdmin {
+    struct StubAdminServer {
+        uri: String,
+        routes: Arc<std::sync::Mutex<Vec<RouteResponse>>>,
+        _task: nuclei::Task<()>,
+    }
+
+    impl StubAdminServer {
+        async fn start() -> Self {
+            let routes = Arc::new(std::sync::Mutex::new(Vec::<RouteResponse>::new()));
+            let state = routes.clone();
+            let router =
+                axum::Router::new().fallback(move |req: axum::http::Request<axum::body::Body>| {
+                    let state = state.clone();
+                    async move {
+                        let method = req.method().as_str().to_owned();
+                        let path = req.uri().path().to_owned();
+                        let headers = req.headers().clone();
+                        let bytes = axum::body::to_bytes(req.into_body(), usize::MAX)
+                            .await
+                            .unwrap_or_default();
+                        let guard = state.lock().unwrap();
+                        for route in guard.iter().rev() {
+                            if route.method != method || route.path != path {
+                                continue;
+                            }
+                            if let Some(did) = &route.actor_did {
+                                if headers.get(ACTOR_DID_HEADER).and_then(|v| v.to_str().ok())
+                                    != Some(did.as_str())
+                                    || headers
+                                        .get(ACTOR_SIGNATURE_VERSION_HEADER)
+                                        .and_then(|v| v.to_str().ok())
+                                        != Some(ACTOR_SIGNATURE_VERSION)
+                                    || headers
+                                        .get(ACTOR_SIGNATURE_HEADER)
+                                        .and_then(|v| v.to_str().ok())
+                                        != route.signature.as_deref()
+                                {
+                                    continue;
+                                }
+                            }
+                            if let Some(expected_body) = &route.body {
+                                if bytes.as_ref() != expected_body.as_slice() {
+                                    continue;
+                                }
+                            }
+                            return (
+                                axum::http::StatusCode::OK,
+                                [(axum::http::header::CONTENT_TYPE, "application/json")],
+                                route.response_body.clone(),
+                            );
+                        }
+                        (
+                            axum::http::StatusCode::NOT_FOUND,
+                            [(axum::http::header::CONTENT_TYPE, "application/json")],
+                            Vec::new(),
+                        )
+                    }
+                });
+            let (addr, _task) = gents_store::test_support::spawn_test_router(router).await;
+            Self {
+                uri: format!("http://{addr}"),
+                routes,
+                _task,
+            }
+        }
+
+        fn uri(&self) -> &str {
+            &self.uri
+        }
+
+        fn mount_json(&self, method_name: &str, request_path: &str, body: serde_json::Value) {
+            self.routes.lock().unwrap().push(RouteResponse {
+                method: method_name.to_owned(),
+                path: request_path.to_owned(),
+                actor_did: None,
+                signature: None,
+                body: None,
+                response_body: serde_json::to_vec(&body).unwrap(),
+            });
+        }
+    }
+
+    fn admin_for(server: &StubAdminServer) -> HttpRemoteP2pAdmin {
         let graphql = format!("{}/api/v0/graphql", server.uri());
         HttpRemoteP2pAdmin::new(&graphql).expect("admin constructs")
     }
 
-    async fn signed_admin_for(server: &MockServer) -> (HttpRemoteP2pAdmin, Arc<PrincipalIdentity>) {
+    async fn signed_admin_for(
+        server: &StubAdminServer,
+    ) -> (HttpRemoteP2pAdmin, Arc<PrincipalIdentity>) {
         let tempdir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(tempdir.path());
         let actor = Arc::new(PrincipalIdentity::load_or_create(&paths).await.unwrap());
@@ -333,13 +422,13 @@ mod tests {
         (admin, actor)
     }
 
-    async fn mount_signed_request(
-        server: &MockServer,
+    fn mount_signed_request(
+        server: &StubAdminServer,
         actor: &PrincipalIdentity,
         method_name: &str,
         request_path: &str,
         body: Option<Vec<u8>>,
-        response: ResponseTemplate,
+        response_body: Vec<u8>,
     ) {
         let body_for_signature = body.as_deref().unwrap_or_default();
         let expected_signature = hex_encode(
@@ -352,18 +441,14 @@ mod tests {
                 .expect("signature"),
         );
 
-        let mut mock = Mock::given(method(method_name))
-            .and(path(format!("/api/v0{request_path}")))
-            .and(header(ACTOR_DID_HEADER, actor.did()))
-            .and(header(
-                ACTOR_SIGNATURE_VERSION_HEADER,
-                ACTOR_SIGNATURE_VERSION,
-            ))
-            .and(header(ACTOR_SIGNATURE_HEADER, expected_signature));
-        if let Some(body) = body {
-            mock = mock.and(body_bytes(body));
-        }
-        mock.respond_with(response).mount(server).await;
+        server.routes.lock().unwrap().push(RouteResponse {
+            method: method_name.to_owned(),
+            path: format!("/api/v0{request_path}"),
+            actor_did: Some(actor.did().to_owned()),
+            signature: Some(expected_signature),
+            body,
+            response_body,
+        });
     }
 
     fn json_body<T>(body: &T) -> Vec<u8>
@@ -373,9 +458,9 @@ mod tests {
         serde_json::to_vec(body).expect("body")
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn signed_admin_attaches_actor_headers_to_every_admin_method() {
-        let server = MockServer::start().await;
+        let server = StubAdminServer::start().await;
         let (admin, actor) = signed_admin_for(&server).await;
 
         mount_signed_request(
@@ -384,9 +469,8 @@ mod tests {
             "GET",
             "/p2p/info",
             None,
-            ResponseTemplate::new(200).set_body_json(Vec::<String>::new()),
-        )
-        .await;
+            json_body(&Vec::<String>::new()),
+        );
         admin.peer_info().await.expect("signed peer_info");
 
         mount_signed_request(
@@ -395,9 +479,8 @@ mod tests {
             "GET",
             "/p2p/active-peers",
             None,
-            ResponseTemplate::new(200).set_body_json(Vec::<String>::new()),
-        )
-        .await;
+            json_body(&Vec::<String>::new()),
+        );
         admin.active_peers().await.expect("signed active_peers");
 
         let addresses = vec!["peer1@1.2.3.4:9000".to_string()];
@@ -407,9 +490,8 @@ mod tests {
             "POST",
             "/p2p/connect",
             Some(json_body(&addresses)),
-            ResponseTemplate::new(200),
-        )
-        .await;
+            Vec::new(),
+        );
         admin.connect(&addresses).await.expect("signed connect");
 
         mount_signed_request(
@@ -418,9 +500,8 @@ mod tests {
             "GET",
             "/p2p/replicators",
             None,
-            ResponseTemplate::new(200).set_body_json(Vec::<serde_json::Value>::new()),
-        )
-        .await;
+            json_body(&Vec::<serde_json::Value>::new()),
+        );
         admin
             .list_replicators()
             .await
@@ -438,9 +519,8 @@ mod tests {
             "POST",
             "/p2p/replicators",
             Some(json_body(&add_replicator)),
-            ResponseTemplate::new(200),
-        )
-        .await;
+            Vec::new(),
+        );
         admin
             .add_replicator(&addresses, &collections, &PairingFilters::default())
             .await
@@ -456,18 +536,17 @@ mod tests {
             "DELETE",
             "/p2p/replicators",
             Some(json_body(&delete_replicator)),
-            ResponseTemplate::new(200),
-        )
-        .await;
+            Vec::new(),
+        );
         admin
             .delete_replicator("peer1", &collections)
             .await
             .expect("signed delete_replicator");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn list_replicators_returns_remote_replicators() {
-        let server = MockServer::start().await;
+        let server = StubAdminServer::start().await;
         let filters = to_replication_filters(&BTreeMap::from([(
             "AgentRequest".to_string(),
             gents_p2p::p2p_reconcile::equality_filter("node_did", "did:key:mandrake"),
@@ -483,11 +562,7 @@ mod tests {
                 "lastStatusChange": null
             }
         ]);
-        Mock::given(method("GET"))
-            .and(path("/api/v0/p2p/replicators"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(&server)
-            .await;
+        server.mount_json("GET", "/api/v0/p2p/replicators", body);
 
         let admin = admin_for(&server);
         let reps = admin.list_replicators().await.expect("list");
@@ -498,19 +573,15 @@ mod tests {
         assert_eq!(reps[0].filters.as_ref(), Some(&filters));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn list_replicators_decodes_current_wire_omission_as_empty_filters() {
-        let server = MockServer::start().await;
+        let server = StubAdminServer::start().await;
         let body = serde_json::json!([{
             "ID": "peer1",
             "CollectionIDs": ["c1"],
             "Addresses": ["peer1@1.2.3.4:9000"]
         }]);
-        Mock::given(method("GET"))
-            .and(path("/api/v0/p2p/replicators"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(&server)
-            .await;
+        server.mount_json("GET", "/api/v0/p2p/replicators", body);
 
         let reps = admin_for(&server)
             .list_replicators()
@@ -521,19 +592,15 @@ mod tests {
         assert_eq!(reps[0].filters, Some(BTreeMap::new()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn list_replicators_rejects_noncanonical_wire_fields() {
-        let server = MockServer::start().await;
+        let server = StubAdminServer::start().await;
         let body = serde_json::json!([{
             "id": "peer1",
             "collections": ["c1"],
             "addresses": ["peer1@1.2.3.4:9000"]
         }]);
-        Mock::given(method("GET"))
-            .and(path("/api/v0/p2p/replicators"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(&server)
-            .await;
+        server.mount_json("GET", "/api/v0/p2p/replicators", body);
 
         admin_for(&server)
             .list_replicators()
@@ -541,9 +608,9 @@ mod tests {
             .expect_err("noncanonical replicator response must fail closed");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn local_collection_resolver_accepts_names_and_ids() {
-        let server = MockServer::start().await;
+        let server = StubAdminServer::start().await;
         let tempdir = tempfile::tempdir().expect("tempdir");
         let node = Arc::new(
             EmbeddedNode::builder()

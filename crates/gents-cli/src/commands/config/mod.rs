@@ -19,7 +19,7 @@ pub(crate) mod trigger_explain;
 pub(crate) mod validate;
 pub(crate) mod workspace_root;
 
-pub(crate) async fn dispatch(command: ConfigCommand) -> Result<()> {
+pub(crate) async fn dispatch(command: ConfigCommand, edge: edge::Edge) -> Result<()> {
     match command {
         ConfigCommand::Validate(args) => validate::config_validate(args).await,
         ConfigCommand::Diff(args) => diff::config_diff(args).await,
@@ -85,7 +85,9 @@ pub(crate) async fn dispatch(command: ConfigCommand) -> Result<()> {
         ConfigCommand::Mcp { command } => match command {
             ConfigMcpCommand::List(args) => crud::config_list(crud::MCP_SPEC, args).await,
             ConfigMcpCommand::Show(args) => crud::config_show(crud::MCP_SPEC, args).await,
-            ConfigMcpCommand::Service(command) => crate::commands::mcp::dispatch(command).await,
+            ConfigMcpCommand::Service(command) => {
+                crate::commands::mcp::dispatch(command, edge).await
+            }
         },
         ConfigCommand::Skill { command } => match command {
             SkillCommand::Add(args) => skill::skill_add(args).await,
@@ -110,6 +112,8 @@ pub(crate) async fn dispatch(command: ConfigCommand) -> Result<()> {
             WorkspaceRootCommand::Rm(args) => workspace_root::workspace_root_rm(args).await,
         },
         ConfigCommand::Export(args) => export::config_export(args).await,
-        ConfigCommand::Pack { command } => Box::pin(crate::commands::pack::dispatch(command)).await,
+        ConfigCommand::Pack { command } => {
+            Box::pin(crate::commands::pack::dispatch(command, edge)).await
+        }
     }
 }

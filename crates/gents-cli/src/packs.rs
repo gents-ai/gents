@@ -447,7 +447,7 @@ pub async fn whoami(home: PathBuf, registry: Option<String>) -> Result<Value> {
 /// one JSON object on stdout.
 pub async fn plugin_build(dir: PathBuf, run_cases: bool) -> Result<()> {
     let build_dir = dir.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let manifest = gents_pack::pack::authoring::read_manifest(&build_dir)?;
         for plugin in &manifest.metadata.plugins {
             command::build::build_plugin(&build_dir, &manifest, plugin)?;
@@ -455,7 +455,7 @@ pub async fn plugin_build(dir: PathBuf, run_cases: bool) -> Result<()> {
         Ok(())
     })
     .await
-    .context("the plugin build task did not finish")??;
+    .context("the plugin build task did not finish")?;
     let cases = if run_cases {
         Some(gents_toolcalls::plugin::authoring_test::run_plugin_cases(&dir).await?)
     } else {
@@ -541,7 +541,7 @@ mod tests {
         assert_eq!(local_home_node_did(home.path()).unwrap(), "did:key:local");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn home_initialized_with_non_default_registry_resolves_packs_through_in_app_routes() {
         use clap::Parser as _;
         use sha2::Digest as _;
@@ -624,7 +624,7 @@ mod tests {
 
         // Desktop re-provisioning without an explicit registry keeps the home's registry.
         crate::server_host::ensure_standard_home(
-            &gents_store::test_support::runtime_handle(),
+            &gents_store::test_support::test_edge(),
             crate::server_host::ProvisionOptions {
                 home: home.clone(),
                 desktop_root: desktop,

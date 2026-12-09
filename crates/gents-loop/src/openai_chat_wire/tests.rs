@@ -27,7 +27,7 @@ async fn chat(events: &[serde_json::Value], done: bool) -> Vec<String> {
     whole
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_call_deltas_are_reassembled_per_index() {
     let read = chat(
         &[
@@ -71,7 +71,7 @@ async fn tool_call_deltas_are_reassembled_per_index() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_gateway_reusing_one_index_starts_each_call_with_a_new_id_and_name() {
     let read = chat(
         &[
@@ -102,7 +102,7 @@ async fn a_gateway_reusing_one_index_starts_each_call_with_a_new_id_and_name() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plaintext_reasoning_is_read_from_either_field_ahead_of_the_text() {
     let read = chat(
         &[
@@ -132,7 +132,7 @@ async fn plaintext_reasoning_is_read_from_either_field_ahead_of_the_text() {
 const UNTERMINATED: &str =
     "error ResponseError: provider stream ended without an explicit protocol terminal event";
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_error_frame_fails_the_response_with_the_status_it_names() {
     let mut stream = String::from(": keep-alive\n\n");
     stream.push_str(&body(&[
@@ -162,7 +162,7 @@ async fn an_error_frame_fails_the_response_with_the_status_it_names() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_event_that_is_not_json_fails_the_response() {
     let stream = body(&[delta(json!({ "content": "partial" }), None)])
         + "data: {\"choices\":[{\"delta\":{\"content\":\"lost\n\n"
@@ -177,7 +177,7 @@ async fn an_event_that_is_not_json_fails_the_response() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_body_ending_before_any_terminal_evidence_fails_the_response() {
     let read = chat(
         &[
@@ -203,7 +203,7 @@ async fn a_body_ending_before_any_terminal_evidence_fails_the_response() {
     assert_eq!(chat(&[], false).await, [UNTERMINATED]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_response_ends_at_done_on_a_connection_the_server_keeps_open() {
     use crate::provider::sse::replay::kept_alive;
     let usage = json!({ "choices": [], "usage": {
@@ -225,7 +225,7 @@ async fn the_response_ends_at_done_on_a_connection_the_server_keeps_open() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_finish_reason_is_terminal_evidence_for_a_server_that_sends_no_done() {
     let read = chat(&[delta(json!({ "content": "Done" }), Some("stop"))], false).await;
     assert_eq!(
@@ -237,7 +237,7 @@ async fn a_finish_reason_is_terminal_evidence_for_a_server_that_sends_no_done() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_transport_failure_ends_the_response_with_the_typed_failure() {
     use crate::provider::error::CompletionError;
     use crate::provider::http::Error;
@@ -270,7 +270,7 @@ fn tool_calls(calls: serde_json::Value) -> serde_json::Value {
     delta(json!({ "tool_calls": calls }), None)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_id_or_name_sent_in_fragments_or_repeated_whole_is_one_value() {
     let read = chat(
         &[
@@ -301,7 +301,7 @@ async fn an_id_or_name_sent_in_fragments_or_repeated_whole_is_one_value() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_new_id_after_whole_arguments_starts_the_next_call_of_a_reused_index() {
     let read = chat(
         &[
@@ -339,7 +339,7 @@ async fn a_new_id_after_whole_arguments_starts_the_next_call_of_a_reused_index()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_new_id_inside_argument_text_fails_the_response_before_any_dispatch() {
     let read = chat(
         &[
@@ -360,7 +360,7 @@ async fn a_new_id_inside_argument_text_fails_the_response_before_any_dispatch() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refusal_is_the_visible_answer() {
     let read = chat(
         &[
@@ -373,7 +373,7 @@ async fn a_refusal_is_the_visible_answer() {
     assert_eq!(read[..2], ["text I can't ", "text help."]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_id_and_name_fragmented_together_are_one_call() {
     let read = chat(
         &[
@@ -396,7 +396,7 @@ async fn an_id_and_name_fragmented_together_are_one_call() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_error_frame_without_a_message_fails_the_response_by_its_code_or_type() {
     use crate::error::{CompletionFailure, LoopFailureCause};
     use crate::provider::error::loop_failure_cause;

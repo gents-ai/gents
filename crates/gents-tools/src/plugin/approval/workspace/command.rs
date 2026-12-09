@@ -89,7 +89,7 @@ mod tests {
     use super::*;
     use crate::plugin::approval::workspace::{self, Mode, WorkspaceKey};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_configured_default_still_gates_a_chat_that_never_chose() {
         let folder = tempfile::tempdir().unwrap();
         let home = folder.path().join("runtime");
@@ -147,7 +147,7 @@ mod tests {
         attempt(Some("other-chat")).await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_workspace_command_roots_preserve_the_tool_ceiling() {
         for case in gents_lean_vocab::families::workspace_command_root_selection::cases::<
             CommandExecutionMode,

@@ -526,7 +526,7 @@ mod tests {
     use super::*;
     use gents_documents::AgentTargetDocument;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn agent_and_process_definitions_are_compact_and_progressive() {
         let agent = AgentTool::new(AgentToolConfig {
             enabled: true,
@@ -567,7 +567,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn help_verbs_return_guidance_for_agent_and_process() {
         let agent = AgentTool::new(AgentToolConfig {
             enabled: true,

@@ -32,7 +32,7 @@ fn installed_asking(
     (home, record)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_allow_listed_request_reaches_the_server_only_when_granted() {
     let server = Server::start().await;
     let requests = json!([{"id": "a", "url": server.url("hello")}]);
@@ -92,7 +92,7 @@ fn granting_a_network_allow_list_needs_grant_authority() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_round_asking_both_services_is_bad_output() {
     let canned = json!({
         "http_calls": {"requests": []},
@@ -142,7 +142,7 @@ async fn a_round_asking_both_services_is_bad_output() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_origin() {
     let worker_a = Server::start().await;
     let worker_b = Server::start().await;
@@ -261,7 +261,7 @@ async fn two_runtimes_sharing_one_archive_reach_only_their_own_bound_worker_orig
     let executor_b = PluginExecutor::new(Some(home_b.path().to_owned()));
 
     let envelope = gents_loop::tool::ToolCallEnvelope::default();
-    let (call_a, call_b) = tokio::join!(
+    let (call_a, call_b) = nuclei::join!(
         executor_a.call(&record_a, json!({}), &envelope),
         executor_b.call(&record_b, json!({}), &envelope),
     );

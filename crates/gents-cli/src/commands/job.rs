@@ -86,7 +86,7 @@ async fn job_watch(args: JobWatchArgs) -> Result<()> {
             )
         },
         || started.elapsed(),
-        |pause| tokio::time::sleep(pause),
+        nuclei::time::sleep,
         Duration::from_millis(args.interval_ms.max(100)),
         args.until_terminal,
         |view| match format {
@@ -1154,7 +1154,7 @@ mod tests {
         values.iter().copied().map(Duration::from_secs).collect()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn until_terminal_exit_codes() {
         let cases = [
             (JobState::Completed, 0),
@@ -1208,7 +1208,7 @@ mod tests {
         assert_eq!(line["next"], "gents automation job show s1:call-1");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn until_terminal_prints_nothing_before_terminal() {
         let running = view("s1", "call-1", "alpha", JobState::Running, 1);
         let done = view("s1", "call-1", "alpha", JobState::Completed, 1);
@@ -1223,7 +1223,7 @@ mod tests {
         assert_eq!(streamed.changes, 2);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unavailable_backs_off_then_succeeds() {
         let unavailable = || {
             Err(JobReadError::Unavailable {
@@ -1237,7 +1237,7 @@ mod tests {
         assert_eq!(run.sleeps, secs(&[1, 2, 4, 8, 16, 30, 30]));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn not_yet_observable_exits_4_after_120s() {
         let run = run(Vec::new(), Err(JobReadError::NotYetObservable), true).await;
         assert_eq!(run.ended, Err(JobReadError::NotYetObservable));
@@ -1252,7 +1252,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn permanent_error_exits_4_at_once() {
         let run = run(Vec::new(), Err(JobReadError::NotAJob), true).await;
         assert_eq!(run.ended, Err(JobReadError::NotAJob));
@@ -1264,7 +1264,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn watch_refuses_local_access() {
         let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
         let error = require_served(&ConfigAccess::local(node))
@@ -1315,7 +1315,7 @@ mod tests {
         assert!(message.starts_with("not found:"), "{message}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn already_terminal_row_exits_at_once() {
         let failed = view("s1", "call-1", "alpha", JobState::Failed, 1);
         let run = run(Vec::new(), Ok(failed), false).await;
@@ -1324,7 +1324,7 @@ mod tests {
         assert_eq!(exit_code(&run.ended), 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn anonymous_job_control_is_rejected() {
         let row = view("s1", "call-1", "alpha", JobState::Running, 1);
         let access = ConfigAccess::graphql("http://127.0.0.1:9/api/v0/graphql");

@@ -191,7 +191,7 @@ async fn deliver(
     Ok((admitted.request.doc_id, admitted.request.request_id))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_deliveries_capture_destination_goal_in_the_admission_transaction() {
     let before = json!({"status":"active","sequence":0,"last_continued_from":null,
         "latest_request":10,"children":[],"wrapup_requested":false,
@@ -435,7 +435,7 @@ async fn generated_deliveries_capture_destination_goal_in_the_admission_transact
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn staging_into_another_runtime_is_refused_before_any_write() {
     let before = json!({"status":"active","sequence":0,"last_continued_from":null,
         "latest_request":10,"children":[],"wrapup_requested":false,

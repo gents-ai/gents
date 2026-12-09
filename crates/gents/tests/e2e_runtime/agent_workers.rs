@@ -297,7 +297,7 @@ async fn agent_workers(node: &ConfigAccess, agent_did: &str) -> u64 {
     .await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn delegates_start_while_their_turn_holds_the_backend() {
     for case in family::cases() {
         let backend = scripted_backend(case.input.children);

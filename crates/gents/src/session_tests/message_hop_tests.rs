@@ -8,7 +8,7 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
     cause, published_session_message, signer, PublishedAdmissionOptions,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_session_message_writes_carry_the_calling_edge() {
     let message = published_session_message(PublishedAdmissionOptions {
         name: "session-message-writes".to_owned(),

@@ -51,16 +51,17 @@ impl ConfigApplyTxn<'_> {
             return Ok(false);
         };
         let timer = crate::acp_telemetry::AcpOpTimer::start("get_doc_owner");
-        let owner = node
-            .document_acp()
-            .get_doc_owner(
-                crate::local::document_acp::node_policy_ids(node)
-                    .id(gents_protocol::schemas::BuiltInPolicy::Household),
-                "configuration",
-                doc_id,
-            )
-            .await
-            .map_err(|error| ConfigClientError::Node(Box::new(error.into())));
+        let provider = node.document_acp();
+        let policy = crate::local::document_acp::node_policy_ids(node)
+            .id(gents_protocol::schemas::BuiltInPolicy::Household)
+            .to_owned();
+        let doc = doc_id.to_owned();
+        let owner = crate::node_scope::on_pool(node, move || async move {
+            provider.get_doc_owner(&policy, "configuration", &doc).await
+        })
+        .await
+        .and_then(|owner| owner.map_err(defra_node::Error::from))
+        .map_err(|error| ConfigClientError::Node(Box::new(error)));
         timer.finish_result_for_node(node, "configuration", "", &owner);
         let owner = owner?;
         Ok(match owner {

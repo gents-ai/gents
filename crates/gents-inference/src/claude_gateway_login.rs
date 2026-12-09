@@ -33,16 +33,16 @@ const TIMEOUT: Duration = Duration::from_millis(gateway::REQUEST_TIMEOUT_MS);
 const MAX_ANSWER_BYTES: usize = 64 * 1024;
 
 /// The client every gateway call goes through: bounded, no redirects.
-pub fn gateway_http() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
+pub fn gateway_http() -> Result<net::http::Client> {
+    gents_protocol::graphql::http_client_builder()?
         .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
+        .no_redirect()
         .build()
         .context("building the gateway sign-in client")
 }
 
 /// An answer's status and at most [`MAX_ANSWER_BYTES`] of its body.
-async fn read(response: reqwest::Response) -> Result<(reqwest::StatusCode, Vec<u8>)> {
+async fn read(response: net::http::Response) -> Result<(net::http::StatusCode, Vec<u8>)> {
     let status = response.status();
     let mut response = response;
     let mut body = Vec::new();
@@ -61,10 +61,10 @@ async fn read(response: reqwest::Response) -> Result<(reqwest::StatusCode, Vec<u
 }
 
 async fn post_form(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     url: &str,
     form: &[(&str, &str)],
-) -> Result<(reqwest::StatusCode, Vec<u8>)> {
+) -> Result<(net::http::StatusCode, Vec<u8>)> {
     let response = http
         .post(url)
         .header("User-Agent", gateway::user_agent())
@@ -77,7 +77,7 @@ async fn post_form(
 
 /// The endpoints of the gateway at `base`. Metadata that cannot be read is no
 /// metadata: the default paths apply, as in Claude Code.
-pub async fn discover(http: &reqwest::Client, base: &str) -> Endpoints {
+pub async fn discover(http: &net::http::Client, base: &str) -> Endpoints {
     let metadata = async {
         let response = http
             .get(gateway::metadata_url(base))
@@ -94,7 +94,7 @@ pub async fn discover(http: &reqwest::Client, base: &str) -> Endpoints {
 
 /// Requests a device code from the gateway.
 pub async fn request_device_code(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     endpoints: &Endpoints,
 ) -> Result<DeviceCode> {
     let (status, body) = post_form(
@@ -117,16 +117,16 @@ pub async fn request_device_code(
 /// Polls until the person approves, denies or lets the code expire. The wait
 /// comes before each poll; the device code's lifetime bounds the whole loop.
 pub async fn poll_tokens(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     endpoints: &Endpoints,
     code: &DeviceCode,
 ) -> Result<Tokens> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(code.expires_in.max(1));
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(code.expires_in.max(1));
     let mut interval = code.interval_secs();
     loop {
-        tokio::time::sleep(Duration::from_secs(interval)).await;
+        nuclei::time::sleep(Duration::from_secs(interval)).await;
         anyhow::ensure!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "Sign-in timed out before the browser flow completed. Try again."
         );
         let (status, body) = post_form(
@@ -192,7 +192,7 @@ fn expires_at(now: chrono::DateTime<Utc>, expires_in: u64) -> chrono::DateTime<U
 pub async fn refresh_gateway_token(
     base: Option<&str>,
     refresh_token: &str,
-    http: &reqwest::Client,
+    http: &net::http::Client,
 ) -> Result<RefreshedTokens, OAuthAuthProblem> {
     let base = base.ok_or_else(|| {
         OAuthAuthProblem::Other("the gateway sign-in does not name its gateway".to_owned())
@@ -212,8 +212,8 @@ pub async fn refresh_gateway_token(
     if !status.is_success() {
         return Err(match gateway::poll_outcome(&body) {
             Poll::Failed(Some(code)) if code == "invalid_grant" => OAuthAuthProblem::Expired,
-            _ if status == reqwest::StatusCode::UNAUTHORIZED => OAuthAuthProblem::Expired,
-            _ if status == reqwest::StatusCode::FORBIDDEN => OAuthAuthProblem::NotEntitled,
+            _ if status == net::http::StatusCode::UNAUTHORIZED => OAuthAuthProblem::Expired,
+            _ if status == net::http::StatusCode::FORBIDDEN => OAuthAuthProblem::NotEntitled,
             _ => OAuthAuthProblem::Other(format!(
                 "the gateway refused the token refresh with HTTP {status}"
             )),

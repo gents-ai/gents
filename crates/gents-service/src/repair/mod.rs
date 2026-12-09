@@ -11,7 +11,7 @@ use gents_protocol::operations::install_repair::{IncompatibleStore, Incompatible
 use gents_store::local::file_lock::FileLock;
 use gents_store::local::home::default_data_dir;
 use gents_store::local::storage_backend::incompatible_store_kind;
-use tokio::time::Instant;
+use nuclei::time::Instant;
 
 use crate::home_state::{default_home, read_runtime_state};
 use crate::native_service::{
@@ -71,13 +71,7 @@ impl ServiceProgram {
 }
 async fn resolve(program: &ServiceProgram) -> Result<PathBuf, Blocker> {
     let program = program.clone();
-    tokio::task::spawn_blocking(move || program.resolve())
-        .await
-        .unwrap_or_else(|join| {
-            Err(Blocker::ServiceUpdateFailed {
-                reason: join.to_string(),
-            })
-        })
+    nuclei::task::spawn_blocking(move || program.resolve()).await
 }
 /// What the user can be asked, and what they answered.
 #[derive(Debug, Clone, Copy)]
@@ -185,8 +179,8 @@ async fn prepare_with_lock(
     let home = if home == HomeState::Interrupted {
         let serving = node_serves(manager.as_ref(), &choice.home).await;
         let chosen = choice.home.clone();
-        match tokio::task::spawn_blocking(move || unless_being_set_up(&chosen, home, serving))
-            .await?
+        match nuclei::task::spawn_blocking(move || unless_being_set_up(&chosen, home, serving))
+            .await
         {
             Ok(home) => home,
             Err(blocker) => return Ok(blocked(blocker)),
@@ -254,14 +248,13 @@ async fn served_home_present(definition_home: Option<&Path>, chosen: &Path) -> b
         return false;
     };
     let served = served.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         !matches!(
             classify_home(&served, None, StoreVerdict::Fine),
             Ok(HomeState::Absent)
         )
     })
     .await
-    .unwrap_or(true)
 }
 /// A home the plan refuses as it is: probing its store lock would write the
 /// lock file, and nothing in such a home is touched.
@@ -288,9 +281,7 @@ async fn home_busy(
         _ => None,
     };
     let chosen = chosen.to_path_buf();
-    tokio::task::spawn_blocking(move || held_by_another(&chosen, service_job))
-        .await
-        .unwrap_or(false)
+    nuclei::task::spawn_blocking(move || held_by_another(&chosen, service_job)).await
 }
 async fn node_serves(manager: Option<&NativeServiceManager>, home: &Path) -> bool {
     let job_running = match manager {
@@ -630,7 +621,7 @@ async fn decision(home: &Path, why: HomeState, serving: Option<&Path>) -> Result
     Ok(HomeDecision {
         home: home.to_path_buf(),
         why,
-        default_home: tokio::task::spawn_blocking(default_home).await??,
+        default_home: nuclei::task::spawn_blocking(default_home).await?,
         serving_home: serving.map(Path::to_path_buf),
     })
 }
@@ -679,7 +670,7 @@ async fn start(
         match (start_action(node), graphql) {
             (StartAction::UseNode, Some(graphql)) => break Some(graphql),
             (StartAction::AwaitNode, _) if Instant::now() < deadline => {
-                tokio::time::sleep(POLL_EVERY).await;
+                nuclei::time::sleep(POLL_EVERY).await;
             }
             (StartAction::AwaitNode, _) => {
                 return Ok(repairs.report(RepairOutcome::Blocked(Blocker::NoAnswer {
@@ -817,10 +808,7 @@ async fn service_serving_another(home: &Path) -> Option<PathBuf> {
 /// A free port after the server's, for a node started by hand beside it.
 async fn free_port_beside(server: &ServerConfig) -> Option<u16> {
     let (addr, taken) = (server.http_addr, server.http_port);
-    tokio::task::spawn_blocking(move || crate::node_port::free_port_after(addr, taken))
-        .await
-        .ok()
-        .flatten()
+    nuclei::task::spawn_blocking(move || crate::node_port::free_port_after(addr, taken)).await
 }
 
 fn answering_server(home: &Path, graphql: &str) -> Result<ServerConfig> {
@@ -910,7 +898,7 @@ async fn wait_for_node(
                 )));
             }
         }
-        tokio::time::sleep(POLL_EVERY).await;
+        nuclei::time::sleep(POLL_EVERY).await;
     }
 }
 
@@ -981,7 +969,7 @@ pub(crate) async fn home_from_files_and_exit(
         .map_or(StoreVerdict::Fine, |store| StoreVerdict::of(store.kind));
     let chosen = home.to_path_buf();
     let classified =
-        tokio::task::spawn_blocking(move || classify_home(&chosen, last_refusal, verdict)).await?;
+        nuclei::task::spawn_blocking(move || classify_home(&chosen, last_refusal, verdict)).await;
     Ok(classified.map(|state| (state, refusal)))
 }
 
@@ -993,10 +981,9 @@ async fn older_refused(home: &Path, last_exit: Option<&ServiceExit>) -> Option<I
     };
     let data = default_data_dir(home);
     let probe = data.clone();
-    let on_disk = tokio::task::spawn_blocking(move || incompatible_store_kind(&probe))
+    let on_disk = nuclei::task::spawn_blocking(move || incompatible_store_kind(&probe))
         .await
         .ok()
-        .and_then(Result::ok)
         .flatten();
     let kind = on_disk.unwrap_or(reported);
     kind.made_by_older_version().then_some(IncompatibleStore {
@@ -1031,7 +1018,7 @@ async fn last_error(config: &NativeServiceConfig) -> Option<String> {
 /// client identity, so an anonymous query cannot establish service readiness.
 /// Observing readiness grants no document access.
 pub async fn serving_status(graphql: &str) -> Option<serde_json::Value> {
-    let payload = tokio::time::timeout(
+    let payload = nuclei::time::timeout(
         Duration::from_secs(2),
         gents::client_runtime::fetch_runtime_connection_payload(graphql),
     )
@@ -1091,7 +1078,7 @@ async fn recorded_node(home: &Path) -> Result<(RecordedNode, Option<String>)> {
     let Some(state) = read_runtime_state(home)? else {
         return Ok((RecordedNode::Silent, None));
     };
-    let payload = tokio::time::timeout(
+    let payload = nuclei::time::timeout(
         Duration::from_secs(2),
         gents::client_runtime::fetch_runtime_connection_payload(&state.graphql),
     )
@@ -1139,7 +1126,7 @@ fn repair_lock_path() -> Result<PathBuf> {
 }
 async fn hold_lock(path: &Path) -> Result<FileLock> {
     let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<FileLock> {
+    nuclei::task::spawn_blocking(move || -> Result<FileLock> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating {}", parent.display()))?;
@@ -1153,7 +1140,7 @@ async fn hold_lock(path: &Path) -> Result<FileLock> {
             .with_context(|| format!("opening {}", path.display()))?;
         FileLock::exclusive(file).with_context(|| format!("locking {}", path.display()))
     })
-    .await?
+    .await
 }
 
 fn blocked(blocker: Blocker) -> RepairReceipt {
@@ -1221,8 +1208,9 @@ pub enum RepairFailure {
 
 #[async_trait::async_trait]
 pub trait ClientExclusion: Send + Sync {
-    async fn exclude(&self)
-        -> std::result::Result<tokio::sync::OwnedMutexGuard<()>, RepairFailure>;
+    async fn exclude(
+        &self,
+    ) -> std::result::Result<nuclei::sync::OwnedMutexGuard<()>, RepairFailure>;
 }
 
 impl From<anyhow::Error> for RepairFailure {

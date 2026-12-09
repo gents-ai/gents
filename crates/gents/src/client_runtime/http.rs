@@ -27,7 +27,7 @@ where
     serde_json::from_slice(&bytes).with_context(|| format!("decoding {}", path.display()))
 }
 
-pub(super) async fn http_get_json<T>(client: &reqwest::Client, url: &str) -> Result<T>
+pub(super) async fn http_get_json<T>(client: &net::http::Client, url: &str) -> Result<T>
 where
     T: for<'de> Deserialize<'de>,
 {

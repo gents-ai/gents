@@ -52,7 +52,7 @@ fn free_port() -> u16 {
 /// client, which the home records.
 fn terminal_home(home: &Path, desktop: &Path) {
     run(gents_server::server_host::ensure_standard_home(
-        tauri::async_runtime::handle().inner(),
+        gents_desktop_bridge::runtime_setup::desktop_edge(),
         gents_server::server_host::ProvisionOptions {
             home: home.to_path_buf(),
             desktop_root: desktop.to_path_buf(),
@@ -112,17 +112,18 @@ fn serve(home: &Path) -> Served {
     let Some(gents_host::test_support::cli::Command::Server(args)) = cli.command else {
         panic!("`server` parses as the server command");
     };
-    let (ready, mut reported) = tokio::sync::mpsc::unbounded_channel();
-    let handle = tauri::async_runtime::handle().inner().clone();
+    let (ready, mut reported) = nuclei::sync::mpsc::unbounded_channel();
+    let edge = gents_desktop_bridge::runtime_setup::desktop_edge().clone();
     let node = std::thread::Builder::new()
         .name("terminal-node".into())
         .stack_size(32 * 1024 * 1024)
         .spawn(move || {
-            handle.block_on(gents_host::serve::serve(
+            edge.block_on(gents_host::serve::serve(
                 args,
-                handle.clone(),
+                edge.clone(),
                 Arc::new(gents_host::test_support::ReportingServeClient(ready)),
             ))
+            .map_err(|error| anyhow::anyhow!("serving terminal node: {error}"))?
         })
         .unwrap();
     let Some(report) = run(async { tokio::time::timeout(DEADLINE, reported.recv()).await })

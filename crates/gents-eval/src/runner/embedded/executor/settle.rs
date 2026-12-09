@@ -51,7 +51,7 @@ pub(super) async fn settle_home(access: &ConfigAccess, budget: Option<Duration>)
         if left.is_some_and(|left| left.is_zero()) {
             return Ok(false);
         }
-        tokio::time::sleep(left.map_or(SETTLE_POLL, |left| SETTLE_POLL.min(left))).await;
+        nuclei::time::sleep(left.map_or(SETTLE_POLL, |left| SETTLE_POLL.min(left))).await;
     }
 }
 

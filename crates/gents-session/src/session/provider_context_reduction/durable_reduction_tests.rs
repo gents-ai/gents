@@ -75,7 +75,7 @@ fn provenance(scope: &str, messages: Vec<Message>, keys: Vec<String>) -> String 
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_durable_reduction_cases_pin_storage_and_capture_citations() {
     use gents_store::identity::NodeIdentity as _;
     for case in gents_lean_vocab::families::contract_cases_durable_reduction::cases() {

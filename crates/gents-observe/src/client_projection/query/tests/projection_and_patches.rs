@@ -10,7 +10,7 @@ fn visible(read: SelectedSessionRead) -> ClientStore {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pending_edit_request_patch_reads_only_selected_and_replacement_documents() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -134,7 +134,7 @@ async fn pending_edit_request_patch_reads_only_selected_and_replacement_document
         .any(|row| row.request_id == "already-local"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fetch_doc_patch_returns_only_matching_rows() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -213,7 +213,7 @@ async fn fetch_doc_patch_returns_only_matching_rows() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn observer_snapshot_excludes_transcript_while_context_read_stays_authoritative() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -320,7 +320,7 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
     assert_eq!(compaction_metadata[0].compacted_through_sequence, Some(1));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fetch_doc_patch_hydrates_mailbox_live_updates() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -394,7 +394,7 @@ async fn fetch_doc_patch_hydrates_mailbox_live_updates() {
     assert!(supports_doc_patch_collection(MAILBOX_ITEM_NAME));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_chat_patch_reads_only_the_selected_local_session() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -685,7 +685,7 @@ fn direct_session_read_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn absent_session_is_empty_even_when_a_request_is_visible() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -719,7 +719,7 @@ async fn absent_session_is_empty_even_when_a_request_is_visible() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn load_chat_patch_uses_the_canonical_nullable_session_requester() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -781,7 +781,7 @@ async fn load_chat_patch_uses_the_canonical_nullable_session_requester() {
     assert_eq!(patch.requests[0].requester_did, None);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn title_request_patch_preserves_existence_without_public_projection() {
     let node = Arc::new(
         gents_store::test_support::node_builder()

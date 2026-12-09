@@ -1,6 +1,6 @@
 use defra_node::Node as EmbeddedNode;
 use gents_store::local::document_acp::{node_periodic, Periodic, PeriodicLoop};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 /// Whether `publication` stays idle on `node` (`Identity.NodePublication.periodic`):
 /// when it does, this says so once and returns only once `cancel` fires, and

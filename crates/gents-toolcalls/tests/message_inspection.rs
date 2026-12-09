@@ -6,7 +6,7 @@ use serde_json::json;
 
 use gents_toolcalls::test_support::doubles::ReadWorkerGoal;
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     use gents_protocol::tool_call::AwaitMode;
     use gents_store::identity::NodeIdentity;
@@ -329,7 +329,7 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
     use gents_loop::tool_call_lifecycle::FailureClass;
     use gents_protocol::tool_call::AwaitMode;
@@ -586,7 +586,7 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_session_read_with_request_id_returns_targeted_request_after_newer_request_completes()
 {
     use gents_store::identity::NodeIdentity;

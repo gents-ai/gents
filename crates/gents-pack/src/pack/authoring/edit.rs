@@ -608,7 +608,7 @@ mod tests {
         pack.save().unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn parts_added_to_an_assets_pack_keep_it_valid_and_removal_restores_it() {
         let (_root, dir) = scaffolded(Template::Assets);
         add(
@@ -666,7 +666,7 @@ mod tests {
 
     /// A schema on an assets pack makes it the documents pack an installed
     /// schema requires; with a page it needs no agent or inference slot.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_schema_and_a_page_make_an_assets_pack_a_valid_documents_pack() {
         let (_root, dir) = scaffolded(Template::Assets);
         add(

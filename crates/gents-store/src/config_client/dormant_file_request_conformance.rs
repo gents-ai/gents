@@ -23,7 +23,7 @@ fn client(endpoint: &str, key: &crate::identity::KeyIdentity) -> anyhow::Result<
 
 /// This schema remains dormant in production. This exercises a native
 /// ownership boundary without treating payload identity fields as grants.
-#[tokio::test]
+#[nuclei::test]
 async fn native_node_scoped_file_requests_match_modeled_access() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let user =

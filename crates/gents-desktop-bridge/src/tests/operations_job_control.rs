@@ -45,7 +45,7 @@ async fn control_runtime() -> ControlRuntime {
         None,
     )
     .unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let graphql = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
     let routes = gents_store::test_support::local_authentication_route(Arc::new(
         gents_store::identity::KeyIdentity::load_or_create(
@@ -58,7 +58,7 @@ async fn control_runtime() -> ControlRuntime {
         gents::defra_node::Node::builder()
             .enable_signing()
             .with_http(
-                gents::defra_node::HttpConfig::with_listener(listener.into_std().unwrap())
+                gents::defra_node::HttpConfig::with_listener(listener.into_inner())
                     .unwrap()
                     .with_extra_routes(routes),
             )
@@ -137,11 +137,11 @@ impl ControlRuntime {
         tool_call_doc_id: &str,
         outcome: ToolControlReceiptOutcome,
         tamper: Option<ToolControlReceiptOutcome>,
-    ) -> tokio::task::JoinHandle<ToolControlIntent> {
+    ) -> nuclei::Task<ToolControlIntent> {
         let runtime = self.runtime.clone();
         let agent = self.agent.clone();
         let tool_call_doc_id = tool_call_doc_id.to_owned();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let access = ConfigAccess::local_managed_agent(
                 runtime.clone(),
                 agent.did().parse().unwrap(),
@@ -155,7 +155,7 @@ impl ControlRuntime {
             .unwrap();
             // The working_agent grant follows the intent's creation, so a
             // creation event can precede the Agent's visibility.
-            let mut sweep = tokio::time::interval(std::time::Duration::from_millis(50));
+            let mut sweep = nuclei::time::interval(std::time::Duration::from_millis(50));
             let query = format!(
                 r#"{{ AgentToolControl(filter: {{ tool_call_doc_id: {{ _eq: "{}" }} }}) {{ _docID intent_json }} }}"#,
                 escape_graphql_string(&tool_call_doc_id)
@@ -202,7 +202,7 @@ impl ControlRuntime {
                     );
                     return intent;
                 }
-                tokio::select! {
+                nuclei::select! {
                     changed = changes.recv() => assert!(changed.is_some()),
                     _ = sweep.tick() => {}
                 }
@@ -253,7 +253,7 @@ async fn assert_client_signed_intent(
         .unwrap());
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn job_and_process_control_publish_client_signed_intents_and_require_agent_receipts() {
     let control = control_runtime().await;
     let expected = JobControlOutcome::Applied {
@@ -278,7 +278,7 @@ async fn job_and_process_control_publish_client_signed_intents_and_require_agent
             .unwrap(),
         expected
     );
-    let intent = answered.await.unwrap();
+    let intent = answered.await;
     assert_client_signed_intent(&control, &intent, &applied, "applied", "job_stop").await;
 
     let forged = control.invocation("forged", true).await;
@@ -294,7 +294,7 @@ async fn job_and_process_control_publish_client_signed_intents_and_require_agent
     let error = job_control(&control.core, &command(&forged))
         .await
         .unwrap_err();
-    let intent = answered.await.unwrap();
+    let intent = answered.await;
     assert_eq!(error.code, BridgeErrorCode::Unknown);
     assert!(
         error.message.contains("the action may still take effect"),
@@ -350,7 +350,7 @@ async fn job_and_process_control_publish_client_signed_intents_and_require_agent
                 .unwrap(),
             outcome
         );
-        let intent = answered.await.unwrap();
+        let intent = answered.await;
         assert_client_signed_intent(&control, &intent, &doc, call, "process_stop").await;
     }
 
@@ -370,7 +370,7 @@ async fn job_and_process_control_publish_client_signed_intents_and_require_agent
     )
     .await
     .unwrap_err();
-    let intent = answered.await.unwrap();
+    let intent = answered.await;
     assert_eq!(error.code, BridgeErrorCode::Unknown);
     assert!(
         error.message.contains("the action may still take effect"),

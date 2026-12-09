@@ -3,7 +3,7 @@ use gents_automation::test_support::self_config_text::*;
 use gents_toolcalls::test_support::self_config::{call_config_tool, config, node_identity};
 use gents_tools::builtin::self_config::test_support::tools_request;
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_selection_requires_exact_did_and_suggests_display_name() {
     let (fixture, tools) =
         authenticated_setup("agent-selection", &["node", "tools", "profile"]).await;
@@ -40,7 +40,7 @@ async fn agent_selection_requires_exact_did_and_suggests_display_name() {
     assert!(error.contains("provisions a fresh agent DID"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_create_with_context_id_reuses_existing_context_without_mutating_it() {
     let fixture =
         gents_automation::test_support::self_config_fixture("agent-create-context-id").await;
@@ -214,7 +214,7 @@ async fn agent_create_with_context_id_reuses_existing_context_without_mutating_i
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn profile_receipts_name_the_default_target_and_preview_edit_means_preview() {
     let (fixture, tools) = authenticated_setup("profile-target", &["node", "profile"]).await;
     let agent_did = fixture.agent_did();
@@ -234,7 +234,7 @@ async fn profile_receipts_name_the_default_target_and_preview_edit_means_preview
     assert_eq!(aliased["target_id"], format!("{agent_did}:inference"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn guessed_verbs_resolve_or_name_the_working_form() {
     let (_fixture, tools) = authenticated_setup("verbs", &["node", "tools", "automation"]).await;
     let task = |verb: &[&str]| {
@@ -280,7 +280,7 @@ async fn guessed_verbs_resolve_or_name_the_working_form() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn type_errors_name_the_field_path_and_shape() {
     let (_fixture, tools) = authenticated_setup("shapes", &["tools"]).await;
     let error = refused(
@@ -304,7 +304,7 @@ async fn type_errors_name_the_field_path_and_shape() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn own_tools_refuse_a_group_set_that_silently_drops_existing_settings() {
     let fixture = gents_automation::test_support::self_config_fixture("tools-drop").await;
     fixture.grant_selected_configuration().await;
@@ -385,7 +385,7 @@ async fn own_tools_refuse_a_group_set_that_silently_drops_existing_settings() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn automation_validation_refuses_what_every_fire_would_reject() {
     let (fixture, tools) = authenticated_setup("automation-gaps", &["automation"]).await;
     fixture
@@ -557,7 +557,7 @@ async fn automation_validation_refuses_what_every_fire_would_reject() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn execution_deadlines_are_bounded_where_a_claim_can_represent_them() {
     let (_fixture, tools) = authenticated_setup("deadline", &["profile"]).await;
     let create = |deadline: i64| json!({"argv":["execution","preview","create"],"target_id":"long","set":{"deadline_duration_secs":deadline}});
@@ -566,7 +566,7 @@ async fn execution_deadlines_are_bounded_where_a_claim_can_represent_them() {
     ok(&tools, create(gents_documents::MAX_DEADLINE_DURATION_SECS)).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn help_is_layered_and_its_recipes_run_as_written() {
     let (fixture, tools) = authenticated_setup(
         "recipes",
@@ -676,7 +676,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
     assert_eq!(lead["agent_did"], lead_did);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn results_put_the_answer_first_and_execution_metadata_last() {
     let (_fixture, tools) = authenticated_setup("key-order", &["node", "profile"]).await;
     let tool = tools
@@ -737,7 +737,7 @@ async fn results_put_the_answer_first_and_execution_metadata_last() {
     order(&error, &["error", "recovery", "config_execution"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn target_id_fills_a_positional_id() {
     let (fixture, tools) = authenticated_setup("positional", &["node", "tools", "agent"]).await;
     let agent_did = fixture.agent_did();
@@ -772,7 +772,7 @@ async fn target_id_fills_a_positional_id() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mailbox_help_states_the_identity_choice() {
     let (_fixture, tools) = authenticated_setup("mailbox-help", &["tools"]).await;
     let choice = "condition identity: one open item per stable finding, updated across requests; event identity: one item per distinct notice in a request (exact retries reuse the same item)";
@@ -791,7 +791,7 @@ async fn mailbox_help_states_the_identity_choice() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unsupported_surface_mutations_point_to_scoped_tools_help() {
     let (_fixture, tools) = authenticated_setup("surface-mutation-help", &["tools"]).await;
     for kind in ["update", "delete"] {
@@ -825,7 +825,7 @@ async fn unsupported_surface_mutations_point_to_scoped_tools_help() {
     assert!(tools_help.contains("write_collections"), "{tools_help}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn datastore_help_says_what_fill_means() {
     let (_fixture, tools) = authenticated_setup("fill-help", &["tools"]).await;
     let page = ok(&tools, json!({"argv":["help","datastore"]})).await;
@@ -864,7 +864,7 @@ async fn datastore_help_says_what_fill_means() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn crud_documents_share_verbs_and_preserve_reference_and_identity_checks() {
     let (fixture, tools) = authenticated_setup(
         "crud",
@@ -1005,7 +1005,7 @@ async fn crud_documents_share_verbs_and_preserve_reference_and_identity_checks()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn crud_batch_reports_partial_commits_and_stops_before_later_operations() {
     let (_fixture, tools) = authenticated_setup("crud-batch", &["profile"]).await;
     let error = refused(
@@ -1066,7 +1066,7 @@ async fn crud_batch_reports_partial_commits_and_stops_before_later_operations() 
         .contains("no owned"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn crud_batch_refuses_experience_on_a_read() {
     let (fixture, _) = authenticated_setup("crud-batch-experience", &["profile"]).await;
     let mut grants = config(&["profile"]);
@@ -1087,7 +1087,7 @@ async fn crud_batch_refuses_experience_on_a_read() {
     assert!(error.contains("no operations ran"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn crud_automation_keeps_strict_creation_and_selected_task_owner() {
     let (fixture, tools) = authenticated_setup("crud-routing", &["node", "automation"]).await;
     fixture.grant_agent_delete().await;
@@ -1172,7 +1172,7 @@ async fn crud_automation_keeps_strict_creation_and_selected_task_owner() {
 
 /// A shared-Context edit is refused by default and
 /// accepted with the acknowledgement, and the receipt lists every agent.
-#[tokio::test]
+#[nuclei::test]
 async fn shared_context_edit_is_refused_by_default_and_accepted_with_acknowledgement() {
     let (fixture, tools) =
         authenticated_setup("shared-context-ack", &["node", "tools", "agent"]).await;
@@ -1241,7 +1241,7 @@ async fn shared_context_edit_is_refused_by_default_and_accepted_with_acknowledge
 }
 
 /// The same rule for Tools, reached through a shared Context.
-#[tokio::test]
+#[nuclei::test]
 async fn shared_tools_edit_is_refused_by_default_and_accepted_with_acknowledgement() {
     let (fixture, tools) =
         authenticated_setup("shared-tools-ack", &["node", "tools", "agent"]).await;
@@ -1284,7 +1284,7 @@ async fn shared_tools_edit_is_refused_by_default_and_accepted_with_acknowledgeme
 
 /// The bound `context update` path advertised by the help page must honour
 /// the acknowledgement.
-#[tokio::test]
+#[nuclei::test]
 async fn bound_context_update_honours_the_acknowledgement() {
     let (fixture, tools) = authenticated_setup("bound-ack", &["node", "tools", "agent"]).await;
     let current = fixture.agent_did();
@@ -1322,7 +1322,7 @@ async fn bound_context_update_honours_the_acknowledgement() {
 }
 
 /// The bound `context preview` path must honour it too, and write nothing.
-#[tokio::test]
+#[nuclei::test]
 async fn bound_context_preview_honours_the_acknowledgement() {
     let (fixture, tools) =
         authenticated_setup("bound-ack-preview", &["node", "tools", "agent"]).await;
@@ -1354,7 +1354,7 @@ async fn bound_context_preview_honours_the_acknowledgement() {
 /// The receipt's sha256 identifies the published document's content, so two
 /// edits that publish the same document carry the same digest regardless of
 /// the order the fields were set in.
-#[tokio::test]
+#[nuclei::test]
 async fn shared_receipt_digest_is_over_the_published_projection() {
     let (fixture, tools) = authenticated_setup("shared-digest", &["node", "tools", "agent"]).await;
     let current = fixture.agent_did();
@@ -1391,7 +1391,7 @@ async fn shared_receipt_digest_is_over_the_published_projection() {
 }
 
 /// An unshared edit keeps its old receipt: no `shared` block appears.
-#[tokio::test]
+#[nuclei::test]
 async fn unshared_context_edit_receipt_has_no_shared_block() {
     let (fixture, tools) =
         authenticated_setup("unshared-receipt", &["node", "tools", "agent"]).await;
@@ -1413,7 +1413,7 @@ async fn unshared_context_edit_receipt_has_no_shared_block() {
 
 /// `options.shared` accepts only the acknowledgement, and only where it means
 /// something.
-#[tokio::test]
+#[nuclei::test]
 async fn shared_option_rejects_other_values_and_other_resources() {
     let (fixture, tools) = authenticated_setup("shared-option", &["node", "tools", "agent"]).await;
     let current = fixture.agent_did();
@@ -1434,7 +1434,7 @@ async fn shared_option_rejects_other_values_and_other_resources() {
     assert!(error.contains("shared applies only"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn job_block_help_topic_states_bounds_defaults_and_policy() {
     let (_fixture, tools) = authenticated_setup("job-help", &["tools"]).await;
     let page = call_config_tool(&tools, vec!["help".into(), "tools".into()])
@@ -1475,7 +1475,7 @@ async fn job_block_help_topic_states_bounds_defaults_and_policy() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn crud_help_exposes_parameters_for_the_named_resource_and_verb() {
     let (_fixture, tools) =
         authenticated_setup("crud-help", &["node", "tools", "profile", "automation"]).await;
@@ -1536,7 +1536,7 @@ async fn crud_help_exposes_parameters_for_the_named_resource_and_verb() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn local_target_creation_defaults_identity_but_updates_preserve_remote_destination() {
     let (fixture, tools) = authenticated_setup("target-default", &["node", "tools"]).await;
     let owner = fixture.node_did();
@@ -1557,15 +1557,14 @@ async fn local_target_creation_defaults_identity_but_updates_preserve_remote_des
             .await
             .is_err()
     );
-    let (remote, remote_agent, next_agent) = tokio::task::spawn_blocking(|| {
+    let (remote, remote_agent, next_agent) = nuclei::task::spawn_blocking(|| {
         (
             node_identity("remote-target-owner"),
             node_identity("remote-target-agent"),
             node_identity("remote-target-next-agent"),
         )
     })
-    .await
-    .unwrap();
+    .await;
     let remote = remote.did();
     let remote_agent = remote_agent.did();
     let next_agent = next_agent.did();
@@ -1587,7 +1586,7 @@ async fn local_target_creation_defaults_identity_but_updates_preserve_remote_des
     assert_eq!(retained["document"]["target_node_did"], remote);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn profile_receipt_selects_current_agent_without_changing_original_profile() {
     let (fixture, tools) =
         authenticated_setup("selection-receipt", &["node", "profile", "agent"]).await;
@@ -1616,7 +1615,7 @@ async fn profile_receipt_selects_current_agent_without_changing_original_profile
     assert_eq!(before["document"], after["document"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_usage_errors_return_executable_resource_verb_recovery() {
     let (fixture, tools) =
         authenticated_setup("usage-recovery", &["node", "tools", "automation", "agent"]).await;
@@ -1658,7 +1657,7 @@ async fn config_usage_errors_return_executable_resource_verb_recovery() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn options_written_into_argv_return_the_corrected_call() {
     let (_fixture, tools) = authenticated_setup("options-in-argv", &["automation"]).await;
     for (args, expected) in [
@@ -1679,12 +1678,10 @@ async fn options_written_into_argv_return_the_corrected_call() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn saved_config_audit_is_node_scoped_and_does_not_require_preview() {
     let (fixture, tools) = authenticated_setup("audit-scope", &["node"]).await;
-    let foreign = tokio::task::spawn_blocking(|| node_identity("audit-foreign"))
-        .await
-        .unwrap();
+    let foreign = nuclei::task::spawn_blocking(|| node_identity("audit-foreign")).await;
     let access = fixture.user_access();
     gents_documents::test_support::bootstrap_signed_test_node(access, foreign.did()).await;
     let node_response = access
@@ -1754,7 +1751,7 @@ async fn saved_config_audit_is_node_scoped_and_does_not_require_preview() {
     assert!(invalid["errors"][0].get("inspect_with").is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_error_recovery_is_executable_for_single_and_batch_calls() {
     let (fixture, tools) = authenticated_setup(
         "error-guidance",
@@ -1796,7 +1793,7 @@ async fn config_error_recovery_is_executable_for_single_and_batch_calls() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_decode_errors_name_the_nested_field_and_offer_working_help() {
     let (_fixture, tools) = authenticated_setup("nested-guidance", &["node", "automation"]).await;
     ok(&tools, json!({"argv":["task","create"],"target_id":"inspect","set":{"prompt_template":"Inspect the input"}})).await;
@@ -1815,7 +1812,7 @@ async fn trigger_decode_errors_name_the_nested_field_and_offer_working_help() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn delete_recovery_previews_the_same_resource_before_committing() {
     let (fixture, tools) = authenticated_setup("delete-recovery", &["node", "automation"]).await;
     fixture.grant_agent_delete().await;
@@ -1844,7 +1841,7 @@ async fn delete_recovery_previews_the_same_resource_before_committing() {
     .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn composition_help_and_field_placement_match_the_accepted_calls() {
     let (fixture, tools) = authenticated_setup(
         "composition-help",
@@ -1924,7 +1921,7 @@ async fn composition_help_and_field_placement_match_the_accepted_calls() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn saved_config_audit_checks_selected_schema_fields_and_accepts_updates() {
     let (fixture, tools) = authenticated_setup("saved-schema-audit", &["node", "tools"]).await;
     fixture.grant_engineer_tool_sources().await;
@@ -1993,7 +1990,7 @@ async fn saved_config_audit_checks_selected_schema_fields_and_accepts_updates() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn receipts_summarize_long_text_by_length_and_sha256() {
     let (fixture, tools) = authenticated_setup("long-prompt", &["node", "tools", "agent"]).await;
     let worker = fixture.install_sibling("worker").await;
@@ -2033,7 +2030,7 @@ async fn receipts_summarize_long_text_by_length_and_sha256() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_explain_names_the_first_failed_step_and_what_to_do() {
     let (fixture, tools) = authenticated_setup("explain", &["automation"]).await;
     fixture
@@ -2131,7 +2128,7 @@ async fn trigger_explain_names_the_first_failed_step_and_what_to_do() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
     let home = tempfile::tempdir().unwrap();
     let (_fixture, tools) = ux_preview_tools("ux-preview", home.path()).await;
@@ -2162,7 +2159,7 @@ async fn ux_preview_explains_itself_and_names_a_missing_plugin() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "needs a system browser and a built preview page beside the test binary"]
 async fn ux_preview_reports_text_first_through_the_config_tool() {
     let home = tempfile::tempdir().unwrap();
@@ -2202,7 +2199,7 @@ async fn ux_preview_reports_text_first_through_the_config_tool() {
         .is_file());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn help_pages_stay_within_their_size_ceilings() {
     let (_fixture, tools) = skilled_setup(
         "help-sizes",
@@ -2266,7 +2263,7 @@ async fn help_pages_stay_within_their_size_ceilings() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn receipts_stay_within_their_size_ceilings() {
     let (_fixture, tools) =
         authenticated_setup("receipt-sizes", &["node", "tools", "automation"]).await;
@@ -2338,7 +2335,7 @@ async fn receipts_stay_within_their_size_ceilings() {
     ]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_create_without_preset_binds_empty_tools_and_supports_tools_update() {
     let (fixture, tools) =
         authenticated_setup("agent-create-empty-tools", &["node", "tools", "profile"]).await;
@@ -2392,7 +2389,7 @@ async fn agent_create_without_preset_binds_empty_tools_and_supports_tools_update
     assert_eq!(updated["target_id"], expected_tools_id, "{updated}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_tools_id_and_missing_root_and_unpublished_profile_return_actionable_recovery() {
     let parse_refused = |raw: &str| -> Value {
         serde_json::from_str(raw.strip_prefix("tool call error: ").unwrap_or(raw))
@@ -2524,7 +2521,7 @@ async fn missing_tools_id_and_missing_root_and_unpublished_profile_return_action
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn self_config_top_friction_v2_recoveries_replay_cleanly() {
     let parse_refused = |raw: &str| -> Value {
         serde_json::from_str(raw.strip_prefix("tool call error: ").unwrap_or(raw))

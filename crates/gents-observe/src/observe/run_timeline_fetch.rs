@@ -218,13 +218,13 @@ pub async fn load_settled_run_timeline_rows(
     request_id: &str,
     bound: std::time::Duration,
 ) -> Result<RunTimelineRows> {
-    let deadline = tokio::time::Instant::now() + bound;
+    let deadline = nuclei::time::Instant::now() + bound;
     loop {
         match load_run_timeline_rows(access, request_id).await {
             Err(error)
-                if reconstruction_incomplete(&error) && tokio::time::Instant::now() < deadline =>
+                if reconstruction_incomplete(&error) && nuclei::time::Instant::now() < deadline =>
             {
-                tokio::time::sleep(RUN_TIMELINE_SETTLE_RETRY).await;
+                nuclei::time::sleep(RUN_TIMELINE_SETTLE_RETRY).await;
             }
             result => return result,
         }
@@ -567,7 +567,7 @@ mod tests {
             .to_string()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_rows_keep_child_request_id_none() {
         use gents_protocol::tool_call::AwaitMode;
         use gents_toolcalls::call::lifecycle::admission_fixture::{
@@ -625,10 +625,10 @@ mod tests {
             .expect("the job row");
         assert_eq!(job.child_request_id, None);
         node.shutdown().await.expect("node shutdown");
-        tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+        nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn fetches_complete_inference_provenance() {
         let node_db = gents_store::test_support::TestStore::start(
             "fetches-complete-inference-provenance",
@@ -720,7 +720,7 @@ mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn call_rows_carry_the_serving_account() {
         use gents_inference::auth::credential::{
             list_accounts, remove_account_in_txn, store_sign_in,
@@ -914,7 +914,7 @@ mod tests {
         std::fs::remove_dir_all(fixture.path).unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn fetches_native_goal_history_without_projecting_usage_only_commits() {
         use gents_protocol::request_admission::{
             AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,

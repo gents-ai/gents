@@ -12,7 +12,7 @@ use gents_session::session::output_replay_fixture::{
     ReplayFixture, SESSION_ID,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive() {
     use gents_loop::provider_input::ProviderInputProfile;
     use gents_protocol::message::AssistantContent;
@@ -127,7 +127,7 @@ async fn stored_agent_request(fixture: &ReplayFixture) -> gents_protocol::row::A
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replay_resolution_observes_capture_arriving_for_existing_header() {
     let fixture = signed_fixture().await;
     let candidate = fixture.candidates().await.unwrap().remove(0);
@@ -160,7 +160,7 @@ async fn replay_resolution_observes_capture_arriving_for_existing_header() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replay_resolution_observes_a_header_replicated_before_dispatch() {
     let fixture = signed_fixture().await;
     fixture
@@ -223,7 +223,7 @@ async fn replay_resolution_observes_a_header_replicated_before_dispatch() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_header_twin_arriving_between_the_admission_estimate_and_dispatch_waits_for_the_next_lookup(
 ) {
     let fixture = signed_fixture().await;

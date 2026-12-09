@@ -32,7 +32,7 @@ const RETRY_MODEL: &str = "retry-tape-model";
 const RETRY_BACKEND_ID: &str = "retry-tape-backend";
 const PROD_PARSE_400_BODY: &str = r#"{"object":"error","message":"BadRequestError: Error in processing prompt inputs: Expecting value: line 1 column 28 (char 27)","type":"BadRequestError","code":400}"#;
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_restart_cluster_recovers() {
     let plans = (0..3)
         .map(|index| {
@@ -123,7 +123,7 @@ async fn backend_restart_cluster_recovers() {
 /// fixture takes (`WallClock`), and the expiry write matches only the observed
 /// generation, so a renewal between its read and its write cannot make it miss
 /// (`DeadlineCas`).
-#[tokio::test]
+#[nuclei::test]
 async fn retry_backoff_cannot_renew_an_expired_execution_lease() {
     let marker = "backoff-vs-liveness";
     let backend = ScriptedBackend::start_with_plans(
@@ -172,7 +172,7 @@ async fn retry_backoff_cannot_renew_an_expired_execution_lease() {
     let mut changes =
         gents_store::subscription_source::subscribe_collections(&actors.node, ["InferenceCall"])
             .expect("subscribe to provider attempt changes");
-    tokio::time::timeout(STALL_CEILING, async {
+    nuclei::time::timeout(STALL_CEILING, async {
         loop {
             let calls = fetch_inference_calls(&actors, request_id).await;
             if call_states(&calls) == vec!["failed"] {
@@ -295,7 +295,7 @@ async fn retry_backoff_cannot_renew_an_expired_execution_lease() {
 /// A request whose deadline passes is failed by its executor without a second
 /// provider call, and every inference call it started ends `failed`, though
 /// possibly after the request's terminal.
-#[tokio::test]
+#[nuclei::test]
 async fn deadline_tight_fails_cleanly() {
     let marker = "deadline-tight";
     let backend = ScriptedBackend::start_with_plans(
@@ -365,7 +365,7 @@ async fn deadline_tight_fails_cleanly() {
 /// wall time: the request deadline is unreached (`WallClockBound`), so the
 /// in-loop stop can only be the exhausted ladder, and the scheduled ladder
 /// would instead have recovered on the provider's next answer without parking.
-#[tokio::test]
+#[nuclei::test]
 async fn interactive_budget_is_quick() {
     let in_loop_attempts = interactive_in_loop_attempts();
 
@@ -589,7 +589,7 @@ fn assert_stall_reason(call: &TimelineInferenceCallRow) {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_headers_that_never_arrive_fail_the_attempt_and_retry() {
     let marker = "stall-headers";
     assert_stall_recovered(
@@ -602,7 +602,7 @@ async fn provider_headers_that_never_arrive_fail_the_attempt_and_retry() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stalled_call_is_terminal_before_the_retry_backoff_ends() {
     let marker = "stall-releases-permit";
     let (backend, _db, actors, agent, doc_id) = start_stall_tape(
@@ -632,7 +632,7 @@ async fn stalled_call_is_terminal_before_the_retry_backoff_ends() {
     agent.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_provider_silence_parks_the_request_until_the_provider_answers() {
     let marker = "stall-exhausts-retry";
     let in_loop_attempts = interactive_in_loop_attempts();
@@ -664,7 +664,7 @@ async fn repeated_provider_silence_parks_the_request_until_the_provider_answers(
     agent.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn deterministic_400_tape() {
     let marker = "deterministic-400";
     let backend = ScriptedBackend::start_with_plans(
@@ -718,7 +718,7 @@ async fn deterministic_400_tape() {
 /// call is dispatched: the backend holds the stream open after the request
 /// arrives, and the token follows the release. An attempt that fails before a
 /// token records none, and its retry records its own.
-#[tokio::test]
+#[nuclei::test]
 async fn first_token_at_is_when_each_attempt_streamed_its_first_token() {
     let held = "first-token-held";
     let retried = "first-token-retried";

@@ -221,7 +221,7 @@ async fn bounded<F>(
 where
     F: Future<Output = Result<ToolControlReceiptOutcome, ControlSendError>>,
 {
-    tokio::time::timeout(deadline, future)
+    nuclei::time::timeout(deadline, future)
         .await
         .unwrap_or_else(|_| {
             Err(ControlSendError::Unconfirmed {
@@ -275,7 +275,7 @@ async fn observe(
                 return Err(unconfirmed(error))
             }
         }
-        let event = tokio::select! {
+        let event = nuclei::select! {
             event = controls.recv() => event,
             event = claims.recv() => event,
         };

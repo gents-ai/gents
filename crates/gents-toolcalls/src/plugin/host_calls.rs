@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use tokio::sync::mpsc;
 
 use super::tool_calls;
 use gents_pack::plugin::host_bridge::{
@@ -23,7 +22,7 @@ pub mod live {
     use std::sync::LazyLock;
     use std::time::Duration;
 
-    use tokio::sync::watch;
+    use nuclei::sync::watch;
 
     type Guests = Vec<(String, Duration)>;
 
@@ -166,7 +165,7 @@ fn sleep_admissible(milliseconds: u64, remaining: Duration) -> bool {
 async fn perform(
     effect: Effect,
     tools: &mut Option<tool_calls::Session>,
-    deadline: tokio::time::Instant,
+    deadline: nuclei::time::Instant,
 ) -> Result<Value, String> {
     match effect {
         Effect::Tool(request) => match tools {
@@ -176,13 +175,13 @@ async fn perform(
         Effect::Sleep(request) => {
             if !sleep_admissible(
                 request.sleep_ms,
-                deadline.saturating_duration_since(tokio::time::Instant::now()),
+                deadline.saturating_duration_since(nuclei::time::Instant::now()),
             ) {
                 return Ok(
                     json!({"error": "sleep exceeds the invocation's remaining wall-clock budget"}),
                 );
             }
-            tokio::time::sleep(Duration::from_millis(request.sleep_ms)).await;
+            nuclei::time::sleep(Duration::from_millis(request.sleep_ms)).await;
             Ok(json!({"result": null}))
         }
     }
@@ -224,7 +223,7 @@ async fn perform_tools(
 async fn serve(
     bytes: &[u8],
     tools: &mut Option<tool_calls::Session>,
-    deadline: tokio::time::Instant,
+    deadline: nuclei::time::Instant,
 ) -> Result<Value, String> {
     match serde_json::from_slice::<Request>(bytes) {
         Ok(Request::Effect(effect)) => perform(effect, tools, deadline).await,
@@ -265,10 +264,11 @@ pub async fn run(
     budget: PluginBudget,
     declared: Duration,
     mut tools: Option<tool_calls::Session>,
+    edge: Option<&edge::Edge>,
 ) -> Result<PluginOutcome, HostCallError> {
     let input = prepare_input(input, &mut tools)?;
-    let (sender, mut receiver) = mpsc::channel::<Call>(1);
-    let deadline = tokio::time::Instant::now() + budget.wall_clock;
+    let (sender, mut receiver) = nuclei::sync::mpsc::channel::<Call>(1);
+    let deadline = nuclei::time::Instant::now() + budget.wall_clock;
     let started = std::time::Instant::now();
     let stop = Arc::new(Stop {
         stopped: AtomicBool::new(false),
@@ -281,7 +281,7 @@ pub async fn run(
         wall_clock: compute_allowance(declared, budget.wall_clock, false),
         ..budget
     };
-    let mut worker = tokio::task::spawn_blocking(move || {
+    let run_guest = move || {
         #[cfg(any(test, feature = "test-fixtures"))]
         let _live = live::Guard::new(runner.artifact_digest(), guest_budget.wall_clock);
         let (input, manifold) = match bound {
@@ -293,6 +293,22 @@ pub async fn run(
             stop,
         };
         runner.call_with_host(&input, &guest_budget, manifold, Some(bridge))
+    };
+    let resolved_edge = edge
+        .cloned()
+        .or_else(|| gents_protocol::graphql::process_edge().ok());
+    let mut worker = std::pin::pin!(async move {
+        match resolved_edge {
+            Some(edge) => edge
+                .spawn_pinned(move || async move { run_guest() })
+                .within(Duration::MAX)
+                .await
+                .map_err(|error| HostCallError::Worker(error.to_string())),
+            None => nuclei::task::spawn_blocking(run_guest)
+                .join()
+                .await
+                .map_err(|error| HostCallError::Worker(error.to_string())),
+        }
     });
     let failure = |verdict, diagnostics| PluginOutcome {
         verdict,
@@ -302,11 +318,11 @@ pub async fn run(
         wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
     };
     loop {
-        tokio::select! {
-            result = &mut worker => return Ok(result??),
-            _ = tokio::time::sleep_until(deadline) => return Ok(failure(PluginVerdict::Timeout, "the plugin exceeded its wall-clock budget".into())),
+        nuclei::select! {
+            result = worker.as_mut() => return Ok(result??),
+            _ = nuclei::time::sleep_until(deadline) => return Ok(failure(PluginVerdict::Timeout, "the plugin exceeded its wall-clock budget".into())),
             Some(call) = receiver.recv() => {
-                let response = tokio::time::timeout_at(deadline, serve(&call.bytes, &mut tools, deadline)).await;
+                let response = nuclei::time::timeout_at(deadline, serve(&call.bytes, &mut tools, deadline)).await;
                 match response {
                     Ok(Ok(value)) => { let _ = call.reply.send(serde_json::to_vec(&value).map_err(anyhow::Error::from)?); }
                     Ok(Err(reason)) => return Ok(failure(PluginVerdict::Failed, reason)),
@@ -340,7 +356,7 @@ mod tests {
     use crate::test_support::doubles::{BatchOnlyToolEffects, QueryToolEffects};
     use gents_loop::tool_effects::ToolEffectDispatcher;
 
-    #[tokio::test]
+    #[nuclei::test]
     #[ignore = "set GENTS_SCRIPT_WASM to the script pack's compiled WASM"]
     async fn script_pack_runs_javascript_through_the_wasm_host_bridge() {
         use sha2::Digest;
@@ -425,7 +441,7 @@ mod tests {
             .outcome
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn live_guest_preserves_state_across_sequential_tools() {
         let outcome = execute(
             json!({"tool_name": "query", "arguments": {}}),
@@ -438,7 +454,7 @@ mod tests {
         assert_eq!(outcome.output, json!({"result": {"ordinal": 3}}));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn caller_data_cannot_enable_tools_and_can_disable_them() {
         for (grant, input) in [
             (false, json!({"tool_calls": true})),
@@ -461,7 +477,7 @@ mod tests {
     /// `config plugin run` drives a host-call plugin through the tool's own
     /// invocation: the guest reaches the caller's tools only when the
     /// caller's Tools select it with `tool_calls: true`.
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_run_serves_a_host_call_plugin_under_the_callers_selection() {
         let (home, mut record) = gents_pack::plugin::test_fixtures::installed_plugin(
             &crate::plugin::tests::executor::host_call_plugin_wat(
@@ -504,7 +520,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_batch_answers_each_member_in_its_position() {
         let outcome = execute(
             json!({"batch": [
@@ -529,7 +545,7 @@ mod tests {
         assert_eq!(results.len(), 4);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn consecutive_tool_members_reach_the_dispatcher_as_one_batch() {
         let parent = gents_loop::tool::ToolCallEnvelope::default()
             .with_effects(Some(
@@ -545,7 +561,7 @@ mod tests {
         let answer = serve(
             &serde_json::to_vec(&request).unwrap(),
             &mut tools,
-            tokio::time::Instant::now() + Duration::from_secs(60),
+            nuclei::time::Instant::now() + Duration::from_secs(60),
         )
         .await
         .unwrap();
@@ -560,7 +576,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_guest_lists_and_describes_its_surface() {
         let outcome = execute(json!({"describe": null}), 1, true, json!({})).await;
         assert_eq!(outcome.output, json!({"result": ["query"]}));
@@ -593,7 +609,7 @@ mod tests {
             .starts_with("describe takes a tool name"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn describe_all_returns_sorted_full_catalog_in_one_call() {
         use crate::test_support::doubles::FormCheckingToolEffects;
         let parent = gents_loop::tool::ToolCallEnvelope::default()
@@ -604,7 +620,7 @@ mod tests {
         let answer = serve(
             br#"{"describe_all":true}"#,
             &mut tools,
-            tokio::time::Instant::now() + Duration::from_secs(60),
+            nuclei::time::Instant::now() + Duration::from_secs(60),
         )
         .await
         .unwrap();
@@ -619,7 +635,7 @@ mod tests {
             .all(|item| item["description"].is_string() && item["parameters"].is_object()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn describing_conforms_to_lean() {
         for case in gents_lean_vocab::families::tool_policy_plugin_calls_describable::cases() {
             let name = if case.input.selected {
@@ -638,7 +654,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn sleep_is_available_without_tool_authority() {
         let outcome = execute(json!({"sleep_ms": 1}), 1, false, json!({})).await;
         assert_eq!(outcome.output, json!({"result": null}));
@@ -649,10 +665,10 @@ mod tests {
             .contains("remaining wall-clock budget"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn background_sleep_uses_the_admitted_tool_lifetime() {
         let deadline = Some(chrono::Utc::now() + chrono::Duration::seconds(30));
-        let token = tokio_util::sync::CancellationToken::new();
+        let token = nuclei::sync::CancellationToken::new();
         let runtime = gents_loop::tool_call_lifecycle::runtime::CurrentToolRuntimeContext::entered(
             None,
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {

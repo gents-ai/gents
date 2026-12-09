@@ -17,7 +17,7 @@ pub(super) fn trigger_settled_fingerprint(
 pub(super) struct PendingCheckpoint {
     arrival: CheckpointArrival,
     access: ConfigAccess,
-    result: tokio::sync::oneshot::Receiver<super::super::FireResult>,
+    result: nuclei::sync::oneshot::Receiver<super::super::FireResult>,
 }
 
 struct CheckpointArrival {
@@ -190,7 +190,7 @@ impl EventSource {
         else {
             return;
         };
-        let result = tokio::select! {
+        let result = nuclei::select! {
             _ = self.cancel.cancelled() => return,
             result = result => result,
         };
@@ -582,7 +582,7 @@ impl EventSource {
                     anyhow::bail!("source document {doc_id} could not be rendered into a fire")
                 };
                 let source_document = intent.doc_vars.clone();
-                let (tx, rx) = tokio::sync::oneshot::channel();
+                let (tx, rx) = nuclei::sync::oneshot::channel();
                 let observe = intent.on_result;
                 let unacknowledged = UnacknowledgedGuard::new(
                     self.node.clone(),

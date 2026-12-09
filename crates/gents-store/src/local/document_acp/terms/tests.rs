@@ -63,7 +63,7 @@ async fn is_active(node: &defra_node::Node) -> bool {
         .await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
@@ -97,7 +97,7 @@ async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_one(
 ) -> anyhow::Result<()> {
     let paired = Paired::start().await?;
@@ -205,7 +205,7 @@ async fn approved_elsewhere(paired: &Paired) -> anyhow::Result<TermChange> {
     Ok(other)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_the_account(
 ) -> anyhow::Result<()> {
     let paired = Paired::start().await?;
@@ -240,7 +240,7 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -> anyhow::Result<()>
 {
     let paired = Paired::start().await?;

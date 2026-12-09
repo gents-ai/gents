@@ -1,8 +1,8 @@
 use rapidhash::{HashMapExt, RapidHashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct WorkerTicket {
@@ -90,8 +90,7 @@ impl WorkerCapacity {
     /// all running requests.
     pub(crate) async fn saturated(&self, workers: usize) {
         loop {
-            let acquired = self.acquired.notified();
-            tokio::pin!(acquired);
+            let mut acquired = std::pin::pin!(self.acquired.notified());
             acquired.as_mut().enable();
             if self.active_limit - self.active.available_permits() >= workers {
                 return;
@@ -116,7 +115,7 @@ impl WorkerCapacity {
         self: &Arc<Self>,
         cancellation: &CancellationToken,
     ) -> Result<UnboundActiveGuard, CapacityError> {
-        let permit = tokio::select! {
+        let permit = nuclei::select! {
             permit = self.active.clone().acquire_owned() => permit.map_err(|_| CapacityError::Cancelled)?,
             _ = cancellation.cancelled() => return Err(CapacityError::Cancelled),
         };
@@ -260,7 +259,7 @@ mod tests {
         serde_json::to_value(state).unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn worker_capacity_transitions_follow_the_lean_model() {
         for case in
             gents_lean_vocab::families::worker_capacity_contracts_transition::cases::<String>()

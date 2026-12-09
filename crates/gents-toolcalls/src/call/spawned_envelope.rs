@@ -16,7 +16,7 @@ use gents_session::exec::ownership::{with_process_recorder, ProcessRecorder};
 use gents_tools::runtime_context::{
     entered_with_workspace_overlay, host, tool_runtime_context, ToolHostContext, ToolWorkspaceScope,
 };
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 /// What the background owner admitted for one spawned execution.
 pub(crate) struct BackgroundAdmission {

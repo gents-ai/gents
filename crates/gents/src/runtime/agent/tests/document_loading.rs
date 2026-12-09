@@ -10,7 +10,7 @@ use gents_store::config_client::ConfigAccess;
 use gents_tools::native::ToolSet;
 use gents_tools::surface::ToolCeiling;
 
-#[tokio::test]
+#[nuclei::test]
 async fn document_constructor_rejects_node_without_signing_did_before_migrations() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     let identity = Arc::new(gents_store::test_support::test_identity(
@@ -33,7 +33,7 @@ async fn document_constructor_rejects_node_without_signing_did_before_migrations
         .contains("EmbeddedNode configured with a node signing DID"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn opted_in_operator_times_stay_on_the_same_messages_across_provider_requests() {
     use crate::support::interrupt::wait_for_request_terminal_state;
     use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
@@ -157,7 +157,7 @@ async fn opted_in_operator_times_stay_on_the_same_messages_across_provider_reque
     backend.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn from_default_agent_documents_composes_behavior_and_inference_profile() {
     let (db, _owner_identity, owner) = test_node("composed-profile").await;
     let node = db.node.clone();
@@ -410,7 +410,7 @@ async fn upsert_context(owner: &ConfigAccess, context: &gents_documents::AgentCo
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn from_default_agent_documents_resolves_tool_selection_with_ceiling() {
     let (db, _owner_identity, owner) = test_node("tool-selection").await;
     let node = db.node.clone();
@@ -510,7 +510,7 @@ async fn upsert_agent(owner: &ConfigAccess, agent: &Agent) -> anyhow::Result<()>
     write_document(owner, gents_store::collection::Collection::Agent, agent).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn from_default_agent_documents_filters_inactive_agent_targets() {
     let (db, _owner_identity, owner) = test_node("agent-target-disabled").await;
     let node = db.node.clone();
@@ -577,7 +577,7 @@ async fn from_default_agent_documents_filters_inactive_agent_targets() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn document_loading_follows_the_lean_tool_admission_model() {
     use gents_lean_vocab::families::tool_admission_document_loading;
     for case in gents_lean_vocab::families::tool_admission_document_loading::cases::<
@@ -659,7 +659,7 @@ async fn document_loading_follows_the_lean_tool_admission_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn from_default_agent_documents_loads_runnable_agents_and_tracks_unavailable() {
     let (db, _owner_identity, owner) = test_node("behavior-catalog").await;
     let node = db.node.clone();

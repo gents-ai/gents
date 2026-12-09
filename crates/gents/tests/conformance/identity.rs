@@ -2,7 +2,7 @@ use acp::{DocumentPermission, Identity};
 use gents_store::identity::NodeIdentity;
 use identity::Did;
 
-#[tokio::test]
+#[nuclei::test]
 async fn live_agent_session_and_delegation_access_match_the_model() -> anyhow::Result<()> {
     use crate::support::agent_requests::{canonical_now, RequestActors, RequestSeed};
     use crate::support::{self, ManagedAgentFixture};
@@ -128,7 +128,7 @@ async fn live_agent_session_and_delegation_access_match_the_model() -> anyhow::R
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_configuration_grants_use_authenticated_native_relations() -> anyhow::Result<()> {
     for trace in gents_lean_vocab::families::household_configuration_grant_trace::cases() {
         replay_configuration_grant_trace(&trace).await?;
@@ -519,7 +519,7 @@ async fn replay_configuration_atomic() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_self_config_grants_use_authenticated_native_relations() -> anyhow::Result<()> {
     let mut replay_lookup = true;
     for trace in gents_lean_vocab::families::household_self_config_trace::cases() {

@@ -7,7 +7,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, RelationshipMatch
 use gents_store::node_scope::ContextCalls as _;
 use serde_json::json;
 use std::sync::Arc;
-#[tokio::test]
+#[nuclei::test]
 async fn model_driven_held_client_eval_and_optimization_records_are_private() -> anyhow::Result<()>
 {
     use crate::optimization::job::{self, Budgets, JobOrigin, JournalEntry};

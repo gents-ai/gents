@@ -12,16 +12,16 @@ pub(super) struct SuccessfulMutationFault {
     receipt_fired: AtomicBool,
     pause: Option<SuccessfulMutationPause>,
     pub(super) read_storage_failure: Option<&'static str>,
-    pub(super) read_pause: Option<(&'static str, Arc<tokio::sync::Notify>)>,
+    pub(super) read_pause: Option<(&'static str, Arc<nuclei::sync::Notify>)>,
     pub(super) native_pause: Option<Arc<NativeOperationPause>>,
     fail_rollback: bool,
-    retry_backoff_reached: Option<Arc<tokio::sync::Notify>>,
+    retry_backoff_reached: Option<Arc<nuclei::sync::Notify>>,
     cleanup_scheduled: Option<Arc<AtomicBool>>,
 }
 
 pub(super) struct NativeOperationPause {
-    pub(super) reached: Arc<tokio::sync::Notify>,
-    pub(super) release: Arc<tokio::sync::Notify>,
+    pub(super) reached: Arc<nuclei::sync::Notify>,
+    pub(super) release: Arc<nuclei::sync::Notify>,
     pub(super) observation: Option<Arc<NativeOperationObservation>>,
 }
 
@@ -32,7 +32,7 @@ pub(super) struct NativeOperationPause {
 #[derive(Default)]
 pub struct NativeOperationObservation {
     tracker: std::sync::Mutex<Option<Arc<super::NativeOperationTracker>>>,
-    published: tokio::sync::Notify,
+    published: nuclei::sync::Notify,
 }
 
 impl NativeOperationObservation {
@@ -64,7 +64,7 @@ impl NativeOperationObservation {
     pub async fn abandoned(&self) {
         let tracker = loop {
             let notified = self.published.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
             if let Some(tracker) = self.tracker() {
                 break tracker;
@@ -90,35 +90,35 @@ impl NativeOperationObservation {
 }
 
 pub(super) struct LocalOperationPause {
-    pub(super) reached: Arc<tokio::sync::Notify>,
-    pub(super) release: Arc<tokio::sync::Notify>,
-    pub(super) completed: Option<Arc<tokio::sync::Notify>>,
+    pub(super) reached: Arc<nuclei::sync::Notify>,
+    pub(super) release: Arc<nuclei::sync::Notify>,
+    pub(super) completed: Option<Arc<nuclei::sync::Notify>>,
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     pub(super) static LOCAL_OPERATION_PAUSE: Arc<LocalOperationPause>;
 }
 
 struct SuccessfulMutationPause {
     after: usize,
     every: bool,
-    reached: Arc<tokio::sync::Notify>,
-    release: Arc<tokio::sync::Notify>,
+    reached: Arc<nuclei::sync::Notify>,
+    release: Arc<nuclei::sync::Notify>,
     fired: AtomicBool,
 }
 
 pub(super) struct WriteGateObservation {
-    pub(super) queued: Arc<tokio::sync::Notify>,
+    pub(super) queued: Arc<nuclei::sync::Notify>,
     pub(super) acquired: Arc<AtomicBool>,
     pub(super) queued_fired: AtomicBool,
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     pub(super) static WRITE_GATE_OBSERVATION: Arc<WriteGateObservation>;
     pub(super) static SUCCESSFUL_MUTATION_FAULT: Arc<SuccessfulMutationFault>;
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     static SUCCESSFUL_MUTATION_TRACE: Arc<std::sync::Mutex<Vec<Option<&'static str>>>>;
 }
 
@@ -200,8 +200,8 @@ pub(super) enum EmbeddedFinalizationBoundary {
 
 #[derive(Clone)]
 pub(super) struct BoundaryPause {
-    pub(super) reached: Arc<tokio::sync::Notify>,
-    pub(super) release: Arc<tokio::sync::Notify>,
+    pub(super) reached: Arc<nuclei::sync::Notify>,
+    pub(super) release: Arc<nuclei::sync::Notify>,
 }
 
 #[derive(Default)]
@@ -260,13 +260,13 @@ impl Drop for EmbeddedRollbackDropObserver {
     }
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     pub(super) static EMBEDDED_FINALIZATION_LIFECYCLE: Arc<EmbeddedFinalizationLifecycle>;
     pub(super) static EMBEDDED_FINALIZATION_PAUSE: (
         EmbeddedFinalizationBoundary,
-        Arc<tokio::sync::Notify>,
+        Arc<nuclei::sync::Notify>,
     );
-    static EMBEDDED_FINALIZATION_RELEASE: (Arc<tokio::sync::Notify>, Arc<AtomicBool>);
+    static EMBEDDED_FINALIZATION_RELEASE: (Arc<nuclei::sync::Notify>, Arc<AtomicBool>);
 }
 
 pub(super) async fn pause_embedded_finalization_for_test(boundary: EmbeddedFinalizationBoundary) {
@@ -302,8 +302,8 @@ pub(super) async fn pause_embedded_finalization_for_test(boundary: EmbeddedFinal
 
 impl ConfigApplyTxn<'_> {
     pub async fn with_embedded_before_commit_pause<F>(
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> F::Output
     where
@@ -321,8 +321,8 @@ impl ConfigApplyTxn<'_> {
     /// The commit never reaches storage and the discard receipt arrives after
     /// its deadline, so neither operation confirms the outcome to the caller.
     pub async fn with_unlanded_commit_timeout<F>(
-        committing: Arc<tokio::sync::Notify>,
-        discarded: Arc<tokio::sync::Notify>,
+        committing: Arc<nuclei::sync::Notify>,
+        discarded: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> F::Output
     where
@@ -347,7 +347,7 @@ impl ConfigApplyTxn<'_> {
     }
 
     pub async fn with_embedded_commit_ack_pause<F>(
-        reached: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> F::Output
     where
@@ -359,8 +359,8 @@ impl ConfigApplyTxn<'_> {
     }
 
     pub async fn with_owned_local_operation_pause<F>(
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> F::Output
     where
@@ -379,9 +379,9 @@ impl ConfigApplyTxn<'_> {
     }
 
     pub async fn with_owned_local_operation_completion<F>(
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-        completed: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
+        completed: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> F::Output
     where
@@ -539,8 +539,8 @@ impl ConfigApplyTxn<'_> {
 
     pub async fn with_successful_mutation_pause_at<F>(
         after: usize,
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> (F::Output, bool)
     where
@@ -561,8 +561,8 @@ impl ConfigApplyTxn<'_> {
         F: Future,
         W: Future<Output = ()>,
     {
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
+        let reached = Arc::new(nuclei::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
         let paused = std::pin::pin!(Self::with_successful_mutation_pause_at(
             1,
             reached.clone(),
@@ -577,7 +577,7 @@ impl ConfigApplyTxn<'_> {
         let (mut paused, mut driver) = (paused, driver);
         let mut driven = false;
         loop {
-            tokio::select! {
+            nuclei::select! {
                 output = &mut paused => return output,
                 () = &mut driver, if !driven => driven = true,
             }
@@ -586,8 +586,8 @@ impl ConfigApplyTxn<'_> {
 
     pub async fn with_successful_mutation_pause_and_count<F>(
         after: usize,
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> (F::Output, bool, usize)
     where
@@ -599,8 +599,8 @@ impl ConfigApplyTxn<'_> {
     /// Pauses after every successful mutation of `future`'s transactions, every
     /// attempt included, until each pause is released.
     pub async fn with_each_successful_mutation_pause<F>(
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> (F::Output, usize)
     where
@@ -614,8 +614,8 @@ impl ConfigApplyTxn<'_> {
     async fn with_successful_mutation_pauses<F>(
         after: usize,
         every: bool,
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> (F::Output, bool, usize)
     where
@@ -658,7 +658,7 @@ impl ConfigApplyTxn<'_> {
     }
 
     pub async fn with_write_gate_observation<F>(
-        queued: Arc<tokio::sync::Notify>,
+        queued: Arc<nuclei::sync::Notify>,
         acquired: Arc<AtomicBool>,
         future: F,
     ) -> F::Output
@@ -700,7 +700,7 @@ impl ConfigApplyTxn<'_> {
 
     pub async fn with_read_pause<F>(
         marker: &'static str,
-        reached: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> F::Output
     where
@@ -724,8 +724,8 @@ impl ConfigApplyTxn<'_> {
     }
 
     pub async fn with_native_operation_pause<F>(
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         future: F,
     ) -> F::Output
     where
@@ -737,8 +737,8 @@ impl ConfigApplyTxn<'_> {
     /// The pause plus the registry the owner admits under it, for a driver
     /// whose owner creates that registry internally.
     pub async fn with_observed_native_operation_pause<F>(
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         observation: Arc<NativeOperationObservation>,
         future: F,
     ) -> F::Output
@@ -749,8 +749,8 @@ impl ConfigApplyTxn<'_> {
     }
 
     async fn with_paused_native_operation<F>(
-        reached: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
+        release: Arc<nuclei::sync::Notify>,
         observation: Option<Arc<NativeOperationObservation>>,
         future: F,
     ) -> F::Output
@@ -779,7 +779,7 @@ impl ConfigApplyTxn<'_> {
     }
 
     pub async fn with_rollback_failure_retry_boundary<F>(
-        reached: Arc<tokio::sync::Notify>,
+        reached: Arc<nuclei::sync::Notify>,
         cleanup_scheduled: Arc<AtomicBool>,
         future: F,
     ) -> F::Output
@@ -848,7 +848,7 @@ impl StatementCounts {
     }
 }
 
-tokio::task_local! {
+nuclei::task_local! {
     static STATEMENT_LOG: Arc<std::sync::Mutex<Vec<(Option<&'static str>, String)>>>;
 }
 

@@ -45,13 +45,13 @@ enum PageSize {
     Two,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_views_inventory_replays_on_served_node() -> anyhow::Result<()> {
     let db = gents_store::test_support::TestStore::start("mcp-views", Default::default()).await;
     let guest_home = tempfile::tempdir()?;
     let guest_path = guest_home.path().join("guest.key");
-    let guest = tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(guest_path, None))
-        .await??;
+    let guest =
+        nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(guest_path, None)).await?;
     let administrator = gents_store::config_client::ConfigAccess::local_as(
         db.node.clone(),
         identity::Did::new(db.node_identity.did())?,

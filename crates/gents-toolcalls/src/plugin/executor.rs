@@ -297,6 +297,7 @@ pub struct PluginExecutor {
     home: Option<PathBuf>,
     store: Option<store::StoreReadPin>,
     models: Option<Arc<dyn ModelResolver>>,
+    edge: Option<edge::Edge>,
     actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
     admitted: std::sync::Mutex<AdmittedCache>,
     services: super::service::Services,
@@ -352,12 +353,18 @@ impl PluginExecutor {
             store: home.as_deref().map(store::StoreReadPin::capture),
             home,
             models: None,
+            edge: gents_protocol::graphql::process_edge().ok(),
             actor_calls: None,
             admitted: std::sync::Mutex::new(AdmittedCache::default()),
             services: super::service::Services::default(),
             release: allowed::ReleaseDigests::embedded(),
             clock: Arc::new(std::time::Instant::now),
         }
+    }
+
+    pub fn with_edge(mut self, edge: edge::Edge) -> Self {
+        self.edge = Some(edge);
+        self
     }
 
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -473,24 +480,26 @@ impl PluginExecutor {
         let workdir_owned = context.workdir.map(Path::to_path_buf);
         let user_home_owned = user_home.clone();
         let home_owned = home.to_path_buf();
-        let resolved = tokio::task::spawn_blocking(move || -> Result<allowed::Resolved, String> {
-            let resolved = allowed::resolve(
-                &requested_owned,
-                workdir_owned.as_deref(),
-                user_home_owned.as_deref(),
-                &home_owned,
-            )?;
-            if resolved.is_dir {
-                allowed::ensure_mount_safe(&resolved.target)
-                    .map_err(|error| format!("{error:#}"))?;
-            } else if allowed::is_protected(&resolved.target) {
-                return Err("Runtime permission files cannot be shared with a plugin.".into());
-            }
-            Ok(resolved)
-        })
-        .await
-        .map_err(|error| refuse(format!("path resolution task failed: {error}")))?
-        .map_err(refuse)?;
+        let resolved =
+            nuclei::task::spawn_blocking(move || -> Result<allowed::Resolved, String> {
+                let resolved = allowed::resolve(
+                    &requested_owned,
+                    workdir_owned.as_deref(),
+                    user_home_owned.as_deref(),
+                    &home_owned,
+                )?;
+                if resolved.is_dir {
+                    allowed::ensure_mount_safe(&resolved.target)
+                        .map_err(|error| format!("{error:#}"))?;
+                } else if allowed::is_protected(&resolved.target) {
+                    return Err("Runtime permission files cannot be shared with a plugin.".into());
+                }
+                Ok(resolved)
+            })
+            .join()
+            .await
+            .map_err(|error| refuse(format!("path resolution task failed: {error}")))?
+            .map_err(refuse)?;
         let host_context = gents_tools::runtime_context::host(call);
         let unrestricted_run = host_context.unrestricted_run;
         let approval_context = host_context.approval;
@@ -579,7 +588,8 @@ impl PluginExecutor {
             .map_err(|error| refuse(format!("{error:#}")))?
             .granted(resolved.folder())
             .is_some();
-        tokio::task::spawn_blocking(move || allowed::bind(&resolved, access, folder_allowed))
+        nuclei::task::spawn_blocking(move || allowed::bind(&resolved, access, folder_allowed))
+            .join()
             .await
             .map_err(|error| refuse(format!("path binding task failed: {error}")))?
             .map(|bound| {
@@ -1064,7 +1074,7 @@ impl PluginExecutor {
                 if let Some(bound) = &bound {
                     let bound_path = bound.path().to_path_buf();
                     let home_owned = home.to_path_buf();
-                    tokio::task::spawn_blocking(move || {
+                    nuclei::task::spawn_blocking(move || {
                         allowed::reject_gents_home(
                             &bound_path,
                             &home_owned,
@@ -1072,22 +1082,24 @@ impl PluginExecutor {
                         )
                         .map_err(anyhow::Error::msg)
                     })
+                    .join()
                     .await
-                    .context("plugin filesystem check task failed")??;
+                    .map_err(|error| anyhow::anyhow!("plugin filesystem check task failed: {error}"))??;
                 } else if !matches!(
                     admitted.runner.manifold.fs,
                     afterburner_core::manifold::FsAccess::None
                 ) {
                     let manifold_check = admitted.runner.manifold.clone();
                     let home_owned = home.to_path_buf();
-                    tokio::task::spawn_blocking(move || {
+                    nuclei::task::spawn_blocking(move || {
                         gents_pack::plugin::check_fs_roots_outside_home(
                             &manifold_check,
                             &home_owned,
                         )
                     })
+                    .join()
                     .await
-                    .context("plugin filesystem check task failed")??;
+                    .map_err(|error| anyhow::anyhow!("plugin filesystem check task failed: {error}"))??;
                 }
             }
             receipt.verdict = PluginExecutionVerdict::ExecutionError;
@@ -1101,6 +1113,7 @@ impl PluginExecutor {
                     budget,
                     declared_wall_clock: admitted.budget.wall_clock,
                     clock: &self.clock,
+                    edge: self.edge.as_ref(),
                 },
             )
             .await
@@ -1139,9 +1152,10 @@ impl PluginExecutor {
             .to_path_buf();
         let record_owned = record.clone();
         let admitted =
-            tokio::task::spawn_blocking(move || Self::compile_admitted(&home, &record_owned))
+            nuclei::task::spawn_blocking(move || Self::compile_admitted(&home, &record_owned))
+                .join()
                 .await
-                .context("plugin admission task failed")??;
+                .map_err(|error| anyhow::anyhow!("plugin admission task failed: {error}"))??;
         self.cache_admitted(record.digest.clone(), admitted.clone());
         Ok(admitted)
     }
@@ -1358,6 +1372,7 @@ async fn drive(
     let declared = budget.wall_clock;
     let clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync> =
         Arc::new(std::time::Instant::now);
+    let edge = gents_protocol::graphql::process_edge().ok();
     drive_with_calls(
         coordinate,
         runner,
@@ -1368,6 +1383,7 @@ async fn drive(
             budget,
             declared_wall_clock: declared,
             clock: &clock,
+            edge: edge.as_ref(),
         },
     )
     .await
@@ -1377,6 +1393,28 @@ struct DriveTiming<'a> {
     budget: PluginBudget,
     declared_wall_clock: std::time::Duration,
     clock: &'a Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
+    edge: Option<&'a edge::Edge>,
+}
+
+pub(crate) async fn run_plugin_blocking<F, T>(edge: Option<&edge::Edge>, operation: F) -> Result<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    let resolved = edge
+        .cloned()
+        .or_else(|| gents_protocol::graphql::process_edge().ok());
+    match resolved {
+        Some(edge) => edge
+            .spawn_pinned(move || async move { operation() })
+            .within(std::time::Duration::MAX)
+            .await
+            .map_err(|error| anyhow::anyhow!("plugin worker stopped unexpectedly: {error}")),
+        None => nuclei::task::spawn_blocking(operation)
+            .join()
+            .await
+            .map_err(|error| anyhow::anyhow!("plugin worker stopped unexpectedly: {error}")),
+    }
 }
 
 /// The round of an artifact: the compiled `.afb` over its bound directory.
@@ -1403,17 +1441,21 @@ async fn drive_with_calls(
             timing.budget,
             timing.declared_wall_clock,
             calls.tools,
+            timing.edge,
         )
         .await
         .map_err(Into::into);
     }
     let round = artifact_round(runner, bound);
     if calls.is_empty() {
-        tokio::task::spawn_blocking(move || round(input, timing.budget))
+        run_plugin_blocking(timing.edge, move || round(input, timing.budget))
             .await
             .with_context(|| format!("plugin {coordinate} stopped unexpectedly"))?
     } else {
         let clock = Arc::clone(timing.clock);
-        rounds::drive_with_clock(calls, input, timing.budget, round, move || clock()).await
+        rounds::drive_with_clock_on(timing.edge, calls, input, timing.budget, round, move || {
+            clock()
+        })
+        .await
     }
 }

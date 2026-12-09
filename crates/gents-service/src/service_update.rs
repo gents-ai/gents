@@ -72,11 +72,11 @@ impl Receipt {
     async fn transition(&mut self, action: Action, message: &str) -> Result<()> {
         let mut receipt = self.clone();
         let message = message.to_owned();
-        receipt = tokio::task::spawn_blocking(move || {
+        receipt = nuclei::task::spawn_blocking(move || {
             receipt.transition_sync(action, &message)?;
             Ok::<_, anyhow::Error>(receipt)
         })
-        .await??;
+        .await?;
         *self = receipt;
         Ok(())
     }
@@ -135,17 +135,17 @@ fn operation_dir(home: &Path, id: uuid::Uuid) -> PathBuf {
 }
 
 async fn emit(value: &impl Serialize) -> Result<()> {
-    use tokio::io::AsyncWriteExt as _;
+    use nuclei::io::AsyncWriteExt as _;
     let mut bytes = serde_json::to_vec(value)?;
     bytes.push(b'\n');
-    let mut stdout = tokio::io::stdout();
+    let mut stdout = nuclei::io::stdout();
     stdout.write_all(&bytes).await?;
     stdout.flush().await?;
     Ok(())
 }
 
 pub async fn submit(args: ServiceUpdateArgs) -> Result<()> {
-    submit_to(args, None, &mut tokio::io::stdout())
+    submit_to(args, None, &mut nuclei::io::stdout())
         .await
         .map(drop)
 }
@@ -156,24 +156,24 @@ async fn submit_to<W>(
     writer: &mut W,
 ) -> Result<Receipt>
 where
-    W: tokio::io::AsyncWrite + Unpin,
+    W: nuclei::io::AsyncWrite + Unpin,
 {
-    let home = tokio::fs::canonicalize(resolve_home_dir(args.home.as_deref())).await?;
+    let home = nuclei::fs::canonicalize(resolve_home_dir(args.home.as_deref())).await?;
     let id = args.operation_id.unwrap_or_else(uuid::Uuid::new_v4);
     let (plan, mut receipt, _submission_lock) =
-        tokio::task::spawn_blocking(move || stage::prepare(home, id, args, helper)).await??;
+        nuclei::task::spawn_blocking(move || stage::prepare(home, id, args, helper)).await?;
     if receipt.phase == Phase::Staged {
         let registration = async {
             execute::validate_live(&plan).await?;
             let copy = plan.clone();
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 let directory = operation_dir(&copy.home, copy.id);
                 register_unless_helper_runs(&directory, Registrant::Submitter, || {
                     NativeServiceManager::new(service_config(&copy)?)?
                         .register_updater(&directory, copy.id)
                 })
             })
-            .await??;
+            .await?;
             wait_for_helper(&plan, Duration::from_secs(20)).await?;
             Ok::<_, anyhow::Error>(())
         }
@@ -205,14 +205,14 @@ where
         // An acknowledged operation may outlive a host reboot or an unloaded
         // helper job. Re-register the same constrained job, never a second plan.
         let copy = plan.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let directory = operation_dir(&copy.home, copy.id);
             register_unless_helper_runs(&directory, Registrant::Submitter, || {
                 NativeServiceManager::new(service_config(&copy)?)?
                     .register_updater(&directory, copy.id)
             })
         })
-        .await??;
+        .await?;
         if receipt.phase == Phase::Registered {
             wait_for_helper(&plan, Duration::from_secs(20)).await?;
         }
@@ -221,7 +221,7 @@ where
         acknowledge(&mut receipt, writer).await?;
         return Ok(receipt);
     }
-    use tokio::io::AsyncWriteExt as _;
+    use nuclei::io::AsyncWriteExt as _;
     let mut bytes = serde_json::to_vec(&receipt)?;
     bytes.push(b'\n');
     writer.write_all(&bytes).await?;
@@ -231,11 +231,11 @@ where
 
 async fn wait_for_helper(plan: &Plan, limit: Duration) -> Result<()> {
     let path = operation_dir(&plan.home, plan.id).join("helper-ready.json");
-    tokio::time::timeout(limit, async {
+    nuclei::time::timeout(limit, async {
         let mut changes =
             files::Changes::watch(path.parent().context("operation directory")?).await?;
         loop {
-            if tokio::fs::try_exists(&path).await? {
+            if nuclei::fs::try_exists(&path).await? {
                 let ready: HelperReady = files::read_json_async(&path).await?;
                 anyhow::ensure!(
                     ready.operation_id == plan.id && ready.pid != 0,
@@ -252,9 +252,9 @@ async fn wait_for_helper(plan: &Plan, limit: Duration) -> Result<()> {
 
 async fn acknowledge<W>(receipt: &mut Receipt, writer: &mut W) -> Result<()>
 where
-    W: tokio::io::AsyncWrite + Unpin,
+    W: nuclei::io::AsyncWrite + Unpin,
 {
-    use tokio::io::AsyncWriteExt as _;
+    use nuclei::io::AsyncWriteExt as _;
     let mut accepted = receipt.clone();
     accepted.phase = Phase::Accepted;
     accepted.message =
@@ -339,7 +339,7 @@ enum HelperRegistrationError {
 
 pub async fn status(home: Option<PathBuf>, id: uuid::Uuid) -> Result<()> {
     let home = resolve_home_dir(home.as_deref());
-    let receipt = tokio::task::spawn_blocking(move || -> Result<Receipt> {
+    let receipt = nuclei::task::spawn_blocking(move || -> Result<Receipt> {
         let directory = operation_dir(&home, id);
         let receipt: Receipt = files::read_json(&directory.join("receipt.json"))?;
         if status_takes_lock(receipt.phase) {
@@ -354,7 +354,7 @@ pub async fn status(home: Option<PathBuf>, id: uuid::Uuid) -> Result<()> {
         }
         Ok(receipt)
     })
-    .await??;
+    .await?;
     emit(&receipt).await
 }
 
@@ -379,7 +379,7 @@ where
         return Ok(metadata(false));
     };
     let _keychain = crate::process_resources::prevent_keychain_prompts(true)?;
-    let (identity, state, settings) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (identity, state, settings) = nuclei::task::spawn_blocking(move || -> Result<_> {
         gents_store::local::storage_backend::reject_legacy_store(
             &gents_store::local::home::default_data_dir(&home),
         )?;
@@ -394,7 +394,7 @@ where
         );
         Ok((identity, state, settings))
     })
-    .await??;
+    .await?;
     execute::endpoint(&state.graphql, &settings)?;
     let access = gents_store::config_client::ConfigAccess::Graphql(
         gents_store::config_client::GraphqlEndpoint::as_principal(state.graphql, identity.did())
@@ -420,19 +420,19 @@ pub async fn run(home: PathBuf, id: uuid::Uuid) -> Result<()> {
     let directory = operation_dir(&home, id);
     let plan: Plan = files::read_json_async(&directory.join("plan.json")).await?;
     anyhow::ensure!(
-        plan.version == 1 && plan.id == id && plan.home == tokio::fs::canonicalize(&home).await?,
+        plan.version == 1 && plan.id == id && plan.home == nuclei::fs::canonicalize(&home).await?,
         "update plan does not match helper invocation"
     );
     let guarded = job_config(&plan)?;
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         Ok(crate::lifecycle::refuse_update_from_its_runtime(
             &NativeServiceManager::new(guarded)?,
         )?)
     })
-    .await??;
+    .await?;
     let lock_dir = directory.clone();
     let _lock =
-        tokio::task::spawn_blocking(move || files::lock(&lock_dir.join("helper.lock"))).await??;
+        nuclei::task::spawn_blocking(move || files::lock(&lock_dir.join("helper.lock"))).await?;
     let mut receipt: Receipt = files::read_json_async(&directory.join("receipt.json")).await?;
     if matches!(receipt.phase, Phase::Healthy | Phase::Failed) {
         return cleanup_helper(&plan).await;
@@ -444,7 +444,7 @@ pub async fn run(home: PathBuf, id: uuid::Uuid) -> Result<()> {
         pid: std::process::id(),
     };
     let ready_path = directory.join("helper-ready.json");
-    tokio::task::spawn_blocking(move || files::write_json(&ready_path, &ready)).await??;
+    nuclei::task::spawn_blocking(move || files::write_json(&ready_path, &ready)).await?;
     let mut reservation = None;
     let result = execute::apply(&plan, &mut receipt, &mut reservation).await;
     if let Err(error) = result {
@@ -487,14 +487,14 @@ async fn cleanup_helper(plan: &Plan) -> Result<()> {
             ))
         }
     };
-    if !tokio::fs::try_exists(registered).await? {
+    if !nuclei::fs::try_exists(registered).await? {
         return Ok(());
     }
     let id = plan.id;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         NativeServiceManager::new(config)?.unregister_updater(&directory, id)
     })
-    .await?
+    .await
 }
 
 #[derive(Clone)]
@@ -561,7 +561,7 @@ pub(crate) async fn finish_repair_backup(backup: Option<&RepairBackup>) -> Resul
         gents_store::local::home::STORE_RELEASE_WAIT,
     )
     .await?;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let _store = store;
         files::backup_snapshot(
             &backup.config.home,
@@ -571,7 +571,7 @@ pub(crate) async fn finish_repair_backup(backup: Option<&RepairBackup>) -> Resul
             "backup",
         )
     })
-    .await?
+    .await
 }
 
 pub(crate) fn can_restore_repair(
@@ -595,7 +595,7 @@ pub(crate) async fn restore_repair_service(
     let inspected = backup.clone();
     let target = target.clone();
     let (cleanup, observation, unchanged, other_home) =
-        tokio::task::spawn_blocking(move || -> Result<_> {
+        nuclei::task::spawn_blocking(move || -> Result<_> {
             let manager = NativeServiceManager::new(target.clone())?;
             let path =
                 target.definition_path(crate::native_service::NativeServicePlatform::current()?);
@@ -650,14 +650,14 @@ pub(crate) async fn restore_repair_service(
                 other_home,
             ))
         })
-        .await??;
+        .await?;
     if unchanged {
         return Ok(());
     }
     anyhow::ensure!(can_restore_repair(&observation),
         "the replacement may have opened this store; prior executable was not restored. Backup retained at {}",
         backup.directory.display());
-    let reservation = tokio::time::timeout(
+    let reservation = nuclei::time::timeout(
         Duration::from_secs(60),
         gents_store::local::home::reserve_runtime_startup(&backup.config.home),
     )
@@ -665,7 +665,7 @@ pub(crate) async fn restore_repair_service(
     .context("prior runtime startup is still active; recovery refused")??;
     let other_reservation = match other_home.as_ref() {
         Some(home) => Some(
-            tokio::time::timeout(
+            nuclei::time::timeout(
                 Duration::from_secs(60),
                 gents_store::local::home::reserve_runtime_startup(home),
             )
@@ -691,7 +691,7 @@ pub(crate) async fn restore_repair_service(
         );
     }
     let locked = backup.clone();
-    let store_locks = tokio::task::spawn_blocking(move || -> Result<_> {
+    let store_locks = nuclei::task::spawn_blocking(move || -> Result<_> {
         let saved_init = locked.directory.join("before-stop/init.json");
         if saved_init.is_file() {
             anyhow::ensure!(
@@ -705,15 +705,15 @@ pub(crate) async fn restore_repair_service(
         );
         Ok(locks)
     })
-    .await??;
+    .await?;
     let stopped = cleanup.clone();
-    let pid = tokio::task::spawn_blocking(move || -> Result<_> {
+    let pid = nuclei::task::spawn_blocking(move || -> Result<_> {
         let manager = NativeServiceManager::new(stopped)?;
         let pid = manager.job_pid()?;
         manager.stop(false)?;
         Ok(pid)
     })
-    .await??;
+    .await?;
     #[cfg(unix)]
     if let Some(pid) = pid {
         anyhow::ensure!(
@@ -724,7 +724,7 @@ pub(crate) async fn restore_repair_service(
     #[cfg(not(unix))]
     let _ = pid;
     let restored = backup.clone();
-    let config = tokio::task::spawn_blocking(move || -> Result<_> {
+    let config = nuclei::task::spawn_blocking(move || -> Result<_> {
         NativeServiceManager::new(cleanup)?.uninstall()?;
         let replace = restored.prior_executable.is_some();
         let mut config = restored.config;
@@ -738,13 +738,13 @@ pub(crate) async fn restore_repair_service(
         )?;
         Ok(config)
     })
-    .await??;
+    .await?;
     drop(store_locks);
     drop(other_reservation);
     drop(reservation);
     if backup.running {
-        tokio::task::spawn_blocking(move || NativeServiceManager::new(config)?.start(false))
-            .await??;
+        nuclei::task::spawn_blocking(move || NativeServiceManager::new(config)?.start(false))
+            .await?;
     }
     Ok(())
 }
@@ -754,18 +754,18 @@ pub(crate) async fn can_update_live(home: &Path) -> Result<bool> {
         RuntimeOperation, NATIVE_STARTUP_FENCE_CAPABILITY,
     };
     let selected_home = home.to_path_buf();
-    let (state, init) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (state, init) = nuclei::task::spawn_blocking(move || -> Result<_> {
         Ok((
             read_runtime_state(&selected_home)?,
             read_init_config(&selected_home)?,
         ))
     })
-    .await??;
+    .await?;
     let (Some(state), Some(init)) = (state, init) else {
         return Ok(false);
     };
-    let url = reqwest::Url::parse(&state.graphql)?;
-    let client = reqwest::Client::builder()
+    let url = url::Url::parse(&state.graphql)?;
+    let client = gents_protocol::graphql::http_client_builder()?
         .timeout(Duration::from_secs(5))
         .build()?;
     let observed = match crate::runtime_control::control(
@@ -786,12 +786,12 @@ pub(crate) async fn can_update_live(home: &Path) -> Result<bool> {
         return Ok(false);
     }
     let config = NativeServiceConfig::new(home.to_path_buf(), std::env::current_exe()?)?;
-    let installed = tokio::task::spawn_blocking(move || {
+    let installed = nuclei::task::spawn_blocking(move || {
         let manager = NativeServiceManager::new(config)?;
         let definition = manager.installed_definition()?;
         files::digest(&manager.definition_executable(&definition)?)
     })
-    .await??;
+    .await?;
     if observed.build != installed {
         return Ok(false);
     }
@@ -824,7 +824,7 @@ where
 
 pub(crate) async fn replace_for_repair(home: &Path, executable: &Path) -> Result<PathBuf> {
     let candidate = executable.to_path_buf();
-    let digest = tokio::task::spawn_blocking(move || files::digest(&candidate)).await??;
+    let digest = nuclei::task::spawn_blocking(move || files::digest(&candidate)).await?;
     let args = ServiceUpdateArgs {
         home: Some(home.to_path_buf()),
         executable: Some(executable.to_path_buf()),
@@ -834,7 +834,12 @@ pub(crate) async fn replace_for_repair(home: &Path, executable: &Path) -> Result
         environment_file: None,
         drain_timeout_secs: 300,
     };
-    let receipt = submit_to(args, Some(executable.to_path_buf()), &mut tokio::io::sink()).await?;
+    let receipt = submit_to(
+        args,
+        Some(executable.to_path_buf()),
+        &mut nuclei::io::sink(),
+    )
+    .await?;
     let path = receipt.directory.clone();
     let completed = async {
         let mut changes = files::Changes::watch(&path).await?;
@@ -851,7 +856,7 @@ pub(crate) async fn replace_for_repair(home: &Path, executable: &Path) -> Result
             }
         }
     };
-    tokio::time::timeout(Duration::from_secs(420), completed)
+    nuclei::time::timeout(Duration::from_secs(420), completed)
         .await
         .context("managed update is still in progress; inspect service update-status")?
 }

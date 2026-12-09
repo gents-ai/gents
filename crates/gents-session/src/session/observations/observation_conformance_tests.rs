@@ -197,7 +197,7 @@ async fn modeled_after(
     Ok(after)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_session_advances_drive_the_claim_observation() {
     for case in
         gents_lean_vocab::families::contracts_session_advance::cases::<RequestLifecycleState>()
@@ -248,7 +248,7 @@ async fn generated_session_advances_drive_the_claim_observation() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_session_refreshes_drive_the_request_observation() {
     for case in
         gents_lean_vocab::families::contracts_session_refresh::cases::<RequestLifecycleState>()

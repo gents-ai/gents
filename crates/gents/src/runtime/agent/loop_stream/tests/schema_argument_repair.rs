@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn schema_argument_repairs_drive_the_owned_loop() {
     let cases = gents_lean_vocab::families::schema_argument_repair_owned_loop::cases();
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;

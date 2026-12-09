@@ -1,6 +1,6 @@
 use gents_store::collection::Collection;
 use serde_json::json;
-#[tokio::test]
+#[nuclei::test]
 async fn event_args_rejection_rolls_back_the_whole_configuration_plan() {
     use gents_documents::apply_desired_state_plan;
     use gents_documents::{read_desired_state_record_in_txn, DesiredStateApplyPlan};

@@ -595,7 +595,7 @@ mod tests {
     /// Slug resolution with a replicated peer row present.
     /// A bare ID prefers the local node's row; a genuine ambiguity names the
     /// candidate rows instead of counting them.
-    #[tokio::test]
+    #[nuclei::test]
     async fn agent_create_and_clone_materialize_canonical_chain() -> Result<()> {
         let client = gents_host::test_support::ClientHome::new().await;
         let node = client.node().clone();
@@ -884,7 +884,7 @@ Error: clone inherits its source tools; edit the cloned Tools to change grants
 Next: gents config agent --help
 "###;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn raw_set_rejects_dangling_profile_reference() -> Result<()> {
         use gents_documents::apply_desired_state_plan;
         use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
+use nuclei::sync::CancellationToken;
 use serde_json::json;
-use tokio_util::sync::CancellationToken;
 
 use super::super::{protocol, ClientHost};
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_location_accepts_a_saved_runtime_without_connecting() {
     use crate::client_runtime::ClientRuntime;
     use gents_store::client_journal::paths::DesktopPaths;
@@ -50,7 +50,7 @@ async fn runtime_location_accepts_a_saved_runtime_without_connecting() {
     core.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn private_snapshot_and_paired_model_settings_use_the_authenticated_client_endpoint() {
     let served = crate::tests::support::served_desktop().await;
     let core = served.core.clone();

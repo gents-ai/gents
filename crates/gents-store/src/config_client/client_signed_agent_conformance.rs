@@ -42,7 +42,7 @@ fn client_goal_graphs_use_the_bundled_canonical_lineage() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_observer_refuses_local_transactions_before_callback() {
     use super::{ConfigAccess, ConfigClientError};
     use crate::test_support::doubles::PanicPublicationObserver;
@@ -159,7 +159,7 @@ fn modeled_publication_recovery_drives_the_native_disposition() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_agent_create_route_drives_the_transaction_route() {
     use gents_lean_vocab::families::client_agent_creation_agent_route as family;
 
@@ -343,7 +343,7 @@ fn modeled_held_signer_binds_the_actor_and_bearer() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_configuration_creates_are_signed_by_the_authenticated_principal(
 ) -> anyhow::Result<()> {
     use crate::identity::NodeIdentity;

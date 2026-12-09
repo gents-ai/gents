@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::Semaphore;
+use nuclei::sync::Semaphore;
 
 use super::admit::{Refusal, StepRow};
 use super::control::{
@@ -227,9 +227,9 @@ pub struct JobDriver {
     #[cfg(test)]
     pub(crate) kicked: Mutex<Vec<String>>,
     #[cfg(test)]
-    pub(crate) idle_notify: tokio::sync::Notify,
+    pub(crate) idle_notify: nuclei::sync::Notify,
     #[cfg(test)]
-    pub(crate) waiting_for_permit: tokio::sync::Notify,
+    pub(crate) waiting_for_permit: nuclei::sync::Notify,
 }
 
 impl JobDriver {
@@ -251,9 +251,9 @@ impl JobDriver {
             #[cfg(test)]
             kicked: Mutex::new(Vec::new()),
             #[cfg(test)]
-            idle_notify: tokio::sync::Notify::new(),
+            idle_notify: nuclei::sync::Notify::new(),
             #[cfg(test)]
-            waiting_for_permit: tokio::sync::Notify::new(),
+            waiting_for_permit: nuclei::sync::Notify::new(),
         })
     }
 
@@ -296,7 +296,7 @@ impl JobDriver {
         let driver = self.this.upgrade().expect("a driver is held by its Arc");
         let row_doc_id = row_doc_id.to_owned();
         let actor = actor.clone();
-        tokio::spawn(async move { driver.drive(&row_doc_id, &actor, work).await });
+        nuclei::spawn(async move { driver.drive(&row_doc_id, &actor, work).await }).detach();
         Ok(())
     }
 
@@ -342,7 +342,7 @@ impl JobDriver {
             let driver = self.this.upgrade().expect("a driver is held by its Arc");
             let row_doc_id = row_doc_id.to_owned();
             let actor = actor.clone();
-            tokio::spawn(async move { driver.drive(&row_doc_id, &actor, work).await });
+            nuclei::spawn(async move { driver.drive(&row_doc_id, &actor, work).await }).detach();
         } else {
             in_flight.remove(row_doc_id);
             #[cfg(test)]
@@ -395,7 +395,7 @@ impl JobDriver {
             let driver = self.this.upgrade().expect("a driver is held by its Arc");
             let row_doc_id = row_doc_id.to_owned();
             let actor = actor.clone();
-            tokio::spawn(async move { driver.drive(&row_doc_id, &actor, work).await });
+            nuclei::spawn(async move { driver.drive(&row_doc_id, &actor, work).await }).detach();
         } else {
             in_flight.remove(row_doc_id);
             #[cfg(test)]

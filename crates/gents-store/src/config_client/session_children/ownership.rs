@@ -408,7 +408,7 @@ async fn publish_targets_in_txn(
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-tokio::task_local! {
+nuclei::task_local! {
     static SKIP_CHILD_REPAIR: ();
 }
 

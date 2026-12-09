@@ -20,7 +20,7 @@ fn phased(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_interrupt_cancels_ordinary_phases_before_launch_but_not_cleanup() {
     let directory = tempfile::tempdir().expect("hook marker directory");
     let marker = |name: &str| directory.path().join(name);
@@ -66,14 +66,14 @@ async fn an_interrupt_cancels_ordinary_phases_before_launch_but_not_cleanup() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn an_interrupt_stops_a_running_hook() {
-    use tokio::io::AsyncReadExt;
+    use nuclei::io::AsyncReadExt;
 
     let directory = tempfile::tempdir().expect("hook marker directory");
     let started = directory.path().join("started");
     let finished = directory.path().join("finished");
-    assert!(tokio::process::Command::new("mkfifo")
+    assert!(nuclei::process::Command::new("mkfifo")
         .arg(&started)
         .status()
         .await
@@ -81,10 +81,10 @@ async fn an_interrupt_stops_a_running_hook() {
         .success());
     // External premise: holding a companion writer open on the FIFO keeps nonblocking
     // reads from returning EOF before sh opens it on macOS and Linux.
-    let mut pipe = tokio::net::unix::pipe::OpenOptions::new()
+    let mut pipe = nuclei::net::unix::pipe::OpenOptions::new()
         .open_receiver(&started)
         .unwrap();
-    let _keep_open = tokio::net::unix::pipe::OpenOptions::new()
+    let _keep_open = nuclei::net::unix::pipe::OpenOptions::new()
         .open_sender(&started)
         .unwrap();
     let cancellation = TaskHookCancellation::default();
@@ -103,20 +103,19 @@ async fn an_interrupt_stops_a_running_hook() {
         ],
         Some(60),
     );
-    let exec_fut = exec.attempt(&held);
-    tokio::pin!(exec_fut);
+    let mut exec_fut = std::pin::pin!(exec.attempt(&held));
 
     let mut byte = [0u8; 1];
-    tokio::select! {
+    nuclei::select! {
         read = pipe.read_exact(&mut byte) => {
             read.expect("hook should signal start on fifo");
         }
-        attempt = &mut exec_fut => {
+        attempt = exec_fut.as_mut() => {
             panic!("hook exited before signaling start: {:?}", attempt.result);
         }
     }
     cancellation.interrupt();
-    let attempt = tokio::time::timeout(gents_store::test_support::STALL_CEILING, exec_fut)
+    let attempt = nuclei::time::timeout(gents_store::test_support::STALL_CEILING, exec_fut)
         .await
         .expect("interrupted hook should exit before stall ceiling");
     assert_eq!(attempt.result, HookCommandResult::Interrupted);

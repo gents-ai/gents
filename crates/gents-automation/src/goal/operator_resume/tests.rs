@@ -126,7 +126,7 @@ fn usage_limit() -> String {
     .0
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_on_moves_the_profile_and_publishes_one_child() {
     let limited = Limited::new(&usage_limit()).await;
     let receipt = limited.resume_on(&limited.b).await.unwrap();
@@ -142,7 +142,7 @@ async fn resume_on_moves_the_profile_and_publishes_one_child() {
     assert_eq!(limited.children().await, [receipt.resume.request_id]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_on_retry_matches_the_lean_profile_model() {
     for case in gents_lean_vocab::families::goal_operator_resume_profiles_resume_on_retry::cases() {
         let limited = Limited::new(&usage_limit()).await;
@@ -188,7 +188,7 @@ async fn resume_on_retry_matches_the_lean_profile_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_on_target_matches_the_lean_model() {
     for case in gents_lean_vocab::families::goal_operator_resume_contracts_resume_on_target::cases()
     {
@@ -244,7 +244,7 @@ async fn resume_on_target_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn moved_profile_retry_rejects_a_removed_target_account() {
     let limited = Limited::new(&usage_limit()).await;
     gents_inference::profile_switch::switch_profile_account(
@@ -279,7 +279,7 @@ async fn moved_profile_retry_rejects_a_removed_target_account() {
     assert!(limited.children().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_on_names_the_failed_step() {
     let limited = Limited::new(&usage_limit()).await;
     let error = limited.resume_on(&limited.a).await.unwrap_err().to_string();
@@ -308,7 +308,7 @@ async fn resume_on_names_the_failed_step() {
     assert!(limited.children().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_on_counts_the_plugin_slots_of_the_moved_profile() {
     let limited = Limited::new(&usage_limit()).await;
     let asked = std::sync::Mutex::new(Vec::new());
@@ -338,7 +338,7 @@ async fn resume_on_counts_the_plugin_slots_of_the_moved_profile() {
     assert_eq!(switch.plugin_slots, ["team/ocr"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_on_checks_the_session_before_the_switch() {
     let limited = Limited::new(&usage_limit()).await;
     let error = resume_goal_on_account(
@@ -363,7 +363,7 @@ async fn resume_on_checks_the_session_before_the_switch() {
     assert_eq!(limited.profile_backend().await, limited.a, "nothing moved");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resume_on_covers_limits_only() {
     let limited = Limited::new(r#"Claude account "label-a" is disabled."#).await;
     let error = limited.resume_on(&limited.b).await.unwrap_err().to_string();
@@ -380,7 +380,7 @@ async fn resume_on_covers_limits_only() {
     assert!(limited.children().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_resume_recovers_pending_relationships_without_replaying_revocations() {
     let fixture = Fixture::new(&json!({
         "status": "paused", "sequence": 0,

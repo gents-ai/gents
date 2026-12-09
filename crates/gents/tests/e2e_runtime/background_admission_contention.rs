@@ -34,7 +34,7 @@ fn rows(data: &Value) -> &[Value] {
     rows
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn background_admission_contention_concurrent_turn() {
     let attempts = gents_store::config_client::TRANSACT_CONFLICT_MAX_RETRIES + 1;
     let trace = Trace::load(
@@ -51,7 +51,7 @@ async fn background_admission_contention_concurrent_turn() {
     let mut inputs = Vec::new();
     for actor in 1..=n {
         let directory = root.path().join(actor.to_string());
-        tokio::fs::create_dir(&directory).await.unwrap();
+        nuclei::fs::create_dir(&directory).await.unwrap();
         inputs.push(HeldProcess::new(&directory).await);
     }
     let mut chunks = Vec::new();
@@ -71,7 +71,7 @@ async fn background_admission_contention_concurrent_turn() {
             }
             "ChildCompletes" => {
                 let dir = root.path().join(format!("checkpoint-{i}"));
-                tokio::fs::create_dir(&dir).await.unwrap();
+                nuclei::fs::create_dir(&dir).await.unwrap();
                 let barrier = HeldProcess::new(&dir).await;
                 chunks.push(StreamChunk::tool_call(
                     format!("checkpoint-{i}"),

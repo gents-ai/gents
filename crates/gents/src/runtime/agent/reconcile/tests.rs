@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, watch, Mutex, Notify, Semaphore};
+use nuclei::sync::{mpsc, watch, Mutex, Notify, Semaphore};
 
 use super::*;
 use crate::runtime::agent::retry::RetryPolicy;
@@ -55,7 +55,8 @@ fn runtime_status_pair(
 }
 
 fn runtime_status_handle(node: &Arc<defra_node::Node>, node_did: &str) -> RuntimeStatusHandle {
-    runtime_status_pair(node, node_did).1
+    let (owner, handle) = runtime_status_pair(node, node_did);
+    handle.with_owned_readiness(owner)
 }
 
 async fn resolve_surface(
@@ -81,7 +82,7 @@ async fn drain_until_shutdown(
     mut shutdown: watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
     loop {
-        tokio::select! {
+        nuclei::select! {
             _ = shutdown.changed() => return Ok(()),
             message = async {
                 let mut receiver = request_rx.lock().await;
@@ -250,7 +251,7 @@ where
             );
             async move {
                 loop {
-                    let request = tokio::select! {
+                    let request = nuclei::select! {
                         _ = shutdown.changed() => return Ok(()),
                         message = async {
                             let mut receiver = request_rx.lock().await;
@@ -297,16 +298,16 @@ where
         .for_request(&held)
         .send(held)
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), held_rx.recv())
+    nuclei::time::timeout(Duration::from_secs(5), held_rx.recv())
         .await
         .expect("the old slot claims the first request")
         .unwrap();
 
     let (active_tx, mut active_rx) = watch::channel(initial.clone());
     let (proposal_tx, proposal_rx) = mpsc::channel(4);
-    let task = tokio::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
+    let task = nuclei::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
     proposal_tx.send(switched_snapshot).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), active_rx.changed())
+    nuclei::time::timeout(Duration::from_secs(5), active_rx.changed())
         .await
         .expect("a config change publishes a generation while a call is in flight")
         .unwrap();
@@ -323,22 +324,21 @@ where
         .for_request(&queued)
         .send(queued)
         .unwrap();
-    let next = tokio::time::timeout(Duration::from_secs(5), done_rx.recv())
+    let next = nuclei::time::timeout(Duration::from_secs(5), done_rx.recv())
         .await
         .expect("the queued request runs on the new slot")
         .unwrap();
 
     release.notify_one();
-    let drained = tokio::time::timeout(Duration::from_secs(5), done_rx.recv())
+    let drained = nuclei::time::timeout(Duration::from_secs(5), done_rx.recv())
         .await
         .expect("the call in flight finishes on the retired slot")
         .unwrap();
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(Duration::from_secs(5), task)
+    nuclei::time::timeout(Duration::from_secs(5), task)
         .await
         .expect("supervisor should stop on shutdown")
-        .unwrap()
         .unwrap();
     node.shutdown().await.unwrap();
     (updated.generation, next, drained)
@@ -350,6 +350,8 @@ type SlotWorkerFuture =
 
 #[derive(Clone)]
 struct GatedExitGates {
+    gen1_entered: Arc<Semaphore>,
+    gen2_entered: Arc<Semaphore>,
     gen1_exit: Arc<Semaphore>,
     gen2_exit: Arc<Semaphore>,
     gen2_waiting: Arc<Notify>,
@@ -359,11 +361,26 @@ struct GatedExitGates {
 impl GatedExitGates {
     fn new() -> Self {
         Self {
+            gen1_entered: Arc::new(Semaphore::new(0)),
+            gen2_entered: Arc::new(Semaphore::new(0)),
             gen1_exit: Arc::new(Semaphore::new(0)),
             gen2_exit: Arc::new(Semaphore::new(0)),
             gen2_waiting: Arc::new(Notify::new()),
             exited: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    async fn wait_entered(&self, generation: u64, count: usize) {
+        let entered = if generation == 1 {
+            &self.gen1_entered
+        } else {
+            &self.gen2_entered
+        };
+        entered
+            .acquire_many(count as u32)
+            .await
+            .expect("entered semaphore open")
+            .forget();
     }
 
     fn runner(
@@ -384,6 +401,11 @@ impl GatedExitGates {
         move |_agent, _tool_surface, request_rx, _capacity, generation, shutdown| {
             let gates = gates.clone();
             Box::pin(async move {
+                if generation == 1 {
+                    gates.gen1_entered.add_permits(1);
+                } else {
+                    gates.gen2_entered.add_permits(1);
+                }
                 let _ = drain_until_shutdown(request_rx, shutdown).await;
                 if generation == 2 {
                     gates.gen2_waiting.notify_one();
@@ -401,7 +423,7 @@ impl GatedExitGates {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reconcile_install_applies_added_agent() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -429,7 +451,7 @@ async fn reconcile_install_applies_added_agent() {
     assert_eq!(rediff.removed, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reconcile_teardown_applies_removed_agent() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -457,7 +479,7 @@ async fn reconcile_teardown_applies_removed_agent() {
     assert_eq!(rediff.removed, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn slot_panic_restarts_agent() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -500,7 +522,7 @@ async fn slot_panic_restarts_agent() {
     );
 
     let restarted_start = slot.worker_task_count + 1;
-    let restarted = tokio::time::timeout(
+    let restarted = nuclei::time::timeout(
         Duration::from_secs(30),
         starts_rx.wait_for(|starts| *starts >= restarted_start),
     )
@@ -514,7 +536,7 @@ async fn slot_panic_restarts_agent() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropping_agent_slot_aborts_a_held_executor() {
     struct DropProbe(Arc<std::sync::atomic::AtomicBool>);
     impl Drop for DropProbe {
@@ -554,9 +576,9 @@ async fn dropping_agent_slot_aborts_a_held_executor() {
     entered.notified().await;
 
     drop(slot);
-    tokio::time::timeout(Duration::from_secs(1), async {
+    nuclei::time::timeout(Duration::from_secs(1), async {
         while !dropped.load(Ordering::SeqCst) {
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
@@ -644,7 +666,7 @@ async fn seed_fixture_agent_session(
         .expect("publish signed Agent session");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generation_supervisor_restages_slot_on_api_key_rotation() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("reconcile-api-key-rotation").await,
@@ -747,17 +769,17 @@ async fn generation_supervisor_restages_slot_on_api_key_rotation() {
     .await
     .unwrap();
     let initial_dispatcher = supervisor.current_snapshot().dispatchers[&agent_did].clone();
-    let first = tokio::time::timeout(Duration::from_secs(5), built_rx.recv())
+    let first = nuclei::time::timeout(Duration::from_secs(5), built_rx.recv())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(first.1, "fixture-old-key");
     let (active_tx, mut active_rx) = watch::channel(supervisor.current_snapshot());
     let (proposal_tx, proposal_rx) = mpsc::channel(4);
-    let task = tokio::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
+    let task = nuclei::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
 
     proposal_tx.send(rotated_snapshot).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), active_rx.changed())
+    nuclei::time::timeout(Duration::from_secs(5), active_rx.changed())
         .await
         .expect("key rotation should publish a generation")
         .unwrap();
@@ -766,7 +788,7 @@ async fn generation_supervisor_restages_slot_on_api_key_rotation() {
         !initial_dispatcher.same_channel(&updated_dispatcher),
         "a key rotation must restage the slot"
     );
-    let rebuilt = tokio::time::timeout(Duration::from_secs(5), async {
+    let rebuilt = nuclei::time::timeout(Duration::from_secs(5), async {
         loop {
             let built = built_rx.recv().await.unwrap();
             if built.0 != first.0 {
@@ -795,14 +817,13 @@ async fn generation_supervisor_restages_slot_on_api_key_rotation() {
     admitted.finish_success(None).await.unwrap();
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(Duration::from_secs(5), task)
+    nuclei::time::timeout(Duration::from_secs(5), task)
         .await
         .expect("supervisor should stop on shutdown")
-        .unwrap()
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_change_restages_the_slot_and_drains_the_call_in_flight() {
     use gents_documents::BackendAuth;
 
@@ -849,7 +870,7 @@ async fn backend_change_restages_the_slot_and_drains_the_call_in_flight() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_retired_slot_leaves_its_queued_requests_unreceived() {
     use gents_documents::BackendAuth;
 
@@ -891,7 +912,7 @@ async fn a_retired_slot_leaves_its_queued_requests_unreceived() {
                 (received_tx.clone(), exited_tx.clone(), release.clone());
             async move {
                 loop {
-                    let request = tokio::select! {
+                    let request = nuclei::select! {
                         _ = shutdown.changed() => break,
                         message = async {
                             let mut receiver = request_rx.lock().await;
@@ -932,7 +953,7 @@ async fn a_retired_slot_leaves_its_queued_requests_unreceived() {
         .for_request(&held)
         .send(held)
         .unwrap();
-    let (held_id, old_generation) = tokio::time::timeout(STALL_CEILING, received_rx.recv())
+    let (held_id, old_generation) = nuclei::time::timeout(STALL_CEILING, received_rx.recv())
         .await
         .expect("the old slot receives the first request")
         .unwrap();
@@ -946,9 +967,9 @@ async fn a_retired_slot_leaves_its_queued_requests_unreceived() {
 
     let (active_tx, mut active_rx) = watch::channel(initial.clone());
     let (proposal_tx, proposal_rx) = mpsc::channel(4);
-    let task = tokio::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
+    let task = nuclei::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
     proposal_tx.send(switched_snapshot).await.unwrap();
-    tokio::time::timeout(STALL_CEILING, active_rx.changed())
+    nuclei::time::timeout(STALL_CEILING, active_rx.changed())
         .await
         .expect("a config change publishes a generation")
         .unwrap();
@@ -957,7 +978,7 @@ async fn a_retired_slot_leaves_its_queued_requests_unreceived() {
     let mut exited = Vec::new();
     while !exited.contains(&old_generation) {
         exited.push(
-            tokio::time::timeout(STALL_CEILING, exited_rx.recv())
+            nuclei::time::timeout(STALL_CEILING, exited_rx.recv())
                 .await
                 .expect("the retired slot's runner stops")
                 .unwrap(),
@@ -969,14 +990,13 @@ async fn a_retired_slot_leaves_its_queued_requests_unreceived() {
     );
 
     shutdown_tx.send(true).unwrap();
-    tokio::time::timeout(STALL_CEILING, task)
+    nuclei::time::timeout(STALL_CEILING, task)
         .await
         .expect("the supervisor stops")
-        .unwrap()
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn model_effort_or_tier_change_restages_the_slot_and_drains_the_call_in_flight() {
     use gents_documents::inference_defaults::ReasoningEffort;
     use gents_inference::resolved::ServiceTier;
@@ -1069,7 +1089,7 @@ async fn model_effort_or_tier_change_restages_the_slot_and_drains_the_call_in_fl
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn published_readiness_carries_the_generations_effective_inference() {
     use gents_documents::inference_defaults::ReasoningEffort;
     use gents_inference::resolved::ServiceTier;
@@ -1175,7 +1195,7 @@ async fn published_readiness_carries_the_generations_effective_inference() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn registration_failure_rolls_back_standing_before_any_staged_slot_spawns() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1268,7 +1288,7 @@ fn worker_layout_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changing_request_workers_gives_the_rebuilt_slot_the_new_worker_count() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1318,7 +1338,7 @@ async fn changing_request_workers_gives_the_rebuilt_slot_the_new_worker_count() 
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retired_slot_drain_failure_reaches_supervisor_shutdown() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1365,7 +1385,7 @@ async fn retired_slot_drain_failure_reaches_supervisor_shutdown() {
     let worker_count = supervisor.active_slots[&agent_did].worker_task_count;
     for _ in 0..worker_count {
         assert_eq!(
-            tokio::time::timeout(Duration::from_secs(30), started_rx.recv())
+            nuclei::time::timeout(Duration::from_secs(30), started_rx.recv())
                 .await
                 .expect("initial slot must start"),
             Some(1)
@@ -1379,14 +1399,14 @@ async fn retired_slot_drain_failure_reaches_supervisor_shutdown() {
     assert_eq!(supervisor.current_snapshot.generation, 2);
     for _ in 0..worker_count {
         assert_eq!(
-            tokio::time::timeout(Duration::from_secs(30), started_rx.recv())
+            nuclei::time::timeout(Duration::from_secs(30), started_rx.recv())
                 .await
                 .expect("replacement slot must start"),
             Some(2)
         );
     }
     shutdown_tx.send_replace(true);
-    let error = tokio::time::timeout(Duration::from_secs(30), supervisor.shutdown_slots())
+    let error = nuclei::time::timeout(Duration::from_secs(30), supervisor.shutdown_slots())
         .await
         .expect("supervisor shutdown must join retired slot")
         .expect_err("retired slot drain failure cannot become clean shutdown");
@@ -1398,7 +1418,7 @@ async fn retired_slot_drain_failure_reaches_supervisor_shutdown() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn source_publish_failure_rolls_back_and_joins_staged_slots() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1425,7 +1445,7 @@ async fn source_publish_failure_rolls_back_and_joins_staged_slots() {
         node.clone(),
         "did:test:source-failure-rollback",
         writer,
-        Duration::from_millis(1),
+        Duration::from_secs(1),
         crate::runtime::storage_fault::StorageFaultObservation::new(),
     );
     runtime_status.initialize_startup(&agent_did).await.unwrap();
@@ -1465,7 +1485,7 @@ async fn source_publish_failure_rolls_back_and_joins_staged_slots() {
         Some("generation one demoted")
     );
     let (active_tx, _active_rx) = watch::channel(supervisor.current_snapshot());
-    let apply = tokio::spawn(async move {
+    let apply = nuclei::spawn(async move {
         let mut supervisor = supervisor;
         let result = supervisor
             .apply_snapshot(replacement_snapshot, 2, &active_tx, shutdown_rx)
@@ -1474,6 +1494,8 @@ async fn source_publish_failure_rolls_back_and_joins_staged_slots() {
     });
 
     fatal_attempted.notified().await;
+    gates.wait_entered(1, workers_per_slot).await;
+    gates.wait_entered(2, workers_per_slot).await;
     fatal_release.add_permits(1);
     gates.gen2_waiting.notified().await;
     assert!(
@@ -1481,7 +1503,7 @@ async fn source_publish_failure_rolls_back_and_joins_staged_slots() {
         "failed source publication detached the staged generation"
     );
     gates.gen2_exit.add_permits(workers_per_slot);
-    let (supervisor, result) = apply.await.unwrap();
+    let (supervisor, result) = apply.await;
     let error = result.expect_err("injected source publication must fail apply");
     assert!(error.to_string().contains("node readiness"));
     assert_eq!(supervisor.current_snapshot.generation, 1);
@@ -1503,19 +1525,19 @@ async fn source_publish_failure_rolls_back_and_joins_staged_slots() {
     );
 
     shutdown_tx.send_replace(true);
-    let mut shutdown = tokio::spawn(async move { supervisor.shutdown_slots().await });
+    let mut shutdown = nuclei::spawn(async move { supervisor.shutdown_slots().await });
     assert!(
-        tokio::time::timeout(Duration::from_millis(20), &mut shutdown)
+        nuclei::time::timeout(Duration::from_millis(20), &mut shutdown)
             .await
             .is_err(),
         "old active generation was detached during staged rollback"
     );
     gates.gen1_exit.add_permits(workers_per_slot);
-    shutdown.await.unwrap().unwrap();
+    shutdown.await.unwrap();
     runtime_status_owner.close().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn closed_snapshot_receiver_does_not_detach_retired_or_active_slots() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1532,7 +1554,7 @@ async fn closed_snapshot_receiver_does_not_detach_retired_or_active_slots() {
                 false,
             ),
         ),
-        Duration::from_millis(1),
+        Duration::from_secs(1),
         crate::runtime::storage_fault::StorageFaultObservation::new(),
     );
     let lineage = AgentLineage::provision("closed-watch");
@@ -1558,7 +1580,7 @@ async fn closed_snapshot_receiver_does_not_detach_retired_or_active_slots() {
     let workers_per_slot = supervisor.active_slots[&agent_did].worker_task_count;
     let (active_tx, active_rx) = watch::channel(supervisor.current_snapshot());
 
-    let apply = tokio::spawn(async move {
+    let apply = nuclei::spawn(async move {
         let mut supervisor = supervisor;
         let result = supervisor
             .apply_snapshot(replacement_snapshot, 2, &active_tx, shutdown_rx)
@@ -1566,6 +1588,8 @@ async fn closed_snapshot_receiver_does_not_detach_retired_or_active_slots() {
         (supervisor, result)
     });
     source_attempted.notified().await;
+    gates.wait_entered(1, workers_per_slot).await;
+    gates.wait_entered(2, workers_per_slot).await;
     drop(active_rx);
     source_release.add_permits(1);
     gates.gen2_waiting.notified().await;
@@ -1574,28 +1598,28 @@ async fn closed_snapshot_receiver_does_not_detach_retired_or_active_slots() {
         "closed watch rollback must retain the staged generation until it joins"
     );
     gates.gen2_exit.add_permits(workers_per_slot);
-    let (supervisor, result) = apply.await.unwrap();
+    let (supervisor, result) = apply.await;
     let error = result.expect_err("closed active snapshot receiver must reject publication");
     assert!(error.to_string().contains("receiver closed"));
     assert_eq!(supervisor.current_snapshot.generation, 1);
     assert_eq!(supervisor.active_slots[&agent_did].generation, 1);
     shutdown_tx.send_replace(true);
-    let mut shutdown_task = tokio::spawn(async move { supervisor.shutdown_slots().await });
+    let mut shutdown_task = nuclei::spawn(async move { supervisor.shutdown_slots().await });
     assert!(
-        tokio::time::timeout(Duration::from_millis(20), &mut shutdown_task)
+        nuclei::time::timeout(Duration::from_millis(20), &mut shutdown_task)
             .await
             .is_err(),
         "shutdown detached the blocked slot owners"
     );
     assert_eq!(gates.exited.load(Ordering::SeqCst), workers_per_slot);
     assert!(
-        tokio::time::timeout(Duration::from_millis(20), &mut shutdown_task)
+        nuclei::time::timeout(Duration::from_millis(20), &mut shutdown_task)
             .await
             .is_err(),
         "shutdown completed before joining the retired generation-one slot"
     );
     gates.gen1_exit.add_permits(workers_per_slot);
-    shutdown_task.await.unwrap().unwrap();
+    shutdown_task.await.unwrap();
     runtime_status_owner.close().await.unwrap();
     assert_eq!(
         gates.exited.load(Ordering::SeqCst),
@@ -1604,7 +1628,7 @@ async fn closed_snapshot_receiver_does_not_detach_retired_or_active_slots() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generation_supervisor_rotates_dispatcher_on_tool_surface_change() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1689,19 +1713,19 @@ async fn generation_supervisor_rotates_dispatcher_on_tool_surface_change() {
     .unwrap();
     let (active_tx, mut active_rx) = watch::channel(supervisor.current_snapshot());
     let (proposal_tx, proposal_rx) = mpsc::channel(4);
-    let task = tokio::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
+    let task = nuclei::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
 
     proposal_tx.send(updated_snapshot).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(1), active_rx.changed())
+    nuclei::time::timeout(Duration::from_secs(1), active_rx.changed())
         .await
         .expect("tool-surface update should publish")
         .unwrap();
     assert_eq!(active_rx.borrow().generation, 2);
 
-    tokio::time::timeout(Duration::from_secs(1), async {
+    nuclei::time::timeout(Duration::from_secs(1), async {
         loop {
             let notified = observed_notify.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
             if observed_tool_names
                 .lock()
@@ -1718,14 +1742,13 @@ async fn generation_supervisor_rotates_dispatcher_on_tool_surface_change() {
     .expect("replacement slot should observe file tools");
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(Duration::from_secs(1), task)
+    nuclei::time::timeout(Duration::from_secs(1), task)
         .await
         .expect("supervisor should stop on shutdown")
-        .unwrap()
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retiring_a_slot_notifies_the_failure_policy() {
     let db = test_node().await;
     let node = db.node.clone();
@@ -1763,7 +1786,7 @@ async fn retiring_a_slot_notifies_the_failure_policy() {
     .unwrap();
     let (active_tx, mut active_rx) = watch::channel(supervisor.current_snapshot());
     let (proposal_tx, proposal_rx) = mpsc::channel(4);
-    let task = tokio::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
+    let task = nuclei::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
 
     let replacement = PendingAgent::new("replacement").build_with_identity_for_test(
         gents_store::test_support::test_identity("policy-replacement-559"),
@@ -1772,15 +1795,15 @@ async fn retiring_a_slot_notifies_the_failure_policy() {
     let replacement_snapshot =
         snapshot_for_agents(&node, &replacement_did, vec![replacement]).await;
     proposal_tx.send(replacement_snapshot).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(1), active_rx.changed())
+    nuclei::time::timeout(Duration::from_secs(1), active_rx.changed())
         .await
         .expect("removal generation should publish")
         .unwrap();
 
-    tokio::time::timeout(Duration::from_secs(1), async {
+    nuclei::time::timeout(Duration::from_secs(1), async {
         loop {
             let notified = policy.retired_notify.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
             if policy
                 .retired
@@ -1797,10 +1820,9 @@ async fn retiring_a_slot_notifies_the_failure_policy() {
     .expect("retirement must notify the policy so the barrier is released");
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(Duration::from_secs(2), task)
+    nuclei::time::timeout(Duration::from_secs(2), task)
         .await
         .expect("supervisor should stop on shutdown")
-        .unwrap()
         .unwrap();
 }
 
@@ -1884,7 +1906,7 @@ async fn plugin_resolution_surfaces(
     (agent_config, absent, installed)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_changed_plugin_resolution_changes_the_fingerprint_and_recreates_the_slot() {
     let db = test_node().await;
     let node = db.node.clone();

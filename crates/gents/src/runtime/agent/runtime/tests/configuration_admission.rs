@@ -24,7 +24,7 @@ fn selection(configuration: &ResolvedConfiguration) -> &SelectedConfiguration {
 /// does. The generation resolved before that commit no longer holds the
 /// Agent's selection, so the router defers instead of claiming; the next
 /// generation is readable by the Agent and by no other actor.
-#[tokio::test]
+#[nuclei::test]
 async fn client_rebinding_defers_the_superseded_generation_and_scopes_the_new_selection() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("configuration-admission").await,
@@ -169,11 +169,10 @@ async fn client_rebinding_defers_the_superseded_generation_and_scopes_the_new_se
         matches!(sibling_read, Err(ConfigurationVisibilityError::Unavailable)),
         "an agent that did not select the configuration must not read it: {sibling_read:?}"
     );
-    let outsider = tokio::task::spawn_blocking(|| {
+    let outsider = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("configuration-admission-outsider")
     })
-    .await
-    .unwrap();
+    .await;
     let outsider_read = SelectedConfiguration::new(
         node.clone(),
         identity::Did::new(outsider.did()).unwrap(),
@@ -188,7 +187,7 @@ async fn client_rebinding_defers_the_superseded_generation_and_scopes_the_new_se
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configuration_admission_and_deferral_match_lean() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("configuration-version-admission").await,
@@ -205,9 +204,9 @@ async fn configuration_admission_and_deferral_match_lean() {
         gents_tools::surface::ToolCeiling::readonly(),
         Default::default(),
     );
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contract_cases_runtime_configuration_admission_deferral::cases::<ConfigurationAdmission>()
-    }).await.unwrap();
+    }).await;
     for case in &cases {
         let input = &case.input;
         let mut deferred = DeferredRequests::default();
@@ -307,8 +306,8 @@ async fn assert_current_router_dispatch(
     use super::super::router::{RouterInputs, RuntimeAdmissionGate};
     use super::support::{create_user_agent_session, RuntimeStatusHandle};
     use crate::test_support::runtime::ScriptedWatcher;
+    use nuclei::sync::{mpsc, watch};
     use std::time::Duration;
-    use tokio::sync::{mpsc, watch};
 
     let node = selection(&old.configuration).node.clone();
     let session = uuid::Uuid::new_v4().to_string();
@@ -353,7 +352,7 @@ async fn assert_current_router_dispatch(
     request_tx.send(Ok(routed)).await.unwrap();
     let router_status = status.clone();
     let router_owner = owner.to_owned();
-    let router = tokio::spawn(async move {
+    let router = nuclei::spawn(async move {
         super::super::router::run_router_with_watcher(RouterInputs {
             node,
             node_did: router_owner,
@@ -368,7 +367,7 @@ async fn assert_current_router_dispatch(
         .await
     });
     for _ in 0..2 {
-        tokio::time::timeout(Duration::from_secs(10), waiting_rx.recv())
+        nuclei::time::timeout(Duration::from_secs(10), waiting_rx.recv())
             .await
             .unwrap()
             .unwrap();
@@ -385,7 +384,7 @@ async fn assert_current_router_dispatch(
         .await
         .unwrap();
     active_tx.send(snapshot).unwrap();
-    let dispatched = tokio::time::timeout(Duration::from_secs(10), current_rx.recv())
+    let dispatched = nuclei::time::timeout(Duration::from_secs(10), current_rx.recv())
         .await
         .unwrap()
         .unwrap();
@@ -393,6 +392,6 @@ async fn assert_current_router_dispatch(
     assert!(old_rx.try_recv().is_none());
     assert!(current_rx.try_recv().is_none());
     shutdown_tx.send(true).unwrap();
-    router.await.unwrap().unwrap();
+    router.await.unwrap();
     status_owner.close().await.unwrap();
 }

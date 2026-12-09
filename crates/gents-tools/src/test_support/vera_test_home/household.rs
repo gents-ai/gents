@@ -109,7 +109,7 @@ impl Household {
     pub async fn held_key(&self, name: &str) -> anyhow::Result<Arc<KeyIdentity>> {
         let path = self.directory.path().join(name);
         Ok(Arc::new(
-            tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await??,
+            nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(path, None)).await?,
         ))
     }
 
@@ -272,10 +272,10 @@ impl Household {
         }
         let context =
             defra_core::RequestContext::default().with_identity(Some(self.node_did.to_string()));
-        let deadline = tokio::time::Instant::now() + SETTLE_CEILING;
+        let deadline = nuclei::time::Instant::now() + SETTLE_CEILING;
         loop {
             let owed = self.node.owed_acp_as(&context, actor.as_str()).await?;
-            let now = tokio::time::Instant::now();
+            let now = nuclei::time::Instant::now();
             if done(&owed) || now >= deadline {
                 return Ok(owed);
             }
@@ -331,12 +331,12 @@ impl Household {
             events::EventName::AcpCacheInvalidated,
             events::EventName::AcpHeightAdvanced,
         ]);
-        let deadline = tokio::time::Instant::now() + SETTLE_CEILING;
+        let deadline = nuclei::time::Instant::now() + SETTLE_CEILING;
         loop {
             if self.holds(actor, permission, resource, document).await? {
                 return Ok(Some(started.elapsed()));
             }
-            if tokio::time::timeout_at(deadline, access.recv())
+            if nuclei::time::timeout_at(deadline, access.recv())
                 .await
                 .is_err()
             {

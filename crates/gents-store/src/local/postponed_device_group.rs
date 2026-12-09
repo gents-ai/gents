@@ -39,19 +39,17 @@ impl Owing {
     }
 }
 
-/// Whether `node` is a backup that owes requests from before a switch. Its
-/// provider refuses certified reads of what they change until they are
-/// confirmed or the device is active again.
+/// Whether `node` owes requests from before a switch. Its provider refuses
+/// certified reads of what they change until the deferral clears.
 #[cfg(feature = "vera")]
 pub async fn owes(node: &defra_node::Node) -> bool {
     use acp::RemotePolicies as _;
-    let (Some(hosted), Some(provider)) = (node.embedded_vera(), node.vera_acp()) else {
+    let Some(provider) = node.vera_acp() else {
         return false;
     };
-    !hosted.is_active().await
-        && provider
-            .light_client_status()
-            .is_ok_and(|status| status.owed_replays > 0)
+    provider
+        .light_client_status()
+        .is_ok_and(|status| status.owed_replays > 0)
 }
 
 /// Only a home on an embedded Vera node owes requests.
@@ -97,7 +95,7 @@ impl PostponedDeviceGroup {
     pub async fn settle(&self, node: &Arc<defra_node::Node>) -> Result<(), BackendProtectionError> {
         loop {
             while self.owing.owes(node).await {
-                tokio::time::sleep(POLL).await;
+                nuclei::time::sleep(POLL).await;
             }
             match admit(node, &self.device, &self.account, self.shared).await {
                 Ok(group) => break self.gate.admit(group),

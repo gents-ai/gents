@@ -13,7 +13,7 @@ use gents_store::test_support::STALL_CEILING;
 use gents_toolcalls::test_support::background_hook::{
     admission_receipt_matches, budget_hook_fixture, tool_row,
 };
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 const START: &str = "tool_call.start_running_canonical";
 const ADMIT: &str = "tool_call.admit_spawned_background";
@@ -186,7 +186,7 @@ async fn replay(trace: Trace) {
                 let i = actor.unwrap();
                 let parent = tool_row(&fixture.access, &fixture.session_id, &ids[i]).await;
                 let child = format!("spawned:{}", parent["_docID"].as_str().unwrap());
-                tokio::time::timeout(STALL_CEILING, entered[i].notified())
+                nuclei::time::timeout(STALL_CEILING, entered[i].notified())
                     .await
                     .expect("child entered");
                 release[i].notify_one();
@@ -309,7 +309,7 @@ async fn replay(trace: Trace) {
     fixture.db.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_admission_contention_traces() {
     let attempts = gents_store::config_client::TRANSACT_CONFLICT_MAX_RETRIES + 1;
     for json in [

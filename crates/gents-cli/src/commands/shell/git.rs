@@ -59,7 +59,7 @@ fn failed(args: &[&str], output: &std::process::Output) -> String {
 }
 
 async fn run_git_output(cwd: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    let mut command = tokio::process::Command::new("git");
+    let mut command = nuclei::process::Command::new("git");
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["-c", "core.hooksPath=/dev/null"])
@@ -70,8 +70,8 @@ async fn run_git_output(cwd: &Path, args: &[&str]) -> Result<std::process::Outpu
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let output = gents_session::exec::native_spawn::output_tokio(&mut command);
-    tokio::time::timeout(GIT_COMMAND_TIMEOUT, output)
+    let output = gents_session::exec::native_spawn::output_nuclei(&mut command);
+    nuclei::time::timeout(GIT_COMMAND_TIMEOUT, output)
         .await
         .map_err(|_| format!("git {} timed out", args.join(" ")))?
         .map_err(|error| format!("failed to run git {}: {error}", args.join(" ")))

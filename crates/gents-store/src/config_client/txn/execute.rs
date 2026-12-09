@@ -588,7 +588,7 @@ impl ConfigApplyTxn<'_> {
                     .collect();
                 let response = endpoint
                     .authorize_in_transaction(
-                        client.request(reqwest::Method::POST, url).json(&bodies),
+                        client.request(net::http::Method::POST, url).json(&bodies),
                         id,
                     )?
                     .send()
@@ -914,9 +914,9 @@ impl ConfigApplyTxn<'_> {
                     graphql_api_base(endpoint.url())?
                 );
                 let method = if delete {
-                    reqwest::Method::DELETE
+                    net::http::Method::DELETE
                 } else {
-                    reqwest::Method::POST
+                    net::http::Method::POST
                 };
                 let response = endpoint.authorize_in_transaction(client.request(method, url).json(&json!({
                     "collection": collection, "doc_id": doc_id, "relation": relation, "target_actor": target,
@@ -1040,14 +1040,18 @@ impl ConfigApplyTxn<'_> {
         let node = Arc::clone(node);
         let (nac_enabled, admin) = execute_owned_native(
             async move {
-                let nac = node.nac_manager();
-                let enabled = nac.is_enabled().await;
-                nac.is_admin(&actor).await.map(|admin| (enabled, admin))
+                let nac = Arc::clone(node.nac_manager());
+                crate::node_scope::on_pool(&node, move || async move {
+                    let enabled = nac.is_enabled().await;
+                    nac.is_admin(&actor).await.map(|admin| (enabled, admin))
+                })
+                .await
             },
             Arc::clone(native_operations),
             self.operation,
         )
         .await?
+        .map_err(|error| ConfigClientError::Node(Box::new(error)))?
         .map_err(|source| ConfigClientError::NativeAdminObservation(Box::new(source)))?;
         Ok(super::super::DestructiveAuthority {
             nac_enabled,
@@ -1081,16 +1085,20 @@ impl ConfigApplyTxn<'_> {
         let node = Arc::clone(node);
         execute_owned_native(
             async move {
-                let nac = node.nac_manager();
-                if !nac.is_enabled().await {
-                    return Ok(false);
-                }
-                nac.check_permission(&actor, permission).await
+                let nac = Arc::clone(node.nac_manager());
+                crate::node_scope::on_pool(&node, move || async move {
+                    if !nac.is_enabled().await {
+                        return Ok(false);
+                    }
+                    nac.check_permission(&actor, permission).await
+                })
+                .await
             },
             Arc::clone(native_operations),
             self.operation,
         )
         .await?
+        .map_err(|error| ConfigClientError::Node(Box::new(error)))?
         .map_err(|source| ConfigClientError::NativePermissionObservation(Box::new(source)))
     }
 

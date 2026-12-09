@@ -228,7 +228,7 @@ pub async fn populate(
         let request = receipt["requestId"].as_str().context("history request")?;
         ensure!(receipt["sessionId"] == session, "history changed sessions");
         let mut last = Value::Null;
-        let completed = tokio::time::timeout(TURN_OBSERVATION_TIMEOUT, async {
+        let completed = nuclei::time::timeout(TURN_OBSERVATION_TIMEOUT, async {
             loop {
                 let output = client
                     .call(

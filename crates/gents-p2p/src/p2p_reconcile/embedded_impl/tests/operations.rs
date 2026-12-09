@@ -5,7 +5,7 @@ use super::fixtures::runtime_test_node;
 use super::*;
 use crate::operations::{pairing, registry};
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_node_registers_lists_and_deregisters_itself_through_the_handlers() {
     let test = runtime_test_node().await;
     let access = ConfigAccess::local(Arc::clone(&test.node));

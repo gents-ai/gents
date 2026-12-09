@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn status_reads_local_runtime_context_by_default() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -81,7 +81,7 @@ async fn status_reads_local_runtime_context_by_default() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn status_includes_p2p_runtime_info() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -167,10 +167,10 @@ async fn status_includes_p2p_runtime_info() -> Result<()> {
         Some(p2p::sync::DEFAULT_MAX_PENDING_DAGS as u64)
     );
 
-    let response = reqwest::Client::new()
+    let response = net::http::Client::new(gents_store::test_support::test_edge())
         .get(format!("http://127.0.0.1:{port}/metrics"))
         .header(
-            reqwest::header::AUTHORIZATION,
+            net::http::header::AUTHORIZATION,
             crate::support::graphql::node_principal_endpoint(&graphql)
                 .runtime_authorization()
                 .await?
@@ -204,7 +204,7 @@ async fn status_includes_p2p_runtime_info() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn status_and_metrics_surface_overridden_p2p_admission_knobs() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -309,10 +309,10 @@ async fn status_and_metrics_surface_overridden_p2p_admission_knobs() -> Result<(
         "status: {output}"
     );
 
-    let response = reqwest::Client::new()
+    let response = net::http::Client::new(gents_store::test_support::test_edge())
         .get(format!("http://127.0.0.1:{port}/metrics"))
         .header(
-            reqwest::header::AUTHORIZATION,
+            net::http::header::AUTHORIZATION,
             crate::support::graphql::node_principal_endpoint(&graphql)
                 .runtime_authorization()
                 .await?
@@ -340,7 +340,7 @@ async fn status_and_metrics_surface_overridden_p2p_admission_knobs() -> Result<(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn status_liveness_surfaces_expired_processing_request_and_running_tool() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -522,7 +522,7 @@ async fn status_liveness_surfaces_expired_processing_request_and_running_tool() 
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn status_liveness_progress_counts_completed_tools_and_inference() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -754,12 +754,12 @@ async fn status_liveness_progress_counts_completed_tools_and_inference() -> Resu
         .and_then(Value::as_array)
         .context("status liveness must expose requests")?;
     let reader = crate::support::graphql::served_endpoint(&graphql);
-    tokio::time::pause();
+    nuclei::time::pause();
     let observed = gents_store::test_support::with_manual_clock(
         gents_host::http::prometheus::store::load_metrics_query_data(&reader, &node_did),
     )
     .await?;
-    tokio::time::resume();
+    nuclei::time::resume();
 
     for (request_id, progress_at) in [(&batched, at(-20)), (&thinking, at(-5))] {
         let activity = observed

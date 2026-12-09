@@ -324,7 +324,7 @@ pub(in crate::pack) async fn fixture() -> (
     (directory, root, node, access)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_agents_reuse_bindings_and_reject_stale_preparation() {
     let (_directory, root, node, access) = fixture().await;
     let first = load(&access, &node, &root, "one", "Worker").await;
@@ -419,7 +419,7 @@ fn archive(manifest: &PackManifest, config: &Value) -> super::super::archive::Pa
     super::super::archive::PackArchive::from_bytes(&bytes).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dependency_slot_is_provisioned_once_and_owned_by_its_installation() {
     let (_directory, root, node, access) = fixture().await;
     let dependency = archive(&manifest("dependency"), &config("Dependency worker"));

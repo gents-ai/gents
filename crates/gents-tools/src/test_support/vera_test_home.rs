@@ -38,13 +38,13 @@ pub async fn home(root: &Path, name: &str) -> anyhow::Result<Home> {
         home.join("node.key"),
         home.join("owner.key"),
     );
-    let (lock, node, owner) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+    let (lock, node, owner) = nuclei::task::spawn_blocking(move || -> anyhow::Result<_> {
         std::fs::create_dir_all(&lock_data)?;
         let node: Arc<dyn NodeIdentity> = Arc::new(KeyIdentity::load_or_create(key_path, None)?);
         let owner = identity::Did::new(KeyIdentity::load_or_create(owner_path, None)?.did())?;
         Ok((home::lock_store(&lock_home, &lock_data)?, node, owner))
     })
-    .await??;
+    .await?;
     Ok(Home {
         data,
         lock,
@@ -85,12 +85,12 @@ async fn serve_with(
     transport_account: Option<&identity::Did>,
     owing: Option<Arc<std::sync::atomic::AtomicBool>>,
 ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
-    let (listener, address) = tokio::task::spawn_blocking(|| -> std::io::Result<_> {
+    let (listener, address) = nuclei::task::spawn_blocking(|| -> std::io::Result<_> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?;
         Ok((listener, address))
     })
-    .await??;
+    .await?;
     let mut http = defra_node::HttpConfig::with_listener(listener)?;
     if let Some(route) = &owner_staged {
         http = http.with_authenticated_routes(route.router());
@@ -121,7 +121,9 @@ async fn serve_with(
             &home.key,
             home.node.clone(),
             move |builder: defra_node::NodeBuilder| {
-                let builder = builder.with_http(http);
+                let builder = builder
+                    .with_edge(gents_store::test_support::test_edge())
+                    .with_http(http);
                 match p2p {
                     Some(config) => builder.with_pinc(config),
                     None => builder,
@@ -142,10 +144,10 @@ async fn serve_with(
 /// registered where DefraDB could sign with it.
 pub async fn client_key(root: &Path, name: &str) -> anyhow::Result<ClientSigningCapability> {
     let path = root.join(name);
-    let raw = tokio::task::spawn_blocking(move || {
+    let raw = nuclei::task::spawn_blocking(move || {
         gents_store::identity::load_or_create_file_identity(&path)
     })
-    .await??;
+    .await?;
     Ok(ClientSigningCapability::from_ed25519_key(
         &raw.private_key_bytes(),
     )?)
@@ -296,7 +298,7 @@ impl gents_store::config_client::ResolveAudience for HttpStatusAudience {
         nonce: &'a gents_protocol::home_attestation::HomeNonce,
     ) -> futures::future::BoxFuture<'a, Option<serde_json::Value>> {
         Box::pin(async move {
-            reqwest::Client::new()
+            net::http::Client::new(gents_store::test_support::test_edge())
                 .get(&self.url)
                 .query(&[(
                     gents_protocol::home_attestation::HOME_NONCE_QUERY,

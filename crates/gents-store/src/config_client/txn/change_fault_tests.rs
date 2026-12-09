@@ -151,7 +151,7 @@ fn holds(error: &anyhow::Error, matches: impl Fn(&ConfigClientError) -> bool) ->
         .any(matches)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_injected_relationship_failure_aborts_like_a_native_refusal() {
     let world = world().await;
 
@@ -201,7 +201,7 @@ async fn an_injected_relationship_failure_aborts_like_a_native_refusal() {
     assert!(world.reader_sees_own_session().await);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_injected_auto_commit_failure_leaves_the_document_like_a_native_refusal() {
     let world = world().await;
     world.publish("marked", &world.own_session).await.unwrap();

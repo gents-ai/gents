@@ -60,7 +60,7 @@ fn form(wire: &Wire) -> Vec<(String, String)> {
     gents_claude::sigv4::query_pairs(std::str::from_utf8(&wire.body).unwrap())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_service_account_exchanges_a_signed_assertion_once() {
     let (json, key) = service_account("robot@p.iam.gserviceaccount.com");
     let server = Server::start(vec![reply("200 OK", TOKEN)]).await;
@@ -103,7 +103,7 @@ async fn a_service_account_exchanges_a_signed_assertion_once() {
         .expect("the assertion verifies with the key's public half");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_authorized_user_trades_its_refresh_token_and_names_its_quota_project() {
     let json = authorized_user("refresh-1");
     let server = Server::start(vec![reply("200 OK", TOKEN)]).await;
@@ -120,7 +120,7 @@ async fn an_authorized_user_trades_its_refresh_token_and_names_its_quota_project
     assert_eq!(fields[3].1, "refresh_token");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_exchange_reports_googles_code_and_the_next_call_retries() {
     let json = authorized_user("refresh-refused");
     let server = Server::start(vec![
@@ -142,7 +142,7 @@ async fn a_refused_exchange_reports_googles_code_and_the_next_call_retries() {
     assert_eq!(server.requests().len(), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_token_inside_the_eager_refresh_window_and_an_invalidated_one_are_replaced() {
     let json = authorized_user("refresh-short");
     let server = Server::start(vec![

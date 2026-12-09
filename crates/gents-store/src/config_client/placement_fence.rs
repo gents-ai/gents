@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use defra_node::AssignmentPosition;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 /// Floor positions per assignment scope key.
 pub type PlacementFloors = BTreeMap<String, AssignmentPosition>;

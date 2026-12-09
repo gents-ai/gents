@@ -65,14 +65,15 @@ fn other_statement_payload(statement: &HomeStatement) -> Vec<u8> {
     other
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_status_counts_for_its_home_as_the_lean_model_says() {
-    let (home, other) = tokio::task::spawn_blocking(|| {
+    let (home, other) = nuclei::task::spawn_blocking(|| {
         (
             crate::test_support::test_identity("status-home"),
             crate::test_support::test_identity("status-other"),
         )
     })
+    .join()
     .await
     .unwrap();
     let mut cases = Vec::new();

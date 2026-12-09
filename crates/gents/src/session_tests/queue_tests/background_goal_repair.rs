@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_publication_wakes_whatever_goal_owns_the_session() {
     for case in gents_lean_vocab::families::contracts_r6_goal_owner_publication::cases() {
         let name = case.input.name.as_str();
@@ -27,7 +27,7 @@ async fn canonical_publication_wakes_whatever_goal_owns_the_session() {
         let publish_access = db.agent_access.clone();
         let publish_node = db.node.clone();
         let publish_parent = parent.clone();
-        let publication = tokio::spawn(async move {
+        let publication = nuclei::spawn(async move {
             persist_background_completion_with_message_canonical_with_access(
                 &publish_access,
                 &publish_node,
@@ -67,7 +67,7 @@ async fn canonical_publication_wakes_whatever_goal_owns_the_session() {
             None => None,
         };
         drop(held);
-        let result = publication.await.unwrap().unwrap();
+        let result = publication.await.unwrap();
         let observed =
             gents_lean_vocab::families::contracts_r6_goal_owner_publication::GoalPublicationOutput {
                 notification_persisted: message_ids(&db, "canonical-goal-notification")

@@ -174,9 +174,9 @@ pub(crate) async fn leave_bounded(
     account: Option<Account<'_>>,
     budget: Option<Duration>,
 ) -> Result<Moved> {
-    let deadline = budget.map(|budget| tokio::time::Instant::now() + budget);
+    let deadline = budget.map(|budget| nuclei::time::Instant::now() + budget);
     let (backups, _) = match deadline {
-        Some(deadline) => match tokio::time::timeout_at(deadline, standings(peers)).await {
+        Some(deadline) => match nuclei::time::timeout_at(deadline, standings(peers)).await {
             Ok(result) => result,
             Err(_) => return Ok(Moved::Stayed),
         },
@@ -207,8 +207,9 @@ pub(crate) async fn leave_bounded(
             // Give delivery at least 2s once a certificate has been journaled
             // so a healthy local peer can confirm, while staying bounded.
             let delivery_deadline =
-                deadline.max(tokio::time::Instant::now() + Duration::from_secs(2));
-            match tokio::time::timeout_at(delivery_deadline, incoming.take_over(&certificate)).await
+                deadline.max(nuclei::time::Instant::now() + Duration::from_secs(2));
+            match nuclei::time::timeout_at(delivery_deadline, incoming.take_over(&certificate))
+                .await
             {
                 Ok(answer) => answer,
                 Err(_) => Err(TakeOverError::Unconfirmed(Box::new(std::io::Error::new(
@@ -237,16 +238,19 @@ pub(crate) async fn leave_bounded(
             if delivery == Delivery::TookOver {
                 let data = data.to_path_buf();
                 let _ =
-                    tokio::task::spawn_blocking(move || role::clear_pending_handover(&data, term))
+                    nuclei::task::spawn_blocking(move || role::clear_pending_handover(&data, term))
                         .await;
             }
             Ok(Moved::To(successor))
         }
         AfterDelivery::Resume => {
             let data = data.to_path_buf();
-            tokio::task::spawn_blocking(move || role::abandon(&data))
+            nuclei::task::spawn_blocking(move || role::abandon(&data))
+                .join()
                 .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))??;
+                .map_err(|source| {
+                    DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
+                })??;
             hosted
                 .resume()
                 .await
@@ -335,15 +339,16 @@ pub async fn take_over_when_gone(
         let data = data.to_path_buf();
         let key = key.duplicate();
         let path = data.join(super::DEPLOYMENT_RECORD);
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             Ok::<_, DocumentAcpError>(super::embedded_vera::transport_key(
                 &super::embedded_vera::held(&data, &key)?.0,
             ))
         })
+        .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
-            source: std::io::Error::other(source),
+            source: std::io::Error::other(source.to_string()),
         })??
     };
     let own = Candidate {

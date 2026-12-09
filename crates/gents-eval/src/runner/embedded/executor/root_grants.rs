@@ -79,7 +79,7 @@ pub(super) async fn grant_pending_root_readers(
         if ready {
             return Ok(());
         }
-        tokio::time::sleep(POLL).await;
+        nuclei::time::sleep(POLL).await;
     }
     tracing::warn!(agents = ?pending, "granted Agents stayed unavailable; their tool surface fails for another reason");
     Ok(())

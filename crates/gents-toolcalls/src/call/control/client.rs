@@ -348,8 +348,8 @@ pub async fn claim(
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub struct ClaimPause {
-    pub observed: tokio::sync::Notify,
-    pub resume: tokio::sync::Notify,
+    pub observed: nuclei::sync::Notify,
+    pub resume: nuclei::sync::Notify,
     pub armed: std::sync::atomic::AtomicBool,
 }
 
@@ -801,12 +801,12 @@ pub async fn run(
     executions: crate::call::hook::background_executions::BackgroundExecutionRegistry,
     mut agents: Box<dyn AgentIdentityWatch>,
     sweep_interval: std::time::Duration,
-    cancel: tokio_util::sync::CancellationToken,
+    cancel: nuclei::sync::CancellationToken,
 ) -> Result<()> {
     let mut changes =
         gents_store::subscription_source::subscribe_collections(&node, ["AgentToolControl"])?;
-    let mut interval = tokio::time::interval(sweep_interval);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = nuclei::time::interval(sweep_interval);
+    interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let mut failed = rapidhash::RapidHashSet::default();
     loop {
         let (identities, active) = agents.watched_and_active_agents()?;
@@ -919,7 +919,7 @@ pub async fn run(
                 }
             }
         }
-        tokio::select! {
+        nuclei::select! {
             _ = cancel.cancelled() => return Ok(()),
             _ = interval.tick() => { failed.clear(); },
             changed = changes.recv() => { if changed.is_none() { return Err(anyhow::anyhow!("tool control change subscription closed")); } },
@@ -1100,7 +1100,7 @@ mod signed_conformance {
     use super::*;
     use gents_protocol::process_control::ToolControlIntent;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_signed_control_scope_binds_client_and_physical_targets() {
         let directory = tempfile::tempdir().unwrap();
         let client = gents_store::identity::KeyIdentity::load_or_create(

@@ -14,16 +14,20 @@ pub async fn save_tool_service_config(
 }
 
 pub async fn test_tool_service_config(
+    edge: edge::Edge,
     request: ToolServiceTestRequest,
 ) -> Result<ToolServiceTestResult> {
-    let test = test_tool_service(&ToolServiceTarget {
-        service_id: request.service_id,
-        hostname: request.hostname,
-        tailscale_ip: request.tailscale_ip,
-        lan_ip: request.lan_ip,
-        mcp_port: request.mcp_port,
-        mcp_path: request.mcp_path,
-    })
+    let test = test_tool_service(
+        edge,
+        &ToolServiceTarget {
+            service_id: request.service_id,
+            hostname: request.hostname,
+            tailscale_ip: request.tailscale_ip,
+            lan_ip: request.lan_ip,
+            mcp_port: request.mcp_port,
+            mcp_path: request.mcp_path,
+        },
+    )
     .await?;
     let tools = test
         .tools

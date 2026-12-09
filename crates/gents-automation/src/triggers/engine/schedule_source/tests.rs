@@ -6,7 +6,7 @@ use gents_store::test_support::STALL_CEILING;
 use serde_json::json;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_cached_schedule_requires_runtime_visibility() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let user = gents_store::identity::KeyIdentity::load_or_create(
@@ -410,15 +410,15 @@ async fn modeled_cached_schedule_requires_runtime_visibility() -> anyhow::Result
         agent,
         rapidhash::RapidHashMap::from_iter([("trigger".to_owned(), schedule)]),
     );
-    let (_sender, receiver) = tokio::sync::watch::channel(snapshot);
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let (_sender, receiver) = nuclei::sync::watch::channel(snapshot);
+    let cancel = nuclei::sync::CancellationToken::new();
     let mut source = ScheduleSource::new(receiver, node.clone(), cancel.clone())
         .with_tick_every(std::time::Duration::from_millis(10));
     user_access
         .delete_resource_relationship("Schedule", &schedule_doc, "parent", "nodes", &node_doc)
         .await?;
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(150), source.next_fire())
+        nuclei::time::timeout(std::time::Duration::from_millis(150), source.next_fire())
             .await
             .is_err(),
         "revoked cached cadence must not fire"
@@ -426,7 +426,7 @@ async fn modeled_cached_schedule_requires_runtime_visibility() -> anyhow::Result
     user_access
         .add_resource_relationship("Schedule", &schedule_doc, "parent", "nodes", &node_doc)
         .await?;
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await?
         .ok_or_else(|| anyhow::anyhow!("schedule source stopped"))?;
     assert_eq!(intent.trigger_id.as_deref(), Some("trigger"));

@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn deadline_reports_the_control_reference_without_claiming_rollback() {
     let observed = ObservedIntent {
         intent_id: "intent-123".into(),
@@ -17,7 +17,7 @@ async fn deadline_reports_the_control_reference_without_claiming_rollback() {
     assert!(error.to_string().contains("may still take effect"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn anonymous_access_sends_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let signer = gents_store::identity::KeyIdentity::load_or_create(

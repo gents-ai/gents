@@ -30,16 +30,20 @@ pub use test_store::{NoToolSources, TestStore};
 /// a provider response or a process is quiet by design.
 pub const STALL_CEILING: std::time::Duration = std::time::Duration::from_secs(600);
 
-/// A pending blocking task keeps Tokio's paused clock from auto-advancing during external I/O.
+/// A pending blocking task keeps the paused clock from auto-advancing during external I/O.
 pub async fn with_manual_clock<F>(operation: F) -> F::Output
 where
     F: std::future::Future,
 {
     let (finish, hold) = std::sync::mpsc::channel();
-    let clock = tokio::task::spawn_blocking(move || hold.recv_timeout(STALL_CEILING));
+    let clock = nuclei::task::spawn_blocking(move || hold.recv_timeout(STALL_CEILING));
     let result = operation.await;
     finish.send(()).expect("manual clock stalled");
-    clock.await.expect("clock task").expect("clock release");
+    clock
+        .join()
+        .await
+        .expect("clock task")
+        .expect("clock release");
     result
 }
 
@@ -120,7 +124,7 @@ where
     C: AsyncFnMut(),
 {
     let mut answer = String::new();
-    let mut deadline = tokio::time::Instant::now() + ceiling;
+    let mut deadline = nuclei::time::Instant::now() + ceiling;
     loop {
         let last = match read().await {
             Ok(value) => return Ok(value),
@@ -128,9 +132,9 @@ where
         };
         if last != answer {
             answer = last;
-            deadline = tokio::time::Instant::now() + ceiling;
+            deadline = nuclei::time::Instant::now() + ceiling;
         }
-        if tokio::time::timeout_at(deadline, changed()).await.is_err() {
+        if nuclei::time::timeout_at(deadline, changed()).await.is_err() {
             return Err(answer);
         }
     }
@@ -332,14 +336,44 @@ pub async fn delete_configuration_document(
     txn.delete_configuration_document(collection, doc_id).await
 }
 
-/// A test's `#[tokio::test]` runtime is its entry point; constructors take
-/// that runtime's handle from here.
+/// The one shared [`edge::Edge`] for a test binary, configured with 4 worker
+/// threads and 16 MiB stacks for deep DefraDB futures.
+pub fn test_edge() -> edge::Edge {
+    gents_protocol::graphql::process_edge().expect("shared test edge runtime")
+}
+
+/// Builder for `#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]`
+/// tests that need 16 MiB worker stacks for deep DefraDB futures.
+pub fn test_runtime_builder() -> nuclei::Builder {
+    nuclei::Builder::new().thread_stack_size(crate::edge_runtime::GENTS_EDGE_STACK_SIZE)
+}
+
+/// Runs `test` on an isolated paused-clock [`edge::Edge`] runtime with 16 MiB
+/// stacks.
 #[allow(
     clippy::disallowed_methods,
-    reason = "a test's #[tokio::test] runtime is its entry-point runtime"
+    reason = "isolated paused-clock test driver owning its own EdgeRuntime"
 )]
-pub fn runtime_handle() -> tokio::runtime::Handle {
-    tokio::runtime::Handle::current()
+pub fn paused_edge<M, F>(test: M) -> F::Output
+where
+    M: FnOnce(edge::Edge) -> F,
+    F: std::future::Future,
+{
+    let mut config = crate::edge_runtime::gents_edge_config(
+        "gents-test-edge-paused",
+        crate::edge_runtime::GENTS_EDGE_STACK_SIZE,
+    );
+    config.threads = std::num::NonZeroUsize::new(1);
+    let runtime = edge::EdgeRuntime::start(config).expect("start paused test edge runtime");
+    let edge = runtime.edge().clone();
+    let output = edge
+        .block_on(async {
+            nuclei::time::pause();
+            test(edge.clone()).await
+        })
+        .expect("paused edge test runs to completion");
+    let _ = runtime.shutdown();
+    output
 }
 
 /// Fixtures that reopen a store must retain its original signing identity.
@@ -357,7 +391,9 @@ pub fn keyed_node_builder() -> (
 
     let identity = crate::identity::KeyIdentity::generate().unwrap();
     (
-        defra_node::Node::builder().with_node_identity_did(identity.did()),
+        defra_node::Node::builder()
+            .with_edge(test_edge())
+            .with_node_identity_did(identity.did()),
         std::sync::Arc::new(identity),
     )
 }
@@ -500,6 +536,7 @@ pub async fn client_journal_node(
 ) -> anyhow::Result<std::sync::Arc<defra_node::Node>> {
     let node = std::sync::Arc::new(
         defra_node::Node::builder()
+            .with_edge(test_edge())
             .with_node_identity_did(client_did)
             .build()
             .await?,
@@ -551,13 +588,12 @@ pub async fn unrelated_document_reader(
     node: &std::sync::Arc<defra_node::Node>,
 ) -> crate::config_client::ConfigAccess {
     use crate::identity::NodeIdentity as _;
-    let identity = tokio::task::spawn_blocking(|| {
+    let identity = nuclei::task::spawn_blocking(|| {
         let directory = tempfile::tempdir().unwrap();
         crate::identity::KeyIdentity::load_or_create(directory.path().join("reader.key"), None)
             .unwrap()
     })
-    .await
-    .unwrap();
+    .await;
     let actor = identity.did().parse().unwrap();
     let admin = crate::config_client::ConfigAccess::local_as(
         node.clone(),
@@ -586,3 +622,23 @@ pub(crate) fn config_signer() -> crate::config_client::ClientSigningCapability {
 mod tests;
 
 pub mod paused_transaction;
+
+/// Binds a loopback listener and spawns `router` on `gents_store::http_server`.
+pub async fn spawn_test_router(router: axum::Router) -> (std::net::SocketAddr, nuclei::Task<()>) {
+    let (listener, addr) = crate::http_server::bind_loopback()
+        .await
+        .expect("bind loopback test router");
+    let handle = spawn_test_router_on(listener, router);
+    (addr, handle)
+}
+
+/// Spawns `router` on an already-bound `nuclei` listener.
+pub fn spawn_test_router_on(
+    listener: nuclei::net::TcpListener,
+    router: axum::Router,
+) -> nuclei::Task<()> {
+    let edge = test_edge();
+    nuclei::spawn(async move {
+        let _ = crate::http_server::serve_router_on(listener, router, edge).await;
+    })
+}

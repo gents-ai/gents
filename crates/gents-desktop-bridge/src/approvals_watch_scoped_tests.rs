@@ -99,7 +99,7 @@ async fn until_pending_changes(
     pending: &mut PendingQueue,
     receive: &mut mpsc::Receiver<()>,
 ) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    nuclei::time::timeout(Duration::from_secs(5), async {
         loop {
             signalled(receive).await;
             if pending.refresh(home).unwrap() {
@@ -111,7 +111,7 @@ async fn until_pending_changes(
     .expect("approval state did not change");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changing_workspace_permissions_removes_an_orphaned_prompt_immediately() {
     let fixture = Workspace::new();
     let (send, mut receive) = mpsc::channel(1);
@@ -138,7 +138,7 @@ async fn changing_workspace_permissions_removes_an_orphaned_prompt_immediately()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn choosing_another_chats_permissions_keeps_this_chats_prompt() {
     let fixture = Workspace::for_session(Some("chat"));
     let (send, mut receive) = mpsc::channel(1);
@@ -166,11 +166,11 @@ async fn choosing_another_chats_permissions_keeps_this_chats_prompt() {
     assert!(pending.seen.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn atomic_permission_replacements_remain_observable_without_queue_activity() {
     async fn wait_revision(observed: &mut watch::Receiver<u64>, expected: u64) {
         drop(
-            tokio::time::timeout(
+            nuclei::time::timeout(
                 Duration::from_secs(5),
                 observed.wait_for(|revision| *revision == expected),
             )
@@ -186,7 +186,7 @@ async fn atomic_permission_replacements_remain_observable_without_queue_activity
     let (changes, mut observed) = watch::channel(0);
     let observing_home = home.clone();
     let observing_key = key.clone();
-    let task = tokio::spawn(watch_queue(
+    let task = nuclei::spawn(watch_queue(
         home.clone(),
         Duration::from_secs(3_600),
         subscribed,
@@ -209,10 +209,10 @@ async fn atomic_permission_replacements_remain_observable_without_queue_activity
         wait_revision(&mut observed, revision).await;
     }
     drop(subscriptions);
-    task.await.unwrap();
+    task.await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn remembered_workspace_access_reaches_the_waiter_without_widening_global_access() {
     let fixture = Workspace::new();
     approval::mark_listening(&fixture.home).unwrap();
@@ -229,7 +229,7 @@ async fn remembered_workspace_access_reaches_the_waiter_without_widening_global_
         until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
         approval::decide(&fixture.home, &fixture.request.id, Answer::AlwaysFolder).unwrap();
     };
-    let (allowed, ()) = tokio::join!(waiting, answer);
+    let (allowed, ()) = nuclei::join!(waiting, answer);
     assert!(allowed.unwrap());
     assert!(!fixture.question_file().exists());
     assert!(gents_pack::plugin::allowed::list(&fixture.home)
@@ -252,7 +252,7 @@ async fn remembered_workspace_access_reaches_the_waiter_without_widening_global_
         .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changing_permissions_cancels_the_waiting_question() {
     let fixture = Workspace::new();
     let (send, mut receive) = mpsc::channel(1);
@@ -268,7 +268,7 @@ async fn changing_permissions_cancels_the_waiting_question() {
         until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
         fixture.change_mode();
     };
-    let (result, ()) = tokio::join!(waiting, change);
+    let (result, ()) = nuclei::join!(waiting, change);
     assert!(result
         .unwrap_err()
         .to_string()
@@ -311,7 +311,7 @@ fn command_question_reports_execution_network_without_changing_approval_policy()
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn command_questions_resume_once_without_granting_filesystem_access() {
     use crate::plugin_access::{ApprovalSubjectView, PluginApprovalView};
     let fixture = Workspace::new();
@@ -331,7 +331,7 @@ async fn command_questions_resume_once_without_granting_filesystem_access() {
         assert_eq!(approval::pending_requests(&fixture.home).unwrap().len(), 1);
         approval::decide(&fixture.home, &request.id, Answer::Once).unwrap();
     };
-    let (allowed, ()) = tokio::join!(waiting, answer);
+    let (allowed, ()) = nuclei::join!(waiting, answer);
     assert!(allowed.unwrap());
     assert!(!fixture.question_file().exists());
     assert!(gents_pack::plugin::allowed::list(&fixture.home)
@@ -346,7 +346,7 @@ async fn command_questions_resume_once_without_granting_filesystem_access() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unscoped_listener_cannot_keep_a_workspace_question_waiting() {
     let fixture = Workspace::new();
     approval::prepare_listener(&fixture.home).unwrap();
@@ -447,7 +447,7 @@ fn a_changed_folder_cannot_receive_a_remembered_workspace_grant() {
         .is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_changed_path_retires_its_waiting_question() {
     let fixture = Workspace::new();
     let (send, mut receive) = mpsc::channel(1);
@@ -463,7 +463,7 @@ async fn a_changed_path_retires_its_waiting_question() {
         until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
         std::fs::remove_file(fixture.request.filesystem().unwrap().path).unwrap();
     };
-    let (result, ()) = tokio::join!(waiting, remove);
+    let (result, ()) = nuclei::join!(waiting, remove);
     assert!(result.unwrap_err().to_string().contains("path changed"));
     assert!(!fixture.question_file().exists());
 }

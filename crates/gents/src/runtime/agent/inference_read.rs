@@ -165,7 +165,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn delegated_reader_requires_both_document_permissions() {
         use gents_store::identity::NodeIdentity;
         let home = tempfile::tempdir().unwrap();

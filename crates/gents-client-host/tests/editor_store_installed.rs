@@ -1,14 +1,14 @@
 use anyhow::{ensure, Context, Result};
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
+use gents_desktop_bridge::host::framing::FrameStream;
 use gents_desktop_bridge::host::{local, protocol};
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::local::store_key::{StoreEncryption, StoreKeyCustody};
+use nuclei::process::Command;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
-use tokio::process::Command;
-use tokio_util::codec::LengthDelimitedCodec;
 
 use crate::support;
 use crate::support::homes;
@@ -21,17 +21,15 @@ async fn script(extension: &Path, root: &Path, name: &str) -> Result<()> {
         .env("GENTS_VSCODE_CACHE_PHASE", name)
         .env("GENTS_VSCODE_STARTUP_ROOT", root)
         .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(90), command.output());
-    tokio::pin!(output);
+    let output = nuclei::time::timeout(Duration::from_secs(90), command.output());
+    let mut output = std::pin::pin!(output);
     let ready = async {
         let paths = DesktopPaths::from_root(root.join("client"));
-        tokio::time::timeout(Duration::from_secs(30), async {
+        nuclei::time::timeout(Duration::from_secs(30), async {
             support::wait_for_file(&root.join(format!("cache-{name}-ui.json"))).await?;
             support::wait_for_listener(&paths, || Ok(())).await?;
             let stream = local::connect(&paths).await?;
-            let mut frames = LengthDelimitedCodec::builder()
-                .max_frame_length(protocol::MAX_FRAME_BYTES)
-                .new_framed(stream);
+            let mut frames = FrameStream::new(stream, protocol::MAX_FRAME_BYTES);
             frames
                 .send(Bytes::from(serde_json::to_vec(
                     &json!({"kind":"hello", "version":protocol::PROTOCOL_VERSION}),
@@ -44,13 +42,13 @@ async fn script(extension: &Path, root: &Path, name: &str) -> Result<()> {
                 hello["kind"] == "hello" && hello["version"] == protocol::PROTOCOL_VERSION,
                 "the cached installation did not complete native startup"
             );
-            tokio::fs::write(root.join(format!("cache-{name}-release.json")), b"{}").await?;
+            nuclei::fs::write(root.join(format!("cache-{name}-release.json")), b"{}").await?;
             Ok::<_, anyhow::Error>(())
         })
         .await
         .context("native cached startup deadline")?
     };
-    tokio::select! {
+    nuclei::select! {
         result = &mut output => {
             let result = result.context("installed cache observer deadline")??;
             anyhow::bail!("{name} observer ended before native readiness: {}", String::from_utf8_lossy(&result.stderr));
@@ -59,7 +57,7 @@ async fn script(extension: &Path, root: &Path, name: &str) -> Result<()> {
             if let Err(error) = result {
                 // Release the UI observer so its finally block can close the
                 // disposable editor; the native failure remains authoritative.
-                tokio::fs::write(root.join(format!("cache-{name}-release.json")), b"{}").await?;
+                nuclei::fs::write(root.join(format!("cache-{name}-release.json")), b"{}").await?;
                 let _ = output.await;
                 return Err(error);
             }
@@ -83,10 +81,8 @@ async fn retire(paths: &DesktopPaths) -> Result<()> {
         Ok(stream) => stream,
         Err(_) => return Ok(()),
     };
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let mut frames = LengthDelimitedCodec::builder()
-            .max_frame_length(protocol::MAX_FRAME_BYTES)
-            .new_framed(stream);
+    nuclei::time::timeout(Duration::from_secs(30), async {
+        let mut frames = FrameStream::new(stream, protocol::MAX_FRAME_BYTES);
         frames
             .send(Bytes::from(serde_json::to_vec(
                 &json!({"kind":"hello", "version":protocol::PROTOCOL_VERSION}),
@@ -135,7 +131,7 @@ async fn remove_fixture_key(paths: &DesktopPaths) -> Result<()> {
         return Ok(());
     }
     let record: StoreEncryption =
-        serde_json::from_slice(&tokio::fs::read(paths.store_encryption_path()).await?)?;
+        serde_json::from_slice(&nuclei::fs::read(paths.store_encryption_path()).await?)?;
     ensure!(
         matches!(record.custody, StoreKeyCustody::MacosKeychain { .. }),
         "the fixture must retain macOS custody"
@@ -169,7 +165,7 @@ async fn remove_fixture_key(paths: &DesktopPaths) -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn installed_editor_reopens_its_encrypted_cache_after_the_native_item_is_removed(
 ) -> Result<()> {
     let extension = std::path::PathBuf::from(
@@ -183,8 +179,8 @@ async fn installed_editor_reopens_its_encrypted_cache_after_the_native_item_is_r
     let paths = DesktopPaths::from_root(root.path().join("client"));
     let result = async {
         script(&extension, root.path(), "initial").await?;
-        let custody = tokio::fs::read(paths.store_encryption_path()).await?;
-        let principal = tokio::fs::read(paths.principal_metadata_path()).await?;
+        let custody = nuclei::fs::read(paths.store_encryption_path()).await?;
+        let principal = nuclei::fs::read(paths.principal_metadata_path()).await?;
         ensure!(
             !paths.store_key_path().exists(),
             "system custody created a plaintext key file"
@@ -193,11 +189,11 @@ async fn installed_editor_reopens_its_encrypted_cache_after_the_native_item_is_r
         remove_fixture_key(&paths).await?;
         script(&extension, root.path(), "reopen").await?;
         ensure!(
-            tokio::fs::read(paths.store_encryption_path()).await? == custody,
+            nuclei::fs::read(paths.store_encryption_path()).await? == custody,
             "cold reopen changed the custody record"
         );
         ensure!(
-            tokio::fs::read(paths.principal_metadata_path()).await? == principal,
+            nuclei::fs::read(paths.principal_metadata_path()).await? == principal,
             "cold reopen changed the client identity"
         );
         ensure!(

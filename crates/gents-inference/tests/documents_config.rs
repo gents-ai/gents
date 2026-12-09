@@ -1,6 +1,6 @@
 use gents_documents::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn reference_loader_isolates_foreign_malformed_backends_and_rejects_owned_corruption() {
     use gents_store::identity::NodeIdentity;
 
@@ -12,9 +12,10 @@ async fn reference_loader_isolates_foreign_malformed_backends_and_rejects_owned_
     let _binding = gents_inference::test_support::default_agent(&signed_home).await;
     let (db, _user, access) = signed_home.into_parts();
     let owner = db.node_identity.did();
-    let foreign = tokio::task::spawn_blocking(|| {
+    let foreign = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("reference-foreign-node")
     })
+    .join()
     .await
     .unwrap();
     assert_ne!(owner, foreign.did());

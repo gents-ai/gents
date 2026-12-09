@@ -5,7 +5,7 @@ use crate::job_view::{job_view, jobs_list};
 use gents_protocol::operations::job::JobListInput;
 use gents_store::client_error::BridgeErrorCode;
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn job_reads_list_and_view_served_rows_through_operator_access() {
     let served = served_desktop().await;
     let node = served.node_did().to_owned();

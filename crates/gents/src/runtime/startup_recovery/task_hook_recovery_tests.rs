@@ -123,7 +123,7 @@ impl Fixture {
         };
         let snapshot = render_snapshot(
             snapshot_started,
-            tokio::time::timeout(std::time::Duration::from_secs(1), query_future)
+            nuclei::time::timeout(std::time::Duration::from_secs(1), query_future)
                 .await
                 .map_err(|_| ()),
         );
@@ -317,7 +317,7 @@ fn log_lines(log: &Path) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_task_hook_recovery_cases_drive_startup_recovery_and_host_records() {
     let fixture = Fixture::new().await;
     for case in
@@ -418,7 +418,7 @@ async fn generated_task_hook_recovery_cases_drive_startup_recovery_and_host_reco
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_task_hook_sweep_cases_drive_the_record_sweep() {
     let fixture = Fixture::new().await;
     for case in gents_lean_vocab::families::recovery_sweeps_task_hook::cases() {
@@ -544,7 +544,7 @@ fn generated(hook_id: &str, phase: TaskHookPhase) -> TaskHook {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_stops_a_surviving_hook_command_before_cleanup() {
     use gents_session::exec::ownership::test_support::OwnedTestProcess;
     use gents_session::exec::ownership::ProcessObservation;
@@ -593,7 +593,7 @@ async fn recovery_stops_a_surviving_hook_command_before_cleanup() {
     assert!(restarted.task_hook_records().list().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shutdown_during_recovered_cleanup_keeps_only_the_unlaunched_cleanup() {
     let fixture = Fixture::new().await;
     use std::os::unix::ffi::OsStrExt;
@@ -655,15 +655,14 @@ async fn shutdown_during_recovered_cleanup_keeps_only_the_unlaunched_cleanup() {
         .await;
     assert_eq!(outcome.task_hooks.unwrap(), 1);
     let started_reader = started.clone();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(20),
-        tokio::task::spawn_blocking(move || std::fs::read_to_string(&started_reader)),
+        nuclei::task::spawn_blocking(move || std::fs::read_to_string(&started_reader)),
     )
     .await
     .expect("recovered cleanup started")
-    .expect("started fifo reader task")
     .expect("read started fifo");
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(20),
         running.task_hook_records().shutdown(),
     )
@@ -694,7 +693,7 @@ async fn shutdown_during_recovered_cleanup_keeps_only_the_unlaunched_cleanup() {
     assert!(restarted.task_hook_records().list().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recovered_cleanup_outside_an_admitted_root_is_refused() {
     let fixture = Fixture::new().await;
     let dir = tempfile::tempdir().expect("case directory");

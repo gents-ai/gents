@@ -948,7 +948,7 @@ pub async fn application_collection_users(
         let recorded_already = recorded_pack_coordinates.clone();
         let name = name.to_owned();
         let ignored = ignoring_pack.map(str::to_owned);
-        let packs = tokio::task::spawn_blocking(move || {
+        let packs = nuclei::task::spawn_blocking(move || {
             let mut declared_in = fallback_packs;
             for record in super::list_readable_home_installs(&home)? {
                 if Some(&record.coordinate) == ignored.as_ref() {
@@ -972,8 +972,9 @@ pub async fn application_collection_users(
             }
             anyhow::Ok(packs)
         })
+        .join()
         .await
-        .context("reading installed pack declarations")??;
+        .map_err(|error| anyhow::anyhow!("reading installed pack declarations: {error}"))??;
         for (coordinate, unreadable) in packs {
             pack_users.entry(coordinate).or_insert(unreadable);
         }
@@ -1091,7 +1092,7 @@ pub async fn pack_collections(
     let home = home.to_owned();
     let coordinate = coordinate.to_owned();
     let digest = installed.digest;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let declared = super::declared_collections(&home, &digest)?;
         let created = super::read_home_install(&home, &coordinate)?
             .map(|record| record.created_collections.into_iter().collect())
@@ -1102,8 +1103,9 @@ pub async fn pack_collections(
             created,
         })
     })
+    .join()
     .await
-    .context("reading the pack's declared collections")?
+    .map_err(|error| anyhow::anyhow!("reading the pack's declared collections: {error}"))?
 }
 
 /// What removing a pack with its collections does to one collection it

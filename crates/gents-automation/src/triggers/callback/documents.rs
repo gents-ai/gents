@@ -1010,27 +1010,14 @@ pub(super) async fn ensure_callback_parent(
 }
 
 pub(super) fn update_invocation_mutation(
+    doc_id: &str,
     invocation: &CallbackInvocationDoc,
-    expected_state: Option<&str>,
 ) -> String {
-    let state_filter = expected_state
-        .map(|state| {
-            format!(
-                r#", lifecycle_state: {{ _eq: "{}" }}"#,
-                escape_graphql_string(state)
-            )
-        })
-        .unwrap_or_default();
     let journal = invocation.action_journal.as_deref().unwrap_or("[]");
     format!(
         r#"mutation {{
             update_CallbackInvocation(
-                filter: {{
-                    invocation_id: {{ _eq: "{id}" }},
-                    owner_node_did: {{ _eq: "{owner}" }},
-                    agent_did: {{ _eq: "{agent}" }}
-                    {state_filter}
-                }},
+                docID: "{doc_id}",
                 input: {{
                     lifecycle_state: "{state}",
                     attempts: {attempts},
@@ -1042,9 +1029,7 @@ pub(super) fn update_invocation_mutation(
                 }}
             ) {{ _docID }}
         }}"#,
-        id = escape_graphql_string(&invocation.invocation_id),
-        owner = escape_graphql_string(&invocation.owner_node_did),
-        agent = escape_graphql_string(&invocation.agent_did),
+        doc_id = escape_graphql_string(doc_id),
         state = escape_graphql_string(&invocation.lifecycle_state),
         attempts = invocation.attempts.unwrap_or(0),
         claimed_callback = optional_graphql_string_field(
@@ -1055,6 +1040,46 @@ pub(super) fn update_invocation_mutation(
         journal = escape_graphql_string(journal),
         error = optional_graphql_string_field("error", invocation.error.as_deref()),
         claimed_at = optional_graphql_string_field("claimed_at", invocation.claimed_at.as_deref()),
+    )
+}
+
+/// Looks up the invocation by its unique `(owner_node_did, invocation_id)` key
+/// so concurrent workers never scan the shared `(owner, agent, state, created)`
+/// index and conflict on each other's rows, then applies the CAS state check
+/// and updates by `docID` within the same transaction snapshot.
+pub(super) async fn update_invocation_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    invocation: &CallbackInvocationDoc,
+    expected_state: Option<&str>,
+) -> Result<bool> {
+    let lookup = format!(
+        r#"{{ CallbackInvocation(filter: {{ owner_node_did: {{ _eq: "{owner}" }}, invocation_id: {{ _eq: "{id}" }} }}, limit: 1) {{ _docID agent_did lifecycle_state }} }}"#,
+        owner = escape_graphql_string(&invocation.owner_node_did),
+        id = escape_graphql_string(&invocation.invocation_id),
+    );
+    let found = txn.execute(&lookup).await?;
+    let Some(row) = found
+        .pointer("/data/CallbackInvocation/0")
+        .filter(|row| row.is_object())
+    else {
+        return Ok(false);
+    };
+    if row.get("agent_did").and_then(Value::as_str) != Some(invocation.agent_did.as_str()) {
+        return Ok(false);
+    }
+    if let Some(expected) = expected_state {
+        if row.get("lifecycle_state").and_then(Value::as_str) != Some(expected) {
+            return Ok(false);
+        }
+    }
+    let Some(doc_id) = row.get("_docID").and_then(Value::as_str) else {
+        return Ok(false);
+    };
+    let mutation = update_invocation_mutation(doc_id, invocation);
+    let response = txn.execute_local_response(&mutation).await?;
+    Ok(
+        gents_store::graphql::single_mutation_document(&response, "update_CallbackInvocation")?
+            .is_some(),
     )
 }
 
@@ -1073,17 +1098,11 @@ pub async fn update_invocation(
         access.actor_did().as_deref() == Some(invocation.agent_did.as_str()),
         "callback update actor mismatch"
     );
-    let mutation = update_invocation_mutation(invocation, expected_state);
-    let response = access
+    access
         .transact_write("callback.update_invocation", |txn| {
-            let mutation = &mutation;
-            Box::pin(async move { txn.execute_local_response(mutation).await })
+            Box::pin(async move { update_invocation_in_txn(txn, invocation, expected_state).await })
         })
-        .await?;
-    Ok(
-        gents_store::graphql::single_mutation_document(&response, "update_CallbackInvocation")?
-            .is_some(),
-    )
+        .await
 }
 
 pub(super) fn create_callback_result_mutation(

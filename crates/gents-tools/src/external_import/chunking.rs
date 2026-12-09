@@ -540,7 +540,7 @@ pub async fn search_session_chunks_in_txn(
             let dense_query = format!(
                 "{{SessionSearchChunk(filter: {filter}, limit: {candidate_limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ {CHUNK_SELECT} _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
             );
-            let (bm25, dense) = tokio::join!(txn.execute(&bm25_query), txn.execute(&dense_query));
+            let (bm25, dense) = nuclei::join!(txn.execute(&bm25_query), txn.execute(&dense_query));
             (
                 bm25.map_err(anyhow::Error::from),
                 Some(dense.map_err(anyhow::Error::from)),

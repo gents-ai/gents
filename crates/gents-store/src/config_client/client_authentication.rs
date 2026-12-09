@@ -31,7 +31,7 @@ impl ClientAuthorization {
             .strip_prefix("Bearer ")
             .filter(|token| !token.is_empty())
             .ok_or(ConfigClientError::BearerRequired)?;
-        let mut token = reqwest::header::HeaderValue::from_str(token)
+        let mut token = net::http::header::HeaderValue::from_str(token)
             .map_err(ConfigClientError::BearerHeader)?;
         token.set_sensitive(true);
         let token = token.to_str().expect("validated bearer header").to_owned();
@@ -43,14 +43,14 @@ impl ClientAuthorization {
 
     pub fn from_http(
         identity: &defra_http::ExtractIdentity,
-        headers: &reqwest::header::HeaderMap,
+        headers: &net::http::header::HeaderMap,
     ) -> Result<Self> {
         let actor = identity
             .did()
             .cloned()
             .ok_or(ConfigClientError::BearerRequired)?;
         let header = headers
-            .get(reqwest::header::AUTHORIZATION)
+            .get(net::http::header::AUTHORIZATION)
             .ok_or(ConfigClientError::BearerRequired)?
             .to_str()?;
         let mut authorization = Self::from_authenticated_bearer(actor, header)?;
@@ -149,8 +149,8 @@ impl GraphqlEndpoint {
 
     pub async fn authorize_runtime(
         &self,
-        request: reqwest::RequestBuilder,
-    ) -> Result<reqwest::RequestBuilder> {
+        request: net::http::RequestBuilder,
+    ) -> Result<net::http::RequestBuilder> {
         self.runtime_authentication().await?;
         self.authorize(request)
     }

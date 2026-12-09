@@ -121,7 +121,7 @@ async fn teardown(admission: PublishedAdmission) {
     std::fs::remove_dir_all(admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn composed_terminations_use_canonical_admission_owner() {
     for case in gents_lean_vocab::families::composed_termination_linked::cases() {
         let witness = &case.input;

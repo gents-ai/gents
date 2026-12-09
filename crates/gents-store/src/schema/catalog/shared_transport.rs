@@ -177,11 +177,13 @@ pub(super) async fn verify(
             .into(),
     };
     let timer = crate::acp_telemetry::AcpOpTimer::start("verify_transport_sentinel");
-    let verified = node
-        .document_acp()
-        .verify_transport_sentinel(&selection)
-        .await
-        .map_err(defra_node::Error::from);
+    let provider = node.document_acp();
+    let (verified, selection) = crate::node_scope::on_pool(node, move || async move {
+        let verified = provider.verify_transport_sentinel(&selection).await;
+        (verified, selection)
+    })
+    .await?;
+    let verified = verified.map_err(defra_node::Error::from);
     timer.finish_for_node(node, entry.name, "parent", matches!(verified, Ok(true)));
     if !verified? {
         return Err(refused());

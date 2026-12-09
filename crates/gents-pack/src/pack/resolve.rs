@@ -148,7 +148,7 @@ mod tests {
         Registry,
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resolution_conforms_to_the_model() {
         use gents_lean_vocab::families::pack_resolution as family;
 
@@ -204,7 +204,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unreachable_registry_fails_with_the_offline_sentence() {
         let home = tempfile::tempdir().unwrap();
         let options = ResolveOptions {
@@ -225,7 +225,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unreachable_registry_keeps_the_pin_in_the_offline_sentence() {
         let home = tempfile::tempdir().unwrap();
         let options = ResolveOptions {
@@ -242,13 +242,10 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_registry_that_has_never_heard_of_the_pack_fails_with_the_404_sentence() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, axum::Router::new()).await;
-        });
+        let (addr, _server) =
+            gents_store::test_support::spawn_test_router(axum::Router::new()).await;
 
         let home = tempfile::tempdir().unwrap();
         let options = ResolveOptions {

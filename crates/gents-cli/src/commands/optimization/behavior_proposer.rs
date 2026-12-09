@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Result};
 use gents_eval::optimization::{Proposal, ProposalInput, Proposer};
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use crate::commands::eval::init::turn::Turn;
 use crate::commands::eval::render::percent;

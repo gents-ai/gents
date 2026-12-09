@@ -5,8 +5,8 @@ use anyhow::{Context, Result};
 use gents_protocol::client_installation::{Action, Phase, State};
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::local::file_lock::FileLock;
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::task::JoinSet;
 
 use super::ClientHost;
 
@@ -55,7 +55,7 @@ async fn acquire_startup_lock(file: std::fs::File) -> Result<FileLock> {
         match FileLock::try_exclusive(file.try_clone()?) {
             Ok(lock) => return Ok(lock),
             Err(std::fs::TryLockError::WouldBlock) => {
-                tokio::time::sleep(Duration::from_millis(25)).await;
+                nuclei::time::sleep(Duration::from_millis(25)).await;
             }
             Err(error) => return Err(error).context("reserving client installation startup"),
         }
@@ -104,11 +104,11 @@ impl LocalListener {
     ) -> Result<()> {
         let mut attachments = JoinSet::new();
         let mut phase = Phase::Accepting;
-        let idle = tokio::time::sleep(idle_timeout.unwrap_or(IDLE_SHUTDOWN));
-        tokio::pin!(idle);
+        let idle = nuclei::time::sleep(idle_timeout.unwrap_or(IDLE_SHUTDOWN));
+        let mut idle = std::pin::pin!(idle);
         let result: Result<()> = async {
             loop {
-                tokio::select! {
+                nuclei::select! {
                     _ = stop.cancelled() => break,
                     _ = &mut idle, if idle_timeout.is_some() && attachments.is_empty() => break,
                     accepted = self.listener.accept() => {
@@ -123,7 +123,7 @@ impl LocalListener {
                             .step(Action::Detach).context("client installation attachment count is invalid")?.phase;
                         report_attachment(done);
                         if let Some(timeout) = idle_timeout.filter(|_| attachments.is_empty()) {
-                            idle.as_mut().reset(tokio::time::Instant::now() + timeout);
+                            idle.as_mut().reset(nuclei::time::Instant::now() + timeout);
                         }
                     }
                 }
@@ -159,7 +159,7 @@ impl LocalListener {
     }
 }
 
-fn report_attachment(result: Option<Result<Result<()>, tokio::task::JoinError>>) {
+fn report_attachment(result: Option<Result<Result<()>, nuclei::task::JoinError>>) {
     match result {
         Some(Ok(Err(error))) => tracing::debug!(%error, "client attachment closed"),
         Some(Err(error)) => tracing::error!(%error, "client attachment task failed"),

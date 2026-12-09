@@ -11,7 +11,7 @@ use gents_protocol::row::{
 };
 use gents_store::graphql::escape_graphql_string;
 use gents_tools::surface::ToolCeiling;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::support::fixtures::bind_managed_agent_backend;
 use crate::support::{managed_agent_fixture, trial_store};
@@ -63,7 +63,7 @@ async fn wait_for_node_readiness(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn persistent_build_failure_demotes_instead_of_wedging_ready() -> Result<()> {
     let db = trial_store("startup-readiness-559").await;
     let fixture = managed_agent_fixture(&db).await;
@@ -117,9 +117,9 @@ async fn persistent_build_failure_demotes_instead_of_wedging_ready() -> Result<(
     let default_agent_did = agent.default_agent_did().to_string();
     assert_eq!(default_agent_did, fixture.agent.did());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let run_task = tokio::spawn(agent.run(shutdown_rx));
+    let run_task = nuclei::spawn(agent.run(shutdown_rx));
 
-    tokio::time::timeout(
+    nuclei::time::timeout(
         gents_store::test_support::STALL_CEILING,
         observer.wait_for(ProcessLifecycleState::Ready),
     )
@@ -156,7 +156,7 @@ async fn persistent_build_failure_demotes_instead_of_wedging_ready() -> Result<(
     assert_eq!(readiness.agents.len(), 1);
 
     let _ = shutdown_tx.send(true);
-    run_task.await??;
+    run_task.await?;
 
     let observed = observer.states();
     assert!(
@@ -167,13 +167,13 @@ async fn persistent_build_failure_demotes_instead_of_wedging_ready() -> Result<(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transient_build_failure_within_budget_still_reaches_ready_healthy() -> Result<()> {
     use std::ffi::OsString;
     use std::sync::LazyLock;
 
-    static ENV_VAR_LOCK: LazyLock<tokio::sync::Mutex<()>> =
-        LazyLock::new(|| tokio::sync::Mutex::new(()));
+    static ENV_VAR_LOCK: LazyLock<nuclei::sync::Mutex<()>> =
+        LazyLock::new(|| nuclei::sync::Mutex::new(()));
     let _env_guard = ENV_VAR_LOCK.lock().await;
 
     struct RestoreEnv(&'static str, Option<OsString>);
@@ -240,7 +240,7 @@ async fn transient_build_failure_within_budget_still_reaches_ready_healthy() -> 
     let default_agent_did = agent.default_agent_did().to_string();
     assert_eq!(default_agent_did, fixture.agent.did());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let run_task = tokio::spawn(agent.run(shutdown_rx));
+    let run_task = nuclei::spawn(agent.run(shutdown_rx));
 
     build_failure_observer.wait_for_failure_count(1).await;
     unsafe {
@@ -272,6 +272,6 @@ async fn transient_build_failure_within_budget_still_reaches_ready_healthy() -> 
     assert_eq!(readiness.agents.len(), 1);
 
     let _ = shutdown_tx.send(true);
-    run_task.await??;
+    run_task.await?;
     Ok(())
 }

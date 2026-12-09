@@ -9,7 +9,7 @@ use crate::schema::catalog::{
     BaselineCollection, Catalog, SchemaError,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn memory_keys_are_unique_only_within_their_agent_document() {
     let node = fresh_node().await;
     ensure_runtime(node.as_ref()).await.expect("ensure");
@@ -102,7 +102,7 @@ fn default_baseline_covers_every_protocol_collection_once() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
     let node = fresh_node().await;
     let ids = schemas::HomePolicyIds::node_store();
@@ -357,7 +357,7 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_request_on_its_root_keeps_its_rows_and_ensure_is_idempotent() {
     let node = fresh_node().await;
     let baseline = baseline(gents_protocol::schemas::HomePolicyIds::node_store())
@@ -429,7 +429,7 @@ async fn agent_request_on_its_root_keeps_its_rows_and_ensure_is_idempotent() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rendered_request_reaches_a_pre_existing_store_through_the_baseline() {
     let node = fresh_node().await;
     for entry in baseline(gents_protocol::schemas::HomePolicyIds::node_store()).iter() {
@@ -557,7 +557,7 @@ async fn rendered_request_reaches_a_pre_existing_store_through_the_baseline() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn multi_version_lineage_is_rejected() {
     let node = fresh_node().await;
     ensure_runtime(node.as_ref()).await.expect("baseline");
@@ -576,7 +576,7 @@ async fn multi_version_lineage_is_rejected() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unknown_lineage_is_rejected_before_the_baseline_writes_the_store() {
     const EXPECTED_SDL: &str = "type PinnedFixture { name: String label: String }";
     const OLD_SDL: &str = "type PinnedFixture { name: String }";
@@ -655,7 +655,7 @@ async fn unknown_lineage_is_rejected_before_the_baseline_writes_the_store() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_file_images_require_a_native_owner_before_schema_install() {
     let directory = tempfile::tempdir().unwrap();
     let node = defra_node::Node::builder()
@@ -675,7 +675,7 @@ async fn retained_file_images_require_a_native_owner_before_schema_install() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unprotected_file_images_are_rejected_without_changing_retained_data() {
     let node = common::fresh_node().await;
     let directive = format!(
@@ -715,7 +715,7 @@ async fn unprotected_file_images_are_rejected_without_changing_retained_data() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn file_observation_install_preserves_retained_collection_lineages_and_documents() {
     let directory = tempfile::tempdir().unwrap();
     let identity = common::node_identity();
@@ -800,7 +800,7 @@ async fn file_observation_install_preserves_retained_collection_lineages_and_doc
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn removed_node_memory_is_not_registered_or_deleted() {
     let node = fresh_node().await;
     ensure_runtime(&node).await.unwrap();
@@ -823,7 +823,7 @@ async fn removed_node_memory_is_not_registered_or_deleted() {
 /// `AgentMessage` is client-authored, so a fresh store and a retained store share its current
 /// version, and a retained store's messages are left exactly as written (the provider request
 /// id travels inside `publication`, not as a column).
-#[tokio::test]
+#[nuclei::test]
 async fn agent_message_keeps_its_current_schema_and_rows() {
     assert!(!schemas::AGENT_MESSAGE.contains("native_request_id"));
     let canonical = baseline(gents_protocol::schemas::HomePolicyIds::node_store())
@@ -883,7 +883,7 @@ async fn agent_message_keeps_its_current_schema_and_rows() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_locality_rejects_branchable_metadata_even_when_schema_cid_matches() {
     let node = fresh_node().await;
     let sdl = gents_protocol::schemas::HomePolicyIds::node_store()
@@ -910,7 +910,7 @@ async fn runtime_locality_rejects_branchable_metadata_even_when_schema_cid_match
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn existing_schema_from_another_version_is_refused_by_type_without_writing() {
     let node = fresh_node().await;
     validate_existing_schema(&node, gents_protocol::schemas::HomePolicyIds::node_store())
@@ -956,7 +956,7 @@ async fn existing_schema_from_another_version_is_refused_by_type_without_writing
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unbound_client_journal_is_rejected_without_changing_data() {
     let node = fresh_node().await;
     let directive = format!(
@@ -988,7 +988,7 @@ async fn unbound_client_journal_is_rejected_without_changing_data() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unbound_mailbox_is_rejected_without_changing_data() {
     let node = fresh_node().await;
     let directive = format!(
@@ -1021,7 +1021,7 @@ async fn unbound_mailbox_is_rejected_without_changing_data() {
 /// and `registerPolicy`: the earlier Household policy, which typed
 /// `agent_manager` as any actor, has the present policy's ID, and a store that
 /// holds it refuses the present policy at that ID.
-#[tokio::test]
+#[nuclei::test]
 async fn a_store_holding_the_earlier_household_policy_refuses_the_restricted_one() {
     let restricted = "      - name: agent_manager\n        types: [nodes->administrator]\n";
     let earlier = gents_protocol::schemas::AGENT_OWNERSHIP_POLICY.replacen(
@@ -1060,7 +1060,7 @@ async fn a_store_holding_the_earlier_household_policy_refuses_the_restricted_one
     std::mem::forget(dir);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn health_rows_are_unique_per_node_and_service_under_competing_creates() {
     use crate::config_client::{ConfigAccess, ConfigApplyTxn};
     use gents_protocol::graphql::escape_graphql_string;

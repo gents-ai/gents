@@ -7,7 +7,7 @@ use storage::namespace::Namespace;
 use gents_store::identity::NodeIdentity;
 use gents_store::local::runtime_document_projection::RuntimeDocumentProjector;
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_projector_links_pending_transport_and_preserves_revocation() -> anyhow::Result<()>
 {
     let directory = tempfile::tempdir()?;

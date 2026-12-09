@@ -16,7 +16,7 @@ use gents_protocol::serve_lifecycle::{
     ServeLifecycle,
 };
 use gents_store::config_client::GraphqlEndpoint;
-use tokio::io::AsyncWriteExt as _;
+use nuclei::io::AsyncWriteExt as _;
 
 use crate::args::{P2pTransportArg, PrepareRuntimeArgs};
 use gents_service::home_state::load_initialized_home_identity;
@@ -72,7 +72,7 @@ pub async fn emit(result: RuntimePreparationResult) -> Result<()> {
         result,
     })?;
     frame.push(b'\n');
-    let mut stdout = tokio::io::stdout();
+    let mut stdout = nuclei::io::stdout();
     stdout.write_all(&frame).await?;
     stdout.flush().await?;
     Ok(())
@@ -84,10 +84,10 @@ pub async fn emit(result: RuntimePreparationResult) -> Result<()> {
 /// through native readiness instead of handing an unlocked home to a child.
 pub async fn prepare(
     args: PrepareRuntimeArgs,
-    runtime: tokio::runtime::Handle,
+    edge: edge::Edge,
     client: std::sync::Arc<dyn crate::serve::ServeClient>,
 ) -> Result<()> {
-    let result = prepare_inner(args, runtime, client).await;
+    let result = prepare_inner(args, edge, client).await;
     if let Err(error) = &result {
         let reason = refusal_reason(error);
         if let Err(output_error) = emit(RuntimePreparationResult::Refused {
@@ -104,7 +104,7 @@ pub async fn prepare(
 
 async fn prepare_inner(
     preparation: PrepareRuntimeArgs,
-    runtime: tokio::runtime::Handle,
+    edge: edge::Edge,
     serve_client: std::sync::Arc<dyn crate::serve::ServeClient>,
 ) -> Result<()> {
     let mut args = preparation.serve;
@@ -121,12 +121,12 @@ async fn prepare_inner(
         "runtime preparation requires the home's default data directory"
     );
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
-    let home = tokio::task::spawn_blocking(move || std::fs::canonicalize(home)).await??;
-    let recorded = tokio::task::spawn_blocking({
+    let home = nuclei::task::spawn_blocking(move || std::fs::canonicalize(home)).await?;
+    let recorded = nuclei::task::spawn_blocking({
         let home = home.clone();
         move || read_init_config(&home)
     })
-    .await??;
+    .await?;
     if let Some(config) = recorded {
         gents_store::local::document_acp::ensure_home_opens(&config)?;
     }
@@ -135,7 +135,7 @@ async fn prepare_inner(
     {
         let check_home = home.clone();
         let check_build = build.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        nuclei::task::spawn_blocking(move || -> Result<()> {
             let manager = gents_service::native_service::NativeServiceManager::new(gents_service::native_service::NativeServiceConfig::new(check_home.clone(), std::env::current_exe()?)?)?;
             if let Some(id) = manager.pending_update()? {
                 return Err(anyhow::Error::from(refusal(RuntimePreparationRefusal::StartupBusy, format!("Managed update {id} is pending; inspect service update-status --home {} {id} before selecting another package.", check_home.display()))));
@@ -147,9 +147,9 @@ async fn prepare_inner(
                 }
             }
             Ok(())
-        }).await??;
+        }).await?;
     }
-    let reservation = tokio::time::timeout(
+    let reservation = nuclei::time::timeout(
         STARTUP_WAIT,
         gents_store::local::home::reserve_runtime_startup(&home),
     )
@@ -160,19 +160,19 @@ async fn prepare_inner(
             "Another runtime preparation is still in progress. Retry after it finishes.",
         ))
     })??;
-    let (mut config, state) = tokio::task::spawn_blocking({
+    let (mut config, state) = nuclei::task::spawn_blocking({
         let home = home.clone();
         move || read_home(&home)
     })
-    .await??;
-    let client = tokio::task::spawn_blocking(|| {
-        reqwest::Client::builder()
+    .await?;
+    let client = nuclei::task::spawn_blocking(|| {
+        gents_protocol::graphql::http_client_builder()?
             .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
+            .no_redirect()
             .timeout(CONTROL_TIMEOUT)
             .build()
     })
-    .await??;
+    .await?;
     let mut outcome = RuntimePreparationOutcome::Started;
     let mut recorded_endpoint = None;
     let mut credentials_checked = false;
@@ -240,7 +240,7 @@ async fn prepare_inner(
                     _ => return Err(anyhow::Error::from(refusal(RuntimePreparationRefusal::Unavailable, "The observed runtime changed before retirement. Retry to inspect its state."))),
                 }
             }
-            tokio::time::timeout(STARTUP_WAIT, gents_store::local::home::wait_for_store_release(&home, &gents_store::local::home::default_data_dir(&home)))
+            nuclei::time::timeout(STARTUP_WAIT, gents_store::local::home::wait_for_store_release(&home, &gents_store::local::home::default_data_dir(&home)))
                 .await.map_err(|_| anyhow::Error::from(refusal(RuntimePreparationRefusal::StoreBusy, "The retiring runtime has not released its store. Retry after shutdown finishes.")))??;
             outcome = RuntimePreparationOutcome::Replaced;
         }
@@ -301,7 +301,7 @@ async fn prepare_inner(
         let port = match args.http_port {
             Some(port) if port != 0 => port,
             _ => {
-                let listener = tokio::net::TcpListener::bind((address, 0)).await?;
+                let listener = nuclei::net::TcpListener::bind((address, 0)).await?;
                 listener.local_addr()?.port()
             }
         };
@@ -313,7 +313,7 @@ async fn prepare_inner(
     args.no_keychain_prompts = !args.keychain_startup_approval;
     crate::serve::serve_prepared(
         args,
-        runtime,
+        edge,
         PreparedStartup {
             reservation,
             outcome,
@@ -330,7 +330,7 @@ async fn load_runtime_identity(
 ) -> Result<std::sync::Arc<dyn gents_store::identity::NodeIdentity>> {
     let home = home.to_path_buf();
     let config = config.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         if let Some(encryption) = config.store_encryption.as_ref() {
             encryption.load(
                 &gents_store::local::store_key::home_key_file(&home),
@@ -339,7 +339,7 @@ async fn load_runtime_identity(
         }
         load_initialized_home_identity(&home, &config)
     })
-    .await?
+    .await
     .map_err(|error| {
         if refusal_reason(&error) == RuntimePreparationRefusal::KeyAccess {
             error.context("The recorded runtime keys need access")
@@ -451,8 +451,8 @@ fn read_home(home: &Path) -> Result<(StoredInitConfig, Option<StoredRuntimeState
     Ok((config, state))
 }
 
-fn local_endpoint(raw: &str) -> Result<reqwest::Url> {
-    let endpoint = reqwest::Url::parse(raw)?;
+fn local_endpoint(raw: &str) -> Result<url::Url> {
+    let endpoint = url::Url::parse(raw)?;
     let loopback = endpoint
         .host_str()
         .and_then(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().ok())

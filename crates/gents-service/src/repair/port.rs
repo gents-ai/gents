@@ -54,9 +54,9 @@ pub async fn observe_port(config: &ServerConfig, initialized_did: Option<&str>) 
         },
         Err(_) => {
             let address = std::net::SocketAddr::new(config.http_addr, config.http_port);
-            let accepts = tokio::time::timeout(
+            let accepts = nuclei::time::timeout(
                 Duration::from_millis(250),
-                tokio::net::TcpStream::connect(address),
+                nuclei::net::TcpStream::connect(address),
             )
             .await
             .is_ok_and(|connected| connected.is_ok());
@@ -86,7 +86,7 @@ pub fn parse_lsof_listener(output: &str) -> Option<PortHolder> {
 
 #[cfg(target_os = "macos")]
 pub async fn port_holder(port: u16) -> Option<PortHolder> {
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let output = std::process::Command::new("/usr/sbin/lsof")
             .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])
             .output()
@@ -94,8 +94,6 @@ pub async fn port_holder(port: u16) -> Option<PortHolder> {
         parse_lsof_listener(&String::from_utf8_lossy(&output.stdout))
     })
     .await
-    .ok()
-    .flatten()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -104,7 +102,7 @@ pub async fn port_holder(_port: u16) -> Option<PortHolder> {
 }
 
 pub async fn read_initialized_did(home: &Path) -> Option<String> {
-    tokio::fs::read(home.join("init.json"))
+    nuclei::fs::read(home.join("init.json"))
         .await
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())

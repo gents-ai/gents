@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use anyhow::{anyhow, Result};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use crate::checks::{Check, CheckDescription, CheckVerdict};
 use crate::optimization::driver::TEST_CLOCK_OFFSET;
@@ -39,7 +39,7 @@ pub(crate) async fn progress_when<T>(
     what: &str,
     found: impl Fn(&Progress) -> Option<T>,
 ) -> T {
-    let mut reread = tokio::time::interval(marker_poll(&RunOptions::default()));
+    let mut reread = nuclei::time::interval(marker_poll(&RunOptions::default()));
     let mut last = None;
     let mut changed = std::time::Instant::now();
     loop {
@@ -272,7 +272,7 @@ impl ObservationHook for DeadlineHook {
 
 pub(crate) struct BudgetExecutor {
     pub(crate) started:
-        tokio::sync::mpsc::UnboundedSender<(String, tokio::sync::oneshot::Sender<()>)>,
+        nuclei::sync::mpsc::UnboundedSender<(String, nuclei::sync::oneshot::Sender<()>)>,
     pub(crate) active: AtomicUsize,
     pub(crate) peak: AtomicUsize,
 }
@@ -290,7 +290,7 @@ impl TrialExecutor for BudgetExecutor {
     async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
         let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
         self.peak.fetch_max(active, Ordering::SeqCst);
-        let (send, receive) = tokio::sync::oneshot::channel();
+        let (send, receive) = nuclei::sync::oneshot::channel();
         self.started.send((spec.trial_id.clone(), send)).unwrap();
         receive.await.unwrap();
         self.active.fetch_sub(1, Ordering::SeqCst);
@@ -415,7 +415,7 @@ impl TrialExecutor for MarksThenWaits {
 
     async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
         request_cancel(&self.runs_dir, &self.run_id).unwrap();
-        if tokio::time::timeout(STALL_CEILING, cancel.cancelled())
+        if nuclei::time::timeout(STALL_CEILING, cancel.cancelled())
             .await
             .is_ok()
         {
@@ -448,7 +448,7 @@ impl TrialExecutor for DrainsSlowly {
     async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
         request_cancel(&self.runs_dir, &self.run_id).unwrap();
         let run_dir = self.runs_dir.join(&self.run_id);
-        if tokio::time::timeout(STALL_CEILING, cancel.cancelled())
+        if nuclei::time::timeout(STALL_CEILING, cancel.cancelled())
             .await
             .is_err()
         {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use nuclei::sync::watch;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
-use tokio::sync::watch;
 
 use super::core_start::{acquire_client_lifecycle, start_client_core_async, CLIENT_LIFECYCLE_WAIT};
 use crate::state::{spawn_client_update_task, ClientStartProgress, DesktopAppState};
@@ -90,43 +90,36 @@ pub(super) async fn run_detached_client_start<R>(
 ) where
     R: Runtime,
 {
-    let state = app.state::<DesktopAppState>();
+    let (client_lifecycle, policy) = {
+        let state = app.state::<DesktopAppState>();
+        (Arc::clone(&state.client_lifecycle), state.policy.clone())
+    };
     #[cfg(any(unix, windows))]
     let mut client_listener = None;
-    // Own the lifecycle before opening the peer directory and embedded node,
-    // not only while installing the result. Managed-runtime restart refreshes
-    // its ephemeral P2P endpoint under this same lock. Without covering the
-    // open, that refresh can observe no installed core while the detached
-    // starter already holds the peer-directory lease, then fail trying to use
-    // the offline writer for the same directory.
-    let start_result =
-        match acquire_client_lifecycle(Arc::clone(&state.client_lifecycle), CLIENT_LIFECYCLE_WAIT)
-            .await
-        {
-            Ok(lifecycle) => {
-                #[cfg(any(unix, windows))]
-                {
-                    match reserve_client_listener(&state.policy).await {
-                        Ok((startup, listener)) => {
-                            client_listener = listener;
-                            let result = start_client_core_async(
-                                paths,
-                                state.policy.store_key_custody,
-                                lifecycle,
-                            )
-                            .await;
-                            drop(startup);
-                            result
-                        }
-                        Err(error) => Err((error, None)),
-                    }
-                }
-                #[cfg(not(any(unix, windows)))]
-                start_client_core_async(paths, state.policy.store_key_custody, lifecycle).await
-            }
-            Err(error) => Err((error, None)),
-        };
+    let start_result = match acquire_client_lifecycle(client_lifecycle, CLIENT_LIFECYCLE_WAIT).await
     {
+        Ok(lifecycle) => {
+            #[cfg(any(unix, windows))]
+            {
+                match reserve_client_listener(policy.clone()).await {
+                    Ok((startup, listener)) => {
+                        client_listener = listener;
+                        let result =
+                            start_client_core_async(paths, policy.store_key_custody, lifecycle)
+                                .await;
+                        drop(startup);
+                        result
+                    }
+                    Err(error) => Err((error, None)),
+                }
+            }
+            #[cfg(not(any(unix, windows)))]
+            start_client_core_async(paths, policy.store_key_custody, lifecycle).await
+        }
+        Err(error) => Err((error, None)),
+    };
+    {
+        let state = app.state::<DesktopAppState>();
         let mut bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
         bridge.incompatible_client_store = match &start_result {
             Ok(_) => None,
@@ -142,6 +135,7 @@ pub(super) async fn run_detached_client_start<R>(
             let mut client_host = client_listener
                 .map(|listener| crate::host::ClientHostService::start(core.clone(), listener));
             let orphan = {
+                let state = app.state::<DesktopAppState>();
                 let mut bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
                 let orphan = if bridge.core.is_none() {
                     let updates_task = spawn_client_update_task(app.clone(), Arc::clone(&core));
@@ -171,7 +165,9 @@ pub(super) async fn run_detached_client_start<R>(
                 tracing::warn!(
                     "desktop client start: core already installed after open; shutting down orphan"
                 );
-                if let Err(error) = orphan_core.shutdown().await {
+                if let Err(error) =
+                    futures::FutureExt::boxed(async move { orphan_core.shutdown().await }).await
+                {
                     tracing::warn!(
                         error = %error,
                         "desktop client start: failed to shut down orphan core"
@@ -189,6 +185,7 @@ pub(super) async fn run_detached_client_start<R>(
         }
         Err(error) => {
             {
+                let state = app.state::<DesktopAppState>();
                 let mut bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
                 bridge.start_inflight = None;
             }
@@ -204,7 +201,7 @@ pub(super) async fn run_detached_client_start<R>(
 
 #[cfg(any(unix, windows))]
 async fn reserve_client_listener(
-    policy: &crate::config::ResolvedBridgePolicy,
+    policy: crate::config::ResolvedBridgePolicy,
 ) -> Result<
     (
         Option<gents_store::local::file_lock::FileLock>,

@@ -73,10 +73,11 @@ impl std::fmt::Debug for DeviceHub {
 /// `key_file` (created there on first use), so its ticket survives a restart
 /// at the same address.
 pub async fn run_device_hub(
+    edge: &edge::Edge,
     key_file: &Path,
     bind: SocketAddr,
 ) -> Result<DeviceHub, DeviceHubError> {
-    let scope = edge::on_demand().map_err(DeviceHubError::Runtime)?.scope();
+    let scope = edge.scope();
     let edge = scope.edge().clone();
     let key_file = key_file.to_path_buf();
     let seed = edge

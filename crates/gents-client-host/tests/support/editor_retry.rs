@@ -18,7 +18,7 @@ pub async fn verify(
     author: &str,
 ) -> Result<Value> {
     let ui: Value =
-        serde_json::from_slice(&tokio::fs::read(root.join("editor-retry-ui.json")).await?)?;
+        serde_json::from_slice(&nuclei::fs::read(root.join("editor-retry-ui.json")).await?)?;
     let before = requests(access, node, session).await?;
     ensure!(
         before.len() == 3,

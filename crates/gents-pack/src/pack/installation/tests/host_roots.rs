@@ -75,7 +75,7 @@ async fn apply_pack(
     .map_err(super::super::PackChangeError::into_anyhow)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reinstall_and_upgrade_preserve_the_live_host_root() {
     let (directory, runtime, node, access) =
         super::super::super::agent_bindings::tests::fixture().await;
@@ -239,7 +239,7 @@ async fn reinstall_and_upgrade_preserve_the_live_host_root() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unchanged_inherited_roots_keep_failed_grant_recovery_and_explicit_variables_win() {
     let (directory, runtime, node, access) =
         super::super::super::agent_bindings::tests::fixture().await;

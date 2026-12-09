@@ -8,7 +8,7 @@ use gents_protocol::enrollment::{
     EnrollmentRouteReceiptDirection as WireReceiptDirection, EnrollmentRouteReceiptRecord,
     ENROLLMENT_PROTOCOL_VERSION,
 };
-use tokio::time::timeout;
+use nuclei::time::timeout;
 
 use super::graphql::route_receipt_mutation;
 use super::projection::{ActiveEnrollment, EnrollmentProjection};

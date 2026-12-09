@@ -16,8 +16,8 @@ use gents_p2p::p2p_reconcile::intervals::P2pIntervals;
 use gents_store::local::storage_backend::StoreMemory;
 use gents_store::{identity::KeyIdentity, identity::NodeIdentity};
 use gents_tools::mcp::pool::McpPool;
+use nuclei::sync::watch;
 use serde_json::{json, Value};
-use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::args::*;
@@ -73,15 +73,17 @@ impl gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver
         result: Result<(), &str>,
     ) {
         let fingerprint = configuration_fingerprint.to_string();
-        let result = result.map_err(str::to_owned);
-        self.activation_tx.send_modify(|observation| {
+        let owned_result = result.map_err(str::to_owned);
+        self.activation_tx.send_if_modified(|observation| {
             if observation
                 .event
                 .as_ref()
-                .is_none_or(|(prior_generation, _, _)| generation >= *prior_generation)
+                .is_some_and(|(prior_generation, _, _)| generation < *prior_generation)
             {
-                observation.event = Some((generation, fingerprint, result));
+                return false;
             }
+            observation.event = Some((generation, fingerprint.clone(), owned_result.clone()));
+            true
         });
     }
 
@@ -100,14 +102,16 @@ impl gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver
 
     fn on_router_generation_activated(&self, generation: u64, configuration_fingerprint: &str) {
         let fingerprint = configuration_fingerprint.to_string();
-        self.activation_tx.send_modify(|observation| {
+        self.activation_tx.send_if_modified(|observation| {
             if observation
                 .router
                 .as_ref()
-                .is_none_or(|(prior_generation, _)| generation >= *prior_generation)
+                .is_some_and(|(prior_generation, _)| generation < *prior_generation)
             {
-                observation.router = Some((generation, fingerprint));
+                return false;
             }
+            observation.router = Some((generation, fingerprint.clone()));
+            true
         });
     }
 }
@@ -126,7 +130,7 @@ async fn wait_for_runtime_configuration(
             receiver.changed().await?;
         }
     };
-    tokio::time::timeout(Duration::from_secs(30), wait)
+    nuclei::time::timeout(Duration::from_secs(30), wait)
         .await
         .context("runtime did not publish the resolved post-apply configuration")?
         .context("runtime configuration observer closed")
@@ -147,7 +151,7 @@ async fn await_startup_readiness<T, F>(
 where
     F: std::future::Future<Output = Result<T>>,
 {
-    tokio::pin!(readiness);
+    let mut readiness = std::pin::pin!(readiness);
     loop {
         if matches!(
             *process.borrow_and_update(),
@@ -155,7 +159,7 @@ where
         ) {
             return runtime_exit_before_readiness(runtime.join().await);
         }
-        tokio::select! {
+        nuclei::select! {
             biased;
             result = runtime.join() => return runtime_exit_before_readiness(result),
             changed = process.changed() => {
@@ -201,7 +205,7 @@ async fn wait_for_live_node_readiness(
                  {last_observation}"
             );
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        nuclei::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -360,21 +364,17 @@ pub trait ServeClient: Send + Sync {
     ) -> Result<BoundRootAgents>;
 }
 
-pub async fn serve(
-    args: ServeArgs,
-    runtime: tokio::runtime::Handle,
-    client: Arc<dyn ServeClient>,
-) -> Result<()> {
-    serve_with_startup(args, runtime, None, client).await
+pub async fn serve(args: ServeArgs, edge: edge::Edge, client: Arc<dyn ServeClient>) -> Result<()> {
+    serve_with_startup(args, edge, None, client).await
 }
 
 pub async fn serve_prepared(
     args: ServeArgs,
-    runtime: tokio::runtime::Handle,
+    edge: edge::Edge,
     startup: crate::prepare_runtime::PreparedStartup,
     client: Arc<dyn ServeClient>,
 ) -> Result<()> {
-    serve_with_startup(args, runtime, Some(startup), client).await
+    serve_with_startup(args, edge, Some(startup), client).await
 }
 
 /// Regolith retains its OS store lock while closed engine handles remain.
@@ -382,7 +382,7 @@ pub async fn serve_prepared(
 /// including references that are not carried by ConfigAccess.
 async fn serve_with_startup(
     args: ServeArgs,
-    runtime: tokio::runtime::Handle,
+    edge: edge::Edge,
     startup: Option<crate::prepare_runtime::PreparedStartup>,
     client: Arc<dyn ServeClient>,
 ) -> Result<()> {
@@ -392,7 +392,7 @@ async fn serve_with_startup(
     gents_service::process_resources::prepare()?;
     gents_store::service::executable_build_id().await?;
     let mut store_lifetime = None;
-    let outcome = serve_foreground(args, runtime, startup, &mut store_lifetime, client).await;
+    let outcome = serve_foreground(args, edge, startup, &mut store_lifetime, client).await;
     drop(store_lifetime);
     outcome
 }
@@ -400,38 +400,38 @@ async fn serve_with_startup(
 async fn wait_for_shutdown_signal() {
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{signal, SignalKind};
+        use nuclei::signal::unix::{signal, SignalKind};
         match signal(SignalKind::terminate()) {
             Ok(mut terminate) => {
-                tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
+                nuclei::select! {
+                    _ = nuclei::signal::ctrl_c() => {}
                     _ = terminate.recv() => {}
                 }
             }
             Err(error) => {
                 tracing::warn!(%error, "failed to install SIGTERM handler; waiting for Ctrl-C");
-                let _ = tokio::signal::ctrl_c().await;
+                let _ = nuclei::signal::ctrl_c().await;
             }
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = tokio::signal::ctrl_c().await;
+        let _ = nuclei::signal::ctrl_c().await;
     }
 }
 
 async fn preflight_embedded_http_bind(addr: SocketAddr) -> Result<()> {
-    let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| {
+    let listener = nuclei::net::TcpListener::bind(addr).await.with_context(|| {
         format!(
             "embedded HTTP listener cannot bind to {addr}; if another Gents runtime is serving there, stop it or pass --http-port"
         )
     })?;
     drop(listener);
     let (ip, port) = (addr.ip(), addr.port());
-    let holder =
-        tokio::task::spawn_blocking(move || gents_service::node_port::listener_answering(ip, port))
-            .await
-            .context("checking for another listener on the HTTP port")?;
+    let holder = nuclei::task::spawn_blocking(move || {
+        gents_service::node_port::listener_answering(ip, port)
+    })
+    .await;
     if let Some(holder) = holder {
         anyhow::bail!(
             "embedded HTTP listener cannot use {addr}: another program accepts connections on {holder}; stop it or pass --http-port"
@@ -468,11 +468,14 @@ async fn wait_for_embedded_http_bind(
 ) -> Result<()> {
     let probe_addr = embedded_http_probe_addr(addr);
     let url = format!("http://{probe_addr}{path}");
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .connect_timeout(Duration::from_millis(250))
-        .timeout(Duration::from_millis(500))
-        .build()
+    let client = gents_protocol::graphql::http_client_builder()
+        .and_then(|builder| {
+            builder
+                .no_proxy()
+                .connect_timeout(Duration::from_millis(250))
+                .timeout(Duration::from_millis(500))
+                .build()
+        })
         .context("building embedded HTTP readiness client")?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut last_error;
@@ -503,7 +506,7 @@ async fn wait_for_embedded_http_bind(
                  {last_error}"
             );
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        nuclei::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -512,7 +515,7 @@ async fn stall_after_client_access(path: Option<&Path>) -> Result<()> {
     let Some(path) = path else {
         return Ok(());
     };
-    tokio::fs::File::open(path)
+    nuclei::fs::File::open(path)
         .await
         .with_context(|| format!("opening the configured startup stall {}", path.display()))?;
     Ok(())
@@ -520,7 +523,7 @@ async fn stall_after_client_access(path: Option<&Path>) -> Result<()> {
 
 async fn serve_foreground(
     mut args: ServeArgs,
-    executor: tokio::runtime::Handle,
+    executor: edge::Edge,
     mut startup: Option<crate::prepare_runtime::PreparedStartup>,
     store_lifetime: &mut Option<gents_store::config_client::ConfigAccess>,
     client: Arc<dyn ServeClient>,
@@ -532,7 +535,7 @@ async fn serve_foreground(
         .transpose()?;
     let stderr = gents::runtime::native_logging::Stderr::new(args.system_log);
     let home_dir = resolve_home_dir(args.home.as_deref());
-    if !tokio::fs::try_exists(&home_dir).await? {
+    if !nuclei::fs::try_exists(&home_dir).await? {
         stderr.write(&format!("Error: {} does not exist", home_dir.display()));
         std::process::exit(gents_service::native_service::HOME_GONE_EXIT_CODE);
     }
@@ -548,7 +551,7 @@ async fn serve_foreground(
         .clone()
         .unwrap_or_else(|| default_data_dir(&home_dir));
     anyhow::ensure!(
-        tokio::fs::metadata(&data_dir)
+        nuclei::fs::metadata(&data_dir)
             .await
             .is_ok_and(|metadata| metadata.is_dir()),
         "the initialized data directory {} is unavailable",
@@ -557,7 +560,7 @@ async fn serve_foreground(
     gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
     let watched_home = home_dir.clone();
     let (_held_home, home_identity) =
-        tokio::task::spawn_blocking(move || home_watch::hold_home(&watched_home)).await??;
+        nuclei::task::spawn_blocking(move || home_watch::hold_home(&watched_home)).await?;
     // Native supervisor respawns must obey the same reservation as desktop
     // preparation, before they can reopen a retiring store or claim work.
     let mut native_reservation = if startup.is_none() {
@@ -640,10 +643,10 @@ async fn serve_foreground(
         let reach_data_dir = data_dir.clone();
         let own_node = identity.did().to_owned();
         let reach = stated_reach(&args);
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             gents_store::local::document_acp::state_reach(&reach_data_dir, &own_node, reach)
         })
-        .await??;
+        .await?;
     }
     if args.keychain_startup_approval {
         drop(identity.sign(b"gents.runtime-key-unlock.v1").await?);
@@ -698,6 +701,7 @@ async fn serve_foreground(
     let device_hub = match args.always_on {
         Some(bind) => Some(
             gents_p2p::device_hub::run_device_hub(
+                &executor,
                 &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
                 bind,
             )
@@ -725,7 +729,7 @@ async fn serve_foreground(
     let bind_probe_path = format!("/_gents/http-bind/{}", Uuid::new_v4().simple());
     let enrollment_offer_issuer = crate::http::enrollment::empty_issuer_handle();
     let enrollment_decisions = crate::http::enrollment::empty_decision_service_handle();
-    let activation_runtime = Arc::new(tokio::sync::OnceCell::new());
+    let activation_runtime = Arc::new(nuclei::sync::OnceCell::new());
     let mcp_options = args
         .enable_mcp
         .then(|| crate::http::mcp_server::McpServiceOptions {
@@ -739,7 +743,7 @@ async fn serve_foreground(
             write_collections: args.mcp_write_collections.iter().cloned().collect(),
         });
     let (activation_tx, activation_rx) = watch::channel(RuntimeActivationObservation::default());
-    let replicated_schema = Arc::new(tokio::sync::OnceCell::new());
+    let replicated_schema = Arc::new(nuclei::sync::OnceCell::new());
     let serve_lifecycle = ServeLifecycleHandle::default();
     let runtime_graphql = gents_store::config_client::GraphqlEndpoint::as_principal(
         graphql_url.clone(),
@@ -804,7 +808,7 @@ async fn serve_foreground(
             "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macos-keychain identity to serve it"
         );
     }
-    let runtime = ServeRuntime::new(executor);
+    let runtime = ServeRuntime::new(executor.clone());
     let authority = crate::http::access::HttpAuthority::for_endpoint(&graphql_url)
         .with_advertised_endpoint(advertised_graphql_url.as_deref())
         .with_startup_gate(client_access_ready.clone(), bind_probe_path.clone());
@@ -832,7 +836,7 @@ async fn serve_foreground(
         "runtime identity does not match the protected store identity"
     );
     let (node, backend_admission) = gents::runtime::node_start::start_node(
-        protected_backend,
+        protected_backend.with_edge(executor.clone()),
         &backend_store_key,
         identity.clone(),
         Some(http_config),
@@ -980,10 +984,11 @@ async fn serve_foreground(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
         );
         let signal_tx = runtime.shutdown_tx.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             wait_for_shutdown_signal().await;
             let _ = signal_tx.send(true);
-        });
+        })
+        .detach();
 
         #[cfg(feature = "vera")]
         if let Some(desk) = backup_desk.as_ref() {
@@ -1030,7 +1035,7 @@ async fn serve_foreground(
             identity.clone(),
             DocumentRuntimeOptions {
                 backend_admission: Some(backend_admission),
-                mcp_pool: McpPool::new(),
+                mcp_pool: Some(McpPool::with_edge(executor.clone())),
                 local_hostname: Some(local_hostname),
                 advertised_graphql_url,
                 tool_ceiling,
@@ -1082,9 +1087,9 @@ async fn serve_foreground(
                 let (agent_shutdown_tx, agent_shutdown_rx) = watch::channel(*shutdown_rx.borrow());
                 let mut outer_shutdown = shutdown_rx;
                 let mut active_rx = demotion_desk.as_ref().map(|desk| desk.subscribe_active());
-                let guard = tokio::spawn(async move {
+                let guard = nuclei::spawn(async move {
                     if let Some(ref mut active_rx) = active_rx {
-                        tokio::select! {
+                        nuclei::select! {
                             biased;
                             _ = outer_shutdown.wait_for(|stopping| *stopping) => {}
                             changed = active_rx.wait_for(|active| !*active) => {
@@ -1113,7 +1118,7 @@ async fn serve_foreground(
                     break;
                 }
 
-                tokio::select! {
+                nuclei::select! {
                     changed = ready_rx.changed() => {
                         if changed.is_err() {
                             break;
@@ -1179,8 +1184,8 @@ async fn serve_foreground(
 
             if applied_pack.is_some() {
                 let probe_options = gents_inference::backends::health::BackendProberOptions::default();
-                let probe_client = reqwest::Client::builder()
-                    .build()
+                let probe_client = gents_protocol::graphql::http_client_builder()
+                    .and_then(net::http::ClientBuilder::build)
                     .context("building post-apply backend probe client")?;
                 let probe_outcome = gents_inference::backends::health::run_backend_probe_cycle(
                     node.clone(),
@@ -1380,7 +1385,7 @@ async fn serve_foreground(
         .await;
         outcome
     };
-    let serve_result: Result<()> = tokio::select! {
+    let serve_result: Result<()> = nuclei::select! {
         result = serving => result,
         shut_out = postponed_device_group_refusal(&node) => Err(shut_out)
             .context("checking this device's membership of its account's device group once it owed no requests"),
@@ -1423,11 +1428,11 @@ async fn serve_foreground(
 }
 
 struct ServeRuntime {
-    executor: tokio::runtime::Handle,
+    executor: edge::Edge,
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
-    handle: Option<tokio::task::JoinHandle<Result<()>>>,
-    device_watch: Option<tokio::task::JoinHandle<()>>,
+    handle: Option<edge::Task<Result<()>>>,
+    device_watch: Option<edge::Task<()>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
         gents_store::config_client::ConfigAccess,
@@ -1435,7 +1440,7 @@ struct ServeRuntime {
 }
 
 impl ServeRuntime {
-    fn new(executor: tokio::runtime::Handle) -> Self {
+    fn new(executor: edge::Edge) -> Self {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         Self {
             executor,
@@ -1456,7 +1461,11 @@ impl ServeRuntime {
             .shutdown_rx
             .take()
             .expect("ServeRuntime can only start once");
-        self.handle = Some(tokio::spawn(run(shutdown_rx)));
+        self.handle = Some(
+            self.executor
+                .spawn(run(shutdown_rx))
+                .within(std::time::Duration::MAX),
+        );
     }
 
     fn retain_shutdown_owner(
@@ -1478,7 +1487,7 @@ impl ServeRuntime {
 
     async fn shutdown_node(&mut self, graceful: bool) {
         if let Some((node, access)) = self.shutdown_owner.take() {
-            shutdown_claimed_node(node, access, graceful).await;
+            shutdown_claimed_node(&self.executor, node, access, graceful).await;
         }
     }
 
@@ -1488,7 +1497,12 @@ impl ServeRuntime {
         };
         let joined = handle.await;
         self.handle = None;
-        joined.context("joining gents runtime task")?
+        match joined {
+            Ok(result) => result,
+            Err(error) => Err(anyhow::anyhow!(
+                "gents runtime task failed to join: {error}"
+            )),
+        }
     }
 
     async fn finish(&mut self, outcome: Result<()>) -> Result<()> {
@@ -1511,36 +1525,47 @@ impl Drop for ServeRuntime {
         let handle = self.handle.take();
         let device_watch = self.device_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
+            let executor = self.executor.clone();
             let _cleanup = self.executor.spawn(async move {
                 if let Some(handle) = handle {
-                    if let Err(error) = handle.await {
-                        tracing::warn!(
-                            error = %error,
-                            "gents runtime task failed to join during cancelled serve shutdown"
-                        );
+                    match handle.within(std::time::Duration::MAX).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => {
+                            tracing::warn!(
+                                error = %error,
+                                "gents runtime task failed during cancelled serve shutdown"
+                            );
+                        }
+                        Err(error) => {
+                            tracing::warn!(
+                                error = %error,
+                                "gents runtime task failed to join during cancelled serve shutdown"
+                            );
+                        }
                     }
                 }
                 join_device_watch(device_watch).await;
-                shutdown_claimed_node(node, access, false).await;
+                shutdown_claimed_node(&executor, node, access, false).await;
             });
         }
     }
 }
 
-async fn join_device_watch(watch: Option<tokio::task::JoinHandle<()>>) {
+async fn join_device_watch(watch: Option<edge::Task<()>>) {
     if let Some(watch) = watch {
-        if let Err(error) = watch.await {
+        if let Err(error) = watch.within(std::time::Duration::MAX).await {
             tracing::warn!(%error, "the shared home watcher failed to join");
         }
     }
 }
 
 async fn shutdown_claimed_node(
+    executor: &edge::Edge,
     node: Arc<gents::defra_node::Node>,
     access: gents_store::config_client::ConfigAccess,
     #[cfg_attr(not(feature = "vera"), allow(unused_variables))] graceful: bool,
 ) {
-    let shutdown = tokio::spawn(async move {
+    let shutdown = executor.spawn(async move {
         #[cfg(feature = "vera")]
         if graceful {
             const SHUTDOWN_HANDOVER_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
@@ -1559,11 +1584,8 @@ async fn shutdown_claimed_node(
         drop(node);
         drop(access);
     });
-    if let Err(error) = shutdown.await {
-        tracing::warn!(
-            error = %error,
-            "gents node shutdown task failed to join"
-        );
+    if let Err(error) = shutdown.within(std::time::Duration::MAX).await {
+        tracing::warn!(%error, "embedded node shutdown task failed to join");
     }
 }
 
@@ -1801,7 +1823,7 @@ async fn hold_until_agent(standby: &mut BackupStandby<'_>, mut backup: bool) -> 
         );
         let mut active_rx = standby.desk.subscribe_active();
         report_standby(standby, "holding").await?;
-        tokio::select! {
+        nuclei::select! {
             biased;
             _ = standby.shutdown_rx.wait_for(|stopping| *stopping) => return Ok(false),
             changed = active_rx.wait_for(|active| !*active) => {
@@ -1926,7 +1948,7 @@ async fn serve_backup_until_active(standby: &mut BackupStandby<'_>) -> Result<bo
     if *active_rx.borrow() {
         return Ok(true);
     }
-    tokio::select! {
+    nuclei::select! {
         biased;
         _ = standby.shutdown_rx.wait_for(|stopping| *stopping) => Ok(false),
         changed = active_rx.wait_for(|active| *active) => {
@@ -1964,7 +1986,7 @@ async fn shared_home_hubs(
     let data_dir = data_dir.to_path_buf();
     let own_node = own_node.to_owned();
     let ticket = hub.map(|hub| hub.ticket().to_owned());
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         if recorded_devices(&data_dir)?.is_empty() {
             if let Some(ticket) = ticket.as_deref() {
                 tracing::info!(ticket, "relaying for other devices");
@@ -1974,7 +1996,7 @@ async fn shared_home_hubs(
         list_own_hub(&data_dir, &own_node, ticket)?;
         Ok(listed_hubs(&data_dir)?)
     })
-    .await?
+    .await
 }
 
 fn resolve_server_p2p_config(
@@ -2047,7 +2069,7 @@ fn resolve_server_p2p_config(
     }))
 }
 
-/// Upper bound matching `tokio::sync::Semaphore::MAX_PERMITS` (`usize::MAX >> 3`).
+/// Upper bound matching `nuclei::sync::Semaphore::MAX_PERMITS` (`usize::MAX >> 3`).
 /// Worker counts flow into `Semaphore::new` and panic above this.
 const MAX_P2P_SEMAPHORE_PERMITS: usize = usize::MAX >> 3;
 const MAX_P2P_METRICS_GAUGE: usize = i64::MAX as usize;
@@ -2161,7 +2183,7 @@ async fn load_local_server_p2p_status(
 async fn wait_for_p2p_listen_addresses(
     p2p: &dyn defra_p2p_adapter::P2POperations,
 ) -> Result<Vec<String>> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     loop {
         let listen_addresses = p2p
             .listen_addresses()
@@ -2170,10 +2192,10 @@ async fn wait_for_p2p_listen_addresses(
         if !listen_addresses.is_empty() {
             return Ok(listen_addresses);
         }
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             return Ok(listen_addresses);
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        nuclei::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
@@ -2435,7 +2457,7 @@ mod shim_host_tests {
         input: &gents_lean_vocab::families::startup_readiness_observe_outcome::ObserveInput<String>,
         release_readiness: bool,
     ) -> (bool, Result<()>) {
-        let mut runtime = ServeRuntime::new(crate::test_support::test_runtime_handle());
+        let mut runtime = ServeRuntime::new(gents_store::test_support::test_edge());
         let shutdown = runtime.shutdown_tx.clone();
         let join_kind = input.join.kind.clone();
         let failure = input.join.message.clone().unwrap_or_default();
@@ -2452,7 +2474,9 @@ mod shim_host_tests {
             }
         });
         if !pending_join {
-            tokio::task::yield_now().await;
+            while !runtime.handle.as_ref().is_some_and(edge::Task::is_finished) {
+                nuclei::task::yield_now().await;
+            }
         }
         let initial = if input.shutting_down {
             ProcessLifecycleState::ShuttingDown
@@ -2462,7 +2486,7 @@ mod shim_host_tests {
         let (_process_tx, mut process_rx) = watch::channel(initial);
         let ready = input.readiness;
         let deadline = input.deadline;
-        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let (release, released) = nuclei::sync::oneshot::channel::<()>();
         let mut wait = Box::pin(await_startup_readiness(
             &mut runtime,
             &mut process_rx,
@@ -2509,7 +2533,7 @@ mod shim_host_tests {
         )
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn startup_readiness_preserves_runtime_exit_cases() {
         let failed_context = runtime_exit_before_readiness::<()>(Err(anyhow::anyhow!("runtime")))
             .unwrap_err()
@@ -2558,7 +2582,7 @@ mod shim_host_tests {
     }
 
     /// macOS lets the loopback bind succeed beside a wildcard listener; Linux refuses the bind itself.
-    #[tokio::test]
+    #[nuclei::test]
     async fn preflight_refuses_a_port_another_program_holds_on_a_wildcard_address() {
         let listener = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0))
             .expect("bind wildcard listener");
@@ -2575,19 +2599,12 @@ mod shim_host_tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn embedded_http_probe_rejects_an_unrelated_listener() {
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .expect("bind unrelated listener");
-        let addr = listener.local_addr().expect("listener address");
-        let server = tokio::spawn(async move {
-            axum::serve(
-                listener,
-                Router::new().route("/probe", get(|| async { "wrong-instance" })),
-            )
-            .await
-        });
+        let (addr, server) = gents_store::test_support::spawn_test_router(
+            Router::new().route("/probe", get(|| async { "wrong-instance" })),
+        )
+        .await;
 
         let error = wait_for_embedded_http_bind(addr, "/probe", "expected-instance")
             .await
@@ -2598,6 +2615,6 @@ mod shim_host_tests {
         );
 
         server.abort();
-        let _ = server.await;
+        let _ = server.join().await;
     }
 }

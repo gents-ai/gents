@@ -159,14 +159,14 @@ async fn read(
     .expect("read")
 }
 
-async fn never_called(handle: tokio::task::JoinHandle<String>) {
+async fn never_called(handle: nuclei::Task<String>) {
     let mut handle = handle;
-    let waited = tokio::time::timeout(std::time::Duration::from_millis(300), &mut handle).await;
+    let waited = nuclei::time::timeout(std::time::Duration::from_millis(300), &mut handle).await;
     assert!(waited.is_err(), "the server was called: {waited:?}");
     handle.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_usage_rejects_a_different_node_identity() {
     let db = gents_documents::test_support::SignedHome::start(
         "usage-owner",
@@ -205,7 +205,7 @@ async fn runtime_usage_rejects_a_different_node_identity() {
     assert!(cache.entries.lock().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_codex_sends_account_header_to_the_backend_host_and_stores_endpoint_windows() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -248,7 +248,7 @@ async fn read_codex_sends_account_header_to_the_backend_host_and_stores_endpoint
             UsageRead::Read,
             "{suffix}"
         );
-        let request = handle.await.unwrap();
+        let request = handle.join().await.unwrap();
         assert_eq!(first_line(&request), "GET /wham/usage HTTP/1.1", "{suffix}");
         assert!(
             request
@@ -277,7 +277,7 @@ async fn read_codex_sends_account_header_to_the_backend_host_and_stores_endpoint
     assert_eq!(stored.read_error, None);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_grok_sends_identity_headers_and_credits_query() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -318,7 +318,7 @@ async fn read_grok_sends_identity_headers_and_credits_query() {
         .await,
         UsageRead::Read
     );
-    let request = handle.await.unwrap();
+    let request = handle.join().await.unwrap();
     assert_eq!(
         first_line(&request),
         "GET /v1/billing?format=credits HTTP/1.1"
@@ -348,7 +348,7 @@ async fn read_grok_sends_identity_headers_and_credits_query() {
     assert_eq!(stored.report.windows[0].used_pct, 30.0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_openrouter_uses_the_backend_key_and_endpoint() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -379,7 +379,7 @@ async fn read_openrouter_uses_the_backend_key_and_endpoint() {
         .await,
         UsageRead::Read
     );
-    let request = handle.await.unwrap();
+    let request = handle.join().await.unwrap();
     assert_eq!(first_line(&request), "GET /api/v1/key HTTP/1.1");
     assert!(
         request
@@ -395,7 +395,7 @@ async fn read_openrouter_uses_the_backend_key_and_endpoint() {
     assert_eq!((daily.label.as_str(), daily.used_pct), ("daily", 25.0));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_claude_on_refresh_sends_the_oauth_beta() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -436,7 +436,7 @@ async fn read_claude_on_refresh_sends_the_oauth_beta() {
         .await,
         UsageRead::Read
     );
-    let request = handle.await.unwrap();
+    let request = handle.join().await.unwrap();
     assert_eq!(first_line(&request), "GET /api/oauth/usage HTTP/1.1");
     assert!(
         request.to_ascii_lowercase().contains(&format!(
@@ -458,7 +458,7 @@ async fn read_claude_on_refresh_sends_the_oauth_beta() {
     assert_eq!((five.label.as_str(), five.used_pct), ("5h", 25.0));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_expired_sign_in_refreshes_through_the_owner_then_reads() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -500,8 +500,8 @@ async fn read_expired_sign_in_refreshes_through_the_owner_then_reads() {
     .await;
 
     assert_eq!(result, UsageRead::Read);
-    token_handle.await.unwrap();
-    let request = usage_handle.await.unwrap();
+    token_handle.join().await.unwrap();
+    let request = usage_handle.join().await.unwrap();
     assert_eq!(first_line(&request), "GET /wham/usage HTTP/1.1");
     assert!(request.contains(&format!("Bearer {token}")), "{request}");
     let stored = usage_for_backend(
@@ -531,7 +531,7 @@ fn codex_bearer_refreshing_at(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_guard_recent_open_is_skipped_but_refresh_reads_again() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -585,7 +585,7 @@ async fn read_guard_recent_open_is_skipped_but_refresh_reads_again() {
         UsageRead::Read
     );
     assert_eq!(
-        first_line(&handle.await.unwrap()),
+        first_line(&handle.join().await.unwrap()),
         "GET /api/v1/key HTTP/1.1"
     );
 
@@ -627,7 +627,7 @@ async fn read_guard_recent_open_is_skipped_but_refresh_reads_again() {
     never_called(token_handle).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_guard_refresh_failure_is_sign_in_expired() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -663,12 +663,12 @@ async fn read_guard_refresh_failure_is_sign_in_expired() {
     .await;
 
     assert_eq!(result, UsageRead::Unavailable("sign-in expired".into()));
-    token_handle.await.unwrap();
+    token_handle.join().await.unwrap();
     never_called(usage_handle).await;
     assert!(cache.entries.lock().await.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_guard_disabled_account_is_not_read() {
     let cache = UsageCache::default();
     let db = gents_documents::test_support::SignedHome::start(
@@ -823,7 +823,7 @@ fn usage_account_for_backend_follows_node_oauth() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn node_read_outcomes_hold_no_secrets() {
     let cache = UsageCache::default();
     let (db, _user, user_access) = gents_documents::test_support::SignedHome::start(
@@ -859,7 +859,7 @@ async fn node_read_outcomes_hold_no_secrets() {
     .await;
 
     assert_eq!(reads.len(), 1, "{reads:?}");
-    handle.await.unwrap();
+    handle.join().await.unwrap();
     let json = serde_json::to_string(&reads).unwrap();
     assert!(!json.contains("SECRET") && !json.contains("TEST"), "{json}");
     assert!(!json.contains("did:"), "{json}");
@@ -884,7 +884,7 @@ fn used_u64(stored: Option<UsageObservation>, label: &str) -> Option<u64> {
         .map(|pct| pct as u64)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_cache_runtime_replacement_follows_the_lean_model() {
     for case in gents_lean_vocab::families::usage_cache_runtime_replacement::cases() {
         let (db, _user, _user_access) = gents_documents::test_support::SignedHome::start(
@@ -979,7 +979,7 @@ fn a_write_lands_only_on_the_credential_row_it_was_read_for() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_cache_runtime_newer_follows_the_lean_model() {
     for case in gents_lean_vocab::families::usage_cache_runtime_newer::cases() {
         let db = gents_documents::test_support::SignedHome::start(
@@ -1049,7 +1049,7 @@ async fn usage_cache_runtime_newer_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn default_limits_tool_reads_live_then_uses_cache_without_exposing_credentials() {
     use gents_loop::tool::Tool;
     let (db, _user, user_access) = gents_documents::test_support::SignedHome::start(
@@ -1094,7 +1094,7 @@ async fn default_limits_tool_reads_live_then_uses_cache_without_exposing_credent
         )
         .await
         .unwrap();
-    received.await.unwrap();
+    received.join().await.unwrap();
     let cached = tool
         .call(
             ProviderLimitsArgs {},
@@ -1121,7 +1121,7 @@ async fn default_limits_tool_reads_live_then_uses_cache_without_exposing_credent
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_rotation_feed_folds_response_headers_into_the_account_pool() {
     use gents_claude::rotation::{Family, Policy};
     let cache = Arc::new(UsageCache::default());

@@ -30,7 +30,7 @@ async fn interrupted(core: &ClientRuntime, node: &str, request: &str) -> bool {
         .is_some()
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn interrupt_routes_by_hosting_runtime_and_refuses_invalid_or_missing_targets() {
     let (served, second, second_agent) = served_desktop_pair().await;
     let core = &served.core;

@@ -101,7 +101,7 @@ impl ConfigApplyTxn<'_> {
                 }
                 let started = Instant::now();
                 let result =
-                    tokio::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, async {
+                    nuclei::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, async {
                         #[cfg(any(test, feature = "test-fixtures"))]
                         pause_embedded_finalization_for_test(
                             EmbeddedFinalizationBoundary::BeforeCommit,
@@ -193,7 +193,7 @@ impl ConfigApplyTxn<'_> {
                 client,
             } => graphql::txn_discard(endpoint, id, client).await,
             TxnBackend::Embedded { node, handle, .. } => {
-                match tokio::time::timeout(EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT, async {
+                match nuclei::time::timeout(EMBEDDED_TRANSACTION_ROLLBACK_TIMEOUT, async {
                     #[cfg(any(test, feature = "test-fixtures"))]
                     let mut drop_observer = EmbeddedRollbackDropObserver::for_test();
                     #[cfg(any(test, feature = "test-fixtures"))]

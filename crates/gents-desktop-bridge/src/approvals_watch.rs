@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use gents_tools::plugin::approval;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use tokio::sync::{mpsc, watch};
-use tokio::time::Instant;
+use nuclei::sync::{mpsc, watch};
+use nuclei::time::Instant;
 
 pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -217,7 +217,7 @@ fn renew_listener(home: &Path, subscriptions: &watch::Receiver<bool>) -> Result<
 
 async fn until_expiry(expiry: Option<Instant>) {
     match expiry {
-        Some(expiry) => tokio::time::sleep_until(expiry).await,
+        Some(expiry) => nuclei::time::sleep_until(expiry).await,
         None => std::future::pending().await,
     }
 }
@@ -257,12 +257,12 @@ async fn watch_queue_inner(
     mut on_heartbeat: impl FnMut() + Send,
 ) {
     let (send, mut receive) = mpsc::channel(1);
-    let mut heartbeat = tokio::time::interval(heartbeat_interval);
-    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut heartbeat = nuclei::time::interval(heartbeat_interval);
+    heartbeat.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
     let mut watcher = None;
     let mut pending = PendingQueue::default();
     loop {
-        tokio::select! {
+        nuclei::select! {
             changed = subscriptions.changed() => {
                 if changed.is_err() {
                     return;
@@ -271,7 +271,8 @@ async fn watch_queue_inner(
                     watcher = None;
                     pending.expires_at = None;
                 } else {
-                    heartbeat.reset_immediately();
+                    heartbeat = nuclei::time::interval(heartbeat_interval);
+                    heartbeat.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
                 }
             }
             _ = heartbeat.tick() => {
@@ -351,12 +352,12 @@ pub fn spawn_plugin_approvals_watch<R>(
     app: tauri::AppHandle<R>,
     home: PathBuf,
     subscriptions: watch::Receiver<bool>,
-) -> tauri::async_runtime::JoinHandle<()>
+) -> edge::Task<()>
 where
     R: tauri::Runtime,
 {
     use tauri::Emitter;
-    tauri::async_runtime::spawn(watch_queue(
+    crate::runtime_setup::desktop_edge().spawn(watch_queue(
         home,
         HEARTBEAT_INTERVAL,
         subscriptions,

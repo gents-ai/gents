@@ -6,7 +6,7 @@ fn stage_replays_exact_previous_pin_selection() {
     family::replay::<Pin>(|case| move_pin(case.named, case.replacing, case.pin));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn publication_replays_the_model_with_the_signed_tools_owner() -> anyhow::Result<()> {
     use gents_documents::test_support::{AdmitAllProfiles, SignedHome};
     use gents_lean_vocab::families::pack_pin_migration_publish as family;

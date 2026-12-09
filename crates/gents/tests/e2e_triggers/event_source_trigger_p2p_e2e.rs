@@ -89,7 +89,7 @@ async fn replicated_events(node: &std::sync::Arc<EmbeddedNode>) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn an_unpaired_application_event_source_stays_local() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
     let db_writer = test_p2p_db("event-trigger-p2p-writer").await;
@@ -118,14 +118,14 @@ async fn an_unpaired_application_event_source_stays_local() {
         );
     }
     let source_doc_id = write_replicated_event(&db_writer.node, EXTERNAL_ID, "signup").await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(4);
     let mut changes = db_agent.node.subscribe_changes("ReplicatedEvent").await;
     loop {
         assert!(
             replicated_events(&db_agent.node).await.is_empty(),
             "ReplicatedEvent {source_doc_id} reached the peer"
         );
-        if tokio::time::timeout_at(deadline, changes.recv())
+        if nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .is_err()
         {

@@ -56,7 +56,7 @@ async fn document_id(
         .context("selected configuration document is missing")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_compaction_selection_and_revocation_follow_native_usersets() -> Result<()> {
     let home = tempfile::tempdir()?;
     let runtime =

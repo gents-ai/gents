@@ -66,7 +66,7 @@ fn account_resolution_matches_the_lean_model() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolver_reads_through_config_access() {
     let db = gents_documents::test_support::SignedHome::start(
         "credential-resolver",
@@ -96,7 +96,7 @@ async fn resolver_reads_through_config_access() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resolver_missing_account_keeps_the_missing_guidance() {
     let db = gents_documents::test_support::SignedHome::start(
         "credential-resolver",

@@ -12,7 +12,7 @@ fn bindings() -> BTreeMap<String, String> {
     ])
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn timeline_resolves_fork_origin_payloads_without_cross_request_membership() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -70,7 +70,7 @@ async fn timeline_resolves_fork_origin_payloads_without_cross_request_membership
     db.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn timeline_batches_request_local_events_and_restores_request_sequence_order() {
     use gents_store::identity::NodeIdentity;
     let signed_home = gents_documents::test_support::SignedHome::start(
@@ -287,7 +287,7 @@ fn child_bridge_requires_the_exact_parent_tool_document() {
     assert!(error.to_string().contains("missing AgentToolCall"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_pending_tool_uses_authoritative_lifecycle_state_when_status_is_null() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
     use gents_session::request::lifecycle::{ClaimOutcome, RequestLifecycle};
@@ -471,7 +471,7 @@ fn direct_child_without_tool_lineage_is_valid_but_half_bridge_is_rejected() {
     assert!(error.to_string().contains("incomplete parent tool lineage"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_tool_arguments_read_only_the_accepted_message() {
     use gents_protocol::output::{
         MessageBlock, MessagePublication, MessageRole, OutputOutcome, PayloadRef, TranscriptMessage,
@@ -636,7 +636,7 @@ async fn accepted_tool_arguments_read_only_the_accepted_message() {
     std::fs::remove_dir_all(admitted.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_processes_skip_publishes_canonical_tool_result() {
     let node_db = gents_store::test_support::TestStore::start(
         "list-processes-skip-publishes-canonical-",
@@ -685,7 +685,7 @@ async fn list_processes_skip_publishes_canonical_tool_result() {
     assert_eq!(results[0].id, "list-call");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wait_and_cancel_process_skip_publish_canonical_tool_results() {
     let node_db = gents_store::test_support::TestStore::start(
         "wait-and-cancel-process-skip-publish-can",
@@ -805,7 +805,7 @@ async fn wait_and_cancel_process_skip_publish_canonical_tool_results() {
     assert!(bounded_spawn.contains("[Showing lines"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn timeline_fetch_filters_out_of_scope_session_rows_and_preserves_fork_origin_headers() {
     use gents_protocol::output::{
         MessageBlock, MessagePublication, MessageRole, OutputOutcome, PayloadRef, TranscriptMessage,

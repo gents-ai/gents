@@ -10,7 +10,7 @@ use gents_session::request::watcher::Watcher;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_toolcalls::call::task_hooks::{HookAttempt, ManagedTaskHookExec, TaskHookExec};
-use tokio::sync::{mpsc, Notify};
+use nuclei::sync::{mpsc, Notify};
 
 use crate::runtime::agent::SlotFailurePolicy;
 use crate::runtime::status::RuntimeStatusHandle;

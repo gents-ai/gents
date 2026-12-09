@@ -171,7 +171,7 @@ fn summary_schema_contains_only_the_model_authored_contract() {
     assert!(!properties.contains_key("files_read") && !properties.contains_key("files_modified"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "hits a live OpenAI-compatible endpoint; set GENTS_TEST_INFERENCE_URL and GENTS_TEST_MODEL"]
 async fn live_compaction_uses_structured_output_end_to_end() {
     let endpoint = std::env::var("GENTS_TEST_INFERENCE_URL")
@@ -200,7 +200,7 @@ async fn live_compaction_uses_structured_output_end_to_end() {
     config.additional_params = Some(serde_json::json!({"top_p": 0.9, "seed": 7421}));
     let compactor = ProviderReductionEngine::new(Arc::new(model.clone()), config);
 
-    tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), async {
+    nuclei::time::timeout(std::time::Duration::from_secs(timeout_secs), async {
         let target_tokens = context_window.saturating_mul(85) / 100;
         let first_history = live_mobile_triage_history(
             "initial-investigation",
@@ -429,7 +429,7 @@ fn sentinel_checkpoint_model() -> ScriptedProvider {
     ScriptedProvider::responding(|dispatch| sentinel_checkpoint(&dispatch.request))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oversized_prefix_rolls_through_positive_pair_safe_summary_requests() {
     let model = sentinel_checkpoint_model();
     let observed = model.clone();
@@ -499,7 +499,7 @@ async fn oversized_prefix_rolls_through_positive_pair_safe_summary_requests() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rolling_compaction_rechecks_the_shared_deadline_before_each_chunk() {
     let started = chrono::Utc::now();
     let clock = Arc::new(Mutex::new(started));
@@ -557,7 +557,7 @@ async fn rolling_compaction_rechecks_the_shared_deadline_before_each_chunk() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn indivisible_oversized_tool_turn_fails_without_returning_a_partial_checkpoint() {
     let model = sentinel_checkpoint_model();
     let observed = model.clone();
@@ -606,7 +606,7 @@ async fn indivisible_oversized_tool_turn_fails_without_returning_a_partial_check
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn forced_compaction_does_not_recheck_the_history_only_threshold() {
     let model = mock_summary_model(
         &serde_json::json!({
@@ -680,7 +680,7 @@ async fn forced_compaction_does_not_recheck_the_history_only_threshold() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stripping_alone_can_satisfy_an_admitted_complete_input() {
     let model = sentinel_checkpoint_model();
     let observed = model.clone();
@@ -724,7 +724,7 @@ async fn stripping_alone_can_satisfy_an_admitted_complete_input() {
     assert!(observed.requests().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_indivisible_prompt_still_over_threshold_after_stripping_cannot_fit() {
     let model = sentinel_checkpoint_model();
     let observed = model.clone();
@@ -760,7 +760,7 @@ async fn an_indivisible_prompt_still_over_threshold_after_stripping_cannot_fit()
     assert!(observed.requests().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn summary_completion_uses_independent_output_cap() {
     let model = mock_summary_model(
         &serde_json::json!({
@@ -811,7 +811,7 @@ async fn summary_completion_uses_independent_output_cap() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn summary_safety_ceilings_cannot_be_bypassed_by_options() {
     let model = mock_summary_model(
         &serde_json::json!({
@@ -872,7 +872,7 @@ async fn summary_safety_ceilings_cannot_be_bypassed_by_options() {
     assert!(summary.contains("1 more (omitted from this summary)"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fifteen_thousand_paths_produce_a_bounded_summary() {
     let model = mock_summary_model(
         &serde_json::json!({
@@ -921,14 +921,14 @@ fn counting_fail_model(error: &'static str) -> ScriptedProvider {
     ScriptedProvider::responding(move |_| Reply::provider_error(error))
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn transient_compaction_failures_follow_the_internal_immediate_policy() {
     let model = counting_fail_model("transient compaction failure");
     let calls = model.clone();
     let compactor =
         ProviderReductionEngine::new(std::sync::Arc::new(model), scheduled_origin_config());
 
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         compactor.reduce(
             summary_worthy_messages(),
@@ -981,7 +981,7 @@ fn protected_split_does_not_treat_retention_target_as_context_ceiling() {
     assert!(counter.estimate_message_request(&recent).unwrap() > 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn protected_zero_prefix_rejects_before_summary_provider_call() {
     let model = counting_fail_model("transient compaction failure");
     let calls = model.clone();
@@ -1007,7 +1007,7 @@ async fn protected_zero_prefix_rejects_before_summary_provider_call() {
     assert_eq!(calls.calls(), 0);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn empty_compaction_completion_is_retracted_and_immediately_resampled() {
     let model = scripted_summary_model(vec![empty_turn(), summary_turn()]);
     let calls = model.clone();
@@ -1057,7 +1057,7 @@ async fn empty_compaction_completion_is_retracted_and_immediately_resampled() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn malformed_structured_summary_is_retracted_and_resampled() {
     let model = scripted_summary_model(vec![malformed_summary_turn(), summary_turn()]);
     let calls = model.clone();
@@ -1110,7 +1110,7 @@ async fn malformed_structured_summary_is_retracted_and_resampled() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn schema_invalid_structured_summary_is_retracted_and_resampled() {
     let model = scripted_summary_model(vec![schema_invalid_summary_turn(), summary_turn()]);
     let calls = model.clone();
@@ -1140,7 +1140,7 @@ async fn schema_invalid_structured_summary_is_retracted_and_resampled() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn repeated_malformed_structured_summaries_use_strict_non_guided_fallback() {
     let model = scripted_summary_model(vec![
         malformed_summary_turn(),
@@ -1213,7 +1213,7 @@ async fn repeated_malformed_structured_summaries_use_strict_non_guided_fallback(
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn expired_deadline_stops_before_the_first_summary_provider_call() {
     let model = scripted_summary_model(vec![malformed_summary_turn()]);
     let calls = model.clone();
@@ -1247,7 +1247,7 @@ async fn expired_deadline_stops_before_the_first_summary_provider_call() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn repeated_empty_compaction_completions_use_non_guided_fallback() {
     let model = scripted_summary_model(vec![
         empty_turn(),
@@ -1286,7 +1286,7 @@ async fn repeated_empty_compaction_completions_use_non_guided_fallback() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn invalid_non_guided_fallback_is_a_distinct_bounded_provider_failure() {
     let model = scripted_summary_model(vec![
         malformed_summary_turn(),
@@ -1795,7 +1795,7 @@ fn compaction_strategy_default_and_labels_share_one_vocabulary() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn selected_summary_provider_uses_its_context_and_output_ceiling() {
     let model = sentinel_checkpoint_model();
     let requests = model.clone();
@@ -1842,7 +1842,7 @@ async fn selected_summary_provider_uses_its_context_and_output_ceiling() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn selected_summary_provider_cannot_replace_exhausted_parent_budget() {
     let model = sentinel_checkpoint_model();
     let requests = model.clone();
@@ -1918,7 +1918,7 @@ async fn rolling_summary_requests(
     observed.requests()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn summary_chunks_are_sized_by_the_calibrated_estimate() {
     let ratio = 20_000;
     let counter = gate_test_loop_config().provider_input_counter;
@@ -1969,7 +1969,7 @@ async fn summary_chunks_are_sized_by_the_calibrated_estimate() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn summarizer_context_overflow_fails_without_reentering_compaction() {
     let model = counting_fail_model(
         r#"Claude Messages HTTP 400 Bad Request (request-id -) body={"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 1001685 tokens > 1000000 maximum"}}"#,
@@ -1977,7 +1977,7 @@ async fn summarizer_context_overflow_fails_without_reentering_compaction() {
     let calls = model.clone();
     let compactor = ProviderReductionEngine::new(Arc::new(model), gate_test_loop_config());
 
-    let error = tokio::time::timeout(
+    let error = nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         compactor.reduce(
             summary_worthy_messages(),
@@ -2021,7 +2021,7 @@ fn overflowing_checkpoint_model(overflows: usize) -> ScriptedProvider {
     })
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn overflowing_summary_chunk_is_halved_and_retried() {
     let model = overflowing_checkpoint_model(1);
     let compactor = ProviderReductionEngine::new(Arc::new(model.clone()), gate_test_loop_config());
@@ -2054,7 +2054,7 @@ async fn overflowing_summary_chunk_is_halved_and_retried() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn summary_overflow_ends_once_no_smaller_chunk_exists() {
     let model = overflowing_checkpoint_model(usize::MAX);
     let compactor = ProviderReductionEngine::new(Arc::new(model.clone()), gate_test_loop_config());
@@ -2100,7 +2100,7 @@ fn claude_summary_config() -> gents_loop::loop_stream::LoopConfig {
     config
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn claude_guided_summary_retries_once_then_falls_back_with_the_same_system_prefix() {
     let model = scripted_summary_model(vec![
         malformed_summary_turn(),
@@ -2284,7 +2284,7 @@ fn mixed_turn_messages() -> Vec<Message> {
 /// from `retention_target`, the reduced request (fixed layers, checkpoint and
 /// retained tail) lands within four fifths of the budget, provided the latest
 /// turn fits the target and the checkpoint stays within its reserve.
-#[tokio::test]
+#[nuclei::test]
 async fn reduced_request_lands_within_the_recovery_band() {
     let counter = gate_test_loop_config().provider_input_counter;
     let fixed_raw = 1_000;

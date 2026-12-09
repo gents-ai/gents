@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use gents_store::subscription_source::UpdateSubscriptionSource;
 
@@ -38,7 +38,9 @@ pub(crate) struct CallbackEngine {
     node: Arc<EmbeddedNode>,
     node_did: String,
     snapshots: Option<
-        tokio::sync::watch::Receiver<Arc<crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot>>,
+        nuclei::sync::watch::Receiver<
+            Arc<crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
+        >,
     >,
     ceiling: Option<PathBuf>,
     plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
@@ -68,10 +70,10 @@ pub(crate) struct CallbackEngine {
     non_retryable_failed: RapidHashSet<(String, i64, String)>,
     recovery_has_open_work: bool,
     next_retry_at: Option<chrono::DateTime<chrono::Utc>>,
-    rescan_tick: tokio::time::Interval,
+    rescan_tick: nuclei::time::Interval,
     cancel: CancellationToken,
     workers: Option<workers::CallbackWorkers>,
-    slot_freed: Option<tokio::sync::watch::Receiver<u64>>,
+    slot_freed: Option<nuclei::sync::watch::Receiver<u64>>,
 }
 
 impl CallbackEngine {
@@ -193,7 +195,7 @@ pub async fn run_callback_engine(
     node_did: String,
     ceiling: Option<PathBuf>,
     plugins: Arc<gents_toolcalls::plugin::executor::PluginExecutor>,
-    snapshots: tokio::sync::watch::Receiver<
+    snapshots: nuclei::sync::watch::Receiver<
         Arc<crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
     >,
     cancel: CancellationToken,
@@ -201,7 +203,9 @@ pub async fn run_callback_engine(
     let mut engine = CallbackEngine::new(node, node_did.clone(), ceiling.clone(), cancel.clone());
     engine.snapshots = Some(snapshots);
     engine.plugins = plugins;
-    let workers = workers::CallbackWorkers::new(workers::PLUGIN_CALLBACK_CONCURRENCY, cancel);
+    let edge = gents_store::edge_runtime::node_edge(&engine.node)
+        .ok_or_else(|| anyhow::anyhow!("callback engine node has no Edge runtime attached"))?;
+    let workers = workers::CallbackWorkers::on(&edge, workers::PLUGIN_CALLBACK_CONCURRENCY, cancel);
     engine.slot_freed = Some(workers.subscribe_slot_freed());
     engine.workers = Some(workers);
     engine.ensure_lifecycle_subscription();
@@ -241,7 +245,7 @@ pub async fn run_callback_engine(
             let slot_freed = &mut engine.slot_freed;
             let source_sub = &mut engine.subscription;
             let rescan_tick = &mut engine.rescan_tick;
-            tokio::select! {
+            nuclei::select! {
                 biased;
                 _ = cancel.cancelled() => EngineWake::Cancelled,
                 changed = async {
@@ -268,7 +272,7 @@ pub async fn run_callback_engine(
                         None => std::future::pending().await,
                     }
                 }, if workers_saturated => EngineWake::WorkerSlotFreed(changed.is_ok()),
-                _ = tokio::time::sleep(retry_delay.unwrap_or_default()), if retry_delay.is_some() => {
+                _ = nuclei::time::sleep(retry_delay.unwrap_or_default()), if retry_delay.is_some() => {
                     EngineWake::RetryDue
                 }
                 _ = rescan_tick.tick() => EngineWake::FallbackTick,
@@ -365,7 +369,7 @@ pub async fn test_node_builder(name: &str) -> gents_store::test_support::TestSto
 
 #[cfg(test)]
 pub(crate) fn test_snapshot(
-) -> tokio::sync::watch::Receiver<Arc<crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot>> {
+) -> nuclei::sync::watch::Receiver<Arc<crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot>> {
     let agent =
         gents_store::test_support::fixture_agent(gents_store::test_support::FIXTURE_AGENT_NONCE);
     let mut unavailable_agents = rapidhash::RapidHashMap::default();
@@ -393,7 +397,7 @@ pub(crate) fn test_snapshot(
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
     });
-    tokio::sync::watch::channel(snapshot).1
+    nuclei::sync::watch::channel(snapshot).1
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

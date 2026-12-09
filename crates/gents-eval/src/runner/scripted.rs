@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use nuclei::sync::CancellationToken;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio_util::sync::CancellationToken;
 
 use crate::runner::executor::{
     Capture, CaptureResult, Isolation, StageEvidence, TrialEvidence, TrialExecutor, TrialLocator,

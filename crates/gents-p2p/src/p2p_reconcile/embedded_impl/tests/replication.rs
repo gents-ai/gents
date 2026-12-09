@@ -25,7 +25,7 @@ async fn document_permission(
     Ok(observed.held[0])
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() -> anyhow::Result<()>
 {
     use anyhow::Context;
@@ -272,7 +272,7 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         }],
     )
     .await?;
-    tokio::time::timeout(Duration::from_secs(20), arrivals.recv())
+    nuclei::time::timeout(Duration::from_secs(20), arrivals.recv())
         .await?
         .context("replicated enrollment notification closed")?;
     assert_eq!(
@@ -404,7 +404,7 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         }],
     )
     .await?;
-    tokio::time::timeout(Duration::from_secs(20), arrivals.recv())
+    nuclei::time::timeout(Duration::from_secs(20), arrivals.recv())
         .await?
         .context("replicated ungranted enrollment notification closed")?;
     assert_eq!(
@@ -621,7 +621,7 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         }],
     )
     .await?;
-    tokio::time::timeout(Duration::from_secs(20), decisions.recv())
+    nuclei::time::timeout(Duration::from_secs(20), decisions.recv())
         .await?
         .context("decision subscription closed")?;
     drop(decisions);
@@ -727,7 +727,7 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         }],
     )
     .await?;
-    tokio::time::timeout(Duration::from_secs(20), public_arrivals.recv())
+    nuclei::time::timeout(Duration::from_secs(20), public_arrivals.recv())
         .await?
         .context("replicated public registry notification closed")?;
     http(admin_address, &candidate)?
@@ -1029,7 +1029,7 @@ fn adapter_preserves_conjunctive_filters_as_conditions() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn collection_name_resolution_accepts_names_and_ids() {
     let test = test_node().await;
     let definition = test
@@ -1058,7 +1058,7 @@ async fn collection_name_resolution_accepts_names_and_ids() {
 /// Every builtin template's filter fields must be `@immutable` in the
 /// target collection's schema, or `add_replicator` rejects the install at
 /// pairing time.
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_all_builtin_template_filters_pass_replicator_validation() {
     let local_test = runtime_test_node().await;
     let remote_test = runtime_test_node().await;
@@ -1179,7 +1179,7 @@ async fn embedded_all_builtin_template_filters_pass_replicator_validation() {
     remote.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_p2p_refuses_runtime_local_and_app_collections_before_transport() {
     let sender_test = runtime_test_node().await;
     let receiver_test = runtime_test_node().await;

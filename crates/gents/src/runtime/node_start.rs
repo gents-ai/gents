@@ -37,13 +37,15 @@ pub async fn installed_plugins(
     plugin_home: &Path,
 ) -> Result<(Vec<gents_store::local::ProjectedPlugin>, StoreGuard)> {
     let plugin_home = plugin_home.to_owned();
-    let (plugins, guard) = tokio::task::spawn_blocking(move || {
+    let (plugins, guard) = nuclei::task::spawn_blocking(move || {
         bootstrap_store(&plugin_home)?;
         let guard = try_lock_store_shared(&plugin_home)?;
         let plugins = list_records(&plugin_home).map_err(PublishedPluginReadError::Read)?;
         Ok::<_, PublishedPluginReadError>((plugins, guard))
     })
-    .await?
+    .join()
+    .await
+    .map_err(|error| BackendProtectionError::Join(error.to_string()))?
     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
     Ok((projected_plugins(&plugins), guard))
 }
@@ -62,8 +64,10 @@ pub async fn start_node_under_plugin_store(
     guard: &StoreGuard,
 ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
     let plugin_home = guard.home().to_owned();
-    let plugins = tokio::task::spawn_blocking(move || list_records(&plugin_home))
-        .await?
+    let plugins = nuclei::task::spawn_blocking(move || list_records(&plugin_home))
+        .join()
+        .await
+        .map_err(|error| BackendProtectionError::Join(error.to_string()))?
         .map_err(|error| {
             BackendProtectionError::Schema(PublishedPluginReadError::Read(error).into())
         })?;

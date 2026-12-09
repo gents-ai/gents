@@ -5,10 +5,10 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use tokio::io::AsyncWriteExt;
+use nuclei::io::AsyncWriteExt;
 #[cfg(windows)]
-use tokio::process::Command;
-use tokio_util::sync::CancellationToken;
+use nuclei::process::Command;
+use nuclei::sync::CancellationToken;
 
 use gents_loop::live_output::LiveToolOutputWriter;
 
@@ -107,9 +107,10 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
     if !request.stdin.is_empty() {
         if let Some(mut stdin) = child.inner.stdin.take() {
             let input = request.stdin;
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let _ = stdin.write_all(&input).await;
-            });
+            })
+            .detach();
         }
     }
 
@@ -134,19 +135,18 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
     );
 
     let mut wait = Box::pin(child.inner.wait());
-    let deadline = sleep_until_deadline(request.deadline_at);
-    tokio::pin!(deadline);
+    let mut deadline = std::pin::pin!(sleep_until_deadline(request.deadline_at));
 
-    let outcome_kind = tokio::select! {
+    let outcome_kind = nuclei::select! {
         biased;
         _ = request.cancellation_token.cancelled() => OutcomeKind::Cancelled,
-        _ = &mut deadline => OutcomeKind::TimedOut,
+        _ = deadline.as_mut() => OutcomeKind::TimedOut,
         status = &mut wait => {
             match status {
                 Ok(status) => {
                     drop(wait);
                     child.mark_finished(true);
-                    let (stdout, stderr) = tokio::join!(
+                    let (stdout, stderr) = nuclei::join!(
                         join_capture_after_child_exit(stdout_task),
                         join_capture_after_child_exit(stderr_task),
                     );
@@ -165,7 +165,7 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
                     // for the existing stop owner instead of signalling a possibly reused group.
                     child.mark_finished(true);
                     super::ownership::record_unconfirmed_spawn_failure(recorder.as_ref());
-                    let _ = tokio::join!(
+                    let _ = nuclei::join!(
                         join_capture_after_child_exit(stdout_task),
                         join_capture_after_child_exit(stderr_task),
                     );
@@ -190,7 +190,7 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
             super::ownership::record_confirmed_exit(recorder.as_ref());
         }
     }
-    let (stdout, stderr) = tokio::join!(
+    let (stdout, stderr) = nuclei::join!(
         join_capture_after_child_exit(stdout_task),
         join_capture_after_child_exit(stderr_task),
     );
@@ -297,9 +297,10 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
     if !request.stdin.is_empty() {
         if let Some(mut stdin) = child.child_mut().stdin.take() {
             let input = request.stdin;
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let _ = stdin.write_all(&input).await;
-            });
+            })
+            .detach();
         }
     }
 
@@ -326,9 +327,9 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
     let job = child.job();
     let mut wait = Box::pin(child.child_mut().wait());
     let deadline = sleep_until_deadline(request.deadline_at);
-    tokio::pin!(deadline);
+    std::pin::pin!(deadline);
 
-    let outcome_kind = tokio::select! {
+    let outcome_kind = nuclei::select! {
         biased;
         _ = request.cancellation_token.cancelled() => OutcomeKind::Cancelled,
         _ = &mut deadline => OutcomeKind::TimedOut,
@@ -337,7 +338,7 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
                 Ok(status) => {
                     drop(wait);
                     child.mark_finished(true);
-                    let (stdout, stderr) = tokio::join!(
+                    let (stdout, stderr) = nuclei::join!(
                         join_capture_after_child_exit(stdout_task),
                         join_capture_after_child_exit(stderr_task),
                     );
@@ -364,7 +365,7 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
                     } else {
                         super::ownership::record_unconfirmed_spawn_failure(recorder.as_ref());
                     }
-                    let _ = tokio::join!(
+                    let _ = nuclei::join!(
                         join_capture_after_child_exit(stdout_task),
                         join_capture_after_child_exit(stderr_task),
                     );
@@ -395,7 +396,7 @@ pub async fn run_managed_exec(request: ManagedExecRequest) -> ManagedExecOutcome
             );
         }
     }
-    let (stdout, stderr) = tokio::join!(
+    let (stdout, stderr) = nuclei::join!(
         join_capture_after_child_exit(stdout_task),
         join_capture_after_child_exit(stderr_task),
     );
@@ -447,9 +448,9 @@ pub struct ManagedProcess {
     child: ManagedChild,
     #[cfg(windows)]
     child: ManagedChildJob,
-    pub stdin: Option<tokio::process::ChildStdin>,
-    pub stdout: Option<tokio::process::ChildStdout>,
-    pub stderr: Option<tokio::process::ChildStderr>,
+    pub stdin: Option<nuclei::process::ChildStdin>,
+    pub stdout: Option<nuclei::process::ChildStdout>,
+    pub stderr: Option<nuclei::process::ChildStderr>,
     _guard: Option<ActiveExecGuard>,
 }
 
@@ -606,5 +607,5 @@ async fn sleep_until_deadline(deadline_at: Option<DateTime<Utc>>) {
         return;
     }
     let duration = (deadline_at - now).to_std().unwrap_or(Duration::ZERO);
-    tokio::time::sleep(duration).await;
+    nuclei::time::sleep(duration).await;
 }

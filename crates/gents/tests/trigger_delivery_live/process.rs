@@ -1,9 +1,9 @@
 use super::*;
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::net::{TcpListener, TcpStream};
+use nuclei::process::{Child, Command};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::process::{Child, Command};
 
 const CHILD_PHASE: &str = "GENTS_DELIVERY_CHILD_PHASE";
 const CHILD_ARTIFACTS: &str = "GENTS_DELIVERY_CHILD_ARTIFACTS";
@@ -16,7 +16,7 @@ struct ChildGuard {
 
 async fn spawn_child(artifacts: &Path, phase: &str) -> Result<ChildGuard> {
     let path = artifacts.join(format!("{phase}.log"));
-    let output = tokio::task::spawn_blocking(move || std::fs::File::create(path)).await??;
+    let output = nuclei::task::spawn_blocking(move || std::fs::File::create(path)).await?;
     let ready = TcpListener::bind(("127.0.0.1", 0)).await?;
     let child = Command::new(std::env::current_exe()?)
         .args([
@@ -36,11 +36,11 @@ async fn spawn_child(artifacts: &Path, phase: &str) -> Result<ChildGuard> {
 }
 
 async fn wait_ready(child: &mut ChildGuard, artifacts: &Path, phase: &str) -> Result<()> {
-    let mut stream = tokio::time::timeout(Duration::from_secs(1800), async {
-        tokio::select! {
+    let mut stream = nuclei::time::timeout(Duration::from_secs(1800), async {
+        nuclei::select! {
             accepted = child.ready.accept() => Ok::<_, anyhow::Error>(accepted?.0),
             status = child.child.wait() => {
-                let log = tokio::fs::read_to_string(artifacts.join(format!("{phase}.log"))).await?;
+                let log = nuclei::fs::read_to_string(artifacts.join(format!("{phase}.log"))).await?;
                 anyhow::bail!("child {phase} exited before readiness ({}): {log}", status?);
             }
         }
@@ -48,7 +48,7 @@ async fn wait_ready(child: &mut ChildGuard, artifacts: &Path, phase: &str) -> Re
     .await
     .context("child readiness deadline")??;
     let mut marker = [0];
-    tokio::time::timeout(
+    nuclei::time::timeout(
         gents_store::test_support::STALL_CEILING,
         stream.read_exact(&mut marker),
     )
@@ -59,7 +59,7 @@ async fn wait_ready(child: &mut ChildGuard, artifacts: &Path, phase: &str) -> Re
 }
 
 async fn ready(artifacts: &Path, phase: &str) -> Result<()> {
-    tokio::fs::write(
+    nuclei::fs::write(
         artifacts.join(format!("{phase}.ready")),
         std::process::id().to_string(),
     )
@@ -98,7 +98,7 @@ async fn evidence(access: &ConfigAccess, owner: &str) -> Result<Value> {
 }
 
 async fn wait_deliveries(access: &ConfigAccess, owner: &str, labels: &[&str]) -> Result<Value> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(1800);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(1800);
     let mut changes = DeliveryChanges::new(access).await;
     let state = loop {
         let state = evidence(access, owner).await?;
@@ -128,7 +128,7 @@ async fn wait_deliveries(access: &ConfigAccess, owner: &str, labels: &[&str]) ->
             break state;
         }
         ensure!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "process recovery did not converge: {state}"
         );
         changes
@@ -201,15 +201,15 @@ fn retained_keys(state: &Value) -> Result<BTreeMap<String, String>> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "uses both local targets; set GENTS_LIVE_TARGET and GENTS_DELIVERY_SOURCE_SHA"]
 async fn real_process_crashes_recover_disabled_and_offline_arrivals_exactly_once() -> Result<()> {
-    let artifacts = tokio::task::spawn_blocking(|| artifact_directory("process")).await??;
+    let artifacts = nuclei::task::spawn_blocking(|| artifact_directory("process")).await?;
     let mut killed = Vec::new();
     for phase in ["seed", "recover"] {
         let mut child = spawn_child(&artifacts, phase).await?;
         wait_ready(&mut child, &artifacts, phase).await?;
-        killed.push(child.child.id().context("crash child has a PID")?);
+        killed.push(child.child.id());
         child.child.kill().await?;
         let status = child.child.wait().await?;
         ensure!(
@@ -220,17 +220,17 @@ async fn real_process_crashes_recover_disabled_and_offline_arrivals_exactly_once
     for phase in ["offline", "audit"] {
         let mut child = spawn_child(&artifacts, phase).await?;
         wait_ready(&mut child, &artifacts, phase).await?;
-        let status = tokio::time::timeout(Duration::from_secs(120), child.child.wait())
+        let status = nuclei::time::timeout(Duration::from_secs(120), child.child.wait())
             .await
             .with_context(|| format!("restart child {phase} did not exit"))??;
         ensure!(
             status.success(),
             "restart child {phase} failed: {}",
-            tokio::fs::read_to_string(artifacts.join(format!("{phase}.log"))).await?
+            nuclei::fs::read_to_string(artifacts.join(format!("{phase}.log"))).await?
         );
     }
     let final_state: Value =
-        serde_json::from_slice(&tokio::fs::read(artifacts.join("audit.evidence.json")).await?)?;
+        serde_json::from_slice(&nuclei::fs::read(artifacts.join("audit.evidence.json")).await?)?;
     ensure!(
         final_state["outcomes"]
             .as_array()
@@ -239,7 +239,7 @@ async fn real_process_crashes_recover_disabled_and_offline_arrivals_exactly_once
             == 4,
         "final recovery outcome count"
     );
-    tokio::fs::write(
+    nuclei::fs::write(
         artifacts.join("process.evidence.json"),
         serde_json::to_vec_pretty(&json!({
             "killed_owned_pids":killed, "crash_boundaries":["disabled_unadmitted", "terminal_committed"],
@@ -249,7 +249,7 @@ async fn real_process_crashes_recover_disabled_and_offline_arrivals_exactly_once
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 #[ignore = "internal subprocess entry; launched by the process qualification"]
 async fn delivery_crash_child() -> Result<()> {
     let phase = std::env::var(CHILD_PHASE)
@@ -293,7 +293,7 @@ async fn delivery_crash_child() -> Result<()> {
             state["fires"].as_array().unwrap().is_empty(),
             "disabled trigger admitted work"
         );
-        tokio::fs::write(
+        nuclei::fs::write(
             artifacts.join("seed.evidence.json"),
             serde_json::to_vec_pretty(&state)?,
         )
@@ -311,7 +311,7 @@ async fn delivery_crash_child() -> Result<()> {
         assignment(&access, "live-2").await?;
         let state =
             wait_deliveries(&access, &owner, &["disabled-0", "disabled-1", "live-2"]).await?;
-        tokio::fs::write(
+        nuclei::fs::write(
             artifacts.join("recover.evidence.json"),
             serde_json::to_vec_pretty(&state)?,
         )
@@ -330,7 +330,7 @@ async fn delivery_crash_child() -> Result<()> {
         )
         .await?;
         let prior: Value = serde_json::from_slice(
-            &tokio::fs::read(artifacts.join("recover.evidence.json")).await?,
+            &nuclei::fs::read(artifacts.join("recover.evidence.json")).await?,
         )?;
         ensure!(
             state["owner_did"] == prior["owner_did"],
@@ -350,7 +350,7 @@ async fn delivery_crash_child() -> Result<()> {
                 "recovered request lacks real provider answer: {request}"
             );
         }
-        tokio::fs::write(
+        nuclei::fs::write(
             artifacts.join(format!("{phase}.evidence.json")),
             serde_json::to_vec_pretty(&state)?,
         )

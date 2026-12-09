@@ -81,7 +81,7 @@ impl InferenceObservationRegistry {
     pub fn received_text_chunks(
         &self,
         key: &InferenceKey,
-    ) -> Option<tokio::sync::watch::Receiver<usize>> {
+    ) -> Option<nuclei::sync::watch::Receiver<usize>> {
         let entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
         match entries.get(key)?.observation.as_ref()? {
             ProviderObservation::Attempt {

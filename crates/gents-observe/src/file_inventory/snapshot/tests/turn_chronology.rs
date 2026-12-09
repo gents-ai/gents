@@ -11,7 +11,7 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
     publish_accepted_on_claimed_request, AcceptedFixtureCall,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn queued_and_retried_turns_preserve_canonical_file_order_across_restart() {
     for case in gents_lean_vocab::families::file_inventory_contracts_turn_chronology::cases() {
         let queued = check_turn_chronology(false).await;
@@ -277,6 +277,6 @@ async fn check_turn_chronology(retry: bool) -> Option<Vec<u64>> {
     assert_eq!(observed_resource_order(&restored, &expected), observed);
     reopened.node.shutdown().await.expect("node shutdown");
     drop(reopened);
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
     observed
 }

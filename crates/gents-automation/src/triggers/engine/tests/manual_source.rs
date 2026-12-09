@@ -36,7 +36,7 @@ fn snapshot_with_active_task(task: ResolvedTask) -> Arc<ActiveRuntimeSnapshot> {
     Arc::new(resolved.activate(1, RapidHashMap::new()))
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn production_materializer_persists_event_source_document_lineage() {
     let (db, _user, client, behavior) = signed_materializer_agent("event-source-lineage").await;
     let node = db.node.clone();
@@ -123,7 +123,7 @@ async fn production_materializer_persists_event_source_document_lineage() {
     verifier.verify_fresh(&queued, &agent_did).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn production_event_fire_into_a_paired_client_session_adopts_its_requester() {
     use gents_store::identity::NodeIdentity;
     let (db, _user, client, behavior) =
@@ -285,7 +285,7 @@ async fn production_event_fire_into_a_paired_client_session_adopts_its_requester
     .expect("the fire resumes the paired client's session");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn production_schedule_materialization_passes_final_exact_config_admission() {
     let (db, _user, client, behavior) = signed_materializer_agent("schedule-exact-config").await;
     let node = db.node.clone();
@@ -348,7 +348,7 @@ async fn production_schedule_materialization_passes_final_exact_config_admission
     verifier.verify_fresh(&queued, &agent_did).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn production_materializer_rejects_incoherent_source_document_lineage() {
     let node_db = gents_store::test_support::TestStore::start(
         "production-materializer-rejects-incohere",
@@ -407,7 +407,7 @@ async fn production_materializer_rejects_incoherent_source_document_lineage() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn production_materializer_rejects_manual_lineage_with_trigger_id() {
     let node_db = gents_store::test_support::TestStore::start(
         "production-materializer-rejects-manual-l",
@@ -441,7 +441,7 @@ async fn production_materializer_rejects_manual_lineage_with_trigger_id() {
     assert!(err.to_string().contains("must not carry trigger_id"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_manual_intent_renders_with_args_and_materializes() {
     let task = resolved_task_for_test(
         "greet-user",
@@ -495,7 +495,7 @@ async fn dispatch_manual_intent_renders_with_args_and_materializes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dispatch_rejects_manual_intent_with_trigger_id() {
     let task = resolved_task_for_test("greet-user", &spy_test_agent().agent_did, "hello");
     let snapshot = snapshot_with_active_task(task.clone());

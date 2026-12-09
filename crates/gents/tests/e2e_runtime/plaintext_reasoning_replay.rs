@@ -12,7 +12,7 @@ const BACKEND: &str = "vllm-plaintext-replay";
 const FIRST: &str = "first reasoning fragment";
 const SECOND: &str = "second reasoning fragment";
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn opted_in_vllm_replays_plaintext_for_tool_continuations_in_one_request() {
     let marker = "scripted tool continuations";
     let next_marker = "next authored request";

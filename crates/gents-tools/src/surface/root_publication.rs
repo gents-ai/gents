@@ -639,7 +639,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn native_workspace_root_publication_obeys_node_authority() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let user = gents_store::identity::KeyIdentity::load_or_create(

@@ -31,7 +31,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn startup_binds_an_agent_authored_workspace_request() {
     let db = trial_store("workspace-binding-recovery").await;
     let target = live_target().await;
@@ -41,7 +41,7 @@ async fn startup_binds_an_agent_authored_workspace_request() {
 
     let fixture = tempfile::tempdir().unwrap();
     let path = fixture.path().to_owned();
-    let (repo, revision) = tokio::task::spawn_blocking(move || {
+    let (repo, revision) = nuclei::task::spawn_blocking(move || {
         let repo = std::fs::canonicalize(path).unwrap().join("repo");
         std::fs::create_dir(&repo).unwrap();
         gents_session::workspace::init_test_repo(&repo, &["-b", "main"]);
@@ -51,8 +51,7 @@ async fn startup_binds_an_agent_authored_workspace_request() {
         let revision = git(&repo, &["rev-parse", "HEAD"]);
         (repo, revision)
     })
-    .await
-    .unwrap();
+    .await;
 
     crate::support::fixtures::configure_agent_tools_as(
         &actors.fixture.access,

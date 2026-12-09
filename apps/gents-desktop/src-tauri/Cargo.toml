@@ -38,7 +38,10 @@ gents-desktop-bridge = { workspace = true }
 gents-desktop-core.workspace = true
 gents-server = { package = "gents-cli", path = "../../../crates/gents-cli", default-features = false }
 gents-protocol = { path = "../../../crates/gents-protocol" }
-reqwest.workspace = true
+edge.workspace = true
+net.workspace = true
+nuclei.workspace = true
+url.workspace = true
 rapidhash = { workspace = true }
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-opener = "2"
@@ -71,7 +74,7 @@ gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
 gents = { path = "../../../crates/gents", features = ["test-fixtures", "typescript"] }
-axum = "0.8"
+axum.workspace = true
 gents-lean-vocab.workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
@@ -86,15 +89,13 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSValue", "NSError", "NSObject"] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
-nuclei = { version = "0.5.6", default-features = false }
+nuclei.workspace = true
 workers.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android has no system OpenSSL for native-tls (reached through vera's
-# light client), so it builds its own; keep reqwest on that native-tls backend
-# because this app does not package rustls-platform-verifier's Android JNI layer.
+# light client), so it builds its own.
 openssl = { version = "0.10", features = ["vendored"] }
-reqwest = { workspace = true, features = ["native-tls-no-alpn"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }

@@ -46,6 +46,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-protocol/src/database_error.rs", &["is_storage_full"]),
     ("crates/gents-protocol/src/error_chain.rs", &["exactly"]),
     ("crates/gents-protocol/src/graphql/transport.rs", &["graphql_error_is_retryable"]),
+    ("crates/gents-protocol/src/mcp.rs", &["McpAuthRefusal::in_chain"]),
     ("crates/gents-protocol/src/operations/install_repair.rs", &["IncompatibleStore::of"]),
     ("crates/gents-protocol/src/output.rs", &["ReconstructionError::in_chain"]),
     ("crates/gents-protocol/src/output/recovery.rs", &["RecoveryPlanError::in_chain"]),
@@ -83,7 +84,6 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-tools/src/guided_failure.rs", &["GuidedFailure::or_call"]),
     ("crates/gents-tools/src/memory/mod.rs", &["MemoryError::from"]),
     ("crates/gents-tools/src/surface/root_admission.rs", &["tool_root_refusal"]),
-    ("crates/gents-tools/src/mcp/pool/auth_refusal.rs", &["auth_refusal_of"]),
     ("crates/gents/src/eval/documents.rs", &["already_completed", "already_invalidated", "feedback_off_train"]),
     ("crates/gents/src/runtime/agent/daemon.rs", &["ShutdownDrainFailure::occurs_in"]),
 ];
@@ -111,6 +111,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-loop/src/tool.rs", &["schema_args_error"]),
     ("crates/gents-loop/src/tool_call_lifecycle/runtime.rs", &["classify_error_text"]),
     ("crates/gents-observe/src/observe/trace_export.rs", &["looks_like_deadline_or_inference_failure"]),
+    ("crates/gents-pack/src/plugin/http_calls.rs", &["InternalAddress::in_chain"]),
     ("crates/gents-pack/src/plugin/store.rs", &["is_not_found"]),
     ("crates/gents-protocol/src/database_error.rs", &["is_node_access_refusal_message"]),
     ("crates/gents-protocol/src/graphql/response.rs", &["is_collection_missing_error_message"]),
@@ -125,7 +126,6 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-tools/src/builtin/schema_help/mod.rs", &["sdl_help_call"]),
     ("crates/gents-tools/src/builtin/self_config/command/patch.rs", &["serde_found_string"]),
     ("crates/gents-tools/src/mcp/health.rs", &["classify_last_error"]),
-    ("crates/gents-tools/src/mcp/pool/auth_refusal.rs", &["classify"]),
 ];
 
 const EXTERNAL_PREMISE: &str = "External premise:";

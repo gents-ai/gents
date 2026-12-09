@@ -3,7 +3,7 @@ use std::io::SeekFrom;
 use std::path::Path;
 
 use gents_protocol::operations::install_repair::IncompatibleStoreKind;
-use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
+use nuclei::io::{AsyncReadExt as _, AsyncSeekExt as _};
 
 use crate::native_service::{runtime_error_log, ServiceExit, ServiceRefusal};
 
@@ -23,7 +23,7 @@ pub async fn read_last_error(user_home: &Path, legacy: Option<&Path>) -> Option<
 }
 
 async fn read_tail(path: &Path) -> Option<String> {
-    let mut file = tokio::fs::File::open(path).await.ok()?;
+    let mut file = nuclei::fs::File::open(path).await.ok()?;
     let length = file.metadata().await.ok()?.len();
     file.seek(SeekFrom::Start(length.saturating_sub(LOG_TAIL_BYTES)))
         .await

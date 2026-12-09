@@ -2,7 +2,7 @@ use super::SessionGoals;
 use crate::goal::operator_resume_test_support::Fixture;
 use gents_session::session::message::{SessionGoal, SessionMessageGoals};
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_session_goal_is_the_canonical_goal() {
     let f = Fixture::new(&serde_json::json!({"status":"active","sequence":0,
         "last_continued_from":null,"latest_request":10,"children":[],

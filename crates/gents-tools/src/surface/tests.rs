@@ -82,7 +82,7 @@ fn empty_mcp_tool_selection_explains_why_no_tools_are_attached() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn presented_mcp_tool_names_match_the_attached_tools() {
     use gents_documents::{RemoteServiceTools, RemoteToolStyle, RemoteTools};
 
@@ -424,7 +424,7 @@ fn selection_mcp_service_allowlist_is_deduped() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn required_mcp_service_needs_agent_scoped_measured_availability() {
     let (db, _runtime) = crate::mcp::meta::tests::test_node().await;
     let node = db.node.clone();
@@ -634,7 +634,7 @@ fn defra_query_tool_gated_by_selection() {
     assert!(!disabled.tool_names().contains(&"db".to_string()));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn context_budget_tool_gated_by_selection() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -683,7 +683,7 @@ async fn context_budget_tool_gated_by_selection() {
     assert!(!built.iter().any(|tool| tool.name() == "context_budget"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn write_tools_register_under_declared_names() {
     use gents_documents::{WriteToolDecl, WriteToolField};
 
@@ -726,7 +726,7 @@ async fn write_tools_register_under_declared_names() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn write_tool_whose_count_field_resolves_no_schema_is_refused_at_registration() {
     use gents_documents::{
         WriteToolDecl, WriteToolField, WriteToolOutputObligation, WriteToolOutputObligationScope,
@@ -818,7 +818,7 @@ fn plugin_only_bindings_are_captured_for_trigger_execution() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -855,7 +855,7 @@ async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
     assert!(!without_grant.source_fill_fields().contains("requester_did"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn query_tool_is_advertised_and_registered() {
     use gents_documents::{QueryToolDecl, WriteToolField, WriteToolFieldFill};
 
@@ -1321,7 +1321,7 @@ async fn publish_test_root(
     (access, doc)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_construction_rechecks_current_workspace_root_policy() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -1395,7 +1395,7 @@ async fn tool_construction_rechecks_current_workspace_root_policy() {
 /// not "tool surface is unavailable" — with the grant that fixes it, including
 /// this node's `--home`, since a grant applied to another node's home leaves
 /// this one exactly as it was.
-#[tokio::test]
+#[nuclei::test]
 async fn tool_construction_without_the_root_reader_names_the_grant_that_fixes_it() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -1503,7 +1503,7 @@ async fn tool_construction_without_the_root_reader_names_the_grant_that_fixes_it
 
 /// A grant on the root admits the same Tools the refusal came from, so the
 /// named fix is the one that works.
-#[tokio::test]
+#[nuclei::test]
 async fn granting_the_named_reader_admits_the_same_tools() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -1559,7 +1559,7 @@ async fn granting_the_named_reader_admits_the_same_tools() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn normal_load_rejects_active_blank_root_under_explicit_policy_without_ceiling() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -2091,7 +2091,7 @@ fn flat_presentation_explanation_matches_selected_names_and_ceiling() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn configured_command_output_caps_bound_bash_and_cli_results() {
     let root = temp_root("gents-command-output-cap");
     let ceiling = ToolCeiling::readwrite(root)
@@ -2324,7 +2324,7 @@ fn unconfigured_tool_timeouts_keep_host_defaults() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bash_schema_advertises_the_configured_background_lifetime() {
     let root = temp_root("gents-background-lifetime-schema");
     let ceiling = ToolCeiling::readwrite(root);
@@ -2357,7 +2357,7 @@ async fn bash_schema_advertises_the_configured_background_lifetime() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configured_file_limits_reach_file_tools_as_default_and_maximum() {
     let root = temp_root("gents-file-limits");
     std::fs::write(root.join("big.txt"), "y".repeat(100)).unwrap();
@@ -2515,7 +2515,7 @@ fn provider_limits_is_available_under_an_agent_self_config_grant() {
 /// `build_tools` copies the runtime's home onto the guard before it validates,
 /// so the refusal the operator reads carries this node's `--home` — the fact a
 /// grant run against another node's home gets wrong.
-#[tokio::test]
+#[nuclei::test]
 async fn build_tools_passes_the_nodes_home_into_the_refusal() {
     let (db, mut runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -2584,7 +2584,7 @@ async fn build_tools_passes_the_nodes_home_into_the_refusal() {
 
 /// An Agent that reads root A while its tools point at published, enabled root
 /// B, which it does not read, is denied for B — the same missing grant on B.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_reading_one_root_and_working_in_another_names_the_grant_on_b() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();
@@ -2660,7 +2660,7 @@ async fn an_agent_reading_one_root_and_working_in_another_names_the_grant_on_b()
 }
 
 /// With no home, the grant stays copy-pasteable and says what to add.
-#[tokio::test]
+#[nuclei::test]
 async fn a_refusal_without_the_home_states_the_grant_and_says_to_add_the_home() {
     let refusal = ToolRootRefusal::ReaderMissing {
         agent_did: "did:key:agent".to_owned(),
@@ -2698,7 +2698,7 @@ async fn a_refusal_without_the_home_states_the_grant_and_says_to_add_the_home() 
 /// `list` and `show` still return each root, saying the readers are unknown and
 /// why. The cause is a signer-less Local access with no client signing key, the
 /// one shape the unsigned read refuses.
-#[tokio::test]
+#[nuclei::test]
 async fn a_reader_read_the_actor_may_not_make_reports_unknown_and_still_lists() {
     use gents_protocol::operations::workspace_root::WorkspaceRootReaders;
     let (db, runtime) = selected_surface_runtime().await;
@@ -2814,7 +2814,7 @@ fn a_denied_refusal_keeps_the_generic_tool_surface_cause() {
 /// A published root nested *under* the tool root does not cover it: admission
 /// requires the tools to sit inside an allowed root, so the grant such a root
 /// would name admits nothing. Only a published root the tools sit inside does.
-#[tokio::test]
+#[nuclei::test]
 async fn a_published_root_nested_under_a_broader_tool_root_does_not_cover_it() {
     let (db, runtime) = selected_surface_runtime().await;
     let node = db.node.clone();

@@ -15,7 +15,7 @@ struct StageRecord {
 #[derive(Clone, Default)]
 struct StageRecords {
     entries: Arc<Mutex<Vec<StageRecord>>>,
-    notify: Arc<tokio::sync::Notify>,
+    notify: Arc<nuclei::sync::Notify>,
 }
 
 impl StageRecords {
@@ -26,7 +26,7 @@ impl StageRecords {
     async fn wait_for_len(&self, target: usize) {
         loop {
             let notified = self.notify.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
             if self.len() >= target {
                 return;
@@ -111,9 +111,9 @@ where
     T: Send + 'static,
 {
     let base = records.len();
-    let done = Arc::new(tokio::sync::Notify::new());
+    let done = Arc::new(nuclei::sync::Notify::new());
     let done_wait = Arc::clone(&done);
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         observe_stage(stage_name, budget, async move {
             done_wait.notified().await;
             output
@@ -122,14 +122,14 @@ where
     });
     records.wait_for_len(base + 1).await;
     for tick in 1..=ticks {
-        tokio::time::advance(STAGE_OBSERVATION_INTERVAL).await;
+        nuclei::time::advance(STAGE_OBSERVATION_INTERVAL).await;
         records.wait_for_len(base + 1 + tick).await;
     }
     done.notify_one();
-    task.await.expect("observed stage task should join")
+    task.await
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn an_outstanding_stage_names_itself_while_it_still_runs() {
     let (records, _guard) = captured();
 
@@ -159,7 +159,7 @@ async fn an_outstanding_stage_names_itself_while_it_still_runs() {
     assert_eq!(completed[0].stage, "node_close");
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn a_stage_past_its_budget_is_reported_against_that_budget() {
     let (records, _guard) = captured();
 
@@ -180,7 +180,7 @@ async fn a_stage_past_its_budget_is_reported_against_that_budget() {
 
 /// Observation never shortens a stage: the durable completion writes and the
 /// store release both require the work under them to have finished.
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn observation_leaves_the_stage_to_finish_on_its_own() {
     let (records, _guard) = captured();
 

@@ -14,7 +14,7 @@ use gents_store::test_support::TestStore;
 const CONCURRENT_WAVES: usize = 4;
 
 async fn wait_for_connected_peer(node: &EmbeddedNode) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(15);
     let mut changes = node.subscribe(&[gents::defra_node::EventName::PeerConnection]);
     loop {
         let peers = gents_p2p::node_access::operations(node)
@@ -25,7 +25,7 @@ async fn wait_for_connected_peer(node: &EmbeddedNode) {
         if !peers.is_empty() {
             return;
         }
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .expect("no connected peer before the connection deadline")
             .expect("peer connection subscription closed");
@@ -34,7 +34,7 @@ async fn wait_for_connected_peer(node: &EmbeddedNode) {
 
 async fn listen_address(node: &EmbeddedNode) -> String {
     let p2p = gents_p2p::node_access::operations(node).expect("p2p enabled");
-    let addresses = tokio::time::timeout(Duration::from_secs(10), p2p.listen_addresses())
+    let addresses = nuclei::time::timeout(Duration::from_secs(10), p2p.listen_addresses())
         .await
         .expect("P2P listen-address request timed out")
         .expect("P2P listen addresses");
@@ -85,7 +85,9 @@ impl LiveTopologyGuard {
             peer_a: Some(peer_a),
             peer_b: Some(peer_b),
             shut_down: false,
-            runtime: gents_store::drop_cleanup::DropCleanup::current(),
+            runtime: gents_store::drop_cleanup::DropCleanup::on(
+                gents_store::test_support::test_edge(),
+            ),
         }
     }
 
@@ -145,7 +147,7 @@ impl Drop for LiveTopologyGuard {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn concurrent_multiwave_single_push_worker_converges_with_live_inference() -> Result<()> {
     let target = live_target().await;
     tracing::info!(

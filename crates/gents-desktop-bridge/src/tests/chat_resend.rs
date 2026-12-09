@@ -22,7 +22,7 @@ fn resend(node_did: &str, session_id: &str, request_id: &str) -> ChatSendRequest
     }
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_resend_of_a_landed_request_confirms_before_any_new_send_check() {
     let served = served_desktop().await;
     let node = served.node_did().to_owned();
@@ -69,7 +69,7 @@ async fn a_resend_of_a_landed_request_confirms_before_any_new_send_check() {
     served.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_landed_send_refuses_changed_authored_content_under_the_same_identity() {
     let served = served_desktop().await;
     let node = served.node_did().to_owned();

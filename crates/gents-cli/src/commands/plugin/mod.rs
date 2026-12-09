@@ -109,7 +109,7 @@ async fn remove(args: PluginRemoveArgs) -> Result<()> {
     let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(&args.name);
     let home = gents_service::home_state::resolve_home_dir(args.home.as_deref());
     let guard = store::StoreWriter::Offline(home.clone())
-        .lock_until(tokio::time::Instant::now() + store::LEASE_WAIT)
+        .lock_until(nuclei::time::Instant::now() + store::LEASE_WAIT)
         .await?;
     // A pack's home record lists its plugins: release both through the pack
     // removal owner, never the plugin record alone.
@@ -261,10 +261,9 @@ pub(crate) mod testing {
 
     pub(crate) async fn hello_server() -> u16 {
         let app = axum::Router::new().route("/hello", axum::routing::get(|| async { "hello" }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        port
+        let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+        server.detach();
+        addr.port()
     }
 
     pub(crate) fn http_plugin_pack(port: u16) -> tempfile::TempDir {
@@ -345,7 +344,7 @@ mod tests {
         testing::build_plugin_afb("noop", b"fn main() { println!(\"{{}}\"); }")
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn install_list_run_remove_round_trip() {
         let afb_bytes = sample_plugin_afb();
         let afb = afterburner_cloud::Afb::from_bytes(&afb_bytes).unwrap();

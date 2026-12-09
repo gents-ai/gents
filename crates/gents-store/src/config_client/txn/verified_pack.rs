@@ -84,9 +84,12 @@ impl VerifiedPackTxn<'_, '_> {
             .ok_or(PackEvidenceError::Mismatch)?
             .to_owned();
         let scope = scope.clone();
-        let relationship =
-            tokio::task::spawn_blocking(move || verify_pack_relationship(&actor, &scope, evidence))
-                .await??;
+        let relationship = nuclei::task::spawn_blocking(move || {
+            verify_pack_relationship(&actor, &scope, evidence)
+        })
+        .join()
+        .await
+        .map_err(|error| PackEvidenceError::Join(error.to_string()))??;
         if &relationship != expected {
             return Err(PackEvidenceError::Mismatch);
         }

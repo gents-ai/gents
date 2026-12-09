@@ -33,7 +33,7 @@ fn client(
 }
 
 /// The production publisher and SDL use the executable native-policy model.
-#[tokio::test]
+#[nuclei::test]
 async fn native_mailbox_recipient_and_creator_follow_modeled_policy() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let runtime = gents_store::identity::KeyIdentity::load_or_create(
@@ -372,7 +372,7 @@ async fn native_mailbox_recipient_and_creator_follow_modeled_policy() -> anyhow:
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mailbox_sweep_uses_held_targets() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let runtime = gents_store::identity::KeyIdentity::load_or_create(

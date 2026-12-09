@@ -326,7 +326,7 @@ where
     hook.set_request_deadline_at(config.deadline).await;
     let provider_profile = config.provider_input_counter.profile();
     let deadline = config.deadline;
-    let request_token = tokio_util::sync::CancellationToken::new();
+    let request_token = nuclei::sync::CancellationToken::new();
     let identity = gents_loop::tool_call_lifecycle::runtime::ToolRequestIdentity::new(
         request.requester_did.clone(),
         Some(request.node_did.clone()),
@@ -359,7 +359,7 @@ where
         )
         .with_capture(capture_scope);
         loop {
-            let item = tokio::select! {
+            let item = nuclei::select! {
                 biased;
                 _ = ownership_lost.cancelled() => {
                     processor.validate_execution().await?;

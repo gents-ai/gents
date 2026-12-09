@@ -116,22 +116,23 @@ async fn submit_while_runtime_answers(
         ["AgentSessionGoalControl"],
     )
     .unwrap();
-    let submission = submit_prepared_session_goal_control(access, requester, command);
-    tokio::pin!(submission);
-    let doc_id = tokio::select! {
-        settled = &mut submission => {
+    let mut submission = std::pin::pin!(submit_prepared_session_goal_control(
+        access, requester, command
+    ));
+    let doc_id = nuclei::select! {
+        settled = submission.as_mut() => {
             panic!("goal control settled before the runtime observed it: {settled:?}")
         }
         doc_id = published_control(&mut changes) => doc_id,
     };
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(500), &mut submission)
+        nuclei::time::timeout(std::time::Duration::from_millis(500), submission.as_mut())
             .await
             .is_err(),
         "a saved control the runtime has not answered stays pending rather than failing"
     );
     let identity: Arc<dyn NodeIdentity> = fixture.identity.clone();
-    let (receipt, processed) = tokio::join!(submission, async {
+    let (receipt, processed) = nuclei::join!(submission, async {
         if requester.did() == fixture.user.did() {
             let ConfigAccess::Graphql(endpoint) = access else {
                 anyhow::bail!("the User submits through its client-held endpoint");
@@ -198,7 +199,7 @@ async fn assert_unchanged(fixture: &Fixture, before: &Value, objective: &str, re
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authorized_user_pauses_then_resumes_a_running_goal_through_runtime_receipts() {
     for case in gents_lean_vocab::families::goal_client_control_contracts_submission_trace::cases::<
         String,
@@ -246,7 +247,7 @@ async fn authorized_user_pauses_then_resumes_a_running_goal_through_runtime_rece
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn user_without_session_access_receives_the_modeled_refusal() {
     for case in gents_lean_vocab::families::goal_client_control_contracts_denied_submission::cases::<
         String,
@@ -260,11 +261,10 @@ async fn user_without_session_access_receives_the_modeled_refusal() {
         .await;
         let owner_access = fixture.user_access();
         let requester = Arc::new(
-            tokio::task::spawn_blocking(|| {
+            nuclei::task::spawn_blocking(|| {
                 gents_store::test_support::test_identity("goal-submission-denied-requester")
             })
-            .await
-            .unwrap(),
+            .await,
         );
         let requester_did = ::identity::Did::new(requester.did()).unwrap();
         let admin = ConfigAccess::local_as(
@@ -343,7 +343,7 @@ async fn user_without_session_access_receives_the_modeled_refusal() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cross_actor_stale_goal_rejection_is_durable_and_recoverable() {
     for case in gents_lean_vocab::families::goal_client_control_contracts_foreign_submission::cases::<
         String,

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use defra_p2p_adapter::{P2PError, P2PResult};
-use tokio::time::timeout;
+use nuclei::time::timeout;
 
 use defra_node::Node as EmbeddedNode;
 

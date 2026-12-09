@@ -66,29 +66,30 @@ async fn submit(access: &ConfigAccess, kind: &str) -> Result<()> {
 
 struct Gate {
     address: std::net::SocketAddr,
-    entered: Arc<tokio::sync::Notify>,
-    released: tokio::sync::watch::Sender<bool>,
-    listener: tokio::task::JoinHandle<()>,
+    entered: Arc<nuclei::sync::Notify>,
+    released: nuclei::sync::watch::Sender<bool>,
+    listener: nuclei::Task<()>,
 }
 
 impl Gate {
     async fn new() -> Result<Self> {
-        use tokio::io::AsyncWriteExt;
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+        use nuclei::io::AsyncWriteExt;
+        let listener = nuclei::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let address = listener.local_addr()?;
-        let entered = Arc::new(tokio::sync::Notify::new());
+        let entered = Arc::new(nuclei::sync::Notify::new());
         let notify = entered.clone();
-        let (released, receiver) = tokio::sync::watch::channel(false);
-        let listener = tokio::spawn(async move {
+        let (released, receiver) = nuclei::sync::watch::channel(false);
+        let listener = nuclei::spawn(async move {
             while let Ok((mut connection, _)) = listener.accept().await {
                 notify.notify_one();
                 let mut receiver = receiver.clone();
-                tokio::spawn(async move {
+                nuclei::spawn(async move {
                     let ready = receiver.wait_for(|released| *released).await.is_ok();
                     if ready {
                         let _ = connection.write_all(b"r").await;
                     }
-                });
+                })
+                .detach();
             }
         });
         Ok(Self {
@@ -106,9 +107,9 @@ impl Gate {
         )})
     }
 
-    async fn wait(&self, deadline: tokio::time::Instant) -> Result<()> {
-        tokio::time::timeout_at(
-            deadline.min(tokio::time::Instant::now() + Duration::from_secs(120)),
+    async fn wait(&self, deadline: nuclei::time::Instant) -> Result<()> {
+        nuclei::time::timeout_at(
+            deadline.min(nuclei::time::Instant::now() + Duration::from_secs(120)),
             self.entered.notified(),
         )
         .await
@@ -127,11 +128,11 @@ impl Drop for Gate {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 #[ignore = "uses local inference; set GENTS_LIVE_TARGET and GENTS_DELIVERY_SOURCE_SHA"]
 async fn goal_task_waits_for_claim_and_emits_only_after_model_completion() -> Result<()> {
     let lanes = delivery_lanes().await?;
-    let artifacts = tokio::task::spawn_blocking(|| artifact_directory("goal")).await??;
+    let artifacts = nuclei::task::spawn_blocking(|| artifact_directory("goal")).await?;
     let db = support::trial_store_at(&artifacts.join("home")).await;
     let identity: Arc<dyn NodeIdentity> = db.node_identity.clone();
     let owner = identity.did().to_owned();
@@ -178,7 +179,7 @@ async fn goal_task_waits_for_claim_and_emits_only_after_model_completion() -> Re
     )
     .await?;
     let result: Result<()> = async {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(1800);
+        let deadline = nuclei::time::Instant::now() + Duration::from_secs(1800);
         let mut changes = DeliveryChanges::new(&access).await;
         support::agent_requests::submit_user_request(&owner, &fixture, SESSION, INITIAL,
             &format!("Call bash once with exactly {}. After the tool returns, acknowledge briefly. Do not call goal or any other tool.", initial.arguments()),
@@ -237,13 +238,13 @@ async fn goal_task_waits_for_claim_and_emits_only_after_model_completion() -> Re
             }
             changes.recv(deadline).await?;
         };
-        tokio::fs::write(artifacts.join("goal-evidence.json"), serde_json::to_vec_pretty(&json!({
+        nuclei::fs::write(artifacts.join("goal-evidence.json"), serde_json::to_vec_pretty(&json!({
             "queued_assignment":queued,"ordinary_boundary":continuing,"queued_reply":queued_reply,"completed":complete
         }))?).await?;
         Ok(())
     }.await;
     if let Ok(state) = evidence(&access, &owner).await {
-        tokio::fs::write(
+        nuclei::fs::write(
             artifacts.join("goal-final-state.json"),
             serde_json::to_vec_pretty(&state)?,
         )

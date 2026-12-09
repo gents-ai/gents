@@ -262,7 +262,7 @@ impl Driver {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_receipt_traces_preserve_results_and_reject_erased_stale_intents() {
     for case in receipt_cases() {
         let input = &case.input;
@@ -328,7 +328,7 @@ async fn generated_goal_receipt_traces_preserve_results_and_reject_erased_stale_
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_publication_retries_pending_receipt_relationships() {
     let initial = serde_json::json!({
         "goal": {

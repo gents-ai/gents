@@ -6,10 +6,10 @@ use gents_store::node_scope::ContextCalls as _;
 /// (`Identity.NodeProvisioning.nacOwner`).
 async fn store_owner(home: &std::path::Path) -> anyhow::Result<::identity::Did> {
     let path = home.join("owner.key");
-    let owner = tokio::task::spawn_blocking(move || {
+    let owner = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(path, None)
     })
-    .await??;
+    .await?;
     Ok(::identity::Did::new(owner.did())?)
 }
 use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
@@ -21,11 +21,11 @@ async fn locked_home(
     let home = directory.path().to_owned();
     let data = home.join("data");
     let lock_data = data.clone();
-    let lock = tokio::task::spawn_blocking(move || {
+    let lock = nuclei::task::spawn_blocking(move || {
         std::fs::create_dir_all(&lock_data)?;
         Ok::<_, anyhow::Error>(home::lock_store(&home, &lock_data)?)
     })
-    .await??;
+    .await?;
     Ok((data, lock))
 }
 
@@ -92,7 +92,7 @@ async fn assert_legacy_store_untouched(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_the_fresh_store_and_its_key_can_reopen_protected_backend() -> anyhow::Result<()> {
     for case in gents_lean_vocab::families::household_fresh_backend_reopen::cases() {
         let directory = tempfile::tempdir()?;
@@ -100,14 +100,14 @@ async fn only_the_fresh_store_and_its_key_can_reopen_protected_backend() -> anyh
         let key = StoreKey::from_host(&[7; 32])?;
         let other_key = StoreKey::from_host(&[8; 32])?;
         let identity_path = directory.path().join("node.key");
-        let runtime = tokio::task::spawn_blocking(
+        let runtime = nuclei::task::spawn_blocking(
             move || -> anyhow::Result<std::sync::Arc<dyn NodeIdentity>> {
                 Ok(std::sync::Arc::new(
                     gents_store::identity::KeyIdentity::load_or_create(identity_path, None)?,
                 ))
             },
         )
-        .await??;
+        .await?;
         let did = runtime.did().to_owned();
         if case.input.binding {
             FreshBackendStore::observe(&data, &lock)
@@ -133,7 +133,7 @@ async fn only_the_fresh_store_and_its_key_can_reopen_protected_backend() -> anyh
                         gents_store::local::document_acp::DocumentAcp::Local,
                     )
                     .await?;
-                tokio::fs::copy(
+                nuclei::fs::copy(
                     witness_data.join(gents_store::local::backend_protection::PROVENANCE_MARKER),
                     data.join(gents_store::local::backend_protection::PROVENANCE_MARKER),
                 )
@@ -211,7 +211,7 @@ async fn only_the_fresh_store_and_its_key_can_reopen_protected_backend() -> anyh
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_node_reopened_with_nac_disabled_is_refused_at_startup() -> anyhow::Result<()> {
     for case in gents_lean_vocab::families::node_provisioning_runtime_nac::cases::<String>() {
         let directory = tempfile::tempdir()?;
@@ -219,21 +219,21 @@ async fn a_node_reopened_with_nac_disabled_is_refused_at_startup() -> anyhow::Re
         let data = home.join("data");
         let lock_home = home.clone();
         let lock_data = data.clone();
-        let lock = tokio::task::spawn_blocking(move || {
+        let lock = nuclei::task::spawn_blocking(move || {
             std::fs::create_dir_all(&lock_data)?;
             Ok::<_, anyhow::Error>(home::lock_store(&lock_home, &lock_data)?)
         })
-        .await??;
+        .await?;
         let key = StoreKey::from_host(&[9; 32])?;
         let identity_path = home.join("node.key");
-        let runtime = tokio::task::spawn_blocking(
+        let runtime = nuclei::task::spawn_blocking(
             move || -> anyhow::Result<std::sync::Arc<dyn NodeIdentity>> {
                 Ok(std::sync::Arc::new(
                     gents_store::identity::KeyIdentity::load_or_create(identity_path, None)?,
                 ))
             },
         )
-        .await??;
+        .await?;
         let did = runtime.did().to_owned();
         FreshBackendStore::observe(&data, &lock)
             .await?

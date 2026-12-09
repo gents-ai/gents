@@ -34,7 +34,7 @@ mod pin_tests {
         (binding.agent_did, signer)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pin_session_request_create_mutation() {
         let tempdir = tempfile::tempdir().unwrap();
         let identity = pin_fixed_signing_identity(tempdir.path());
@@ -81,7 +81,7 @@ mod pin_tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn runtime_controls_keep_the_parent_workspace_binding() {
         let tempdir = tempfile::tempdir().unwrap();
         let identity = pin_fixed_signing_identity(tempdir.path());
@@ -250,7 +250,7 @@ async fn publish_signed_queue_request(
     row["_docID"].as_str().unwrap().to_owned()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn request_doc_lookup_rejects_duplicate_logical_request_ids() {
     let db = AgentHome::start("ambiguous-request-doc-lookup").await;
     let input = wake_queue_input(hints(QueueSource::User, QueuePolicy::Append));

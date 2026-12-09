@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 use tracing::Instrument;
 
 use super::{auxiliary_task_join_result, AgentDaemon};
@@ -19,7 +19,7 @@ where
         &mut self,
         request_rx: Arc<Mutex<RequestReceiver>>,
         capacity: Arc<WorkerCapacity>,
-        mut shutdown: tokio::sync::watch::Receiver<bool>,
+        mut shutdown: nuclei::sync::watch::Receiver<bool>,
     ) -> Result<()> {
         tracing::info!(
             agent_did = %self.agent_config.agent_did,
@@ -50,7 +50,7 @@ where
             if *shutdown.borrow() {
                 break Ok(());
             }
-            let request = tokio::select! {
+            let request = nuclei::select! {
                 biased;
 
                 _ = shutdown.changed() => {
@@ -87,8 +87,8 @@ where
             let agent_did = self.agent_config.agent_did.clone();
             let backend_id = self.agent_config.backend_id.clone().unwrap_or_default();
 
-            let cancellation = tokio_util::sync::CancellationToken::new();
-            let guard = tokio::select! {
+            let cancellation = nuclei::sync::CancellationToken::new();
+            let guard = nuclei::select! {
                 biased;
                 _ = shutdown.changed() => break Ok(()),
                 guard = capacity.acquire_unbound(&cancellation) => guard,

@@ -182,7 +182,7 @@ fn verified_heads(body: &BodyVerification) -> BTreeSet<String> {
 /// A node deciding access in its own store merges replicated changes
 /// unchecked, so no body is verified there; on a Vera home the body binds the
 /// heads read in the same transaction, the Agent's first.
-#[tokio::test]
+#[nuclei::test]
 async fn a_body_is_verified_only_on_a_home_that_holds_replicated_changes() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         let household = Household::open(provider).await?;
@@ -225,7 +225,7 @@ async fn rename(
 /// An edit by an actor without `update` commits nothing, so the body stays at
 /// the heads last authorized; an edit by the owner moves the Agent's head at
 /// once, with no change to its placement.
-#[tokio::test]
+#[nuclei::test]
 async fn a_refused_edit_keeps_the_verified_heads_and_an_allowed_edit_moves_them(
 ) -> anyhow::Result<()> {
     let household = Household::open(DocumentAcp::Vera).await?;
@@ -280,7 +280,7 @@ async fn a_refused_edit_keeps_the_verified_heads_and_an_allowed_edit_moves_them(
 
 /// A document the configuration selects that has not arrived leaves the body
 /// waiting, never refused, and the body is verified once it is there.
-#[tokio::test]
+#[nuclei::test]
 async fn a_body_waits_for_a_selected_document_that_is_absent() -> anyhow::Result<()> {
     let household = Household::open(DocumentAcp::Vera).await?;
     let agent = household.derive_agent()?;
@@ -298,7 +298,7 @@ async fn a_body_waits_for_a_selected_document_that_is_absent() -> anyhow::Result
 /// The registration read answers for one document under its collection's
 /// resource and the home's policy; a document that is not registered there
 /// leaves a body waiting (`Placement.body`).
-#[tokio::test]
+#[nuclei::test]
 async fn registration_is_read_per_document_under_the_home_policy() -> anyhow::Result<()> {
     let household = Household::open(DocumentAcp::Vera).await?;
     let agent = household.derive_agent()?;

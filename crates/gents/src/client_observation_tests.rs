@@ -66,7 +66,7 @@ async fn node_doc_id(home: &crate::client_test_support::ServedRuntimeHome) -> St
 /// is not a transport failure: the node stays connected and changes keep
 /// arriving. The observer's bearers last [`SHORT_BEARER_LIFETIME`], so this
 /// waits for a real renewal within seconds.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn planned_renewal_keeps_the_runtime_connected() {
     let home = crate::client_test_support::ServedRuntimeHome::start().await;
     let (_directory, store, handle) = served_observer(&home, SHORT_BEARER_LIFETIME).await;
@@ -74,10 +74,10 @@ async fn planned_renewal_keeps_the_runtime_connected() {
     let before = handle.metrics_snapshot();
     let mut shown = vec![RuntimeConnectionStatus::Connected];
     let mut changes = store.subscribe();
-    tokio::time::timeout(Duration::from_secs(45), async {
+    nuclei::time::timeout(Duration::from_secs(45), async {
         loop {
             let metrics_notified = handle.metrics_notified();
-            tokio::pin!(metrics_notified);
+            let mut metrics_notified = std::pin::pin!(metrics_notified);
             metrics_notified.as_mut().enable();
             let metrics = handle.metrics_snapshot();
             if metrics.subscription_renewals > before.subscription_renewals
@@ -85,7 +85,7 @@ async fn planned_renewal_keeps_the_runtime_connected() {
             {
                 break;
             }
-            tokio::select! {
+            nuclei::select! {
                 changed = changes.changed() => changed.unwrap(),
                 () = &mut metrics_notified => {}
             }
@@ -125,7 +125,7 @@ async fn planned_renewal_keeps_the_runtime_connected() {
     home.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn revoked_user_is_refused_by_the_served_runtime() {
     let home = crate::client_test_support::ServedRuntimeHome::start().await;
     let access = home.user_graphql_access();
@@ -147,7 +147,7 @@ async fn revoked_user_is_refused_by_the_served_runtime() {
     let read = access.execute("{ Node { _docID } }").await.unwrap_err();
     assert!(read.is_permission_denied(), "{read}");
     assert!(access.subscribe(subscription).await.is_err());
-    match tokio::time::timeout(Duration::from_secs(2), open.recv()).await {
+    match nuclei::time::timeout(Duration::from_secs(2), open.recv()).await {
         Err(_) | Ok(Ok(None)) => {}
         Ok(Err(error)) => assert!(
             error.is_permission_denied(),
@@ -169,7 +169,7 @@ async fn revoked_user_is_refused_by_the_served_runtime() {
 /// A revoked User reads as refused within one renewal period: the runtime
 /// keeps a revoked subscriber's silent stream, so the renewal's handshake is
 /// what refuses it (`tla/SubscriptionStreamEnd.tla`).
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn revoked_user_sees_access_unavailable_and_recovers_after_approval() {
     let home = crate::client_test_support::ServedRuntimeHome::start().await;
     let (_directory, store, handle) = served_observer(&home, SHORT_BEARER_LIFETIME).await;
@@ -181,7 +181,7 @@ async fn revoked_user_sees_access_unavailable_and_recovers_after_approval() {
         .await
         .unwrap();
     let mut changes = store.subscribe();
-    tokio::time::timeout(SHORT_BEARER_LIFETIME / 2 + Duration::from_secs(15), async {
+    nuclei::time::timeout(SHORT_BEARER_LIFETIME / 2 + Duration::from_secs(15), async {
         while store.runtime_connection(home.node_did()) != Some(RuntimeConnectionStatus::Refused) {
             changes.changed().await.unwrap();
         }
@@ -203,7 +203,7 @@ async fn revoked_user_sees_access_unavailable_and_recovers_after_approval() {
 /// arrive on the runtime's subscription as its node's events, and the reload
 /// publishes only its node's rows. Each load still publishes, so the node
 /// connects after its first load and the rows catch up to the last change.
-#[tokio::test]
+#[nuclei::test]
 async fn request_events_during_every_snapshot_load_still_publish() {
     use crate::client_test_support::{GatedRuntimeProxy, ServedRuntimeHome};
 
@@ -257,7 +257,7 @@ async fn request_events_during_every_snapshot_load_still_publish() {
         resyncs.changed().await.unwrap();
         let mut notices = store.subscribe();
         held.release();
-        tokio::time::timeout(Duration::from_secs(15), async {
+        nuclei::time::timeout(Duration::from_secs(15), async {
             while store
                 .snapshot(&node)
                 .nodes
@@ -277,7 +277,7 @@ async fn request_events_during_every_snapshot_load_still_publish() {
             Some(RuntimeConnectionStatus::Connected)
         );
     }
-    let release = tokio::spawn(async move {
+    let release = nuclei::spawn(async move {
         loop {
             proxy.next().await.release();
         }
@@ -288,7 +288,7 @@ async fn request_events_during_every_snapshot_load_still_publish() {
     runtime.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn catalog_freshness_reaches_snapshot_operator_and_document_patch_readers() -> Result<()> {
     let runtime = crate::client_test_support::ServedRuntimeHome::start().await;
     let backend: InferenceBackend = serde_json::from_value(serde_json::json!({

@@ -25,7 +25,7 @@ fn listener_binding_rejects_redirects_other_hosts_and_public_wildcards() {
     assert!(execute::endpoint("http://192.0.2.7:9191/api/v0/graphql", &settings).is_ok());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn durable_receipts_enforce_acknowledgement_and_backup_order() {
     let dir = tempfile::tempdir().unwrap();
     let mut receipt = Receipt {
@@ -65,7 +65,7 @@ async fn durable_receipts_enforce_acknowledgement_and_backup_order() {
     assert_eq!(saved.phase, Phase::Retired);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_acknowledgement_cannot_resurrect_a_failed_operation() {
     let dir = tempfile::tempdir().unwrap();
     let mut receipt = Receipt {
@@ -161,7 +161,7 @@ fn cold_copy_preserves_key_permissions_and_does_not_follow_symlinks() {
         .is_file());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn broken_acknowledgement_cannot_release_the_updater() {
     let dir = tempfile::tempdir().unwrap();
     let mut receipt = Receipt {
@@ -173,7 +173,7 @@ async fn broken_acknowledgement_cannot_release_the_updater() {
         directory: dir.path().into(),
     };
     files::write_json(&dir.path().join("receipt.json"), &receipt).unwrap();
-    let (mut writer, reader) = tokio::io::duplex(1024);
+    let (mut writer, reader) = nuclei::io::duplex(1024);
     drop(reader);
     assert!(acknowledge(&mut receipt, &mut writer).await.is_err());
     assert_eq!(
@@ -182,10 +182,10 @@ async fn broken_acknowledgement_cannot_release_the_updater() {
             .phase,
         Phase::Registered
     );
-    let (mut writer, mut reader) = tokio::io::duplex(4096);
+    let (mut writer, mut reader) = nuclei::io::duplex(4096);
     acknowledge(&mut receipt, &mut writer).await.unwrap();
     drop(writer);
-    use tokio::io::AsyncReadExt as _;
+    use nuclei::io::AsyncReadExt as _;
     let mut output = Vec::new();
     reader.read_to_end(&mut output).await.unwrap();
     let returned: Receipt = serde_json::from_slice(&output).unwrap();
@@ -210,6 +210,7 @@ fn candidate_preflight_rejects_scripts_before_execution() {
 }
 
 fn fixture_plan(home: &Path) -> Plan {
+    let _ = gents_store::test_support::test_edge();
     let id = uuid::Uuid::new_v4();
     let directory = operation_dir(home, id);
     std::fs::create_dir_all(&directory).unwrap();
@@ -278,7 +279,7 @@ fn fixture_receipt(plan: &Plan, phase: Phase) -> Receipt {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[tokio::test]
+#[nuclei::test]
 async fn startup_failure_retains_cold_backup_and_session_outcome_without_resetting_data() {
     let home = tempfile::tempdir().unwrap();
     let home = std::fs::canonicalize(home.path()).unwrap();
@@ -338,7 +339,7 @@ async fn startup_failure_retains_cold_backup_and_session_outcome_without_resetti
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_acknowledgement_expires_without_retirement_or_store_access() {
     let home = tempfile::tempdir().unwrap();
     let home = std::fs::canonicalize(home.path()).unwrap();
@@ -361,7 +362,7 @@ async fn missing_acknowledgement_expires_without_retirement_or_store_access() {
     assert!(!directory.join("backup").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn helper_recovery_cannot_extend_a_busy_or_unhealthy_operation_forever() {
     let dir = tempfile::tempdir().unwrap();
     let first = execute::deadline(dir.path(), "drain", 1).await.unwrap();
@@ -378,7 +379,7 @@ async fn helper_recovery_cannot_extend_a_busy_or_unhealthy_operation_forever() {
     assert!(execute::deadline(dir.path(), "health", 120).await.unwrap() < chrono::Utc::now());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn replacement_cannot_back_up_or_install_over_a_claimed_store() {
     let home = tempfile::tempdir().unwrap();
     let home = std::fs::canonicalize(home.path()).unwrap();
@@ -498,7 +499,7 @@ fn unavailable_peer_status_cannot_report_a_healthy_isolated_node() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn acceptance_requires_the_registered_helper_to_acknowledge_startup() {
     let home = tempfile::tempdir().unwrap();
     let plan = fixture_plan(home.path());
@@ -573,7 +574,7 @@ fn abandoned_pre_acceptance_expires_but_accepted_operations_remain_owned() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_refuses_any_candidate_start_attempt_even_without_readiness() {
     let home = tempfile::tempdir().unwrap();
     let plan = fixture_plan(home.path());
@@ -593,18 +594,18 @@ async fn recovery_refuses_any_candidate_start_attempt_even_without_readiness() {
     assert!(!plan.service_config_dir.exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn file_notifications_observe_atomic_receipt_replacement() {
     let root = tempfile::tempdir().unwrap();
     let mut changes = files::Changes::watch(root.path()).await.unwrap();
     files::write_json(&root.path().join("receipt.json"), &true).unwrap();
-    tokio::time::timeout(Duration::from_secs(2), changes.changed())
+    nuclei::time::timeout(Duration::from_secs(2), changes.changed())
         .await
         .unwrap()
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exposed_candidate_is_a_rollback_fence_even_without_a_startup_marker() {
     let home = tempfile::tempdir().unwrap();
     let mut plan = fixture_plan(home.path());
@@ -625,7 +626,7 @@ async fn exposed_candidate_is_a_rollback_fence_even_without_a_startup_marker() {
     assert!(!plan.service_config_dir.exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn health_resume_gets_one_durable_bounded_grace_not_an_unbounded_extension() {
     let directory = tempfile::tempdir().unwrap();
     let expired = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();

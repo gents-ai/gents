@@ -7,7 +7,7 @@ use gents_observe::client_projection::query::load_session_transcript_page_on;
 use gents_observe::client_projection::store::{ClientStore, ClientStoreRows};
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::test_support::STALL_CEILING;
-use tokio::time::timeout;
+use nuclei::time::timeout;
 
 #[test]
 fn focused_request_id_defaults_to_none() {
@@ -16,7 +16,7 @@ fn focused_request_id_defaults_to_none() {
     assert!(store.focused_request_id().is_none());
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn local_request_refresh_preserves_projection_boundaries_and_database_truth() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let core = ClientRuntime::start_with_paths_and_options(
@@ -147,7 +147,7 @@ async fn local_request_refresh_preserves_projection_boundaries_and_database_trut
 /// When a terminal request publication is fenced by a concurrent invalidation,
 /// the observer's subscription on `DefaultAgentSelection` still converges on
 /// the runtime's current configuration without a local `Node` replica.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Result<()> {
     use axum::http::{header, HeaderMap, StatusCode};
     use axum::response::IntoResponse;
@@ -156,8 +156,8 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let node_key = std::sync::Arc::new(
-        tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("hosted-amy"))
-            .await?,
+        nuclei::task::spawn_blocking(|| gents_store::test_support::test_identity("hosted-amy"))
+            .await,
     );
     let node_did: &'static str = Box::leak(
         gents_store::identity::NodeIdentity::did(node_key.as_ref())
@@ -198,7 +198,7 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
     let terminal = Arc::new(AtomicBool::new(false));
     let fencing = Arc::new(AtomicBool::new(false));
     let (served_terminal, served_fencing) = (Arc::clone(&terminal), Arc::clone(&fencing));
-    let (selection_changed_tx, selection_changed_rx) = tokio::sync::watch::channel(false);
+    let (selection_changed_tx, selection_changed_rx) = nuclei::sync::watch::channel(false);
     let status_key = Arc::clone(&node_key);
     let router = axum::Router::new()
         .route(
@@ -295,11 +295,8 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
                 },
             ),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let graphql = format!("http://{}/api/v0/graphql", listener.local_addr()?);
-    let server_task = tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    });
+    let (addr, server_task) = gents_store::test_support::spawn_test_router(router).await;
+    let graphql = format!("http://{addr}/api/v0/graphql");
 
     core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
         node_did: (node_did).to_string(),
@@ -371,15 +368,17 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
 /// session's patch is being read, leaves the patch to publish
 /// (`ClientDataPublication.PatchFence.other_scopes_preserve_patch`). An event
 /// of its own scope rejects it, and the next read publishes.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn another_sessions_request_event_does_not_reject_the_selected_patch() -> Result<()> {
+    use gents_desktop_bridge::client_test_support::mock_server::matchers::{method, path};
+    use gents_desktop_bridge::client_test_support::mock_server::{
+        Mock, MockServer, Request, ResponseTemplate,
+    };
     use std::sync::atomic::{AtomicBool, Ordering};
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     let node_key = std::sync::Arc::new(
-        tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("hosted-fence"))
-            .await?,
+        nuclei::task::spawn_blocking(|| gents_store::test_support::test_identity("hosted-fence"))
+            .await,
     );
     let node_did: &'static str = Box::leak(
         gents_store::identity::NodeIdentity::did(node_key.as_ref())
@@ -420,7 +419,7 @@ async fn another_sessions_request_event_does_not_reject_the_selected_patch() -> 
         .await;
     Mock::given(method("POST"))
         .and(path("/api/v0/graphql"))
-        .respond_with(move |request: &wiremock::Request| {
+        .respond_with(move |request: &Request| {
             let body: serde_json::Value = request.body_json().unwrap();
             let query = body["query"].as_str().unwrap_or_default();
             // A request event lands while the selected request is being read.
@@ -459,7 +458,7 @@ async fn another_sessions_request_event_does_not_reject_the_selected_patch() -> 
         .await;
     Mock::given(method("GET"))
         .and(path("/status"))
-        .respond_with(move |request: &wiremock::Request| {
+        .respond_with(move |request: &Request| {
             ResponseTemplate::new(200).set_body_json(
                 gents_store::test_support::local_home_status_now(
                     node_did,
@@ -581,7 +580,7 @@ fn agent_message(alias: &str, key: &str, session: &str, node_did: &str, sequence
 /// (`ObserverResync.collectionStartable`), streaming transcript exclusion,
 /// conflicting immutable header detection, and single-Node route scoping on one
 /// served runtime.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_scoping() -> Result<()>
 {
     let (_tempdir, core, runtime) = served_core().await?;

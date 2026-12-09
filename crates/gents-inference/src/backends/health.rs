@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use tokio::sync::{watch, RwLock};
+use nuclei::sync::{watch, RwLock};
 
 use gents_documents::InferenceBackend;
 

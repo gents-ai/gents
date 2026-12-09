@@ -387,7 +387,7 @@ async fn replay(
     Some(publication(db, &names, &session, &wake_doc, &successor, &rows).await)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_background_wake_rows_redrive_through_the_recovery_owner() {
     let db = AgentHome::start("background-wake-rows").await;
     let other = gents_store::identity::KeyIdentity::load_or_create(

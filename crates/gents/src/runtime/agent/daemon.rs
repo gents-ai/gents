@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gents_loop::provider::ProviderModel;
-use tokio::task::JoinError;
+use nuclei::task::JoinError;
 
 /// Tracing target of the daemon's request interruption events; tests observe it by this name.
 pub(crate) const TRACING_TARGET: &str = module_path!();
@@ -166,7 +166,7 @@ where
     root_execution_guard: Option<gents_tools::surface::RootExecutionGuard>,
     tool_rebinding: Option<RebindingSource>,
     #[cfg(test)]
-    driven_deadline: Option<Arc<tokio::sync::Notify>>,
+    driven_deadline: Option<Arc<nuclei::sync::Notify>>,
 }
 
 enum HandleRequestOutcome {

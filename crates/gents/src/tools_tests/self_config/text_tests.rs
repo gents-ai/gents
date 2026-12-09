@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn saved_config_audit_reports_broken_references_without_mutation_and_refuses_repair() {
     let (fixture, tools) = authenticated_setup("saved-audit", &["node", "tools", "agent"]).await;
     let context_id = format!("{}:context", fixture.agent_did());

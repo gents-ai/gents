@@ -5,14 +5,14 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use reqwest::header::{HeaderName, HeaderValue};
-use rmcp::{
-    model::{CallToolRequestParams, CallToolResult, ListToolsResult},
-    transport::streamable_http_client::StreamableHttpClientTransportConfig,
-    RoleClient, ServiceExt,
-};
-use tokio::sync::RwLock;
+use gents_protocol::mcp::{CallToolRequestParams, CallToolResult, ListToolsResult};
+use net::http::{HeaderName, HeaderValue};
+use nuclei::sync::RwLock;
 use tracing::Instrument;
+
+use crate::mcp::client::{
+    McpClientError, SseRetryPolicy, StreamableHttpClient, StreamableHttpClientConfig,
+};
 
 mod auth_refusal;
 use gents_inference::trace_context::current_trace_context_headers;
@@ -68,13 +68,13 @@ struct McpConnection {
     trace_context_headers: RapidHashMap<String, String>,
     list_tools_fn: Box<ListToolsFn>,
     call_tool_fn: Box<CallToolFn>,
-    last_used: std::sync::Mutex<tokio::time::Instant>,
+    last_used: std::sync::Mutex<nuclei::time::Instant>,
     resume_policy: Arc<SessionResumePolicy>,
 }
 
 impl McpConnection {
     fn touch(&self) {
-        *self.last_used.lock().expect("last_used lock") = tokio::time::Instant::now();
+        *self.last_used.lock().expect("last_used lock") = nuclei::time::Instant::now();
     }
 
     fn idle_longer_than(&self, ttl: std::time::Duration) -> bool {
@@ -86,18 +86,15 @@ impl McpConnection {
     }
 }
 
-fn fresh_last_used() -> std::sync::Mutex<tokio::time::Instant> {
-    std::sync::Mutex::new(tokio::time::Instant::now())
+fn fresh_last_used() -> std::sync::Mutex<nuclei::time::Instant> {
+    std::sync::Mutex::new(nuclei::time::Instant::now())
 }
 
-fn wrap_connection<S>(
+fn wrap_connection(
     endpoint: String,
-    client: rmcp::service::RunningService<RoleClient, S>,
+    client: StreamableHttpClient,
     resume_policy: Arc<SessionResumePolicy>,
-) -> McpConnection
-where
-    S: rmcp::service::Service<RoleClient> + Send + Sync + 'static,
-{
+) -> McpConnection {
     let client = Arc::new(client);
     let c1 = Arc::clone(&client);
     let c2 = Arc::clone(&client);
@@ -110,20 +107,14 @@ where
         resume_policy,
         list_tools_fn: Box::new(move || {
             let c = Arc::clone(&c1);
-            Box::pin(async move {
-                c.peer()
-                    .list_tools(None)
-                    .await
-                    .map_err(|e| anyhow::anyhow!("list_tools: {e}"))
-            })
+            Box::pin(async move { c.list_tools().await.context("list_tools") })
         }),
         call_tool_fn: Box::new(move |params| {
             let c = Arc::clone(&c2);
             Box::pin(async move {
-                c.peer()
-                    .call_tool(params)
+                c.call_tool(params)
                     .await
-                    .map_err(McpCallFailure::from_service_error)
+                    .map_err(McpCallFailure::from_client_error)
             })
         }),
     }
@@ -133,8 +124,8 @@ fn streamable_http_transport_config(
     endpoint: &str,
     node_did_header: Option<&str>,
     trace_context_headers: &RapidHashMap<String, String>,
-) -> Result<StreamableHttpClientTransportConfig> {
-    let mut config = StreamableHttpClientTransportConfig::with_uri(endpoint.to_string());
+) -> Result<StreamableHttpClientConfig> {
+    let mut config = StreamableHttpClientConfig::with_uri(endpoint.to_string());
     let mut headers = RapidHashMap::new();
     if let Some(node_did) = node_did_header {
         headers.insert(
@@ -144,7 +135,7 @@ fn streamable_http_transport_config(
     }
     insert_trace_context_headers(&mut headers, trace_context_headers);
     if !headers.is_empty() {
-        config = config.custom_headers(headers.into_iter().collect());
+        config = config.custom_headers(headers);
     }
     Ok(config)
 }
@@ -165,45 +156,44 @@ fn insert_trace_context_headers(
 }
 
 async fn connect_mcp_service(
+    edge: edge::Edge,
     service_id: &str,
     endpoint: &str,
     node_did_header: Option<&str>,
     trace_context_headers: RapidHashMap<String, String>,
     resume_stats: Arc<McpResumeStats>,
 ) -> Result<McpConnection> {
-    let mut config =
-        streamable_http_transport_config(endpoint, node_did_header, &trace_context_headers)?;
     let resume_policy = Arc::new(SessionResumePolicy::new(service_id, resume_stats));
-    config.retry_config = Arc::clone(&resume_policy)
-        as Arc<dyn rmcp::transport::common::client_side_sse::SseRetryPolicy>;
-    let transport = rmcp::transport::StreamableHttpClientTransport::from_config(config);
-    let auth_refusal = auth_refusal::refusal_classifier(&transport);
-    let client =
-        ().serve(transport)
-            .await
-            .map_err(|e| match auth_refusal(&e) {
-                Some(refusal) => anyhow::Error::new(McpHandshakeRefused {
-                    service_id: service_id.to_owned(),
-                    endpoint: endpoint.to_owned(),
-                    refusal,
-                }),
-                None => anyhow::anyhow!("MCP handshake failed for '{service_id}': {e}"),
-            })?;
+    let config =
+        streamable_http_transport_config(endpoint, node_did_header, &trace_context_headers)?
+            .retry_policy(Arc::clone(&resume_policy) as Arc<dyn SseRetryPolicy>);
+    let client = StreamableHttpClient::connect_on(edge, config)
+        .await
+        .map_err(|error| match error {
+            McpClientError::AuthRefused(refusal) => anyhow::Error::new(McpHandshakeRefused {
+                service_id: service_id.to_owned(),
+                endpoint: endpoint.to_owned(),
+                refusal,
+            }),
+            other => anyhow::anyhow!("MCP handshake failed for '{service_id}': {other}"),
+        })?;
     let mut connection = wrap_connection(endpoint.to_string(), client, resume_policy);
     connection.node_did_header = node_did_header.map(ToOwned::to_owned);
     connection.trace_context_headers = trace_context_headers;
     Ok(connection)
 }
 
-fn default_connect_fn(stats: ResumeStatsRegistry) -> Arc<ConnectFn> {
+fn default_connect_fn(edge: edge::Edge, stats: ResumeStatsRegistry) -> Arc<ConnectFn> {
     Arc::new(
         move |service_id: String,
               endpoint: String,
               node_did_header: Option<String>,
               trace_context_headers: RapidHashMap<String, String>| {
             let resume_stats = stats.stats_for(&service_id);
+            let edge = edge.clone();
             Box::pin(async move {
                 connect_mcp_service(
+                    edge,
                     &service_id,
                     &endpoint,
                     node_did_header.as_deref(),
@@ -261,8 +251,8 @@ impl ParkKey {
 #[derive(Debug, Clone, Copy)]
 struct ParkState {
     strikes: u32,
-    last_strike: tokio::time::Instant,
-    parked_until: tokio::time::Instant,
+    last_strike: nuclei::time::Instant,
+    parked_until: nuclei::time::Instant,
     connect_in_flight: bool,
     safe_read_retry_credit: bool,
 }
@@ -303,17 +293,29 @@ enum ParkAdmission {
 pub const DEFAULT_MCP_IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 impl McpPool {
-    pub fn new() -> Self {
+    pub fn with_edge(edge: edge::Edge) -> Self {
         let resume_stats = ResumeStatsRegistry::default();
         Self {
             owner_node_did: None,
             inner: Arc::new(RwLock::new(RapidHashMap::new())),
-            connect_fn: default_connect_fn(resume_stats.clone()),
+            connect_fn: default_connect_fn(edge, resume_stats.clone()),
             trace_context_headers_fn: Arc::new(current_trace_context_headers),
             idle_ttl: Some(DEFAULT_MCP_IDLE_TTL),
             resume_stats,
             park: Arc::new(std::sync::Mutex::new(RapidHashMap::new())),
         }
+    }
+
+    pub fn for_node(node: &defra_node::Node) -> Self {
+        let edge = gents_store::edge_runtime::node_edge(node)
+            .or_else(|| gents_protocol::graphql::process_edge().ok())
+            .expect("McpPool::for_node requires an Edge attached to the node or process");
+        Self::with_edge(edge)
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn new() -> Self {
+        Self::with_edge(gents_store::test_support::test_edge())
     }
 
     pub fn for_agent(&self, node_did: &str) -> Self {
@@ -673,7 +675,7 @@ impl McpPool {
         connection: &McpConnection,
         timeout: std::time::Duration,
     ) -> Result<ListToolsResult> {
-        tokio::time::timeout(timeout, (connection.list_tools_fn)())
+        nuclei::time::timeout(timeout, (connection.list_tools_fn)())
             .await
             .map_err(|_| {
                 anyhow::anyhow!(
@@ -779,7 +781,7 @@ impl McpPool {
         }
 
         tracing::info!(service_id, endpoint, "connecting MCP client");
-        let connection = match tokio::time::timeout(
+        let connection = match nuclei::time::timeout(
             connect_timeout,
             (self.connect_fn)(
                 service_id.to_string(),
@@ -820,7 +822,7 @@ impl McpPool {
         let mut park = self.park.lock().expect("park lock");
         let key = self.scoped_key(service_id, endpoint, node_did_header);
         if let Some(state) = park.get_mut(&key) {
-            let now = tokio::time::Instant::now();
+            let now = nuclei::time::Instant::now();
             if now < state.parked_until {
                 if admission == ParkAdmission::SafeReadRetry
                     && state.safe_read_retry_credit
@@ -884,7 +886,7 @@ impl McpPool {
         safe_read_retry_credit: bool,
     ) {
         let mut park = self.park.lock().expect("park lock");
-        let now = tokio::time::Instant::now();
+        let now = nuclei::time::Instant::now();
         let state = park
             .entry(self.scoped_key(service_id, endpoint, node_did_header))
             .or_insert_with(|| ParkState {
@@ -917,6 +919,7 @@ impl McpPool {
     }
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 impl Default for McpPool {
     fn default() -> Self {
         Self::new()

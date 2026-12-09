@@ -2105,7 +2105,7 @@ mod tests {
             .all(|path| !Path::new(path).starts_with(&home)));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_state_lock_excludes_a_bootstrapping_desktop() {
         let temp = tempfile::tempdir().unwrap();
         let desktop = DesktopPaths::from_root(temp.path().join("desktop"));

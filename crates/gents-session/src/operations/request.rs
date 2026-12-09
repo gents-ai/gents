@@ -529,8 +529,8 @@ impl<'a> WaitWake<'a> {
         let delay = remaining.min(fallback);
         match self.stream.as_mut() {
             Some(WaitWakeStream::Local(sub)) => {
-                tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
+                nuclei::select! {
+                    _ = nuclei::time::sleep(delay) => {}
                     batch = sub.recv() => {
                         if batch.is_none() {
                             self.stream = None;
@@ -539,8 +539,8 @@ impl<'a> WaitWake<'a> {
                 }
             }
             Some(WaitWakeStream::Remote(sub)) => {
-                tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
+                nuclei::select! {
+                    _ = nuclei::time::sleep(delay) => {}
                     event = sub.recv() => match event {
                         Ok(Some(_)) => {}
                         Ok(None) => {
@@ -553,7 +553,7 @@ impl<'a> WaitWake<'a> {
                     }
                 }
             }
-            None => tokio::time::sleep(delay).await,
+            None => nuclei::time::sleep(delay).await,
         }
     }
 }
@@ -576,7 +576,7 @@ where
     let poll = Duration::from_secs(poll_secs);
     let mut follower = follow::Follower::new(&request);
     let mut wake = WaitWake::new(access, &request.node_did);
-    let mut last_progress_at = tokio::time::Instant::now();
+    let mut last_progress_at = nuclei::time::Instant::now();
     let mut last_marker = None;
     loop {
         wake.ensure_armed().await;
@@ -584,7 +584,7 @@ where
             .await
             .map_err(RequestOperationError::passthrough)?
         {
-            last_progress_at = tokio::time::Instant::now();
+            last_progress_at = nuclei::time::Instant::now();
         }
         let row = follower.read(access).await?;
         if let Some(row) = row.as_ref() {
@@ -609,7 +609,7 @@ where
         let marker = follow::WaitProgressMarker::of(row.as_ref(), observed.as_ref());
         if last_marker.as_ref() != Some(&marker) {
             last_marker = Some(marker);
-            last_progress_at = tokio::time::Instant::now();
+            last_progress_at = nuclei::time::Instant::now();
         }
         let timed_out = |row: Option<&AgentRequestRow>| RequestOperationError::WaitTimedOut {
             request_id: request.request_id.clone(),
@@ -748,7 +748,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn wait_over_remote_graphql_resolves_terminal_loading_at_poll_interval() {
         use gents_protocol::output::TerminalOutput;
         use gents_store::config_client::GraphqlEndpoint;

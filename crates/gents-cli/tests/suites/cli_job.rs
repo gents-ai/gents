@@ -26,7 +26,7 @@ pub(crate) struct ServedHome {
 
 impl ServedHome {
     pub(crate) async fn start() -> Result<Self> {
-        let served = tokio::task::spawn_blocking(|| {
+        let served = nuclei::task::spawn_blocking(|| {
             let tempdir = tempfile::tempdir().context("creating tempdir")?;
             let home = tempdir.path().join("home");
             fs::create_dir_all(&home)?;
@@ -62,7 +62,7 @@ impl ServedHome {
                 _serve: serve,
             })
         })
-        .await??;
+        .await?;
         wait_for_runtime_ready(&served.graphql, &served.node_did, Duration::from_secs(30)).await?;
         Ok(served)
     }
@@ -76,10 +76,10 @@ impl ServedHome {
         full.extend(args.iter().map(|arg| (*arg).to_owned()));
         full.extend(["--graphql".to_owned(), self.graphql.clone()]);
         let home = self.home.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             run_job(&home, &full.iter().map(String::as_str).collect::<Vec<_>>())
         })
-        .await?
+        .await
     }
 }
 
@@ -228,7 +228,7 @@ pub(crate) async fn seed_child(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn served_node_lists_shows_and_watches_ended_jobs() -> Result<()> {
     let served = ServedHome::start().await?;
     let (access, did) = (served.access(), served.node_did.as_str());
@@ -334,9 +334,9 @@ async fn served_node_lists_shows_and_watches_ended_jobs() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn local_access_refuses_watch_and_control_on_an_offline_home() -> Result<()> {
-    tokio::task::spawn_blocking(|| {
+    nuclei::task::spawn_blocking(|| {
         let tempdir = tempfile::tempdir().context("creating tempdir")?;
         let node_home = tempdir.path().join("node-home");
         let init = run_init_json(
@@ -384,5 +384,5 @@ async fn local_access_refuses_watch_and_control_on_an_offline_home() -> Result<(
         assert!(stderr.contains("start the hosting runtime"), "{stderr}");
         Ok(())
     })
-    .await?
+    .await
 }

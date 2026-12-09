@@ -105,11 +105,12 @@ impl HomeDesk {
     async fn recovery_proposal(&self, caller: &identity::Did) -> Result<AccountRecoveryProposal> {
         let data = self.data.clone();
         let path = data.join(super::super::DEPLOYMENT_RECORD);
-        let deployment = tokio::task::spawn_blocking(move || recorded_deployment(&data))
+        let deployment = nuclei::task::spawn_blocking(move || recorded_deployment(&data))
+            .join()
             .await
             .map_err(|source| DocumentAcpError::Inspect {
                 path,
-                source: std::io::Error::other(source),
+                source: std::io::Error::other(source.to_string()),
             })??
             .ok_or(DocumentAcpError::NotShared)?;
         if deployment.connection.shared_account() != Some(caller) {
@@ -137,7 +138,7 @@ mod tests {
     use super::*;
     use crate::local::document_acp::pairing::tests::Paired;
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
     ) -> anyhow::Result<()> {
         let paired = Paired::start().await?;

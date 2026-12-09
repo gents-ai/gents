@@ -120,12 +120,12 @@ fn recovering_provider(available: Arc<AtomicBool>, fails_on_first_read: bool) ->
     .capturing_openai("backend-recovery")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unavailable_provider_parks_and_resumes_the_same_request() {
     unavailable_provider_parks_and_resumes(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_failing_on_first_read_parks_and_resumes_the_same_request() {
     unavailable_provider_parks_and_resumes(true).await;
 }
@@ -142,7 +142,7 @@ async fn unavailable_provider_parks_and_resumes(fails_on_first_read: bool) {
     );
     let request = env.routed_request("backend recovery").await;
     let doc_id = request.doc_id.clone();
-    let (_shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown, shutdown_rx) = nuclei::sync::watch::channel(false);
     daemon
         .process_request(request.clone(), shutdown_rx.clone())
         .await
@@ -252,7 +252,7 @@ async fn unavailable_provider_parks_and_resumes(fails_on_first_read: bool) {
 /// Streams two reasoning chunks, notifies `processed_two` once both were
 /// taken, then never answers again.
 fn buffered_reasoning_shutdown_provider(
-    processed_two: Arc<tokio::sync::Notify>,
+    processed_two: Arc<nuclei::sync::Notify>,
 ) -> ScriptedProvider {
     ScriptedProvider::responding(move |_| {
         Reply::Stream(vec![
@@ -362,17 +362,17 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
         config.provider_idle_timeout = Duration::from_secs(120);
     })
     .await;
-    let processed_two = Arc::new(tokio::sync::Notify::new());
+    let processed_two = Arc::new(nuclei::sync::Notify::new());
     let model = buffered_reasoning_shutdown_provider(processed_two.clone());
     let mut daemon = env.daemon(model, Vec::new());
     let request = env.routed_request("lease regression").await;
     let doc_id = request.doc_id.clone();
 
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let process = daemon.process_request(request, shutdown_rx);
-    tokio::pin!(process);
-    tokio::time::timeout(Duration::from_secs(10), async {
-        tokio::select! {
+    let mut process = std::pin::pin!(process);
+    nuclei::time::timeout(Duration::from_secs(10), async {
+        nuclei::select! {
             _ = processed_two.notified() => {},
             _ = &mut process => panic!("request exited before both reasoning chunks were processed"),
         }
@@ -442,7 +442,7 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
         }
 
         shutdown_tx.send_replace(true);
-        tokio::time::timeout(Duration::from_secs(10), &mut process)
+        nuclei::time::timeout(Duration::from_secs(10), &mut process)
             .await
             .expect("already-lost execution must exit promptly")
             .expect("already-lost ownership is not a still-owned drain failure");
@@ -467,7 +467,7 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
                 Some(1),
                 async {
                     shutdown_tx.send_replace(true);
-                    tokio::time::timeout(Duration::from_secs(10), &mut process)
+                    nuclei::time::timeout(Duration::from_secs(10), &mut process)
                         .await
                         .expect("failed drain must stop promptly")
                 },
@@ -528,7 +528,7 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
     }
 
     shutdown_tx.send_replace(true);
-    tokio::time::timeout(Duration::from_secs(10), &mut process)
+    nuclei::time::timeout(Duration::from_secs(10), &mut process)
         .await
         .expect("graceful shutdown must finish")
         .expect("received reasoning drain must succeed");
@@ -595,34 +595,34 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
     env.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graceful_shutdown_closes_all_received_buffered_reasoning() {
     graceful_shutdown_reasoning_case(false, None).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_graceful_shutdown_drain_reports_error_without_terminal_claim() {
     graceful_shutdown_reasoning_case(true, None).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graceful_shutdown_after_authoritative_terminal_does_not_claim_lost_output() {
     for state in ["completed", "failed", "dead"] {
         graceful_shutdown_reasoning_case(false, Some(state)).await;
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graceful_shutdown_after_generation_replacement_does_not_claim_lost_output() {
     graceful_shutdown_reasoning_case(false, Some("generation")).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn graceful_shutdown_after_lease_expiry_does_not_claim_lost_output() {
     graceful_shutdown_reasoning_case(false, Some("expired")).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn lease_poll_ownership_loss_does_not_fail_a_running_tool() {
     let env = LeaseDaemonEnv::new("daemon-lease", |_| {}).await;
     let mut daemon = env.daemon(
@@ -634,10 +634,10 @@ async fn lease_poll_ownership_loss_does_not_fail_a_running_tool() {
     );
     let request = env.routed_request("lease regression").await;
     let request_doc_id = request.doc_id.clone();
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let process = daemon.process_request(request, shutdown_rx);
-    tokio::pin!(process);
-    tokio::time::timeout(Duration::from_secs(10), async {
+    let mut process = std::pin::pin!(process);
+    nuclei::time::timeout(Duration::from_secs(10), async {
         let observe_running = gents_store::test_support::rows_when(
             &env.agent_access,
             "AgentToolCall",
@@ -649,8 +649,8 @@ async fn lease_poll_ownership_loss_does_not_fail_a_running_tool() {
                     .is_some_and(|row| row["lifecycle_state"] == "running")
             },
         );
-        tokio::pin!(observe_running);
-        tokio::select! {
+        let mut observe_running = std::pin::pin!(observe_running);
+        nuclei::select! {
             _ = &mut observe_running => {}
             _ = &mut process => panic!("daemon exited before the accepted tool reached running"),
         }
@@ -692,7 +692,7 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
     let node_did = env.node_did();
     let model = non_terminal_provider(empty_forever, None, false);
     let mut daemon = env.daemon(model.clone(), Vec::new());
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     for _ in 0..8 {
         let request = env.routed_request("lease regression").await;
         let request_doc_id = request.doc_id.clone();
@@ -708,9 +708,9 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
         // promises to retain output the loop received, not text a provider
         // has yet to send (TLA+ `InterruptPartialOutput`).
         let partial_before = partials_emitted(&model);
-        tokio::time::timeout(Duration::from_secs(15), async {
+        nuclei::time::timeout(Duration::from_secs(15), async {
             let process = daemon.process_request(request, shutdown_rx.clone());
-            tokio::pin!(process);
+            let mut process = std::pin::pin!(process);
             let mut observed_renewal = false;
             {
                 let mut changes = gents_store::subscription_source::subscribe_collections(
@@ -783,8 +783,8 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
                         .unwrap();
                     }
                 };
-                tokio::pin!(maintenance);
-                tokio::select! {
+                let mut maintenance = std::pin::pin!(maintenance);
+                nuclei::select! {
                     result = &mut process => result.expect("nonterminal request handling completes"),
                     _ = &mut maintenance => unreachable!("maintenance is continuous"),
                 }
@@ -932,22 +932,22 @@ async fn eight_nonterminal_requests_converge_on_same_daemon(empty_forever: bool)
     env.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn eight_partial_provider_eofs_fail_and_preserve_progress_without_restart() {
     eight_nonterminal_requests_converge_on_same_daemon(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn eight_silent_provider_streams_renew_until_explicitly_interrupted_without_restart() {
     eight_nonterminal_requests_converge_on_same_daemon(true).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn daemon_interrupt_completion_preserves_wake_published_after_latch() {
     let env = LeaseDaemonEnv::new("daemon-lease", |_| {}).await;
     let node_did = env.node_did();
     let tool_entered = Arc::new(AtomicBool::new(false));
-    let tool_entered_notify = Arc::new(tokio::sync::Notify::new());
+    let tool_entered_notify = Arc::new(nuclei::sync::Notify::new());
     let mut daemon = env.daemon(
         lease_loss_provider(),
         vec![Box::new(
@@ -963,11 +963,11 @@ async fn daemon_interrupt_completion_preserves_wake_published_after_latch() {
     let request_doc_id = request.doc_id.clone();
     let session_id = request.session_id.clone();
     let requester_did = request.requester_did.clone();
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let process = daemon.process_request(request, shutdown_rx);
-    tokio::pin!(process);
+    let mut process = std::pin::pin!(process);
     let escaped_request_doc = gents_store::graphql::escape_graphql_string(&request_doc_id);
-    tokio::time::timeout(Duration::from_secs(10), async {
+    nuclei::time::timeout(Duration::from_secs(10), async {
         let wait_for_blocked_tool = async {
             let mut changes = gents_store::subscription_source::subscribe_collections(
                 &env.node,
@@ -976,7 +976,7 @@ async fn daemon_interrupt_completion_preserves_wake_published_after_latch() {
             .expect("subscribe blocked tool collections");
             loop {
                 let notified = tool_entered_notify.notified();
-                tokio::pin!(notified);
+                let mut notified = std::pin::pin!(notified);
                 notified.as_mut().enable();
                 let response = env
                     .access
@@ -998,14 +998,14 @@ async fn daemon_interrupt_completion_preserves_wake_published_after_latch() {
                 {
                     break;
                 }
-                tokio::select! {
+                nuclei::select! {
                     () = notified => {}
                     changed = changes.recv() => assert!(changed.is_some()),
                 }
             }
         };
-        tokio::pin!(wait_for_blocked_tool);
-        tokio::select! {
+        let mut wait_for_blocked_tool = std::pin::pin!(wait_for_blocked_tool);
+        nuclei::select! {
             _ = &mut wait_for_blocked_tool => {}
             _ = &mut process => panic!("daemon exited before the accepted tool reached running"),
         }
@@ -1052,7 +1052,7 @@ async fn daemon_interrupt_completion_preserves_wake_published_after_latch() {
         .await
         .unwrap();
 
-    tokio::time::timeout(Duration::from_secs(10), &mut process)
+    nuclei::time::timeout(Duration::from_secs(10), &mut process)
         .await
         .expect("interrupted daemon request should terminalize")
         .expect("interrupted request handling completes");
@@ -1076,7 +1076,7 @@ async fn daemon_interrupt_completion_preserves_wake_published_after_latch() {
     env.shutdown().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn nonempty_stream_outlives_multiple_short_leases_with_default_batching() {
     const ACTIVE_CHUNKS: usize = 40;
     let lease = Duration::from_secs(5);
@@ -1090,13 +1090,13 @@ async fn nonempty_stream_outlives_multiple_short_leases_with_default_batching() 
     let node_did = env.node_did();
     let model = non_terminal_provider(false, Some(ACTIVE_CHUNKS), false);
     let mut daemon = env.daemon(model.clone(), Vec::new());
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let request = env.routed_request("lease regression").await;
     let request_id = request.request_id.clone();
     let request_doc_id = request.doc_id.clone();
     let requester_did = request.requester_did.clone();
 
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(45),
         daemon.process_request(request, shutdown_rx),
     )
@@ -1151,7 +1151,7 @@ async fn nonempty_stream_outlives_multiple_short_leases_with_default_batching() 
 /// does. A 3 s wall-clock deadline instead raced the steps from the claim to
 /// the provider call and, on a loaded host, cut the request before the
 /// provider was called, leaving no prefix to close.
-#[tokio::test]
+#[nuclei::test]
 async fn deadline_closes_received_openai_reasoning_without_another_provider_call() {
     use gents_protocol::output::reconstruction::{reconstruct_stream, ObservedSegment};
     use gents_protocol::output::rows::{decode_output_segment_row, AGENT_OUTPUT_SEGMENT_FIELDS};
@@ -1164,7 +1164,7 @@ async fn deadline_closes_received_openai_reasoning_without_another_provider_call
         config.provider_idle_timeout = unreached;
     })
     .await;
-    let cut = Arc::new(tokio::sync::Notify::new());
+    let cut = Arc::new(nuclei::sync::Notify::new());
     let model = non_terminal_provider(false, None, true);
     let mut daemon = env
         .daemon(model.clone(), Vec::new())
@@ -1172,10 +1172,10 @@ async fn deadline_closes_received_openai_reasoning_without_another_provider_call
     let request = env.routed_request("lease regression").await;
     let doc_id = request.doc_id.clone();
     let escaped = gents_store::graphql::escape_graphql_string(&doc_id);
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
     let process = daemon.process_request(request, shutdown_rx);
-    tokio::pin!(process);
-    tokio::select! {
+    let mut process = std::pin::pin!(process);
+    nuclei::select! {
         outcome = &mut process => panic!("the request ended before its deadline: {outcome:?}"),
         () = gents_store::test_support::read_when_changed(
             &env.node,

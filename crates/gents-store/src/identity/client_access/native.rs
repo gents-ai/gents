@@ -60,7 +60,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
     let (candidate_key, candidate) = held_client()?;
     assert!(defra_core::signing::get_identity(owner.did()).is_none());
     assert!(defra_core::signing::get_identity(candidate.did()).is_none());
-    let metadata = Arc::new(tokio::sync::RwLock::new(json!({})));
+    let metadata = Arc::new(nuclei::sync::RwLock::new(json!({})));
     let status = axum::Router::new().route(
         "/status",
         axum::routing::get({
@@ -244,7 +244,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -> anyhow::Result<()>
 {
     let VeraRuntime {
@@ -462,7 +462,7 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
 
 /// The client stamps its request by its own clock and the node judges its
 /// freshness by its own; the two clocks need not agree.
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_whose_clock_runs_ahead_of_the_node_is_admitted() -> anyhow::Result<()> {
     let fixture = vera_runtime().await?;
     let caller = credential(&fixture.candidate_endpoint, &fixture.candidate).await?;
@@ -497,7 +497,7 @@ async fn a_client_whose_clock_runs_ahead_of_the_node_is_admitted() -> anyhow::Re
 /// administrator relationship and no node permission, its request pending,
 /// and a retried approval grants it access (Lean
 /// `Identity.EnrollmentGrant.abandon`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_approval_leaves_no_access_and_a_retry_approves() -> anyhow::Result<()> {
     let fixture = vera_runtime().await?;
     let member: identity::Did = fixture.candidate.did().parse()?;
@@ -631,7 +631,7 @@ enum Standing {
 /// `Identity.EnrollmentGrant.observeMemberAdministrator` on a live node: a
 /// wildcard relation is never observed as the member's direct one, and only
 /// an approver that may manage the relation observes it at all.
-#[tokio::test]
+#[nuclei::test]
 async fn administrator_observation_replays_the_lean_model() -> anyhow::Result<()> {
     use crate::config_client::TransactionFailure as _;
     use gents_lean_vocab::families::identity_enrollment_grant_observe_member_administrator as family;

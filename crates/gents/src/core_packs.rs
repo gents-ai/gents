@@ -85,10 +85,10 @@ pub async fn resolve(
                 .with_context(|| not_carried(coordinate))?
                 .to_vec();
             let store = home.to_owned();
-            let stored = tokio::task::spawn_blocking(move || {
+            let stored = nuclei::task::spawn_blocking(move || {
                 gents_pack::pack::store::PackStore::new(&store).import(bytes.as_slice(), None)
             })
-            .await??;
+            .await?;
             anyhow::ensure!(
                 stored.header.coordinate == coordinate,
                 "the release's archive for {coordinate} is {}",
@@ -449,9 +449,19 @@ pub async fn engineer_config(
             )),
             ..Default::default()
         },
-        Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
-            Some(home.to_owned()),
-        )),
+        {
+            let mut executor =
+                gents_toolcalls::plugin::executor::PluginExecutor::new(Some(home.to_owned()));
+            if let Some(edge) = target
+                .access
+                .local_node()
+                .and_then(|node| gents_store::edge_runtime::node_edge(node))
+                .or_else(|| gents_protocol::graphql::process_edge().ok())
+            {
+                executor = executor.with_edge(edge);
+            }
+            Arc::new(executor)
+        },
         Arc::new(gents_automation::triggers::task_run::TaskRuns),
     )
     .await?

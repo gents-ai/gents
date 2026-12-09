@@ -5,7 +5,7 @@ pub const DEFAULT_SWEEP: Duration = Duration::from_secs(30);
 pub const DEFAULT_STALE_MULTIPLE: u32 = 3;
 
 /// Cadences of the P2P reconcile loops, built by the server from its flags.
-/// Every interval is non-zero: a zero interval panics `tokio::time::interval`.
+/// Every interval is non-zero: a zero interval panics `nuclei::time::interval`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct P2pIntervals {
     pub registry_heartbeat: Duration,

@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_control_failures_pause_after_two_retries_even_with_generated_text() {
     let db = trial_store("goal-control-failure-loop").await;
     let mut parent_id = "control-parent".to_string();
@@ -66,7 +66,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
             drop(source);
             let (mut restarted, _snapshot) = source_for_agent(&db, &agent).await;
             assert!(
-                tokio::time::timeout(Duration::from_millis(150), restarted.next_fire())
+                nuclei::time::timeout(Duration::from_millis(150), restarted.next_fire())
                     .await
                     .is_err()
             );
@@ -89,7 +89,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
             )
             .await;
             set_request_state_as(&access, &recovered.doc_id, "completed").await;
-            tokio::time::timeout(Duration::from_secs(3), restarted.next_fire())
+            nuclei::time::timeout(Duration::from_secs(3), restarted.next_fire())
                 .await
                 .expect("healthy continuation deadline")
                 .expect("normal continuation after recovery");
@@ -103,7 +103,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
             );
             return;
         }
-        let intent = tokio::time::timeout(Duration::from_secs(3), source.next_fire())
+        let intent = nuclei::time::timeout(Duration::from_secs(3), source.next_fire())
             .await
             .expect("bounded retry deadline")
             .expect("one recovery child");
@@ -129,7 +129,7 @@ async fn goal_control_failures_pause_after_two_retries_even_with_generated_text(
     panic!("the retry bound did not stop continuation");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unrelated_or_foreign_tool_failures_do_not_consume_goal_control_retries() {
     for (tool, foreign) in [("bash", false), ("goal", true)] {
         let db = trial_store("goal-control-failure-scope").await;
@@ -174,7 +174,7 @@ async fn unrelated_or_foreign_tool_failures_do_not_consume_goal_control_retries(
         )
         .await;
         let (mut source, _snapshot) = source_for_agent(&db, &agent).await;
-        tokio::time::timeout(Duration::from_secs(3), source.next_fire())
+        nuclei::time::timeout(Duration::from_secs(3), source.next_fire())
             .await
             .expect("ordinary continuation deadline")
             .expect("ordinary continuation");

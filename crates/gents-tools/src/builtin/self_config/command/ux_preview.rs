@@ -95,9 +95,12 @@ impl ConfigCommandTool {
         let target = match source {
             PreviewSource::Page(page) => preview::PreviewTarget::page(&page)?,
             PreviewSource::Draft(draft) => {
-                tokio::task::spawn_blocking(move || preview::draft_target(&draft))
+                nuclei::task::spawn_blocking(move || preview::draft_target(&draft))
+                    .join()
                     .await
-                    .context("the ux preview draft read did not finish")??
+                    .map_err(|error| {
+                        anyhow::anyhow!("the ux preview draft read did not finish: {error}")
+                    })??
             }
         };
         let slug = target

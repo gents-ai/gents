@@ -82,7 +82,7 @@ mod tests {
     use gents_store::config_client::{ConfigAccess, NodePermission};
     use gents_store::identity::NodeIdentity;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn runtime_default_read_shares_agent_transaction_and_preserves_secret_acl(
     ) -> anyhow::Result<()> {
         let signed_home = gents_documents::test_support::SignedHome::start(

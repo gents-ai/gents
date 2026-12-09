@@ -279,8 +279,9 @@ fn snapshot_and_delta_preserve_the_same_markdown_bytes() {
     assert_eq!(result.outcome, "unchanged");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapshot_cursor() {
+    use crate::client_test_support::mock_server::{self, Mock, MockServer, ResponseTemplate};
     use gents_store::client_journal::paths::DesktopPaths;
     let home = tempfile::tempdir().unwrap();
     let core = ClientRuntime::start_with_paths_and_options(
@@ -289,7 +290,7 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
     )
     .await
     .unwrap();
-    let server = wiremock::MockServer::start().await;
+    let server = MockServer::start().await;
     let node_did = core.node_identity().did().to_owned();
     let runtime_home = home.path().join("runtime");
     std::fs::create_dir_all(&runtime_home).unwrap();
@@ -365,10 +366,10 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
     held["AgentRequest"][0]["_docID"] = serde_json::json!(full.requests[0].doc_id);
     fn tip(
         held: serde_json::Value,
-    ) -> impl Fn(&wiremock::Request) -> wiremock::ResponseTemplate + Send + Sync + 'static {
+    ) -> impl Fn(&mock_server::Request) -> ResponseTemplate + Send + Sync + 'static {
         move |request| {
             let body: serde_json::Value = request.body_json().unwrap();
-            wiremock::ResponseTemplate::new(200).set_body_json(
+            ResponseTemplate::new(200).set_body_json(
                 gents_store::test_support::wire_database::answer(
                     &held,
                     body["query"].as_str().unwrap_or_default(),
@@ -376,25 +377,23 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
             )
         }
     }
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path("/api/v0/graphql"))
-        .and(wiremock::matchers::body_string_contains(
+    Mock::given(mock_server::matchers::method("POST"))
+        .and(mock_server::matchers::path("/api/v0/graphql"))
+        .and(mock_server::matchers::body_string_contains(
             ": AgentOutputSegment(",
         ))
         .respond_with(tip(held.clone()))
         .expect(1)
         .mount(&server)
         .await;
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path("/inference/activity"))
-        .and(wiremock::matchers::header_exists("authorization"))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "node": node_did, "session": "session", "request": "logical",
-                "generation": "generation", "turn": 0, "attempt": 0,
-                "sequence": 1, "activity": "retrying"
-            })),
-        )
+    Mock::given(mock_server::matchers::method("POST"))
+        .and(mock_server::matchers::path("/inference/activity"))
+        .and(mock_server::matchers::header_exists("authorization"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "node": node_did, "session": "session", "request": "logical",
+            "generation": "generation", "turn": 0, "attempt": 0,
+            "sequence": 1, "activity": "retrying"
+        })))
         .expect(1)
         .mount(&server)
         .await;
@@ -437,11 +436,9 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
     server.reset().await;
     crate::client_test_support::runtime_metadata(&server, &runtime_key).await;
     for (status, expected) in [(404, None), (500, Some("unavailable"))] {
-        wiremock::Mock::given(wiremock::matchers::method("POST"))
-            .and(wiremock::matchers::path("/inference/activity"))
-            .respond_with(
-                wiremock::ResponseTemplate::new(status).set_body_string("private metadata"),
-            )
+        Mock::given(mock_server::matchers::method("POST"))
+            .and(mock_server::matchers::path("/inference/activity"))
+            .respond_with(ResponseTemplate::new(status).set_body_string("private metadata"))
             .expect(1)
             .mount(&server)
             .await;
@@ -459,9 +456,9 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
         server.reset().await;
         crate::client_test_support::runtime_metadata(&server, &runtime_key).await;
     }
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path("/inference/activity"))
-        .respond_with(wiremock::ResponseTemplate::new(403).set_body_string("private metadata"))
+    Mock::given(mock_server::matchers::method("POST"))
+        .and(mock_server::matchers::path("/inference/activity"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("private metadata"))
         .expect(1)
         .mount(&server)
         .await;
@@ -484,9 +481,9 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
     server.reset().await;
     crate::client_test_support::runtime_metadata(&server, &runtime_key).await;
     held["AgentRequest"][0]["lifecycle_state"] = serde_json::json!("completed");
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path("/api/v0/graphql"))
-        .and(wiremock::matchers::body_string_contains(
+    Mock::given(mock_server::matchers::method("POST"))
+        .and(mock_server::matchers::path("/api/v0/graphql"))
+        .and(mock_server::matchers::body_string_contains(
             ": AgentOutputSegment(",
         ))
         .respond_with(tip(held))

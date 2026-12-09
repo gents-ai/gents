@@ -34,7 +34,7 @@ where
 }
 
 fn explorer_url_from_graphql(graphql: &str) -> Result<String, BridgeError> {
-    let parsed = reqwest::Url::parse(graphql).map_err(|error| {
+    let parsed = url::Url::parse(graphql).map_err(|error| {
         BridgeError::new(
             BridgeErrorCode::InvalidArgument,
             format!("managed runtime GraphQL endpoint is not a valid URL: {error}"),

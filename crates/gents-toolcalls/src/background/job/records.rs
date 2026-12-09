@@ -399,7 +399,7 @@ mod tests {
             .expect("admission tool carries its agent-scoped access")
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn identical_pin_replay_is_accepted() {
         let (admission, doc_id) = row("records-pin-replay").await;
         assert_eq!(read_pin(&access(&admission), &doc_id).await.unwrap(), None);
@@ -413,7 +413,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn different_pin_is_an_integrity_error() {
         let (admission, doc_id) = row("records-pin-conflict").await;
         let pin = fixture_job_pin();
@@ -432,7 +432,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn stale_progress_revision_is_refused() {
         let (admission, doc_id) = row("records-stale").await;
         write_progress(&admission, &doc_id, 0, guest_progress(), host_facts())
@@ -457,7 +457,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn progress_write_increments_the_revision_and_ignores_the_guest_revision() {
         let (admission, doc_id) = row("records-revision").await;
         assert_eq!(
@@ -489,7 +489,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn titles_and_events_truncate_to_256_bytes_on_a_char_boundary() {
         let (admission, doc_id) = row("records-truncate").await;
         let mut guest = guest_progress();
@@ -517,7 +517,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn progress_over_16_kib_fails_closed() {
         let (admission, doc_id) = row("records-oversize").await;
         let mut guest = guest_progress();
@@ -578,7 +578,7 @@ mod tests {
             .await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn step_state_write_replaces_the_evidence_and_keeps_the_resume() {
         let (admission, doc_id) = row("records-step-state").await;
         assert_eq!(

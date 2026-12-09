@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn routing_affinity_follows_the_lean_model() {
     use crate::auth::http::OAuthHttpPolicy;
     use gents_loop::provider_input::routing_affinity::RoutingAffinity;
@@ -48,7 +48,7 @@ async fn routing_affinity_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn routing_affinity_isolates_concurrent_executions_without_capture() {
     use gents_loop::provider_input::routing_affinity::RoutingAffinity;
     let first = RoutingAffinity::start(true, true, Some("same-session".into())).unwrap();
@@ -61,7 +61,7 @@ async fn routing_affinity_isolates_concurrent_executions_without_capture() {
         let mut headers = HeaderMap::new();
         headers.insert("x-codex-turn-state", HeaderValue::from_static(token));
         retain_turn_state(&call, &headers);
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
         retain_turn_state(&ProviderCall::default(), &headers);
         assert_eq!(state.token(), Some(token));
         use crate::auth::http::OAuthHttpPolicy;
@@ -80,14 +80,14 @@ async fn routing_affinity_isolates_concurrent_executions_without_capture() {
         retain_turn_state(&call, &later);
         assert_eq!(state.token(), Some(token));
     };
-    tokio::join!(run(first, "first"), run(second, "second"));
+    nuclei::join!(run(first, "first"), run(second, "second"));
     let next = RoutingAffinity::start(true, true, Some("same-session".into())).unwrap();
     assert_eq!(next.token(), None);
 }
 
 use crate::test_support::StaticBearer;
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_captured_row_is_the_body_codex_rewrote_not_the_one_its_client_serialized() {
     use crate::rendered_request::scope::{arm, test_scope, CaptureScopeKind};
     use crate::rendered_request::{
@@ -213,7 +213,7 @@ async fn send_through(status: u16) -> Arc<StaticBearer> {
     bearer
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_401_invalidates_the_bearer() {
     let bearer = send_through(401).await;
     assert_eq!(
@@ -223,7 +223,7 @@ async fn provider_401_invalidates_the_bearer() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn injects_fresh_bearer_on_each_request() {
     let bearer = Arc::new(StaticBearer::new("tok-123"));
     let client = ChatGptCodexHttpClient::new(bearer.clone());

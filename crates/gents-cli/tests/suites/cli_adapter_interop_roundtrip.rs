@@ -25,7 +25,7 @@ const FIXTURE_ROOT_ENV: &str = "GENTS_ADAPTER_INTEROP_ROUNDTRIP_FIXTURES";
 const LEGACY_FIXTURE_ROOT_ENV: &str = "GENTS_ADAPTER_INTEROP_FIXTURES";
 const EXPORT_ROOT_ENV: &str = "GENTS_ADAPTER_INTEROP_EXPORTS";
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "external interop: set GENTS_ADAPTER_INTEROP_ROUNDTRIP_FIXTURES and pass --ignored"]
 async fn external_adapter_native_captures_project_to_export_formats() -> Result<()> {
     let Some(root) = fixture_root() else {

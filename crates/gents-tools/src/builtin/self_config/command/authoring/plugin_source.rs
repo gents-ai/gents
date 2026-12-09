@@ -139,11 +139,12 @@ impl ConfigCommandTool {
         let warnings: Vec<String> = source_pack::missing_data_grant_warning(&document)
             .into_iter()
             .collect();
-        let prepared = tokio::task::spawn_blocking(move || {
+        let prepared = nuclei::task::spawn_blocking(move || {
             source_pack::prepare_plugin_source(&prepare_home, &document, &schemas)
         })
+        .join()
         .await
-        .context("the plugin source task did not finish")??;
+        .map_err(|error| anyhow::anyhow!("the plugin source task did not finish: {error}"))??;
         anyhow::ensure!(
             has_cases,
             "plugin {coordinate} was not built: plugin build requires at least 1 test case in set.tests (got 0); nothing was installed. Its source document is saved; add at least one {{\"name\": ..., \"input\": ..., \"expect\": ...}} case with [\"plugin\",\"build\",{id:?}] and build again."
@@ -193,11 +194,12 @@ impl ConfigCommandTool {
         let open_home = home.clone();
         let built = prepared.clone();
         let distribution = Distribution::resolved(
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 source_pack::open_built_plugin_source(&open_home, &built)
             })
+            .join()
             .await
-            .context("the plugin pack task did not finish")??,
+            .map_err(|error| anyhow::anyhow!("the plugin pack task did not finish: {error}"))??,
         );
         let installer = PackInstaller {
             core: self.core.clone(),
@@ -218,7 +220,8 @@ impl ConfigCommandTool {
         };
         let update = prepared.installed;
         let (owned_coordinate, owned_id) = (coordinate.clone(), id.clone());
-        let (receipt, followed) = tokio::spawn(async move {
+        let (tx, rx) = nuclei::sync::oneshot::channel();
+        nuclei::spawn(async move {
             let outcome = owned
                 .install_following_pins(
                     installer,
@@ -232,10 +235,12 @@ impl ConfigCommandTool {
             if let Some(pause) = REBUILD_TEST_PAUSE.lock().unwrap().clone() {
                 pause.finished.notify_one();
             }
-            outcome
+            let _ = tx.send(outcome);
         })
-        .await
-        .context("the plugin install task did not finish")??;
+        .detach();
+        let (receipt, followed) = rx
+            .await
+            .context("the plugin install task did not finish")??;
         let receipt: Value =
             serde_json::from_str(&receipt).context("reading the install receipt")?;
         let digest = receipt["plugins"][0]["digest"].clone();
@@ -395,9 +400,9 @@ fn format_case_failure_message(
 /// A test's hold on a rebuild between a pin move and the install.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub struct RebuildTestPause {
-    pub moved: tokio::sync::Notify,
-    pub release: tokio::sync::Notify,
-    pub finished: tokio::sync::Notify,
+    pub moved: nuclei::sync::Notify,
+    pub release: nuclei::sync::Notify,
+    pub finished: nuclei::sync::Notify,
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

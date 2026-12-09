@@ -544,7 +544,7 @@ mod tests {
         assert!(!base.endpoint.contains("proxy/a"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn captures_the_body_the_inner_client_receives() {
         let (inner, client, call, seen) = recording_harness();
         arm(
@@ -613,7 +613,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn capturing_transport_matches_the_lean_capture_model() {
         for case in gents_lean_vocab::families::contract_cases_rendered_capture_transport::cases::<
             String,
@@ -722,7 +722,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_failed_capture_issues_no_http_call() {
         let inner = CountingInner::default();
         let client = RenderedRequestCapturingHttpClient::new(inner.clone());
@@ -748,7 +748,7 @@ mod tests {
         assert_eq!(inner.sends.load(Ordering::SeqCst), 0);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn non_completion_paths_pass_through_without_consuming_the_arm() {
         let (inner, client, call, seen) = recording_harness();
         arm(
@@ -774,7 +774,7 @@ mod tests {
         assert!(seen.lock().expect("seen").is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_completion_inside_a_scope_that_never_armed_is_refused() {
         let (inner, client, call, seen) = recording_harness();
         let error = Transport::send_streaming(
@@ -801,7 +801,7 @@ mod tests {
         assert!(seen.lock().expect("seen").is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_transport_resend_reuses_the_durable_capture_rather_than_being_refused() {
         let (inner, client, call, seen) = recording_harness();
         arm(
@@ -826,7 +826,7 @@ mod tests {
         assert_eq!(inner.sends.load(Ordering::SeqCst), 2);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_identical_body_to_a_changed_destination_cannot_reuse_capture() {
         let (inner, client, call, seen) = recording_harness();
         arm(
@@ -856,7 +856,7 @@ mod tests {
         assert_eq!(inner.sends.load(Ordering::SeqCst), 2);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn chat_completions_bodies_index_the_messages_field() {
         let (_inner, client, call, seen) = recording_harness();
         arm(

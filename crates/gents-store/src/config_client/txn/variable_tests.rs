@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn whole_input_variables_update_upsert_and_rollback_losslessly() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection("type MutationVariableProbe { key: String label: String enabled: Boolean count: Int tags: [String] payload: JSON }").await.unwrap();

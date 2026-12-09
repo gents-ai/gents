@@ -100,7 +100,7 @@ mod signer_tests {
 
     /// `Identity.ClientAgentJournal.privatePolicy`: only the local client key
     /// may write its private journal.
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_journal_refuses_a_different_local_signer() {
         let home = tempfile::tempdir().unwrap();
         let client =
@@ -114,9 +114,10 @@ mod signer_tests {
             .build()
             .await
             .unwrap();
-        let cases = tokio::task::spawn_blocking(|| {
+        let cases = nuclei::task::spawn_blocking(|| {
             gents_lean_vocab::families::client_agent_journal_local_signer::cases()
         })
+        .join()
         .await
         .unwrap();
         for case in cases {

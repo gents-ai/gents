@@ -63,7 +63,7 @@ impl Questions {
         let cancel_prompt = format!(
             "First call mailbox with these arguments: {cancellation}. After that call has returned, {held_prompt} Do not answer or resolve the filed question."
         );
-        tokio::fs::write(
+        nuclei::fs::write(
             root.join("editor-questions-fixture.json"),
             serde_json::to_vec(&json!({
                 "prompt":prompt,
@@ -279,8 +279,9 @@ impl Questions {
                     && request.caused_by_parent_request_doc_id != cancelled.doc_id),
             "the cancelled question dispatched additional work"
         );
-        let ui: Value =
-            serde_json::from_slice(&tokio::fs::read(root.join("editor-questions-ui.json")).await?)?;
+        let ui: Value = serde_json::from_slice(
+            &nuclei::fs::read(root.join("editor-questions-ui.json")).await?,
+        )?;
         ensure!(
             ui["draftPreserved"] == true
                 && ui["editedPromptRestored"] == true

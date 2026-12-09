@@ -86,11 +86,10 @@ impl FixtureNode {
         )
         .await;
         let denied_requester = Arc::new(
-            tokio::task::spawn_blocking(|| {
+            nuclei::task::spawn_blocking(|| {
                 gents_store::test_support::test_identity("goal-denied-requester")
             })
-            .await
-            .unwrap(),
+            .await,
         );
         let requester_did = ::identity::Did::new(denied_requester.did()).unwrap();
         let admin = ConfigAccess::local_as(

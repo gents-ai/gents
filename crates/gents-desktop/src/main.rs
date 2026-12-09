@@ -74,8 +74,8 @@ fn main() -> anyhow::Result<()> {
 fn run_command(command: Command) -> anyhow::Result<()> {
     match command {
         Command::Init(args) => {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
+            let runtime = nuclei::runtime::Builder::new()
+                .worker_threads(0)
                 .build()
                 .map_err(|error| anyhow::anyhow!(error))?;
             let desktop_paths = DesktopPaths::resolve(args.desktop_home)?;

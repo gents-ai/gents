@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use nuclei::sync::watch;
 use serde_json::Value;
-use tokio::sync::watch;
 
 use super::action::{Delivery, DueSchedule};
 use super::install::{bind_fixture_actors, create_document};
@@ -124,7 +124,7 @@ pub(super) async fn await_session_goal_observation_ready(
     let wait_bound = deadline.map_or(RUNTIME_READY_TIMEOUT, |limit| {
         limit.min(RUNTIME_READY_TIMEOUT)
     });
-    let timeout_at = tokio::time::Instant::now() + wait_bound;
+    let timeout_at = nuclei::time::Instant::now() + wait_bound;
     loop {
         if runtime.handle.is_finished() {
             return Ok(());
@@ -132,10 +132,10 @@ pub(super) async fn await_session_goal_observation_ready(
         if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
             return Ok(());
         }
-        tokio::select! {
+        nuclei::select! {
             biased;
             () = super::stage::runtime_exited(runtime) => return Ok(()),
-            received = tokio::time::timeout_at(timeout_at, changes.recv()) => match received {
+            received = nuclei::time::timeout_at(timeout_at, changes.recv()) => match received {
                 Ok(Some(_)) => {}
                 Ok(None) | Err(_) => return Ok(()),
             }
@@ -171,7 +171,7 @@ pub(super) async fn submit_stage(
 }
 
 pub(super) async fn await_event_sources(ready: &watch::Receiver<Reconciled>) -> Result<()> {
-    let reconciled = tokio::time::timeout(
+    let reconciled = nuclei::time::timeout(
         RUNTIME_READY_TIMEOUT,
         ready.clone().wait_for(Option::is_some),
     )
@@ -323,7 +323,7 @@ pub(super) async fn await_fire(
         };
         return Ok(match seed_step(&observation) {
             SeedStep::Wait => {
-                tokio::time::sleep(POLL).await;
+                nuclei::time::sleep(POLL).await;
                 continue;
             }
             SeedStep::Observe if matches!(watched, Watched::Delivery(_)) => {

@@ -56,7 +56,7 @@ fn preamble_strips_title_generation_suffix() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn build_with_summaries_prepends() {
     let builder = test_builder("Be helpful.", "general");
 
@@ -133,7 +133,7 @@ fn preamble_no_targets_block_when_empty() {
     assert!(!SOURCE_HEADER_GUIDANCE.contains("reply to that session with `agent` (`message`)"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_active() {
     use gents_loop::test_support::fixed_tool::FixedTool;
     use gents_tools::surface::{

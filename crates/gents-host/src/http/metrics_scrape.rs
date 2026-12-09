@@ -13,9 +13,9 @@ use axum::{
     response::Response,
     Router,
 };
+use nuclei::net::TcpListener;
+use nuclei::sync::watch;
 use subtle::ConstantTimeEq;
-use tokio::net::TcpListener;
-use tokio::sync::watch;
 
 use crate::http::access::{failure, HttpAuthority};
 
@@ -175,20 +175,23 @@ impl MetricsScrapeListener {
         self,
         state: crate::http::router::RuntimeHttpState,
         mut shutdown: watch::Receiver<bool>,
-    ) -> tokio::task::JoinHandle<Result<()>> {
+    ) -> nuclei::Task<Result<()>> {
         let router = protect(
             crate::http::router::metrics_scrape_router(state),
             self.addr,
             self.token,
         );
-        tokio::spawn(async move {
-            axum::serve(self.listener, router)
-                .with_graceful_shutdown(async move {
+        nuclei::spawn(async move {
+            gents_store::http_server::serve_router_with_shutdown(
+                self.listener,
+                router,
+                async move {
                     let _ = shutdown.wait_for(|stopping| *stopping).await;
-                })
-                .await
-                .context("serving metrics listener")
-                .inspect_err(|error| tracing::warn!("metrics listener stopped: {error:#}"))
+                },
+            )
+            .await
+            .context("serving metrics listener")
+            .inspect_err(|error| tracing::warn!("metrics listener stopped: {error:#}"))
         })
     }
 }

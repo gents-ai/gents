@@ -58,11 +58,16 @@ impl ConfigApplyTxn<'_> {
             return Ok(false);
         }
         let timer = crate::acp_telemetry::AcpOpTimer::start("is_doc_registered");
-        let result = node
-            .document_acp()
-            .is_doc_registered(&policy.id, &policy.resource_name, doc_id)
-            .await
-            .map_err(|error| ConfigClientError::Node(Box::new(error.into())));
+        let provider = node.document_acp();
+        let doc = doc_id.to_owned();
+        let result = crate::node_scope::on_pool(node, move || async move {
+            provider
+                .is_doc_registered(&policy.id, &policy.resource_name, &doc)
+                .await
+        })
+        .await
+        .and_then(|registered| registered.map_err(defra_node::Error::from))
+        .map_err(|error| ConfigClientError::Node(Box::new(error)));
         timer.finish_result_for_node(node, collection.graphql_type(), "", &result);
         result
     }

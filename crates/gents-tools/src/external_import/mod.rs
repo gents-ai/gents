@@ -95,7 +95,7 @@ async fn build_plan(
     let roots_cloned = roots.clone();
     let options_cloned = options.clone();
     let cursors_cloned = cursors.clone();
-    let discovered = tokio::task::spawn_blocking(move || {
+    let discovered = nuclei::task::spawn_blocking(move || {
         adapters::discover_all(
             &node_did_owned,
             &roots_cloned,
@@ -103,8 +103,9 @@ async fn build_plan(
             &cursors_cloned,
         )
     })
+    .join()
     .await
-    .map_err(|error| ExternalImportError::failed(&error.into()))?;
+    .map_err(|error| ExternalImportError::failed(&anyhow::anyhow!("{error}")))?;
 
     let mut env_admitted = Vec::new();
     let mut skipped = discovered.skipped;

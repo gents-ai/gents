@@ -427,7 +427,7 @@ fn approval_step_matches_lean() {
 /// A grant failing at each of its tuples removes everything it alone
 /// accounts for, keeps another enrollment's tuples, and a retry then holds
 /// every derived tuple (Lean `abandon`, `retried_approval_after_abandon_is_a_clean_approval`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_grant_failing_at_any_tuple_leaves_none_of_its_authority() {
     use crate::test_support::doubles::InMemoryTuples;
     let member = "did:key:z6MkktTX7oEjtsXwBJXEBPnrDCj6J917M1ERALJQriozAes4";
@@ -468,7 +468,7 @@ async fn a_grant_failing_at_any_tuple_leaves_none_of_its_authority() {
 /// When removing after a failed issue fails too, the error says so and the
 /// receipt still accounts for what remains: a retried grant reissues every
 /// tuple, and the revocation's withdrawal plan removes them.
-#[tokio::test]
+#[nuclei::test]
 async fn a_grant_whose_abandon_fails_is_repaired_by_a_retry_or_a_revocation() {
     use crate::test_support::doubles::InMemoryTuples;
     let member = "did:key:z6MkktTX7oEjtsXwBJXEBPnrDCj6J917M1ERALJQriozAes4";

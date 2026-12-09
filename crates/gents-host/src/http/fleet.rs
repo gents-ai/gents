@@ -222,7 +222,7 @@ mod tests {
     ) -> (
         GraphqlEndpoint,
         std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
-        tokio_util::task::AbortOnDropHandle<()>,
+        nuclei::Task<()>,
         tempfile::TempDir,
     ) {
         use axum::{routing::post, Json, Router};
@@ -263,11 +263,8 @@ mod tests {
                 }),
             );
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        }));
+        let (addr, server) = gents_store::test_support::spawn_test_router(router).await;
+        let endpoint = format!("http://{addr}/api/v0/graphql");
         let dir = tempfile::tempdir().unwrap();
         let reader_did = KeyIdentity::load_or_create(dir.path().join("reader.key"), None)
             .unwrap()
@@ -282,7 +279,7 @@ mod tests {
         (graphql, recorded, server, dir)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn empty_visible_nodes_skips_readiness_and_request_queries() {
         let (graphql, recorded, _server, _dir) =
             spawn_fleet_wire_server(json!([]), json!([]), json!([])).await;
@@ -294,7 +291,7 @@ mod tests {
         assert!(recorded[0]["query"].as_str().unwrap().contains("Node"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn multi_node_fleet_batches_into_single_read_views_request() {
         let nodes = json!([
             { "_docID": "doc-node-alpha", "node_did": "did:key:alpha", "display_name": "alpha" },

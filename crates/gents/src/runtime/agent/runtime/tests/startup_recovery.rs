@@ -100,7 +100,7 @@ async fn wait_for_backend_probe_status(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_agent_starts_when_startup_probe_discovers_selected_model() {
     let mock_endpoint =
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
@@ -131,7 +131,7 @@ async fn run_agent_starts_when_startup_probe_discovers_selected_model() {
     .await
     .unwrap();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
 
     wait_for_runtime_process_state(node.as_ref(), identity.did(), "ready").await;
     let status = fetch_runtime_status(node.as_ref(), identity.did()).await;
@@ -155,10 +155,7 @@ async fn run_agent_starts_when_startup_probe_discovers_selected_model() {
     );
 
     let _ = shutdown_tx.send(true);
-    handle
-        .await
-        .expect("agent task should join")
-        .expect("agent run should return ok");
+    handle.await.expect("agent run should return ok");
 
     let observed = observer.states();
     assert_eq!(
@@ -192,7 +189,7 @@ async fn delete_tools_document(access: &gents_store::config_client::ConfigAccess
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_agent_fails_when_all_agents_are_unavailable_due_to_invalid_config() {
     let fixture = held_runtime_fixture(
         "startup-invalid-config",
@@ -309,7 +306,7 @@ async fn last_reconcile_error(node: &defra_node::Node, node_did: &str) -> String
         .to_owned()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps_the_process_up() {
     let mock_endpoint =
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
@@ -361,7 +358,7 @@ async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     // Persists every readiness write except the router's acknowledgement, so
     // the row a Failed router leaves can be read below.
-    let runtime = tokio::spawn(super::startup::run_agent_with_readiness_writer(
+    let runtime = nuclei::spawn(super::startup::run_agent_with_readiness_writer(
         agent,
         shutdown_rx,
         Arc::new(RejectRouterGenerationDefraWriter { node: node.clone() }),
@@ -372,7 +369,7 @@ async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps
     // restarts are exhausted is held Failed. The status surface says so.
     let node_did = identity.did().to_owned();
     let mut updates = node.subscribe(&[defra_node::EventName::Update]);
-    let deadline = tokio::time::Instant::now() + STARTUP_DEADLOCK_GUARD;
+    let deadline = nuclei::time::Instant::now() + STARTUP_DEADLOCK_GUARD;
     loop {
         let error = last_reconcile_error(&node, &node_did).await;
         if error.contains("router failed terminally") {
@@ -382,7 +379,7 @@ async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps
             );
             break;
         }
-        tokio::time::timeout_at(deadline, updates.recv())
+        nuclei::time::timeout_at(deadline, updates.recv())
             .await
             .unwrap_or_else(|_| panic!("the router never reached Failed; last status: {error:?}"))
             .expect("runtime status subscription closed");
@@ -413,14 +410,13 @@ async fn router_generation_persistence_failure_holds_the_router_failed_and_keeps
     wait_for_held_request_state(&agent_access, &request_doc_id, "pending").await;
 
     shutdown_tx.send(true).unwrap();
-    tokio::time::timeout(STARTUP_DEADLOCK_GUARD, runtime)
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, runtime)
         .await
         .expect("shutdown ends a runtime whose router is Failed")
-        .expect("runtime task joins")
         .expect("a runtime with a Failed router shuts down cleanly");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn startup_publication_follows_the_lean_persistence_model() {
     use gents_lean_vocab::families::startup_publication_startup;
     for case in gents_lean_vocab::families::startup_publication_startup::cases::<String>() {
@@ -456,21 +452,21 @@ async fn startup_publication_follows_the_lean_persistence_model() {
             ..Default::default()
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let mut run = tokio::spawn(super::startup::run_agent_with_readiness_writer(
+        let mut run = nuclei::spawn(super::startup::run_agent_with_readiness_writer(
             agent,
             shutdown_rx,
             writer.clone(),
             Duration::from_millis(1),
         ));
-        let deadline = tokio::time::Instant::now() + STARTUP_DEADLOCK_GUARD;
+        let deadline = nuclei::time::Instant::now() + STARTUP_DEADLOCK_GUARD;
         let result = loop {
             if observer.contains(crate::runtime::agent::ProcessLifecycleState::Ready) {
                 shutdown_tx.send_replace(true);
             }
-            match tokio::time::timeout(Duration::from_millis(50), &mut run).await {
-                Ok(joined) => break joined.expect("run_agent task must join"),
+            match nuclei::time::timeout(Duration::from_millis(50), &mut run).await {
+                Ok(joined) => break joined,
                 Err(_) => assert!(
-                    tokio::time::Instant::now() < deadline,
+                    nuclei::time::Instant::now() < deadline,
                     "startup run did not end boundedly"
                 ),
             }
@@ -520,7 +516,7 @@ async fn startup_publication_follows_the_lean_persistence_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_agent_starts_with_all_agents_unavailable_and_rejects_requests_at_runtime() {
     let fixture = held_runtime_fixture_with_status(
         "startup-all-unavailable",
@@ -549,7 +545,7 @@ async fn run_agent_starts_with_all_agents_unavailable_and_rejects_requests_at_ru
     assert_eq!(agent.unavailable_agents().len(), 1);
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
 
     wait_for_runtime_process_state(node.as_ref(), identity.did(), "ready").await;
     let status = fetch_runtime_status(node.as_ref(), identity.did()).await;
@@ -611,13 +607,10 @@ async fn run_agent_starts_with_all_agents_unavailable_and_rejects_requests_at_ru
     );
 
     let _ = shutdown_tx.send(true);
-    handle
-        .await
-        .expect("agent task should join")
-        .expect("agent run should return ok");
+    handle.await.expect("agent run should return ok");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_agent_recovers_backend_availability_without_restart() {
     let fixture = held_runtime_fixture_with_status(
         "startup-backend-recovers",
@@ -644,7 +637,7 @@ async fn run_agent_recovers_backend_availability_without_restart() {
     assert_eq!(agent.unavailable_agents().len(), 1);
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
 
     wait_for_runtime_process_state(node.as_ref(), identity.did(), "ready").await;
     let startup_status = fetch_runtime_status(node.as_ref(), identity.did()).await;
@@ -664,7 +657,7 @@ async fn run_agent_recovers_backend_availability_without_restart() {
     .expect("subscribe runtime recovery collections");
     update_backend_probe_status(&node, identity.did(), "backend-recovers", "healthy").await;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(8);
     loop {
         let status = fetch_runtime_status(node.as_ref(), identity.did()).await;
         let readiness = fetch_node_readiness(node.as_ref(), identity.did()).await;
@@ -679,7 +672,7 @@ async fn run_agent_recovers_backend_availability_without_restart() {
             break;
         }
         assert!(
-            tokio::time::timeout_at(deadline, changes.recv())
+            nuclei::time::timeout_at(deadline, changes.recv())
                 .await
                 .is_ok(),
             "timed out waiting for runtime to recover backend availability; last status: {:?}",
@@ -688,10 +681,7 @@ async fn run_agent_recovers_backend_availability_without_restart() {
     }
 
     let _ = shutdown_tx.send(true);
-    handle
-        .await
-        .expect("agent task should join")
-        .expect("agent run should return ok");
+    handle.await.expect("agent run should return ok");
 }
 
 async fn wait_for_held_inference_state(
@@ -711,7 +701,7 @@ async fn wait_for_held_inference_state(
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_agent_shutdown_is_prompt_while_request_waits_for_backend_capacity() {
     let mock_endpoint =
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
@@ -778,7 +768,7 @@ async fn run_agent_shutdown_is_prompt_while_request_waits_for_backend_capacity()
     .unwrap();
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
 
     wait_for_runtime_process_state(node.as_ref(), identity.did(), "ready").await;
 
@@ -815,10 +805,9 @@ async fn run_agent_shutdown_is_prompt_while_request_waits_for_backend_capacity()
     wait_for_held_inference_state(&second_access, "req-shutdown-waiting", "queued").await;
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(Duration::from_secs(2), handle)
+    nuclei::time::timeout(Duration::from_secs(2), handle)
         .await
         .expect("agent shutdown should not wait for backend deadline")
-        .expect("agent task should join")
         .expect("agent run should return ok");
 
     wait_for_held_request_state(&fixture.home.user_access, &first_request_doc_id, "failed").await;
@@ -845,7 +834,7 @@ async fn run_agent_shutdown_is_prompt_while_request_waits_for_backend_capacity()
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_snapshot_demotions_preserve_healthy_agents() {
     use gents_automation::triggers::runtime_snapshot::{ResolvedRuntimeSnapshot, UnavailableAgent};
     use rapidhash::RapidHashMap;
@@ -1074,7 +1063,7 @@ fn tools_naming_missing_plugin(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_agent_starts_without_an_agent_whose_tools_name_a_missing_plugin() {
     let (fixture, node_did, _endpoint) = missing_plugin_node("missing-plugin").await;
     let node = fixture.home.store.node.clone();
@@ -1099,7 +1088,7 @@ async fn run_agent_starts_without_an_agent_whose_tools_name_a_missing_plugin() {
     .await;
     let (agent, _plugin_home) = documents_agent(&fixture).await;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
 
     wait_for_runtime_process_state(node.as_ref(), &node_did, "ready").await;
     let readiness = fetch_node_readiness(node.as_ref(), &node_did).await;
@@ -1161,10 +1150,9 @@ async fn run_agent_starts_without_an_agent_whose_tools_name_a_missing_plugin() {
     );
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STARTUP_DEADLOCK_GUARD, handle)
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, handle)
         .await
         .expect("agent task should join")
-        .expect("run task should join")
         .expect("agent run should return ok");
 }
 
@@ -1213,7 +1201,7 @@ async fn publish_workspace_root(
 /// host tools under a published root it holds no `reader` on. Startup demotes it
 /// for that cause — not "tool surface is unavailable" — and the request's
 /// rejection carries the grant, naming this node's `--home`.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_with_host_tools_under_an_unread_root_is_rejected_with_the_grant() {
     let (fixture, node_did, _endpoint) = missing_plugin_node("reader-missing").await;
     let node = fixture.home.store.node.clone();
@@ -1243,7 +1231,7 @@ async fn an_agent_with_host_tools_under_an_unread_root_is_rejected_with_the_gran
         documents_agent_with_ceiling(&fixture, ToolCeiling::readonly_at(root_dir.path())).await;
     let home_text = plugin_home.path().to_string_lossy().into_owned();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
 
     wait_for_runtime_process_state(node.as_ref(), &node_did, "ready").await;
     let readiness = fetch_node_readiness(node.as_ref(), &node_did).await;
@@ -1323,14 +1311,13 @@ async fn an_agent_with_host_tools_under_an_unread_root_is_rejected_with_the_gran
     );
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STARTUP_DEADLOCK_GUARD, handle)
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, handle)
         .await
         .expect("agent task should join")
-        .expect("run task should join")
         .expect("agent run should return ok");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_agent_fails_when_every_agent_names_a_missing_plugin() {
     let (fixture, node_did, _endpoint) = missing_plugin_node("all-missing-plugin").await;
     let tools_id = format!("{}:tools", fixture.agent.did());
@@ -1358,7 +1345,7 @@ async fn run_agent_fails_when_every_agent_names_a_missing_plugin() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn startup_tool_admission_cascade_follows_the_lean_model() {
     use gents_lean_vocab::families::tool_admission_startup_cascade;
     for case in gents_lean_vocab::families::tool_admission_startup_cascade::cases::<
@@ -1448,7 +1435,7 @@ async fn startup_tool_admission_cascade_follows_the_lean_model() {
             &agent,
             &tool_runtime,
             &mut snapshot,
-            tokio::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT,
+            nuclei::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT,
         )
         .await
         .unwrap();
@@ -1470,7 +1457,7 @@ async fn startup_tool_admission_cascade_follows_the_lean_model() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn storage_full_readiness_writes_do_not_fail_or_stall_shutdown() {
     let mock_endpoint =
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
@@ -1503,14 +1490,14 @@ async fn storage_full_readiness_writes_do_not_fail_or_stall_shutdown() {
     let ready = writer.clone();
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let run = tokio::spawn(super::startup::run_agent_with_readiness_writer(
+    let run = nuclei::spawn(super::startup::run_agent_with_readiness_writer(
         agent,
         shutdown_rx,
         writer.clone(),
         Duration::from_millis(1),
     ));
 
-    tokio::time::timeout(STARTUP_DEADLOCK_GUARD, async {
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, async {
         while !ready.ready_seen.load(std::sync::atomic::Ordering::SeqCst) {
             let notified = ready.ready.notified();
             if ready.ready_seen.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1523,10 +1510,9 @@ async fn storage_full_readiness_writes_do_not_fail_or_stall_shutdown() {
     .expect("runtime must publish Ready before the store latches");
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STARTUP_DEADLOCK_GUARD, run)
+    nuclei::time::timeout(STARTUP_DEADLOCK_GUARD, run)
         .await
         .expect("teardown must be bounded when readiness writes fail")
-        .expect("agent task should join")
         .expect("an unwritable store is the incident, not a teardown failure");
 
     assert!(

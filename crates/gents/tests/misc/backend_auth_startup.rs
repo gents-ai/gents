@@ -6,13 +6,13 @@ use gents_tools::surface::ToolCeiling;
 use crate::support::fixtures::{bind_default_agent_backend, test_agent};
 use gents_inference::test_support::scripted_backend::ScriptedBackend;
 
-#[tokio::test]
+#[nuclei::test]
 async fn document_runtime_uses_backend_specific_api_key_env_var() -> Result<()> {
     use std::ffi::OsString;
     use std::sync::LazyLock;
 
-    static ENV_VAR_LOCK: LazyLock<tokio::sync::Mutex<()>> =
-        LazyLock::new(|| tokio::sync::Mutex::new(()));
+    static ENV_VAR_LOCK: LazyLock<nuclei::sync::Mutex<()>> =
+        LazyLock::new(|| nuclei::sync::Mutex::new(()));
 
     struct TestEnvGuard {
         saved: Vec<(&'static str, Option<OsString>)>,
@@ -88,7 +88,7 @@ async fn document_runtime_uses_backend_specific_api_key_env_var() -> Result<()> 
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oneshot_refuses_admission_bound_to_another_node() -> Result<()> {
     use gents_store::local::backend_protection::BackendProtectionError;
 

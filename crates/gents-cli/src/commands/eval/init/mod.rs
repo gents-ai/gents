@@ -498,7 +498,7 @@ mod tests {
             .into_iter()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn runtime_captures_and_long_piped_answers_survive_pack_round_trip() {
         let registry = CheckRegistry::builtin();
         let root = tempfile::tempdir().unwrap();
@@ -532,11 +532,11 @@ mod tests {
         assert!(outcome.written.unwrap().out.join("manifest.json").is_file());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_served_home_accepts_piped_interview_input() {
         let root = tempfile::tempdir().unwrap();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let graphql = format!("http://{}", listener.local_addr().unwrap());
+        let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+        let graphql = format!("http://{addr}");
         let app = axum::Router::new().route(
             "/status",
             axum::routing::get(|| async {
@@ -546,7 +546,7 @@ mod tests {
                 }))
             }),
         );
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let server = gents_store::test_support::spawn_test_router_on(listener, app);
         let out = root.path().join("out").display().to_string();
         let crate::cli::EvalCommand::Init(args) = crate::commands::eval::testing::eval_command(&[
             "init",
@@ -562,7 +562,7 @@ mod tests {
         server.abort();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn three_bad_drafts_end_with_nothing_written() {
         let registry = CheckRegistry::builtin();
         let root = tempfile::tempdir().unwrap();
@@ -579,7 +579,7 @@ mod tests {
         assert!(!ctx.out.exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_author_installs_on_the_named_profile_and_again_changes_nothing() {
         let fixture = crate::commands::eval::testing::Fixture::new().await;
         let access = &fixture.ctx.access;
@@ -657,7 +657,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_existing_out_is_refused_before_anything_else() {
         let root = tempfile::tempdir().unwrap();
         let out = root.path().display().to_string();
@@ -689,7 +689,7 @@ mod tests {
     /// pointing at a home `gents runtime server` already serves, with a backend the
     /// resolved profile can reach. It asserts only that a pack was written
     /// and validated; everything else about the draft is the author's.
-    #[tokio::test]
+    #[nuclei::test]
     #[ignore = "needs a served home with GENTS_EVAL_INIT_HOME and a real backend"]
     async fn a_live_author_drafts_a_pack_that_validates() {
         let home_dir = PathBuf::from(

@@ -78,7 +78,7 @@ async fn committed_output(
 /// committed, then advances the runtime's paused clock past the request
 /// deadline, which the real clock never reaches. A wall-clock deadline instead
 /// raced the child's writes and cut a loaded host's child before it printed.
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn request_deadline_presents_output_committed_before_the_cut() {
     let (node, mut tool, _registry, writer) = committed_run("cli-request-deadline").await;
     let unreached = gents_store::test_support::UNREACHED_DEADLINE;
@@ -91,14 +91,19 @@ async fn request_deadline_presents_output_committed_before_the_cut() {
     .to_string();
     let envelope = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
         Some(gents_store::test_support::unreached_deadline_at()),
-        tokio_util::sync::CancellationToken::new(),
+        nuclei::sync::CancellationToken::new(),
     )
     .call();
-    let dispatch =
-        gents_loop::loop_stream::dispatch_tool(&tools, "sh", args, Some(writer), None, &envelope);
-    tokio::pin!(dispatch);
-    let raw = tokio::select! {
-        outcome = &mut dispatch => panic!("the child ended before the cut: {outcome:?}"),
+    let mut dispatch = std::pin::pin!(gents_loop::loop_stream::dispatch_tool(
+        &tools,
+        "sh",
+        args,
+        Some(writer),
+        None,
+        &envelope,
+    ));
+    let raw = nuclei::select! {
+        outcome = dispatch.as_mut() => panic!("the child ended before the cut: {outcome:?}"),
         raw = gents_store::test_support::read_when_changed(
             &node,
             "AgentOutputSegment",
@@ -112,9 +117,9 @@ async fn request_deadline_presents_output_committed_before_the_cut() {
             },
         ) => raw,
     };
-    tokio::time::pause();
-    tokio::time::advance(unreached + std::time::Duration::from_secs(1)).await;
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(unreached + std::time::Duration::from_secs(1)).await;
+    nuclei::time::resume();
     let outcome = dispatch.await;
     assert!(
         matches!(
@@ -137,7 +142,7 @@ async fn request_deadline_presents_output_committed_before_the_cut() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn committed_output_reconstructs_completed_and_stopped_results() {
     use gents_loop::tool_call_lifecycle::ToolOutcome;
 
@@ -167,7 +172,7 @@ async fn committed_output_reconstructs_completed_and_stopped_results() {
         let (node, mut tool, registry, writer) = committed_run(name).await;
         let cli = CliTool::new(config(timeout_secs));
         let args = serde_json::json!({"argv": ["-c", script]}).to_string();
-        let stop = tokio_util::sync::CancellationToken::new();
+        let stop = nuclei::sync::CancellationToken::new();
         let envelope = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
             live_output: Some(writer),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, stop.clone())
@@ -180,9 +185,9 @@ async fn committed_output_reconstructs_completed_and_stopped_results() {
             // writes are committed. A 1 s CLI timeout raced those writes; a
             // paused clock cannot drive that timeout, because the stop's own
             // reap and drain timers would then fire at once.
-            tokio::pin!(call);
-            tokio::select! {
-                result = &mut call => panic!("{name}: the child ended before its stop: {result:?}"),
+            let mut call = std::pin::pin!(call);
+            nuclei::select! {
+                result = call.as_mut() => panic!("{name}: the child ended before its stop: {result:?}"),
                 () = gents_store::test_support::read_when_changed(
                     &node,
                     "AgentOutputSegment",

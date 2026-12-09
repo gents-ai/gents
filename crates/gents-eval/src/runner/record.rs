@@ -42,14 +42,14 @@ pub trait Recorder: Send + Sync {
 
 pub struct DocumentRecorder<'a> {
     access: &'a ConfigAccess,
-    writes: tokio::sync::Mutex<()>,
+    writes: nuclei::sync::Mutex<()>,
 }
 
 impl<'a> DocumentRecorder<'a> {
     pub fn new(access: &'a ConfigAccess) -> Self {
         Self {
             access,
-            writes: tokio::sync::Mutex::new(()),
+            writes: nuclei::sync::Mutex::new(()),
         }
     }
 }
@@ -105,7 +105,7 @@ mod tests {
     use gents_documents::EvalTier;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn thirty_two_trials_record_over_http_without_losing_completions_or_verdicts() {
         let (db, _user, access) = gents_documents::test_support::SignedHome::start(
             "thirty-two-trials-record-over-http",

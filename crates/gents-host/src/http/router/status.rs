@@ -6,8 +6,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use gents_store::config_client::GraphqlEndpoint;
+use nuclei::sync::OnceCell;
 use serde_json::{json, Value};
-use tokio::sync::OnceCell;
 
 use super::metrics::P2P_METRICS_FETCH_BUDGET;
 use super::RuntimeHttpState;
@@ -27,7 +27,7 @@ pub(super) async fn status_handler(
     reader: &GraphqlEndpoint,
     nonce: Option<&gents_protocol::home_attestation::HomeNonce>,
 ) -> Response {
-    let mut p2p = match tokio::time::timeout(
+    let mut p2p = match nuclei::time::timeout(
         P2P_METRICS_FETCH_BUDGET,
         crate::p2p_status::load_live_http_p2p_status(
             state.home.as_deref().map(std::path::Path::new),
@@ -44,8 +44,8 @@ pub(super) async fn status_handler(
             map.insert("p2p_admission".to_string(), admission.to_json());
         }
     }
-    let probe_deadline = tokio::time::Instant::now() + STATUS_PROBE_BUDGET;
-    let metrics = tokio::time::timeout_at(
+    let probe_deadline = nuclei::time::Instant::now() + STATUS_PROBE_BUDGET;
+    let metrics = nuclei::time::timeout_at(
         probe_deadline,
         load_metrics_core_data(reader, &state.node_did),
     )
@@ -136,7 +136,8 @@ pub(super) async fn status_handler(
 
     if body.get("error").is_none() {
         if let Ok(Ok((agents, context_budget, context))) =
-            tokio::time::timeout(STATUS_PROBE_BUDGET, load_self_view(reader, &state.node_did)).await
+            nuclei::time::timeout(STATUS_PROBE_BUDGET, load_self_view(reader, &state.node_did))
+                .await
         {
             if let Some(map) = body.as_object_mut() {
                 map.insert("agents".to_string(), json!(agents));

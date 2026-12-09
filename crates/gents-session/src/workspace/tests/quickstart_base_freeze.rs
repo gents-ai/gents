@@ -1,10 +1,10 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn quickstart_freezes_base_without_fabricating_requests_or_writer_receipts() {
     use gents_store::identity::NodeIdentity;
 
-    let fx = tokio::task::spawn_blocking(Fixture::new).await.unwrap();
+    let fx = nuclei::task::spawn_blocking(Fixture::new).await;
     let db = gents_store::test_support::TestStore::start(
         "quickstart-base-freeze",
         crate::test_support::no_lifecycle_plugins(),
@@ -347,7 +347,7 @@ async fn quickstart_freezes_base_without_fabricating_requests_or_writer_receipts
         );
     }
     let unpublished = fx._root.path().join("unpublished-repository");
-    tokio::fs::create_dir(&unpublished).await.unwrap();
+    nuclei::fs::create_dir(&unpublished).await.unwrap();
     let mut denied = selection.clone();
     denied.workspace_id = uuid::Uuid::new_v4().to_string();
     admin

@@ -15,8 +15,8 @@ use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_tools::surface::SelfConfigProcessCeiling;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 async fn agent_tool(db: &AgentHome, binding: &AgentIdentityBinding) -> Box<dyn ToolDyn> {
     let identity = db.home.resolve_agent(binding);
@@ -230,7 +230,7 @@ async fn seed_source(db: &AgentHome, source: &AgentIdentityBinding) -> Source {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn carry_refuses_without_a_share_and_unshare_revokes_it() {
     let db = AgentHome::start("memory-carry-refused").await;
     let source_binding = db
@@ -293,7 +293,7 @@ async fn carry_refuses_without_a_share_and_unshare_revokes_it() {
     assert!(refused.contains("has not shared memory"), "{refused}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn carry_copies_once_and_lands_on_the_existing_problem() {
     let db = AgentHome::start("memory-carry").await;
     let source_binding = db
@@ -536,7 +536,7 @@ async fn set_memory_for_agent(db: &AgentHome, agent_did: &str, enabled: bool) {
         .expect("updating memory setting on the agent succeeds");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cloning_a_memory_disabled_agent_does_not_share_memory() {
     let db = AgentHome::start("memory-carry-clone-disabled").await;
     let source_binding = db
@@ -593,7 +593,7 @@ async fn cloning_a_memory_disabled_agent_does_not_share_memory() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cloning_grants_memory_reader_and_the_clone_carries() {
     let db = AgentHome::start("memory-carry-clone").await;
     let source_binding = db
@@ -674,7 +674,7 @@ async fn grant_fact_read(db: &AgentHome, source: &str, reader: &str) {
         .expect("the User grants fact read on the source agent");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn facts_need_their_own_grant_before_a_carry_copies_them() {
     let db = AgentHome::start("memory-carry-facts").await;
     let source_binding = db
@@ -770,7 +770,7 @@ async fn facts_need_their_own_grant_before_a_carry_copies_them() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_carry_pages_through_a_cursor_until_exhausted() {
     let db = AgentHome::start("memory-carry-pages").await;
     let source_binding = db
@@ -844,7 +844,7 @@ async fn a_carry_pages_through_a_cursor_until_exhausted() {
     assert_eq!(again["next_cursor"], Value::Null, "{again}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cursor_binds_its_source_and_fact_choice() {
     let db = AgentHome::start("memory-carry-cursor-binding").await;
     let source_binding = db
@@ -890,7 +890,7 @@ async fn a_cursor_binds_its_source_and_fact_choice() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_carried_alias_that_would_close_a_cycle_is_refused() {
     let db = AgentHome::start("memory-carry-cycle").await;
     let caller = agent_tool(&db, &db.binding).await;
@@ -989,7 +989,7 @@ async fn assert_source_memory_reads(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn acp_isolates_memory_between_agents_until_granted() {
     let db = AgentHome::start("memory-unrelated").await;
     let source_binding = db

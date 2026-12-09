@@ -314,7 +314,7 @@ pub(super) async fn await_stages(
                 trigger_ids.join(", ")
             );
         }
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        nuclei::time::sleep(Duration::from_secs(2)).await;
     }
 }
 

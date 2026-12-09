@@ -10,8 +10,8 @@ use gents_session::request::lifecycle::ClaimOutcome;
 use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
 use gents_store::graphql::escape_graphql_string;
 use gents_tools::memory::RecallSetting;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 async fn memory_tool(db: &AgentHome) -> Box<dyn ToolDyn> {
     gents_tools::memory::build_memory_tool(
@@ -115,7 +115,7 @@ async fn open(tool: &dyn ToolDyn, name: &str) -> Value {
     call(tool, json!({"action": "problem", "name": name}), None).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn problem_open_is_idempotent_and_lists_nearest() {
     let db = AgentHome::start("memory-problem-open").await;
     let tool = memory_tool(&db).await;
@@ -150,7 +150,7 @@ async fn problem_open_is_idempotent_and_lists_nearest() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn attempt_and_outcome_record_request_provenance() {
     let db = AgentHome::start("memory-attempt-outcome").await;
     let tool = memory_tool(&db).await;
@@ -270,7 +270,7 @@ async fn attempt_and_outcome_record_request_provenance() {
     assert!(refusal.contains("no attempt"), "{refusal}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn merge_keeps_every_attempt_and_refuses_cycles() {
     let db = AgentHome::start("memory-merge").await;
     let tool = memory_tool(&db).await;
@@ -416,7 +416,7 @@ async fn merge_keeps_every_attempt_and_refuses_cycles() {
     assert!(refused["message"].is_string());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn facts_are_remembered_searched_parented_and_forgotten() {
     let db = AgentHome::start("memory-facts").await;
     let tool = memory_tool(&db).await;
@@ -524,7 +524,7 @@ async fn facts_are_remembered_searched_parented_and_forgotten() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn problems_index_pages_and_states_truncation() {
     let db = AgentHome::start("memory-problems-page").await;
     let tool = memory_tool(&db).await;
@@ -662,7 +662,7 @@ async fn record_recall_experience(
     (runtime, first, second)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recall_marks_relative_provenance_without_leaking_model_ids() {
     let db = AgentHome::start("memory-recall").await;
     let tool = memory_tool(&db).await;
@@ -728,7 +728,7 @@ async fn recall_marks_relative_provenance_without_leaking_model_ids() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recall_includes_the_newest_unresolved_problem_without_a_match() {
     let db = AgentHome::start("memory-recall-unresolved").await;
     let tool = memory_tool(&db).await;
@@ -778,7 +778,7 @@ async fn recall_includes_the_newest_unresolved_problem_without_a_match() {
     assert!(section.contains("unresolved 1"), "{section}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_over_long_attempt_input_is_refused() {
     let db = AgentHome::start("memory-bounds").await;
     let tool = memory_tool(&db).await;
@@ -803,7 +803,7 @@ async fn an_over_long_attempt_input_is_refused() {
     assert!(stored.is_empty(), "nothing is stored: {stored:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recall_renders_nothing_without_experience_rows() {
     let db = AgentHome::start("memory-recall-empty").await;
     let tool = memory_tool(&db).await;
@@ -838,7 +838,7 @@ async fn recall_renders_nothing_without_experience_rows() {
     assert!(!section.contains("<experience>"), "{section}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_outcome_needs_both_counts_or_neither() {
     let db = AgentHome::start("memory-outcome-counts").await;
     let tool = memory_tool(&db).await;
@@ -919,7 +919,7 @@ async fn an_outcome_needs_both_counts_or_neither() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_replayed_attempt_and_outcome_keep_one_row_each() {
     let db = AgentHome::start("memory-replay").await;
     let tool = memory_tool(&db).await;
@@ -973,7 +973,7 @@ async fn a_replayed_attempt_and_outcome_keep_one_row_each() {
     assert_eq!(rows(&db, "{AgentMemoryAttempt { _docID }}").await.len(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_outcome_without_a_request_keys_on_its_content() {
     let db = AgentHome::start("memory-outcome-no-request").await;
     let tool = memory_tool(&db).await;

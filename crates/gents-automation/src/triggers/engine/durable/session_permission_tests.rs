@@ -4,7 +4,7 @@ use gents_store::identity::NodeIdentity;
 use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_task_receipt_shares_native_session_permissions() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let root = gents_store::identity::KeyIdentity::load_or_create(
@@ -246,7 +246,7 @@ async fn modeled_task_receipt_shares_native_session_permissions() -> anyhow::Res
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recover_outcomes_paginates_keyset_and_skips_published_and_non_terminal(
 ) -> anyhow::Result<()> {
     let signed_home = gents_documents::test_support::SignedHome::start(

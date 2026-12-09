@@ -6,7 +6,7 @@ use gents_inference::resolved::ResolvedAgent;
 use gents_loop::tool::ToolDyn;
 use gents_toolcalls::call::hook::BackgroundToolRegistry;
 use gents_tools::surface::{self, ToolRuntimeContext, ToolSurface};
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::turn::prompt::LayeredPromptBuilder;
 
@@ -82,7 +82,7 @@ async fn build_slot_tools(
     runtime: &ToolRuntimeContext,
     surface: &ToolSurface,
 ) -> Result<(Vec<Box<dyn ToolDyn>>, Vec<Box<dyn ToolDyn>>)> {
-    let deadline = tokio::time::Instant::now() + surface::PUBLICATION_WAIT;
+    let deadline = nuclei::time::Instant::now() + surface::PUBLICATION_WAIT;
     let _publication = if surface.has_plugin_tools() {
         surface::publication_guard_until(runtime.plugin_store_pin(), deadline).await?
     } else {

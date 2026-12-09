@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
 
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::{
     run_finally, HookAttempt, HookCommandResult, ManagedTaskHookExec, TaskHookCancellation,
@@ -65,7 +65,7 @@ impl HostRecord for TaskHookRecord {
 pub struct TaskHookRecordStore {
     storage: HostRecordStore<TaskHookRecord>,
     live: Arc<Mutex<RapidHashSet<String>>>,
-    recoveries: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    recoveries: Arc<Mutex<Vec<nuclei::Task<()>>>>,
     shutdown: CancellationToken,
 }
 
@@ -100,7 +100,7 @@ impl TaskHookRecordStore {
                 return;
             }
             for recovery in pending {
-                if let Err(error) = recovery.await {
+                if let Err(error) = recovery.join().await {
                     tracing::error!(%error, "task hook recovery task failed");
                 }
             }
@@ -146,7 +146,7 @@ impl TaskHookRecordStore {
         let request_doc_id = request_doc_id.to_owned();
         let request_id = request_id.to_owned();
         let node_did = node_did.to_owned();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let records: Vec<_> = store
                 .list()
                 .into_iter()
@@ -191,8 +191,9 @@ impl TaskHookRecordStore {
                 .context("parked task hook journal is already owned")?;
             Ok((record, handle, recorded))
         })
+        .join()
         .await
-        .context("reading parked task hook journal")?
+        .map_err(|error| anyhow::anyhow!("reading parked task hook journal: {error}"))?
     }
 
     pub fn begin(&self, record: TaskHookRecord) -> std::io::Result<TaskHookRecordHandle> {
@@ -242,9 +243,10 @@ impl TaskHookRecordHandle {
         change: impl FnOnce(&mut TaskHookRecord) + Send + 'static,
     ) -> std::io::Result<()> {
         let handle = self.clone();
-        tokio::task::spawn_blocking(move || handle.update_now(change))
+        nuclei::task::spawn_blocking(move || handle.update_now(change))
+            .join()
             .await
-            .map_err(std::io::Error::other)?
+            .map_err(|error| std::io::Error::other(error.to_string()))?
     }
 
     pub async fn work_started(&self) -> std::io::Result<()> {
@@ -310,7 +312,7 @@ impl TaskHookRecordHandle {
 
     pub async fn release(&self) -> bool {
         let handle = self.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let record = locked(&handle.0.record);
             let done = record.remaining_cleanup().is_empty();
             if done {
@@ -318,6 +320,7 @@ impl TaskHookRecordHandle {
             }
             done
         })
+        .join()
         .await
         .unwrap_or(false)
     }
@@ -433,9 +436,10 @@ pub async fn recover_task_hook_records(
     }
     let records = {
         let store = store.clone();
-        tokio::task::spawn_blocking(move || store.list())
+        nuclei::task::spawn_blocking(move || store.list())
+            .join()
             .await
-            .context("enumerating retained task hook records")?
+            .map_err(|error| anyhow::anyhow!("enumerating retained task hook records: {error}"))?
     };
     if store.shutdown.is_cancelled() {
         return Ok(started);
@@ -490,7 +494,7 @@ pub async fn recover_task_hook_records(
             }
         }
         started += 1;
-        let recovery = tokio::spawn(recover_record(
+        let recovery = nuclei::spawn(recover_record(
             node.clone(),
             record,
             handle,
@@ -527,7 +531,7 @@ mod backend_resume_tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resumed_task_reuses_only_confirmed_preparation() {
         let directory = tempfile::tempdir().unwrap();
         let store = TaskHookRecordStore::durable(directory.path().to_owned());
@@ -557,7 +561,7 @@ mod backend_resume_tests {
         drop(handle);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resumed_task_rejects_an_unresolved_preparation() {
         let directory = tempfile::tempdir().unwrap();
         let store = TaskHookRecordStore::durable(directory.path().to_owned());

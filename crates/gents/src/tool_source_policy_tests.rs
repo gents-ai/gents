@@ -34,14 +34,14 @@ async fn write_fixture_tools(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn enrolled_user_authors_held_tools_and_only_the_household_owner_adds_schema(
 ) -> anyhow::Result<()> {
     use gents_store::identity::GrantSet;
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::identity_delegation_tools_authoring::cases()
     })
-    .await?;
+    .await;
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("enrolled-tools-authoring").await,
         "enrolled-tools-authoring",
@@ -79,10 +79,10 @@ async fn enrolled_user_authors_held_tools_and_only_the_household_owner_adds_sche
             .await?
     );
 
-    let householder = tokio::task::spawn_blocking(|| {
+    let householder = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("enrolled-tools-householder")
     })
-    .await?;
+    .await;
     let householder_did = identity::Did::new(householder.did())?;
     let runtime = gents_store::config_client::ConfigAccess::local_as(
         db.node.clone(),

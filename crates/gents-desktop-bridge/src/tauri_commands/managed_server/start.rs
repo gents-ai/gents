@@ -181,7 +181,7 @@ where
             preflight_fresh_home_port(&node_home, user_status_signer(state).await.as_ref()).await?;
         }
         gents_server::server_host::ensure_standard_home(
-            tauri::async_runtime::handle().inner(),
+            crate::runtime_setup::desktop_edge(),
             gents_server::server_host::ProvisionOptions {
                 home: node_home.clone(),
                 desktop_root: state.policy.desktop_paths.root().to_path_buf(),

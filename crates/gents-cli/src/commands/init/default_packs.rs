@@ -748,7 +748,7 @@ pub(crate) mod tests {
     /// Engineer's root.
     pub(crate) async fn fixture_archives() -> Vec<(String, Vec<u8>)> {
         let build = |name: &'static str| {
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 crate::commands::plugin::testing::build_plugin_afb(
                     name,
                     b"fn main() { println!(\"{{}}\"); }",
@@ -756,8 +756,7 @@ pub(crate) mod tests {
             })
         };
         let (web, workflow, script) =
-            tokio::join!(build("browser_exec"), build("workflow"), build("script"));
-        let (web, workflow, script) = (web.unwrap(), workflow.unwrap(), script.unwrap());
+            nuclei::join!(build("browser_exec"), build("workflow"), build("script"));
         let packs = tempfile::tempdir().unwrap();
         BUNDLE
             .packs()
@@ -988,7 +987,7 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_fresh_engineer_without_archives_is_refused_before_its_bootstrap() {
         let home = tempfile::tempdir().unwrap();
         let error = crate::commands::init::init_home_with_core_packs(
@@ -1021,7 +1020,7 @@ pub(crate) mod tests {
         assert_eq!(initialized["status"], "initialized");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_existing_home_never_needs_archives() {
         let home = tempfile::tempdir().unwrap();
         crate::commands::init::init_home_with_core_packs(
@@ -1067,7 +1066,7 @@ pub(crate) mod tests {
     /// opened, so a build that does not carry a pack reports that without
     /// opening and draining the store: on a home with no store at all the
     /// answer is the missing archive, not the store.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_pack_the_build_does_not_carry_is_reported_before_the_store_opens() {
         let home = tempfile::tempdir().unwrap();
         let error = apply(
@@ -1087,7 +1086,7 @@ pub(crate) mod tests {
     /// Only installing a pack loads the node's runtime key, so re-applying
     /// an installed one, as enabling it does on a served home, never reads
     /// the key.
-    #[tokio::test]
+    #[nuclei::test]
     async fn reapplying_an_installed_pack_never_loads_the_runtime_key() {
         let archives = gents_pack::test_support::skill_only_core_pack_archives(BUNDLE);
         let archives = borrowed(&archives);
@@ -1136,7 +1135,7 @@ pub(crate) mod tests {
     /// replay Lean `Pack.CorePacks`: init installs every core pack the
     /// release carries without asking and leaves each as `initWiring` says;
     /// enabling leaves each as `enabledWiring` says.
-    #[tokio::test]
+    #[nuclei::test]
     async fn first_run_installs_packs_and_releases_the_home_for_its_service() {
         let archives = gents_pack::test_support::skill_only_core_pack_archives(BUNDLE);
         let archives = borrowed(&archives);
@@ -1169,7 +1168,7 @@ pub(crate) mod tests {
         drop(claim);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         let archives = fixture_archives().await;
         let archives = borrowed(&archives);
@@ -1325,7 +1324,7 @@ pub(crate) mod tests {
 
     /// Status reads a disabled agent as not enabled, saying so, and a plugin
     /// record it cannot read as unknown, without failing.
-    #[tokio::test]
+    #[nuclei::test]
     async fn status_names_a_disabled_agent_and_an_unreadable_record() {
         let archives = fixture_archives().await;
         let archives = borrowed(&archives);
@@ -1390,7 +1389,7 @@ pub(crate) mod tests {
     /// bound to the Engineer's own profile while its backend is disabled
     /// (Lean `Pack.CorePacks.slotBinding`), and dynamic workflows waits to be
     /// turned on.
-    #[tokio::test]
+    #[nuclei::test]
     async fn init_without_inference_installs_every_core_pack() {
         let archives = fixture_archives().await;
         let archives = borrowed(&archives);
@@ -1435,7 +1434,7 @@ pub(crate) mod tests {
     /// Engineer's to use and to remove: the pack's agent
     /// is in its agent list, it targets and wires that agent, and it removes
     /// the pack with everything the pack left.
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_engineer_owns_the_core_packs_it_starts_with() {
         let home = tempfile::tempdir().unwrap();
         let initialized =
@@ -1446,14 +1445,13 @@ pub(crate) mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-        let afb = tokio::task::spawn_blocking(|| {
+        let afb = nuclei::task::spawn_blocking(|| {
             crate::commands::plugin::testing::build_plugin_afb(
                 "probe",
                 b"fn main() { println!(\"{{}}\"); }",
             )
         })
-        .await
-        .unwrap();
+        .await;
         let packs = tempfile::tempdir().unwrap();
         let crew = packs.path().join("web");
         write_pack(
@@ -1732,14 +1730,13 @@ pub(crate) mod tests {
     }
 
     async fn worker_agent_core_pack_archives() -> Vec<(String, Vec<u8>)> {
-        let workflow = tokio::task::spawn_blocking(|| {
+        let workflow = nuclei::task::spawn_blocking(|| {
             crate::commands::plugin::testing::build_plugin_afb(
                 "workflow",
                 b"fn main() { println!(\"{{}}\"); }",
             )
         })
-        .await
-        .unwrap();
+        .await;
         let packs = tempfile::tempdir().unwrap();
         BUNDLE
             .packs()
@@ -1930,7 +1927,7 @@ pub(crate) mod tests {
         reasons
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn core_pack_agent_readiness_reasons_match_the_lean_model() {
         use gents_protocol::node_readiness::AgentReadinessUnavailableReason as Reason;
 
@@ -2013,7 +2010,7 @@ pub(crate) mod tests {
     /// creating `web-researcher`, `chart-maker`, or `data-analyst`, wires the
     /// `"engineer"` self-`AgentTarget` into `Tools.agents`, and lets the
     /// Engineer admit a self-delegated subagent session (`sameAgentBinding`).
-    #[tokio::test]
+    #[nuclei::test]
     async fn fresh_init_wires_engineer_self_subagent_and_admits_same_agent_session() {
         let archives = fixture_archives().await;
         let archives = borrowed(&archives);

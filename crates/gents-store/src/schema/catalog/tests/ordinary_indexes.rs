@@ -215,7 +215,7 @@ fn index_inventory(collection: &defra_node::CollectionVersion) -> Vec<Value> {
     indexes
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn existing_and_fresh_stores_reconcile_the_same_index_without_changing_documents() {
     let indexes = ORDINARY_INDEXES
         .iter()
@@ -460,7 +460,7 @@ async fn existing_and_fresh_stores_reconcile_the_same_index_without_changing_doc
     fresh.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     use gents_protocol::schemas::{
         HomePolicyIds, AGENT_MESSAGE, AGENT_MESSAGE_NAME, AGENT_OUTPUT_SEGMENT,
@@ -879,7 +879,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_indexes() {
     use gents_protocol::schemas::{AGENT_OUTPUT_SEGMENT, AGENT_OUTPUT_SEGMENT_NAME};
 
@@ -1057,7 +1057,7 @@ async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_index
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cluster3_tool_control_claim_job_pin_and_background_status_indexes_are_selected() {
     let node = fresh_node().await;
     crate::schema::catalog::ensure_runtime(node.as_ref())
@@ -1158,7 +1158,7 @@ async fn cluster3_tool_control_claim_job_pin_and_background_status_indexes_are_s
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     use gents_protocol::schemas::{
         HomePolicyIds, AGENT_MESSAGE, AGENT_MESSAGE_NAME, AGENT_SESSION, AGENT_SESSION_NAME,
@@ -1410,7 +1410,7 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
     use gents_protocol::schemas::{
         AGENT_REQUEST_NAME, CALLBACK_INVOCATION_NAME, CALLBACK_RESULT_NAME, GOAL_NAME,
@@ -1591,7 +1591,7 @@ async fn assert_indexed_query_without_order_node(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexes() {
     use gents_protocol::schemas::{
         HomePolicyIds, AGENT_TOOL_CALL, AGENT_TOOL_CALL_NAME, INFERENCE_CALL, INFERENCE_CALL_NAME,

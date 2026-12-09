@@ -126,7 +126,7 @@ async fn install_replicator(sender: &Arc<EmbeddedNode>, receiver: &Arc<EmbeddedN
         .expect("install sender to receiver replicator");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn merge_parked_unique_conflict_does_not_brick_boot() {
     let mut home = test_p2p_db("984-home").await;
     let client = test_p2p_db("984-client").await;
@@ -143,7 +143,7 @@ async fn merge_parked_unique_conflict_does_not_brick_boot() {
         if docs.len() == 2 {
             break;
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -161,11 +161,11 @@ async fn merge_parked_unique_conflict_does_not_brick_boot() {
     client.node.shutdown().await.expect("node shutdown");
 
     drop(changes);
-    tokio::time::timeout(Duration::from_secs(90), home.node.shutdown())
+    nuclei::time::timeout(Duration::from_secs(90), home.node.shutdown())
         .await
         .expect("node shutdown deadline")
         .expect("node shutdown");
-    tokio::time::timeout(Duration::from_secs(90), home.simulate_process_crash())
+    nuclei::time::timeout(Duration::from_secs(90), home.simulate_process_crash())
         .await
         .expect("reopen deadline")
         .expect("boot after a merge-parked unique-index conflict");

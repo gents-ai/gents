@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{ensure, Context, Result};
+use nuclei::io::AsyncReadExt;
+use nuclei::process::{Child, Command};
+use nuclei::sync::Mutex;
 use serde_json::Value;
-use tokio::io::AsyncReadExt;
-use tokio::process::{Child, Command};
-use tokio::sync::Mutex;
 
 pub struct BlockingDrop<T>
 where
@@ -34,19 +34,19 @@ where
 {
     fn drop(&mut self) {
         if let Some(value) = self.value.take() {
-            tokio::task::spawn_blocking(move || drop(value));
+            nuclei::task::spawn_blocking(move || drop(value)).detach();
         }
     }
 }
 
 pub async fn tempdir() -> Result<BlockingDrop<tempfile::TempDir>> {
     Ok(BlockingDrop {
-        value: Some(tokio::task::spawn_blocking(tempfile::tempdir).await??),
+        value: Some(nuclei::task::spawn_blocking(tempfile::tempdir).await?),
     })
 }
 
 pub async fn allocate_port() -> Result<u16> {
-    tokio::task::spawn_blocking(crate::support::allocate_port).await?
+    nuclei::task::spawn_blocking(crate::support::allocate_port).await
 }
 
 pub fn spawn_cli(home: &Path, args: &[&str]) -> Result<Child> {
@@ -63,7 +63,7 @@ pub fn spawn_cli(home: &Path, args: &[&str]) -> Result<Child> {
 }
 
 async fn output(home: &Path, args: &[&str]) -> Result<Output> {
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(1200),
         spawn_cli(home, args)?.wait_with_output(),
     )
@@ -142,7 +142,7 @@ pub async fn spawn_server_with_ready_json(
     let out = Arc::new(Mutex::new(String::new()));
     let err = Arc::new(Mutex::new(String::new()));
     let capture = err.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let mut buffer = [0; 4096];
         while let Ok(read) = stderr.read(&mut buffer).await {
             if read == 0 {
@@ -153,8 +153,9 @@ pub async fn spawn_server_with_ready_json(
                 .await
                 .push_str(&String::from_utf8_lossy(&buffer[..read]));
         }
-    });
-    let readiness = tokio::time::timeout(Duration::from_secs(30), async {
+    })
+    .detach();
+    let readiness = nuclei::time::timeout(Duration::from_secs(30), async {
         let mut buffer = [0; 4096];
         loop {
             let read = stdout.read(&mut buffer).await?;
@@ -173,7 +174,7 @@ pub async fn spawn_server_with_ready_json(
     .await
     .context("live server readiness deadline")??;
     let capture = out.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let mut buffer = [0; 4096];
         while let Ok(read) = stdout.read(&mut buffer).await {
             if read == 0 {
@@ -184,14 +185,15 @@ pub async fn spawn_server_with_ready_json(
                 .await
                 .push_str(&String::from_utf8_lossy(&buffer[..read]));
         }
-    });
+    })
+    .detach();
     let served = crate::support::process::served_home_dir(home, args);
     let home = home.to_owned();
     let envs = envs
         .iter()
         .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
         .collect::<Vec<_>>();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         crate::support::graphql::register_served_home(
             &home,
             &served,
@@ -202,7 +204,7 @@ pub async fn spawn_server_with_ready_json(
             port,
         )
     })
-    .await??;
+    .await?;
     Ok((
         LiveServer {
             _child: child,
@@ -215,7 +217,7 @@ pub async fn spawn_server_with_ready_json(
 
 pub async fn fifo_writer(path: &Path) -> Result<std::fs::File> {
     let path = path.to_owned();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -228,7 +230,7 @@ pub async fn fifo_writer(path: &Path) -> Result<std::fs::File> {
         #[cfg(not(unix))]
         anyhow::bail!("live steering requires Unix FIFOs: {}", path.display())
     })
-    .await?
+    .await
 }
 
 pub fn release_fifo(mut writer: std::fs::File) -> Result<()> {
@@ -245,11 +247,11 @@ pub async fn run_desktop_init_json(home: &Path, desktop_home: &Path, label: &str
                 .with_file_name(format!("gents-desktop{}", std::env::consts::EXE_SUFFIX))
         });
     ensure!(
-        tokio::fs::metadata(&binary).await.is_ok_and(|metadata| metadata.is_file()),
+        nuclei::fs::metadata(&binary).await.is_ok_and(|metadata| metadata.is_file()),
         "live desktop fixture requires a prebuilt binary at {}; run cargo build -p gents-desktop --bin gents-desktop --profile fast-dev or set GENTS_LIVE_DESKTOP_BIN",
         binary.display(),
     );
-    let output = tokio::time::timeout(
+    let output = nuclei::time::timeout(
         Duration::from_secs(120),
         Command::new(&binary)
             .env("RUST_LOG", "error")

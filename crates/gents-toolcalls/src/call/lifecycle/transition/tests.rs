@@ -50,7 +50,7 @@ async fn teardown(admission: PublishedAdmission) {
     std::fs::remove_dir_all(admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn orphan_sweep_excludes_job_rows() {
     let admission = published_job_row("job-sweep").await;
     let report = ToolCallLifecycle::reconcile_orphaned_background_tools(
@@ -77,7 +77,7 @@ async fn orphan_sweep_excludes_job_rows() {
     teardown(admission).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn foreground_refuses_a_job_row() {
     let mut admission = published_job_row("job-foreground").await;
     let err = admission.tool.foreground().await.unwrap_err();
@@ -99,7 +99,7 @@ fn may_foreground_is_false_for_session_message_and_plugin_job() {
     assert!(!ToolRowKind::PluginJob.may_foreground());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn published_admission_with_job_pin_loads_as_plugin_job() {
     let admission = published_job_row("job-pin").await;
     assert_eq!(admission.tool.kind(), ToolRowKind::PluginJob);

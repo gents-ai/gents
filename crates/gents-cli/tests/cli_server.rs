@@ -18,7 +18,7 @@ fn generated_tools_id_for_agent(agent_did: &str) -> String {
     format!("{agent_did}-tools")
 }
 
-async fn mock_mcp_health_service() -> Result<(String, tokio::task::JoinHandle<()>)> {
+async fn mock_mcp_health_service() -> Result<(String, nuclei::Task<()>)> {
     use axum::response::IntoResponse;
     async fn handle(axum::Json(request): axum::Json<Value>) -> axum::response::Response {
         let result = match request["method"].as_str() {
@@ -38,12 +38,9 @@ async fn mock_mcp_health_service() -> Result<(String, tokio::task::JoinHandle<()
         };
         axum::Json(json!({"jsonrpc":"2.0","id":request["id"],"result":result})).into_response()
     }
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let endpoint = format!("http://{}/mcp", listener.local_addr()?);
     let router = axum::Router::new().route("/mcp", axum::routing::post(handle));
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    });
+    let (addr, task) = gents_store::test_support::spawn_test_router(router).await;
+    let endpoint = format!("http://{addr}/mcp");
     Ok((endpoint, task))
 }
 
@@ -77,7 +74,7 @@ async fn wait_for_inference_call_state(
             "InferenceCall",
         )
         .await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(30);
     loop {
         let response = graphql_query(
             graphql,
@@ -109,7 +106,7 @@ async fn wait_for_inference_call_state(
             return Ok(row.clone());
         }
 
-        if tokio::time::timeout_at(deadline, changes.recv())
+        if nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .is_err()
         {
@@ -185,7 +182,7 @@ fn wait_for_server_exit(
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_sigterm_runs_the_graceful_shutdown_path() -> Result<()> {
     use std::os::unix::process::ExitStatusExt as _;
 
@@ -238,7 +235,7 @@ async fn server_sigterm_runs_the_graceful_shutdown_path() -> Result<()> {
     Ok(())
 }
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_error_after_runtime_spawn_drains_the_runtime() -> Result<()> {
     use gents::defra_node::{Node as EmbeddedNode, StorageBackend};
     use gents_protocol::row::{
@@ -343,7 +340,7 @@ async fn server_error_after_runtime_spawn_drains_the_runtime() -> Result<()> {
 // process-startup budget, not an HTTP/readiness deadline.
 const SERVER_REJECTION_EXIT_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_rejects_ephemeral_http_port_before_publishing_readiness() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -367,7 +364,7 @@ async fn server_rejects_ephemeral_http_port_before_publishing_readiness() -> Res
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_rejects_unspecified_explicit_http_addresses() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("home");
@@ -403,7 +400,7 @@ async fn server_rejects_unspecified_explicit_http_addresses() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_fails_closed_when_http_port_is_occupied() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -448,7 +445,7 @@ async fn server_fails_closed_when_http_port_is_occupied() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn ready_json_recovers_when_a_foreign_listener_holds_the_allocated_port() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -497,7 +494,7 @@ async fn ready_json_recovers_when_a_foreign_listener_holds_the_allocated_port() 
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn ready_json_without_recovery_still_fails_on_a_held_port() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -569,7 +566,7 @@ fn server_refuses_a_secure_enclave_home_before_building_a_node() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -643,18 +640,18 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
             .await?
             .context("served principal authorization")?;
         for surface in ["self", "sessions"] {
-            let anonymous = reqwest::Client::new()
+            let anonymous = net::http::Client::new(gents_store::test_support::test_edge())
                 .get(format!("http://127.0.0.1:{port}/{surface}"))
                 .send()
                 .await?;
             assert_eq!(
                 anonymous.status(),
-                reqwest::StatusCode::UNAUTHORIZED,
+                net::http::StatusCode::UNAUTHORIZED,
                 "{phase}: anonymous /{surface} must require the served principal"
             );
-            let response = reqwest::Client::new()
+            let response = net::http::Client::new(gents_store::test_support::test_edge())
                 .get(format!("http://127.0.0.1:{port}/{surface}"))
-                .header(reqwest::header::AUTHORIZATION, &operator_authorization)
+                .header(net::http::header::AUTHORIZATION, &operator_authorization)
                 .send()
                 .await?;
             assert!(
@@ -668,7 +665,7 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -707,7 +704,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     wait_for_runtime_ready(&registration_graphql, &node_did, Duration::from_secs(30)).await?;
     let register_home = home_dir.clone();
     let registration_node_did = node_did.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         run_cli_text(
             &register_home,
             &[
@@ -726,7 +723,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
             ],
         )
     })
-    .await??;
+    .await?;
     registration.child.kill()?;
     registration.child.wait()?;
 
@@ -738,9 +735,9 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
         .runtime_authorization()
         .await?
         .context("fixture operator is missing")?;
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(reqwest::header::AUTHORIZATION, authorization.parse()?);
-    let client = reqwest::Client::builder()
+    let mut headers = net::http::header::HeaderMap::new();
+    headers.insert(net::http::header::AUTHORIZATION, authorization.parse()?);
+    let client = gents_protocol::graphql::http_client_builder()?
         .default_headers(headers)
         .build()?;
 
@@ -792,12 +789,12 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     ] {
         assert!(bootstrap.get(field).is_none(), "{field}: {bootstrap}");
     }
-    let anonymous = reqwest::Client::new();
+    let anonymous = net::http::Client::new(gents_store::test_support::test_edge());
     let refused = anonymous
         .get(format!("http://127.0.0.1:{port}/sessions"))
         .send()
         .await?;
-    assert_eq!(refused.status(), reqwest::StatusCode::UNAUTHORIZED);
+    assert_eq!(refused.status(), net::http::StatusCode::UNAUTHORIZED);
     for path in [
         "/sessions",
         "/status",
@@ -808,12 +805,12 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     ] {
         let rebound = anonymous
             .get(format!("http://127.0.0.1:{port}{path}"))
-            .header(reqwest::header::HOST, "attacker.example")
+            .header(net::http::header::HOST, "attacker.example")
             .send()
             .await?;
         assert_eq!(
             rebound.status(),
-            reqwest::StatusCode::MISDIRECTED_REQUEST,
+            net::http::StatusCode::MISDIRECTED_REQUEST,
             "{path}"
         );
     }
@@ -853,7 +850,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     let status_response = client
         .get(format!("http://127.0.0.1:{port}/status"))
         .header(
-            reqwest::header::AUTHORIZATION,
+            net::http::header::AUTHORIZATION,
             support::graphql::node_principal_endpoint(&graphql)
                 .runtime_authorization()
                 .await?
@@ -1072,7 +1069,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     let status_response = client
         .get(format!("http://127.0.0.1:{port}/status"))
         .header(
-            reqwest::header::AUTHORIZATION,
+            net::http::header::AUTHORIZATION,
             support::graphql::node_principal_endpoint(&graphql)
                 .runtime_authorization()
                 .await?
@@ -1278,7 +1275,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
             "ToolServiceHealth",
         )
         .await;
-    let mcp_pool: Value = tokio::time::timeout(Duration::from_secs(10), async {
+    let mcp_pool: Value = nuclei::time::timeout(Duration::from_secs(10), async {
         loop {
             let response = client
                 .get(format!("http://127.0.0.1:{port}/mcp/pool"))
@@ -1364,7 +1361,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
         .context("probing /mcp")?;
     assert_eq!(
         mcp_off.status(),
-        reqwest::StatusCode::NOT_FOUND,
+        net::http::StatusCode::NOT_FOUND,
         "expected /mcp to be absent without --enable-mcp"
     );
 
@@ -1379,7 +1376,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     );
     let content_type = response
         .headers()
-        .get(reqwest::header::CONTENT_TYPE)
+        .get(net::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_string();
@@ -1436,7 +1433,7 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_exposes_fleet_slot_snapshot_endpoint() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1519,9 +1516,9 @@ async fn server_exposes_fleet_slot_snapshot_endpoint() -> Result<()> {
         .runtime_authorization()
         .await?
         .context("fixture client key is missing")?;
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(reqwest::header::AUTHORIZATION, authorization.parse()?);
-    let client = reqwest::Client::builder()
+    let mut headers = net::http::header::HeaderMap::new();
+    headers.insert(net::http::header::AUTHORIZATION, authorization.parse()?);
+    let client = gents_protocol::graphql::http_client_builder()?
         .default_headers(headers)
         .build()?;
     let call_access = gents_store::config_client::ConfigAccess::Graphql(
@@ -1533,7 +1530,7 @@ async fn server_exposes_fleet_slot_snapshot_endpoint() -> Result<()> {
             "InferenceCall",
         )
         .await;
-    let stable_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let stable_deadline = nuclei::time::Instant::now() + Duration::from_secs(5);
     let (
         snapshot,
         active_calls,
@@ -1567,7 +1564,7 @@ async fn server_exposes_fleet_slot_snapshot_endpoint() -> Result<()> {
                 count_inference_calls(&active_calls, Some(&default_agent_did), "queued"),
             );
         }
-        if tokio::time::timeout_at(stable_deadline, call_changes.recv())
+        if nuclei::time::timeout_at(stable_deadline, call_changes.recv())
             .await
             .is_err()
         {
@@ -1707,7 +1704,7 @@ fn initialized_home_with_identity(
         .context("initialized node DID")
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_rejects_real_initialized_did_without_key_path() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_env = tempdir.path().join("home-env");
@@ -1755,7 +1752,7 @@ async fn server_rejects_real_initialized_did_without_key_path() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_rejects_macos_keychain_identity_without_label() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_env = tempdir.path().join("home-env");
@@ -1794,7 +1791,7 @@ async fn server_rejects_macos_keychain_identity_without_label() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_rejects_real_initialized_did_with_missing_key_file_without_creating_it(
 ) -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
@@ -1842,7 +1839,7 @@ async fn server_rejects_real_initialized_did_with_missing_key_file_without_creat
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_startup_with_pinc_p2p_reports_runtime_connectivity() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1906,10 +1903,10 @@ async fn server_startup_with_pinc_p2p_reports_runtime_connectivity() -> Result<(
         .and_then(Value::as_array)
         .is_some_and(|rows| !rows.is_empty()));
 
-    let status_response = reqwest::Client::new()
+    let status_response = net::http::Client::new(gents_store::test_support::test_edge())
         .get(format!("http://127.0.0.1:{port}/status"))
         .header(
-            reqwest::header::AUTHORIZATION,
+            net::http::header::AUTHORIZATION,
             support::graphql::node_principal_endpoint(&graphql)
                 .runtime_authorization()
                 .await?
@@ -1964,7 +1961,7 @@ async fn server_startup_with_pinc_p2p_reports_runtime_connectivity() -> Result<(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_listens_where_the_homes_network_settings_say() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -2020,7 +2017,7 @@ async fn server_listens_where_the_homes_network_settings_say() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_startup_defaults_to_pinc_p2p_for_desktop_pairing() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -2082,7 +2079,7 @@ async fn server_startup_defaults_to_pinc_p2p_for_desktop_pairing() -> Result<()>
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_starts_in_degraded_mode_when_backend_is_unavailable() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -2211,7 +2208,7 @@ async fn server_starts_in_degraded_mode_when_backend_is_unavailable() -> Result<
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_and_server_use_backend_specific_api_key_env_var() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -2302,7 +2299,7 @@ async fn init_and_server_use_backend_specific_api_key_env_var() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn query_command_reconstructs_a_trace() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -2717,7 +2714,7 @@ async fn query_command_reconstructs_a_trace() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn trace_of_a_served_home_reads_only_as_its_user() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -2785,11 +2782,10 @@ async fn trace_of_a_served_home_reads_only_as_its_user() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn mcp_endpoint_serves_defra_query() -> Result<()> {
-    use rmcp::model::CallToolRequestParams;
-    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
-    use rmcp::ServiceExt;
+    use gents_protocol::mcp::CallToolRequestParams;
+    use gents_tools::mcp::client::{StreamableHttpClient, StreamableHttpClientConfig};
 
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -2835,33 +2831,29 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
             .context("seeding mcp trace")?;
     }
 
-    let config =
-        StreamableHttpClientTransportConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"));
-    let transport = rmcp::transport::StreamableHttpClientTransport::from_config(config);
-    let mcp = ().serve(transport).await.context("MCP client handshake with /mcp")?;
+    let config = StreamableHttpClientConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"));
+    let mcp = StreamableHttpClient::connect_on(gents_store::test_support::test_edge(), config)
+        .await
+        .context("MCP client handshake with /mcp")?;
 
     let _identity = identity_from_init(&init)?;
     let bearer = gents_store::identity::defradb_bearer_authorization(
         &node_did,
         &format!("127.0.0.1:{port}"),
     )?;
-    let config =
-        StreamableHttpClientTransportConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"))
-            .auth_header(bearer.strip_prefix("Bearer ").unwrap());
-    let authenticated = ()
-        .serve(rmcp::transport::StreamableHttpClientTransport::from_config(
-            config,
-        ))
-        .await?;
+    let config = StreamableHttpClientConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"))
+        .auth_header(bearer.strip_prefix("Bearer ").unwrap());
+    let authenticated =
+        StreamableHttpClient::connect_on(gents_store::test_support::test_edge(), config).await?;
 
-    let tools = mcp.peer().list_tools(None).await.context("list_tools")?;
+    let tools = mcp.list_tools().await.context("list_tools")?;
     assert!(
-        tools.tools.iter().any(|tool| tool.name.as_ref() == "query"),
+        tools.tools.iter().any(|tool| tool.name == "query"),
         "expected defra_query in advertised tools: {:?}",
         tools
             .tools
             .iter()
-            .map(|t| t.name.as_ref())
+            .map(|t| t.name.as_str())
             .collect::<Vec<_>>()
     );
 
@@ -2869,7 +2861,6 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
         "argv": ["fields"], "collection": "AgentToolCall"
     });
     let unsigned_fields = mcp
-        .peer()
         .call_tool(
             CallToolRequestParams::new("query").with_arguments(fields.as_object().unwrap().clone()),
         )
@@ -2889,15 +2880,14 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     });
     let params = CallToolRequestParams::new("query")
         .with_arguments(protected_args.as_object().unwrap().clone());
-    let protected = mcp.peer().call_tool(params).await;
+    let protected = mcp.call_tool(params).await;
     let protected_text = match protected {
         Err(error) => error.to_string(),
         Ok(result) => result
             .content
             .iter()
-            .filter_map(|content| content.raw.as_text().map(|t| t.text.clone()))
-            .collect::<Vec<_>>()
-            .join(""),
+            .filter_map(|content| content.as_text())
+            .collect::<String>(),
     };
     assert!(
         !protected_text.contains("mcp-req"),
@@ -2908,16 +2898,12 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
         .runtime_authorization()
         .await?
         .context("served user authorization")?;
-    let user_config =
-        StreamableHttpClientTransportConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"))
-            .auth_header(user_bearer.strip_prefix("Bearer ").unwrap());
-    let user_mcp = ()
-        .serve(rmcp::transport::StreamableHttpClientTransport::from_config(
-            user_config,
-        ))
-        .await?;
+    let user_config = StreamableHttpClientConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"))
+        .auth_header(user_bearer.strip_prefix("Bearer ").unwrap());
+    let user_mcp =
+        StreamableHttpClient::connect_on(gents_store::test_support::test_edge(), user_config)
+            .await?;
     let allowed = user_mcp
-        .peer()
         .call_tool(
             CallToolRequestParams::new("query")
                 .with_arguments(protected_args.as_object().unwrap().clone()),
@@ -2926,23 +2912,22 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     let allowed_text = allowed
         .content
         .iter()
-        .filter_map(|content| content.raw.as_text().map(|text| text.text.as_str()))
+        .filter_map(|content| content.as_text())
         .collect::<String>();
     assert!(allowed_text.contains("mcp-req"), "{allowed_text}");
 
     let denied_args = serde_json::json!({"argv":["find"], "collection": "InferenceBackend", "options":{"fields": ["auth"]} });
     let denied_params = CallToolRequestParams::new("query")
         .with_arguments(denied_args.as_object().unwrap().clone());
-    let denied = authenticated.peer().call_tool(denied_params).await;
+    let denied = authenticated.call_tool(denied_params).await;
     let blocked = match denied {
         Err(_) => true,
         Ok(result) => {
             result.is_error == Some(true)
                 || result.content.iter().any(|content| {
                     content
-                        .raw
                         .as_text()
-                        .map(|t| t.text.contains("restricted"))
+                        .map(|t| t.contains("restricted"))
                         .unwrap_or(false)
                 })
         }
@@ -2952,10 +2937,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
         "expected MCP defra_query to block backend auth selection"
     );
 
-    assert!(tools.tools.iter().any(|tool| tool.name.as_ref() == "write"));
+    assert!(tools.tools.iter().any(|tool| tool.name == "write"));
     let preview = serde_json::json!({"argv":["preview","create"],"collection":"McpParcel","options":{"input":{"reference":"MCP-7","status":"queued"}}});
     let unsigned = mcp
-        .peer()
         .call_tool(
             CallToolRequestParams::new("write")
                 .with_arguments(preview.as_object().unwrap().clone()),
@@ -2978,16 +2962,11 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
         &node_did,
         &format!("127.0.0.1:{port}"),
     )?;
-    let config =
-        StreamableHttpClientTransportConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"))
-            .auth_header(bearer.strip_prefix("Bearer ").unwrap());
-    let authenticated = ()
-        .serve(rmcp::transport::StreamableHttpClientTransport::from_config(
-            config,
-        ))
-        .await?;
+    let config = StreamableHttpClientConfig::with_uri(format!("http://127.0.0.1:{port}/mcp"))
+        .auth_header(bearer.strip_prefix("Bearer ").unwrap());
+    let authenticated =
+        StreamableHttpClient::connect_on(gents_store::test_support::test_edge(), config).await?;
     let result = authenticated
-        .peer()
         .call_tool(
             CallToolRequestParams::new("query").with_arguments(fields.as_object().unwrap().clone()),
         )
@@ -2996,9 +2975,8 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     let text = result
         .content
         .iter()
-        .filter_map(|content| content.raw.as_text().map(|t| t.text.clone()))
-        .collect::<Vec<_>>()
-        .join("");
+        .filter_map(|content| content.as_text())
+        .collect::<String>();
     let payload: Value = serde_json::from_str(&text).context("MCP field inventory is JSON")?;
     assert_eq!(payload["discovery"], true, "{payload}");
     assert!(
@@ -3013,7 +2991,6 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
         serde_json::json!({"argv":["preview","delete"],"collection":"McpParcel","options":{"filter":{"reference":{"_eq":"MCP-7"}},"max_targets":1}}),
     ] {
         let result = authenticated
-            .peer()
             .call_tool(
                 CallToolRequestParams::new("write")
                     .with_arguments(command.as_object().unwrap().clone()),
@@ -3023,12 +3000,11 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
         let text = result
             .content
             .iter()
-            .filter_map(|v| v.raw.as_text().map(|v| v.text.as_str()))
+            .filter_map(|v| v.as_text())
             .collect::<String>();
         let preview: Value = serde_json::from_str(&text)?;
         assert_eq!(preview["effect"]["target_count"], 1);
         let applied = authenticated
-            .peer()
             .call_tool(
                 CallToolRequestParams::new("write")
                     .with_arguments(preview["next_call"]["args"].as_object().unwrap().clone()),
@@ -3040,12 +3016,12 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
         access.execute("{McpParcel{reference status}}").await?["data"]["McpParcel"],
         serde_json::json!([])
     );
-    let _ = authenticated.cancel().await;
-    let _ = mcp.cancel().await;
+    authenticated.close().await;
+    mcp.close().await;
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn owner_reads_job_fields() -> Result<()> {
     use gents_protocol::job::{JobBudget, JobCeiling, JobOrigin, JobPin, JobProgress, JobState};
 
@@ -3224,10 +3200,10 @@ impl McpHome {
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()> {
     let (tempdir, home_dir, _mock_endpoint, node_did, killed_port, killed) =
-        tokio::task::spawn_blocking(|| -> Result<_> {
+        nuclei::task::spawn_blocking(|| -> Result<_> {
             let tempdir = tempfile::tempdir().context("creating tempdir")?;
             let home_dir = tempdir.path().join("home");
             fs::create_dir_all(&home_dir)?;
@@ -3266,30 +3242,30 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
                 killed,
             ))
         })
-        .await??;
+        .await?;
     wait_for_runtime_ready(
         &graphql_url(killed_port),
         &node_did,
         Duration::from_secs(30),
     )
     .await?;
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let mut killed = killed;
         killed.child.kill()?;
         killed.child.wait()?;
         Ok(())
     })
-    .await??;
+    .await?;
 
     let stall = tempdir.path().join("startup-stall");
-    let mkfifo = tokio::process::Command::new("mkfifo")
+    let mkfifo = nuclei::process::Command::new("mkfifo")
         .arg(&stall)
         .status()
         .await
         .context("creating the startup stall FIFO")?;
     assert!(mkfifo.success(), "mkfifo failed: {mkfifo}");
 
-    let (port, serve) = tokio::task::spawn_blocking({
+    let (port, serve) = nuclei::task::spawn_blocking({
         let home_dir = home_dir.clone();
         let stall = stall.clone();
         move || -> Result<_> {
@@ -3307,15 +3283,15 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
             Ok((port, serve))
         }
     })
-    .await??;
+    .await?;
 
     let authorization = support::graphql::node_principal_endpoint(&graphql_url(port))
         .runtime_authorization()
         .await?
         .context("served home has no node principal")?;
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(reqwest::header::AUTHORIZATION, authorization.parse()?);
-    let client = reqwest::Client::builder()
+    let mut headers = net::http::header::HeaderMap::new();
+    headers.insert(net::http::header::AUTHORIZATION, authorization.parse()?);
+    let client = gents_protocol::graphql::http_client_builder()?
         .default_headers(headers)
         .build()?;
 
@@ -3332,12 +3308,12 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
         }
         if Instant::now() >= deadline {
             let (stdout, stderr) =
-                tokio::task::spawn_blocking(move || serve.captured_output()).await??;
+                nuclei::task::spawn_blocking(move || serve.captured_output()).await?;
             anyhow::bail!(
                 "timed out waiting for the restarted server to serve a health payload\nstdout:\n{stdout}\nstderr:\n{stderr}"
             );
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        nuclei::time::sleep(Duration::from_millis(50)).await;
     };
     let (stalled_status, stalled_body) = stalled;
     assert_eq!(
@@ -3365,7 +3341,7 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
     );
     assert_eq!(
         stalled_status,
-        reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        net::http::StatusCode::SERVICE_UNAVAILABLE,
         "health must fail closed for the whole restart window: {stalled_body}"
     );
     let status_body = client
@@ -3388,13 +3364,13 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
     );
 
     let release = stall.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         std::fs::OpenOptions::new()
             .write(true)
             .open(&release)
             .map(|_| ())
     })
-    .await?
+    .await
     .context("releasing the startup stall")?;
 
     wait_for_runtime_ready(&graphql_url(port), &node_did, Duration::from_secs(30)).await?;
@@ -3410,7 +3386,7 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
         .context("reading /healthz after readiness")?;
     assert_eq!(
         ready_status,
-        reqwest::StatusCode::OK,
+        net::http::StatusCode::OK,
         "the restarted server must report healthy once its own runtime publishes: {ready_body}"
     );
     assert_eq!(
@@ -3419,12 +3395,12 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
         "{ready_body}"
     );
 
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let mut serve = serve;
         serve.child.kill()?;
         serve.child.wait()?;
         Ok(())
     })
-    .await??;
+    .await?;
     Ok(())
 }

@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use gents_login_ui::CallbackPage;
 use gents_protocol::chatgpt_oauth::{token_endpoint, CLIENT_ID, DEFAULT_ISSUER};
+use net::http::StatusCode;
+use nuclei::sync::{mpsc, Notify};
 use rand::RngCore;
-use reqwest::StatusCode;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use tiny_http::Server;
-use tokio::sync::{mpsc, Notify};
 use url::Url;
 
 const DEFAULT_PORT: u16 = 1455;
@@ -66,27 +66,45 @@ impl std::fmt::Debug for LoginTokens {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ShutdownHandle {
     notify: Arc<Notify>,
+    server: Arc<Server>,
+}
+
+impl std::fmt::Debug for ShutdownHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShutdownHandle").finish_non_exhaustive()
+    }
 }
 
 impl ShutdownHandle {
     pub fn shutdown(&self) {
         self.notify.notify_one();
+        self.server.unblock();
     }
 }
 
 pub struct LoginServer {
     pub auth_url: String,
     pub actual_port: u16,
-    task: tokio::task::JoinHandle<io::Result<LoginTokens>>,
+    task: Option<nuclei::Task<io::Result<LoginTokens>>>,
     shutdown: ShutdownHandle,
 }
 
+impl Drop for LoginServer {
+    fn drop(&mut self) {
+        self.shutdown.shutdown();
+    }
+}
+
 impl LoginServer {
-    pub async fn block_until_done(self) -> io::Result<LoginTokens> {
-        self.task
+    pub async fn block_until_done(mut self) -> io::Result<LoginTokens> {
+        let task = self
+            .task
+            .take()
+            .expect("login callback task is present before awaiting");
+        task.join()
             .await
             .map_err(|error| io::Error::other(format!("login callback task failed: {error}")))?
     }
@@ -128,9 +146,9 @@ pub fn run_login_server(options: LoginOptions) -> io::Result<LoginServer> {
     let notify = Arc::new(Notify::new());
     let task_notify = notify.clone();
     let task_server = server.clone();
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         let result = loop {
-            tokio::select! {
+            nuclei::select! {
                 _ = task_notify.notified() => {
                     break Err(io::Error::other("ChatGPT login was cancelled"));
                 }
@@ -147,7 +165,7 @@ pub fn run_login_server(options: LoginOptions) -> io::Result<LoginServer> {
                     ).await;
                     let (page, completed) = outcome.into_parts();
                     let response = gents_login_ui::response(page);
-                    let _ = tokio::task::spawn_blocking(move || request.respond(response)).await;
+                    let _ = nuclei::task::spawn_blocking(move || request.respond(response)).join().await;
                     if let Some(result) = completed {
                         break result;
                     }
@@ -161,8 +179,8 @@ pub fn run_login_server(options: LoginOptions) -> io::Result<LoginServer> {
     Ok(LoginServer {
         auth_url,
         actual_port,
-        task,
-        shutdown: ShutdownHandle { notify },
+        task: Some(task),
+        shutdown: ShutdownHandle { notify, server },
     })
 }
 
@@ -360,7 +378,7 @@ async fn exchange_code_for_tokens(
     })
 }
 
-fn redacted_transport_error(error: reqwest::Error) -> io::Error {
+fn redacted_transport_error(error: net::Error) -> io::Error {
     let kind = if error.is_timeout() {
         "timed out"
     } else if error.is_connect() {
@@ -371,7 +389,7 @@ fn redacted_transport_error(error: reqwest::Error) -> io::Error {
     io::Error::other(format!("ChatGPT token exchange {kind}"))
 }
 
-fn build_http_client() -> io::Result<reqwest::Client> {
+fn build_http_client() -> io::Result<net::http::Client> {
     let custom_ca_path = [CODEX_CA_CERT_ENV, SSL_CERT_FILE_ENV]
         .into_iter()
         .find_map(|name| {
@@ -381,7 +399,8 @@ fn build_http_client() -> io::Result<reqwest::Client> {
                 .filter(|value| !value.is_empty())
                 .map(|value| (name, value))
         });
-    let mut builder = reqwest::Client::builder();
+    let edge = gents_protocol::graphql::process_edge().map_err(io::Error::other)?;
+    let mut builder = net::http::Client::builder(edge);
     if let Some((source_env, path)) = custom_ca_path {
         let pem = std::fs::read(&path).map_err(|error| {
             io::Error::new(
@@ -389,7 +408,7 @@ fn build_http_client() -> io::Result<reqwest::Client> {
                 format!("reading custom CA bundle from {source_env}={path:?}: {error}"),
             )
         })?;
-        let certificates = reqwest::Certificate::from_pem_bundle(&pem).map_err(|error| {
+        let certificates = net::http::tls::Certificate::from_pem_bundle(&pem).map_err(|error| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("parsing custom CA bundle from {source_env}={path:?}: {error}"),
@@ -559,7 +578,7 @@ pub async fn complete_device_code_login(
                 "device authorization timed out after 15 minutes",
             ));
         }
-        tokio::time::sleep(Duration::from_secs(device_code.interval).min(remaining)).await;
+        nuclei::time::sleep(Duration::from_secs(device_code.interval).min(remaining)).await;
     };
 
     let pkce = PkceCodes {
@@ -603,7 +622,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn callback_state_mismatch_is_rejected_without_completing_login() {
         let outcome = handle_callback_request(
             "/auth/callback?code=secret&state=wrong",
@@ -618,7 +637,7 @@ mod tests {
         assert!(completed.is_none(), "a legitimate callback may still retry");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn callback_server_can_be_cancelled_without_leaking_tokens() {
         let server = run_login_server(LoginOptions {
             port: 0,

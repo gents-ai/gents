@@ -50,44 +50,48 @@ where
                 "runtime {node_did} has no authenticated database endpoint"
             ))
         })?;
-    let access = ConfigAccess::Graphql(endpoint.clone());
-    let (tool_call_rows, status) = tokio::join!(
-        fetch_background_tool_calls(&access, &node_did),
-        gents::client_runtime::fetch_runtime_status_for_node(&endpoint, &node_did),
-    );
-    let tool_call_rows = tool_call_rows?;
-    let liveness = status.and_then(|status| {
-        serde_json::from_value::<RuntimeLivenessView>(
-            status
-                .get("liveness")
-                .cloned()
-                .context("runtime status has no liveness observation")?,
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let access = ConfigAccess::Graphql(endpoint.clone());
+        let (tool_call_rows, status) = futures::future::join(
+            fetch_background_tool_calls(&access, &node_did),
+            gents::client_runtime::fetch_runtime_status_for_node(&endpoint, &node_did),
         )
-        .context("decoding runtime liveness")
-    });
-    let (liveness, liveness_unavailable_reason) = match liveness {
-        Ok(liveness) => (Some(liveness), None),
-        Err(error) => (None, Some(format!("{error:#}"))),
-    };
-    let unavailable = RuntimeLivenessView {
-        expired_processing_count: 0,
-        requests: Vec::new(),
-        active_tool_calls: Vec::new(),
-        active_native_executors_available: false,
-        active_native_executors: Vec::new(),
-    };
-    let backgrounded_tools =
-        project_backgrounded_tools(&tool_call_rows, liveness.as_ref().unwrap_or(&unavailable));
-    let stuck_diagnostics = stuck_diagnostics_from_tool_calls(&tool_call_rows);
+        .await;
+        let tool_call_rows = tool_call_rows?;
+        let liveness = status.and_then(|status| {
+            serde_json::from_value::<RuntimeLivenessView>(
+                status
+                    .get("liveness")
+                    .cloned()
+                    .context("runtime status has no liveness observation")?,
+            )
+            .context("decoding runtime liveness")
+        });
+        let (liveness, liveness_unavailable_reason) = match liveness {
+            Ok(liveness) => (Some(liveness), None),
+            Err(error) => (None, Some(format!("{error:#}"))),
+        };
+        let unavailable = RuntimeLivenessView {
+            expired_processing_count: 0,
+            requests: Vec::new(),
+            active_tool_calls: Vec::new(),
+            active_native_executors_available: false,
+            active_native_executors: Vec::new(),
+        };
+        let backgrounded_tools =
+            project_backgrounded_tools(&tool_call_rows, liveness.as_ref().unwrap_or(&unavailable));
+        let stuck_diagnostics = stuck_diagnostics_from_tool_calls(&tool_call_rows);
 
-    Ok(DesktopOperationsSnapshot {
-        fetched_at: Utc::now().to_rfc3339(),
-        node_did: Some(node_did),
-        liveness,
-        liveness_unavailable_reason,
-        backgrounded_tools,
-        stuck_diagnostics,
+        Ok(DesktopOperationsSnapshot {
+            fetched_at: Utc::now().to_rfc3339(),
+            node_did: Some(node_did),
+            liveness,
+            liveness_unavailable_reason,
+            backgrounded_tools,
+            stuck_diagnostics,
+        })
     })
+    .await
 }
 
 async fn fetch_background_tool_calls(
@@ -153,9 +157,12 @@ where
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop bridge has not finished bootstrapping"))?;
     request.node_did = state.window_command_node(window.label(), request.node_did.as_deref());
-    crate::provenance::session_provenance_request(&core, request)
-        .await
-        .map_err(|error| BridgeError::untyped(error.to_string()))
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::provenance::session_provenance_request(&core, request)
+            .await
+            .map_err(|error| BridgeError::untyped(error.to_string()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -176,7 +183,10 @@ where
         node_did = %request.node_did.as_deref().unwrap_or(""),
         "desktop interrupt action received"
     );
-    let result = crate::interrupt::interrupt_request(&core, &request).await;
+    let result = crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::interrupt::interrupt_request(&core, &request).await
+    })
+    .await;
     match &result {
         Ok(result) => tracing::info!(
             target: "gents_desktop::interrupt",
@@ -188,8 +198,6 @@ where
         ),
         Err(error) => tracing::warn!(
             target: "gents_desktop::interrupt",
-            request_id = %request.request_id,
-            node_did = %request.node_did.as_deref().unwrap_or(""),
             error = %error,
             "desktop interrupt action failed"
         ),
@@ -210,17 +218,21 @@ pub async fn desktop_job_control(
         action = ?request.action,
         "desktop job control received"
     );
-    let result = crate::job_control::job_control(&core, &request).await;
+    let tool_call_doc_id = request.tool_call_doc_id.clone();
+    let result = crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::job_control::job_control(&core, &request).await
+    })
+    .await;
     match &result {
         Ok(outcome) => tracing::info!(
             target: "gents_desktop::job_control",
-            tool_call_doc_id = %request.tool_call_doc_id,
+            tool_call_doc_id = %tool_call_doc_id,
             outcome = ?outcome,
             "desktop job control completed"
         ),
         Err(error) => tracing::warn!(
             target: "gents_desktop::job_control",
-            tool_call_doc_id = %request.tool_call_doc_id,
+            tool_call_doc_id = %tool_call_doc_id,
             %error,
             "desktop job control failed"
         ),
@@ -238,15 +250,18 @@ pub async fn desktop_jobs_list(
 ) -> Result<Vec<JobView>, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop bridge core not initialized"))?;
-    crate::job_view::jobs_list(
-        &core,
-        gents_protocol::operations::job::JobListInput {
-            node_did,
-            states,
-            plugin,
-            session_id,
-        },
-    )
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::job_view::jobs_list(
+            &core,
+            gents_protocol::operations::job::JobListInput {
+                node_did,
+                states,
+                plugin,
+                session_id,
+            },
+        )
+        .await
+    })
     .await
 }
 
@@ -259,7 +274,10 @@ pub async fn desktop_job_view(
 ) -> Result<JobView, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop bridge core not initialized"))?;
-    crate::job_view::job_view(&core, &node_did, address, row_doc_id).await
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::job_view::job_view(&core, &node_did, address, row_doc_id).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -269,7 +287,10 @@ pub async fn desktop_process_control(
 ) -> Result<ProcessControlOutcome, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop bridge core not initialized"))?;
-    crate::process_control::process_control(&core, &request).await
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::process_control::process_control(&core, &request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -283,7 +304,11 @@ where
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-    list_backends_with_health_for_core(core, state.window_command_node(window.label(), None)).await
+    let node_did = state.window_command_node(window.label(), None);
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        list_backends_with_health_for_core(core, node_did).await
+    })
+    .await
 }
 
 /// The backends of `node_did`, the calling window's node.
@@ -451,8 +476,11 @@ where
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-    list_mcp_services_with_health_for_core(core, state.window_command_node(window.label(), None))
-        .await
+    let node_did = state.window_command_node(window.label(), None);
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        list_mcp_services_with_health_for_core(core, node_did).await
+    })
+    .await
 }
 
 /// The MCP services of `node_did`, the calling window's node.
@@ -473,7 +501,10 @@ pub async fn desktop_probe_mcp_service(
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-    probe_mcp_service_for_core(core, request).await
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        probe_mcp_service_for_core(core, request).await
+    })
+    .await
 }
 
 pub(crate) async fn probe_mcp_service_for_core(
@@ -492,18 +523,21 @@ pub async fn desktop_background_tool(
 ) -> Result<bool, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop bridge core not initialized"))?;
-    crate::commands::background_tool(core.as_ref(), request)
-        .await
-        .map_err(|error| BridgeError::untyped(error.to_string()))
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::commands::background_tool(core.as_ref(), request)
+            .await
+            .map_err(|error| BridgeError::untyped(error.to_string()))
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client_test_support::mock_server::matchers::{method, path};
+    use crate::client_test_support::mock_server::{Mock, MockServer, Request, ResponseTemplate};
     use gents_store::client_journal::paths::DesktopPaths;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[tokio::test]
     async fn fetch_recent_calls_for_backends_batches_and_chunks_at_32() {
@@ -512,7 +546,7 @@ mod tests {
         let max_views = Arc::clone(&max_views_per_query);
         Mock::given(method("POST"))
             .and(path("/api/v0/graphql"))
-            .respond_with(move |request: &wiremock::Request| {
+            .respond_with(move |request: &Request| {
                 let body: serde_json::Value = request.body_json().unwrap();
                 let document = body["query"].as_str().unwrap_or_default();
                 let variables = &body["variables"];
@@ -628,7 +662,7 @@ mod tests {
             .await;
         Mock::given(method("POST"))
             .and(path("/api/v0/graphql"))
-            .respond_with(move |request: &wiremock::Request| {
+            .respond_with(move |request: &Request| {
                 let body: serde_json::Value = request.body_json().unwrap();
                 let query = body["query"].as_str().unwrap_or_default();
                 let variables = &body["variables"];
@@ -709,7 +743,7 @@ mod tests {
         let status_key = Arc::clone(&node_key);
         Mock::given(method("GET"))
             .and(path("/status"))
-            .respond_with(move |request: &wiremock::Request| {
+            .respond_with(move |request: &Request| {
                 ResponseTemplate::new(200).set_body_json(
                     gents_store::test_support::local_home_status_now(
                         &status_node,

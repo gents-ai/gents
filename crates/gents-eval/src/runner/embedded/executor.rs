@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 
 use self::capture::{run_captures_with_access, CaptureBindings};
 use self::evidence::{anchor, home_usage_with_access, session_requests_with_access};
@@ -50,7 +50,7 @@ const LIVE_EVERY: Duration = Duration::from_secs(5);
 pub struct EmbeddedExecutor {
     pub runtime_options: DocumentRuntimeOptions,
     pub runs_dir: PathBuf,
-    runtime: tokio::runtime::Handle,
+    edge: edge::Edge,
     provisioned: Mutex<RapidHashMap<String, Provisioned>>,
     trial_workspace: Option<PathBuf>,
     claimed_workspace_override: Mutex<Option<String>>,
@@ -69,16 +69,16 @@ struct Provisioned {
 }
 
 impl EmbeddedExecutor {
-    /// `runtime` drives trial homes, whose opening is not `Send`, on blocking threads.
+    /// `edge` drives trial homes, whose opening is not `Send`, on pinned worker threads.
     pub fn new(
         runtime_options: DocumentRuntimeOptions,
         runs_dir: PathBuf,
-        runtime: tokio::runtime::Handle,
+        edge: edge::Edge,
     ) -> Self {
         Self {
             runtime_options,
             runs_dir,
-            runtime,
+            edge,
             provisioned: Mutex::new(RapidHashMap::new()),
             trial_workspace: None,
             claimed_workspace_override: Mutex::new(None),
@@ -125,7 +125,7 @@ impl EmbeddedExecutor {
 
     async fn provision_home(&self, spec: &TrialSpec) -> Result<TrialLocator> {
         let dir = spec.trial_dir.join("home");
-        let mut home = opened(&self.runtime, move || async move {
+        let mut home = opened(&self.edge, move || async move {
             EmbeddedHome::create_retained(&dir).await
         })
         .await?;
@@ -500,16 +500,16 @@ where
         stages
     };
     let observe = async {
-        let mut every = tokio::time::interval(LIVE_EVERY);
-        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut every = nuclei::time::interval(LIVE_EVERY);
+        every.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
         loop {
-            tokio::select! {
+            nuclei::select! {
                 () = done.cancelled() => break,
                 _ = every.tick() => report().await,
             }
         }
     };
-    let (stages, ()) = tokio::join!(stages, observe);
+    let (stages, ()) = nuclei::join!(stages, observe);
     report().await;
     stages
 }
@@ -596,7 +596,7 @@ impl TrialExecutor for EmbeddedExecutor {
         };
         let dir = trial_dir.join("home");
         let workspace = trial_dir.join("workspace");
-        let mut home = match opened(&self.runtime, move || async move {
+        let mut home = match opened(&self.edge, move || async move {
             EmbeddedHome::open_retained(&dir).await
         })
         .await
@@ -611,13 +611,11 @@ impl TrialExecutor for EmbeddedExecutor {
                 return None;
             }
         };
-        let record = tokio::task::spawn_blocking({
+        let record = nuclei::task::spawn_blocking({
             let trial_dir = trial_dir.clone();
             move || crate::runner::read_evidence_record(&trial_dir)
         })
-        .await
-        .ok()
-        .flatten();
+        .await;
         let Some(record) = record else {
             tracing::warn!(home = %trial_dir.display(), "eval trial evidence record is unavailable");
             close(home).await;
@@ -730,15 +728,16 @@ impl TrialExecutor for EmbeddedExecutor {
 }
 
 /// Open a trial home from a `Send` future: `EmbeddedNode::build` is not `Send`,
-/// so the open is polled on a blocking thread of `runtime`.
-async fn opened<Open, Opening>(runtime: &tokio::runtime::Handle, open: Open) -> Result<EmbeddedHome>
+/// so the open is polled on a pinned worker of `edge`.
+async fn opened<Open, Opening>(edge: &edge::Edge, open: Open) -> Result<EmbeddedHome>
 where
     Open: FnOnce() -> Opening + Send + 'static,
-    Opening: std::future::Future<Output = Result<EmbeddedHome>>,
+    Opening: std::future::Future<Output = Result<EmbeddedHome>> + 'static,
 {
-    gents_store::local::storage_backend::drive_unsendable(runtime, open)
+    edge.spawn_pinned(open)
+        .within(Duration::MAX)
         .await
-        .context("opening a trial home")?
+        .map_err(|error| anyhow::anyhow!("opening a trial home: {error}"))?
 }
 
 async fn close(home: EmbeddedHome) {

@@ -706,7 +706,7 @@ mod tests {
 
     /// `pack new --ux` on a plugins template leaves the .afb unbuilt; the
     /// first `pack check` must still lint the Page module.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_ux_scaffold_is_linted_before_its_plugin_is_built() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -748,7 +748,7 @@ mod tests {
 
     /// `pack build` refuses a Page module the webview would refuse, so a built
     /// archive is lint-clean by construction.
-    #[tokio::test]
+    #[nuclei::test]
     async fn build_refuses_a_ux_module_the_lint_refuses() {
         use crate::test_support::NoPlugins;
         let root = tempfile::tempdir().unwrap();
@@ -776,7 +776,7 @@ mod tests {
     /// The workflow template is a documents pack whose one plugin runs jobs: its
     /// manifest and configuration pass `pack check` unbuilt, and its fixture pins
     /// the crate's identity digest.
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_workflow_template_is_a_checked_documents_pack_with_a_job_plugin() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("demo_flow");
@@ -813,7 +813,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_workflow_template_in_javascript_ships_a_module_exports_step() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("demo_flow");

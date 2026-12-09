@@ -25,8 +25,8 @@ fn review_contents(marker: &str) -> String {
 pub async fn prepare_review(root: &Path) -> Result<()> {
     let before = review_contents("Recorded original");
     let after = review_contents("Recorded replacement");
-    tokio::fs::write(root.join(REVIEW_FILE), &before).await?;
-    tokio::fs::write(
+    nuclei::fs::write(root.join(REVIEW_FILE), &before).await?;
+    nuclei::fs::write(
         root.join("editor-review-fixture.json"),
         serde_json::to_vec(&json!({
             "prompt": REVIEW_PROMPT,
@@ -52,7 +52,7 @@ pub async fn verify_review(
     author: &str,
 ) -> Result<Value> {
     let ui: Value =
-        serde_json::from_slice(&tokio::fs::read(root.join("editor-review-ui.json")).await?)?;
+        serde_json::from_slice(&nuclei::fs::read(root.join("editor-review-ui.json")).await?)?;
     ensure!(
         ui["sessionId"] == session
             && ui["completeDiffOpened"] == true
@@ -111,7 +111,7 @@ pub async fn verify_review(
         .context("persisted file tools")?;
     let before = review_contents("Recorded original");
     let after = review_contents("Recorded replacement");
-    let expected_root = tokio::fs::canonicalize(root).await?;
+    let expected_root = nuclei::fs::canonicalize(root).await?;
     let mut retained = None;
     for call in calls {
         if call["lifecycle_state"] != "completed" {
@@ -149,7 +149,7 @@ pub async fn verify_review(
                 && base64::engine::general_purpose::STANDARD.decode(updated)? == after.as_bytes()
             {
                 ensure!(
-                    tokio::fs::canonicalize(&change.root).await? == expected_root,
+                    nuclei::fs::canonicalize(&change.root).await? == expected_root,
                     "the reviewed mutation escaped the configured root"
                 );
                 retained = Some(changes.clone());
@@ -158,7 +158,7 @@ pub async fn verify_review(
     }
     let retained = retained.context("the native file owner did not retain both exact images")?;
     ensure!(
-        tokio::fs::read(root.join(REVIEW_FILE)).await? == REVIEW_LATER.as_bytes(),
+        nuclei::fs::read(root.join(REVIEW_FILE)).await? == REVIEW_LATER.as_bytes(),
         "review changed the later working copy"
     );
     Ok(json!({

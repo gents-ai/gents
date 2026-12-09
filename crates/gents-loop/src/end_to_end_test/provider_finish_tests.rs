@@ -4,7 +4,7 @@ use crate::test_support::doubles::{empty_trace, test_capture_scope};
 use bytes::Bytes;
 use futures::StreamExt;
 
-#[tokio::test]
+#[nuclei::test]
 async fn late_token_limit_from_superseded_attempt_does_not_change_retry() {
     use crate::provider_stream::{guard_response, ProviderStreamProtocol};
     use crate::rendered_request::scope::{arm, attempt_activity};

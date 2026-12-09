@@ -7,6 +7,7 @@ use super::http_calls::MAX_RESPONSE_BYTES;
 pub struct Server {
     pub port: u16,
     hits: Arc<Mutex<Vec<String>>>,
+    _server: nuclei::Task<()>,
 }
 
 impl Server {
@@ -52,10 +53,13 @@ impl Server {
         let app = axum::Router::new()
             .route("/{*path}", get(handle).post(handle))
             .with_state(hits.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        Self { port, hits }
+        let (addr, _server) = gents_store::test_support::spawn_test_router(app).await;
+        let port = addr.port();
+        Self {
+            port,
+            hits,
+            _server,
+        }
     }
 
     pub fn url(&self, path: &str) -> String {

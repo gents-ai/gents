@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use chrono::Utc;
-use tokio::sync::{watch, Mutex};
-use tokio::time::MissedTickBehavior;
+use nuclei::sync::{watch, Mutex};
+use nuclei::time::MissedTickBehavior;
 
 #[cfg(test)]
 use crate::runtime::agent::ProcessLifecycleState;
@@ -71,6 +71,8 @@ pub(crate) struct RuntimeStatusHandle {
     /// Latched once the router has terminally failed. Only a process restart
     /// clears it: later reconciles keep the failure visible.
     router_failure: Arc<std::sync::Mutex<Option<String>>>,
+    #[cfg(test)]
+    _readiness_owner: Option<Arc<NodeReadinessPublisherOwner>>,
 }
 
 #[async_trait::async_trait]
@@ -105,6 +107,8 @@ impl RuntimeStatusHandle {
                 storage_fault,
                 publication_recovery: Arc::new(watch::channel(0).0),
                 router_failure: Arc::default(),
+                #[cfg(test)]
+                _readiness_owner: None,
             },
         )
     }
@@ -131,6 +135,7 @@ impl RuntimeStatusHandle {
                 storage_fault,
                 publication_recovery: Arc::new(watch::channel(0).0),
                 router_failure: Arc::default(),
+                _readiness_owner: None,
             },
         )
     }
@@ -138,7 +143,7 @@ impl RuntimeStatusHandle {
     #[cfg(test)]
     pub(crate) fn new(node: Arc<defra_node::Node>, node_did: impl Into<String>) -> Self {
         let node_did = node_did.into();
-        let (_owner, readiness) = NodeReadinessPublisherHandle::start_with_unbounded_test_clock(
+        let (owner, readiness) = NodeReadinessPublisherHandle::start_with_unbounded_test_clock(
             node.clone(),
             node_did.clone(),
         );
@@ -149,6 +154,7 @@ impl RuntimeStatusHandle {
             storage_fault: StorageFaultObservation::new(),
             publication_recovery: Arc::new(watch::channel(0).0),
             router_failure: Arc::default(),
+            _readiness_owner: Some(Arc::new(owner)),
         }
     }
 
@@ -174,6 +180,7 @@ impl RuntimeStatusHandle {
                 storage_fault: StorageFaultObservation::new(),
                 publication_recovery: Arc::new(watch::channel(0).0),
                 router_failure: Arc::default(),
+                _readiness_owner: None,
             },
         )
     }
@@ -192,6 +199,12 @@ impl RuntimeStatusHandle {
 
     pub(crate) fn readiness(&self) -> &NodeReadinessPublisherHandle {
         &self.readiness
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_owned_readiness(mut self, owner: RuntimeStatusOwner) -> Self {
+        self._readiness_owner = Some(Arc::new(owner.readiness));
+        self
     }
 
     #[cfg(test)]
@@ -562,7 +575,7 @@ pub(crate) async fn run_executor_status_observer(
     runtime_status: RuntimeStatusHandle,
     mut shutdown: watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
-    let mut interval = tokio::time::interval(Duration::from_secs(1));
+    let mut interval = nuclei::time::interval(Duration::from_secs(1));
     interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     loop {
@@ -575,7 +588,7 @@ pub(crate) async fn run_executor_status_observer(
             .publish_executor_snapshot(snapshot.as_ref())
             .await;
 
-        tokio::select! {
+        nuclei::select! {
             _ = shutdown.changed() => return Ok(()),
             changed = active_snapshot_rx.changed() => {
                 if changed.is_err() {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::call::lifecycle::admission_fixture::{completion_obligations, update};
 
-#[tokio::test]
+#[nuclei::test]
 async fn caused_result_is_delivered_after_the_row_outlives_its_stored_deadline() {
     let message = published_session_message(PublishedAdmissionOptions {
         name: "session-message-outlives-deadline".to_owned(),

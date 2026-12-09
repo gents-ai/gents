@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::session::SessionScope;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use crate::host::{protocol, ClientHost};
 use crate::provenance::{project_caused_calls, session_provenance};
@@ -21,7 +21,7 @@ fn sorted(mut ids: Vec<&str>) -> Vec<&str> {
     ids
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn session_provenance_tracks_lineage_senders_and_host_wire_reads() {
     let fixture = provenance_fixture().await;
     let ProvenanceFixture {
@@ -212,7 +212,7 @@ async fn session_provenance_tracks_lineage_senders_and_host_wire_reads() {
         .iter()
         .any(|link| link["sessionId"] == child_session.as_str()));
     drop(client);
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
 
     fixture.shutdown().await;
 }

@@ -1499,7 +1499,7 @@ fn wire_sources_lists_job_plugins_and_target_packs() -> Result<()> {
 
 const WIRE_SOURCES_HOME_ENV: &str = "GENTS_TEST_WIRE_SOURCES_HOME";
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "run by wire_sources_lists_job_plugins_and_target_packs in the fixture's HOME"]
 async fn wire_sources_in_fixture_home() -> Result<()> {
     let home = std::path::PathBuf::from(
@@ -1696,7 +1696,7 @@ fn readiness_of(
 /// nothing) grants and enables its worker, which the running node then
 /// reports with no reason the pack leaves, and gives the Engineer's surface
 /// the pack's plugin tool.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn core_packs_are_enabled_around_a_running_runtime() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let scratch = tempdir.path();
@@ -1759,11 +1759,11 @@ async fn core_packs_are_enabled_around_a_running_runtime() -> Result<()> {
             "NodeReadiness",
         )
         .await;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = nuclei::time::Instant::now() + std::time::Duration::from_secs(60);
     let reason = loop {
         let (_, reason) = readiness_of(scratch, home_arg, &worker)?;
         if reason.is_none()
-            || tokio::time::timeout_at(deadline, readiness_changes.recv())
+            || nuclei::time::timeout_at(deadline, readiness_changes.recv())
                 .await
                 .is_err()
         {
@@ -1836,7 +1836,7 @@ async fn core_packs_are_enabled_around_a_running_runtime() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "run by core_packs_are_enabled_around_a_running_runtime in the fixture's HOME"]
 async fn core_packs_in_fixture_home() -> Result<()> {
     let home = std::path::PathBuf::from(

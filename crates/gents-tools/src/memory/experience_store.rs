@@ -530,7 +530,7 @@ impl MemoryStore<'_> {
         let dense_query = format!(
             "{{AgentMemoryProblem(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
         );
-        let (bm25, dense) = tokio::join!(
+        let (bm25, dense) = nuclei::join!(
             self.read_document(&bm25_query),
             self.read_document(&dense_query)
         );

@@ -445,7 +445,7 @@ mod tests {
     use chrono::{Duration as ChronoDuration, Utc};
 
     #[cfg(target_os = "macos")]
-    #[tokio::test]
+    #[nuclei::test]
     async fn artifact_native_runner_uses_shared_sandbox_and_rejects_stale_grant() {
         let mut fixture = gents_session::workspace::artifact_test_fixture(&[]).await;
         let source = fixture.grant.source_root().to_path_buf();
@@ -485,7 +485,7 @@ printf '{"ok":true,"output":"sandboxed read","error":null}'"#
             scope.clone(),
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             ),
         );
         let output = runner
@@ -513,7 +513,7 @@ printf '{"ok":true,"output":"sandboxed read","error":null}'"#
             scope,
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             ),
         );
         let error = runner

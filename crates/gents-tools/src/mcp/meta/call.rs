@@ -157,7 +157,7 @@ impl Tool for CallToolTool {
         if current != service {
             return Err(anyhow!("MCP service route changed after argument preflight").into());
         }
-        let result = tokio::time::timeout(
+        let result = nuclei::time::timeout(
             call_timeout,
             self.ctx.mcp_pool.call_tool_with_options(
                 &args.service_id,
@@ -254,12 +254,7 @@ impl CallToolTool {
             )));
         };
 
-        validate_arguments_against_schema(
-            service_id,
-            tool_name,
-            arguments,
-            tool.input_schema.as_ref(),
-        )?;
+        validate_arguments_against_schema(service_id, tool_name, arguments, &tool.input_schema)?;
 
         Ok(McpToolRetryMetadata::from_annotations(
             tool.annotations.as_ref(),
@@ -418,7 +413,7 @@ mod tests {
         .clone()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_tool_preflight_cases_match_health_and_schema_gates() {
         for case in gents_lean_vocab::families::contracts_tool_preflight::cases::<String, String>()
         {
@@ -498,7 +493,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn disallowed_service_returns_before_argument_validation() {
         let (db, _runtime) = super::super::tests::test_node().await;
         let node = db.node.clone();

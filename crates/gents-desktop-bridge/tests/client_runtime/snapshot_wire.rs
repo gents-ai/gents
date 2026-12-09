@@ -5,9 +5,9 @@ use gents::client_test_support::ServedRuntimeHome;
 use gents_observe::client_projection::query::load_node_snapshot_on;
 use gents_observe::client_projection::store::ClientStore;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// A loopback HTTP relay that forwards every byte to the runtime and keeps
 /// each GraphQL document it carried. The Host header passes through, so the
@@ -15,27 +15,27 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 struct WireRecorder {
     url: String,
     documents: Arc<Mutex<Vec<String>>>,
-    task: tokio::task::JoinHandle<()>,
+    task: nuclei::Task<()>,
 }
 
 impl WireRecorder {
     async fn start(upstream: &str) -> Self {
-        let parsed = reqwest::Url::parse(upstream).unwrap();
+        let parsed = url::Url::parse(upstream).unwrap();
         let target = format!(
             "{}:{}",
             parsed.host_str().unwrap(),
             parsed.port_or_known_default().unwrap()
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}{}", listener.local_addr().unwrap(), parsed.path());
         let documents = Arc::new(Mutex::new(Vec::new()));
         let log = documents.clone();
-        let task = tokio::spawn(async move {
+        let task = nuclei::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
-                let Ok(server) = tokio::net::TcpStream::connect(&target).await else {
+                let Ok(server) = nuclei::net::TcpStream::connect(&target).await else {
                     continue;
                 };
-                tokio::spawn(relay(client, server, log.clone()));
+                nuclei::spawn(relay(client, server, log.clone())).detach();
             }
         });
         Self {
@@ -57,14 +57,14 @@ impl Drop for WireRecorder {
 }
 
 async fn relay(
-    client: tokio::net::TcpStream,
-    server: tokio::net::TcpStream,
+    client: nuclei::net::TcpStream,
+    server: nuclei::net::TcpStream,
     log: Arc<Mutex<Vec<String>>>,
 ) {
     let (mut client_read, mut client_write) = client.into_split();
     let (mut server_read, mut server_write) = server.into_split();
-    let answers = tokio::spawn(async move {
-        let _ = tokio::io::copy(&mut server_read, &mut client_write).await;
+    let answers = nuclei::spawn(async move {
+        let _ = nuclei::io::copy(&mut server_read, &mut client_write).await;
         let _ = client_write.shutdown().await;
     });
     let mut pending = Vec::new();
@@ -87,7 +87,7 @@ async fn relay(
         }
     }
     let _ = server_write.shutdown().await;
-    let _ = answers.await;
+    answers.await;
 }
 
 /// Removes one whole request from the front of `pending` and returns its body.
@@ -372,7 +372,7 @@ fn normalized(store: &ClientStore, runtime: &ServedRuntimeHome) -> serde_json::V
     value
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn first_snapshot_read_request_count() {
     let runtime = ServedRuntimeHome::start().await;
     seed(&runtime).await;

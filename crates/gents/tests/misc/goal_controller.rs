@@ -12,9 +12,9 @@ use gents_protocol::goal_status::GoalStatus;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::subscription_source::UpdateSubscriptionSource;
 use gents_store::{config_client::ConfigAccess, identity::NodeIdentity};
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde::Deserialize;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 use crate::support::snapshots::fetch_message_snapshots_for_session_as;
 use crate::support::trial_store;
@@ -219,7 +219,7 @@ async fn boot_goal_background_handoff_with_plans(
     let prompt = "start late background handoff";
     let release_dir = tempfile::tempdir().unwrap();
     let release_gate = release_dir.path().join("release");
-    assert!(tokio::process::Command::new("mkfifo")
+    assert!(nuclei::process::Command::new("mkfifo")
         .arg(&release_gate)
         .status()
         .await
@@ -312,15 +312,14 @@ async fn boot_goal_background_handoff_with_plans(
     let rows = response["data"]["AgentRequest"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
     let parent_doc = rows[0]["_docID"].as_str().unwrap().to_owned();
-    let release = tokio::time::timeout(
+    let release = nuclei::time::timeout(
         STALL_CEILING,
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             std::fs::OpenOptions::new().write(true).open(release_gate)
         }),
     )
     .await
     .expect("accepted goal background handoff did not start before its deadline")
-    .unwrap()
     .expect("the held process opens its release gate");
     let running = rows_when(
         &fixture.access,
@@ -362,7 +361,7 @@ struct ChildRow {
     input: Option<serde_json::Value>,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exhausted_budget_after_failed_or_dead_request_materializes_wrapup_not_retry() {
     use gents_inference::test_support::scripted_backend::{
         StreamChunk, StreamPlan, StreamResponse, StreamScript,
@@ -444,7 +443,7 @@ async fn exhausted_budget_after_failed_or_dead_request_materializes_wrapup_not_r
                 .ok_or_else(|| format!("{children:?}"))
         })
         .await;
-        tokio::time::timeout(STALL_CEILING, runtime.backend.wait_for_request(objective))
+        nuclei::time::timeout(STALL_CEILING, runtime.backend.wait_for_request(objective))
             .await
             .expect("Goal wrapup did not reach its provider before the deadline");
         assert_eq!(
@@ -458,7 +457,7 @@ async fn exhausted_budget_after_failed_or_dead_request_materializes_wrapup_not_r
             "the wrapup reached its held provider response"
         );
         std::io::Write::write_all(&mut release, b"r\n").unwrap();
-        let completion = tokio::time::timeout(
+        let completion = nuclei::time::timeout(
             STALL_CEILING,
             background_executions.wait_for_completion(&process_tool_call_id),
         )
@@ -604,7 +603,7 @@ async fn exhausted_budget_after_failed_or_dead_request_materializes_wrapup_not_r
 
         let (mut restarted, _restart_tx) = source_for_agent(&db, &agent_identity).await;
         let restarted_fire =
-            tokio::time::timeout(Duration::from_millis(200), restarted.next_fire()).await;
+            nuclei::time::timeout(Duration::from_millis(200), restarted.next_fire()).await;
         assert!(
             restarted_fire.is_err(),
             "{terminal}: unexpected restart result; existing children={children:?}, emitted={:?}",
@@ -933,8 +932,8 @@ where
     F: Fn(&gents_automation::goal::GoalDocument) -> bool,
 {
     let mut updates = node.subscribe_updates();
-    tokio::time::timeout(STALL_CEILING, async {
-        tokio::select! {
+    nuclei::time::timeout(STALL_CEILING, async {
+        nuclei::select! {
             _ = source.next_fire() => panic!("unexpected goal fire while waiting for {description}"),
             goal = async {
                 loop {

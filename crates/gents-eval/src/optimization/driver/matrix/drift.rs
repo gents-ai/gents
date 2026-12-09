@@ -1,4 +1,4 @@
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::fixtures::{
     base_executor, behavior, budgets, definition, fail, policy, repeating_proposer, script,
@@ -15,7 +15,7 @@ use crate::runner::ScriptedExecutor;
 use gents_documents::EvalSplit;
 use gents_store::collection::Collection;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_resume_with_another_capture_list_is_refused() {
     let (harness, request) = accepting_harness("captures-resume").await;
     let before = journal(&harness, &request.job_id).await;
@@ -28,7 +28,7 @@ async fn a_resume_with_another_capture_list_is_refused() {
     assert_eq!(journal(&harness, &request.job_id).await, before);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_pack_that_is_not_the_live_configuration_is_refused_at_freeze() {
     let harness = Harness::new().await;
     let refusal = |error: anyhow::Error| {
@@ -88,7 +88,7 @@ async fn settle_err(harness: &Harness, request: &JobRequest) -> anyhow::Error {
     .unwrap_err()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_baseline_edited_after_the_freeze_fails_the_job_before_any_further_spend() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -112,7 +112,7 @@ async fn a_baseline_edited_after_the_freeze_fails_the_job_before_any_further_spe
     assert_nothing_after_drift(&harness, "drifted", before, spent, failed).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_definition_edited_after_the_freeze_fails_the_job_as_definition_changed() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -193,7 +193,7 @@ async fn assert_nothing_after_drift(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_definition_deleted_after_the_freeze_fails_the_job_as_definition_changed() {
     let harness = Harness::new().await;
     let request = frozen_job(&harness, "definition-deleted").await;
@@ -216,7 +216,7 @@ async fn a_definition_deleted_after_the_freeze_fails_the_job_as_definition_chang
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_definition_that_no_longer_validates_fails_the_job_as_definition_changed() {
     let harness = Harness::new().await;
     let request = frozen_job(&harness, "definition-invalid").await;

@@ -9,9 +9,9 @@ use gents_protocol::row::{
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::test_support::rows_when;
+use nuclei::io::{AsyncReadExt, BufReader};
+use nuclei::process::{Child, Command};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, BufReader};
-use tokio::process::{Child, Command};
 
 use crate::support::{
     allocate_port, cli_bin, graphql_url, inference_profile_id_from_init, node_did_from_init,
@@ -25,7 +25,7 @@ pub(crate) struct LiveCli {
     pub agent: String,
     pub access: ConfigAccess,
     child: Child,
-    drain: tokio::task::JoinHandle<()>,
+    drain: nuclei::Task<()>,
     directory: tempfile::TempDir,
 }
 
@@ -35,7 +35,7 @@ impl LiveCli {
         let endpoint = target.endpoint().to_owned();
         let model = target.model().to_owned();
         let label = label.to_owned();
-        let (directory, home, init, port) = tokio::task::spawn_blocking(move || {
+        let (directory, home, init, port) = nuclei::task::spawn_blocking(move || {
             let directory = tempfile::tempdir()?;
             let home = directory.path().join("home");
             std::fs::create_dir_all(&home)?;
@@ -56,7 +56,7 @@ impl LiveCli {
             let port = allocate_port()?;
             Ok::<_, anyhow::Error>((directory, home, init, port))
         })
-        .await??;
+        .await?;
         let node = node_did_from_init(&init)?;
         let agent = crate::support::agent_did_from_init(&init)?;
         let backend_id = init
@@ -72,7 +72,7 @@ impl LiveCli {
         let sampling = target.sampling(&node);
         let target_home = home.clone();
         let root = directory.path().join("live-target");
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let state = target_home.join(".gents");
             let state = state.to_str().context("runtime home is not UTF-8")?;
             let root_arg = root.to_str().context("target configuration is not UTF-8")?;
@@ -95,7 +95,7 @@ impl LiveCli {
             Ok::<_, anyhow::Error>(())
         })
         .await
-        .context("configure the live target before starting its runtime")??;
+        .context("configure the live target before starting its runtime")?;
         let mut child = Command::new(cli_bin())
             .env("HOME", &home)
             .env("RUST_LOG", "error")
@@ -106,7 +106,7 @@ impl LiveCli {
             .kill_on_drop(true)
             .spawn()?;
         let mut stdout = BufReader::new(child.stdout.take().context("server stdout")?);
-        tokio::time::timeout(Duration::from_secs(30), async {
+        nuclei::time::timeout(Duration::from_secs(30), async {
             let mut buffer = String::new();
             loop {
                 let mut bytes = [0; 4096];
@@ -120,16 +120,16 @@ impl LiveCli {
         })
         .await
         .context("server readiness deadline")??;
-        let drain = tokio::spawn(async move {
-            let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
+        let drain = nuclei::spawn(async move {
+            let _ = nuclei::io::copy(&mut stdout, &mut nuclei::io::sink()).await;
         });
         let graphql = graphql_url(port);
         let user_home = home.clone();
         let served_home = home.join(".gents");
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             crate::support::graphql::register_served_home(&user_home, &served_home, &[], port)
         })
-        .await??;
+        .await?;
         let access = ConfigAccess::Graphql(crate::support::graphql::served_endpoint(&graphql));
         let query = format!("{{ NodeReadiness(filter: {{node_did: {{_eq: \"{}\"}}}}) {{node_did snapshot_json updated_at}} }}", crate::support::escape_graphql_string(&node));
         rows_when(&access, "NodeReadiness", &query, |data| {
@@ -161,7 +161,7 @@ impl LiveCli {
     }
 
     pub(crate) async fn output(&self, args: &[&str]) -> Result<Output> {
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_secs(120),
             Command::new(cli_bin())
                 .env("HOME", &self.home)
@@ -268,9 +268,9 @@ impl LiveCli {
             ..
         } = self;
         child.start_kill()?;
-        let _ = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
+        let _ = nuclei::time::timeout(Duration::from_secs(10), child.wait()).await;
         let _ = drain.await;
-        tokio::task::spawn_blocking(move || drop(directory)).await?;
+        nuclei::task::spawn_blocking(move || drop(directory)).await;
         result
     }
 }

@@ -39,7 +39,7 @@ fn observe(
     snapshot
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_reader_metadata_preserves_canonical_authorship_and_image_privacy() {
     let mut observed = Observations::new();
     let (fixture, _request) = published_admission_with_owner(PublishedAdmissionOptions {
@@ -61,11 +61,10 @@ async fn shared_reader_metadata_preserves_canonical_authorship_and_image_privacy
     .await;
     tool.complete("source terminal").await.unwrap();
     let key_path = fixture.path.join("independent-reader.key");
-    let reader = tokio::task::spawn_blocking(move || {
+    let reader = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(key_path, None)
     })
     .await
-    .unwrap()
     .unwrap();
     let reader_did: identity::Did = reader.did().parse().unwrap();
     // A shared reader holds a document relation and the node's read permission;
@@ -294,5 +293,5 @@ async fn shared_reader_metadata_preserves_canonical_authorship_and_image_privacy
     }
     assert!(observed.is_empty(), "{:?}", observed.keys());
     node.shutdown().await.expect("node shutdown");
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
 }

@@ -100,14 +100,14 @@ fn queue_reads_do_not_advertise_or_refresh_a_listener() {
     assert!(listener_fresh(home.path(), Queue::Unscoped));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_allow_reaches_the_waiting_call_and_clears_the_question() {
     let home = tempfile::tempdir().unwrap();
     let request = request(home.path());
     let waiting = {
         let home = home.path().to_owned();
         let request = request.clone();
-        tokio::spawn(async move { ask(None, &home, &request, Duration::from_secs(10)).await })
+        nuclei::spawn(async move { ask(None, &home, &request, Duration::from_secs(10)).await })
     };
     testing::wait_for_question(
         home.path(),
@@ -123,7 +123,7 @@ async fn an_allow_reaches_the_waiting_call_and_clears_the_question() {
     expected.expires_at_ms = listed[0].expires_at_ms;
     assert_eq!(listed, [expected]);
     decide(home.path(), &request.id, Answer::Once).unwrap();
-    assert!(waiting.await.unwrap().unwrap());
+    assert!(waiting.await.unwrap());
     assert!(pending(home.path()).unwrap().is_empty());
     assert!(
         allowed::list(home.path()).unwrap().is_empty(),
@@ -131,14 +131,14 @@ async fn an_allow_reaches_the_waiting_call_and_clears_the_question() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_deny_reaches_the_waiting_call() {
     let home = tempfile::tempdir().unwrap();
     let request = request(home.path());
     let waiting = {
         let home = home.path().to_owned();
         let request = request.clone();
-        tokio::spawn(async move { ask(None, &home, &request, Duration::from_secs(10)).await })
+        nuclei::spawn(async move { ask(None, &home, &request, Duration::from_secs(10)).await })
     };
     testing::wait_for_question(
         home.path(),
@@ -148,14 +148,14 @@ async fn a_deny_reaches_the_waiting_call() {
     )
     .await;
     decide(home.path(), &request.id, Answer::Deny).unwrap();
-    assert!(!waiting.await.unwrap().unwrap());
+    assert!(!waiting.await.unwrap());
     assert!(
         allowed::list(home.path()).unwrap().is_empty(),
         "a deny remembers nothing"
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unanswered_question_times_out_and_is_removed() {
     let home = tempfile::tempdir().unwrap();
     let request = request(home.path());
@@ -245,7 +245,7 @@ fn incompatible_responders_and_orphaned_questions_do_not_share_the_current_queue
     assert!(decide(home.path(), "unanswered", Answer::AlwaysFolder).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cancelled_waiter_cannot_leave_a_grantable_question() {
     let home = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -253,7 +253,7 @@ async fn a_cancelled_waiter_cannot_leave_a_grantable_question() {
     let waiting = {
         let home = home.path().to_owned();
         let request = request.clone();
-        tokio::spawn(async move { ask(None, &home, &request, WAIT).await })
+        nuclei::spawn(async move { ask(None, &home, &request, WAIT).await })
     };
     testing::wait_for_question(
         home.path(),
@@ -263,7 +263,7 @@ async fn a_cancelled_waiter_cannot_leave_a_grantable_question() {
     )
     .await;
     waiting.abort();
-    assert!(waiting.await.unwrap_err().is_cancelled());
+    assert!(waiting.join().await.unwrap_err().is_cancelled());
     assert!(decide(home.path(), &request.id, Answer::AlwaysFolder).is_err());
     assert!(allowed::list(home.path()).unwrap().is_empty());
     assert!(pending_requests(home.path()).unwrap().is_empty());
@@ -304,7 +304,7 @@ fn concurrent_answers_deliver_only_one_decision() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_call_with_nobody_listening_fails_at_once_naming_the_command() {
     let home = tempfile::tempdir().unwrap();
     let request = request(home.path());

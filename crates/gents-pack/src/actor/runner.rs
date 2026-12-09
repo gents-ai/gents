@@ -13,12 +13,12 @@ use base64::Engine as _;
 use gents_protocol::graphql::escape_graphql_string;
 use gents_store::config_client::ConfigAccess;
 use gents_store::local::pack_kv::{PackKvError, PackKvStore, PackKvWriteOp};
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
+use nuclei::task::JoinSet;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use super::rpc::{InboundActorCall, PackActorCallRouter, MAX_ACTOR_CALL_PAYLOAD_BYTES};
@@ -30,7 +30,7 @@ use crate::pack::{PluginActorDeclaration, MIN_ACTOR_TICK_MS};
 use crate::plugin::host_bridge::{Bridge, Call, Stop, StopOnDrop};
 use crate::plugin::host_imports::{run_with_imports, ImportSession};
 use crate::plugin::store::InstalledPlugin;
-use crate::plugin::{wasi_runtime, PluginBudget};
+use crate::plugin::PluginBudget;
 
 const ACTOR_SLICE_DURATION: Duration = Duration::from_secs(30);
 const ACTOR_SLICE_FUEL: u64 = 10_000_000_000;
@@ -54,6 +54,8 @@ pub enum ActorError {
     Kv(#[from] PackKvError),
     #[error("invalid node identity DID: {0}")]
     NodeIdentity(String),
+    #[error("network edge unavailable for background pack actor")]
+    EdgeUnavailable,
 }
 
 #[derive(Debug, Deserialize)]
@@ -332,13 +334,13 @@ impl ActorContext {
             .or(self.actor.tick_ms)
             .unwrap_or(1_000)
             .clamp(MIN_ACTOR_TICK_MS, MAX_NEXT_EVENT_MS);
-        let sleep = tokio::time::sleep(Duration::from_millis(wait_ms));
-        tokio::pin!(sleep);
+        let sleep = nuclei::time::sleep(Duration::from_millis(wait_ms));
+        let mut sleep = std::pin::pin!(sleep);
 
         self.pending_calls.retain(|_, tx| !tx.is_closed());
         let accept_calls_now = self.pending_calls.len() < MAX_PENDING_ACTOR_CALLS;
 
-        let event = tokio::select! {
+        let event = nuclei::select! {
             () = self.cancel.cancelled() => {
                 self.stop.stopped.store(true, Ordering::Release);
                 ActorEvent::Shutdown
@@ -718,10 +720,10 @@ async fn deliver_peer_frame(
     } else {
         P2P_SEND_TIMEOUT
     };
-    tokio::select! {
+    nuclei::select! {
         biased;
         () = cancel.cancelled() => false,
-        res = tokio::time::timeout(
+        res = nuclei::time::timeout(
             timeout,
             send_encoded_frame(node, peer_addr, frame.encoded, frame.bulk),
         ) => {
@@ -749,10 +751,10 @@ fn spawn_peer_sender(
     let (tx, mut rx) = mpsc::channel::<OutboundPeerFrame>(PEER_OUTBOX_CAPACITY);
     tasks.spawn(async move {
         loop {
-            let next = tokio::select! {
+            let next = nuclei::select! {
                 biased;
                 () = cancel.cancelled() => None,
-                item = tokio::time::timeout(PEER_SENDER_IDLE_TIMEOUT, rx.recv()) => {
+                item = nuclei::time::timeout(PEER_SENDER_IDLE_TIMEOUT, rx.recv()) => {
                     match item {
                         Ok(frame) => frame,
                         Err(_) => {
@@ -797,9 +799,9 @@ fn spawn_collection_bridge(
     }
     let mut sub = gents_store::subscription_source::subscribe(node, ids);
     let (tx, rx) = mpsc::channel(64);
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
-            tokio::select! {
+            nuclei::select! {
                 () = cancel.cancelled() => break,
                 maybe_batch = sub.recv() => {
                     let Some(batch) = maybe_batch else { break };
@@ -817,7 +819,8 @@ fn spawn_collection_bridge(
                 }
             }
         }
-    });
+    })
+    .detach();
     Some(rx)
 }
 
@@ -947,10 +950,12 @@ pub async fn run_actor(
     };
 
     info!(actor = %pack_id, digest = %record.digest, "starting background WASM pack actor");
-    let worker = tokio::task::spawn_blocking(move || {
-        let _runtime = wasi_runtime::enter();
-        run_with_imports(&afb, request, session, false, true)
-    });
+    let worker_edge = gents_store::edge_runtime::node_edge(&node)
+        .or_else(|| gents_protocol::graphql::process_edge().ok())
+        .ok_or(ActorError::EdgeUnavailable)?;
+    let worker = worker_edge
+        .spawn_pinned(move || async move { run_with_imports(&afb, request, session, false, true) })
+        .within(Duration::MAX);
 
     while let Some(call) = calls_rx.recv().await {
         let answer = ctx.handle_call(call.bytes).await;
@@ -974,7 +979,9 @@ pub async fn run_actor(
         router.unbind_actor(&pack_id);
     }
 
-    match worker.await {
+    let worker_result: Result<anyhow::Result<afterburner::afb_run::AfbRunOutput>, String> =
+        worker.await.map_err(|error| error.to_string());
+    match worker_result {
         Ok(Ok(output)) => {
             if cancel.is_cancelled()
                 || matches!(
@@ -1024,7 +1031,7 @@ mod tests {
     use super::*;
     use gents_store::test_support::STALL_CEILING;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn timed_out_router_calls_are_skipped_before_reaching_guest() {
         let router = PackActorCallRouter::new();
         let (rx, _guard) = router.register("gents/echo_actor".into(), Some("gents/raft".into()));
@@ -1047,7 +1054,7 @@ mod tests {
         }
 
         // A live caller arrives behind the timed-out calls.
-        let live_caller = tokio::spawn({
+        let live_caller = nuclei::spawn({
             let router = Arc::clone(&router);
             async move {
                 router
@@ -1065,7 +1072,7 @@ mod tests {
         });
 
         // The actor event loop skips both timed-out calls and delivers only the live call.
-        let delivered = tokio::time::timeout(STALL_CEILING, recv_live_actor_call(&mut call_rx))
+        let delivered = nuclei::time::timeout(STALL_CEILING, recv_live_actor_call(&mut call_rx))
             .await
             .expect("live call must be delivered before STALL_CEILING");
         assert_eq!(delivered.payload, b"fresh");
@@ -1074,6 +1081,7 @@ mod tests {
             .send(Ok(b"ok".to_vec()))
             .expect("reply reaches live caller");
         let reply = live_caller
+            .join()
             .await
             .expect("caller join")
             .expect("live call succeeds");

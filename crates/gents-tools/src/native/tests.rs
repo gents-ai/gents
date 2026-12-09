@@ -25,7 +25,7 @@ use super::shared::{
 };
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_tool_definitions_include_model_facing_defaults_and_constraints() {
     let root = temp_root("gents-tool-definitions");
     let context = ToolContext::new(root.clone(), false).unwrap();
@@ -122,7 +122,7 @@ async fn native_tool_definitions_include_model_facing_defaults_and_constraints()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bash_schema_advertises_decoupled_default_and_max() {
     let root = temp_root("gents-decoupled-timeout");
     let tool = UnrestrictedBashTool::with_policy(
@@ -145,7 +145,7 @@ async fn bash_schema_advertises_decoupled_default_and_max() {
     assert!(description.contains("3600"), "{description}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_write_bash_names_its_process_limits() {
     let root = temp_root("gents-workspace-process-limits");
     let tool = UnrestrictedBashTool::with_policy(
@@ -200,7 +200,7 @@ async fn workspace_write_bash_names_its_process_limits() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_message_tools_follow_enabled_and_agent_new_needs_a_target() {
     let disabled = AgentToolConfig {
         targets: agent_targets("worker"),
@@ -292,7 +292,7 @@ fn background_tool_names_are_gated_by_allowlist() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn process_tool_decodes_only_its_advertised_schema() {
     use gents_loop::tool::parse_tool_args;
     use gents_session::session::tool_output_rows::{ProcessCommand, ProcessToolParams};
@@ -346,7 +346,7 @@ async fn process_tool_decodes_only_its_advertised_schema() {
     assert_eq!(spawn.args["command"], "true");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_message_tool_definitions_register_expected_surface() {
     let config = AgentToolConfig {
         targets: agent_targets("research"),
@@ -559,7 +559,7 @@ fn tool_outcome_state(outcome: &gents_loop::tool_call_lifecycle::ToolOutcome) ->
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_queue() {
     ensure_native_fs_runner_for_test();
     let _env = FS_RUNNER_BLOCKERS.lock().await;
@@ -612,7 +612,7 @@ async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_qu
                 blocking_tool(&control_entered, &control_gate, &control_released);
             let envelope = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
             .call();
             let call = crate::runtime_context::call_tool_managed(
@@ -628,8 +628,8 @@ async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_qu
                 );
                 std::fs::write(&control_gate, b"open").expect("opening control gate");
             };
-            let (outcome, ()) = tokio::time::timeout(NATIVE_BLOCKER_HANG_BOUND, async {
-                tokio::join!(call, open_gate)
+            let (outcome, ()) = nuclei::time::timeout(NATIVE_BLOCKER_HANG_BOUND, async {
+                nuclei::join!(call, open_gate)
             })
             .await
             .expect("control blocker should return once its gate opens");
@@ -657,10 +657,10 @@ async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_qu
             let deadline = chrono::Utc::now() + chrono::Duration::milliseconds(deadline_ms);
             let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 Some(deadline),
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
             .call();
-            let outcome = tokio::time::timeout(
+            let outcome = nuclei::time::timeout(
                 NATIVE_BLOCKER_HANG_BOUND,
                 crate::runtime_context::call_tool_managed(
                     attempt_tool.as_ref(),
@@ -685,7 +685,7 @@ async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_qu
         let second_deadline = chrono::Utc::now() + chrono::Duration::seconds(30);
         let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             Some(second_deadline),
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
         .call();
         let second_outcome = crate::runtime_context::call_tool_managed(
@@ -714,7 +714,7 @@ async fn native_filesystem_deadline_preempts_single_poll_blocker_and_advances_qu
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_file_returns_compact_numbered_contents() {
     let root = temp_root("gents-read-file");
     let file = root.join("notes.txt");
@@ -750,7 +750,7 @@ async fn read_file_returns_compact_numbered_contents() {
     assert!(output.contains("content:\nL2: beta\nL3: gamma"), "{output}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_file_reports_truncation_in_compact_metadata() {
     let root = temp_root("gents-read-file-truncate");
     std::fs::write(root.join("notes.txt"), "alpha\nbeta\ngamma\n").unwrap();
@@ -782,7 +782,7 @@ async fn read_file_reports_truncation_in_compact_metadata() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_file_rejects_binary_flags_lossy_utf8_and_reports_empty_truncated_range() {
     let root = temp_root("gents-read-file-binary");
     std::fs::write(
@@ -849,7 +849,7 @@ async fn read_file_rejects_binary_flags_lossy_utf8_and_reports_empty_truncated_r
     assert_eq!(tiny_meta["end_line"], 0, "{tiny_out}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_file_rejects_paths_outside_root() {
     let root = temp_root("gents-read-file-rooted");
     std::fs::create_dir_all(root.join("workspace")).unwrap();
@@ -880,7 +880,7 @@ async fn read_file_rejects_paths_outside_root() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn write_and_edit_file_work_under_base_within_root() {
     let root = temp_root("gents-write-edit");
     let base = root.join("workspace");
@@ -947,7 +947,7 @@ async fn write_and_edit_file_work_under_base_within_root() {
     assert_eq!(content, "hello amy");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_only_workspace_authority_denies_file_writes() {
     let root = temp_root("gents-workspace-ro-write");
     std::fs::write(root.join("file.txt"), "hello").unwrap();
@@ -963,7 +963,7 @@ async fn read_only_workspace_authority_denies_file_writes() {
         },
         gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         ),
     );
     let error = async {
@@ -992,7 +992,7 @@ async fn read_only_workspace_authority_denies_file_writes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn command_definition_uses_the_current_workspace_policy() {
     let root = temp_root("gents-workspace-definition");
     let tool = UnrestrictedBashTool::with_policy(
@@ -1020,7 +1020,7 @@ async fn command_definition_uses_the_current_workspace_policy() {
         },
         gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         ),
     );
     let description = gents_loop::tool::Tool::definition_for(&tool, String::new(), &scope_call)
@@ -1046,7 +1046,7 @@ async fn command_definition_uses_the_current_workspace_policy() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_write_overlay_meets_unrestricted_bash_to_workspace_write() {
     let root = temp_root("gents-workspace-rw-bash");
     let policy =
@@ -1069,7 +1069,7 @@ async fn read_write_overlay_meets_unrestricted_bash_to_workspace_write() {
         },
         gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         ),
     );
     let result = async {
@@ -1120,7 +1120,7 @@ async fn read_write_overlay_meets_unrestricted_bash_to_workspace_write() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn raw_json_escape_hatch_returns_structured_output() {
     ensure_native_fs_runner_for_test();
     let root = temp_root("gents-raw-json");
@@ -1155,7 +1155,7 @@ async fn raw_json_escape_hatch_returns_structured_output() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn list_files_skips_permission_denied_subtrees() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -1191,7 +1191,7 @@ async fn list_files_skips_permission_denied_subtrees() {
     std::fs::set_permissions(&restricted, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_files_ignores_common_generated_directories_by_default() {
     ensure_native_fs_runner_for_test();
     let root = temp_root("gents-list-files-ignored");
@@ -1224,7 +1224,7 @@ async fn list_files_ignores_common_generated_directories_by_default() {
     assert!(!output.contains("target/debug/app"), "{output}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn glob_returns_compact_matches() {
     ensure_native_fs_runner_for_test();
     let root = temp_root("gents-glob");
@@ -1256,7 +1256,7 @@ async fn glob_returns_compact_matches() {
     assert!(!output.contains("target/debug/main.rs"), "{output}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn grep_returns_compact_line_numbered_matches() {
     ensure_native_fs_runner_for_test();
     let root = temp_root("gents-grep");
@@ -1402,7 +1402,7 @@ fn managed_write_policy_spelling_is_workspace_write_alias() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn unrestricted_bash_runs_shell_command_strings() {
     let root = temp_root("gents-unrestricted-shell");
     let tool = UnrestrictedBashTool::new(
@@ -1468,7 +1468,7 @@ async fn unrestricted_bash_runs_shell_command_strings() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn unrestricted_bash_supports_bash_syntax_when_bash_is_present() {
     if super::bash_tools::resolve_default_unrestricted_shell() != "/bin/bash" {
         return;
@@ -1496,7 +1496,7 @@ async fn unrestricted_bash_supports_bash_syntax_when_bash_is_present() {
     assert!(output.contains("stdout:\nbash-ok"), "{output}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn compact_exec_envelope_omits_command_echo_and_preserves_stream_split_safety() {
     let root = temp_root("gents-compact-exec-envelope");
     std::fs::create_dir_all(root.join("sub")).unwrap();
@@ -1607,7 +1607,7 @@ async fn compact_exec_envelope_omits_command_echo_and_preserves_stream_split_saf
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn unrestricted_bash_reports_descendant_bounded_capture() {
     use std::io::Write;
     use std::os::unix::ffi::OsStrExt;
@@ -1659,7 +1659,7 @@ async fn unrestricted_bash_reports_descendant_bounded_capture() {
     assert!(output.contains("stderr:\nERR"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn command_policy_explicit_unrestricted_reports_unsandboxed_metadata() {
     let root = temp_root("gents-unrestricted-policy");
     let policy =
@@ -1693,7 +1693,7 @@ async fn command_policy_explicit_unrestricted_reports_unsandboxed_metadata() {
     assert_eq!(meta["stdout_truncation"]["total_bytes"], 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bash_output_supports_raw_json_escape_hatch() {
     let root = temp_root("gents-bash-raw-json");
     let tool = ReadOnlyBashTool::new(
@@ -1724,7 +1724,7 @@ async fn bash_output_supports_raw_json_escape_hatch() {
     assert_eq!(value["stderr"], "");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bash_nonzero_exit_is_a_typed_tool_failure_with_metadata() {
     let root = temp_root("gents-bash-nonzero");
     let tool = ReadOnlyBashTool::new(
@@ -1756,7 +1756,7 @@ async fn bash_nonzero_exit_is_a_typed_tool_failure_with_metadata() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bash_per_call_timeout_is_a_recoverable_typed_failure_with_metadata() {
     let root = temp_root("gents-bash-timeout");
     let tool = ReadOnlyBashTool::new(
@@ -1795,7 +1795,7 @@ async fn bash_per_call_timeout_is_a_recoverable_typed_failure_with_metadata() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn bash_request_deadline_resolves_to_typed_timeout() {
     let root = temp_root("gents-bash-request-deadline");
     let tool = ReadOnlyBashTool::new(
@@ -1814,7 +1814,7 @@ async fn bash_request_deadline_resolves_to_typed_timeout() {
     .unwrap();
     let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
         Some(deadline),
-        tokio_util::sync::CancellationToken::new(),
+        nuclei::sync::CancellationToken::new(),
     )
     .call();
     let outcome =
@@ -1830,7 +1830,7 @@ async fn bash_request_deadline_resolves_to_typed_timeout() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn unrestricted_bash_timeout_kills_descendants_and_returns_promptly() {
     let root = temp_root("gents-bash-process-tree-timeout");
     let pid_file = root.join("descendant.pid");
@@ -1845,7 +1845,7 @@ async fn unrestricted_bash_timeout_kills_descendants_and_returns_promptly() {
 
     let boxed: Box<dyn gents_loop::tool::ToolDyn> = Box::new(tool);
     let envelope = gents_loop::tool::ToolCallEnvelope::default();
-    let call = crate::runtime_context::call_tool_managed(
+    let mut call = std::pin::pin!(crate::runtime_context::call_tool_managed(
         boxed.as_ref(),
         serde_json::json!({
             "command": command,
@@ -1853,8 +1853,7 @@ async fn unrestricted_bash_timeout_kills_descendants_and_returns_promptly() {
         })
         .to_string(),
         &envelope,
-    );
-    tokio::pin!(call);
+    ));
     let ready = crate::test_support::watch_path_until(
         &pid_file,
         Duration::from_secs(30),
@@ -1865,14 +1864,14 @@ async fn unrestricted_bash_timeout_kills_descendants_and_returns_promptly() {
                 .and_then(|value| value.trim().parse::<i32>().ok())
         },
     );
-    let descendant_pid = tokio::select! {
-        outcome = &mut call => panic!("bash fixture exited before its descendant was ready: {outcome:?}"),
+    let descendant_pid = nuclei::select! {
+        outcome = call.as_mut() => panic!("bash fixture exited before its descendant was ready: {outcome:?}"),
         ready = ready => ready,
     };
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(60)).await;
-    tokio::time::resume();
-    let outcome = match tokio::time::timeout(Duration::from_secs(4), &mut call).await {
+    nuclei::time::pause();
+    nuclei::time::advance(Duration::from_secs(60)).await;
+    nuclei::time::resume();
+    let outcome = match nuclei::time::timeout(Duration::from_secs(4), call.as_mut()).await {
         Ok(outcome) => outcome,
         Err(_) => {
             if let Ok(pid) =
@@ -1901,7 +1900,7 @@ async fn unrestricted_bash_timeout_kills_descendants_and_returns_promptly() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn unrestricted_bash_timeout_keeps_output_printed_before_the_timeout() {
     let root = temp_root("gents-bash-timeout-partial-output");
     let pid_file = root.join("shell.pid");
@@ -1925,7 +1924,7 @@ async fn unrestricted_bash_timeout_keeps_output_printed_before_the_timeout() {
         .to_string(),
         &envelope,
     );
-    let outcome = tokio::time::timeout(Duration::from_secs(10), call)
+    let outcome = nuclei::time::timeout(Duration::from_secs(10), call)
         .await
         .expect("timed-out bash call must return promptly");
     let gents_loop::tool_call_lifecycle::ToolOutcome::Failed {
@@ -1967,7 +1966,7 @@ async fn assert_unix_process_exited(pid: i32) {
     {
         return;
     }
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let kq = unsafe { libc::kqueue() };
         assert!(
             kq >= 0,
@@ -2001,8 +2000,7 @@ async fn assert_unix_process_exited(pid: i32) {
             panic!("managed bash descendant process {pid} survived timeout (rc={rc}, err={err})");
         }
     })
-    .await
-    .expect("kqueue wait task");
+    .await;
 }
 
 #[cfg(target_os = "linux")]
@@ -2012,7 +2010,7 @@ async fn assert_unix_process_exited(pid: i32) {
     {
         return;
     }
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as libc::c_int;
         if fd < 0 {
             let err = std::io::Error::last_os_error();
@@ -2036,12 +2034,11 @@ async fn assert_unix_process_exited(pid: i32) {
             panic!("managed bash descendant process {pid} survived timeout (rc={rc}, err={err})");
         }
     })
-    .await
-    .expect("pidfd wait task");
+    .await;
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_write_bash_contains_writes_to_tool_root() {
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;
@@ -2098,7 +2095,7 @@ async fn workspace_write_bash_contains_writes_to_tool_root() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_write_bash_cannot_signal_a_process_outside_its_sandbox() {
     if !std::path::Path::new("/usr/bin/sandbox-exec").exists() {
         return;
@@ -2197,7 +2194,7 @@ async fn read_only_bash_in(
 /// The read-only profile reads everywhere except the credential namespace,
 /// which it excludes as the workspace profile does.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[tokio::test]
+#[nuclei::test]
 async fn read_only_bash_cannot_read_a_protected_credential() {
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;
@@ -2243,7 +2240,7 @@ async fn read_only_bash_cannot_read_a_protected_credential() {
 /// launch option disables: `git diff` starts it, and the read-only profile
 /// refuses its write.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[tokio::test]
+#[nuclei::test]
 async fn read_only_bash_git_runs_under_the_read_only_profile() {
     if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
         return;
@@ -2297,7 +2294,7 @@ async fn read_only_bash_git_runs_under_the_read_only_profile() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_only_bash_refuses_ps_sudo_and_launchctl_as_unlisted() {
     let tool = ReadOnlyBashTool::new(
         ToolContext::new(temp_root("gents-bash-read-only-unlisted"), false).unwrap(),
@@ -2369,7 +2366,7 @@ fn write_args(path: &str, content: &str) -> WriteFileArgs {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     let root = temp_root("gents-write-guard");
     let file = root.join("notes.txt");
@@ -2498,7 +2495,7 @@ async fn write_file_guards_existing_content_by_hash_or_explicit_overwrite() {
     assert!(!file.with_file_name("gone.txt").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_file_reports_raw_content_hash() {
     let root = temp_root("gents-read-hash");
     std::fs::write(root.join("config.json"), "{\"max_turns\": 20}\n").unwrap();
@@ -2525,7 +2522,7 @@ async fn read_file_reports_raw_content_hash() {
     assert_eq!(hash.len(), "sha256:".len() + 64);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_dry_run_previews_diff_without_writing() {
     let root = temp_root("gents-edit-dry-run");
     let file = root.join("config.json");
@@ -2552,7 +2549,7 @@ async fn edit_file_dry_run_previews_diff_without_writing() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_stale_hash_rejects_before_matching_without_disclosing_current() {
     let root = temp_root("gents-edit-stale");
     let file = root.join("a.txt");
@@ -2578,7 +2575,7 @@ async fn edit_file_stale_hash_rejects_before_matching_without_disclosing_current
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "dup\ndup\n");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_success_reports_strategy_hashes_and_diff() {
     let root = temp_root("gents-edit-success");
     let file = root.join("profile.json");
@@ -2614,7 +2611,7 @@ async fn edit_file_success_reports_strategy_hashes_and_diff() {
         .contains("\"max_turns\": 250"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_not_found_error_carries_closest_match() {
     let root = temp_root("gents-edit-closest");
     std::fs::write(root.join("a.yaml"), "max_turns: 20\nmodel: fixture-model\n").unwrap();
@@ -2634,7 +2631,7 @@ async fn edit_file_not_found_error_carries_closest_match() {
     assert!(text.contains("next call: read {"), "{text}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_ambiguous_error_lists_occurrences() {
     let root = temp_root("gents-edit-ambiguous");
     std::fs::write(root.join("a.txt"), "x = 1\ny\nx = 1\n").unwrap();
@@ -2655,7 +2652,7 @@ async fn edit_file_ambiguous_error_lists_occurrences() {
     assert!(text.contains("next call: read {"), "{text}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_crlf_file_round_trips() {
     let root = temp_root("gents-edit-crlf");
     let file = root.join("w.ini");
@@ -2672,7 +2669,7 @@ async fn edit_file_crlf_file_round_trips() {
     assert_eq!(std::fs::read(&file).unwrap(), b"a=1\r\nmax_turns=250\r\n");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_regex_mode_and_plain_insert() {
     let root = temp_root("gents-edit-regex-ops");
     let file = root.join("c.toml");
@@ -2707,7 +2704,7 @@ async fn edit_file_regex_mode_and_plain_insert() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_refusal_text_names_an_invalid_regex() {
     let content = b"timeout = 1800\n";
     let mut args = edit_args(
@@ -2746,7 +2743,7 @@ async fn edit_in(
     (result, std::fs::read(&file).unwrap())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_applies_disjoint_edits_once() {
     let (output, file) = edit_in(
         "gents-edit-batch-disjoint",
@@ -2764,7 +2761,7 @@ async fn edit_file_batch_applies_disjoint_edits_once() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_result_ignores_edit_order() {
     let (output, file) = edit_in(
         "gents-edit-batch-order",
@@ -2776,7 +2773,7 @@ async fn edit_file_batch_result_ignores_edit_order() {
     assert_eq!(file, b"a = 10\nb = 2\nc = 30\n");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_refuses_all_problems_and_writes_nothing() {
     let content = b"a = 1\nb = 2\nc = 3\nb = 2\n";
     let (output, file) = edit_in(
@@ -2806,7 +2803,7 @@ async fn edit_file_batch_refuses_all_problems_and_writes_nothing() {
     assert_eq!(file, content);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_refusal_text_names_every_problem_and_where_edits_collide() {
     let content = b"a = 1\nb = 2\nc = 3\nd = 4\na = 1 # tail\n";
     let mut args = edit_args(
@@ -2835,7 +2832,7 @@ async fn edit_file_batch_refusal_text_names_every_problem_and_where_edits_collid
     assert_eq!(file, content);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_refuses_overlap_naming_both() {
     let content = b"alpha beta gamma\n";
     let (output, file) = edit_in(
@@ -2849,7 +2846,7 @@ async fn edit_file_batch_refuses_overlap_naming_both() {
     assert_eq!(file, content);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_refuses_overlap_across_rungs() {
     let content = b"  key: 1\n";
     let (output, file) = edit_in(
@@ -2863,7 +2860,7 @@ async fn edit_file_batch_refuses_overlap_across_rungs() {
     assert_eq!(file, content);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_refuses_edits_that_cancel_out() {
     let content = b"foobar\n";
     let (output, file) = edit_in(
@@ -2879,7 +2876,7 @@ async fn edit_file_batch_refuses_edits_that_cancel_out() {
     assert_eq!(file, content);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_replace_all_occurrence_overlap_is_refused() {
     let content = b"x\nx\n";
     let mut args = edit_args("a.txt", &[("x", "y"), ("x\nx", "z")]);
@@ -2890,7 +2887,7 @@ async fn edit_file_batch_replace_all_occurrence_overlap_is_refused() {
     assert_eq!(file, content);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_keeps_crlf_and_bom() {
     let (output, file) = edit_in(
         "gents-edit-batch-crlf-bom",
@@ -2902,7 +2899,7 @@ async fn edit_file_batch_keeps_crlf_and_bom() {
     assert_eq!(file, b"\xEF\xBB\xBFa=10\r\nb=2\r\nc=30\r\n");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_batch_dry_run_writes_nothing_and_shows_two_hunks() {
     let content = (1..=40)
         .map(|n| format!("line {n:02}\n"))
@@ -2916,7 +2913,7 @@ async fn edit_file_batch_dry_run_writes_nothing_and_shows_two_hunks() {
     assert_eq!(file, content.as_bytes());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_empty_edits_is_refused() {
     let content = b"a = 1\n";
     let (output, file) = edit_in("gents-edit-empty", content, edit_args("a.txt", &[])).await;
@@ -2935,7 +2932,7 @@ fn edit_file_args_refuse_stringified_edits() {
     assert!(error.to_string().contains("expected a sequence"), "{error}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_definition_is_the_designed_schema() {
     let tool = EditFileTool::new(ToolContext::new(temp_root("gents-edit-schema"), false).unwrap());
     let definition = gents_loop::tool::Tool::definition(&tool, String::new()).await;
@@ -2972,7 +2969,7 @@ async fn edit_file_definition_is_the_designed_schema() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_file_rejects_non_utf8_instead_of_corrupting() {
     let root = temp_root("gents-edit-non-utf8");
     let file = root.join("latin1.txt");
@@ -2989,7 +2986,7 @@ async fn edit_file_rejects_non_utf8_instead_of_corrupting() {
     assert_eq!(std::fs::read(&file).unwrap(), b"caf\xe9 target\n");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[nuclei::test]
 async fn edit_file_concurrent_edits_do_not_lose_updates() {
     let root = temp_root("gents-edit-concurrent");
     let file = root.join("both.txt");
@@ -3008,7 +3005,7 @@ async fn edit_file_concurrent_edits_do_not_lose_updates() {
             edit_args("both.txt", &[("beta: 0", "beta: 1")]),
             &envelope,
         );
-        let (ra, rb) = tokio::join!(a, b);
+        let (ra, rb) = nuclei::join!(a, b);
         ra.unwrap();
         rb.unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
@@ -3019,7 +3016,7 @@ async fn edit_file_concurrent_edits_do_not_lose_updates() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[nuclei::test]
 async fn write_file_and_edit_file_serialize_on_the_same_lock() {
     let root = temp_root("gents-write-edit-serialize");
     let file = root.join("both.txt");
@@ -3046,7 +3043,7 @@ async fn write_file_and_edit_file_serialize_on_the_same_lock() {
             },
             &envelope,
         );
-        let (re, rw) = tokio::join!(edit, write);
+        let (re, rw) = nuclei::join!(edit, write);
         rw.unwrap();
         re.unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
@@ -3133,7 +3130,7 @@ fn command_timeout_resolution_matches_advertised_schema() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn backgrounded_bash_is_exempt_from_foreground_ceiling() {
     let root = temp_root("gents-bash-bg-ceiling");
     let tool = ReadOnlyBashTool::new(
@@ -3147,7 +3144,7 @@ async fn backgrounded_bash_is_exempt_from_foreground_ceiling() {
         background: true,
         ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             Some(deadline),
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
     }
     .call();
@@ -3173,7 +3170,7 @@ async fn backgrounded_bash_is_exempt_from_foreground_ceiling() {
     assert!(meta.get("timed_out").is_none(), "{output}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn artifact_command_without_runtime_grant_never_dispatches() {
     let root = temp_root("artifact-missing-grant");
     let context = ToolContext::new(root.clone(), false).unwrap();
@@ -3203,15 +3200,15 @@ async fn artifact_command_without_runtime_grant_never_dispatches() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn generated_artifact_spawn_cases_drive_live_foreground_and_background_launches() {
     use futures::StreamExt;
     use gents_lean_vocab::families::contracts_artifact_spawn_launch as family;
 
-    let cases = tokio::task::spawn_blocking(family::cases).await.unwrap();
+    let cases = nuclei::task::spawn_blocking(family::cases).await;
     futures::stream::iter(cases)
         .map(|case| {
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let fx = gents_session::workspace::artifact_test_fixture(&[]).await;
                 assert_eq!(case.input.requested_mode, "artifact_write");
                 let name = case.input.name.as_str();
@@ -3253,7 +3250,7 @@ async fn generated_artifact_spawn_cases_drive_live_foreground_and_background_lau
                             background,
                             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                                 None,
-                                tokio_util::sync::CancellationToken::new(),
+                                nuclei::sync::CancellationToken::new(),
                             )
                         },
                     );
@@ -3281,7 +3278,7 @@ async fn generated_artifact_spawn_cases_drive_live_foreground_and_background_lau
                     .await
                 };
                 let result = if background {
-                    tokio::spawn(operation).await.unwrap()
+                    nuclei::spawn(operation).await
                 } else {
                     operation.await
                 };
@@ -3299,12 +3296,12 @@ async fn generated_artifact_spawn_cases_drive_live_foreground_and_background_lau
             })
         })
         .buffer_unordered(4)
-        .for_each(|result| async { result.unwrap() })
+        .for_each(|()| async {})
         .await;
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn artifact_managed_command_enforces_source_inode_and_network_boundaries() {
     use std::os::unix::fs::PermissionsExt;
     let fx =
@@ -3347,7 +3344,7 @@ with socket.socket() as connection:
         },
         gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         ),
     );
     let result = async {
@@ -3394,7 +3391,7 @@ with socket.socket() as connection:
                 .collect(),
             cwd: root.clone(),
             deadline_at: Some(chrono::Utc::now() + chrono::Duration::seconds(15)),
-            cancellation_token: tokio_util::sync::CancellationToken::new(),
+            cancellation_token: nuclei::sync::CancellationToken::new(),
             max_output_bytes: 64 * 1024,
             stdin: Vec::new(),
             environment: Some(command.environment),
@@ -3487,7 +3484,7 @@ async fn run_artifact_compiler_fixture(build_script: Option<&str>) {
             },
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             ),
         );
         let result = gents_loop::tool::Tool::call(
@@ -3566,14 +3563,14 @@ async fn run_artifact_compiler_fixture(build_script: Option<&str>) {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "dedicated offline compiler QA; run test executable directly without parent Cargo"]
 async fn artifact_compiler_tool_keeps_sealed_source_read_only() {
     run_artifact_compiler_fixture(None).await;
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "dedicated offline compiler QA; run test executable directly without parent Cargo"]
 async fn artifact_compiler_build_script_cannot_escape_private_output() {
     run_artifact_compiler_fixture (Some (r#"
@@ -3606,7 +3603,7 @@ fn main() {
 "#)) . await ;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bash_tool_liveness_follows_the_lean_composed_model() {
     for case in gents_lean_vocab::families::contracts_managed_exec_liveness_tool::cases::<String>()
     {
@@ -3618,7 +3615,7 @@ async fn bash_tool_liveness_follows_the_lean_composed_model() {
             DEFAULT_MAX_COMMAND_CHARS,
             CommandExecutionPolicy::write_capable(),
         ));
-        let token = tokio_util::sync::CancellationToken::new();
+        let token = nuclei::sync::CancellationToken::new();
         let (command, deadline): (String, Option<chrono::DateTime<chrono::Utc>>) =
             match case.input.trigger.as_str() {
                 "deadline_elapsed" => (
@@ -3628,7 +3625,7 @@ async fn bash_tool_liveness_follows_the_lean_composed_model() {
                 "cancel_requested" => {
                     let cancel = token.clone();
                     let ready = root.join("running");
-                    tokio::spawn(async move {
+                    nuclei::spawn(async move {
                         crate::test_support::wait_for_path(
                             &ready,
                             Duration::from_secs(10),
@@ -3636,7 +3633,8 @@ async fn bash_tool_liveness_follows_the_lean_composed_model() {
                         )
                         .await;
                         cancel.cancel();
-                    });
+                    })
+                    .detach();
                     (": > running; sleep 30".into(), None)
                 }
                 "observe_exit_success" => ("true".into(), None),
@@ -3645,7 +3643,7 @@ async fn bash_tool_liveness_follows_the_lean_composed_model() {
             };
         let scope_call =
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(deadline, token).call();
-        let outcome = tokio::time::timeout(
+        let outcome = nuclei::time::timeout(
             Duration::from_secs(60),
             crate::runtime_context::call_tool_managed(
                 tool.as_ref(),
@@ -3666,9 +3664,9 @@ async fn bash_tool_liveness_follows_the_lean_composed_model() {
 
 /// Native executors register process-wide by tool name, so tests that hold a
 /// runner in its blocker take this lock for the whole blocked call.
-static FS_RUNNER_BLOCKERS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static FS_RUNNER_BLOCKERS: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_tool_blocking_calls_register_their_managed_executor() {
     ensure_native_fs_runner_for_test();
     let runner = native_fs_runner_binary_for_current_test()
@@ -3718,7 +3716,7 @@ async fn native_tool_blocking_calls_register_their_managed_executor() {
             ),
             other => panic!("no native tool scenario for {other}"),
         };
-        let token = tokio_util::sync::CancellationToken::new();
+        let token = nuclei::sync::CancellationToken::new();
         let envelope =
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(None, token.clone())
                 .call();
@@ -3738,10 +3736,11 @@ async fn native_tool_blocking_calls_register_their_managed_executor() {
                         .to_string()
                     })
             } else {
-                tokio::time::timeout(NATIVE_BLOCKER_HANG_BOUND, async {
+                nuclei::time::timeout(NATIVE_BLOCKER_HANG_BOUND, async {
                     loop {
-                        let notified = gents_session::exec::status::active_executors_notified();
-                        tokio::pin!(notified);
+                        let mut notified = std::pin::pin!(
+                            gents_session::exec::status::active_executors_notified()
+                        );
                         notified.as_mut().enable();
                         let registered = gents_session::exec::status::active_native_executors()
                             .into_iter()
@@ -3766,8 +3765,8 @@ async fn native_tool_blocking_calls_register_their_managed_executor() {
             token.cancel();
             observed
         };
-        let (_, work_class) = tokio::time::timeout(NATIVE_BLOCKER_HANG_BOUND, async {
-            tokio::join!(call, observe)
+        let (_, work_class) = nuclei::time::timeout(NATIVE_BLOCKER_HANG_BOUND, async {
+            nuclei::join!(call, observe)
         })
         .await
         .expect("a blocked native tool call ends once released");

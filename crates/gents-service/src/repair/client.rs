@@ -39,7 +39,7 @@ pub fn classify_binding(o: &ClientObservation) -> ClientBinding {
 
 async fn preference(paths: &DesktopPaths) -> Result<Option<StoredManagedServer>> {
     let path = paths.root().join(MANAGED_SERVER_CONFIG);
-    match tokio::fs::read(&path).await {
+    match nuclei::fs::read(&path).await {
         Ok(bytes) => serde_json::from_slice(&bytes).context("reading managed server settings"),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).context("reading managed server settings"),
@@ -68,7 +68,7 @@ pub async fn binding_from_paths(
     };
     let reviewed_init_present = match reviewed {
         Some(reviewed) => {
-            tokio::fs::try_exists(Path::new(&reviewed.node_home).join("init.json")).await?
+            nuclei::fs::try_exists(Path::new(&reviewed.node_home).join("init.json")).await?
         }
         None => false,
     };
@@ -102,7 +102,7 @@ async fn archive_store(
 ) -> Result<std::path::PathBuf> {
     let input = input.clone();
     let paths = paths.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let plan = plan_home_reset(
             None,
             None,
@@ -135,7 +135,7 @@ async fn archive_store(
             .map_err(|e| anyhow::anyhow!(e.message))?;
         Ok(backup)
     })
-    .await?
+    .await
 }
 
 pub async fn execute(
@@ -187,7 +187,7 @@ async fn execute_inner(
     let stale = match input.node_home.as_deref() {
         Some(home) => {
             let current = read_home_identity(home).await;
-            let present = tokio::fs::try_exists(home.join("init.json")).await?;
+            let present = nuclei::fs::try_exists(home.join("init.json")).await?;
             if present && current.is_none() {
                 None
             } else {

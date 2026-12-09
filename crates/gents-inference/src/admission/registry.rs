@@ -234,7 +234,7 @@ impl AdmissionRegistry {
                         self.inner.node.clone(),
                         pending,
                         connection,
-                        DropCleanup::tracked(&self.inner.drop_cleanup),
+                        DropCleanup::tracked_for_node(&self.inner.node, &self.inner.drop_cleanup),
                         cancel_observer,
                         terminal_failure_observer,
                     )

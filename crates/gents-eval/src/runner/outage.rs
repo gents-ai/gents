@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use nuclei::sync::CancellationToken;
 use serde::{Deserialize, Serialize};
-use tokio_util::sync::CancellationToken;
 
 use crate::runner::{RunOptions, TrialExecutor, TrialSpec};
 
@@ -43,7 +43,7 @@ pub(super) enum Admission {
 pub(super) struct ProviderGate {
     suspect: AtomicBool,
     down: AtomicBool,
-    turn: tokio::sync::Mutex<()>,
+    turn: nuclei::sync::Mutex<()>,
     limit: Duration,
     gap: Duration,
 }
@@ -53,7 +53,7 @@ impl ProviderGate {
         Self {
             suspect: AtomicBool::new(false),
             down: AtomicBool::new(false),
-            turn: tokio::sync::Mutex::new(()),
+            turn: nuclei::sync::Mutex::new(()),
             limit: options.provider_wait_limit,
             gap: options.provider_probe_gap,
         }
@@ -73,7 +73,7 @@ impl ProviderGate {
         if !self.suspect.load(Ordering::Relaxed) {
             return Admission::Admitted;
         }
-        let _turn = tokio::select! {
+        let _turn = nuclei::select! {
             biased;
             () = stopped.cancelled() => return Admission::Stopped,
             turn = self.turn.lock() => turn,
@@ -86,7 +86,7 @@ impl ProviderGate {
         }
         let started = Instant::now();
         loop {
-            let answers = tokio::select! {
+            let answers = nuclei::select! {
                 biased;
                 () = stopped.cancelled() => return Admission::Stopped,
                 answers = executor.provider_answers(spec) => answers,
@@ -110,10 +110,10 @@ impl ProviderGate {
                         limit_secs,
                         "the provider does not answer; the eval run starts no trial until it does"
                     );
-                    tokio::select! {
+                    nuclei::select! {
                         biased;
                         () = stopped.cancelled() => return Admission::Stopped,
-                        () = tokio::time::sleep(self.gap) => {}
+                        () = nuclei::time::sleep(self.gap) => {}
                     }
                 }
                 OutageStep::Stop => {

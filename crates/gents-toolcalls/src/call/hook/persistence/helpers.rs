@@ -766,7 +766,7 @@ mod tests {
     /// `background_admission_sequence`, yet the bump committing first aborts the
     /// open renewal: writers of one request document conflict whichever fields
     /// they change.
-    #[tokio::test]
+    #[nuclei::test]
     async fn background_admission_bump_invalidates_an_open_renewal() {
         let (node, _dir, identity, agent, access, lifecycle, row, deadline, now) =
             renewal_fixture().await;
@@ -811,15 +811,15 @@ mod tests {
     /// due renewal poll exhaust it. The poll is re-driven at once rather than at
     /// the next poll, which a lease period may not have before it lapses
     /// (`MCBackgroundAdmissionContentionLeaseLapse`).
-    #[tokio::test]
+    #[nuclei::test]
     async fn renewal_poll_exhausted_by_sibling_admissions_is_redriven_before_expiry() {
         let (_node, _dir, _identity, _agent, access, lifecycle, row, deadline, now) =
             renewal_fixture().await;
         let doc_id = lifecycle.request().doc_id.clone();
         let poll_attempts = 4;
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        let contender = tokio::spawn({
+        let reached = Arc::new(nuclei::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
+        let contender = nuclei::spawn({
             let access = access.clone();
             let doc_id = doc_id.clone();
             let reached = Arc::clone(&reached);
@@ -871,7 +871,7 @@ mod tests {
     /// A background admission and a dispatch start read the lease deadline to
     /// fence their write, so a renewal committing meanwhile invalidates them: each
     /// renewal costs a sibling writer one attempt.
-    #[tokio::test]
+    #[nuclei::test]
     async fn committed_renewal_invalidates_an_open_background_admission() {
         let (node, _dir, identity, agent, access, lifecycle, row, deadline, now) =
             renewal_fixture().await;
@@ -892,7 +892,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let renewed = tokio::time::timeout(
+        let renewed = nuclei::time::timeout(
             Duration::from_secs(10),
             gents_session::request::lifecycle::renew_execution_lease_once_at_with_access(
                 &access,

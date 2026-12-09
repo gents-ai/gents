@@ -224,7 +224,7 @@ mod tests {
         Arc::new(EmbeddedNode::builder().build().await.unwrap())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn two_nodes_in_one_process_hold_their_own_values() {
         let first = node().await;
         let second = node().await;
@@ -237,7 +237,7 @@ mod tests {
         assert!(attached::<Marker>(&unattached).is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_node_keeps_the_value_it_was_built_with() {
         let node = node().await;
         let value = Arc::new(Marker("composed"));
@@ -253,7 +253,7 @@ mod tests {
     #[derive(Default)]
     struct State;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_caller_on_a_node_shares_its_default_state() {
         let first = node().await;
         let second = node().await;
@@ -266,7 +266,7 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_dropped_nodes_values_are_released() {
         let node = node().await;
         let value = Arc::new(Marker("released"));

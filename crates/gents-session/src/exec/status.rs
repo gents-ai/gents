@@ -25,6 +25,6 @@ pub fn active_native_executors() -> Vec<NativeExecutorStatus> {
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
-pub fn active_executors_notified() -> tokio::sync::futures::Notified<'static> {
+pub fn active_executors_notified() -> nuclei::sync::futures::Notified<'static> {
     crate::exec::process::active_executors_notified()
 }

@@ -1,5 +1,5 @@
 use gents_inference::test_support::document_fixtures::*;
-#[tokio::test]
+#[nuclei::test]
 async fn skill_crud_mutations_round_trip() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "skill-crud",

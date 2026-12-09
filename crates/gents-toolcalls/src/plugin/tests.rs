@@ -143,7 +143,7 @@ fn generated_plugin_call_bindings_drive_validation_and_call_access() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_plugin_call_access_cases_drive_bind_admission() {
     const CHILD_ENV: &str = "GENTS_PLUGIN_CALL_ACCESS_FIXTURE";
     const TEST: &str = "plugin::tests::generated_plugin_call_access_cases_drive_bind_admission";
@@ -153,13 +153,9 @@ async fn generated_plugin_call_access_cases_drive_bind_admission() {
         let directory = tempfile::tempdir().unwrap();
         let marker = directory.path().join("verified");
         let output_path = directory.path().join("output");
-        let output = tokio::fs::File::create(&output_path)
-            .await
-            .unwrap()
-            .into_std()
-            .await;
+        let output = std::fs::File::create(&output_path).unwrap();
         let error = output.try_clone().unwrap();
-        let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+        let mut child = nuclei::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", TEST, "--nocapture", "--test-threads=1"])
             .env(CHILD_ENV, &marker)
             .stdin(std::process::Stdio::null())
@@ -168,15 +164,15 @@ async fn generated_plugin_call_access_cases_drive_bind_admission() {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let status = tokio::time::timeout(std::time::Duration::from_secs(180), child.wait()).await;
+        let status = nuclei::time::timeout(std::time::Duration::from_secs(180), child.wait()).await;
         if status.is_err() {
             child.kill().await.unwrap();
             child.wait().await.unwrap();
         }
-        let mut output = tokio::fs::File::open(output_path).await.unwrap();
+        let mut output = nuclei::fs::File::open(output_path).await.unwrap();
         let mut diagnostics = Vec::new();
-        tokio::io::AsyncReadExt::read_to_end(
-            &mut tokio::io::AsyncReadExt::take(&mut output, 65_536),
+        nuclei::io::AsyncReadExt::read_to_end(
+            &mut nuclei::io::AsyncReadExt::take(&mut output, 65_536),
             &mut diagnostics,
         )
         .await
@@ -186,7 +182,7 @@ async fn generated_plugin_call_access_cases_drive_bind_admission() {
             "isolated admission cases failed: {status:?}\n{}",
             String::from_utf8_lossy(&diagnostics)
         );
-        assert_eq!(tokio::fs::read(marker).await.unwrap(), b"cases verified");
+        assert_eq!(nuclei::fs::read(marker).await.unwrap(), b"cases verified");
         return;
     };
     let marker = std::path::PathBuf::from(marker);
@@ -238,5 +234,5 @@ async fn generated_plugin_call_access_cases_drive_bind_admission() {
             },
         );
     }
-    tokio::fs::write(marker, b"cases verified").await.unwrap();
+    nuclei::fs::write(marker, b"cases verified").await.unwrap();
 }

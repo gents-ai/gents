@@ -196,13 +196,14 @@ impl Exchange {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() {
     let directory = tempfile::tempdir().expect("tempdir");
-    let hub = run_device_hub(&directory.path().join("hub.key"), loopback())
+    let edge = gents_store::test_support::test_edge();
+    let hub = run_device_hub(&edge, &directory.path().join("hub.key"), loopback())
         .await
         .expect("the desktop runs its hub");
-    let again = run_device_hub(&directory.path().join("hub.key"), loopback())
+    let again = run_device_hub(&edge, &directory.path().join("hub.key"), loopback())
         .await
         .expect("a second hub under the same key");
     assert_eq!(
@@ -234,7 +235,7 @@ async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() 
     exchange.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn without_a_hub_two_devices_exchange_no_document_keys() {
     let exchange = Exchange::start(Vec::new()).await;
     exchange.write().await;
@@ -252,11 +253,14 @@ async fn without_a_hub_two_devices_exchange_no_document_keys() {
     exchange.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn stopping_a_hub_closes_its_scope_and_finishes_its_task() {
     let directory = tempfile::tempdir().expect("tempdir");
     let key = directory.path().join("hub.key");
-    let hub = run_device_hub(&key, loopback()).await.expect("first hub");
+    let edge = gents_store::test_support::test_edge();
+    let hub = run_device_hub(&edge, &key, loopback())
+        .await
+        .expect("first hub");
     assert!(hub.is_running(), "newly started hub should be running");
     hub.stop().await;
 }

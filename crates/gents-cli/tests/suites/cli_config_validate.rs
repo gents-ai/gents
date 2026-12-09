@@ -55,7 +55,7 @@ fn write_config(root: &std::path::Path, config: &Value) -> Result<()> {
     write_json_file(&root.join("pack_config.json"), config)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_validate_accepts_canonical_config() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home = tempdir.path().join("home");
@@ -77,7 +77,7 @@ async fn config_validate_accepts_canonical_config() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_validate_offline_scope_accepts_unresolved_canonical_references() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -97,7 +97,7 @@ async fn config_validate_offline_scope_accepts_unresolved_canonical_references()
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_validate_rejects_retired_flat_tools_fields() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -114,7 +114,7 @@ async fn config_validate_rejects_retired_flat_tools_fields() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_validate_bind_home_force_rebinds_local_owner() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");

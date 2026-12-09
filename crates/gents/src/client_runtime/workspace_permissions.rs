@@ -74,23 +74,23 @@ mod tests {
         assert!(decode(&status, node).unwrap().is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn permission_capabilities_are_read_from_the_saved_peer_without_credentials() {
-        use wiremock::{
-            matchers::{method, path},
-            Mock, MockServer, ResponseTemplate,
-        };
-
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/status"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "node_did": "did:key:remote", "lifecycle": "ready",
-                "workspace_permissions": {"contractVersion": CONTRACT_VERSION, "workspaceSandbox": false}
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let captured = seen.clone();
+        let router = axum::Router::new().route(
+            "/status",
+            axum::routing::get(move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                captured.lock().unwrap().push((headers, body));
+                async {
+                    axum::Json(json!({
+                        "node_did": "did:key:remote", "lifecycle": "ready",
+                        "workspace_permissions": {"contractVersion": CONTRACT_VERSION, "workspaceSandbox": false}
+                    }))
+                }
+            }),
+        );
+        let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
         let mut record = gents_protocol::runtime_connection::RuntimeConnection {
             label: ("Remote").to_string(),
             node_did: ("did:key:remote").to_string(),
@@ -99,7 +99,7 @@ mod tests {
             access_request: None,
             access_state: None,
         };
-        record.graphql = format!("{}/api/v0/graphql", server.uri());
+        record.graphql = format!("http://{addr}/api/v0/graphql");
         assert!(
             !workspace_permission_support(&record)
                 .await
@@ -107,8 +107,9 @@ mod tests {
                 .unwrap()
                 .workspace_sandbox
         );
-        let requests = server.received_requests().await.unwrap();
-        assert!(!requests[0].headers.contains_key("authorization"));
-        assert!(requests[0].body.is_empty());
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(!requests[0].0.contains_key("authorization"));
+        assert!(requests[0].1.is_empty());
     }
 }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use super::ConfigAccess;
 use crate::identity::{KeyIdentity, NodeIdentity};
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_signing_selection_conforms_to_lean() {
     let directory = tempfile::tempdir().unwrap();
     let root = KeyIdentity::load_or_create(directory.path().join("root"), None).unwrap();
@@ -35,9 +35,10 @@ async fn managed_signing_selection_conforms_to_lean() {
             .unwrap(),
     );
     let unconfigured_node = Arc::new(defra_node::Node::builder().build().await.unwrap());
-    let cases = tokio::task::spawn_blocking(
+    let cases = nuclei::task::spawn_blocking(
         gents_lean_vocab::families::agent_block_signing_managed_route::cases::<String>,
     )
+    .join()
     .await
     .unwrap();
     for case in &cases {
@@ -142,7 +143,7 @@ async fn managed_signing_selection_conforms_to_lean() {
     unconfigured_node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_agent_signing_leases_relationships_and_loopback_routing() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

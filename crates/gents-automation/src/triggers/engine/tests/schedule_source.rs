@@ -3,7 +3,7 @@ use gents_store::identity::NodeIdentity;
 
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_filters_trigger_batches_and_caches_next_run_at() {
     let (db, _user, _access, behavior) = signed_materializer_agent("sched-batch-filter").await;
     let node = db.node.clone();
@@ -360,7 +360,7 @@ fn interval_cadence_json() -> serde_json::Value {
     serde_json::json!({"kind": "interval", "interval_secs": 60})
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_cursor_batch_matches_exact_owner_reads_and_isolates_scope_errors() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-cursor-batch-matches-exact-owne",
@@ -416,7 +416,7 @@ async fn schedule_cursor_batch_matches_exact_owner_reads_and_isolates_scope_erro
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_cursor_batches_more_than_one_chunk() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-cursor-batches-more-than-one-ch",
@@ -441,7 +441,7 @@ async fn schedule_cursor_batches_more_than_one_chunk() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_stops_loading_chunks_after_first_due_trigger() {
     let behavior = schedule_test_behavior();
     let node_db = gents_store::test_support::TestStore::start_as(
@@ -510,7 +510,7 @@ async fn schedule_source_stops_loading_chunks_after_first_due_trigger() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_next_fire_emits_intent_when_schedule_is_due() {
     let behavior = schedule_test_behavior();
     let node_db = gents_store::test_support::TestStore::start_as(
@@ -573,7 +573,7 @@ async fn schedule_source_next_fire_emits_intent_when_schedule_is_due() {
     let mut source = ScheduleSource::new(rx, node.clone(), cancel.clone())
         .with_tick_every(Duration::from_millis(50));
 
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire timed out")
         .expect("next_fire returned None");
@@ -600,14 +600,14 @@ async fn schedule_source_next_fire_emits_intent_when_schedule_is_due() {
         "fired_at should be a string, got {:?}",
         ev["fired_at"]
     );
-    let retry = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let retry = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("unacknowledged occurrence remains due")
         .expect("schedule source remains active");
     assert_eq!(retry.durable_fire_key, intent.durable_fire_key);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_on_result_writes_runtime_fields_on_fired_and_skipped() {
     let behavior = schedule_test_behavior();
     let node_db = gents_store::test_support::TestStore::start_as(
@@ -671,7 +671,7 @@ async fn schedule_source_on_result_writes_runtime_fields_on_fired_and_skipped() 
     let mut source = ScheduleSource::new(rx, node.clone(), cancel.clone())
         .with_tick_every(Duration::from_millis(50));
 
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire timed out (fired)")
         .expect("next_fire returned None (fired)");
@@ -741,7 +741,7 @@ async fn schedule_source_on_result_writes_runtime_fields_on_fired_and_skipped() 
         resp.errors
     );
 
-    let intent2 = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent2 = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire timed out (skipped)")
         .expect("next_fire returned None (skipped)");
@@ -774,7 +774,7 @@ async fn schedule_source_on_result_writes_runtime_fields_on_fired_and_skipped() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_next_fire_honors_cancellation_token() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-source-next-fire-honors-cancell",
@@ -793,7 +793,7 @@ async fn schedule_source_next_fire_honors_cancellation_token() {
     cancel.cancel();
 
     let start = Instant::now();
-    let result = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let result = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire did not return after cancel");
     let elapsed = start.elapsed();
@@ -809,7 +809,7 @@ async fn schedule_source_next_fire_honors_cancellation_token() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
     let template = schedule_test_behavior();
     let runtime = template.node.identity.clone();
@@ -959,7 +959,7 @@ async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
     );
     let engine = TriggerEngine::new(rx, materializer);
     let engine_cancel = cancel.clone();
-    let engine_handle = tokio::spawn(async move {
+    let engine_handle = nuclei::spawn(async move {
         engine.run(vec![source], engine_cancel).await;
     });
 
@@ -991,7 +991,7 @@ async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
         .cloned();
 
     cancel.cancel();
-    let _ = tokio::time::timeout(Duration::from_secs(2), engine_handle).await;
+    let _ = nuclei::time::timeout(Duration::from_secs(2), engine_handle).await;
 
     let row = observed.expect(
         "no AgentRequest with caused_by_trigger_id=sched-e2e observed within 4s; \
@@ -1059,7 +1059,7 @@ async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_seeds_null_next_run_at_and_fires_on_first_tick() {
     let behavior = schedule_test_behavior();
     let node_db = gents_store::test_support::TestStore::start_as(
@@ -1123,7 +1123,7 @@ async fn schedule_source_seeds_null_next_run_at_and_fires_on_first_tick() {
     let mut source = ScheduleSource::new(rx, node.clone(), cancel.clone())
         .with_tick_every(Duration::from_millis(50));
     let started = Instant::now();
-    let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect(
             "next_fire did not yield a FireIntent for a trigger with null \
@@ -1146,7 +1146,7 @@ async fn schedule_source_seeds_null_next_run_at_and_fires_on_first_tick() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_seeds_cron_next_run_at_without_immediate_fire() {
     let behavior = schedule_test_behavior();
     let node_db = gents_store::test_support::TestStore::start_as(
@@ -1217,7 +1217,7 @@ async fn schedule_source_seeds_cron_next_run_at_without_immediate_fire() {
         .with_tick_every(Duration::from_millis(50));
     let started_at = Utc::now();
 
-    let handle = tokio::spawn(async move { source.next_fire().await });
+    let handle = nuclei::spawn(async move { source.next_fire().await });
     let seeded = gents_store::test_support::read_when_changed(
         node.as_ref(),
         "Trigger",
@@ -1233,7 +1233,7 @@ async fn schedule_source_seeds_cron_next_run_at_without_immediate_fire() {
 
     cancel.cancel();
     assert!(
-        handle.await.unwrap().is_none(),
+        handle.await.is_none(),
         "cron schedule should stay idle after seeding a future cursor"
     );
 
@@ -1258,7 +1258,7 @@ async fn schedule_source_seeds_cron_next_run_at_without_immediate_fire() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_next_fire_survives_idle_ticks_until_cancelled() {
     let node_db = gents_store::test_support::TestStore::start(
         "schedule-source-next-fire-survives-idle-",
@@ -1278,12 +1278,12 @@ async fn schedule_source_next_fire_survives_idle_ticks_until_cancelled() {
         .with_idle_tick_signal(tick_tx);
 
     let cancel_clone = cancel.clone();
-    let canceller = tokio::spawn(async move {
+    let canceller = nuclei::spawn(async move {
         wait_ticks.wait_for(|&ticks| ticks >= 3).await.unwrap();
         cancel_clone.cancel();
     });
 
-    let result = tokio::time::timeout(STALL_CEILING, source.next_fire())
+    let result = nuclei::time::timeout(STALL_CEILING, source.next_fire())
         .await
         .expect("next_fire did not return after cancel");
     let _ = canceller.await;
@@ -1392,7 +1392,7 @@ async fn trigger_request_ids(
 /// writes no new `next_run_at`, as when the cursor write fails, lags or dies
 /// with the process) is offered again by the next tick, and that dispatch
 /// answers with the occurrence's one request.
-#[tokio::test]
+#[nuclei::test]
 async fn an_occurrence_offered_again_before_its_cursor_advances_keeps_one_request() {
     let (db, behavior, rx, engine) =
         plain_schedule_home("schedule-occurrence-offered-again", &["every-minute"]).await;
@@ -1448,7 +1448,7 @@ async fn an_occurrence_offered_again_before_its_cursor_advances_keeps_one_reques
     cancel.cancel();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_occurrence_dispatches_follow_the_lean_occurrence_model() {
     use gents_lean_vocab::families::schedule_occurrence_dispatches as family;
     use gents_protocol::trigger_delivery::{schedule_occurrence_key, FireIdentity};
@@ -1570,7 +1570,7 @@ fn schedule_failure_backoff_doubles_and_is_capped() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn schedule_source_backs_off_after_errored_rejected_and_budget_exhausted() {
     let behavior = schedule_test_behavior();
     let node_db = gents_store::test_support::TestStore::start_as(
@@ -1659,7 +1659,7 @@ async fn schedule_source_backs_off_after_errored_rejected_and_budget_exhausted()
             .with_failure_backoff(Duration::from_secs(60), Duration::from_secs(60))
             .with_idle_tick_signal(tick_tx);
 
-        let intent = tokio::time::timeout(STALL_CEILING, source.next_fire())
+        let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
             .await
             .expect("due schedule should fire initially")
             .expect("schedule source active");
@@ -1669,11 +1669,11 @@ async fn schedule_source_backs_off_after_errored_rejected_and_budget_exhausted()
         assert_eq!(persisted["last_status"].as_str(), Some(expected_status));
 
         let cancel_clone = cancel.clone();
-        let canceller = tokio::spawn(async move {
+        let canceller = nuclei::spawn(async move {
             wait_ticks.wait_for(|&ticks| ticks >= 3).await.unwrap();
             cancel_clone.cancel();
         });
-        let next = tokio::time::timeout(STALL_CEILING, source.next_fire())
+        let next = nuclei::time::timeout(STALL_CEILING, source.next_fire())
             .await
             .expect("backed-off schedule should settle on cancel");
         let _ = canceller.await;

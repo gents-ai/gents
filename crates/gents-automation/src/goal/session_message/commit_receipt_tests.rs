@@ -19,7 +19,7 @@ async fn rows(
         .unwrap_or_default()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_goal_task_with_a_lost_receipt_is_decided_by_the_durable_row_and_inherits_the_caller_directory(
 ) {
     let db = gents_store::test_support::TestStore::start(

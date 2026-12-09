@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use gents_store::client_error::BridgeError;
@@ -7,6 +9,7 @@ use crate::commands::{
     delete_event_source_config, run_schedule_config, run_task_config, save_event_source_config,
     save_schedule_config, save_task_config, save_trigger_config,
 };
+use crate::runtime_setup::run_bridge_on_edge;
 use crate::state::{current_core, DesktopAppState};
 use crate::types::{
     ClientUpdateEvent, DesktopClientSnapshot, EventSourceDeleteRequest, EventSourceSaveRequest,
@@ -26,10 +29,13 @@ where
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-
-    save_task_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
+    let run_core = Arc::clone(&core);
+    run_bridge_on_edge(async move {
+        save_task_config(run_core.as_ref(), request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
     emit_config_update_and_snapshot(&app, &core, &state).await
 }
 
@@ -45,10 +51,13 @@ where
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-
-    save_schedule_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
+    let run_core = Arc::clone(&core);
+    run_bridge_on_edge(async move {
+        save_schedule_config(run_core.as_ref(), request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
     emit_config_update_and_snapshot(&app, &core, &state).await
 }
 
@@ -67,9 +76,12 @@ where
     };
     request.node_did = state.window_command_node(window.label(), request.node_did.as_deref());
 
-    let result = run_schedule_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
+    let result = run_bridge_on_edge(async move {
+        run_schedule_config(core.as_ref(), request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
     let _ = app.emit(
         "desktop://client-updated",
         ClientUpdateEvent::coarse("config"),
@@ -89,10 +101,13 @@ where
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-
-    save_trigger_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
+    let run_core = Arc::clone(&core);
+    run_bridge_on_edge(async move {
+        save_trigger_config(run_core.as_ref(), request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
     emit_config_update_and_snapshot(&app, &core, &state).await
 }
 
@@ -111,9 +126,12 @@ where
     };
     request.node_did = state.window_command_node(window.label(), request.node_did.as_deref());
 
-    let result = run_task_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
+    let result = run_bridge_on_edge(async move {
+        run_task_config(core.as_ref(), request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
     let _ = app.emit(
         "desktop://client-updated",
         ClientUpdateEvent::coarse("config"),
@@ -133,9 +151,13 @@ where
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-    save_event_source_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
+    let run_core = Arc::clone(&core);
+    run_bridge_on_edge(async move {
+        save_event_source_config(run_core.as_ref(), request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
     emit_config_update_and_snapshot(&app, &core, &state).await
 }
 
@@ -151,8 +173,12 @@ where
     let Some(core) = current_core(&state) else {
         return Err(BridgeError::untyped("desktop client is not running"));
     };
-    delete_event_source_config(core.as_ref(), request)
-        .await
-        .map_err(BridgeError::classify_transport_error)?;
+    let run_core = Arc::clone(&core);
+    run_bridge_on_edge(async move {
+        delete_event_source_config(run_core.as_ref(), request)
+            .await
+            .map_err(BridgeError::classify_transport_error)
+    })
+    .await?;
     emit_config_update_and_snapshot(&app, &core, &state).await
 }

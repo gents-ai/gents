@@ -7,7 +7,7 @@ use gents_protocol::request_input::GoalAssignmentInput;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use serde_json::{json, Value};
 
-#[tokio::test]
+#[nuclei::test]
 async fn physical_goal_caller_reuses_the_signed_session_observation() {
     let temp = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(temp.path().join("node.key"), None).unwrap();
@@ -124,7 +124,7 @@ pub(super) fn queue_scope_wire(scope: RequestAssignmentScope) -> signed_binding:
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_request_assignments_drive_signed_binding() {
     let temp = tempfile::tempdir().unwrap();
     let identities = [

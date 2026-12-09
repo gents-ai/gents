@@ -31,7 +31,7 @@ fn canonical_header(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_pages_bound_canonical_headers_and_keep_stable_cursors() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -99,7 +99,7 @@ async fn transcript_pages_bound_canonical_headers_and_keep_stable_cursors() {
         .all(|row| row.message.sequence < 91));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_windows_read_either_way_from_a_message_number() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -212,7 +212,7 @@ async fn transcript_windows_read_either_way_from_a_message_number() {
     assert!(exhausted);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_pages_preserve_acp_scope_and_sequence_cursors() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -326,7 +326,7 @@ async fn transcript_pages_preserve_acp_scope_and_sequence_cursors() {
     assert_eq!(older.store.transcript_messages[0].message.sequence, 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn storage_rejects_same_session_sequence_twins() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -357,7 +357,7 @@ async fn storage_rejects_same_session_sequence_twins() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -399,7 +399,7 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
     assert!(!page.source_exhausted);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn operator_reads_a_local_child_session_under_its_own_scope() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -456,7 +456,7 @@ async fn operator_reads_a_local_child_session_under_its_own_scope() {
     assert_eq!(page.store.transcript_messages.len(), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_payload_page_batches_exact_dependencies_without_reading_other_history() {
     use crate::client_projection::canonical_output::{
         project_canonical_message, CanonicalMessageProjection,
@@ -544,7 +544,7 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
     assert!(other.canonical_dependencies.output_segments.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_window_brings_results_delivered_after_its_cut_but_not_as_rows() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -633,7 +633,7 @@ async fn a_window_brings_results_delivered_after_its_cut_but_not_as_rows() {
     assert!(whole.result_messages.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn running_tool_pages_read_only_their_open_output_source() {
     use crate::client_projection::canonical_output::{
         project_canonical_live, LiveEvidence, LiveReadScope, LiveStream,

@@ -4,7 +4,7 @@ use gents_store::identity::{GrantSet, NodeIdentity};
 use gents_store::views::ViewError;
 use serde_json::json;
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_inventory_matches_lean_on_served_node() -> anyhow::Result<()> {
     let (db, _, owner) = gents_documents::test_support::SignedHome::start(
         "agent-inventory-views",

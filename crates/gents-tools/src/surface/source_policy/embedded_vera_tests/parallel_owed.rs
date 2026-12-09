@@ -88,7 +88,7 @@ async fn parallel_round(
 /// Relationship changes the Node and several managed Agents commit in
 /// parallel on a Vera home are all settled and all take effect; how long it
 /// takes is recorded, not asserted.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn parallel_relationship_changes_on_a_vera_home_all_settle() -> anyhow::Result<()> {
     let _logs =
         tracing::subscriber::set_default(tracing_subscriber::fmt().with_test_writer().finish());
@@ -129,7 +129,7 @@ async fn parallel_relationship_changes_on_a_vera_home_all_settle() -> anyhow::Re
 /// Relationship changes the User's client sends in parallel over HTTP, each
 /// outside any transaction, on Agent documents the User created: all are
 /// settled and all take effect.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn parallel_client_relationship_changes_on_a_vera_home_all_settle() -> anyhow::Result<()> {
     let _logs =
         tracing::subscriber::set_default(tracing_subscriber::fmt().with_test_writer().finish());

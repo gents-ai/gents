@@ -6,7 +6,7 @@ use crypto::keys::PrivateKey;
 use defra_core::signing::{RemoteSigner, SigningAuthorization, SigningConfig, SigningKeyType};
 use defra_node::Node as EmbeddedNode;
 use identity::{Identity as _, RawIdentity};
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use super::{mutation_write_gate, ConfigAccess};
 
@@ -120,12 +120,12 @@ async fn shutdown_then_reacquire_store_lock(
     home: &std::path::Path,
     data: &std::path::Path,
 ) -> crate::local::home::StoreLock {
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         loop {
             if super::existing_mutation_write_gate(&node).is_none() {
                 break;
             }
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
         }
     })
     .await
@@ -145,7 +145,7 @@ async fn run_paused_owned_read(
     release: Arc<Notify>,
 ) -> Result<serde_json::Value, TestError> {
     super::ConfigApplyTxn::with_owned_local_operation_pause(reached, release, async move {
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_millis(25),
             access.execute("{ NativeClaimLifetimeProbe { value } }"),
         )
@@ -167,7 +167,7 @@ async fn run_paused_owned_schema(
         release,
         completed,
         async move {
-            tokio::time::timeout(
+            nuclei::time::timeout(
                 Duration::from_millis(25),
                 access.add_collection("type NativeClaimLifetimeSchemaProbe { value: String }"),
             )
@@ -188,7 +188,7 @@ async fn auto_commit_cancel() -> Vec<(bool, bool)> {
     signer.armed.store(true, Ordering::Release);
 
     let writer_access = access.clone();
-    let writer = tokio::spawn(async move {
+    let writer = nuclei::spawn(async move {
         writer_access
             .write(
                 "test.native_claim_lifetime.cancelled_write",
@@ -196,13 +196,13 @@ async fn auto_commit_cancel() -> Vec<(bool, bool)> {
             )
             .await
     });
-    tokio::time::timeout(Duration::from_secs(10), signer.entered.notified())
+    nuclei::time::timeout(Duration::from_secs(10), signer.entered.notified())
         .await
         .expect("actual DefraDB signed write reaches the blocking signer");
 
     observed.push(observe(&home, &data, &node));
     writer.abort();
-    assert!(writer.await.unwrap_err().is_cancelled());
+    assert!(writer.join().await.unwrap_err().is_cancelled());
 
     observed.push(observe(&home, &data, &node));
 
@@ -227,20 +227,20 @@ async fn claimed_read_timeout() -> Vec<(bool, bool)> {
     let caller_access = access.clone();
     let reached_for_task = Arc::clone(&reached);
     let release_for_task = Arc::clone(&release);
-    let caller = tokio::spawn(async move {
+    let caller = nuclei::spawn(async move {
         run_paused_owned_read(caller_access, reached_for_task, release_for_task).await
     });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    nuclei::time::timeout(Duration::from_secs(10), reached.notified())
         .await
         .expect("claimed read owner reaches its finite dispatch pause");
     observed.push(observe(&home, &data, &node));
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_millis(50)).await;
+    nuclei::time::pause();
+    nuclei::time::advance(Duration::from_millis(50)).await;
     assert!(
-        caller.await.unwrap().is_err(),
+        caller.join().await.unwrap().is_err(),
         "caller timeout must be observed"
     );
-    tokio::time::resume();
+    nuclei::time::resume();
     observed.push(observe(&home, &data, &node));
     drop(access);
     observed.push(observe(&home, &data, &node));
@@ -270,7 +270,7 @@ async fn claimed_schema_timeout() -> Vec<(bool, bool)> {
     let reached_for_task = Arc::clone(&reached);
     let release_for_task = Arc::clone(&release);
     let completed_for_task = Arc::clone(&completed);
-    let caller = tokio::spawn(async move {
+    let caller = nuclei::spawn(async move {
         run_paused_owned_schema(
             caller_access,
             reached_for_task,
@@ -279,24 +279,24 @@ async fn claimed_schema_timeout() -> Vec<(bool, bool)> {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    nuclei::time::timeout(Duration::from_secs(10), reached.notified())
         .await
         .expect("claimed schema owner reaches its finite dispatch pause");
     observed.push(observe(&home, &data, &node));
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_millis(50)).await;
+    nuclei::time::pause();
+    nuclei::time::advance(Duration::from_millis(50)).await;
     assert!(
-        caller.await.unwrap().is_err(),
+        caller.join().await.unwrap().is_err(),
         "caller timeout must be observed"
     );
-    tokio::time::resume();
+    nuclei::time::resume();
     observed.push(observe(&home, &data, &node));
     drop(access);
     observed.push(observe(&home, &data, &node));
     observed.push(observe(&home, &data, &node));
 
     release.notify_one();
-    tokio::time::timeout(Duration::from_secs(10), completed.notified())
+    nuclei::time::timeout(Duration::from_secs(10), completed.notified())
         .await
         .expect("owned native schema operation returns before querying its schema");
     let response = ConfigAccess::local(Arc::clone(&node))
@@ -320,7 +320,7 @@ async fn readonly_transaction_cleanup() -> Vec<(bool, bool)> {
     let caller_access = access.clone();
     let reached_for_task = Arc::clone(&reached);
     let release_for_task = Arc::clone(&release);
-    let caller = tokio::spawn(async move {
+    let caller = nuclei::spawn(async move {
         super::ConfigApplyTxn::with_native_operation_pause(
             reached_for_task,
             release_for_task,
@@ -334,15 +334,17 @@ async fn readonly_transaction_cleanup() -> Vec<(bool, bool)> {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    nuclei::time::timeout(Duration::from_secs(10), reached.notified())
         .await
         .expect("read-only native query owner reaches its finite pause");
     observed.push(observe(&home, &data, &node));
-    tokio::time::pause();
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1))
-        .await;
-    let result = caller.await.unwrap();
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(
+        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+    )
+    .await;
+    let result = caller.join().await.unwrap();
+    nuclei::time::resume();
     let error = result.expect_err("the paused transaction query reaches its owner timeout");
     assert!(crate::config_client::is_transaction_step_unavailable(
         &error
@@ -367,7 +369,7 @@ async fn mutation_transaction_cleanup() -> Vec<(bool, bool)> {
     let (node, access, signer, _release_on_panic) = signed_claimed_access(&home, &data).await;
     signer.armed.store(true, Ordering::Release);
     let caller_access = access.clone();
-    let caller = tokio::spawn(async move {
+    let caller = nuclei::spawn(async move {
         caller_access
             .transact_write("test.native_claim_lifetime.transaction", |txn| {
                 Box::pin(async move {
@@ -378,15 +380,17 @@ async fn mutation_transaction_cleanup() -> Vec<(bool, bool)> {
             })
             .await
     });
-    tokio::time::timeout(Duration::from_secs(10), signer.entered.notified())
+    nuclei::time::timeout(Duration::from_secs(10), signer.entered.notified())
         .await
         .expect("actual DefraDB transaction statement reaches the blocking signer");
     observed.push(observe(&home, &data, &node));
-    tokio::time::pause();
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1))
-        .await;
-    let result = caller.await.unwrap();
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(
+        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+    )
+    .await;
+    let result = caller.join().await.unwrap();
+    nuclei::time::resume();
     let error = result.expect_err("the blocked transaction statement reaches its timeout");
     assert!(crate::config_client::is_transaction_step_unavailable(
         &error
@@ -414,7 +418,7 @@ async fn renewal_transaction() -> Vec<(bool, bool)> {
     let node_for_task = Arc::clone(&node);
     let reached_for_task = Arc::clone(&reached);
     let release_for_task = Arc::clone(&release);
-    let renewal = tokio::spawn(async move {
+    let renewal = nuclei::spawn(async move {
         super::ConfigApplyTxn::with_native_operation_pause(
             reached_for_task,
             release_for_task,
@@ -426,15 +430,17 @@ async fn renewal_transaction() -> Vec<(bool, bool)> {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    nuclei::time::timeout(Duration::from_secs(10), reached.notified())
         .await
         .expect("renewal native operation reaches its finite pause");
     observed.push(observe(&home, &data, &node));
-    tokio::time::pause();
-    tokio::time::advance(super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1))
-        .await;
-    let result = renewal.await.unwrap();
-    tokio::time::resume();
+    nuclei::time::pause();
+    nuclei::time::advance(
+        super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
+    )
+    .await;
+    let result = renewal.join().await.unwrap();
+    nuclei::time::resume();
     let error = result.expect_err("the paused renewal statement reaches its timeout");
     assert!(crate::config_client::is_transaction_step_unavailable(
         &error
@@ -494,13 +500,13 @@ async fn poisoned_transaction_thread_drop() -> Vec<(bool, bool)> {
         let execution = txn.execute(
             "mutation { create_NativeClaimLifetimeProbe(input: {value: \"thread-drop\"}) {_docID} }",
         );
-        tokio::pin!(execution);
-        tokio::select! {
+        let mut execution = std::pin::pin!(execution);
+        nuclei::select! {
             result = &mut execution => panic!("blocked signed statement returned early: {result:?}"),
             _ = signer.entered.notified() => {}
         }
-        tokio::time::pause();
-        tokio::time::advance(
+        nuclei::time::pause();
+        nuclei::time::advance(
             super::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT + Duration::from_secs(1),
         )
         .await;
@@ -510,7 +516,7 @@ async fn poisoned_transaction_thread_drop() -> Vec<(bool, bool)> {
         assert!(crate::config_client::is_transaction_step_unavailable(
             &error
         ));
-        tokio::time::resume();
+        nuclei::time::resume();
     }
 
     observed.push(observe(&home, &data, &node));
@@ -522,7 +528,7 @@ async fn poisoned_transaction_thread_drop() -> Vec<(bool, bool)> {
     observed.push(observe(&home, &data, &node));
 
     signer.release();
-    tokio::time::timeout(Duration::from_secs(10), cleanup_pause.started.notified())
+    nuclei::time::timeout(Duration::from_secs(10), cleanup_pause.started.notified())
         .await
         .expect("rollback owner waits for native completion before cleanup");
     observed.push(observe(&home, &data, &node));
@@ -533,7 +539,7 @@ async fn poisoned_transaction_thread_drop() -> Vec<(bool, bool)> {
     observed
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn claimed_store_owners_follow_the_lean_claim_lifetime() {
     for case in
         gents_lean_vocab::families::native_claim_lifetime_store_scenario::cases::<String, String>()
@@ -569,7 +575,7 @@ async fn claimed_store_owners_follow_the_lean_claim_lifetime() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "crate::test_support::test_runtime_builder")]
 async fn poisoned_transaction_dropped_from_a_thread_follows_the_lean_claim_lifetime() {
     for case in gents_lean_vocab::families::native_claim_lifetime_thread_drop_scenario::cases::<
         String,

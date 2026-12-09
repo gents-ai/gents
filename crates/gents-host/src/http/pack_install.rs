@@ -167,7 +167,7 @@ pub async fn encode_install_request(
         args.force_rebind_concrete_did,
         args.grant_authority,
     );
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let body = encode_request(&root, &dependencies, |root, dependencies| InstallRequest {
             node_did,
             root,
@@ -190,7 +190,7 @@ pub async fn encode_install_request(
         Ok::<_, anyhow::Error>(serde_json::from_slice(&body)?)
     })
     .await
-    .context("packing remote document archives")?
+    .context("packing remote document archives")
 }
 
 fn refused(status: StatusCode, class: Class) -> Response {

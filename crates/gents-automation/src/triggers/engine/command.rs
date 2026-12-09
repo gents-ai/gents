@@ -9,8 +9,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use nuclei::sync::watch;
 use rapidhash::RapidHashMap;
-use tokio::sync::watch;
 
 use gents_documents::task_delivery::{validate_command_delivery, TriggerKind};
 use gents_documents::{
@@ -480,7 +480,7 @@ impl TriggerEngine {
         let runs = self.command_runs.clone();
         let task_id = intent.task.task_id.clone();
         let started = run_id.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             for mut prior in superseded {
                 let _ = prior.wait_for(|done| *done).await;
             }
@@ -494,7 +494,8 @@ impl TriggerEngine {
             }
             drop(runs);
             let _ = done_tx.send(true);
-        });
+        })
+        .detach();
         reject(intent, FireResult::CommandStarted { run_id: started })
     }
 }

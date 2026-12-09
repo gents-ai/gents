@@ -1284,7 +1284,7 @@ fn external_contract_fixtures_validate_without_runtime_dependencies() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_new_row_links_the_request_it_caused() {
     use gents_toolcalls::call::lifecycle::admission_fixture::{
         published_session_message, PublishedAdmissionOptions,

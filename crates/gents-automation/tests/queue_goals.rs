@@ -18,7 +18,7 @@ use gents_toolcalls::test_support::background_completion::{
 use gents_toolcalls::test_support::queue::background_completion::*;
 use gents_toolcalls::test_support::queue::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_wakes_and_goal_continuations_keep_the_project_directory() {
     let db = AgentHome::start("continuation-project-directory").await;
     let project = db.path().join("project with spaces 工具");
@@ -71,7 +71,7 @@ async fn background_wakes_and_goal_continuations_keep_the_project_directory() {
     assert_eq!(goal.input.cwd.as_deref(), Some(cwd.as_str()));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn desktop_session_runtime_controls_adopt_owner_and_reject_foreign_ancestry() {
     for source in [
         QueueSource::BackgroundCompletion,

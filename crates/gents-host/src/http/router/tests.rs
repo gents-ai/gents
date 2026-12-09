@@ -64,11 +64,11 @@ pub(crate) fn state() -> RuntimeHttpState {
         serve_lifecycle: Default::default(),
         document_acp: Default::default(),
         node_identity: None,
-        pack_watch_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(16)),
+        pack_watch_slots: std::sync::Arc::new(nuclei::sync::Semaphore::new(16)),
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_activity_and_backend_discovery_require_authenticated_identity() {
     let app = Router::new()
         .route(
@@ -80,12 +80,13 @@ async fn inference_activity_and_backend_discovery_require_authenticated_identity
             post(crate::http::inference_activity::discover_backend),
         )
         .with_state(state());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
-    let client = reqwest::Client::new();
+    let (listener, address) = gents_store::http_server::bind_loopback().await.unwrap();
+    let _server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     for (path, payload) in [
         (
             gents_inference::inference_observation::INFERENCE_ACTIVITY_PATH,
@@ -111,7 +112,7 @@ async fn inference_activity_and_backend_discovery_require_authenticated_identity
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_control_binds_signed_observation_and_retires_only_the_operator_observed_build() {
     use gents_protocol::serve_lifecycle::control::{
         RuntimeControlCommand, RuntimeControlDisposition, RuntimeControlReceipt, RuntimeOperation,
@@ -167,13 +168,15 @@ async fn runtime_control_binds_signed_observation_and_retires_only_the_operator_
                 )
                 .with_state(starting_state),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+    let server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
+    let client = gents_protocol::graphql::http_client_builder()
+        .unwrap()
+        .no_redirect()
         .build()
         .unwrap();
     let url = format!("http://{addr}{RUNTIME_CONTROL_PATH}");
@@ -315,7 +318,9 @@ fn forward_graphql(
     move |headers, body| {
         let upstream = upstream.clone();
         Box::pin(async move {
-            let mut request = reqwest::Client::new().post(&upstream).body(body);
+            let mut request = net::http::Client::new(gents_store::test_support::test_edge())
+                .post(&upstream)
+                .body(body);
             for name in [header::AUTHORIZATION, header::HOST, header::CONTENT_TYPE] {
                 if let Some(value) = headers.get(&name) {
                     request = request.header(name, value);
@@ -348,7 +353,8 @@ fn forward_explain(
                 Some(query) => format!("{upstream}?{query}"),
                 None => upstream,
             };
-            let mut request = reqwest::Client::new().get(url);
+            let mut request =
+                net::http::Client::new(gents_store::test_support::test_edge()).get(url);
             for name in [header::AUTHORIZATION, header::HOST] {
                 if let Some(value) = headers.get(&name) {
                     request = request.header(name, value);
@@ -411,14 +417,13 @@ fn demo_approval(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_runtime_answering_with_what_the_client_did_not_approve_gets_nothing_signed() {
     use gents_pack::pack::plugin_wire::WireRequest;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let user =
-        tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("unvouched"))
-            .await
-            .unwrap();
+        nuclei::task::spawn_blocking(|| gents_store::test_support::test_identity("unvouched"))
+            .await;
     let (older, newer, unapproved) = (
         format!("sha256:{}", "e".repeat(64)),
         format!("sha256:{}", "f".repeat(64)),
@@ -454,11 +459,12 @@ async fn a_runtime_answering_with_what_the_client_did_not_approve_gets_nothing_s
                 async { StatusCode::BAD_REQUEST }
             }),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
+    let (listener, address) = gents_store::http_server::bind_loopback().await.unwrap();
+    let _server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
     let endpoint =
         crate::test_support::user_endpoint(&format!("http://{address}/api/v0/graphql"), &user);
     let owner = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
@@ -579,7 +585,7 @@ async fn a_runtime_answering_with_what_the_client_did_not_approve_gets_nothing_s
 /// decides its access: the runtime holds the plugin store and runs the
 /// transaction, the client signs each write with its own key, and the
 /// runtime never loads a User key of its own.
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself() {
     use gents_pack::pack::plugin_wire::WireRequest;
     use gents_store::local::document_acp::DocumentAcp;
@@ -657,8 +663,7 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
         .unwrap();
         let (activation_runtime, activation_observation) = empty_activation_state();
         assert!(activation_runtime.set(runtime.clone()).is_ok());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
         let graphql = format!("http://{addr}/api/v0/graphql");
         let app = runtime_contract_router(
             RouterIdentity {
@@ -704,9 +709,11 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
                     .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
             )),
         );
-        let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        }));
+        let _server = nuclei::spawn(async move {
+            gents_store::http_server::serve_router(listener, app)
+                .await
+                .unwrap();
+        });
         let request = WireRequest {
             plugin: "acme/tool".into(),
             agent: binding.agent_did.clone(),
@@ -882,7 +889,7 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn operator_inventory_authenticates_and_reads_native_metadata() {
     use gents_protocol::file_inventory::{
         DirectFileInventoryRequest, FileInventoryObservation, FileInventoryReadAction,
@@ -920,8 +927,9 @@ async fn operator_inventory_authenticates_and_reads_native_metadata() {
             .await
             .unwrap();
     }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let client = gents_protocol::graphql::http_client_builder()
+        .unwrap()
+        .no_redirect()
         .build()
         .unwrap();
     let access = home.access.clone();
@@ -951,11 +959,12 @@ async fn operator_inventory_authenticates_and_reads_native_metadata() {
             post(crate::http::file_inventory::operator_inventory_handler),
         )
         .with_state(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+    let server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
     let graphql = format!("http://{addr}/api/v0/graphql");
     let endpoint = crate::test_support::user_endpoint(&graphql, user);
     let foreign_endpoint = desktop_endpoint(&graphql, &foreign);
@@ -1062,7 +1071,7 @@ async fn operator_inventory_authenticates_and_reads_native_metadata() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_settings_authenticates_the_client_before_reading_configuration() {
     use gents_observe::client_inference::INFERENCE_SETTINGS_PATH;
     use gents_store::client_journal::paths::DesktopPaths;
@@ -1077,13 +1086,14 @@ async fn inference_settings_authenticates_the_client_before_reading_configuratio
             get(crate::http::inference::inference_settings_handler),
         )
         .with_state(state());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+    let server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
     });
     let url = format!("http://{addr}{INFERENCE_SETTINGS_PATH}");
-    let client = reqwest::Client::new();
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     let response = client.get(&url).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -1225,7 +1235,7 @@ fn p2p_metrics_snapshot_decodes_pinned_live_sync_status() {
     assert_eq!(sync.quarantined_pending_dags, 79);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn status_lifecycle_is_starting_until_serve_marks_it_ready() {
     async fn lifecycle(state: &RuntimeHttpState) -> Value {
         let response = status_handler(State(state.clone()), &state.p2p_graphql, None).await;
@@ -1250,8 +1260,8 @@ async fn status_lifecycle_is_starting_until_serve_marks_it_ready() {
 
 async fn stalled_activity_state(
     core_gate: Option<(
-        std::sync::Arc<tokio::sync::Notify>,
-        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<nuclei::sync::Notify>,
+        std::sync::Arc<nuclei::sync::Notify>,
     )>,
 ) -> (
     RuntimeHttpState,
@@ -1309,7 +1319,7 @@ fn progress_age_ms(body: &Value) -> i64 {
         .expect("liveness request row")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stalled_liveness_activity_read_does_not_hold_health() {
     let (state, _database) = stalled_activity_state(None).await;
 
@@ -1336,25 +1346,25 @@ async fn stalled_liveness_activity_read_does_not_hold_health() {
     assert!((120_000..180_000).contains(&progress_age_ms(&status_body)));
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn late_core_read_leaves_status_ok_when_activity_stalls() {
-    let entered = std::sync::Arc::new(tokio::sync::Notify::new());
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    let entered = std::sync::Arc::new(nuclei::sync::Notify::new());
+    let release = std::sync::Arc::new(nuclei::sync::Notify::new());
     let (state, _database) = stalled_activity_state(Some((entered.clone(), release.clone()))).await;
 
     let started = std::time::Instant::now();
     let status_fut = async {
         health_body(status_handler(State(state.clone()), &state.p2p_graphql, None).await).await
     };
-    tokio::pin!(status_fut);
-    let (_, status_body) = tokio::select! {
+    let mut status_fut = std::pin::pin!(status_fut);
+    let (_, status_body) = nuclei::select! {
         biased;
         result = &mut status_fut => result,
         () = entered.notified() => {
-            tokio::time::pause();
-            tokio::time::advance(Duration::from_millis(1_700)).await;
+            nuclei::time::pause();
+            nuclei::time::advance(Duration::from_millis(1_700)).await;
             release.notify_one();
-            tokio::time::resume();
+            nuclei::time::resume();
             status_fut.await
         }
     };
@@ -1367,7 +1377,7 @@ async fn late_core_read_leaves_status_ok_when_activity_stalls() {
     assert!((120_000..180_000).contains(&progress_age_ms(&status_body)));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn disabled_p2p_metrics_skip_live_status_fetch() {
     let mut state = state();
     state.graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
@@ -1385,8 +1395,8 @@ async fn disabled_p2p_metrics_skip_live_status_fetch() {
 
 struct UsageServer {
     address: std::net::SocketAddr,
-    client: reqwest::Client,
-    _server: tokio_util::task::AbortOnDropHandle<()>,
+    client: net::http::Client,
+    _server: nuclei::Task<()>,
 }
 
 impl UsageServer {
@@ -1394,14 +1404,15 @@ impl UsageServer {
         let app = Router::new()
             .route("/accounts/usage/read", post(account_usage_read_handler))
             .with_state(state.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        }));
+        let (listener, address) = gents_store::http_server::bind_loopback().await.unwrap();
+        let server = nuclei::spawn(async move {
+            gents_store::http_server::serve_router(listener, app)
+                .await
+                .unwrap();
+        });
         Self {
             address,
-            client: reqwest::Client::new(),
+            client: net::http::Client::new(gents_store::test_support::test_edge()),
             _server: server,
         }
     }
@@ -1445,7 +1456,7 @@ fn usage_command(signer_did: &str) -> crate::usage_read::UsageReadCommand {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn account_usage_route_is_unavailable_before_activation() {
     let server = UsageServer::start(&state()).await;
     let (status, body) = server.post(usage_command("did:key:zAgent"), None).await;
@@ -1453,7 +1464,7 @@ async fn account_usage_route_is_unavailable_before_activation() {
     assert!(body["error"].is_string(), "{body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn account_usage_route_refuses_unsigned_and_foreign_signers() {
     let temp = tempfile::tempdir().unwrap();
     let key = |name: &str| -> Arc<dyn gents_store::identity::NodeIdentity> {
@@ -1506,7 +1517,7 @@ async fn account_usage_route_refuses_unsigned_and_foreign_signers() {
     assert_eq!(status, StatusCode::FORBIDDEN, "replay: {body}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_status_read_with_a_nonce_says_whether_the_node_key_signed_it() {
     let mut state = state();
     state.graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
@@ -1514,13 +1525,15 @@ async fn a_status_read_with_a_nonce_says_whether_the_node_key_signed_it() {
     let app = Router::new()
         .route("/status", get(super::status::status_route))
         .with_state(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
+    let (listener, address) = gents_store::http_server::bind_loopback().await.unwrap();
+    let _server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
     let read = |query: Option<&str>| {
-        let mut request = reqwest::Client::new().get(format!("http://{address}/status"));
+        let mut request = net::http::Client::new(gents_store::test_support::test_edge())
+            .get(format!("http://{address}/status"));
         if let Some(nonce) = query {
             request = request.query(&[(gents_protocol::home_attestation::HOME_NONCE_QUERY, nonce)]);
         }
@@ -1555,16 +1568,15 @@ async fn a_status_read_with_a_nonce_says_whether_the_node_key_signed_it() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hosted_documents_release_conforms_to_lean() {
     use gents_store::identity::KeyIdentity;
     use gents_store::local::document_acp::DocumentAcp;
 
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::contracts_pack_installation_hosted_documents_release::cases()
     })
-    .await
-    .unwrap();
+    .await;
     let stranger_dir = tempfile::tempdir().unwrap();
     let stranger = KeyIdentity::load_or_create(stranger_dir.path().join("stranger"), None).unwrap();
 
@@ -1712,8 +1724,7 @@ async fn hosted_documents_release_conforms_to_lean() {
             assert!(activation_runtime.set(runtime).is_ok());
         }
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
         let graphql = format!("http://{addr}/api/v0/graphql");
         let app = runtime_contract_router(
             RouterIdentity {
@@ -1762,9 +1773,11 @@ async fn hosted_documents_release_conforms_to_lean() {
                     .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
             )),
         );
-        let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        }));
+        let _server = nuclei::spawn(async move {
+            gents_store::http_server::serve_router(listener, app)
+                .await
+                .unwrap();
+        });
 
         let caller = if case.input.authorized {
             &home.user
@@ -1803,7 +1816,7 @@ async fn hosted_documents_release_conforms_to_lean() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_host_home() {
     use gents_store::config_client::ConfigAccess;
     use gents_store::local::document_acp::DocumentAcp;
@@ -1952,8 +1965,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
         .unwrap();
     let (activation_runtime, activation_observation) = empty_activation_state();
     assert!(activation_runtime.set(runtime).is_ok());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
     let graphql = format!("http://{addr}/api/v0/graphql");
     let app = runtime_contract_router(
         RouterIdentity {
@@ -1999,9 +2011,11 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
                 .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
         )),
     );
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
+    let _server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
 
     let graphql_endpoint =
         crate::test_support::user_endpoint(home.home.graphql_endpoint(), &home.user);
@@ -2087,7 +2101,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
         .unwrap());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coords_and_disk_plugins()
 {
     use gents_store::local::document_acp::DocumentAcp;
@@ -2258,8 +2272,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
         .unwrap();
     let (activation_runtime, activation_observation) = empty_activation_state();
     assert!(activation_runtime.set(runtime).is_ok());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
     let graphql = format!("http://{addr}/api/v0/graphql");
     let app = runtime_contract_router(
         RouterIdentity {
@@ -2305,13 +2318,15 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
                 .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
         )),
     );
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
+    let _server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
 
     let endpoint = crate::test_support::user_endpoint(&graphql, &home.user);
     let release_url = format!("http://{addr}{}", crate::http::pack_release::PATH);
-    let client = reqwest::Client::new();
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
 
     // (c) Invalid coordinate returns 400 Bad Request, not 500.
     let invalid_resp = endpoint
@@ -2325,7 +2340,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
         .send()
         .await
         .unwrap();
-    assert_eq!(invalid_resp.status(), reqwest::StatusCode::BAD_REQUEST);
+    assert_eq!(invalid_resp.status(), net::http::StatusCode::BAD_REQUEST);
 
     // (a) Live PackKind::Assets pack is refused (409) and preserved intact.
     let assets_resp = endpoint
@@ -2339,7 +2354,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
         .send()
         .await
         .unwrap();
-    assert_eq!(assets_resp.status(), reqwest::StatusCode::CONFLICT);
+    assert_eq!(assets_resp.status(), net::http::StatusCode::CONFLICT);
     assert!(
         gents_pack::pack::read_home_install(plugin_home.path(), "acme/live_assets")
             .unwrap()
@@ -2364,7 +2379,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
         .send()
         .await
         .unwrap();
-    assert_eq!(mismatch_resp.status(), reqwest::StatusCode::OK);
+    assert_eq!(mismatch_resp.status(), net::http::StatusCode::OK);
     let surviving_v2 =
         gents_pack::pack::read_home_install(plugin_home.path(), "acme/reinstalled_doc")
             .unwrap()
@@ -2392,7 +2407,10 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
         .send()
         .await
         .unwrap();
-    assert_eq!(omitted_plugins_resp.status(), reqwest::StatusCode::CONFLICT);
+    assert_eq!(
+        omitted_plugins_resp.status(),
+        net::http::StatusCode::CONFLICT
+    );
     assert!(
         gents_pack::pack::read_home_install(plugin_home.path(), "acme/disk_guard_doc")
             .unwrap()
@@ -2414,7 +2432,7 @@ fn router_failed_readiness(default_agent_did: &str) -> NodeReadinessRow {
 /// D2 = A through the handlers: /healthz answers 503 with the runtime
 /// check's reason `router_failed`. /status is private status and answers 200
 /// by design; its body reports the node unhealthy (`ok: false`).
-#[tokio::test]
+#[nuclei::test]
 async fn healthz_and_status_report_a_failed_router() {
     let database = gents_store::test_support::wire_database::WireDatabase::spawn(
         json!({
@@ -2449,7 +2467,7 @@ async fn healthz_and_status_report_a_failed_router() {
 /// the runtime's configuration is acknowledged at generation 1, so only the
 /// readiness row decides. A Ready, aligned row whose router failed gets 503
 /// and no fence; the same row without the flag gets the fence (200).
-#[tokio::test]
+#[nuclei::test]
 async fn activation_handler_refuses_a_failed_router_and_fences_a_ready_one() {
     let home = crate::test_support::ClientHome::new().await;
     let identity = home.home.node_identity.clone();

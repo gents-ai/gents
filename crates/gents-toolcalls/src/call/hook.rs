@@ -8,7 +8,7 @@ use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::message::Message;
 pub use gents_inference::llm::{HookAction, ToolCallHookAction, ToolResultHookAction};
 use gents_loop::tool::ToolDyn;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use crate::call::lifecycle::{InterruptDisposition, ToolCallLifecycle};
 use gents_loop::output_obligation::OutputObligationCheck;

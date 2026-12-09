@@ -64,16 +64,14 @@ async fn token(
     (answer.0, Json(answer.1))
 }
 
-async fn serve(gateway: Gateway) -> String {
+async fn serve(gateway: Gateway) -> (String, nuclei::Task<()>) {
     let app = Router::new()
         .route("/.well-known/oauth-authorization-server", get(metadata))
         .route("/oauth/device_authorization", post(device))
         .route("/oauth/token", post(token))
         .with_state(gateway);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    base
+    let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+    (format!("http://{addr}"), server)
 }
 
 fn gateway(answers: Vec<(StatusCode, Value)>, advertise: bool) -> Gateway {
@@ -93,7 +91,7 @@ fn tokens(refresh: Option<&str>) -> Value {
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_device_sign_in_polls_past_pending_and_stores_the_gateway_account() {
     let state = gateway(
         vec![
@@ -106,7 +104,7 @@ async fn a_device_sign_in_polls_past_pending_and_stores_the_gateway_account() {
         // Foreign and non-URL endpoints are ignored for the defaults.
         true,
     );
-    let base = serve(state.clone()).await;
+    let (base, _server) = serve(state.clone()).await;
     let http = gateway_http().unwrap();
     let endpoints = discover(&http, &base).await;
     assert_eq!(endpoints.token, format!("{base}/oauth/token"));
@@ -144,9 +142,9 @@ async fn a_device_sign_in_polls_past_pending_and_stores_the_gateway_account() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_denied_sign_in_says_so() {
-    let base = serve(gateway(
+    let (base, _server) = serve(gateway(
         vec![(StatusCode::BAD_REQUEST, json!({"error": "access_denied"}))],
         false,
     ))
@@ -158,7 +156,7 @@ async fn a_denied_sign_in_says_so() {
     assert_eq!(error.to_string(), "Sign-in was denied in the browser.");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_refresh_keeps_the_refresh_token_unless_rotated_and_invalid_grant_signs_out() {
     let state = gateway(
         vec![
@@ -168,7 +166,7 @@ async fn a_refresh_keeps_the_refresh_token_unless_rotated_and_invalid_grant_sign
         ],
         false,
     );
-    let base = serve(state.clone()).await;
+    let (base, _server) = serve(state.clone()).await;
     let http = gateway_http().unwrap();
     let kept = refresh_gateway_token(Some(&base), "idp-1", &http)
         .await

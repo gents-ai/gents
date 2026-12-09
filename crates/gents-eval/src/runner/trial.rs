@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
 use crate::runner::liveness::cancel_requested;
@@ -83,7 +83,7 @@ pub(super) async fn execute_trial(
         Admission::ProviderDown => return Ok(Slot::ProviderDown),
     }
     let _permit = if let Some(budget) = trial_budget {
-        let permit = tokio::select! {
+        let permit = nuclei::select! {
             biased;
             _ = cancel.cancelled() => return Ok(Slot::Skipped),
             _ = admission_stopped.cancelled() => return Ok(Slot::Skipped),
@@ -244,7 +244,7 @@ fn write_evidence_sidecar(trial_dir: &Path, record: EvidenceRecord) {
 }
 
 #[derive(Default)]
-pub(super) struct ViewWriter(tokio::sync::Mutex<()>);
+pub(super) struct ViewWriter(nuclei::sync::Mutex<()>);
 
 impl ViewWriter {
     pub(super) async fn refresh(&self, frozen: &FrozenRun, recorder: &dyn Recorder) {

@@ -14,13 +14,13 @@ use super::{retry, ConfigClientError, Result, EMBEDDED_TRANSACTION_STORAGE_STEP_
 use crate::config_client::write_telemetry::{record_slow_native_phase, WriteOperation};
 
 pub(super) struct MutationWriteGate {
-    pub(super) permits: Arc<tokio::sync::Semaphore>,
+    pub(super) permits: Arc<nuclei::sync::Semaphore>,
     pub(super) owners: StdMutex<RapidHashMap<u64, MutationWriteOwner>>,
     next_lease_id: AtomicU64,
     pub(super) pending_acquires: StdMutex<RapidHashMap<u64, PendingWriteAcquire>>,
     next_pending_acquire_id: AtomicU64,
     pub(super) store_claim: StdMutex<Option<Arc<StoreClaim>>>,
-    assignment_locks: StdMutex<RapidHashMap<String, Weak<tokio::sync::Mutex<()>>>>,
+    assignment_locks: StdMutex<RapidHashMap<String, Weak<nuclei::sync::Mutex<()>>>>,
 }
 
 pub(super) const MUTATION_WRITE_GATE_CAPACITY: usize = 64;
@@ -53,7 +53,7 @@ pub struct LocalConfigAccess {
 }
 
 impl LocalConfigAccess {
-    pub(crate) fn assignment_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn assignment_lock(&self, key: &str) -> Arc<nuclei::sync::Mutex<()>> {
         let mut locks = self
             .gate
             .assignment_locks
@@ -64,7 +64,7 @@ impl LocalConfigAccess {
         if let Some(lock) = entry.upgrade() {
             return lock;
         }
-        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        let lock = Arc::new(nuclei::sync::Mutex::new(()));
         *entry = Arc::downgrade(&lock);
         lock
     }
@@ -267,8 +267,8 @@ impl LocalConfigAccess {
         let span = tracing::Span::current();
         #[cfg(any(test, feature = "test-fixtures"))]
         let local_operation_pause = LOCAL_OPERATION_PAUSE.try_with(Arc::clone).ok();
-        let (send, receive) = tokio::sync::oneshot::channel();
-        tokio::spawn(
+        let (send, receive) = nuclei::sync::oneshot::channel();
+        nuclei::spawn(
             async move {
                 #[cfg(any(test, feature = "test-fixtures"))]
                 if let Some(pause) = local_operation_pause.as_ref() {
@@ -289,7 +289,8 @@ impl LocalConfigAccess {
             }
             .with_subscriber(dispatcher)
             .instrument(span),
-        );
+        )
+        .detach();
         receive
             .await
             .map_err(ConfigClientError::OwnedOperationEnded)?
@@ -361,7 +362,7 @@ impl PendingWriteAcquireRegistration {
             .and_modify(|entry| entry.last_polled_at = now)
             .or_insert_with(|| PendingWriteAcquire {
                 operation: self.operation,
-                task_id: tokio::task::try_id().map(|id| id.to_string()),
+                task_id: nuclei::task::try_id().map(|id| id.to_string()),
                 span_name: tracing::Span::current()
                     .metadata()
                     .map(|metadata| metadata.name()),
@@ -394,7 +395,7 @@ pub(super) struct OldestPendingWriteAcquire {
 
 pub(super) struct MutationWriteGuard {
     gate: Arc<MutationWriteGate>,
-    _permit: tokio::sync::OwnedSemaphorePermit,
+    _permit: nuclei::sync::OwnedSemaphorePermit,
     lease_id: u64,
 }
 
@@ -411,7 +412,7 @@ impl Drop for MutationWriteGuard {
 impl MutationWriteGate {
     pub(super) fn new() -> Self {
         Self {
-            permits: Arc::new(tokio::sync::Semaphore::new(MUTATION_WRITE_GATE_CAPACITY)),
+            permits: Arc::new(nuclei::sync::Semaphore::new(MUTATION_WRITE_GATE_CAPACITY)),
             owners: StdMutex::new(RapidHashMap::new()),
             next_lease_id: AtomicU64::new(1),
             pending_acquires: StdMutex::new(RapidHashMap::new()),
@@ -471,7 +472,7 @@ impl MutationWriteGate {
         ensure_not_reentrant_embedded_write(operation)?;
         let wait_started = Instant::now();
         let acquire = Arc::clone(&self.permits).acquire_owned();
-        tokio::pin!(acquire);
+        let mut acquire = std::pin::pin!(acquire);
         let mut registration = None;
         #[cfg(any(test, feature = "test-fixtures"))]
         let observation = WRITE_GATE_OBSERVATION.try_with(Arc::clone).ok();
@@ -510,7 +511,7 @@ impl MutationWriteGate {
             }
         });
         let guard =
-            match tokio::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, acquire_future)
+            match nuclei::time::timeout(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT, acquire_future)
                 .await
             {
                 Ok(Ok(permit)) => permit,

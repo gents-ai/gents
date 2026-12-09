@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn committed_revocation_between_desired_load_and_apply_tears_down_stale_route() {
     let store = enrolled_live_route_store([Ok(true), Ok(false)]);
     let admin = admin_with_live_enrolled_route();
@@ -19,7 +19,7 @@ async fn committed_revocation_between_desired_load_and_apply_tears_down_stale_ro
     assert_eq!(saved[0].enrollment, EnrollmentMaterialization::default());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn enrollment_projection_read_failure_tears_down_instead_of_preserving_live_route() {
     let store = enrolled_live_route_store([Err("projection unavailable".into())]);
     let admin = admin_with_live_enrolled_route();
@@ -41,7 +41,7 @@ async fn enrollment_projection_read_failure_tears_down_instead_of_preserving_liv
     assert_eq!(saved[0].enrollment, EnrollmentMaterialization::default());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn converged_route_records_current_enrollment_without_reinstalling() {
     let store = enrolled_live_route_store([Ok(true), Ok(true), Ok(true), Ok(true)]);
     *store.materialization.lock().unwrap() = Default::default();
@@ -55,7 +55,7 @@ async fn converged_route_records_current_enrollment_without_reinstalling() {
     assert_eq!(store.saved.lock().unwrap().len(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn converged_route_cannot_record_an_authorization_lost_before_publication() {
     let store = enrolled_live_route_store([Ok(true), Ok(true), Ok(true), Ok(false)]);
     let admin = admin_with_live_enrolled_route();

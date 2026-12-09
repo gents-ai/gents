@@ -10,7 +10,7 @@ use gents_store::test_support::TestStore;
 use serde_json::{json, Value};
 
 async fn background_wait_recovers_without_notification(closed: bool) {
-    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    let gate = std::sync::Arc::new(nuclei::sync::Semaphore::new(0));
     let (db, hook, session_id, request_id) = setup_hook(
         if closed {
             "wait-closed-feed"
@@ -27,7 +27,7 @@ async fn background_wait_recovers_without_notification(closed: bool) {
         node_did: db.node_identity.did().to_owned(),
         requester_did: hook.active_requester_did().await,
     };
-    let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
+    let waiting = std::sync::Arc::new(nuclei::sync::Notify::new());
     let changes = SilentChanges {
         waiting: waiting.clone(),
         closed,
@@ -44,8 +44,8 @@ async fn background_wait_recovers_without_notification(closed: bool) {
         waiting.notified().await;
         gate.add_permits(1);
     };
-    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
-        tokio::join!(wait, complete)
+    let (result, ()) = nuclei::time::timeout(std::time::Duration::from_secs(15), async {
+        nuclei::join!(wait, complete)
     })
     .await
     .expect("durable completion must be observed before the caller's wait expires");
@@ -55,12 +55,12 @@ async fn background_wait_recovers_without_notification(closed: bool) {
     assert_eq!(result["error"], Value::Null);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_wait_recovers_after_a_lost_notification() {
     background_wait_recovers_without_notification(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_wait_recovers_after_the_change_feed_closes() {
     background_wait_recovers_without_notification(true).await;
 }
@@ -265,7 +265,7 @@ async fn create_foreground_tool_call(hook: &DefraSessionHook) {
     lifecycle.complete("foreground result").await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_background_tools_returns_running_bg_tools() {
     let (_db, hook, _session_id, _request_id) = setup_hook(
         "r4c-list-bg-running",
@@ -294,7 +294,7 @@ async fn list_background_tools_returns_running_bg_tools() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_background_tools_reports_running_live_output_bytes() {
     let tempdir = tempfile::tempdir().expect("tempdir");
     let tools = gents_tools::native::ToolSet::builder()
@@ -417,7 +417,7 @@ async fn list_background_tools_reports_running_live_output_bytes() {
     // Release the gate: the child observes the file, prints "done", and
     // completes. Its exit status is asserted via wait_process; no byte
     // count is asserted for the terminal state.
-    tokio::fs::remove_file(&hold_path)
+    nuclei::fs::remove_file(&hold_path)
         .await
         .expect("remove hold file");
 
@@ -452,7 +452,7 @@ async fn list_background_tools_reports_running_live_output_bytes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_background_tools_rejects_sibling_requests() {
     let db = TestStore::start(
         "r4c-list-bg-sibling",
@@ -496,7 +496,7 @@ async fn setup_hook_on_db(
     (hook, session_id.to_string(), request_id.to_string())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_background_tools_excludes_foreground_calls() {
     let (_db, hook, _session_id, _request_id) = setup_hook(
         "r4c-list-bg-foreground",
@@ -512,7 +512,7 @@ async fn list_background_tools_excludes_foreground_calls() {
     assert_eq!(entries[0]["tool_name"].as_str(), Some("slow_tool"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_background_tools_status_filter() {
     let (_db, hook, _session_id, _request_id) = setup_hook(
         "r4c-list-bg-status",
@@ -544,7 +544,7 @@ async fn list_background_tools_status_filter() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_background_tools_limit_truncates() {
     let (_db, hook, _session_id, _request_id) = setup_hook(
         "r4c-list-bg-limit",
@@ -560,7 +560,7 @@ async fn list_background_tools_limit_truncates() {
     assert_eq!(result["truncated"].as_bool(), Some(true));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn list_background_tools_keeps_one_accepted_parent_control_row() {
     let (_db, hook, session_id, _request_id) = setup_hook(
         "r4c-list-bg-no-row",
@@ -577,7 +577,7 @@ async fn list_background_tools_keeps_one_accepted_parent_control_row() {
     assert_accepted_control_rows(&hook, "process", 2).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn selected_agent_reads_private_background_call_but_other_agent_cannot() {
     let (db, hook, session_id, _) = setup_hook(
         "r4c-private-agent-control",
