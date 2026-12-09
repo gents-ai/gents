@@ -38,7 +38,21 @@ pub(crate) async fn recover_locked(
     );
 
     let (config, _) = super::vera_config(data, key, Open::Serve, false, node)?;
-    let session = defra_node::EmbeddedVeraRecovery::open(&config).await?;
+    let pending = matches!(record.pending, Some(role::PendingSwitch::Active));
+    let session = match defra_node::EmbeddedVeraRecovery::open(&config).await {
+        Err(defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(error)))
+            if pending
+                && matches!(
+                    error.term_refusal(),
+                    Some(vera_embedded::TermRefusal::NotCertified)
+                ) =>
+        {
+            switch::run_blocking_record(data, role::abandon).await?;
+            let (config, _) = super::vera_config(data, key, Open::Serve, false, node)?;
+            defra_node::EmbeddedVeraRecovery::open(&config).await?
+        }
+        result => result?,
+    };
     let result = recover(data, session.host(), signer, account, paths, expected).await;
     let closed = session.close().await;
     let receipt = result?;
@@ -54,6 +68,17 @@ async fn recover(
     paths: &DesktopPaths,
     expected: &RecoveryExpectation,
 ) -> Result<AccountRecoveryReceipt> {
+    if host.is_active().await {
+        let installed = host
+            .term_certificate()
+            .await?
+            .context("the recovery certificate was not installed")?;
+        let proposal = AccountRecoveryProposal(installed.change);
+        verify_proposal(&proposal, &hex::encode(host.genesis_id()), None, expected)?;
+        journal_recovery_proposal(paths, account, &proposal).await?;
+        return finish(data, proposal, switch::holder_of(&installed)).await;
+    }
+
     let change = host.takeover_change().await?;
     let proposal = AccountRecoveryProposal(change);
     verify_proposal(&proposal, &hex::encode(host.genesis_id()), None, expected)?;
@@ -81,6 +106,14 @@ async fn recover(
         host.is_active().await && installed.change == change,
         "the recovered host does not confirm the approved term"
     );
+    finish(data, proposal, holder).await
+}
+
+async fn finish(
+    data: &Path,
+    proposal: AccountRecoveryProposal,
+    holder: String,
+) -> Result<AccountRecoveryReceipt> {
     switch::run_blocking_record(data, move |data| {
         role::finish_with_holder(data, SharedDevice::Active, Some(&holder))
     })
