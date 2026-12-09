@@ -78,7 +78,10 @@ impl Tool {
         let right = self.right(opener);
         let gap = if right.is_empty() { 0 } else { 2 };
         let room = width.saturating_sub(cells(&head) + gap + cells(&right));
-        let subject = clip(&self.subject, room);
+        let subject = match self.verb.as_str() {
+            "read" | "edit" | "write" => shorten_path(&self.subject, room),
+            _ => clip(&self.subject, room),
+        };
         let left = format!("{head}{subject}");
         let pad = match right.is_empty() {
             true => 0,
@@ -756,7 +759,27 @@ pub fn elapsed(spent: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::shorten_path;
+    use super::{shorten_path, Tool, ToolState};
+
+    #[test]
+    fn tool_rows_shorten_paths_in_the_middle_and_clip_commands() {
+        let tool = |verb: &str, subject: &str| Tool {
+            verb: verb.to_string(),
+            subject: subject.to_string(),
+            state: ToolState::Done,
+            since: None,
+            reason: None,
+        };
+        let path = "crates/gents-cli/src/cli/args.rs";
+        assert_eq!(
+            tool("read", path).row(None, 30).0,
+            "✓ read  crates/…/cli/args.rs"
+        );
+        let wide = "docs/設計/メモ/args.rs";
+        assert_eq!(tool("edit", wide).row(None, 24).0, "✓ edit  docs/…/args.rs");
+        let command = "cargo test -p gents-cli --lib";
+        assert_eq!(tool("run", command).row(None, 20).0, "✓ run   cargo test …");
+    }
 
     #[test]
     fn paths_shorten_in_the_middle() {

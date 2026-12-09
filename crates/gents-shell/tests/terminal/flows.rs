@@ -51,7 +51,7 @@ fn clicks_reach_the_app() {
     s.wait_for_all(&[
         "Reviewer    auth",
         "Engineer    inbox",
-        "1 allow   esc dismiss",
+        "1 allow   esc back",
     ]);
     click(&s, 28, 40);
     s.wait_for_all(&[
@@ -193,7 +193,7 @@ fn vim_flow() {
     wait_sessions_focused(&s);
     s.send("\r");
     s.wait_gone("New session  with Engineer");
-    s.wait_for_all(&["Group the sign-in commands", "1 allow   esc dismiss"]);
+    s.wait_for_all(&["Group the sign-in commands", "1 allow   esc back"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 

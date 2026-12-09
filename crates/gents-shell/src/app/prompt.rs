@@ -76,11 +76,18 @@ fn runs(line: &ChatLine) -> bool {
 }
 
 /// The last line of the newest reasoning since your last message: a note of the agent's own, not
-/// a tool's or its output.
+/// a tool's, its output or a host notice. A line with an item is reasoning when its id ends
+/// `/reasoning`.
 fn reasoning(tab: &Tab) -> Option<&str> {
     let after = tab.lines.iter().rposition(|line| line.tone == Tone::You);
     let lines = tab.lines[after.map_or(0, |at| at + 1)..].iter().rev();
+    let own = |line: &&ChatLine| {
+        line.item
+            .as_deref()
+            .is_none_or(|id| id.ends_with("/reasoning"))
+    };
     let notes = lines.filter(|line| line.tone == Tone::Label && line.tool.is_none());
+    let notes = notes.filter(own);
     let notes = notes.filter(|line| line.under.is_none());
     notes
         .flat_map(|line| line.text.lines().rev())
@@ -420,7 +427,7 @@ impl App {
         if self.item_has_keys() {
             return self.close_item();
         }
-        if self.answered().is_some_and(|prompt| prompt.dismissable) {
+        if self.answered().is_some_and(Prompt::esc_dismisses) {
             self.dismiss();
         }
         self.focus_pane(Pane::Agent);

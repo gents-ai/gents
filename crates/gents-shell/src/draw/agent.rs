@@ -1353,6 +1353,28 @@ mod tests {
     }
 
     #[test]
+    fn a_host_notice_is_not_the_thinking_reasoning() {
+        let item = |text: &str, id: &str| ChatLine {
+            item: Some(id.to_string()),
+            ..line(text, Tone::Label)
+        };
+        let mut app = turn_of(
+            Regular,
+            vec![
+                line("Fix the parser.", Tone::You),
+                item("reading the parser", "m1/reasoning"),
+                item("  ✗ failed cargo test", "m2"),
+                item("✓ compacted the conversation", "key"),
+            ],
+        );
+        app.tabs[0].following = true;
+        let s = screen(&app);
+        assert!(find(&s, "Thinking").is_some());
+        let under = &s[usize::from(find(&s, "Thinking").unwrap().0) + 1];
+        assert!(under.contains("reading the parser"), "{under}");
+    }
+
+    #[test]
     fn agent_rows_show_each_state() {
         let row = |name: &str, status: &str, state| Running {
             name: name.to_string(),

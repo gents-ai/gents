@@ -432,6 +432,7 @@ mod tests {
     use crate::app::transcript::{ChatLine, Tab};
     use crate::app::{App, Pane};
     use crate::commands::Effect;
+    use crate::draw::theme;
     use crate::keys::KeySet::Vim;
     use crate::sample::{RowAction, Scope, Tone, View};
     use crate::source::{Change, ChangeKind, Connection, Intent, Update};
@@ -644,6 +645,27 @@ mod tests {
         assert_eq!(app.tabs, before);
         click_text(&mut app, "A f09.rs");
         assert_eq!(app.diff, Some(9));
+    }
+
+    #[test]
+    fn added_and_removed_diff_lines_are_tinted_across_the_row() {
+        let (mut app, _intents) = opened(vec![edit("t1", "a.rs", ChangeKind::Update, EDIT)]);
+        app.diff = Some(0);
+        app.tabs[app.active].sidebar = true;
+        app.view = View::Diff;
+        let shown = screen(&app);
+        let buf = crate::testing::buffer(&app);
+        let tinted = |text: &str| {
+            let (y, x) = find(&shown, text).expect(text);
+            (buf[(x, y)].bg, buf[(x + 20, y)].bg)
+        };
+        assert_eq!(
+            tinted("+b"),
+            (theme::ADD_BG, theme::ADD_BG),
+            "across the row"
+        );
+        assert_eq!(tinted("-a"), (theme::DEL_BG, theme::DEL_BG));
+        assert_ne!(tinted("@@ -1").0, theme::ADD_BG);
     }
 
     #[test]

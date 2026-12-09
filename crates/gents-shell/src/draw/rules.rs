@@ -370,7 +370,7 @@ fn waiting_on(mut app: App) -> App {
             agent: "Engineer".to_string(),
             child: None,
         }),
-        ..entry("w", "ask")
+        ..entry("w", "gate")
     });
     app
 }

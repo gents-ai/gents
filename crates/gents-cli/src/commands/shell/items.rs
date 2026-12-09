@@ -788,7 +788,7 @@ pub(super) fn live(next: u32, reasoning: &str, reply: &str) -> Vec<ChatLine> {
 
 const DONE: (char, Tone) = ('✓', Tone::Label);
 /// Failed, timed out or cancelled.
-const FAILED: (char, Tone) = ('✗', Tone::Warn);
+const FAILED: (char, Tone) = ('✗', Tone::Del);
 
 fn shown_line(text: String, tone: Tone, item: String) -> ChatLine {
     ChatLine {
@@ -1609,7 +1609,7 @@ mod tests {
 
     #[test]
     fn a_background_completion_names_how_it_ended() {
-        use Tone::{Label, Warn, You};
+        use Tone::{Del, Label, You};
         let cargo = || json!({ "command": "cargo", "args": ["test", "-p", "gents"] });
         for (status, reason, state, expected) in [
             (
@@ -1637,7 +1637,7 @@ mod tests {
             let read = page.read(&[], &Edits::new());
             assert_eq!(
                 read.lines[1],
-                line(expected, Warn, "m1"),
+                line(expected, Del, "m1"),
                 "{status} {reason:?}"
             );
         }

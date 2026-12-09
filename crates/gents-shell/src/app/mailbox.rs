@@ -27,14 +27,8 @@ impl App {
     /// choosing or typing, `·` the rest.
     pub fn mailbox_rows(&self) -> Vec<SidebarRow> {
         let row = |(index, entry): (usize, &MailboxEntry)| {
-            let prompt = &entry.prompt;
-            let asks = matches!(prompt.answer, Answer::Reply | Answer::Choose { .. });
-            let mark = if prompt.kind == "gate" || asks {
-                '!'
-            } else {
-                '·'
-            };
-            let text = format!(" {mark} {}", prompt.title);
+            let mark = if entry.needs_you() { '!' } else { '·' };
+            let text = format!(" {mark} {}", entry.prompt.title);
             item(text, Tone::Plain, RowAction::ShowItem(index))
         };
         self.mailbox.iter().enumerate().map(row).collect()

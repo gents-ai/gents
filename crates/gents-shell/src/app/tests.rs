@@ -3251,10 +3251,10 @@ fn a_lost_source_keeps_the_draft_and_says_why() {
 
 #[test]
 fn the_sample_prompt_takes_its_keys() {
-    for (key, notice) in [
-        ("1", Some("acknowledged")),
-        ("enter", Some("acknowledged")),
-        ("esc", None),
+    for (key, notice, gone) in [
+        ("1", Some("acknowledged"), true),
+        ("enter", Some("acknowledged"), true),
+        ("esc", None, false),
     ] {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         enter_on_session(&mut app, "flaky");
@@ -3263,7 +3263,8 @@ fn the_sample_prompt_takes_its_keys() {
         assert!(find(&screen(&app), "Allow Reviewer").is_some());
         press(&mut app, key);
         assert_eq!(app.notice.as_deref(), notice, "{key}");
-        assert_eq!(find(&screen(&app), "Allow Reviewer"), None, "{key}");
+        let shown = find(&screen(&app), "Allow Reviewer").is_some();
+        assert_eq!(shown, !gone, "{key}");
     }
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     enter_on_session(&mut app, "flaky");
@@ -3637,7 +3638,7 @@ fn esc_leaves_the_panel_dismissing_what_may_be_dismissed() {
     for (set, back) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
         let (mut app, intended) = crate::testing::connected(set, 132, 36);
         app.tabs[0].session = Some("s1".to_string());
-        prompted(&mut app, gate());
+        prompted(&mut app, crate::testing::entry("g1", "ask").prompt);
         press(&mut app, back);
         let dismissed = Intent::Dismiss {
             item: "g1".to_string(),
@@ -3647,7 +3648,7 @@ fn esc_leaves_the_panel_dismissing_what_may_be_dismissed() {
 
         let must = crate::source::Prompt {
             dismissable: false,
-            ..gate()
+            ..crate::testing::entry("g1", "ask").prompt
         };
         app.apply(Update::Prompts {
             session: "s1".to_string(),
@@ -3657,6 +3658,22 @@ fn esc_leaves_the_panel_dismissing_what_may_be_dismissed() {
         press(&mut app, back);
         assert!(sent(&intended).is_empty(), "{set:?}");
         assert_eq!((app.focus, app.notice.as_deref()), (Pane::Agent, None));
+    }
+}
+
+#[test]
+fn esc_on_a_gate_leaves_the_panel_and_sends_nothing() {
+    for (set, back) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
+        let (mut app, intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        prompted(&mut app, gate());
+        assert_eq!(app.focus, Pane::Panel, "{set:?}");
+        let row = status_row(&app);
+        assert!(row.contains(&format!("{back} back")), "{set:?}: {row}");
+        assert!(!row.contains("dismiss"), "{set:?}: {row}");
+        press(&mut app, back);
+        assert!(sent(&intended).is_empty(), "{set:?}");
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
     }
 }
 
@@ -3700,6 +3717,7 @@ fn a_digit_picks_that_option() {
 fn regular_search_steps_with_enter_and_shift_enter() {
     let mut app = App::new(Regular, 132, 36);
     app.tabs[0].lines = numbered(40);
+    let before = app.tabs[0].scroll;
     press(&mut app, "ctrl-f");
     type_text(&mut app, "message 3");
     let current = |app: &App| app.search.as_ref().map(|search| search.current);
@@ -3708,10 +3726,11 @@ fn regular_search_steps_with_enter_and_shift_enter() {
     assert_eq!(current(&app), Some(1));
     press(&mut app, "shift-enter");
     assert_eq!(current(&app), Some(0));
-    let kept = app.tabs[0].scroll;
-    press(&mut app, "shift-enter esc");
+    let on_match = app.tabs[0].scroll;
+    assert_ne!(on_match, before, "the match is scrolled to");
+    press(&mut app, "esc");
     assert_eq!(app.search, None);
-    assert_ne!(app.tabs[0].scroll, kept, "esc closes on the match");
+    assert_eq!(app.tabs[0].scroll, on_match, "esc closes on the match");
 }
 
 #[test]
@@ -3801,7 +3820,7 @@ fn the_status_row_names_a_panels_keys() {
     let (mut app, _intended) = crate::testing::connected(Emacs, 132, 36);
     app.tabs[0].session = Some("s1".to_string());
     prompted(&mut app, gate());
-    assert!(status_row(&app).starts_with("1 allow   ctrl-g dismiss"));
+    assert!(status_row(&app).starts_with("1 allow   ctrl-g back"));
     let ask = crate::testing::entry("a1", "ask").prompt;
     prompted(&mut app, ask);
     assert!(status_row(&app).starts_with("1 ok   ctrl-g dismiss"));
@@ -3953,13 +3972,13 @@ fn the_mailbox_list_opens_a_session_and_esc_leaves_it() {
             Vim,
             "g m",
             "esc",
-            "NORMAL   j k move   enter answer   o open session   esc back",
+            "NORMAL   j/k move   enter answer   o open session   esc back",
         ),
         (
             Emacs,
             "ctrl-x m",
             "ctrl-g",
-            "ctrl-n/p move   enter answer   o open session   ctrl-g back",
+            "ctrl-n/ctrl-p move   enter answer   o open session   ctrl-g back",
         ),
     ] {
         let entries = vec![
@@ -4319,4 +4338,50 @@ fn the_tab_hint_goes_once_the_box_has_text() {
         type_text(&mut app, "a");
         assert!(!status_row(&app).contains("tab agent"), "{set:?}");
     }
+}
+
+fn waiting_session(entry: MailboxEntry) -> App {
+    let mut app = with_sample_session(App::new(Regular, 109, 36));
+    app.mailbox.push(MailboxEntry {
+        opens: Some(crate::source::ItemSession {
+            root: "pack registry login".to_string(),
+            agent: "Engineer".to_string(),
+            child: None,
+        }),
+        ..entry
+    });
+    app
+}
+
+#[test]
+fn a_finished_item_leaves_its_session_unmarked_and_a_question_marks_it() {
+    let app = waiting_session(crate::testing::entry("f", "finished"));
+    assert!(app.needing_you().is_empty());
+    assert!(!app
+        .session_rows()
+        .iter()
+        .any(|row| row.text.starts_with(" !")));
+    assert!(!screen(&app)[1].contains("needs you"));
+
+    let mut asks = crate::testing::entry("q", "ask");
+    asks.prompt.answer = crate::source::Answer::Reply;
+    let app = waiting_session(asks);
+    assert_eq!(app.needing_you(), ["pack registry login"]);
+    assert!(app
+        .session_rows()
+        .iter()
+        .any(|row| row.text == " ! pack registry login"));
+}
+
+#[test]
+fn the_mailbox_list_as_a_layer_shows_the_docked_lists_hints() {
+    let entries = vec![crate::testing::entry("i1", "ask")];
+    let (mut app, _intended) = crate::testing::with_mailbox(Regular, (80, 24), entries);
+    press(&mut app, "ctrl-y");
+    assert_eq!(kinds(&app), [LayerKind::Sessions]);
+    let row = status_row(&app);
+    assert!(
+        row.starts_with("up/down move   enter answer   o open session   esc back"),
+        "{row}"
+    );
 }

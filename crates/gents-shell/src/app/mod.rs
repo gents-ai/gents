@@ -755,6 +755,7 @@ impl App {
     pub fn session_rows(&self) -> Vec<SidebarRow> {
         let open = self.tabs[self.active].session.as_deref();
         let waiting: Vec<&str> = (self.mailbox.iter())
+            .filter(|entry| entry.needs_you())
             .filter_map(|entry| entry.opens.as_ref().map(|opens| opens.root.as_str()))
             .collect();
         session_rows(&self.sessions, open, &waiting)
@@ -762,9 +763,22 @@ impl App {
 
     /// The names of the sessions the sessions list marks `!`, in its order.
     pub(crate) fn needing_you(&self) -> Vec<String> {
-        let rows = self.session_rows().into_iter();
-        let marked = rows.filter(|row| row.text.starts_with(" !"));
-        marked.map(|row| row.name.into_owned()).collect()
+        let open = self.tabs[self.active].session.as_deref();
+        let marked = self
+            .session_rows()
+            .into_iter()
+            .filter_map(|row| match row.action {
+                RowAction::OpenSession(index) => self.sessions.get(index),
+                _ => None,
+            });
+        let waiting = marked.filter(|session| {
+            let id = session.id.as_str();
+            open != Some(id)
+                && (self.mailbox.iter()).any(|entry| {
+                    entry.needs_you() && entry.opens.as_ref().is_some_and(|opens| opens.root == id)
+                })
+        });
+        waiting.map(|session| session.name.clone()).collect()
     }
 
     pub fn wanted(&self) -> Wanted {

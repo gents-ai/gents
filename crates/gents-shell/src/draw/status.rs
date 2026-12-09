@@ -100,10 +100,10 @@ fn panel_hints(app: &App) -> Vec<Hint> {
             }
         }
         None if app.focus == Pane::Panel => {
-            let esc = if prompt.dismissable {
-                "dismiss"
-            } else {
-                "close"
+            let esc = match (prompt.esc_dismisses(), prompt.dismissable) {
+                (true, _) => "dismiss",
+                (false, true) => "back",
+                (false, false) => "close",
             };
             hints.push(("esc", esc));
             return hints;
@@ -132,8 +132,8 @@ fn hints(app: &App) -> Vec<Hint> {
         Some(top) if top.only == Some(Group::Sessions) => {
             return vec![("", "type to filter sessions")];
         }
-        Some(top) => return layer_hints(top.kind, set),
-        None => {}
+        Some(top) if app.listed_entry().is_none() => return layer_hints(top.kind, set),
+        _ => {}
     }
     if let Some(search) = &app.search {
         return match (set, search.committed) {
@@ -165,12 +165,7 @@ fn hints(app: &App) -> Vec<Hint> {
         return panel_hints(app);
     }
     if let Some(entry) = app.listed_entry() {
-        let moves = match set {
-            KeySet::Regular => "up/down",
-            KeySet::Vim => "j k",
-            KeySet::Emacs => "ctrl-n/p",
-        };
-        let mut hints = vec![(moves, "move"), ("enter", "answer")];
+        let mut hints = vec![(moves(set), "move"), ("enter", "answer")];
         if entry.opens.is_some() {
             hints.push(("o", "open session"));
         }

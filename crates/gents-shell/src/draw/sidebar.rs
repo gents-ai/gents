@@ -104,7 +104,23 @@ fn draw_diff(app: &App, area: Rect, file: usize, buf: &mut Buffer) {
     let rows = app.diff_rows(file);
     let first = first_diff_row(app.diff_scroll, rows.len(), area.height);
     for ((text, tone), y) in rows[first..].iter().zip(area.top()..area.bottom()) {
-        let style = theme::tone(*tone);
+        let mut style = theme::tone(*tone);
+        let tint = match tone {
+            Tone::Add => Some(theme::ADD_BG),
+            Tone::Del => Some(theme::DEL_BG),
+            _ => None,
+        };
+        if let Some(tint) = tint {
+            style = style.bg(tint);
+            buf.set_style(
+                Rect {
+                    y,
+                    height: 1,
+                    ..area
+                },
+                style,
+            );
+        }
         buf.set_stringn(area.x, y, text, usize::from(area.width), style);
     }
 }

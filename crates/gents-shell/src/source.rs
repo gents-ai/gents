@@ -694,6 +694,14 @@ pub struct Prompt {
     pub dismissable: bool,
 }
 
+impl Prompt {
+    /// Esc on its focused panel dismisses it. A gate's esc only leaves the panel: dismissing is
+    /// what its `allow` does.
+    pub fn esc_dismisses(&self) -> bool {
+        self.dismissable && self.kind != "gate"
+    }
+}
+
 /// A mailbox item as the list shows it. `prompt.item` is its doc id and `agent` the id of the
 /// agent it was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -704,6 +712,14 @@ pub struct MailboxEntry {
     /// When it was asked, local time: `10:42` today, `yest` yesterday, else `Dec 3`.
     pub when: String,
     pub opens: Option<ItemSession>,
+}
+
+impl MailboxEntry {
+    /// A gate, or an item answered by choosing or typing.
+    pub fn needs_you(&self) -> bool {
+        let asks = matches!(self.prompt.answer, Answer::Reply | Answer::Choose { .. });
+        self.prompt.kind == "gate" || asks
+    }
 }
 
 /// Where an item's session opens: the root session's tab, on that session's agent, and for a
