@@ -183,6 +183,7 @@ async fn config_task_run_matches_lean_manual_dispatch_contract() -> Result<()> {
                     node_did
                     agent_did
                     content
+                    input
                     lifecycle_state
                     execution_origin
                     caused_by_trigger_id
@@ -203,6 +204,11 @@ async fn config_task_run_matches_lean_manual_dispatch_contract() -> Result<()> {
             Some(agent_did.as_str())
         );
         assert_eq!(row.get("content").and_then(Value::as_str), Some("hi Amy"));
+        assert_eq!(
+            row.pointer("/input/initial_title"),
+            Some(&serde_json::json!({"text": "Greet", "source": "placeholder"})),
+            "a manual task run starts with the task's display name as a placeholder: {row}"
+        );
         let persisted_lifecycle_state = row.get("lifecycle_state").and_then(Value::as_str);
         assert!(
         matches!(
