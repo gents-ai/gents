@@ -28,7 +28,6 @@ impl TransportReplica {
     pub(crate) fn reader_manager(&self) -> Subject {
         Subject::entity_set(&self.0.resource, &self.0.object, &self.0.relation)
     }
-
 }
 
 #[async_trait::async_trait]
@@ -214,9 +213,8 @@ mod tests {
         let gate = TransportGate::default();
         let rules = gate.registration();
 
-        let closed = |gate: &TransportGate| {
-            gate.admitted().is_none() && gate.reader_manager().is_none()
-        };
+        let closed =
+            |gate: &TransportGate| gate.admitted().is_none() && gate.reader_manager().is_none();
         assert!(closed(&gate));
         for collection in &collections {
             for actor in [&account, &foreign] {

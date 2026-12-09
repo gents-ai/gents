@@ -87,10 +87,7 @@ async fn a_backup_owing_requests_starts_closed_and_opens_once_they_clear() -> an
     owing.store(false, Ordering::Release);
     tokio::time::timeout(SETTLE_CEILING, check.settle(&home.node)).await??;
     assert!(check.passed());
-    assert_eq!(
-        node_publication(&home.node).await?,
-        Publication::Proceeds
-    );
+    assert_eq!(node_publication(&home.node).await?, Publication::Proceeds);
     let network = gents_p2p::p2p_reconcile::ensure_enrollment_network(
         &home.node,
         home.home.node.as_ref(),

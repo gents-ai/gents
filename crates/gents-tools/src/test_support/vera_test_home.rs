@@ -68,7 +68,14 @@ pub async fn serve_with_owner_staged(
     home: &Home,
     document_acp: DocumentAcp,
 ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
-    serve_with(home, document_acp, Some(OwnerStagedRoute::new()), None, None).await
+    serve_with(
+        home,
+        document_acp,
+        Some(OwnerStagedRoute::new()),
+        None,
+        None,
+    )
+    .await
 }
 
 async fn serve_with(
