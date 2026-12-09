@@ -225,6 +225,10 @@ pub struct DefraSessionHook {
     steering_input_source: Option<Arc<SteeringInputSource>>,
     inference_observation:
         Option<std::sync::Weak<gents_inference::inference_observation::InferenceObservationGuard>>,
+    /// The worker permit of the request this hook serves. A request that only
+    /// waits on a tool call gives its worker back for the wait, so an Agent
+    /// with fewer workers than sessions still starts every request.
+    request_worker: Option<Arc<dyn gents_loop::session_hook::RequestWorker>>,
 }
 
 struct SteeringInputSource {
@@ -290,6 +294,16 @@ impl DefraSessionHook {
         observation: Option<Arc<gents_inference::inference_observation::InferenceObservationGuard>>,
     ) -> Self {
         self.inference_observation = observation.as_ref().map(Arc::downgrade);
+        self
+    }
+
+    /// Gives the hook the worker permit of the request it serves, so a
+    /// foreground wait can lend that worker back.
+    pub fn with_request_worker(
+        mut self,
+        worker: Option<Arc<dyn gents_loop::session_hook::RequestWorker>>,
+    ) -> Self {
+        self.request_worker = worker;
         self
     }
 
@@ -457,6 +471,7 @@ impl DefraSessionHook {
             output_obligation_gate: None,
             steering_input_source: None,
             inference_observation: None,
+            request_worker: None,
         }
     }
 
@@ -534,6 +549,7 @@ impl DefraSessionHook {
             output_obligation_gate: None,
             steering_input_source: None,
             inference_observation: None,
+            request_worker: None,
         })
     }
 
@@ -1118,8 +1134,16 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
             .as_ref()
             .and_then(std::sync::Weak::upgrade)
             .map(|owner| owner.begin_tool(internal_id));
-        self.run_backgroundable_foreground(name, internal_id, call, context)
-            .await
+        // The request only waits while the tool runs, so it lends its worker
+        // back for the wait and takes one before its next work. A hook with no
+        // worker handle (a request admitted without a permit) runs as before.
+        let work: gents_loop::session_hook::WorkerlessForeground<'_> = Box::pin(
+            self.run_backgroundable_foreground(name, internal_id, call, context),
+        );
+        match self.request_worker.clone() {
+            Some(worker) => worker.released_while(work).await,
+            None => work.await,
+        }
     }
 
     async fn admit_tool_effect(

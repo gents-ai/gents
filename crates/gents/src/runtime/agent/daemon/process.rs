@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use self::finish::OwnedWorkEnd;
-use super::owned_work::OwnedWorkOutcome;
+use super::owned_work::{OwnedWorkOutcome, OwnedWorkScope};
 use super::terminal::request_failure_reason;
 use super::{
     permits_natural_finish, request, verify_request_at_claim_boundary, AgentDaemon,
@@ -234,6 +234,11 @@ where
             ),
         );
 
+        // The lease the request releases around its waits, once the claim has
+        // bound it. Taken before the task-hook closure so the closure only
+        // borrows it.
+        let worker_lease = capacity.as_ref().and_then(|guard| guard.lease()).cloned();
+
         let mut owned_work = None;
         let run = gents_tools::task_hooks::run_task_hooks_with_before(
             &hooks,
@@ -256,9 +261,12 @@ where
                     &mut lifecycle,
                     &stream_writer,
                     &request,
-                    shutdown,
-                    interrupt_rx,
-                    hook_record.as_ref(),
+                    OwnedWorkScope {
+                        shutdown,
+                        interrupt_rx,
+                        hook_record: hook_record.as_ref(),
+                        worker: worker_lease.as_ref(),
+                    },
                 ))
                 .await;
                 let observation = outcome.observation();

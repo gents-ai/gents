@@ -7,6 +7,29 @@ use crate::tool_call_lifecycle::ToolOutcome;
 use crate::{HookAction, ToolCallHookAction, ToolResultHookAction};
 
 pub type NativeCleanupCheck = std::sync::Arc<dyn Fn(Option<&ToolOutcome>) -> bool + Send + Sync>;
+
+/// One wait's worth of foreground work: a tool call, or whatever else the
+/// request only sits through. Boxed rather than generic so a hook can carry a
+/// worker owner that the loop and the tool layer do not name (Lean
+/// `WorkerCapacity.wait`/`wake`).
+pub type WorkerlessForeground<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = ForegroundResult> + Send + 'a>>;
+
+/// The worker permit of the request the hook serves. A request holds a worker
+/// only while it does active work: it gives the worker back for a wait and
+/// takes one back, first wait ended first, before its next work. The runtime
+/// owns the permit; the loop and the tool layer only hand futures through
+/// this, so the release has one owner and no scattered drops.
+pub trait RequestWorker: Send + Sync {
+    /// Runs `work` without holding this request's worker. Takes the handle by
+    /// value so the returned future owns it and stays `'static`-agnostic to
+    /// the caller's borrow.
+    fn released_while<'a>(
+        self: std::sync::Arc<Self>,
+        work: WorkerlessForeground<'a>,
+    ) -> WorkerlessForeground<'a>;
+}
+
 /// Runs a foreground tool call under the envelope its hook gives it: the hook's
 /// cancellation encloses the call, which re-enters its admitted request scope.
 pub type ForegroundCall = Box<
