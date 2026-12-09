@@ -11,7 +11,7 @@ checksum = "fe438c63458706e03479442743baae6c88256498e6431708f6dfc520a26515d3"
 [[package]]
 name = "acp"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "datastore",
@@ -385,7 +385,7 @@ dependencies = [
  "ureq",
  "wasmparser 0.260.0",
  "wasmtime 49.0.4",
- "webpki-roots 1.0.10",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -447,7 +447,7 @@ dependencies = [
  "libc",
  "log",
  "miow",
- "parking_lot 0.12.5",
+ "parking_lot",
  "piper",
  "polling",
  "regex-automata",
@@ -1108,12 +1108,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "as-any"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0f477b951e452a0b6b4a10b53ccd569042d1d01729b519e02074a9c0958a063"
-
-[[package]]
 name = "ascii"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1450,6 +1444,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "audio-codec-algorithms"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1254ebf6529f3763c491acfb5ab6e960809e3c75a38584cc664f8c5667fb7107"
+
+[[package]]
+name = "audioadapter"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1292ef9edf681b7426ed089004b021a42896492f58bd0c909ad44e5faec9ac4"
+
+[[package]]
+name = "audioadapter-buffers"
+version = "5.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46289a81a3bfa26d0f8b2415f8ca9decde9a66308a150568af5c102381b3c8ce"
+dependencies = [
+ "audioadapter",
+ "audioadapter-sample",
+ "num-traits",
+]
+
+[[package]]
+name = "audioadapter-sample"
+version = "5.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5258faecf4edbe35ec483bda9b1f7438e6b391891819269c6b5461aeaa0e8d7d"
+dependencies = [
+ "audio-codec-algorithms",
+ "num-traits",
+]
+
+[[package]]
 name = "auto_impl"
 version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1468,9 +1495,9 @@ checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
 
 [[package]]
 name = "aws-lc-rs"
-version = "1.19.0"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53"
+checksum = "faac5829c2b74c28f830747e7818ccfb684261b5f48a1118b1e2a13d36dfab13"
 dependencies = [
  "aws-lc-sys",
  "untrusted 0.7.1",
@@ -1479,9 +1506,9 @@ dependencies = [
 
 [[package]]
 name = "aws-lc-sys"
-version = "0.47.0"
+version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52"
+checksum = "f1622d8446a2d4b2ce0c7eefc73dd43a99779028d5ee5c2dd8073a658ba8a2bc"
 dependencies = [
  "cc",
  "cmake",
@@ -1800,7 +1827,7 @@ dependencies = [
 [[package]]
 name = "blockstore"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2274,7 +2301,7 @@ dependencies = [
 [[package]]
 name = "chunk-split"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "hex",
  "rapidhash",
@@ -2452,21 +2479,23 @@ dependencies = [
 
 [[package]]
 name = "commonware-actor"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f293f6c8e7161e6fcbb8f9e3bc883ad7f419d82fd41db18b470fc38381f963"
 dependencies = [
  "cfg-if",
  "commonware-macros",
  "commonware-runtime",
  "crossbeam-queue",
  "futures-util",
- "parking_lot 0.13.0",
+ "parking_lot",
 ]
 
 [[package]]
 name = "commonware-broadcast"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "890308cc15040c5d8d13788e7592deee407b58c762efab7047778b4c94b07482"
 dependencies = [
  "commonware-actor",
  "commonware-codec",
@@ -2481,8 +2510,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-codec"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f547e38e69017302f6966acb4b7b9558bced6232ef977adceb05b5eb445f6086"
 dependencies = [
  "bytes",
  "cfg-if",
@@ -2490,14 +2520,14 @@ dependencies = [
  "commonware-macros",
  "paste",
  "rand_chacha 0.10.0",
- "ruint",
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "commonware-codec-macros"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "155fa68ec9e020b9fd233e5dec8158d7ffd827acab342001954e106094524490"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -2507,8 +2537,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-coding"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74bc77ec231a37a5314ca0a2b8dd98cba43d9e44ba0634dc6d7b2de7e3d18fcc"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -2522,8 +2553,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-consensus"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca8d109fab117ec237836aa956c9aba0950bf7eeefa5506c4aa4585e7fe235f5"
 dependencies = [
  "bytes",
  "cfg-if",
@@ -2532,7 +2564,6 @@ dependencies = [
  "commonware-codec",
  "commonware-coding",
  "commonware-cryptography",
- "commonware-cryptography-falcon",
  "commonware-formatting",
  "commonware-macros",
  "commonware-math",
@@ -2552,13 +2583,13 @@ dependencies = [
 
 [[package]]
 name = "commonware-cryptography"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7194e724937c096915bc5dd0c2cb93b3d454b08eeafc08bfc43478aebbaac8e"
 dependencies = [
  "ahash",
  "anyhow",
  "aws-lc-rs",
- "aws-lc-sys",
  "blake3",
  "blst",
  "bytes",
@@ -2579,7 +2610,6 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.4.3",
  "hashbrown 0.17.1",
- "ml-dsa",
  "num-rational",
  "num-traits",
  "once_cell",
@@ -2595,25 +2625,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "commonware-cryptography-falcon"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
-dependencies = [
- "bytes",
- "commonware-codec",
- "commonware-cryptography",
- "commonware-formatting",
- "commonware-macros",
- "commonware-math",
- "commonware-utils",
- "rand_core 0.10.1",
- "zeroize",
-]
-
-[[package]]
 name = "commonware-formatting"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76bc4db389a15178f935b4d2ef4d4d7c5ae9925631bd12c75e7c0f95e24f65d4"
 dependencies = [
  "commonware-macros",
  "const-hex",
@@ -2621,8 +2636,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-glue"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c420ed18263e14e930f744fa97b19864f72f028e0bdca648c1eeeea789177a7"
 dependencies = [
  "ahash",
  "bytes",
@@ -2648,8 +2664,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-macros"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7ee2a1a0f65788f7e00d025933e833959e2a6a7808f74d26029bb6715d51be9"
 dependencies = [
  "commonware-macros-impl",
  "tokio",
@@ -2657,8 +2674,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-macros-impl"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a67b8171d05c6c8dfd691b8ecb263550e820d904dd100369efeb59a3d78be138"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -2669,8 +2687,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-math"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d8da6e07e300513da4012631f52c187ee3ae227024524fd5acd6f27d3b8b7c9"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -2682,8 +2701,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-p2p"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f199ae499c6ccf5d5ca4b10441ec429c8a0b572b38edc9f8a6512d4ebaa7a9e"
 dependencies = [
  "commonware-actor",
  "commonware-codec",
@@ -2706,23 +2726,23 @@ dependencies = [
 
 [[package]]
 name = "commonware-parallel"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c450e759557e4df7496c2e75a489ccb84f71d24787fdf545a45ac59ba2a6d487"
 dependencies = [
  "cfg-if",
  "commonware-macros",
- "commonware-utils",
  "crossbeam-deque",
  "crossbeam-utils",
  "dashmap",
  "futures",
- "libc",
 ]
 
 [[package]]
 name = "commonware-resolver"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75072cf76ed4367bef58b57d4b4c0897b23c1ba09a2e46d6a375c90a853dfd4f"
 dependencies = [
  "ahash",
  "bytes",
@@ -2741,8 +2761,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-runtime"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d520c22dc2c94764ee836d12ea9ee4f68e5c0dfb78071f3c7ef5fdc5ddfd88d6"
 dependencies = [
  "ahash",
  "axum",
@@ -2761,11 +2782,12 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.4.3",
  "governor",
+ "io-uring",
  "libc",
  "once_cell",
- "opentelemetry 0.32.0",
- "opentelemetry-otlp 0.32.0",
- "opentelemetry_sdk 0.32.1",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
  "prometheus-client",
  "rand 0.10.3",
  "rand_core 0.10.1",
@@ -2773,14 +2795,15 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
- "tracing-opentelemetry 0.33.0",
+ "tracing-opentelemetry",
  "tracing-subscriber",
 ]
 
 [[package]]
 name = "commonware-runtime-macros"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e692d2cb0ecb998b308131e73da3cb003cceda5982917baff0e45e7dd012934"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -2790,10 +2813,12 @@ dependencies = [
 
 [[package]]
 name = "commonware-storage"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44106c2919f3cc25b91a07cb0c9238efbe3cd6ed09e9e95bef470b799495ca1d"
 dependencies = [
  "ahash",
+ "anyhow",
  "bytes",
  "cfg-if",
  "commonware-codec",
@@ -2813,8 +2838,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-stream"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01ffd0b84236cd32eee7e2636d83be573d092c1cfb0e78a6109f34b4b1da17ce"
 dependencies = [
  "commonware-codec",
  "commonware-cryptography",
@@ -2829,8 +2855,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-utils"
-version = "2026.11.0"
-source = "git+https://github.com/iverc/commonware-upstream?rev=1b679f7cbf615f94df64f95b596415aab03ac825#1b679f7cbf615f94df64f95b596415aab03ac825"
+version = "2026.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f120d56cb804ae358b30684b8b184940a098a43742ef87a3ebb00977f44dcf8a"
 dependencies = [
  "ahash",
  "bytes",
@@ -2847,7 +2874,7 @@ dependencies = [
  "num-integer",
  "num-rational",
  "num-traits",
- "parking_lot 0.13.0",
+ "parking_lot",
  "pin-project",
  "rand 0.10.3",
  "thiserror 2.0.18",
@@ -3506,7 +3533,7 @@ dependencies = [
 [[package]]
 name = "crdt"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "ciborium",
  "defra-core",
@@ -3612,7 +3639,7 @@ dependencies = [
  "derive_more 2.1.1",
  "document-features",
  "mio",
- "parking_lot 0.12.5",
+ "parking_lot",
  "rustix",
  "signal-hook 0.3.18",
  "signal-hook-mio",
@@ -3637,7 +3664,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "crypto"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "aes-gcm 0.11.1",
  "blst",
@@ -3647,6 +3674,7 @@ dependencies = [
  "hex",
  "hkdf 0.12.4",
  "hmac 0.12.1",
+ "hpke",
  "k256 0.14.0",
  "ml-dsa",
  "multibase",
@@ -3793,7 +3821,7 @@ dependencies = [
 [[package]]
 name = "cursor"
 version = "0.1.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -3971,9 +3999,9 @@ dependencies = [
  "cfg-if",
  "crossbeam-utils",
  "hashbrown 0.14.5",
- "lock_api 0.4.14",
+ "lock_api",
  "once_cell",
- "parking_lot_core 0.9.12",
+ "parking_lot_core",
 ]
 
 [[package]]
@@ -4005,13 +4033,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ab67060fc6b8ef687992d439ca0fa36e7ed17e9a0b16b25b601e8757df720de"
 dependencies = [
  "data-encoding",
- "syn 1.0.109",
+ "syn 2.0.119",
 ]
 
 [[package]]
 name = "datastore"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4025,9 +4053,10 @@ dependencies = [
 [[package]]
 name = "db"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
+ "async-stream",
  "async-trait",
  "base64 0.23.1",
  "blockstore",
@@ -4104,7 +4133,7 @@ dependencies = [
 [[package]]
 name = "defra-core"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4132,7 +4161,7 @@ dependencies = [
 [[package]]
 name = "defra-http"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "async-stream",
@@ -4178,7 +4207,7 @@ dependencies = [
 [[package]]
 name = "defra-node"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "async-trait",
@@ -4222,7 +4251,7 @@ dependencies = [
 [[package]]
 name = "defra-p2p-adapter"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "async-trait",
@@ -4268,7 +4297,7 @@ dependencies = [
 [[package]]
 name = "defra-pinc"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4286,6 +4315,7 @@ dependencies = [
  "nuclei",
  "p2p",
  "pinc",
+ "pinc-core",
  "rapidhash",
  "regolith",
  "serde",
@@ -4301,7 +4331,7 @@ dependencies = [
 [[package]]
 name = "defra-version"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "serde",
 ]
@@ -4602,7 +4632,7 @@ dependencies = [
 [[package]]
 name = "document"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4774,7 +4804,7 @@ dependencies = [
 [[package]]
 name = "edge"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-compat",
  "defra-core",
@@ -5035,7 +5065,7 @@ dependencies = [
 [[package]]
 name = "events"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -5119,7 +5149,7 @@ checksum = "74539685f6baa3c33251571272eac7939fc3b93dff97c30381d7a6267394e528"
 dependencies = [
  "fastant",
  "fastrace-macro",
- "parking_lot 0.12.5",
+ "parking_lot",
  "pin-project",
  "rand 0.10.3",
  "rtrb",
@@ -5435,9 +5465,9 @@ dependencies = [
 
 [[package]]
 name = "futures"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3"
+checksum = "8b147ee9d1f6d097cef9ce628cd2ee62288d963e16fb287bd9286455b241382d"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -5463,9 +5493,9 @@ dependencies = [
 
 [[package]]
 name = "futures-channel"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4"
+checksum = "07bbe89c50d7a535e539b8c17bc0b49bdb77747034daa8087407d655f3f7cc1d"
 dependencies = [
  "futures-core",
  "futures-sink",
@@ -5473,15 +5503,15 @@ dependencies = [
 
 [[package]]
 name = "futures-core"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
+checksum = "7e3450815272ef58cec6d564423f6e755e25379b217b0bc688e295ba24df6b1d"
 
 [[package]]
 name = "futures-executor"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "031b47cf1a3c6cc8bc2fc76cd437f521619387907d469316e7c0bc278f1f5432"
+checksum = "baf29c38818342a3b26b5b923639e7b1f4a61fc5e76102d4b1981c6dc7a7579d"
 dependencies = [
  "futures-core",
  "futures-task",
@@ -5490,9 +5520,9 @@ dependencies = [
 
 [[package]]
 name = "futures-io"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
+checksum = "cecba35d7ad927e23624b22ad55235f2239cfa44fd10428eecbeba6d6a717718"
 
 [[package]]
 name = "futures-lite"
@@ -5509,13 +5539,13 @@ dependencies = [
 
 [[package]]
 name = "futures-macro"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44"
+checksum = "e835b70203e41293343137df5c0664546da5745f82ec9b84d40be8336958447b"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5531,15 +5561,15 @@ dependencies = [
 
 [[package]]
 name = "futures-sink"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
+checksum = "c39754e157331b013978ec91992bde1ac089843443c49cbc7f46150b0fad0893"
 
 [[package]]
 name = "futures-task"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
+checksum = "037711b3d59c33004d3856fbdc83b99d4ff37a24768fa1be9ce3538a1cde4393"
 
 [[package]]
 name = "futures-timer"
@@ -5549,9 +5579,9 @@ checksum = "f288b0a4f20f9a56b5d1da57e2227c661b7b16168e2f72365f57b63326e29b24"
 
 [[package]]
 name = "futures-util"
-version = "0.3.34"
+version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
+checksum = "389ca41296e6190b48053de0321d02a77f32f8a5d2461dd38762c0593805c6d6"
 dependencies = [
  "futures-channel",
  "futures-core",
@@ -5766,8 +5796,7 @@ dependencies = [
  "rand 0.9.2",
  "rapidhash",
  "regex",
- "reqwest 0.12.28",
- "rig-core",
+ "reqwest 0.13.2",
  "schema",
  "security-framework",
  "serde",
@@ -5833,8 +5862,7 @@ dependencies = [
  "identity",
  "query",
  "rapidhash",
- "reqwest 0.12.28",
- "rig-core",
+ "reqwest 0.13.2",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5864,7 +5892,7 @@ dependencies = [
  "gents-protocol",
  "rand 0.9.2",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5918,7 +5946,7 @@ dependencies = [
  "gents-login-ui",
  "rand 0.9.2",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "serde_json",
  "tiny_http",
  "tokio",
@@ -5975,7 +6003,6 @@ dependencies = [
  "gents-toolcalls",
  "gents-tools",
  "gents-workspace-hack",
- "hex",
  "hostname",
  "iana-time-zone",
  "identity",
@@ -5991,7 +6018,7 @@ dependencies = [
  "query",
  "rapidhash",
  "ratatui",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "rmcp",
  "schemars 1.2.1",
  "security-framework",
@@ -6015,7 +6042,6 @@ dependencies = [
  "wait-timeout",
  "webbrowser",
  "windows-sys 0.61.2",
- "zeroize",
 ]
 
 [[package]]
@@ -6056,7 +6082,7 @@ dependencies = [
  "notify",
  "portable-pty",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "security-framework",
  "serde",
  "serde_json",
@@ -6074,6 +6100,7 @@ version = "1.0.0-rc4"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -6137,7 +6164,7 @@ dependencies = [
  "libc",
  "notify",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "serde",
  "serde_json",
  "syn 2.0.119",
@@ -6225,7 +6252,7 @@ dependencies = [
  "objc2-web-kit",
  "openssl",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "serde",
  "serde_json",
  "tauri",
@@ -6268,7 +6295,7 @@ dependencies = [
  "minijinja",
  "query",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -6418,7 +6445,7 @@ dependencies = [
  "notify",
  "p2p",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "rmcp",
  "schemars 1.2.1",
  "serde",
@@ -6449,7 +6476,6 @@ dependencies = [
  "chrono",
  "db",
  "defra-core",
- "defra-http",
  "defra-node",
  "document",
  "flate2",
@@ -6465,13 +6491,11 @@ dependencies = [
  "gents-workspace-hack",
  "hmac 0.12.1",
  "identity",
- "opentelemetry 0.31.0",
+ "opentelemetry",
  "query",
  "rand 0.9.2",
  "rapidhash",
- "reqwest 0.12.28",
  "reqwest 0.13.2",
- "rig-core",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -6481,7 +6505,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "tracing-opentelemetry 0.32.1",
+ "tracing-opentelemetry",
  "ts-rs",
  "uuid",
 ]
@@ -6554,9 +6578,9 @@ dependencies = [
  "gents-lean-contract",
  "gents-lean-vocab",
  "gents-protocol",
+ "http",
  "rand 0.9.2",
  "rapidhash",
- "rig-core",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -6580,6 +6604,11 @@ dependencies = [
  "gents-protocol",
  "objc2",
  "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-core-audio-types",
+ "objc2-foundation",
+ "rtrb",
+ "rubato",
  "serde",
  "serde_json",
  "tempfile",
@@ -6625,7 +6654,7 @@ dependencies = [
  "jsonschema",
  "query",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "schema",
  "serde",
  "serde_json",
@@ -6668,7 +6697,7 @@ dependencies = [
  "p2p",
  "query",
  "rapidhash",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6720,7 +6749,7 @@ dependencies = [
  "query",
  "rapidhash",
  "regex",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "same-file",
  "schema",
  "schemars 1.2.1",
@@ -6757,8 +6786,7 @@ dependencies = [
  "query",
  "rapidhash",
  "regex",
- "reqwest 0.12.28",
- "rig-core",
+ "reqwest 0.13.2",
  "schemars 1.2.1",
  "semver 1.0.28",
  "serde",
@@ -6798,11 +6826,11 @@ dependencies = [
  "notify",
  "objc2",
  "objc2-foundation",
- "opentelemetry 0.31.0",
- "opentelemetry-otlp 0.31.1",
- "opentelemetry_sdk 0.31.0",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
  "plist",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "security-framework",
  "semver 1.0.28",
  "serde",
@@ -6813,7 +6841,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
- "tracing-opentelemetry 0.32.1",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "url",
  "uuid",
@@ -6856,7 +6884,6 @@ dependencies = [
  "libc",
  "query",
  "rapidhash",
- "rig-core",
  "schema",
  "serde",
  "serde_json",
@@ -6930,7 +6957,7 @@ dependencies = [
  "rapidhash",
  "regex",
  "regolith",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "schema",
  "security-framework",
  "serde",
@@ -6994,8 +7021,7 @@ dependencies = [
  "p2p",
  "query",
  "rapidhash",
- "reqwest 0.12.28",
- "rig-core",
+ "reqwest 0.13.2",
  "schema",
  "serde",
  "serde_json",
@@ -7026,6 +7052,7 @@ dependencies = [
  "dirs 5.0.1",
  "events",
  "futures",
+ "gents-core-packs",
  "gents-documents",
  "gents-fs-runner",
  "gents-inference",
@@ -7049,7 +7076,7 @@ dependencies = [
  "query",
  "rapidhash",
  "regex",
- "reqwest 0.12.28",
+ "reqwest 0.13.2",
  "rmcp",
  "same-file",
  "schema",
@@ -7095,7 +7122,6 @@ dependencies = [
  "brotli-decompressor 5.0.0",
  "bytes",
  "cc",
- "chacha20",
  "clap",
  "clap_builder",
  "compact_str 0.9.1",
@@ -7116,7 +7142,6 @@ dependencies = [
  "derive_more-impl",
  "digest 0.10.7",
  "digest 0.11.3",
- "dispatch2",
  "ed25519 3.0.0",
  "ed25519-dalek 3.0.0",
  "either",
@@ -7149,7 +7174,6 @@ dependencies = [
  "httparse",
  "hybrid-array",
  "hyper",
- "hyper-rustls",
  "hyper-util",
  "idna",
  "indexmap 2.14.0",
@@ -7175,7 +7199,7 @@ dependencies = [
  "objc2-foundation",
  "object",
  "once_cell",
- "opentelemetry 0.31.0",
+ "opentelemetry",
  "oxc_data_structures",
  "p2p",
  "pbkdf2",
@@ -7191,11 +7215,13 @@ dependencies = [
  "pulley-interpreter 49.0.4",
  "pulley-interpreter 50.0.1",
  "quote",
+ "rand 0.8.5",
+ "rand_chacha 0.3.1",
+ "rand_core 0.6.4",
  "regex",
  "regex-automata",
  "regex-syntax",
- "reqwest 0.12.28",
- "rig-core",
+ "reqwest 0.13.2",
  "rmcp",
  "rustc-hash",
  "rustix",
@@ -7461,7 +7487,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hashbrown 0.16.1",
  "nonzero_ext",
- "parking_lot 0.12.5",
+ "parking_lot",
  "portable-atomic",
  "quanta",
  "rand 0.9.2",
@@ -7790,7 +7816,7 @@ dependencies = [
  "moka",
  "ndk-context",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "rand 0.10.3",
  "resolv-conf",
  "smallvec",
@@ -7993,7 +8019,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
- "webpki-roots 1.0.10",
 ]
 
 [[package]]
@@ -8168,7 +8193,7 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 [[package]]
 name = "identity"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "base64 0.23.1",
  "crypto",
@@ -8404,7 +8429,7 @@ dependencies = [
 [[package]]
 name = "inputs"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "defra-core",
  "edge",
@@ -8456,6 +8481,17 @@ name = "io-lifetimes"
 version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f0fb0570afe1fed943c5c3d4102d5358592d8625fda6a0007fdbe65a92fba96"
+
+[[package]]
+name = "io-uring"
+version = "0.7.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "878c26bc5e45fe089ce2ca25689260c152a87ce1d7de2ca86101efeea6973932"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "libc",
+]
 
 [[package]]
 name = "ipconfig"
@@ -8775,7 +8811,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "jsonrpsee-types",
- "parking_lot 0.12.5",
+ "parking_lot",
  "pin-project",
  "rand 0.9.2",
  "rustc-hash",
@@ -8804,7 +8840,7 @@ dependencies = [
 [[package]]
 name = "jsonrpsee-server"
 version = "0.26.1"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "futures-util",
  "http",
@@ -8988,7 +9024,7 @@ dependencies = [
 [[package]]
 name = "keyring"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "aes-gcm 0.11.1",
  "aes-kw 0.3.1",
@@ -9006,12 +9042,11 @@ dependencies = [
 [[package]]
 name = "kms"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "async-channel",
  "async-trait",
- "base64 0.23.1",
  "bytes",
  "ciborium",
  "cid",
@@ -9031,7 +9066,6 @@ dependencies = [
  "thiserror 2.0.18",
  "tracing",
  "uuid",
- "x25519-dalek 3.0.0",
  "zeroize",
 ]
 
@@ -9146,7 +9180,7 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 [[package]]
 name = "lens"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -9190,9 +9224,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
 name = "libdeflate-sys"
@@ -9298,15 +9332,6 @@ name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
-dependencies = [
- "scopeguard",
-]
-
-[[package]]
-name = "lock_api"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
 dependencies = [
  "scopeguard",
 ]
@@ -9552,16 +9577,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
 
 [[package]]
-name = "mime_guess"
-version = "2.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
-dependencies = [
- "mime",
- "unicase",
-]
-
-[[package]]
 name = "minijinja"
 version = "2.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9687,7 +9702,7 @@ dependencies = [
  "crossbeam-epoch",
  "crossbeam-utils",
  "equivalent",
- "parking_lot 0.12.5",
+ "parking_lot",
  "portable-atomic",
  "smallvec",
  "tagptr",
@@ -9848,15 +9863,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nanoid"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ffa00dec017b5b1a8b7cf5e2c008bfda1aa7e0697ac1508b491fdf2622fb4d8"
-dependencies = [
- "rand 0.8.5",
-]
-
-[[package]]
 name = "native-tls"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9906,7 +9912,7 @@ dependencies = [
 [[package]]
 name = "net"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "bytes",
  "edge",
@@ -10318,7 +10324,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
 dependencies = [
  "bitflags 2.13.2",
+ "block2",
  "objc2",
+ "objc2-core-audio-types",
  "objc2-foundation",
 ]
 
@@ -10588,19 +10596,6 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b84bcd6ae87133e903af7ef497404dda70c60d0ea14895fc8a5e6722754fc2a0"
-dependencies = [
- "futures-core",
- "futures-sink",
- "js-sys",
- "pin-project-lite",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "opentelemetry"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0142c63252a9e054e68a4c61a5778f7b14f576274d593f8ce883d191a099682"
@@ -10615,19 +10610,6 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry-http"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7a6d09a73194e6b66df7c8f1b680f156d916a1a942abf2de06823dd02b7855d"
-dependencies = [
- "async-trait",
- "bytes",
- "http",
- "opentelemetry 0.31.0",
- "reqwest 0.12.28",
-]
-
-[[package]]
-name = "opentelemetry-http"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5683015d09e2df236ef005b17f6f196f0d5f6313c4fa43a7b6a53b52776e4331"
@@ -10635,24 +10617,8 @@ dependencies = [
  "async-trait",
  "bytes",
  "http",
- "opentelemetry 0.32.0",
+ "opentelemetry",
  "reqwest 0.13.2",
-]
-
-[[package]]
-name = "opentelemetry-otlp"
-version = "0.31.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f69cd6acbb9af919df949cd1ec9e5e7fdc2ef15d234b6b795aaa525cc02f71f"
-dependencies = [
- "http",
- "opentelemetry 0.31.0",
- "opentelemetry-http 0.31.0",
- "opentelemetry-proto 0.31.0",
- "opentelemetry_sdk 0.31.0",
- "prost",
- "reqwest 0.12.28",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -10662,26 +10628,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9966929966d17620d7c316c643ba62631826e10021409357772d5eea84f62c35"
 dependencies = [
  "http",
- "opentelemetry 0.32.0",
- "opentelemetry-http 0.32.0",
- "opentelemetry-proto 0.32.0",
- "opentelemetry_sdk 0.32.1",
+ "opentelemetry",
+ "opentelemetry-http",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
  "prost",
  "reqwest 0.13.2",
  "thiserror 2.0.18",
-]
-
-[[package]]
-name = "opentelemetry-proto"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7175df06de5eaee9909d4805a3d07e28bb752c34cab57fa9cff549da596b30f"
-dependencies = [
- "opentelemetry 0.31.0",
- "opentelemetry_sdk 0.31.0",
- "prost",
- "tonic",
- "tonic-prost",
 ]
 
 [[package]]
@@ -10690,24 +10643,9 @@ version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56d658ba1faf63f7b9c492cfbe6e0ec365440a16132d3270c1065f7b33f1b638"
 dependencies = [
- "opentelemetry 0.32.0",
- "opentelemetry_sdk 0.32.1",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "prost",
-]
-
-[[package]]
-name = "opentelemetry_sdk"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e14ae4f5991976fd48df6d843de219ca6d31b01daaab2dad5af2badeded372bd"
-dependencies = [
- "futures-channel",
- "futures-executor",
- "futures-util",
- "opentelemetry 0.31.0",
- "percent-encoding",
- "rand 0.9.2",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -10719,7 +10657,7 @@ dependencies = [
  "futures-channel",
  "futures-executor",
  "futures-util",
- "opentelemetry 0.32.0",
+ "opentelemetry",
  "percent-encoding",
  "portable-atomic",
  "rand 0.9.2",
@@ -10744,15 +10682,6 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "thiserror 1.0.69",
-]
-
-[[package]]
-name = "ordered-float"
-version = "5.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7d950ca161dc355eaf28f82b11345ed76c6e1f6eb1f4f4479e0323b9e2fbd0e"
-dependencies = [
- "num-traits",
 ]
 
 [[package]]
@@ -11207,7 +11136,7 @@ dependencies = [
 [[package]]
 name = "p2p"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "async-trait",
@@ -11386,18 +11315,8 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
- "lock_api 0.4.14",
- "parking_lot_core 0.9.12",
-]
-
-[[package]]
-name = "parking_lot"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
-dependencies = [
- "lock_api 0.5.0",
- "parking_lot_core 0.10.0",
+ "lock_api",
+ "parking_lot_core",
 ]
 
 [[package]]
@@ -11408,19 +11327,7 @@ checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
  "cfg-if",
  "libc",
- "redox_syscall 0.5.18",
- "smallvec",
- "windows-link 0.2.1",
-]
-
-[[package]]
-name = "parking_lot_core"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
-dependencies = [
- "libc",
- "redox_syscall 0.9.5",
+ "redox_syscall",
  "smallvec",
  "windows-link 0.2.1",
 ]
@@ -12382,7 +12289,7 @@ dependencies = [
 [[package]]
 name = "prolly"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "rapidhash",
  "sha2 0.10.9",
@@ -12397,7 +12304,7 @@ checksum = "6d150ad7bf80e60f45769d18a0a8c01028ab8f56355f33ed7bfce3a31f82e696"
 dependencies = [
  "dtoa",
  "itoa",
- "parking_lot 0.12.5",
+ "parking_lot",
  "prometheus-client-derive-encode",
 ]
 
@@ -12549,7 +12456,7 @@ dependencies = [
 [[package]]
 name = "query"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "async-graphql",
@@ -12995,15 +12902,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "redox_syscall"
-version = "0.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
-dependencies = [
- "bitflags 2.13.2",
-]
-
-[[package]]
 name = "redox_users"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13057,7 +12955,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "itoa",
  "micromap",
- "parking_lot 0.12.5",
+ "parking_lot",
  "percent-encoding",
  "serde_json",
 ]
@@ -13145,7 +13043,7 @@ dependencies = [
 [[package]]
 name = "replication-filter"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "kovan-map",
  "p2p",
@@ -13182,8 +13080,6 @@ dependencies = [
  "native-tls",
  "percent-encoding",
  "pin-project-lite",
- "quinn",
- "rustls",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -13191,17 +13087,13 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-native-tls",
- "tokio-rustls",
- "tokio-util",
  "tower",
  "tower-http 0.6.8",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm-streams 0.4.2",
  "web-sys",
- "webpki-roots 1.0.10",
 ]
 
 [[package]]
@@ -13222,11 +13114,12 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-rustls",
+ "hyper-tls",
  "hyper-util",
  "js-sys",
  "log",
  "mime",
- "mime_guess",
+ "native-tls",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
@@ -13235,8 +13128,10 @@ dependencies = [
  "rustls-platform-verifier 0.6.2",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
+ "tokio-native-tls",
  "tokio-rustls",
  "tokio-util",
  "tower",
@@ -13245,7 +13140,7 @@ dependencies = [
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm-streams 0.5.0",
+ "wasm-streams",
  "web-sys",
 ]
 
@@ -13297,38 +13192,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.60.2",
-]
-
-[[package]]
-name = "rig-core"
-version = "0.35.0"
-source = "git+https://github.com/jackzampolin/rig?rev=b12a51c9c544e1b0f5b3961e0293cf8868868730#b12a51c9c544e1b0f5b3961e0293cf8868868730"
-dependencies = [
- "as-any",
- "async-stream",
- "base64 0.22.1",
- "bytes",
- "eventsource-stream",
- "fastrand",
- "futures",
- "futures-timer",
- "glob",
- "http",
- "mime",
- "mime_guess",
- "nanoid",
- "ordered-float",
- "pin-project-lite",
- "reqwest 0.13.2",
- "schemars 1.2.1",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.23.1",
- "tracing",
- "tracing-futures",
- "url",
 ]
 
 [[package]]
@@ -13497,6 +13360,20 @@ name = "rtrb"
 version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fae8ee26b0371a29a77d2b2d6b3ae13aa81def6f9bf1b1b92a32d279a5e709b7"
+
+[[package]]
+name = "rubato"
+version = "5.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b4da228e06632d025557f798114057cf27a4c6a71d40024c84d6db82fa5ef4a"
+dependencies = [
+ "audioadapter",
+ "audioadapter-buffers",
+ "num-integer",
+ "num-traits",
+ "visibility",
+ "windowfunctions",
+]
 
 [[package]]
 name = "ruint"
@@ -13825,7 +13702,7 @@ dependencies = [
 [[package]]
 name = "schema"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "cid",
  "defra-core",
@@ -14609,9 +14486,9 @@ checksum = "88414a5ca1f85d82cc34471e975f0f74f6aa54c40f062efa42c0080e7f763f81"
 
 [[package]]
 name = "smallvec"
-version = "1.16.6"
+version = "1.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
 dependencies = [
  "serde",
 ]
@@ -14663,7 +14540,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "raw-window-handle",
- "redox_syscall 0.5.18",
+ "redox_syscall",
  "tracing",
  "wasm-bindgen",
  "web-sys",
@@ -14744,7 +14621,7 @@ version = "0.9.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6980e8d7511241f8acf4aebddbb1ff938df5eebe98691418c4468d0b72a96a67"
 dependencies = [
- "lock_api 0.4.14",
+ "lock_api",
 ]
 
 [[package]]
@@ -14759,7 +14636,7 @@ version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9cf02766a1eb909bc7653557c66b384e44edc3ad979e6257c6173c65ea51bc7d"
 dependencies = [
- "lock_api 0.4.14",
+ "lock_api",
 ]
 
 [[package]]
@@ -14846,7 +14723,7 @@ dependencies = [
 [[package]]
 name = "storage"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "bm25",
@@ -14899,7 +14776,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf776ba3fa74f83bf4b63c3dcbbf82173db2632ed8452cb2d891d33f459de70f"
 dependencies = [
  "new_debug_unreachable",
- "parking_lot 0.12.5",
+ "parking_lot",
  "phf_shared 0.11.3",
  "precomputed-hash",
  "serde",
@@ -14912,7 +14789,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a18596f8c785a729f2819c0f6a7eae6ebeebdfffbfe4214ae6b087f690e31901"
 dependencies = [
  "new_debug_unreachable",
- "parking_lot 0.12.5",
+ "parking_lot",
  "phf_shared 0.13.1",
  "precomputed-hash",
 ]
@@ -15153,7 +15030,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "raw-window-handle",
  "tao-macros",
  "unicode-segmentation",
@@ -15571,7 +15448,7 @@ dependencies = [
 [[package]]
 name = "telemetry"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "rapidhash",
  "regolith",
@@ -15842,7 +15719,7 @@ dependencies = [
  "bytes",
  "libc",
  "mio",
- "parking_lot 0.12.5",
+ "parking_lot",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
@@ -15891,22 +15768,6 @@ dependencies = [
  "pin-project-lite",
  "tokio",
  "tokio-util",
-]
-
-[[package]]
-name = "tokio-tungstenite"
-version = "0.23.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6989540ced10490aaf14e6bad2e3d33728a2813310a0c71d1574304c49631cd"
-dependencies = [
- "futures-util",
- "log",
- "rustls",
- "rustls-pki-types",
- "tokio",
- "tokio-rustls",
- "tungstenite 0.23.0",
- "webpki-roots 0.26.11",
 ]
 
 [[package]]
@@ -16083,38 +15944,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
 
 [[package]]
-name = "tonic"
-version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fec7c61a0695dc1887c1b53952990f3ad2e3a31453e1f49f10e75424943a93ec"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "bytes",
- "http",
- "http-body",
- "http-body-util",
- "percent-encoding",
- "pin-project",
- "sync_wrapper",
- "tokio-stream",
- "tower-layer",
- "tower-service",
- "tracing",
-]
-
-[[package]]
-name = "tonic-prost"
-version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a55376a0bbaa4975a3f10d009ad763d8f4108f067c7c2e74f3001fb49778d309"
-dependencies = [
- "bytes",
- "prost",
- "tonic",
-]
-
-[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16212,18 +16041,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracing-futures"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d095ae15e245a057c8e8451bab9b3ee1e1f68e9ba2b4fbc18d0ac5237835f2"
-dependencies = [
- "futures",
- "futures-task",
- "pin-project",
- "tracing",
-]
-
-[[package]]
 name = "tracing-journald"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16247,26 +16064,12 @@ dependencies = [
 
 [[package]]
 name = "tracing-opentelemetry"
-version = "0.32.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ac28f2d093c6c477eaa76b23525478f38de514fa9aeb1285738d4b97a9552fc"
-dependencies = [
- "js-sys",
- "opentelemetry 0.31.0",
- "tracing",
- "tracing-core",
- "tracing-subscriber",
- "web-time",
-]
-
-[[package]]
-name = "tracing-opentelemetry"
 version = "0.33.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adbc64cba7137545b8044cb1fe9814f7aacf3c6b5f9b45be8bb5db538befdb26"
 dependencies = [
  "js-sys",
- "opentelemetry 0.32.0",
+ "opentelemetry",
  "smallvec",
  "tracing",
  "tracing-core",
@@ -16430,26 +16233,6 @@ dependencies = [
  "ttf-parser",
  "unicode-width",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "tungstenite"
-version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e2e2ce1e47ed2994fd43b04c8f618008d4cabdd5ee34027cf14f9d918edd9c8"
-dependencies = [
- "byteorder",
- "bytes",
- "data-encoding",
- "http",
- "httparse",
- "log",
- "rand 0.8.5",
- "rustls",
- "rustls-pki-types",
- "sha1 0.10.6",
- "thiserror 1.0.69",
- "utf-8",
 ]
 
 [[package]]
@@ -16758,7 +16541,7 @@ dependencies = [
  "serde_json",
  "ureq-proto",
  "utf8-zero",
- "webpki-roots 1.0.10",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -16860,14 +16643,13 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vera"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "alloy-primitives",
  "alloy-sol-types",
  "async-trait",
  "base64 0.23.1",
- "borsh",
  "commonware-codec",
  "crypto",
  "defra-core",
@@ -16883,7 +16665,6 @@ dependencies = [
  "kovan-queue",
  "net",
  "nuclei",
- "rand 0.10.3",
  "rapidhash",
  "regolith",
  "serde",
@@ -16899,13 +16680,12 @@ dependencies = [
  "vera-modules",
  "vera-permission",
  "zanzibar",
- "zeroize",
 ]
 
 [[package]]
 name = "vera-app"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "alloy-primitives",
  "commonware-codec",
@@ -16917,7 +16697,7 @@ dependencies = [
  "commonware-stream",
  "commonware-utils",
  "futures",
- "parking_lot 0.12.5",
+ "parking_lot",
  "thiserror 2.0.18",
  "tracing",
  "vera-backend",
@@ -16926,13 +16706,12 @@ dependencies = [
  "vera-executor",
  "vera-genesis",
  "vera-modules",
- "vera-permission",
 ]
 
 [[package]]
 name = "vera-backend"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "alloy-primitives",
  "bytes",
@@ -16954,7 +16733,7 @@ dependencies = [
 [[package]]
 name = "vera-cli"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "libc",
 ]
@@ -16962,7 +16741,8 @@ dependencies = [
 [[package]]
 name = "vera-client"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0a9ddf6b38c341e29624982bc55f8cdedb7bbca760c46e337a2bc4de806bffa"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -16972,14 +16752,10 @@ dependencies = [
  "ark-serialize 0.4.2",
  "base64 0.22.1",
  "borsh",
- "chacha20poly1305",
  "commonware-codec",
  "ed25519-dalek 3.0.0",
  "hex",
- "hpke",
  "k256 0.14.0",
- "parking_lot 0.12.5",
- "rand 0.10.3",
  "rand 0.8.5",
  "reqwest 0.12.28",
  "serde",
@@ -16999,7 +16775,7 @@ dependencies = [
 [[package]]
 name = "vera-config"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "commonware-codec",
  "commonware-cryptography",
@@ -17014,10 +16790,10 @@ dependencies = [
 [[package]]
 name = "vera-consensus"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "commonware-codec",
- "parking_lot 0.12.5",
+ "parking_lot",
  "tokio",
  "vera-domain",
 ]
@@ -17025,7 +16801,8 @@ dependencies = [
 [[package]]
 name = "vera-crypto"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fbd460fee5bd82f382a9c5434969497f9aacc467bccc9869a2d11b83decb10da"
 dependencies = [
  "ark-bls12-381",
  "ark-ec",
@@ -17039,7 +16816,6 @@ dependencies = [
  "group 0.14.0",
  "jubjub",
  "k256 0.14.0",
- "ml-dsa",
  "p256 0.14.0",
  "serde",
  "serde_json",
@@ -17051,7 +16827,7 @@ dependencies = [
 [[package]]
 name = "vera-delegation"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "acp",
  "alloy-primitives",
@@ -17078,7 +16854,8 @@ dependencies = [
 [[package]]
 name = "vera-domain"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54985e5917446e9f6aba9c53ab6f86036bbedc7fd3a9fdb6e1e3bcb050409b13"
 dependencies = [
  "alloy-primitives",
  "alloy-rlp",
@@ -17099,7 +16876,7 @@ dependencies = [
 [[package]]
 name = "vera-embedded"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -17123,11 +16900,10 @@ dependencies = [
 [[package]]
 name = "vera-executor"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
- "borsh",
  "commonware-codec",
  "commonware-parallel",
  "hex",
@@ -17146,7 +16922,7 @@ dependencies = [
 [[package]]
 name = "vera-genesis"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "alloy-primitives",
  "commonware-codec",
@@ -17157,7 +16933,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
- "vera-crypto",
  "vera-domain",
  "vera-modules",
 ]
@@ -17165,7 +16940,8 @@ dependencies = [
 [[package]]
 name = "vera-identity"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74d6f349f96f9d47b5b17a05ad867eb9ef1acd54a16b5ed9d41b7e21917e7244"
 dependencies = [
  "serde",
  "thiserror 2.0.18",
@@ -17174,10 +16950,10 @@ dependencies = [
 [[package]]
 name = "vera-indexer"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "alloy-primitives",
- "parking_lot 0.12.5",
+ "parking_lot",
  "thiserror 2.0.18",
  "tracing",
  "vera-domain",
@@ -17186,14 +16962,14 @@ dependencies = [
 [[package]]
 name = "vera-jsonrpc"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "alloy-primitives",
  "async-trait",
  "commonware-cryptography",
  "jsonrpsee",
  "jsonrpsee-server",
- "parking_lot 0.12.5",
+ "parking_lot",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -17210,14 +16986,15 @@ dependencies = [
 [[package]]
 name = "vera-light-client"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de3376d3a3052209bcdb7346030caf665126bc940db6ccb7bdfb872b46765be7"
 dependencies = [
  "alloy-primitives",
  "commonware-codec",
  "eyre",
  "futures",
  "hex",
- "parking_lot 0.12.5",
+ "parking_lot",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -17225,7 +17002,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tracing",
- "vera-client",
  "vera-domain",
  "vera-modules",
  "vera-permission",
@@ -17234,15 +17010,14 @@ dependencies = [
 [[package]]
 name = "vera-modules"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebca491e86c69dcc639477fecd582a5179bfe431f12237cdf52f3870a622708a"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
- "base64 0.22.1",
  "borsh",
  "bs58",
  "bytes",
- "ed25519-dalek 3.0.0",
  "futures",
  "hex",
  "imbl",
@@ -17260,7 +17035,7 @@ dependencies = [
 [[package]]
 name = "vera-node"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "git+https://github.com/sourcenetwork/vera.rs?rev=05d33c8f5746359111bf7a2a31d9b1cf6288e901#05d33c8f5746359111bf7a2a31d9b1cf6288e901"
 dependencies = [
  "alloy-primitives",
  "alloy-rlp",
@@ -17274,7 +17049,6 @@ dependencies = [
  "commonware-cryptography",
  "commonware-glue",
  "commonware-macros",
- "commonware-math",
  "commonware-p2p",
  "commonware-parallel",
  "commonware-resolver",
@@ -17284,23 +17058,19 @@ dependencies = [
  "commonware-utils",
  "futures",
  "hex",
- "hpke",
  "libc",
- "parking_lot 0.12.5",
+ "parking_lot",
  "rand 0.8.5",
- "rand_core 0.10.1",
  "regolith",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
- "tokio-util",
  "tracing",
  "vera-app",
  "vera-backend",
  "vera-cli",
- "vera-client",
  "vera-config",
  "vera-consensus",
  "vera-crypto",
@@ -17318,7 +17088,8 @@ dependencies = [
 [[package]]
 name = "vera-permission"
 version = "0.2.0"
-source = "git+https://github.com/sourcenetwork/vera.rs?rev=2cc9063eb5b16e76bc25685401f21603e0c21d78#2cc9063eb5b16e76bc25685401f21603e0c21d78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d45b9a4e35b99adc6e4ecb3d7b81220169a1b28cf33944cb0d5190426965c899"
 dependencies = [
  "alloy-primitives",
  "bytes",
@@ -17353,6 +17124,17 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "visibility"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d674d135b4a8c1d7e813e2f8d1c9a58308aee4a680323066025e53132218bd91"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "vsimd"
@@ -17567,19 +17349,6 @@ dependencies = [
  "indexmap 2.14.0",
  "wasm-encoder 0.261.0",
  "wasmparser 0.261.0",
-]
-
-[[package]]
-name = "wasm-streams"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
-dependencies = [
- "futures-util",
- "js-sys",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]
@@ -18247,15 +18016,6 @@ dependencies = [
 
 [[package]]
 name = "webpki-roots"
-version = "0.26.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "521bc38abb08001b01866da9f51eb7c5d647a19260e00054a8c7fd5f9e57f7a9"
-dependencies = [
- "webpki-roots 1.0.10",
-]
-
-[[package]]
-name = "webpki-roots"
 version = "1.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c1c8e20c8a38fc7d65abfe74eb7280e4aa667e8eec8bc84996d2874810748d9"
@@ -18399,6 +18159,15 @@ dependencies = [
  "raw-window-handle",
  "windows-sys 0.59.0",
  "windows-version",
+]
+
+[[package]]
+name = "windowfunctions"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90628d739333b7c5d2ee0b70210b97b8cddc38440c682c96fd9e2c24c2db5f3a"
+dependencies = [
+ "num-traits",
 ]
 
 [[package]]
@@ -19131,7 +18900,7 @@ dependencies = [
 [[package]]
 name = "workers"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "libc",
  "rapidhash",
@@ -19299,7 +19068,7 @@ dependencies = [
 [[package]]
 name = "zanzibar"
 version = "0.5.0"
-source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=7cb378f65554ff93fbb34229e1809f1c4d7cca4e#7cb378f65554ff93fbb34229e1809f1c4d7cca4e"
+source = "git+https://github.com/sourcenetwork/defradb.rs.git?rev=822dc6fbf95e259d569dd23f2dae8865714453a2#822dc6fbf95e259d569dd23f2dae8865714453a2"
 dependencies = [
  "async-trait",
  "identity",

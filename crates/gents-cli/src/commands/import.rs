@@ -143,10 +143,11 @@ async fn apply(args: ImportApplyArgs, sync_mode: bool) -> Result<()> {
             let elapsed = now.duration_since(started).as_secs_f64().max(0.001);
             let rate = progress.sessions_done as f64 / elapsed;
             eprintln!(
-                "[import] {}/{} sessions | {} msgs | {} chunks | {:.1} sess/s | {} errs",
+                "[import] {}/{} sessions | {} msgs | {} calls | {} chunks | {:.1} sess/s | {} errs",
                 progress.sessions_done,
                 progress.sessions_total,
                 progress.messages_written,
+                progress.inference_calls_written,
                 progress.chunks_indexed,
                 rate,
                 progress.errors,

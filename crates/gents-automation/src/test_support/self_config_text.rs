@@ -44,34 +44,96 @@ pub async fn authenticated_setup(
     (fixture, tools)
 }
 
-/// The Engineer's catalog as the shipped pack_builder pack declares it.
+/// Fixture catalog matching the shipped `gents/pack_builder` skill pointers.
 pub fn pack_builder_skills() -> Vec<gents_documents::skills::Skill> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../core-packs/pack_builder/pack_config.json");
-    let config: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let text = |skill: &Value, field: &str| skill[field].as_str().unwrap_or_default().to_owned();
-    config["skills"]
-        .as_array()
-        .unwrap()
+    const SKILLS: &[(&str, &str, &[&str])] = &[
+        (
+            "gents::data",
+            "Design DefraDB collections and repeatable imports: stable keys, unique indexes, nullable scalar defaults, reader-oriented shapes, and proportional verification.",
+            &[
+                "config datastore",
+                "config mcp-service",
+                "db schema batch",
+                "db schema collection",
+                "db schema collections",
+                "db schema fields",
+                "db schema relationships",
+                "db schema indexes",
+                "db schema embeddings",
+                "db schema views",
+                "db schema view",
+                "db schema evolution",
+                "db schema migration",
+                "db schema version",
+            ],
+        ),
+        (
+            "gents::access",
+            "Plan and verify data access control: least-privilege query/write collection grants and per-document ACP @policy rules.",
+            &["config policy", "db schema collections policy"],
+        ),
+        (
+            "gents::pages",
+            "Author desktop UI pages on this node with @gents/ux-sdk: sandbox rules, theme tokens, live queries, and preview.",
+            &["config page"],
+        ),
+        (
+            "gents::plugins",
+            "Author, test, and build Gents WASM plugins (plugin build, data_calls, writes) for deterministic rules or calculations.",
+            &["config plugin", "config plugin-source"],
+        ),
+        (
+            "gents::automation",
+            "Design Gents event sources, schedules, triggers, and tasks: scoped agents, routing, loop prevention, sessions, and concurrency.",
+            &[
+                "config automation",
+                "config event-source",
+                "config schedule",
+                "config task",
+                "config trigger",
+            ],
+        ),
+        (
+            "gents::delegation",
+            "Decide when to delegate, wire AgentTarget + Tools.agents, and brief helper agents.",
+            &[
+                "config agent create",
+                "config agent clone",
+                "config agent-target",
+            ],
+        ),
+        (
+            "gents::troubleshoot",
+            "Diagnose failures using live runtime evidence first (trigger explain, sessions, resolved Tools) before editing configuration.",
+            &["config trigger explain"],
+        ),
+        (
+            "gents::node_admin",
+            "Operate this node and P2P peers: managed service updates (update-status), CLI --home usage, and P2P enrollment/pairings.",
+            &[],
+        ),
+        (
+            "gents::packs",
+            "Export, package, verify, install, and update Gents packs (.pack layout, inference slots, plugin wiring).",
+            &["config pack"],
+        ),
+    ];
+    SKILLS
         .iter()
-        .map(|skill| gents_documents::skills::Skill {
-            skill_id: text(skill, "skill_id"),
-            node_did: String::new(),
-            name: text(skill, "name"),
-            description: text(skill, "description"),
-            instructions: String::new(),
-            source_directory: None,
-            tool_refs: Vec::new(),
-            covers: skill["covers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
-            display_name: None,
-            enabled: true,
-        })
+        .map(
+            |(name, description, covers)| gents_documents::skills::Skill {
+                skill_id: (*name).to_owned(),
+                node_did: String::new(),
+                name: (*name).to_owned(),
+                description: (*description).to_owned(),
+                instructions: String::new(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: covers.iter().map(|cover| (*cover).to_owned()).collect(),
+                display_name: None,
+                enabled: true,
+            },
+        )
         .collect()
 }
 

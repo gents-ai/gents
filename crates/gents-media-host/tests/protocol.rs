@@ -91,26 +91,52 @@ fn artifact_description_does_not_initialize_a_store_or_audio_device() {
 }
 
 #[test]
-fn protocol_initializes_once_and_rejects_invalid_playback_before_opening_a_device() {
+fn protocol_initializes_once_and_refuses_speech_before_opening_a_device() {
     let mut helper = Helper::start();
-    assert!(helper.call(1, json!({"command":"stop"}))["error"]
+    let version = gents_protocol::client_media::VERSION;
+    assert!(helper.call(1, json!({"command":"close"}))["error"]
         .as_str()
         .unwrap()
         .contains("Initialize"));
-    assert_eq!(
-        helper.call(2, json!({"command":"hello","version":1}))["result"]["version"],
-        1
+    assert!(
+        helper.call(2, json!({"command":"hello","version":1}))["error"]
+            .as_str()
+            .unwrap()
+            .contains("Incompatible")
     );
-    assert!(helper.call(3, json!({"command":"hello","version":1}))["error"].is_string());
+    assert_eq!(
+        helper.call(2, json!({"command":"hello","version":version}))["result"]["version"],
+        version
+    );
+    assert!(helper.call(3, json!({"command":"hello","version":version}))["error"].is_string());
     assert!(helper.call(
         4,
-        json!({"command":"play","token":"test","sampleRate":48000,"pcm":"!"})
+        json!({"command":"speak","utterance":"reply","pcm":"AAA=","end":true})
+    )["error"]
+        .as_str()
+        .unwrap()
+        .contains("Open a conversation"));
+    assert!(helper.call(5, json!({"command":"hush"}))["error"].is_string());
+    assert!(helper.call(
+        6,
+        json!({"command":"open","token":"voice","captureRate":4000,"playbackRate":24000,"echoCancellation":true})
+    )["error"]
+        .as_str()
+        .unwrap()
+        .contains("8 to 48 kHz"));
+    assert!(helper.call(
+        7,
+        json!({"command":"open","token":"voice","captureRate":11025,"playbackRate":24000,"echoCancellation":true})
+    )["error"]
+        .as_str()
+        .unwrap()
+        .contains("multiple of 50 Hz"));
+    assert!(helper.call(
+        7,
+        json!({"command":"open","token":"bad token","captureRate":16000,"playbackRate":24000,"echoCancellation":true})
     )["error"]
         .is_string());
-    assert!(
-        helper.call(5, json!({"command":"finish","token":"not-recording"}))["error"].is_string()
-    );
-    assert!(helper.call(6, json!({"command":"stop"}))["error"].is_null());
+    assert!(helper.call(8, json!({"command":"close"}))["error"].is_null());
     drop(helper.child.stdin.take());
     assert!(helper.exited().success());
 }

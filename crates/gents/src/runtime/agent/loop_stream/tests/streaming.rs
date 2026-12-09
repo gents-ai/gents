@@ -12,11 +12,11 @@ async fn loop_terminal_follows_the_lean_model() {
         let model = scripted(vec![
             vec![
                 RawStreamingChoice::Message("premature answer".to_string()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
             vec![
                 RawStreamingChoice::Message("continuing".to_string()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
         ]);
         let mut loop_config = config(2);
@@ -103,7 +103,7 @@ async fn retry_entry_does_not_publish_recorded_prompt_again() {
     for case in gents_lean_vocab::families::contracts_retry_entry_publish::cases() {
         let model = scripted([vec![
             RawStreamingChoice::Message("continued".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]]);
         let mut loop_config = config(1);
         loop_config.resume_from_history = case.input.resume;

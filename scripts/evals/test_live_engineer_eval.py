@@ -10,7 +10,20 @@ import threading
 import unittest
 
 SOURCE = pathlib.Path(__file__).resolve().parents[2]
-MAILBOX = "crates/gents/tests/fixtures/configurator_evals/hygiene_smoke"
+sys.path.insert(0, str(SOURCE / "scripts/evals"))
+from test_suites import commit  # noqa: E402
+
+LADDER = ["inference-config", "agent-config", "datastore-and-acp", "agent-delegation"]
+CONTAINED = {
+    "hygiene-smoke": [("kiln_flag_and_question", "kiln-flag-and-question", "train"),
+                      ("core_data_tables_totals", "core-data-tables-totals", "train")],
+    "workflows": [("nightly", "nightly", "validation")],
+}
+SUITES = {
+    "inference-config": [("val_minimal_limits", "val-minimal-limits", "validation")],
+    "agent-config": [("cursor_grants_list_only", "cursor-no-host-tools", "validation")],
+    "datastore-and-acp": [], "agent-delegation": [], **CONTAINED,
+}
 SECRET_URL = "http://127.0.0.1:{port}/v1"
 MODEL = "inkling-2-mini"
 
@@ -21,7 +34,7 @@ home = pathlib.Path(env["GENTS_EVAL_HOME"])
 home.mkdir(parents=True, exist_ok=True)
 print("ladder sees", json.load(open(env["GENTS_EVAL_TARGET_FILE"]))["inference_backends"][0]["endpoint"])
 selection = sys.argv[1]
-record = {key: env.get(key) for key in ["GENTS_EVAL_TEMPERATURE", "GENTS_EVAL_TOP_P", "GENTS_EVAL_SPLITS", "GENTS_EVAL_TARGET", "GENTS_EVAL_SHARD", "GENTS_EVAL_PORT", "GENTS_EVAL_COMMAND_EXECUTION", "GENTS_EVAL_SEED_BASE", "GENTS_EVAL_AGENT_MEMORY"]}
+record = {key: env.get(key) for key in ["GENTS_EVAL_SUITES_DIR", "GENTS_EVAL_TEMPERATURE", "GENTS_EVAL_TOP_P", "GENTS_EVAL_SPLITS", "GENTS_EVAL_TARGET", "GENTS_EVAL_SHARD", "GENTS_EVAL_PORT", "GENTS_EVAL_COMMAND_EXECUTION", "GENTS_EVAL_SEED_BASE", "GENTS_EVAL_AGENT_MEMORY"]}
 record["argv"] = sys.argv[1:]
 with open(env["RECORD"], "a") as stream:
     stream.write(json.dumps(record) + "\n")
@@ -36,7 +49,8 @@ if env.get("LINGER_PID"):
         time.sleep(0.05)
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import suites as registry
-matrix = registry.matrix(pathlib.Path(__file__).resolve().parents[2])
+root = pathlib.Path(__file__).resolve().parents[2]
+matrix = registry.matrix(root, registry.located())
 index, total = map(int, env["GENTS_EVAL_SHARD"].split("/"))
 plan = json.loads(env.get("LADDER_CLASSES", "{}"))
 suites = {s["id"]: s for s in matrix["suites"]}
@@ -63,6 +77,7 @@ for suite, cases in runs:
     view = {"report": {"run": {"run_id": run.name, "split": "train", "seed_base": int(env["GENTS_EVAL_SEED_BASE"]), "definition": {"definition_id": definition_id}},
                        "cells": [{"cell_id": "engineer", "slots": slots, "usage": {"input_tokens": 1000, "output_tokens": 50}}]}, "trials": trials}
     (run / "report.json").write_text(json.dumps(view))
+sys.exit(int(env.get("LADDER_EXIT", "0")))
 '''
 
 FAKE_CONTAINER = r'''#!/usr/bin/env python3
@@ -97,8 +112,10 @@ def summarize(states):
     totals = {"slots": len(slots), "unfinished": sum(s["state"] != "done" for s in slots),
               "input_tokens": sum(s.get("input_tokens", 0) for s in slots), "output_tokens": sum(s.get("output_tokens", 0) for s in slots)}
     mode = env.get("FAKE_MODE") or (run_dir / "mode").read_text()
+    suites_commit = json.loads(env.get("CASE_SUITES_COMMITS", "{}")).get(slots[0]["case_id"] if slots else None, "def")
     (run_dir / "summary.json").write_text(json.dumps({"command_execution": mode, "results": "unauthenticated",
-                                                      "image_commit": "abc", "totals": totals, "slots": slots}))
+                                                      "image_commit": "abc", "suites_commit": suites_commit,
+                                                      "totals": totals, "slots": slots}))
     (run_dir / "orchestrator.pid").unlink(missing_ok=True)
 
 
@@ -113,9 +130,8 @@ if command == "start":
     classes = json.loads(env.get("SUITE_CLASSES", "{}"))
     if "--case" in options:
         import suites
-        root = pathlib.Path(__file__).resolve().parents[2]
         suite_id = options["--suite"][0]
-        definition = root / suites.FIXTURES / suites.suite(root, suite_id)["path"]
+        definition = pathlib.Path(suites.suite(options["--suites-dir"][0], suite_id)["directory"])
         cases = json.loads((definition / "pack_config.json").read_text())["eval_definitions"][0]["cases"]
         selected = []
         for path in cases:
@@ -181,15 +197,11 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.root = pathlib.Path(temporary.name)
         scripts = self.root / "repo/scripts/evals"
         scripts.mkdir(parents=True)
-        for name in ("live_engineer_eval.py", "matrix.json", "suites.py"):
+        for name in ("live_engineer_eval.py", "suites.py"):
             shutil.copy(SOURCE / "scripts/evals" / name, scripts)
-        sys.path.insert(0, str(SOURCE / "scripts/evals"))
-        import suites
-        for suite in suites.suites(SOURCE):
-            relative = suite["path"]
-            if not (self.root / "repo" / suites.FIXTURES / relative).exists():
-                shutil.copytree(SOURCE / suites.FIXTURES / relative, self.root / "repo" / suites.FIXTURES / relative)
-        self.assertTrue((self.root / "repo" / MAILBOX / "suite.json").is_file())
+        self.suites = self.root.resolve() / "suites"
+        self.write_suites(self.suites, SUITES)
+        (self.suites / "matrix.json").write_text(json.dumps({"default": LADDER}))
         (scripts / "fake_ladder.py").write_text(FAKE_LADDER)
         (scripts / "run-ladder.sh").write_text('exec "$PYTHON" "$(dirname "$0")/fake_ladder.py" "$@"\n')
         (scripts / "fake_container.py").write_text(FAKE_CONTAINER)
@@ -208,10 +220,22 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.url = SECRET_URL.format(port=self.server.server_address[1])
 
+    def write_suites(self, directory, registered):
+        for suite_id, cases in registered.items():
+            suite = directory / suite_id.replace("-", "_")
+            (suite / "cases").mkdir(parents=True)
+            (suite / "suite.json").write_text(json.dumps({"id": suite_id, "title": suite_id, "coverage": []}))
+            (suite / "pack_config.json").write_text(json.dumps({"eval_definitions": [{
+                "definition_id": f"{suite_id}-definition", "cases": [f"./cases/{stem}.json" for stem, _, _ in cases]}]}))
+            for stem, case_id, split in cases:
+                (suite / f"cases/{stem}.json").write_text(json.dumps({"case_id": case_id, "split": split, "stages": []}))
+
     def drive(self, *arguments, **environment):
         env = dict(os.environ, GENTS_CI_LIVE_MODEL_BASE_URL=self.url, GENTS_CI_LIVE_MODEL_NAME=MODEL,
-                   RECORD=str(self.record), ENDPOINT_FOR_LOG=self.url, PYTHON=sys.executable, LIVE_EVAL_POLL_SECS="0.1")
+                   RECORD=str(self.record), ENDPOINT_FOR_LOG=self.url, PYTHON=sys.executable, LIVE_EVAL_POLL_SECS="0.1",
+                   GENTS_EVAL_SUITES_DIR=str(self.suites))
         env.update(environment)
+        env = {key: value for key, value in env.items() if value is not None}
         script = self.root / "repo/scripts/evals/live_engineer_eval.py"
         return subprocess.run([sys.executable, str(script), *arguments], env=env, capture_output=True, text=True)
 
@@ -228,11 +252,47 @@ class LiveEngineerEvalTests(unittest.TestCase):
     def result(self):
         return json.loads((self.out / "result.json").read_text())
 
+    def test_the_flag_names_the_suites_directory_each_launcher_reads_over_the_environment(self):
+        other = self.root.resolve() / "other-suites"
+        self.write_suites(other, {**SUITES, "only-here": [("extra", "extra", "train")]})
+        (other / "matrix.json").write_text(json.dumps({"default": ["agent-config"]}))
+        result = self.contained("suites", "--trials", "1", "--suites-dir", str(other))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = self.records()[0]["argv"]
+        self.assertEqual(argv[argv.index("--suites-dir") + 1], str(other))
+        self.assertIn("only-here", [argv[i + 1] for i, flag in enumerate(argv) if flag == "--suite"])
+        self.record.unlink()
+        shutil.rmtree(self.out.parent)
+        result = self.run_full("--shards", "1", "--suites-dir", str(other))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({record["GENTS_EVAL_SUITES_DIR"] for record in self.records()}, {str(other)})
+        self.assertEqual([row["rung"] for row in self.result()["rungs"]], ["agent-config"])
+
+    def test_the_environment_names_the_suites_directory_handed_to_each_launcher(self):
+        result = self.run_eval("pass,pass,pass")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = self.records()[0]["argv"]
+        self.assertEqual(argv[argv.index("--suites-dir") + 1], str(self.suites))
+        self.record.unlink()
+        shutil.rmtree(self.out.parent)
+        self.assertEqual(self.run_full().returncode, 0)
+        self.assertEqual({record["GENTS_EVAL_SUITES_DIR"] for record in self.records()}, {str(self.suites)})
+
+    def test_a_run_without_a_suites_directory_is_a_harness_error_and_starts_nothing(self):
+        for scope in (self.run_full, lambda **environment: self.contained("suites", **environment)):
+            result = scope(GENTS_EVAL_SUITES_DIR=None)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(self.result()["outcome"], "error")
+            self.assertIn("pass --suites-dir DIR or set GENTS_EVAL_SUITES_DIR", self.result()["reason"])
+            self.assertFalse(self.record.exists())
+        self.assertEqual(self.drive("probe", "--out", str(self.out), GENTS_EVAL_SUITES_DIR=None).returncode, 0)
+
     def test_smoke_runs_only_its_fixed_cases_and_keeps_evidence(self):
         result = self.contained("smoke", CLASSES="pass,fail,pass")
         self.assertEqual(result.returncode, 0, result.stderr)
         report = self.result()
-        self.assertEqual(report["gents_revision"], "abc")
+        self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", "def"))
+        self.assertEqual({run["suites_revision"] for run in report["smoke_runs"]}, {"def"})
         self.assertEqual(len(report["trials_detail"]), 9)
         expected = {
             "inference-config/val-minimal-limits",
@@ -260,6 +320,36 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(cases["inference-config/val-minimal-limits"]["verdict"], "pass")
         self.assertEqual(cases["agent-config/cursor-no-host-tools"]["verdict"], "fail")
         self.assertEqual(cases["hygiene-smoke/core-data-tables-totals"]["verdict"], "incomplete")
+
+    def test_smoke_cases_run_from_different_or_unknown_suites_revisions_fail(self):
+        for commit_of_one_case in ("other", "def-dirty", None):
+            with self.subTest(commit=commit_of_one_case):
+                shutil.rmtree(self.out.parent, ignore_errors=True)
+                result = self.contained("smoke", CLASSES="pass,pass,pass",
+                                        CASE_SUITES_COMMITS=json.dumps({"cursor-no-host-tools": commit_of_one_case}))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = self.result()
+                self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
+                self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", None))
+                self.assertIn("suites revision", report["reason"])
+
+    def test_every_scope_records_the_revision_of_the_suites_checkout(self):
+        self.assertEqual(self.run_full("--shards", "1").returncode, 0)
+        self.assertIsNone(self.result()["suites_revision"], "suites outside a checkout have no revision")
+        head = commit(self.suites.parent)
+        for dirty in (False, True):
+            with self.subTest(dirty=dirty):
+                shutil.rmtree(self.out.parent)
+                if dirty:
+                    (self.suites / "hygiene_smoke/vectors").mkdir()
+                    (self.suites / "hygiene_smoke/vectors/kiln_flag_and_question.json").write_text("{}")
+                result = self.run_full("--shards", "1")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.result()["suites_revision"], head + ("-dirty" if dirty else ""))
+                self.assertIn(f"suites `{self.result()['suites_revision']}`", (self.out / "summary.md").read_text())
+        shutil.rmtree(self.out.parent)
+        self.assertEqual(self.run_eval("pass,pass,pass").returncode, 0)
+        self.assertEqual(self.result()["suites_revision"], "def", "a contained run records the commit its launcher read")
 
     def test_probe_reports_a_served_model(self):
         result = self.drive("probe", "--out", str(self.out))
@@ -460,12 +550,8 @@ class LiveEngineerEvalTests(unittest.TestCase):
                                 SUITE_CLASSES=json.dumps({"hygiene-smoke": "fail"}))
         self.assertEqual(result.returncode, 0, result.stderr)
         verdict = self.result()
-        sys.path.insert(0, str(SOURCE / "scripts/evals"))
-        import suites
-        registry = suites.matrix(SOURCE)
-        shipped = [s["id"] for s in registry["suites"] if s["id"] not in registry["default"]]
         argv = self.records()[0]["argv"]
-        self.assertEqual([argv[i + 1] for i, flag in enumerate(argv) if flag == "--suite"], shipped)
+        self.assertEqual([argv[i + 1] for i, flag in enumerate(argv) if flag == "--suite"], sorted(CONTAINED))
         self.assertNotIn("--definition", argv)
         rows = {row["suite"]: row for row in verdict["suites"]}
         self.assertEqual(rows["hygiene-smoke"], {"suite": "hygiene-smoke", "trials": 1, "finished": 1, "passes": 0,
@@ -496,10 +582,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         verdict = self.result()
         self.assertTrue(verdict["stopped_at_deadline"])
         self.assertEqual(self.records()[-1]["argv"][:1], ["stop"])
-        import suites
-        registry = suites.matrix(SOURCE)
-        contained = sum(suite["id"] not in registry["default"] for suite in registry["suites"])
-        self.assertIn(f"1 of {contained} trials did not finish with a grade", verdict["reason"])
+        self.assertIn(f"1 of {len(CONTAINED)} trials did not finish with a grade", verdict["reason"])
         stopped = next(row for row in verdict["trials_detail"] if row["suite"] == "hygiene-smoke")
         self.assertEqual(stopped["timings"], {"wall_ms": None, "model_ms": None, "tool_ms": None})
         self.assertIn("| hygiene-smoke / case-a | 0 | - | - | - |", (self.out / "summary.md").read_text())
@@ -548,6 +631,40 @@ class LiveEngineerEvalTests(unittest.TestCase):
         result = self.run_full(LADDER_CLASSES=json.dumps(plan))
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("agent-config passed 1 of 6 finished trials (floor 50%)", self.result()["reason"])
+
+    def test_an_empty_ladder_is_refused_before_any_launcher_starts(self):
+        (self.suites / "matrix.json").write_text(json.dumps({"default": []}))
+        result = self.run_full()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "error")
+        self.assertIn("default list names no suite", verdict["reason"])
+        self.assertNotIn("rungs", verdict)
+        self.assertFalse(self.record.exists(), "no launcher started")
+
+    def test_ladder_does_not_pass_when_a_launcher_fails_or_no_rung_is_graded(self):
+        result = self.run_full(LADDER_EXIT="7")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertTrue(all(row["verdict"] == "pass" for row in verdict["rungs"]))
+        self.assertIn("a ladder launcher exited 7", verdict["reason"])
+        shutil.rmtree(self.out.parent)
+        self.record.unlink()
+        ungraded = self.run_full(LADDER_CLASSES=json.dumps({suite: {} for suite in LADDER}))
+        self.assertEqual(ungraded.returncode, 1, ungraded.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("no rung was graded", verdict["reason"])
+
+    def test_a_suites_checkout_whose_git_status_fails_is_a_harness_error(self):
+        commit(self.suites.parent)
+        (self.suites.parent / ".git/index").write_bytes(b"not an index")
+        result = self.run_full("--shards", "1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["outcome"], "error")
+        self.assertIn("git status failed", self.result()["reason"])
+        self.assertFalse(self.record.exists(), "no launcher started")
 
     def test_ladder_deadline_leaves_a_rung_incomplete_and_fails(self):
         result = self.run_full("--eval-timeout", "5", HANG_SUITE="agent-delegation")

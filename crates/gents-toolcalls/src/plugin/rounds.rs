@@ -4,7 +4,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
 
-use super::{data, job_calls, model_calls, tool_calls};
+use super::{actor_calls, data, job_calls, model_calls, tool_calls};
 use gents_pack::{
     plugin::http_calls, plugin::PluginBudget, plugin::PluginOutcome, plugin::PluginVerdict,
 };
@@ -20,6 +20,7 @@ pub struct HostCalls {
     pub tools: Option<tool_calls::Session>,
     pub data: Option<data::Session>,
     pub jobs: Option<job_calls::Session>,
+    pub actors: Option<actor_calls::Session>,
 }
 
 impl HostCalls {
@@ -29,6 +30,7 @@ impl HostCalls {
             && self.tools.is_none()
             && self.data.is_none()
             && self.jobs.is_none()
+            && self.actors.is_none()
     }
 
     pub fn prepare_input(&self, input: Value) -> Result<Value> {
@@ -64,6 +66,10 @@ impl HostCalls {
             base.remove("job_results");
             base.insert("job_calls".to_owned(), Value::Bool(true));
         }
+        if self.actors.is_some() {
+            base.remove("actor_results");
+            base.insert("actor_calls".to_owned(), Value::Bool(true));
+        }
         Ok(Value::Object(base))
     }
 }
@@ -74,6 +80,7 @@ enum Asked {
     Tools(tool_calls::Batch),
     Data(data::Batch),
     Job(job_calls::Batch),
+    Actor(actor_calls::Batch),
 }
 
 fn refused(
@@ -113,16 +120,21 @@ fn asked(calls: &HostCalls, output: &Value) -> Result<Option<Asked>, String> {
         Some(_) => job_calls::parse_batch(output)?,
         None => None,
     };
+    let actors = match calls.actors {
+        Some(_) => actor_calls::parse_batch(output)?,
+        None => None,
+    };
     let mut asks = Vec::new();
     asks.extend(model.map(Asked::Model));
     asks.extend(http.map(Asked::Http));
     asks.extend(tools.map(Asked::Tools));
     asks.extend(data.map(Asked::Data));
     asks.extend(jobs.map(Asked::Job));
+    asks.extend(actors.map(Asked::Actor));
     match asks.len() {
         0 | 1 => Ok(asks.pop()),
         _ => Err(
-            "one round asks for exactly one of model_calls, http_calls, tool_calls, data_calls or job_calls"
+            "one round asks for exactly one of model_calls, http_calls, tool_calls, data_calls, job_calls or actor_calls"
                 .to_owned(),
         ),
     }
@@ -154,6 +166,7 @@ pub fn unserved_request(output: &Value) -> Option<Unserved> {
         "tool_calls",
         "data_calls",
         "job_calls",
+        "actor_calls",
     ]
     .into_iter()
     .find(|service| {
@@ -167,7 +180,8 @@ pub fn unserved_request(output: &Value) -> Option<Unserved> {
         "http_calls" => http_calls::parse_batch(output).map(|batch| batch.is_some()),
         "tool_calls" => tool_calls::parse_batch(output).map(|batch| batch.is_some()),
         "data_calls" => data::parse_batch(output).map(|batch| batch.is_some()),
-        _ => job_calls::parse_batch(output).map(|batch| batch.is_some()),
+        "job_calls" => job_calls::parse_batch(output).map(|batch| batch.is_some()),
+        _ => actor_calls::parse_batch(output).map(|batch| batch.is_some()),
     } == Ok(true);
     Some(if well_formed && object.len() == 1 {
         Unserved::Request(service)
@@ -325,6 +339,17 @@ where
                 let session = calls.http.as_mut().expect("parsed only when offered");
                 let results = session.serve(batch.requests, serve_deadline).await;
                 object.insert("http_results".to_owned(), Value::Object(results));
+                batch.state
+            }
+            Asked::Actor(batch) => {
+                tracing::debug!(
+                    round = served,
+                    requests = batch.requests.len(),
+                    "serving plugin sibling actor calls"
+                );
+                let session = calls.actors.as_ref().expect("parsed only when offered");
+                let results = session.serve(batch.requests, serve_deadline).await;
+                object.insert("actor_results".to_owned(), Value::Object(results));
                 batch.state
             }
         };

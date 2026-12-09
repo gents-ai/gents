@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -34,6 +35,7 @@ pub(super) fn trial_spec(
         host_bash: frozen.definition.subject.host_bash,
         core_packs: frozen.definition.subject.core_packs.clone(),
         enabled_core_packs: frozen.definition.subject.enabled_core_packs.clone(),
+        inference_slots: frozen.definition.subject.inference_slots.clone(),
         stages: stage_specs(case, &frozen.captures),
         trial_dir: frozen.run_dir.join("trials").join(&planned.trial_id),
         script_key: wants_script_key.then(|| ScriptKey {
@@ -96,10 +98,19 @@ fn stage_captures(stage: &EvalStage, fallback: &[Capture]) -> Vec<Capture> {
     captures
 }
 
-pub(super) fn fixtures(
+pub(crate) fn fixtures(
     pack_dir: &Path,
     definition: Option<&EvalFixtures>,
     case: Option<&EvalFixtures>,
+) -> Result<TrialFixtures> {
+    fixtures_with(definition, case, &|asset| asset_files(pack_dir, asset))
+}
+
+/// The fixtures a trial stages, each declared asset read through `assets`.
+pub(crate) fn fixtures_with(
+    definition: Option<&EvalFixtures>,
+    case: Option<&EvalFixtures>,
+    assets: &dyn Fn(&str) -> Result<Vec<FixtureFile>>,
 ) -> Result<TrialFixtures> {
     let mut fixtures = TrialFixtures::default();
     for declared in [definition, case].into_iter().flatten() {
@@ -117,7 +128,7 @@ pub(super) fn fixtures(
                 expired_client_request: document.expired_client_request,
             }));
         for asset in &declared.assets {
-            fixtures.files.extend(asset_files(pack_dir, asset)?);
+            fixtures.files.extend(assets(asset)?);
         }
         fixtures
             .files
@@ -129,13 +140,40 @@ pub(super) fn fixtures(
     Ok(fixtures)
 }
 
-fn asset_files(pack_dir: &Path, asset: &str) -> Result<Vec<FixtureFile>> {
+fn inside_the_pack(asset: &str) -> Result<()> {
     anyhow::ensure!(
         Path::new(asset)
             .components()
             .all(|component| matches!(component, std::path::Component::Normal(_))),
         "fixture asset {asset:?} must be a path inside the pack"
     );
+    Ok(())
+}
+
+/// The files of the asset in a pack held as `files` by path: the file at `asset`, or every file beneath it.
+pub(crate) fn subject_asset_files(
+    files: &BTreeMap<String, Vec<u8>>,
+    asset: &str,
+) -> Result<Vec<FixtureFile>> {
+    inside_the_pack(asset)?;
+    let beneath = format!("{asset}/");
+    let found: Vec<FixtureFile> = files
+        .iter()
+        .filter(|(path, _)| *path == asset || path.starts_with(&beneath))
+        .map(|(path, contents)| FixtureFile {
+            path: path.clone(),
+            contents: contents.clone(),
+        })
+        .collect();
+    anyhow::ensure!(
+        !found.is_empty(),
+        "reading fixture asset {asset}: the subject the trial runs carries no such file"
+    );
+    Ok(found)
+}
+
+fn asset_files(pack_dir: &Path, asset: &str) -> Result<Vec<FixtureFile>> {
+    inside_the_pack(asset)?;
     let path = pack_dir.join(asset);
     if !path.is_dir() {
         return Ok(vec![FixtureFile {

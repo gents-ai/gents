@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use chrono::Utc;
 use gents_protocol::document_query::{
-    fields::{agent_message, agent_session},
+    fields::{agent_message, agent_session, inference_call},
     Filter, Query, Selection,
 };
 use gents_protocol::output::rows::{
@@ -18,11 +18,12 @@ use gents_protocol::session::{
     ExternalSessionProvenance, SessionObservation, SessionProvenance, SessionTitle,
     SessionTitleSource,
 };
+use gents_protocol::usage::{TokenUsage, UsageCompleteness};
 use gents_session::session::{
     ensure_session_in_txn, stage_created_session_relationships_in_txn, NewAgentSession,
 };
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};
-use rapidhash::RapidHashSet;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
@@ -30,7 +31,7 @@ use super::chunking::{
     build_session_chunks, embed_chunks, load_active_chunk_state, supersede_chunk_docs,
     write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
 };
-use super::types::{DiscoveredSession, DiscoveredTurn, ExternalSource};
+use super::types::{DiscoveredInferenceCall, DiscoveredSession, DiscoveredTurn, ExternalSource};
 use super::watermark::{upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction};
 
 const CREATE_AGENT_OUTPUT_SEGMENT_MUTATION: &str =
@@ -39,8 +40,13 @@ const CREATE_AGENT_MESSAGE_MUTATION: &str =
     "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }";
 const CREATE_AGENT_MESSAGE_BATCH_MUTATION: &str =
     "mutation($input: [AgentMessageMutationInputArg!]!) { create_AgentMessage(input: $input) { _docID } }";
+const CREATE_INFERENCE_CALL_MUTATION: &str =
+    "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }";
+const CREATE_INFERENCE_CALL_BATCH_MUTATION: &str =
+    "mutation($input: [InferenceCallMutationInputArg!]!) { create_InferenceCall(input: $input) { _docID } }";
 const TURN_TXN_BATCH: usize = 32;
 const CHUNK_TXN_BATCH: usize = 32;
+const INFERENCE_CALL_TXN_BATCH: usize = 64;
 
 pub(crate) struct SessionApplyContext<'a> {
     pub access: &'a ConfigAccess,
@@ -54,6 +60,7 @@ pub(crate) struct SessionApplyContext<'a> {
 
 pub(crate) struct SessionApplyOutcome {
     pub messages_written: usize,
+    pub inference_calls_written: usize,
     pub chunks_indexed: usize,
 }
 
@@ -101,8 +108,8 @@ async fn resolve_base_session_id_for_agent(
             Box::pin(async move { find_session_in_txn(txn, &node_did, &sid).await })
         })
         .await?;
-    if let Some((_, _, owner_agent)) = existing {
-        if owner_agent.as_deref() != Some(ctx.agent_did) {
+    if let Some(row) = existing {
+        if row.agent_did.as_deref() != Some(ctx.agent_did) {
             return Ok(format!(
                 "{base_session_id}:a:{}",
                 short_agent_tag(ctx.agent_did)
@@ -121,6 +128,7 @@ pub(crate) async fn apply_one_session(
     if action == SyncAction::SkipUnchanged {
         return Ok(SessionApplyOutcome {
             messages_written: 0,
+            inference_calls_written: 0,
             chunks_indexed: 0,
         });
     }
@@ -152,12 +160,16 @@ pub(crate) async fn apply_one_session(
         }
     };
 
-    let previous_chunk_doc_ids = if let Some(prev_sid) = previous_session_id.as_deref() {
-        load_active_chunk_state(ctx.access, ctx.node_did, prev_sid)
+    let (previous_chunk_doc_ids, previous_inference_call_doc_ids) = if let Some(prev_sid) =
+        previous_session_id.as_deref()
+    {
+        let chunks = load_active_chunk_state(ctx.access, ctx.node_did, prev_sid)
             .await?
-            .active_doc_ids
+            .active_doc_ids;
+        let calls = load_active_inference_call_doc_ids(ctx.access, ctx.node_did, prev_sid).await?;
+        (chunks, calls)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
 
     let node_did_owned = ctx.node_did.to_owned();
@@ -171,7 +183,9 @@ pub(crate) async fn apply_one_session(
         action,
         SyncAction::ImportFull | SyncAction::ReindexNewGeneration
     ) && previous_chunk_doc_ids.is_empty()
+        && previous_inference_call_doc_ids.is_empty()
         && session.turns.len() <= TURN_TXN_BATCH
+        && session.inference_calls.len() <= INFERENCE_CALL_TXN_BATCH
     {
         let prepared_chunks =
             build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
@@ -231,8 +245,7 @@ pub(crate) async fn apply_one_session(
                             &session_doc_id,
                             &session,
                             &provenance,
-                            true,
-                            archive_imported,
+                            SessionHeaderMode::Created { archive_imported },
                             &now,
                         )
                         .await?;
@@ -248,6 +261,13 @@ pub(crate) async fn apply_one_session(
                         };
                         let messages_written =
                             write_imported_turn_batch_in_txn(txn, &target, &session.turns).await?;
+                        let inference_calls_written = write_imported_inference_call_batch_in_txn(
+                            txn,
+                            &target,
+                            &session.inference_calls,
+                            &now,
+                        )
+                        .await?;
                         let chunk_scope = ChunkIndexScope {
                             node_did: &node_did,
                             session_id: &target_sid,
@@ -292,6 +312,7 @@ pub(crate) async fn apply_one_session(
                         Ok::<Option<SessionApplyOutcome>, anyhow::Error>(Some(
                             SessionApplyOutcome {
                                 messages_written,
+                                inference_calls_written,
                                 chunks_indexed,
                             },
                         ))
@@ -321,9 +342,16 @@ pub(crate) async fn apply_one_session(
                     .to_owned();
                 let provenance = build_session_provenance(&session);
                 let existing_session = find_session_in_txn(txn, &node_did, &target_sid).await?;
-                let (session_doc_id, effective_requester, created) =
-                    if let Some((doc_id, stored_requester, _)) = existing_session {
-                        (doc_id, stored_requester, false)
+                let (session_doc_id, effective_requester, created, header_mode) =
+                    if let Some(existing) = existing_session {
+                        let mode = if existing.preserve_live_state {
+                            SessionHeaderMode::ExistingLive {
+                                existing_provenance: existing.provenance,
+                            }
+                        } else {
+                            SessionHeaderMode::ExistingHistorical
+                        };
+                        (existing.doc_id, existing.requester_did, false, mode)
                     } else {
                         let title = session.title.as_ref().map(|text| SessionTitle {
                             text: text.clone(),
@@ -355,7 +383,12 @@ pub(crate) async fn apply_one_session(
                             )
                             .await?;
                         }
-                        (doc_id, requester.clone(), created)
+                        let mode = if created {
+                            SessionHeaderMode::Created { archive_imported }
+                        } else {
+                            SessionHeaderMode::ExistingHistorical
+                        };
+                        (doc_id, requester.clone(), created, mode)
                     };
 
                 update_session_metadata_in_txn(
@@ -363,8 +396,7 @@ pub(crate) async fn apply_one_session(
                     &session_doc_id,
                     &session,
                     &provenance,
-                    created,
-                    archive_imported,
+                    header_mode,
                     &now,
                 )
                 .await?;
@@ -485,6 +517,62 @@ pub(crate) async fn apply_one_session(
     let (messages_written, embeddings) =
         tokio::try_join!(write_turns_fut, embed_chunks(&prepared_chunks))?;
 
+    let mut inference_calls_written = 0usize;
+    let supersede_grok_summaries = session.source == ExternalSource::Grok
+        && session
+            .inference_calls
+            .iter()
+            .any(|call| !is_grok_summary_native_id(&call.native_call_id));
+    for batch in session.inference_calls.chunks(INFERENCE_CALL_TXN_BATCH) {
+        let batch_vec = batch.to_vec();
+        let source = session.source;
+        let native_id = session.native_id.clone();
+        let target_sid = target_session_id.clone();
+        let session_doc_for_batch = session_doc_id.clone();
+        let creator_for_batch = creator_did.clone();
+        let node_for_batch = node_did_owned.clone();
+        let agent_for_batch = agent_did_owned.clone();
+        let requester_for_batch = effective_requester.clone();
+        let now_for_batch = now.clone();
+        let written = ctx
+            .access
+            .transact_signed_conflict_rebuild("external_import.session_inference_calls", |txn| {
+                let batch = batch_vec.clone();
+                let native_id = native_id.clone();
+                let target_sid = target_sid.clone();
+                let session_doc_id = session_doc_for_batch.clone();
+                let creator_did = creator_for_batch.clone();
+                let node_did = node_for_batch.clone();
+                let agent_did = agent_for_batch.clone();
+                let requester = requester_for_batch.clone();
+                let fallback_ts = now_for_batch.clone();
+                Box::pin(async move {
+                    let target = TurnBatchTarget {
+                        node_did: &node_did,
+                        agent_did: &agent_did,
+                        requester_did: requester.as_deref(),
+                        creator_did: &creator_did,
+                        source,
+                        native_id: &native_id,
+                        session_id: &target_sid,
+                        session_doc_id: &session_doc_id,
+                    };
+                    sync_imported_inference_call_batch_in_txn(txn, &target, &batch, &fallback_ts)
+                        .await
+                })
+            })
+            .await?;
+        inference_calls_written += written;
+    }
+    if supersede_grok_summaries {
+        let summary_doc_ids =
+            load_active_grok_summary_call_doc_ids(ctx.access, ctx.node_did, &target_session_id)
+                .await?;
+        if !summary_doc_ids.is_empty() {
+            supersede_inference_call_docs(ctx.access, &summary_doc_ids).await?;
+        }
+    }
+
     let mut chunks_indexed = 0usize;
     for (chunk_batch, embed_batch) in prepared_chunks
         .chunks(CHUNK_TXN_BATCH)
@@ -531,6 +619,9 @@ pub(crate) async fn apply_one_session(
     if !previous_chunk_doc_ids.is_empty() {
         supersede_chunk_docs(ctx.access, &previous_chunk_doc_ids, &now).await?;
     }
+    if !previous_inference_call_doc_ids.is_empty() {
+        supersede_inference_call_docs(ctx.access, &previous_inference_call_doc_ids).await?;
+    }
 
     ctx.access
         .transact_signed_conflict_rebuild("external_import.session_cursor", |txn| {
@@ -576,6 +667,7 @@ pub(crate) async fn apply_one_session(
 
     Ok(SessionApplyOutcome {
         messages_written,
+        inference_calls_written,
         chunks_indexed,
     })
 }
@@ -674,18 +766,34 @@ fn build_session_provenance(session: &DiscoveredSession) -> SessionProvenance {
     }
 }
 
+struct ExistingSessionRow {
+    doc_id: String,
+    requester_did: Option<String>,
+    agent_did: Option<String>,
+    preserve_live_state: bool,
+    provenance: Option<Value>,
+}
+
+enum SessionHeaderMode {
+    Created { archive_imported: bool },
+    ExistingHistorical,
+    ExistingLive { existing_provenance: Option<Value> },
+}
+
 async fn find_session_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
-) -> Result<Option<(String, Option<String>, Option<String>)>> {
-    let rendered = Query::select(Selection::owned("_docID requester_did agent_did"))
-        .filter(
-            Filter::eq(agent_session::NODE_DID, node_did)
-                .and(Filter::eq(agent_session::SESSION_ID, session_id)),
-        )
-        .limit(1)
-        .render();
+) -> Result<Option<ExistingSessionRow>> {
+    let rendered = Query::select(Selection::owned(
+        "_docID requester_did agent_did closed_at observation provenance",
+    ))
+    .filter(
+        Filter::eq(agent_session::NODE_DID, node_did)
+            .and(Filter::eq(agent_session::SESSION_ID, session_id)),
+    )
+    .limit(1)
+    .render();
     let response = txn
         .execute_with_variables(&rendered.document, &rendered.variables)
         .await?;
@@ -695,17 +803,31 @@ async fn find_session_in_txn(
     let Some(doc_id) = row.get("_docID").and_then(Value::as_str) else {
         return Ok(None);
     };
-    let requester = row
+    let requester_did = row
         .get("requester_did")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
-    let agent = row
+    let agent_did = row
         .get("agent_did")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
-    Ok(Some((doc_id.to_owned(), requester, agent)))
+    let is_open = row
+        .get("closed_at")
+        .is_none_or(|v| v.is_null() || v.as_str().is_some_and(str::is_empty));
+    let has_native_request = row
+        .pointer("/observation/latest_request/request_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty());
+    let provenance = row.get("provenance").filter(|v| v.is_object()).cloned();
+    Ok(Some(ExistingSessionRow {
+        doc_id: doc_id.to_owned(),
+        requester_did,
+        agent_did,
+        preserve_live_state: is_open || has_native_request,
+        provenance,
+    }))
 }
 
 async fn load_session_doc_id_in_txn(
@@ -761,33 +883,44 @@ async fn update_session_metadata_in_txn(
     session_doc_id: &str,
     session: &DiscoveredSession,
     provenance: &SessionProvenance,
-    created: bool,
-    archive_imported: bool,
+    mode: SessionHeaderMode,
     now: &str,
 ) -> Result<()> {
-    let preview = session
-        .turns
-        .iter()
-        .find(|turn| turn.role == gents_protocol::output::MessageRole::User)
-        .map(|turn| super::adapters::truncate_chars(&turn.text, 200));
-    let reply_preview = session
-        .turns
-        .iter()
-        .rev()
-        .find(|turn| turn.role == gents_protocol::output::MessageRole::Assistant)
-        .map(|turn| super::adapters::truncate_chars(&turn.text, 200));
-    let observation = SessionObservation {
-        last_activity_at: session.ended_at.clone(),
-        preview,
-        reply_preview,
-        latest_request: None,
+    let merged_provenance = match &mode {
+        SessionHeaderMode::ExistingLive {
+            existing_provenance: Some(Value::Object(existing)),
+        } => {
+            let mut merged = existing.clone();
+            if let Some(ext) = json!(provenance).get("external_import").cloned() {
+                merged.insert("external_import".to_owned(), ext);
+            }
+            Value::Object(merged)
+        }
+        _ => json!(provenance),
     };
-    let mut input = json!({
-        "closed_at": session.ended_at,
-        "provenance": provenance,
-        "observation": observation,
-    });
-    if created {
+    let mut input = json!({ "provenance": merged_provenance });
+    if !matches!(mode, SessionHeaderMode::ExistingLive { .. }) {
+        let preview = session
+            .turns
+            .iter()
+            .find(|turn| turn.role == gents_protocol::output::MessageRole::User)
+            .map(|turn| super::adapters::truncate_chars(&turn.text, 200));
+        let reply_preview = session
+            .turns
+            .iter()
+            .rev()
+            .find(|turn| turn.role == gents_protocol::output::MessageRole::Assistant)
+            .map(|turn| super::adapters::truncate_chars(&turn.text, 200));
+        let observation = SessionObservation {
+            last_activity_at: session.ended_at.clone(),
+            preview,
+            reply_preview,
+            latest_request: None,
+        };
+        input["closed_at"] = json!(session.ended_at);
+        input["observation"] = json!(observation);
+    }
+    if let SessionHeaderMode::Created { archive_imported } = mode {
         let mut tags = vec![
             "imported".to_owned(),
             format!("source:{}", session.source.as_str()),
@@ -975,6 +1108,425 @@ async fn write_imported_turn_batch_in_txn(
     }
     txn.add_resource_relationships(&links).await?;
     Ok(msg_doc_ids.len())
+}
+
+fn is_grok_summary_native_id(native_call_id: &str) -> bool {
+    native_call_id == "summary" || native_call_id.starts_with("summary-")
+}
+
+fn is_grok_summary_call_id(session_id: &str, call_id: &str) -> bool {
+    let exact = format!("ext:grok:{session_id}:summary");
+    let prefix = format!("ext:grok:{session_id}:summary-");
+    call_id == exact || call_id.starts_with(&prefix)
+}
+
+fn imported_inference_call_id(
+    source: ExternalSource,
+    session_id: &str,
+    native_call_id: &str,
+) -> String {
+    format!("ext:{}:{session_id}:{native_call_id}", source.as_str())
+}
+
+fn completeness_rank(c: UsageCompleteness) -> u8 {
+    match c {
+        UsageCompleteness::Missing => 0,
+        UsageCompleteness::Partial => 1,
+        UsageCompleteness::Complete => 2,
+    }
+}
+
+fn max_u64_opt(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.max(y)),
+        (Some(x), None) => Some(x),
+        (None, Some(y)) => Some(y),
+        (None, None) => None,
+    }
+}
+
+fn insert_usage_fields(obj: &mut serde_json::Map<String, Value>, stored: TokenUsage) {
+    if let Some(v) = stored.input_tokens.and_then(|v| i64::try_from(v).ok()) {
+        obj.insert("prompt_tokens".to_owned(), json!(v));
+    }
+    if let Some(v) = stored.output_tokens.and_then(|v| i64::try_from(v).ok()) {
+        obj.insert("completion_tokens".to_owned(), json!(v));
+    }
+    if let Some(v) = stored
+        .cached_input_tokens
+        .and_then(|v| i64::try_from(v).ok())
+    {
+        obj.insert("cached_input_tokens".to_owned(), json!(v));
+    }
+    if let Some(v) = stored
+        .cache_creation_input_tokens
+        .and_then(|v| i64::try_from(v).ok())
+    {
+        obj.insert("cache_creation_input_tokens".to_owned(), json!(v));
+    }
+    if let Some(v) = stored
+        .reasoning_output_tokens
+        .and_then(|v| i64::try_from(v).ok())
+    {
+        obj.insert("reasoning_output_tokens".to_owned(), json!(v));
+    }
+    if let Some(v) = stored
+        .provider_total_tokens
+        .and_then(|v| i64::try_from(v).ok())
+    {
+        obj.insert("provider_total_tokens".to_owned(), json!(v));
+    }
+    obj.insert(
+        "usage_completeness".to_owned(),
+        json!(stored.completeness()),
+    );
+}
+
+async fn write_imported_inference_call_batch_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    target: &TurnBatchTarget<'_>,
+    batch: &[DiscoveredInferenceCall],
+    fallback_ts: &str,
+) -> Result<usize> {
+    if batch.is_empty() {
+        return Ok(0);
+    }
+    let request_coord = format!("import:{}", target.session_id);
+    let backend_id = format!("external:{}", target.source.as_str());
+    let mut call_inputs = Vec::with_capacity(batch.len());
+    for call in batch {
+        let stored = call.usage.for_storage();
+        let ts = if call.timestamp.is_empty() {
+            fallback_ts
+        } else {
+            &call.timestamp
+        };
+        let mut obj = serde_json::Map::new();
+        obj.insert(
+            "call_id".to_owned(),
+            json!(imported_inference_call_id(
+                target.source,
+                target.session_id,
+                &call.native_call_id,
+            )),
+        );
+        obj.insert("request_id".to_owned(), json!(&request_coord));
+        obj.insert("request_doc_id".to_owned(), json!(&request_coord));
+        obj.insert("session_id".to_owned(), json!(target.session_id));
+        if let Some(model) = call.model_name.as_deref() {
+            obj.insert("model_name".to_owned(), json!(model));
+        }
+        obj.insert("call_seq".to_owned(), json!(i64::from(call.call_seq)));
+        obj.insert("backend_id".to_owned(), json!(&backend_id));
+        obj.insert("agent_did".to_owned(), json!(target.agent_did));
+        obj.insert("node_did".to_owned(), json!(target.node_did));
+        obj.insert("call_kind".to_owned(), json!("inference"));
+        obj.insert("attempt".to_owned(), json!(1));
+        obj.insert("call_state".to_owned(), json!("completed"));
+        obj.insert("queued_at".to_owned(), json!(ts));
+        obj.insert("started_at".to_owned(), json!(ts));
+        obj.insert("ended_at".to_owned(), json!(ts));
+        insert_usage_fields(&mut obj, stored);
+        call_inputs.push(Value::Object(obj));
+    }
+
+    let doc_ids = txn
+        .execute_client_signed_create_batch(
+            CREATE_INFERENCE_CALL_BATCH_MUTATION,
+            CREATE_INFERENCE_CALL_MUTATION,
+            call_inputs,
+            gents_protocol::schemas::INFERENCE_CALL,
+        )
+        .await
+        .context("creating imported InferenceCall batch")?;
+
+    let links: Vec<ResourceRelationship<'_>> = doc_ids
+        .iter()
+        .map(|doc_id| ResourceRelationship {
+            collection: "InferenceCall",
+            doc_id,
+            relation: "parent",
+            target_resource: "sessions",
+            target_doc_id: target.session_doc_id,
+        })
+        .collect();
+    txn.add_resource_relationships(&links).await?;
+    Ok(doc_ids.len())
+}
+
+struct ExistingInferenceCallRow {
+    doc_id: String,
+    call_state: String,
+    usage: TokenUsage,
+}
+
+async fn load_existing_inference_calls_by_ids_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    call_ids: &[String],
+) -> Result<RapidHashMap<String, ExistingInferenceCallRow>> {
+    if call_ids.is_empty() {
+        return Ok(RapidHashMap::default());
+    }
+    let rendered = Query::select(Selection::owned(
+        "_docID call_id call_state prompt_tokens completion_tokens \
+         cached_input_tokens cache_creation_input_tokens reasoning_output_tokens \
+         provider_total_tokens usage_completeness",
+    ))
+    .filter(Filter::all([
+        Filter::eq(inference_call::NODE_DID, node_did),
+        Filter::any_of(inference_call::CALL_ID, call_ids.iter().map(String::as_str)),
+    ]))
+    .render();
+    let response = txn
+        .execute_with_variables(&rendered.document, &rendered.variables)
+        .await?;
+    let mut map = RapidHashMap::default();
+    let rows = response
+        .pointer("/data/InferenceCall")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for row in rows {
+        let Some(doc_id) = row.get("_docID").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(call_id) = row.get("call_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let call_state = row
+            .get("call_state")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let u64_col = |k: &str| row.get(k).and_then(Value::as_u64);
+        let completeness = row
+            .get("usage_completeness")
+            .and_then(|v| serde_json::from_value::<UsageCompleteness>(v.clone()).ok())
+            .unwrap_or(UsageCompleteness::Missing);
+        let usage = TokenUsage {
+            input_tokens: u64_col("prompt_tokens"),
+            output_tokens: u64_col("completion_tokens"),
+            cached_input_tokens: u64_col("cached_input_tokens"),
+            cache_creation_input_tokens: u64_col("cache_creation_input_tokens"),
+            reasoning_output_tokens: u64_col("reasoning_output_tokens"),
+            provider_total_tokens: u64_col("provider_total_tokens"),
+            final_response: completeness == UsageCompleteness::Complete,
+        };
+        map.insert(
+            call_id.to_owned(),
+            ExistingInferenceCallRow {
+                doc_id: doc_id.to_owned(),
+                call_state,
+                usage,
+            },
+        );
+    }
+    Ok(map)
+}
+
+fn build_upgraded_call_input(
+    existing: &ExistingInferenceCallRow,
+    incoming: &DiscoveredInferenceCall,
+) -> Option<Value> {
+    if existing.call_state == "superseded" {
+        return None;
+    }
+    let inc = incoming.usage.for_storage();
+    let merged = TokenUsage {
+        input_tokens: max_u64_opt(existing.usage.input_tokens, inc.input_tokens),
+        output_tokens: max_u64_opt(existing.usage.output_tokens, inc.output_tokens),
+        cached_input_tokens: max_u64_opt(
+            existing.usage.cached_input_tokens,
+            inc.cached_input_tokens,
+        ),
+        cache_creation_input_tokens: max_u64_opt(
+            existing.usage.cache_creation_input_tokens,
+            inc.cache_creation_input_tokens,
+        ),
+        reasoning_output_tokens: max_u64_opt(
+            existing.usage.reasoning_output_tokens,
+            inc.reasoning_output_tokens,
+        ),
+        provider_total_tokens: max_u64_opt(
+            existing.usage.provider_total_tokens,
+            inc.provider_total_tokens,
+        ),
+        final_response: existing.usage.final_response || inc.final_response,
+    }
+    .for_storage();
+    let usage_improved = merged.input_tokens != existing.usage.input_tokens
+        || merged.output_tokens != existing.usage.output_tokens
+        || merged.cached_input_tokens != existing.usage.cached_input_tokens
+        || merged.cache_creation_input_tokens != existing.usage.cache_creation_input_tokens
+        || merged.reasoning_output_tokens != existing.usage.reasoning_output_tokens
+        || merged.provider_total_tokens != existing.usage.provider_total_tokens
+        || completeness_rank(merged.completeness())
+            > completeness_rank(existing.usage.completeness());
+    if !usage_improved {
+        return None;
+    }
+    let mut obj = serde_json::Map::new();
+    insert_usage_fields(&mut obj, merged);
+    if existing.usage.cached_input_tokens.is_some() && merged.cached_input_tokens.is_none() {
+        obj.insert("cached_input_tokens".to_owned(), Value::Null);
+    }
+    if existing.usage.cache_creation_input_tokens.is_some()
+        && merged.cache_creation_input_tokens.is_none()
+    {
+        obj.insert("cache_creation_input_tokens".to_owned(), Value::Null);
+    }
+    if existing.usage.reasoning_output_tokens.is_some() && merged.reasoning_output_tokens.is_none()
+    {
+        obj.insert("reasoning_output_tokens".to_owned(), Value::Null);
+    }
+    if !incoming.timestamp.is_empty() {
+        obj.insert("ended_at".to_owned(), json!(&incoming.timestamp));
+    }
+    Some(Value::Object(obj))
+}
+
+async fn sync_imported_inference_call_batch_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    target: &TurnBatchTarget<'_>,
+    batch: &[DiscoveredInferenceCall],
+    fallback_ts: &str,
+) -> Result<usize> {
+    if batch.is_empty() {
+        return Ok(0);
+    }
+    let batch_call_ids: Vec<String> = batch
+        .iter()
+        .map(|call| {
+            imported_inference_call_id(target.source, target.session_id, &call.native_call_id)
+        })
+        .collect();
+    let existing =
+        load_existing_inference_calls_by_ids_in_txn(txn, target.node_did, &batch_call_ids).await?;
+    let mut to_create = Vec::new();
+    let mut updated = 0usize;
+    for (call, call_id) in batch.iter().zip(&batch_call_ids) {
+        match existing.get(call_id) {
+            None => to_create.push(call.clone()),
+            Some(row) => {
+                if let Some(input) = build_upgraded_call_input(row, call) {
+                    let mutation = format!(
+                        "mutation($input: InferenceCallMutationInputArg!) {{ update_InferenceCall(docID: \"{}\", input: $input) {{ _docID }} }}",
+                        gents_store::graphql::escape_graphql_string(&row.doc_id)
+                    );
+                    txn.execute_client_signed_update(
+                        &mutation,
+                        &json!({ "input": input }),
+                        gents_protocol::schemas::INFERENCE_CALL,
+                    )
+                    .await?;
+                    updated += 1;
+                }
+            }
+        }
+    }
+    let created =
+        write_imported_inference_call_batch_in_txn(txn, target, &to_create, fallback_ts).await?;
+    Ok(created + updated)
+}
+
+async fn load_active_grok_summary_call_doc_ids(
+    access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+) -> Result<Vec<String>> {
+    let import_coord = format!("import:{session_id}");
+    let rendered = Query::select(Selection::owned("_docID call_id call_state"))
+        .filter(Filter::all([
+            Filter::eq(inference_call::NODE_DID, node_did),
+            Filter::eq(inference_call::REQUEST_DOC_ID, import_coord.as_str()),
+        ]))
+        .render();
+    let response = access
+        .transact_readonly("external_import.active_grok_summary_calls", |txn| {
+            let rendered = rendered.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(&rendered.document, &rendered.variables)
+                    .await
+            })
+        })
+        .await?;
+    Ok(response
+        .pointer("/data/InferenceCall")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| row.get("call_state").and_then(Value::as_str) != Some("superseded"))
+        .filter(|row| {
+            row.get("call_id")
+                .and_then(Value::as_str)
+                .is_some_and(|cid| is_grok_summary_call_id(session_id, cid))
+        })
+        .filter_map(|row| row.get("_docID").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect())
+}
+
+async fn load_active_inference_call_doc_ids(
+    access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+) -> Result<Vec<String>> {
+    let import_coord = format!("import:{session_id}");
+    let rendered = Query::select(Selection::owned("_docID call_state"))
+        .filter(Filter::all([
+            Filter::eq(inference_call::NODE_DID, node_did),
+            Filter::eq(inference_call::REQUEST_DOC_ID, import_coord.as_str()),
+        ]))
+        .render();
+    let response = access
+        .transact_readonly("external_import.active_inference_calls", |txn| {
+            let rendered = rendered.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(&rendered.document, &rendered.variables)
+                    .await
+            })
+        })
+        .await?;
+    Ok(response
+        .pointer("/data/InferenceCall")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| row.get("call_state").and_then(Value::as_str) != Some("superseded"))
+        .filter_map(|row| row.get("_docID").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect())
+}
+
+async fn supersede_inference_call_docs(access: &ConfigAccess, doc_ids: &[String]) -> Result<()> {
+    if doc_ids.is_empty() {
+        return Ok(());
+    }
+    for batch in doc_ids.chunks(40) {
+        let batch_owned = batch.to_vec();
+        access
+            .transact_signed_conflict_rebuild("external_import.supersede_inference_calls", |txn| {
+                let ids = batch_owned.clone();
+                Box::pin(async move {
+                    for doc_id in &ids {
+                        let mutation = format!(
+                            "mutation($input: InferenceCallMutationInputArg!) {{ update_InferenceCall(docID: \"{}\", input: $input) {{ _docID }} }}",
+                            gents_store::graphql::escape_graphql_string(doc_id)
+                        );
+                        txn.execute_client_signed_update(
+                            &mutation,
+                            &json!({ "input": { "call_state": "superseded" } }),
+                            gents_protocol::schemas::INFERENCE_CALL,
+                        )
+                        .await?;
+                    }
+                    Ok::<(), anyhow::Error>(())
+                })
+            })
+            .await?;
+    }
+    Ok(())
 }
 
 async fn load_existing_sequences(

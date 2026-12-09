@@ -386,10 +386,8 @@ jobs:
 
           .github/scripts/fetch-release-core-packs.sh "${RELEASE_TAG}" release-eval-context/.prebuilt/core-packs 300
 
-          mkdir -p release-eval-context/scripts release-eval-context/crates/gents-protocol
+          mkdir -p release-eval-context/scripts
           cp -a release-source/scripts/evals release-eval-context/scripts/evals
-          cp -a release-source/crates/gents-protocol/prompts release-eval-context/crates/gents-protocol/prompts
-          cp -a release-source/crates/gents-protocol/presets release-eval-context/crates/gents-protocol/presets
           install -m 0644 release-source/LICENSE release-eval-context/LICENSE
 
           if [[ -e release-eval-context/crates/gents ]]; then
@@ -474,11 +472,9 @@ jobs:
               wasm-opt --version
               (cd /opt/gents/src/target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
               test -f /opt/gents/src/scripts/evals/run-ladder.sh
-              test -d /opt/gents/src/crates/gents-protocol/prompts
-              test -d /opt/gents/src/crates/gents-protocol/presets
               test -f /opt/gents/src/LICENSE
-              test -d /opt/gents/src/crates/gents/tests/fixtures/configurator_evals
-              test -z "$(ls -A /opt/gents/src/crates/gents/tests/fixtures/configurator_evals)"
+              test -d /opt/gents/suites
+              test -z "$(ls -A /opt/gents/suites)"
             '
 
       - name: Publish eval summary

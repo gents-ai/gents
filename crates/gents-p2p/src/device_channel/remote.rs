@@ -20,7 +20,7 @@ pub enum ChannelError {
     #[error("the other device was not reached")]
     Transport(#[source] defra_node::Error),
     #[error("the other device's answer did not arrive")]
-    Stream(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Stream(#[source] defra_node::defra_pinc::Error),
     #[error("the other device's answer is not a letter")]
     Malformed(#[source] serde_json::Error),
     #[error("the answer is not the other device's to this letter")]
@@ -82,11 +82,11 @@ impl RemoteDevice {
             .map_err(ChannelError::Transport)?;
         send.finish()
             .await
-            .map_err(|source| ChannelError::Stream(Box::new(source)))?;
+            .map_err(ChannelError::Stream)?;
         let bytes = recv
             .read_to_end(MAX_LETTER)
             .await
-            .map_err(|source| ChannelError::Stream(Box::new(source)))?;
+            .map_err(ChannelError::Stream)?;
         let (answer, signed) = Sealed::parse(&bytes)
             .and_then(|sealed| sealed.open::<Answer>())
             .map_err(ChannelError::Malformed)?;

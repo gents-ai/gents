@@ -109,6 +109,8 @@ pub struct ResolvedAgent {
     pub repeated_tool_failure_limit: usize,
     /// The successor budget this Agent's requests pin at their first claim.
     pub max_request_retries: u64,
+    /// The Agent's own count of requests it works on at once per level.
+    pub request_workers: Option<usize>,
     pub stream_batch_ms: u64,
     pub stream_liveness_timeout: Duration,
     pub provider_idle_timeout: Duration,
@@ -312,7 +314,7 @@ pub struct SamplingConfig {
     pub top_p: Option<f64>,
     pub top_k: Option<i64>,
     pub seed: Option<i64>,
-    /// Sampling knobs the provider takes as extra body params: rig's
+    /// Sampling knobs the provider takes as extra body params:
     /// `CompletionRequest` models only `temperature`, so everything else rides
     /// `additional_params` — see [`SamplingConfig::additional_params`].
     pub min_p: Option<f64>,
@@ -432,6 +434,7 @@ impl std::fmt::Debug for ResolvedAgent {
                 &self.repeated_tool_failure_limit,
             )
             .field("max_request_retries", &self.max_request_retries)
+            .field("request_workers", &self.request_workers)
             .field("stream_batch_ms", &self.stream_batch_ms)
             .field("stream_liveness_timeout", &self.stream_liveness_timeout)
             .field("provider_idle_timeout", &self.provider_idle_timeout)
@@ -1023,6 +1026,7 @@ mod tests {
             sampling: SamplingConfig::default(),
             skills: Vec::new(),
             oauth_pool: Vec::new(),
+            request_workers: None,
         }
     }
 

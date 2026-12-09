@@ -18,6 +18,7 @@ use crate::external_import::filter::{classify_session_path, is_secret_path};
 use crate::external_import::types::{
     DiscoveredBundle, DiscoveredSession, ExternalSource, ImportOptions, ImportRoots, SkippedItem,
 };
+use crate::external_import::usage::AgyUsageAccumulator;
 use crate::external_import::watermark::StoredCursor;
 
 const DISPLAY_PREFIX_CHARS: usize = 120;
@@ -406,6 +407,7 @@ pub(crate) fn parse_agy_session(
     let mut models = BTreeSet::new();
     let mut files_touched = BTreeSet::new();
     let mut turns = Vec::new();
+    let mut usage_acc = AgyUsageAccumulator::default();
     let mut first_ts: Option<String> = None;
     let mut last_ts: Option<String> = None;
     let mut saw_user_input = false;
@@ -454,6 +456,17 @@ pub(crate) fn parse_agy_session(
                     return true;
                 }
                 "PLANNER_RESPONSE" => {
+                    let step_call_id = value
+                        .get("step_index")
+                        .and_then(Value::as_u64)
+                        .map(|idx| format!("step-{idx}"))
+                        .unwrap_or_else(|| format!("line-{line_idx}"));
+                    usage_acc.record(
+                        step_call_id,
+                        value.get("model").and_then(Value::as_str),
+                        &ts,
+                        &value,
+                    );
                     let mut parts = Vec::new();
                     if let Some(content) = value.get("content").and_then(Value::as_str) {
                         let trimmed = content.trim();
@@ -555,9 +568,10 @@ pub(crate) fn parse_agy_session(
         cli_version: None,
         originator: Some("antigravity-cli".to_owned()),
         files_touched: files_touched.into_iter().collect(),
-        started_at,
+        started_at: started_at.clone(),
         ended_at,
         turns,
+        inference_calls: usage_acc.finish(&started_at),
     })
 }
 

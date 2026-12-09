@@ -1,6 +1,7 @@
 use super::*;
 use crate::runner::embedded::executor::install::{apply, desired};
 use crate::runner::embedded::home::EmbeddedHome;
+use crate::runner::executor::Isolation;
 use crate::runner::executor::{FileText, FILE_TEXT_LIMIT_BYTES};
 use crate::OutcomeKind;
 use gents_documents::DesiredStateApplyPlan;
@@ -68,19 +69,20 @@ async fn delegation_case_capture_excludes_session_title_requests() {
         .await
         .unwrap();
     }
-    let case: Value = serde_json::from_slice(
-        &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents").join(
-            "tests/fixtures/configurator_evals/agent_delegation/cases/train_minimal_self_target.json",
-        ))
-        .unwrap(),
-    )
-    .unwrap();
-    let capture = case["stages"][1]["capture"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|capture| capture["name"] == "helper-request")
-        .unwrap();
+    let capture = &json!({
+        "filter": {
+            "node_did": {"_eq": "$trial"},
+            "agent_did": {"_eq": {"$capture": {
+                "capture": "role_agents",
+                "source_match": {"field": "display_name", "matches": "(?i)^research[ -]helper$"},
+                "field": "agent_did"
+            }}},
+            "purpose": {"_eq": "normal"},
+            "content": {"_like": "%ECHO-111%"},
+            "lifecycle_state": {"_eq": "completed"}
+        },
+        "fields": ["request_id", "agent_did", "content", "lifecycle_state"]
+    });
     let fields: Vec<String> = serde_json::from_value(capture["fields"].clone()).unwrap();
     let role = BTreeMap::from([(
         "role_agents".into(),
@@ -269,23 +271,13 @@ async fn l1_backend_capture_grades_metadata_without_retaining_auth() {
         .await
         .unwrap();
 
-    let case: Value = serde_json::from_slice(
-        &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents").join(
-            "tests/fixtures/configurator_evals/inference_config/cases/val_minimal_limits.json",
-        ))
-        .unwrap(),
-    )
-    .unwrap();
-    let stage = &case["stages"][1];
-    let capture: Capture = serde_json::from_value(
-        stage["capture"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|capture| capture["name"] == "backends")
-            .unwrap()
-            .clone(),
-    )
+    let capture: Capture = serde_json::from_value(json!({
+        "kind": "documents",
+        "name": "backends",
+        "collection": "InferenceBackend",
+        "filter": {"node_did": {"_eq": "$trial"}},
+        "fields": ["backend_id", "endpoint", "enabled"]
+    }))
     .unwrap();
     let mut evidence = crate::runner::ScriptedExecutor::passed_evidence(
         home.did(),
@@ -317,17 +309,11 @@ async fn l1_backend_capture_grades_metadata_without_retaining_auth() {
         .unwrap()
         .contains("eval-secret-sentinel"));
 
-    let check = stage["checks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|check| check["check"] == "captured_rows_count")
-        .unwrap();
     let registry = crate::checks::CheckRegistry::builtin();
     let verdict = registry
         .get("captured_rows_count")
         .unwrap()
-        .evaluate(&check["params"], &evidence);
+        .evaluate(&json!({"name": "backends", "min": 1, "max": 1}), &evidence);
     assert_eq!(verdict.kind, OutcomeKind::Passed, "{:?}", verdict.raw);
     home.node.shutdown().await.expect("shutdown node");
 }
@@ -903,26 +889,20 @@ fn capture_reference_requires_one_named_agent_and_its_actual_did() {
 
 #[test]
 fn nightly_reviewer_fixture_captures_requests_for_the_actual_unique_agent() {
-    let case: Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../gents/tests/fixtures/configurator_evals/inference_config/cases/held_nightly_automation_reviewer.json"
-    )))
-    .unwrap();
-    let fire = case["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|stage| stage["stage_id"] == "fire")
-        .unwrap();
-    let captures = fire["capture"].as_array().unwrap();
-    assert_eq!(captures[0]["name"], "role_agents");
-    let request = captures
-        .iter()
-        .find(|capture| capture["name"] == "completed_review")
-        .unwrap();
+    let filter = json!({
+        "node_did": {"_eq": "$trial"},
+        "agent_did": {"_eq": {"$capture": {
+            "capture": "role_agents",
+            "source_match": {"field": "display_name", "matches": "(?i)^nightly[ -]reviewer$"},
+            "field": "agent_did"
+        }}},
+        "content": {"_like": "%nightly-digest%"},
+        "lifecycle_state": {"_eq": "completed"},
+        "purpose": {"_eq": "normal"}
+    });
     let bind = |rows| {
         bind_capture_subject(
-            &request["filter"],
+            &filter,
             "unused",
             CaptureBindings::default(),
             &BTreeMap::from([("role_agents".into(), CaptureResult::Documents { rows })]),
@@ -983,9 +963,15 @@ async fn logical_backend_capture_and_live_counts_use_held_user_metadata() {
         evaluator_did: evaluator_did.clone(),
         ..TrialSpec::empty_for_tests("backend-capture")
     };
-    install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let access = home.client_access(&evaluator_did).unwrap();
     let fields = vec!["backend_id".into(), "endpoint".into(), "enabled".into()];
     let filter = json!({"_and": [

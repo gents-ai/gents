@@ -1,9 +1,10 @@
 use futures::StreamExt;
 
 use super::sse_state::MessagesSseState;
-use crate::llm::rig_compat::completion::{CompletionError, RawStreamingChoice};
-use crate::llm::rig_compat::http as http_client;
-use crate::llm::rig_compat::model::StreamEnd;
+use gents_loop::provider::completion::StreamEnd;
+use gents_loop::provider::error::CompletionError;
+use gents_loop::provider::http as http_client;
+use gents_loop::provider::streaming::RawStreamingChoice;
 use gents_loop::provider_audit::ProviderAuditSender;
 
 /// Incremental line-splitter over a response body.
@@ -53,6 +54,9 @@ pub(super) fn stream_sse_body_observed(
                         yield Err(error);
                         return;
                     }
+                }
+                if state.finished() {
+                    return;
                 }
             }
         }

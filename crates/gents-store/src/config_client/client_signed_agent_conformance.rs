@@ -553,7 +553,7 @@ async fn client_configuration_creates_are_signed_by_the_authenticated_principal(
                 txn.execute_desired_state_mutation(mutation, &json!({"input": input}), collection, true).await
             })
         }).await?;
-        let rows = &response["data"][format!("add_{}", collection.graphql_type())];
+        let rows = &response["data"][format!("create_{}", collection.graphql_type())];
         let cid = rows[0]["_version"][0]["cid"].as_str().expect("genesis CID");
         let (block, signature) = node.authorized_signed_block_bytes_by(cid, actor.did()).await?;
         let block = defra_core::block::Block::from_dag_cbor(&block)?;

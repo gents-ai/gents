@@ -103,6 +103,7 @@ const agentView = (d: PackReviewDocument, nodeDid: string): AgentView => {
     enabled: f.enabled !== false,
     isDefault: false,
     tags: strings(f.tags),
+    requestWorkers: typeof f.request_workers === "number" ? f.request_workers : null,
     createdAt: null,
   };
 };

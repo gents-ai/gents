@@ -70,7 +70,7 @@ pub(crate) async fn process_owned_request_with_model_for_test<M>(
     request: gents_protocol::row::AgentRequest,
 ) -> anyhow::Result<()>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     let allowed_targets =
         gents_tools::surface::resolve_agent_target_descriptions(tool_surface.as_ref());
@@ -262,8 +262,14 @@ pub(crate) fn plugin_executor(
     models: gents_pack::plugin::model_binding::AccessModels<
         gents_store::config_client::ConfigAccess,
     >,
+    actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
 ) -> gents_toolcalls::plugin::executor::PluginExecutor {
-    gents_toolcalls::plugin::executor::PluginExecutor::new(home).with_models(Arc::new(models))
+    let executor =
+        gents_toolcalls::plugin::executor::PluginExecutor::new(home).with_models(Arc::new(models));
+    match actor_calls {
+        Some(router) => executor.with_actor_calls(router),
+        None => executor,
+    }
 }
 
 impl Gents {
@@ -294,7 +300,13 @@ impl Gents {
         let plugin_models = gents_pack::plugin::model_binding::AccessModels(
             gents_store::config_client::ConfigAccess::local(node.clone()),
         );
-        let plugins = Arc::new(plugin_executor(options.plugin_home, plugin_models));
+        let actor_calls =
+            gents_store::node_extension::attached::<gents_pack::actor::PackActorCallRouter>(&node);
+        let plugins = Arc::new(plugin_executor(
+            options.plugin_home,
+            plugin_models,
+            actor_calls,
+        ));
         let document_runtime_context = DocumentResolveContext {
             identity: identity.clone(),
             tool_ceiling: options.tool_ceiling.clone(),
@@ -688,6 +700,10 @@ pub(crate) fn agent_config_from_documents(
         max_invalid_tool_calls,
         repeated_tool_failure_limit,
         max_request_retries,
+        request_workers: agent_config
+            .request_workers
+            .filter(|&workers| gents_documents::request_workers_valid(workers))
+            .and_then(|workers| usize::try_from(workers).ok()),
         system_prompt: context
             .and_then(|context| context.system_prompt.clone())
             .unwrap_or_default(),

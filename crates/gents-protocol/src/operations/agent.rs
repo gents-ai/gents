@@ -91,6 +91,8 @@ pub struct AgentEdit {
     pub enabled: Option<bool>,
     /// Replaces the whole list; an empty list clears it.
     pub tags: Option<Vec<String>>,
+    /// Operator only; `Some(None)` clears. An Agent's own edit never carries it.
+    pub request_workers: Option<Option<i64>>,
 }
 
 /// Lean `SelfConfig.agentOutcome` for a preview. A refused preview is a

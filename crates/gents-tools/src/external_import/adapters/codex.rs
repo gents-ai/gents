@@ -35,6 +35,7 @@ use crate::external_import::types::{
     DiscoveredBundle, DiscoveredEnvItem, DiscoveredSession, EnvPayload, ExternalSource,
     ImportOptions, ImportRoots, SkippedItem,
 };
+use crate::external_import::usage::CodexUsageAccumulator;
 use crate::external_import::watermark::StoredCursor;
 
 pub(crate) struct CodexAdapter;
@@ -450,6 +451,10 @@ pub(crate) fn parse_codex_session(
         .to_owned();
     let mut saw_session_meta = false;
     let mut is_sidechain = false;
+    let mut is_forked = false;
+    let mut saw_parent_turn_id = false;
+    let mut fork_ts: Option<chrono::DateTime<chrono::FixedOffset>> = None;
+    let mut in_inherited_fork_prefix = false;
     let mut parent_native_id: Option<String> = None;
     let mut project_path: Option<String> = None;
     let mut git_branch: Option<String> = None;
@@ -460,8 +465,10 @@ pub(crate) fn parse_codex_session(
     let mut cli_version: Option<String> = None;
     let mut originator: Option<String> = None;
     let mut models = BTreeSet::new();
+    let mut current_model: Option<String> = None;
     let mut files_touched = BTreeSet::new();
     let mut turns = Vec::new();
+    let mut usage_acc = CodexUsageAccumulator::default();
     let mut first_ts: Option<String> = None;
     let mut last_ts: Option<String> = None;
 
@@ -473,6 +480,14 @@ pub(crate) fn parse_codex_session(
         if let Ok(peek) = serde_json::from_str::<CodexLinePeek<'_>>(trimmed) {
             match peek.kind {
                 Some("session_meta" | "turn_context") => {}
+                Some("event_msg") => {
+                    if !matches!(
+                        peek.payload.as_ref().and_then(|p| p.kind),
+                        Some("token_count" | "task_started" | "turn_started")
+                    ) {
+                        return true;
+                    }
+                }
                 Some("response_item") => {
                     let payload_kind = peek.payload.as_ref().and_then(|p| p.kind);
                     let keep = matches!(
@@ -518,6 +533,15 @@ pub(crate) fn parse_codex_session(
                                 .filter(|id| !id.is_empty())
                                 .map(str::to_owned);
                         }
+                        if payload
+                            .get("forked_from_id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| !id.is_empty())
+                        {
+                            is_forked = true;
+                            in_inherited_fork_prefix = true;
+                            fork_ts = chrono::DateTime::parse_from_rfc3339(&ts).ok();
+                        }
                         if parent_native_id.is_none() {
                             parent_native_id = payload
                                 .get("forked_from_id")
@@ -555,6 +579,15 @@ pub(crate) fn parse_codex_session(
             }
             Some("turn_context") => {
                 if let Some(payload) = value.get("payload").and_then(Value::as_object) {
+                    if in_inherited_fork_prefix {
+                        if let Some(tid) = payload.get("turn_id").and_then(Value::as_str) {
+                            if is_codex_own_turn_id(tid, &native_id) {
+                                in_inherited_fork_prefix = false;
+                            } else if is_uuid_v7(tid) {
+                                saw_parent_turn_id = true;
+                            }
+                        }
+                    }
                     if project_path.is_none() {
                         project_path = payload
                             .get("cwd")
@@ -565,6 +598,7 @@ pub(crate) fn parse_codex_session(
                     if let Some(model) = payload.get("model").and_then(Value::as_str) {
                         if !model.is_empty() {
                             models.insert(model.to_owned());
+                            current_model = Some(model.to_owned());
                         }
                     }
                     if let Some(effort) = payload
@@ -601,6 +635,48 @@ pub(crate) fn parse_codex_session(
                         .filter(|v| !v.is_empty())
                     {
                         sandbox_mode = Some(sandbox.to_owned());
+                    }
+                }
+            }
+            Some("event_msg") => {
+                if let Some(payload) = value.get("payload").and_then(Value::as_object) {
+                    match payload.get("type").and_then(Value::as_str) {
+                        Some("task_started" | "turn_started") => {
+                            if in_inherited_fork_prefix {
+                                if let Some(tid) = payload.get("turn_id").and_then(Value::as_str) {
+                                    if is_codex_own_turn_id(tid, &native_id) {
+                                        in_inherited_fork_prefix = false;
+                                    } else if is_uuid_v7(tid) {
+                                        saw_parent_turn_id = true;
+                                    }
+                                }
+                            }
+                        }
+                        Some("token_count") => {
+                            if let Some(info) = payload.get("info").and_then(Value::as_object) {
+                                if is_forked && in_inherited_fork_prefix && !saw_parent_turn_id {
+                                    let past_copy_burst = fork_ts
+                                        .zip(chrono::DateTime::parse_from_rfc3339(&ts).ok())
+                                        .is_some_and(|(ft, et)| {
+                                            et.signed_duration_since(ft).num_milliseconds() > 1000
+                                        });
+                                    if past_copy_burst {
+                                        in_inherited_fork_prefix = false;
+                                    }
+                                }
+                                if in_inherited_fork_prefix {
+                                    usage_acc.seed_baseline(info);
+                                } else {
+                                    usage_acc.record(
+                                        format!("line-{line_idx}"),
+                                        current_model.as_deref(),
+                                        &ts,
+                                        info,
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -670,10 +746,25 @@ pub(crate) fn parse_codex_session(
         cli_version,
         originator,
         files_touched: files_touched.into_iter().collect(),
-        started_at,
+        started_at: started_at.clone(),
         ended_at,
         turns,
+        inference_calls: usage_acc.finish(&started_at),
     })
+}
+
+fn is_uuid_v7(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 36
+        && bytes[8] == b'-'
+        && bytes[13] == b'-'
+        && bytes[14] == b'7'
+        && bytes[18] == b'-'
+        && bytes[23] == b'-'
+}
+
+fn is_codex_own_turn_id(turn_id: &str, session_id: &str) -> bool {
+    is_uuid_v7(turn_id) && is_uuid_v7(session_id) && turn_id >= session_id
 }
 
 fn render_codex_response_item(

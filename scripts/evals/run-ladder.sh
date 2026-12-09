@@ -2,7 +2,7 @@
 # Run native onboarding evals with a live browser or terminal view.
 #
 #   scripts/evals/run-ladder.sh [SUITE|all|list] [TRIALS] [CONCURRENCY]
-#       [--backend TARGET | --target TARGET] [--trials N] [--concurrency N]
+#       [--backend TARGET | --target TARGET] [--trials N] [--concurrency N] [--suites-dir DIR]
 #
 # Defaults: 3 trials per case; 4 trials at once (floor(4 / PER_TRIAL) when
 # GENTS_EVAL_PER_TRIAL is set); train + validation.
@@ -11,11 +11,12 @@
 #
 # GENTS_EVAL_TARGET: target file name (default workstation-1).
 # GENTS_EVAL_TARGET_FILE: target JSON path; overrides scripts/evals/targets/TARGET.json.
+# GENTS_EVAL_SUITES_DIR: the directory that holds the suites when --suites-dir is not given.
 # GENTS_EVAL_SHARD: 1/2 or 2/2 splits the selected suites across two launchers.
 # GENTS_EVAL_HOME / GENTS_EVAL_PORT: isolated home / optional fixed port.
 # GENTS_EVAL_PER_TRIAL: concurrent calls per trial; unset, each trial's backend
 #   leaves max_concurrent to the shipped default, as `gents init` writes it.
-# GENTS_EVAL_REASONING defaults to high and GENTS_EVAL_TEMPERATURE defaults to 1.
+# GENTS_EVAL_REASONING overrides the target profile's reasoning_effort (defaulting to high), and GENTS_EVAL_TEMPERATURE defaults to 1.
 #   Set GENTS_EVAL_TOP_P to override the provider's nucleus sampling default.
 #   An empty temperature or top_p leaves that parameter to the provider.
 # GENTS_EVAL_WATCH: auto, 1/web, tui or 0. Auto opens the browser in a terminal.
@@ -36,8 +37,8 @@
 # Before the batch starts and after it ends, a block says how the launch differs from a
 #   production node running the shipped Engineer (each run records it in report.json), or
 #   one plain line when it does not.
-# Suites are the suite.json files under the eval fixtures (scripts/evals/suites.py);
-# scripts/evals/matrix.json holds the default list `all` runs.
+# Suites are the suite.json files under the suites directory (scripts/evals/suites.py);
+# its matrix.json, or else scripts/evals/matrix.json, holds the default list `all` runs.
 set -euo pipefail
 
 usage() { awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit "${1:-2}"; }
@@ -50,6 +51,7 @@ while [ $# -gt 0 ]; do
     --backend|--target) [ $# -ge 2 ] || usage; TARGET=$2; shift 2 ;;
     --trials) [ $# -ge 2 ] || usage; NAMED_TRIALS=$2; shift 2 ;;
     --concurrency) [ $# -ge 2 ] || usage; NAMED_CONCURRENCY=$2; shift 2 ;;
+    --suites-dir) [ $# -ge 2 ] || usage; export GENTS_EVAL_SUITES_DIR=$2; shift 2 ;;
     -h|--help) usage 0 ;;
     --*) usage ;;
     *) POSITIONAL+=("$1"); shift ;;
@@ -59,7 +61,6 @@ done
 SELECTION=${POSITIONAL[0]:-all}
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-FIXTURES="$ROOT/crates/gents/tests/fixtures/configurator_evals"
 SUITES="$ROOT/scripts/evals/suites.py"
 SHA=${GENTS_EVAL_SHA:-$(git -C "$ROOT" rev-parse --short HEAD)}
 TRIALS=${NAMED_TRIALS:-${POSITIONAL[1]:-3}}
@@ -89,7 +90,7 @@ if not 1 <= port <= 65535:
 print(port)
 PYPORT
 )
-REASONING=${GENTS_EVAL_REASONING:-high}
+REASONING=${GENTS_EVAL_REASONING-}
 TEMPERATURE=${GENTS_EVAL_TEMPERATURE-1.0}
 TOP_P=${GENTS_EVAL_TOP_P-}
 TARGET_FILE=${GENTS_EVAL_TARGET_FILE:-$ROOT/scripts/evals/targets/$TARGET.json}
@@ -103,6 +104,9 @@ SELECTED=()
 SELECTED_TEXT=$(python3 "$SUITES" select "$SELECTION" "${GENTS_EVAL_SHARD:-1/1}")
 while IFS= read -r level; do [ -z "$level" ] || SELECTED+=("$level"); done <<< "$SELECTED_TEXT"
 [ ${#SELECTED[@]} -gt 0 ] || { echo "no suites selected for $SELECTION and shard ${GENTS_EVAL_SHARD:-1/1}; use list" >&2; exit 2; }
+for level in "${SELECTED[@]}"; do
+  [[ "$level" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "suite id $level is not a plain name" >&2; exit 2; }
+done
 [[ "$TRIALS" =~ ^[1-9][0-9]*$ && "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || usage
 [[ -z "$PER_TRIAL" || "$PER_TRIAL" =~ ^[1-9][0-9]*$ ]] || usage
 [ -f "$TARGET_FILE" ] || { echo "no target $TARGET_FILE" >&2; exit 2; }
@@ -214,7 +218,7 @@ apply_config() {
 
 PROFILE_ID="$DID:default"
 INFERENCE="$EVAL_HOME/inference-$TARGET"
-python3 - "$TARGET_FILE" "$DID" "$PER_TRIAL" "$INFERENCE" "$REASONING" "$TEMPERATURE" "$TOP_P" "$DEFAULT_AGENT_DID" <<'PY'
+EFFECTIVE_REASONING=$(python3 - "$TARGET_FILE" "$DID" "$PER_TRIAL" "$INFERENCE" "$REASONING" "$TEMPERATURE" "$TOP_P" "$DEFAULT_AGENT_DID" <<'PY'
 import json, os, sys
 target, did, per_trial, root, reasoning, temperature, top_p, default_agent = sys.argv[1:9]
 t = json.load(open(target))
@@ -225,10 +229,14 @@ if per_trial:
     backend["max_concurrent"] = int(per_trial)
 sampling = {"sampling_id": f"{did}:default-sampling", "node_did": did, "display_name": "Default"}
 sampling.update({key: float(value) for key, value in [("temperature", temperature), ("top_p", top_p)] if value})
+src_profile = t["inference_profiles"][0]
+effective_reasoning = reasoning or src_profile.get("reasoning_effort") or "high"
 profile = {"profile_id": f"{did}:default", "node_did": did, "display_name": "Default",
-           "backend_id": backend["backend_id"], "model_name": t["inference_profiles"][0]["model_name"],
-           "reasoning_effort": reasoning, "sampling_id": sampling["sampling_id"],
+           "backend_id": backend["backend_id"], "model_name": src_profile["model_name"],
+           "reasoning_effort": effective_reasoning, "sampling_id": sampling["sampling_id"],
            "execution_id": f"{did}:default-execution"}
+if src_profile.get("replay_plaintext_reasoning") is not None:
+    profile["replay_plaintext_reasoning"] = src_profile["replay_plaintext_reasoning"]
 execution = {"execution_id": profile["execution_id"], "node_did": did, "display_name": "Default"}
 os.makedirs(root, exist_ok=True)
 json.dump({"manifest_version": 1, "name": "default_inference", "version": "0.1.0",
@@ -237,9 +245,11 @@ json.dump({"manifest_version": 1, "name": "default_inference", "version": "0.1.0
           open(f"{root}/manifest.json", "w"))
 json.dump({"node": {"node_did": did}, "default_agent_selection": {"node_did": did, "default_agent_did": default_agent}, "inference_backends": [backend], "inference_sampling": [sampling],
            "inference_execution": [execution], "inference_profiles": [profile]}, open(f"{root}/pack_config.json", "w"), indent=2)
+print(effective_reasoning)
 PY
+)
 apply_config "$INFERENCE"
-echo "profile $PROFILE_ID: $MODEL, reasoning $REASONING, temperature ${TEMPERATURE:-target}, top_p ${TOP_P:-target}, $PER_TRIAL_TEXT" >&2
+echo "profile $PROFILE_ID: $MODEL, reasoning $EFFECTIVE_REASONING, temperature ${TEMPERATURE:-target}, top_p ${TOP_P:-target}, $PER_TRIAL_TEXT" >&2
 
 STAMP=$(python3 -c 'import datetime,uuid; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S-%f") + "-" + uuid.uuid4().hex[:8])')
 PLAN="$EVAL_HOME/batch-$STAMP.json"
@@ -258,13 +268,17 @@ if [ "$WATCH" = 1 ] || [ "$WATCH" = web ]; then
     WATCH=tui
   fi
 fi
+mkdir -p "$EVAL_HOME/definitions"
+DEFINITIONS=$(cd "$EVAL_HOME/definitions" && pwd -P)
 for level in "${SELECTED[@]}"; do
-  SUITE_PATH=$(python3 "$SUITES" field "$level" path)
+  SUITE_DIRECTORY=$(python3 "$SUITES" field "$level" directory)
   DEFINITION_ID=$(python3 "$SUITES" field "$level" definition_id)
+  DEFINITION="$DEFINITIONS/$level"
+  [[ "$DEFINITION" != "$DEFINITIONS" && "$(cd "$(dirname "$DEFINITION")" && pwd -P)" == "$DEFINITIONS" ]] ||
+    { echo "definition directory $DEFINITION is not directly under $DEFINITIONS" >&2; exit 2; }
   RUN_SUBJECT=$(GENTS_BIN="$GENTS" python3 "$SUITES" prepare-subject "$level" "$EVAL_HOME/subjects-$STAMP/$level")
   RECEIPTS+=("$RUN_SUBJECT.receipt.json")
-  DEFINITION="$EVAL_HOME/definitions/$level"
-  rm -rf "$DEFINITION" && mkdir -p "$EVAL_HOME/definitions" && cp -R "${GENTS_EVAL_DEFINITION_SOURCE:-$FIXTURES/$SUITE_PATH}" "$DEFINITION"
+  python3 "$SUITES" stage-definition "${GENTS_EVAL_DEFINITION_SOURCE:-$SUITE_DIRECTORY}" "$DEFINITION" >/dev/null
   python3 - "$DEFINITION/pack_config.json" "$DEFAULT_AGENT_DID" "$DID" "$COMMAND_EXECUTION" <<'PYDEFINITION'
 import json, sys
 path, default_agent, did, mode = sys.argv[1:]

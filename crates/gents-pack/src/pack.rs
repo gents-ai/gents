@@ -10,9 +10,9 @@ pub use agent_bindings::{
 pub mod approvals;
 pub mod archive;
 pub use agent_bindings::{
-    agent_binding_variable, agent_did_variable, agent_slot_reference, is_agent_binding_variable,
-    load_pack_authoring_config, load_pack_install_config, AuthoredPackConfig, BoundPackConfig,
-    PackAgentBindings, AGENT_SLOT_REFERENCE_PREFIX,
+    agent_binding_variable, agent_did_variable, agent_slot_reference, decode_pack_authoring_config,
+    is_agent_binding_variable, load_pack_authoring_config, load_pack_install_config,
+    AuthoredPackConfig, BoundPackConfig, PackAgentBindings, AGENT_SLOT_REFERENCE_PREFIX,
 };
 pub mod authoring;
 pub mod collection_ownership;
@@ -59,8 +59,8 @@ pub use home_install::{
 pub use inference::{
     bind_pack_install_config, inference_profile_options, inspect_pack_inference_bindings,
     install_pack_documents, install_pack_documents_with_expectations,
-    preview_pack_inference_bindings, PackInferenceBindingPreview, PackInferenceProfileOption,
-    SlotBindingError,
+    install_pack_documents_with_plugins, preview_pack_inference_bindings,
+    PackInferenceBindingPreview, PackInferenceProfileOption, ShippedPlugins, SlotBindingError,
 };
 pub(crate) use inference::{
     inspect_pack_inference_bindings_with_node_binding,

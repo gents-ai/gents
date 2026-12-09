@@ -11,11 +11,6 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::llm::rig_compat::http::Response as HttpResponse;
-use crate::llm::rig_compat::http::StreamingResponse;
-use crate::llm::rig_compat::http::{
-    self as http_client, HeaderMap, HeaderValue, LazyBody, MultipartForm, Request, Transport, Uri,
-};
 use bytes::Bytes;
 use gents_claude::request::{self, RequestHead};
 use gents_claude::transport::{
@@ -23,6 +18,11 @@ use gents_claude::transport::{
     Target, TransportError,
 };
 use gents_loop::account_usage::UsageSource;
+use gents_loop::provider::http::Response as HttpResponse;
+use gents_loop::provider::http::StreamingResponse;
+use gents_loop::provider::http::{
+    self as http_client, HeaderMap, HeaderValue, Request, Transport, Uri,
+};
 use gents_loop::provider_call::ProviderCall;
 use rand::Rng;
 use reqwest::header::HeaderName;
@@ -62,8 +62,6 @@ pub(crate) enum ClaudeTransportError {
     Transport(#[from] TransportError),
     #[error("the response header {0} is not valid")]
     ResponseHeader(String),
-    #[error("Claude Messages does not send multipart requests")]
-    Multipart,
     #[error("the request was refused: {0}")]
     Refused(String),
     #[error("the answer is larger than {0} bytes")]
@@ -524,44 +522,6 @@ fn body_stream(body: Body) -> http_client::BoxedStream {
 }
 
 impl Transport for ClaudeHttpClient {
-    fn send(
-        &self,
-        _call: &ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<HttpResponse<LazyBody<Bytes>>>> + Send + 'static
-    {
-        let (parts, body) = req.into_parts();
-        let exchange = self.execute(parts.method.to_string(), parts.uri, parts.headers, body);
-        async move {
-            let Exchange {
-                status,
-                headers,
-                mut body,
-            } = exchange.await?;
-            let mut builder = HttpResponse::builder().status(status);
-            if let Some(map) = builder.headers_mut() {
-                *map = headers;
-            }
-            let body: LazyBody<Bytes> = Box::pin(async move {
-                let mut bytes = Vec::new();
-                while let Some(chunk) = body.chunk().await.map_err(ClaudeTransportError::from)? {
-                    bytes.extend_from_slice(&chunk);
-                }
-                Ok(Bytes::from(bytes))
-            });
-            builder.body(body).map_err(http_client::Error::Protocol)
-        }
-    }
-
-    fn send_multipart(
-        &self,
-        _call: &ProviderCall,
-        _req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<HttpResponse<LazyBody<Bytes>>>> + Send + 'static
-    {
-        std::future::ready(Err(ClaudeTransportError::Multipart.into()))
-    }
-
     fn send_streaming(
         &self,
         _call: &ProviderCall,
@@ -617,37 +577,6 @@ pub(super) struct MessagesTransport {
 }
 
 impl Transport for MessagesTransport {
-    fn send(
-        &self,
-        call: &ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<HttpResponse<LazyBody<Bytes>>>> + Send + 'static
-    {
-        let inner = self.live.clone();
-        let call = call.clone();
-        let fixture = self.fixture.clone();
-        let (parts, body) = req.into_parts();
-        async move {
-            if fixture.is_some() {
-                let body: LazyBody<Bytes> = Box::pin(async { Ok(Bytes::from_static(b"{}")) });
-                return Ok(HttpResponse::builder().status(200).body(body)?);
-            }
-            let req = Request::from_parts(parts, body);
-            Transport::send(&inner, &call, req).await
-        }
-    }
-
-    fn send_multipart(
-        &self,
-        call: &ProviderCall,
-        req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<HttpResponse<LazyBody<Bytes>>>> + Send + 'static
-    {
-        let inner = self.live.clone();
-        let call = call.clone();
-        async move { Transport::send_multipart(&inner, &call, req).await }
-    }
-
     fn send_streaming(
         &self,
         call: &ProviderCall,

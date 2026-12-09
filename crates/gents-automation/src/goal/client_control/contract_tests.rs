@@ -516,13 +516,15 @@ async fn generated_resume_continuation_is_read_through_the_session() {
         fixture.node.clone(),
         ::identity::Did::new(fixture.identity.did()).unwrap(),
     );
-    admin
-        .grant_node_permission(
-            &::identity::Did::new(outsider.did()).unwrap(),
-            gents_store::config_client::NodePermission::DocumentRead,
-        )
-        .await
-        .unwrap();
+    for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DocumentRead,
+    ] {
+        admin
+            .grant_node_permission(&::identity::Did::new(outsider.did()).unwrap(), permission)
+            .await
+            .unwrap();
+    }
     let endpoint = match &access {
         gents_store::config_client::ConfigAccess::Graphql(endpoint) => endpoint.url(),
         gents_store::config_client::ConfigAccess::Local(_) => {

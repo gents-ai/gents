@@ -1,21 +1,21 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::llm::rig_compat::http::{
-    self as http_client, HeaderMap, LazyBody, MultipartForm, Request, ReqwestClient, Response,
-    StreamingResponse, Transport,
-};
 use bytes::Bytes;
 use chrono::Utc;
 use gents_loop::account_usage::UsageSource;
+use gents_loop::provider::http::{
+    self as http_client, HeaderMap, Request, Response, StreamingResponse, Transport,
+};
 use gents_loop::provider_limit::ProviderLimitHeaders;
+use reqwest::Client as ReqwestClient;
 use reqwest::StatusCode;
 
 use crate::usage_observation::UsageReporter;
 
-/// Rig's reqwest client, except that a non-success response keeps its
-/// rate-limit headers: Rig's own implementation discards them before they can
-/// reach `gents_loop::provider_limit`.
+/// The reqwest transport every provider client ends in. A refused response
+/// keeps its rate-limit headers, annotated onto the error for
+/// `gents_loop::provider_limit`.
 #[derive(Clone, Debug, Default)]
 pub struct ProviderHttpClient {
     inner: ReqwestClient,
@@ -35,9 +35,9 @@ const POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4)
 
 impl ProviderHttpClient {
     /// Credentials are scoped to their configured provider destination.
-    pub(crate) fn credential_client() -> Result<ReqwestClient, reqwest_provider::Error> {
+    pub(crate) fn credential_client() -> Result<ReqwestClient, reqwest::Error> {
         ReqwestClient::builder()
-            .redirect(reqwest_provider::redirect::Policy::none())
+            .redirect(reqwest::redirect::Policy::none())
             .pool_idle_timeout(POOL_IDLE_TIMEOUT)
             .build()
     }
@@ -90,53 +90,6 @@ pub(crate) fn rejected_response_error(
 }
 
 impl Transport for ProviderHttpClient {
-    fn send(
-        &self,
-        _call: &gents_loop::provider_call::ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let (parts, body) = req.into_parts();
-        let request = self
-            .inner
-            .request(parts.method, parts.uri.to_string())
-            .headers(parts.headers)
-            .body(body);
-        let usage = self.usage.clone();
-        async move {
-            let response = request
-                .send()
-                .await
-                .map_err(|error| instance_error(error.without_url()))?;
-            let status = response.status();
-            if !status.is_success() {
-                let headers = response.headers().clone();
-                observe(&usage, &headers, UsageSource::Error);
-                let body = response.text().await.unwrap_or_default();
-                return Err(rejected_response_error(status, &headers, &body));
-            }
-            observe(&usage, response.headers(), UsageSource::Header);
-            let mut builder = Response::builder().status(status);
-            if let Some(headers) = builder.headers_mut() {
-                *headers = response.headers().clone();
-            }
-            let body: LazyBody<Bytes> = Box::pin(async move {
-                response
-                    .bytes()
-                    .await
-                    .map_err(|error| instance_error(error.without_url()))
-            });
-            builder.body(body).map_err(http_client::Error::Protocol)
-        }
-    }
-
-    fn send_multipart(
-        &self,
-        call: &gents_loop::provider_call::ProviderCall,
-        req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        Transport::send_multipart(&self.inner, call, req)
-    }
-
     fn send_streaming(
         &self,
         _call: &gents_loop::provider_call::ProviderCall,

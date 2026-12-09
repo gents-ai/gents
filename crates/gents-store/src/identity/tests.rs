@@ -59,7 +59,7 @@ async fn key_identity_signs_embedded_node_commits() {
     let doc_id = response
         .data
         .as_ref()
-        .and_then(|data| data.get("add_SignedFact"))
+        .and_then(|data| data.get("create_SignedFact"))
         .and_then(serde_json::Value::as_array)
         .and_then(|rows| rows.first())
         .and_then(|row| row.get("_docID"))

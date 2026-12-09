@@ -677,6 +677,7 @@ pub(crate) mod tests {
     const OPT_IN: StarterPack = StarterPack {
         coordinate: "gents/dynamic_workflows",
         profile: StarterProfile::OptInDynamic,
+        plugins: &[],
         purpose: "an opt-in fixture",
         without: "Without it the fixture runs no workflows.",
     };
@@ -687,6 +688,7 @@ pub(crate) mod tests {
         StarterPack {
             coordinate: WEB,
             profile: StarterProfile::Standard,
+            plugins: &[],
             purpose: "a standard fixture",
             without: "Without it the fixture reads no web.",
         },
@@ -694,6 +696,7 @@ pub(crate) mod tests {
         StarterPack {
             coordinate: "gents/script",
             profile: StarterProfile::ToolCaller,
+            plugins: &[],
             purpose: "a tool-calling fixture",
             without: "Without it the fixture runs no scripts.",
         },
@@ -1986,49 +1989,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn core_packs_in_repo_ship_no_default_specialist_agents() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../core-packs");
-        let load = |pack: &str, file: &str| -> Value {
-            let path = root.join(pack).join(file);
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+    fn starter_bundle_declares_expected_pack_plugins() {
+        let plugins_of = |coordinate: &str| -> &'static [&'static str] {
+            StarterBundle::embedded()
+                .packs()
+                .iter()
+                .find(|pack| pack.coordinate == coordinate)
+                .unwrap_or_else(|| panic!("starter bundle missing {coordinate}"))
+                .plugins
         };
-        for pack in ["pack_builder", "web", "charts", "data_tables", "script"] {
-            let manifest = load(pack, "manifest.json");
-            let config = load(pack, "pack_config.json");
-            assert!(
-                config["agents"].as_array().is_none_or(Vec::is_empty),
-                "{pack} must ship no default agents: {config}"
-            );
-            assert!(
-                manifest["inference_slots"]
-                    .as_array()
-                    .is_none_or(Vec::is_empty),
-                "{pack} must declare no inference slots: {manifest}"
-            );
-        }
-        let web_manifest = load("web", "manifest.json");
-        let web_plugins: Vec<&str> = web_manifest["plugins"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|plugin| plugin["name"].as_str().unwrap())
-            .collect();
+        assert_eq!(plugins_of("gents/pack_builder"), &[] as &[&str]);
         assert_eq!(
-            web_plugins,
-            ["web_search", "web_fetch", "web_crawl", "browser_exec"]
+            plugins_of("gents/web"),
+            &["web_search", "web_fetch", "web_crawl", "browser_exec"]
         );
-        assert_eq!(
-            load("charts", "manifest.json")["plugins"][0]["name"],
-            "charts"
-        );
-        assert_eq!(
-            load("data_tables", "manifest.json")["plugins"][0]["name"],
-            "data_tables"
-        );
-        assert_eq!(
-            load("dynamic_workflows", "pack_config.json")["agents"][0]["agent_slot"],
-            "wf-read-only"
-        );
+        assert_eq!(plugins_of("gents/charts"), &["charts"]);
+        assert_eq!(plugins_of("gents/data_tables"), &["data_tables"]);
+        assert_eq!(plugins_of("gents/script"), &["script"]);
+        assert_eq!(plugins_of("gents/dynamic_workflows"), &["workflow"]);
     }
 
     /// A fresh `gents init --engineer` installs every core pack without

@@ -2,18 +2,30 @@ use super::tests::{held_test_agent, test_agent};
 use super::*;
 
 async fn one_openai_completion(client: BackendClient) {
-    use rig::client::CompletionClient;
-    use rig::completion::CompletionModel;
+    use gents_loop::provider::ProviderClient;
+    use gents_loop::provider::ProviderModel;
     match client {
         BackendClient::OpenAiChatCompletions(client) => {
             let model = client.completion_model("model-a");
-            if let Ok(mut stream) = model.stream(model.completion_request("hi").build()).await {
+            if let Ok(mut stream) = model
+                .stream(
+                    &gents_loop::provider::completion::CompletionRequest::prompt("hi"),
+                    &Default::default(),
+                )
+                .await
+            {
                 let _ = futures::StreamExt::next(&mut stream).await;
             }
         }
         BackendClient::OpenAiResponses(client) => {
             let model = client.completion_model("model-a");
-            if let Ok(mut stream) = model.stream(model.completion_request("hi").build()).await {
+            if let Ok(mut stream) = model
+                .stream(
+                    &gents_loop::provider::completion::CompletionRequest::prompt("hi"),
+                    &Default::default(),
+                )
+                .await
+            {
                 let _ = futures::StreamExt::next(&mut stream).await;
             }
         }

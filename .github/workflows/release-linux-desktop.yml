@@ -49,7 +49,7 @@ jobs:
             libclang-dev libssl-dev pkg-config protobuf-compiler \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             patchelf file libfuse2 xdg-utils xvfb xauth dbus-x11 ca-certificates
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: wasm32-unknown-unknown
       - uses: actions/setup-node@v6
@@ -80,14 +80,14 @@ jobs:
           GENTS_REQUIRE_CORE_PACKS: "1"
         run: |
           (cd target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
-          cargo build --release --locked -p gents-cli
+          cargo build --release --locked -p gents-cli --features vera
           bash scripts/stage-tauri-sidecar.sh --source target/release/gents
       - name: Build desktop installers with embedded managed runtime
         working-directory: apps/gents-desktop
         env:
           GENTS_UMAMI_ENDPOINT: ${{ vars.GENTS_UMAMI_ENDPOINT }}
           GENTS_UMAMI_WEBSITE_ID: ${{ vars.GENTS_UMAMI_WEBSITE_ID }}
-        run: npm run tauri -- build --config src-tauri/tauri.bundle.conf.json --ci --bundles deb,appimage -- --locked
+        run: npm run tauri -- build --config src-tauri/tauri.bundle.conf.json --ci --bundles deb,appimage --features vera -- --locked
       - name: Verify and smoke-test installed package
         run: bash scripts/verify-linux-desktop.sh
       - name: Retain installers and checksums

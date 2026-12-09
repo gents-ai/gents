@@ -13,6 +13,8 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::{watch, Mutex};
 use vera_embedded::{DeviceApproval, DeviceKey, TermCertificate, TermChange};
 
+use super::host_answer::HostAnswer;
+
 use super::device_state::{key_bytes, membership_changes, record_of, StateRecord};
 use super::devices::DeviceList;
 use super::{
@@ -69,11 +71,7 @@ impl ApprovalError {
     /// instead, with another `HostError::Approve` for any other refusal, and
     /// with any other error when the node does not run.
     pub fn of_node(error: vera_embedded::Error) -> Self {
-        let refusal = match &error {
-            vera_embedded::Error::Host(host) => host.term_refusal(),
-            _ => None,
-        };
-        match refusal {
+        match error.term_refusal() {
             Some(vera_embedded::TermRefusal::Approved(approved)) => {
                 Self::ApprovedOther(approved.clone())
             }

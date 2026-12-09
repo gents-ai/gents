@@ -44,6 +44,10 @@ pub struct TrialSpec {
     /// Core packs of `core_packs` then turned on as an explicit enable does.
     #[serde(default)]
     pub enabled_core_packs: Vec<String>,
+    /// The inference slots the definition's subject names; a plugin model
+    /// slot among them is bound to the trial's profile.
+    #[serde(default)]
+    pub inference_slots: Vec<String>,
     pub stages: Vec<StageSpec>,
     pub trial_dir: PathBuf,
     pub script_key: Option<ScriptKey>,
@@ -80,6 +84,7 @@ impl TrialSpec {
             host_bash: false,
             core_packs: Vec::new(),
             enabled_core_packs: Vec::new(),
+            inference_slots: Vec::new(),
             stages: Vec::new(),
             trial_dir: PathBuf::new(),
             script_key: None,

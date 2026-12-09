@@ -8,8 +8,8 @@ use gents_claude::bedrock::{self as bedrock_rules, Mapped};
 use gents_claude::eventstream::{Decoder, EventStreamError};
 use gents_loop::provider_stream::{guard_response, ProviderStreamProtocol};
 
-use crate::llm::rig_compat::completion::CompletionError;
-use crate::llm::rig_compat::http as http_client;
+use gents_loop::provider::error::CompletionError;
+use gents_loop::provider::http as http_client;
 
 #[cfg(test)]
 pub(crate) use super::sse_body::stream_sse_body;

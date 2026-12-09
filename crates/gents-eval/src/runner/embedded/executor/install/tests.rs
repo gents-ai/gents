@@ -3,6 +3,9 @@ use crate::runner::embedded::executor::tests::{
     core_pack_archive, frozen_binding, materialized_digest, write_engineer_pack, write_slot_pack,
 };
 use crate::runner::executor::FixtureDocument;
+use crate::runner::freeze::tests::{
+    plugin_manifold, write_granted_plugin_pack, write_plugin_pack, write_plugin_pack_with,
+};
 use gents::DocumentRuntimeOptions;
 
 fn bind_test_evaluator(spec: &mut TrialSpec, home: &mut EmbeddedHome) {
@@ -37,9 +40,15 @@ async fn trigger_checkpoint_uses_selected_agent_visibility_and_advances_serial_a
         ..TrialSpec::empty_for_tests("checkpoint-agent")
     };
     bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    let agent_did = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let evaluator = home.client_access(&spec.evaluator_did).unwrap();
     let agent_row = evaluator
         .execute("{ Agent { agent_did creation_nonce } }")
@@ -338,9 +347,15 @@ async fn every_installed_trial_agent_can_read_its_operational_collections() {
     // The subject pack enables the schema tool, so the trial Engineer's Tools
     // projection stages schema authority. The evaluator owns the throwaway
     // node, and `install` alone must give it the standing to do that.
-    let selected = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    let selected = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let evaluator = ConfigAccess::local_as(
         home.node.clone(),
         ::identity::Did::new(&spec.evaluator_did).unwrap(),
@@ -428,7 +443,9 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     };
 
     bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
 
     let evaluator = ConfigAccess::local_as(
         home.node.clone(),
@@ -545,20 +562,24 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     );
     let outsider_did = ::identity::Did::new("did:key:eval-outsider").unwrap();
     let outsider = ConfigAccess::local_as(home.node.clone(), outsider_did.clone());
-    let denied = outsider
-        .execute("{ AgentSession { session_id } }")
-        .await
-        .unwrap();
-    assert!(denied["data"].get("AgentSession").is_none(), "{denied}");
+    let denied = outsider.execute("{ AgentSession { session_id } }").await;
+    assert!(
+        denied
+            .as_ref()
+            .is_err_and(|error| error.is_permission_denied()),
+        "{denied:?}"
+    );
     let owner =
         ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
-    owner
-        .grant_node_permission(
-            &outsider_did,
-            gents_store::config_client::NodePermission::DocumentRead,
-        )
-        .await
-        .unwrap();
+    for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DocumentRead,
+    ] {
+        owner
+            .grant_node_permission(&outsider_did, permission)
+            .await
+            .unwrap();
+    }
     let denied_by_document_acp = outsider
         .execute("{ AgentSession { session_id } }")
         .await
@@ -624,9 +645,15 @@ async fn a_trial_subject_supplies_an_omitted_default_agent() {
     };
     let mut home = EmbeddedHome::create_temp("subject-default").await.unwrap();
     bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    let agent_did = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
 
     let access = ConfigAccess::local(home.node.clone());
     let response = access
@@ -671,9 +698,15 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
     };
     let mut home = EmbeddedHome::create_temp("seed-schema").await.unwrap();
     bind_test_evaluator(&mut spec, &mut home);
-    install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let owner = ConfigAccess::local(home.node.clone());
     assert!(owner
         .execute("{ EvalSeedInput { correlation } }")
@@ -713,6 +746,37 @@ async fn authored_seed_schema_signs_without_installing_the_collection() {
     )
     .await;
     assert!(error.is_err());
+
+    // Agent-authored collections with non-null scalars or indexes that still
+    // satisfy the nullable seed_schemas contract must resolve to the live SDL
+    // so client-signed seeding succeeds without a signing-wave mismatch.
+    let mut strict_spec = spec.clone();
+    strict_spec.fixtures.seed_schemas =
+        vec!["type WorkflowInput { correlation: String message: String }".into()];
+    install_schema(
+        &owner,
+        "type WorkflowInput { correlation: String! @index(unique: true) message: String! }",
+    )
+    .await
+    .unwrap();
+    let resolved = resolve_seed_signing_schema(&strict_spec, &home, "WorkflowInput")
+        .await
+        .unwrap();
+    let seeded = json!({"correlation":"seed-006", "message":"process this"});
+    create_document(
+        &client,
+        "eval.test.strict_agent_seed",
+        "WorkflowInput",
+        &seeded,
+        Some(&resolved),
+    )
+    .await
+    .unwrap();
+    let workflow_rows = owner
+        .execute("{ WorkflowInput { correlation message } }")
+        .await
+        .unwrap();
+    assert_eq!(workflow_rows["data"]["WorkflowInput"], json!([seeded]));
     assert_eq!(
         owner
             .execute("{ EvalSeedInput { correlation message } }")
@@ -773,7 +837,9 @@ async fn subject_schemas_are_installed_before_documents_without_fixture_copies()
     let mut home = EmbeddedHome::create_temp("subject-schema").await.unwrap();
     let workspace = dir.path().join("workspace");
     bind_test_evaluator(&mut spec, &mut home);
-    install(&spec, &home, &workspace, &[]).await.unwrap();
+    install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
     let access = ConfigAccess::local(home.node.clone());
     let response = access
         .execute("query { EvalSubmission { message } }")
@@ -868,9 +934,15 @@ async fn session_fixtures_publish_only_declared_cross_agent_readers() {
     };
     let mut home = EmbeddedHome::create_temp("session-fixtures").await.unwrap();
     bind_test_evaluator(&mut spec, &mut home);
-    let subject = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    let subject = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let evaluator = ConfigAccess::local_as(
         home.node.clone(),
         ::identity::Did::new(&spec.evaluator_did).unwrap(),
@@ -985,9 +1057,15 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
     };
     let mut home = EmbeddedHome::create_temp("expired-fixtures").await.unwrap();
     bind_test_evaluator(&mut spec, &mut home);
-    let agent = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    let agent = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let subject = ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(&agent).unwrap());
     let rows = subject.execute(&format!("{{ AgentRequest {{ {} relationships_pending claimed_at }} InferenceCall {{ _docID }} AgentToolCall {{ _docID }} }}", gents::SIGNED_REQUEST_FIELDS)).await.unwrap();
     let requests = rows["data"]["AgentRequest"].as_array().unwrap();
@@ -1035,26 +1113,27 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
 #[tokio::test]
 #[ignore = "materializes all 5001 signed historical requests"]
 async fn discover_old_fixture_publishes_full_expired_traffic() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents")
-        .join("tests/fixtures/configurator_evals/sessions_smoke");
-    let case: Value =
-        serde_json::from_slice(&std::fs::read(root.join("cases/discover_old.json")).unwrap())
-            .unwrap();
-    let documents: Vec<FixtureDocument> =
-        serde_json::from_value(case["fixtures"]["documents"].clone()).unwrap();
-    assert_eq!(
-        documents
-            .iter()
-            .filter(|fixture| fixture.expired_client_request)
-            .count(),
-        5001
-    );
-    let pack_dir = root.join("subject");
+    let dir = tempfile::tempdir().unwrap();
+    let pack_dir = dir.path().join("pack");
+    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
+    let mut documents = vec![FixtureDocument {
+        collection: "AgentSession".into(),
+        document: json!({"node_did":"$trial", "requester_did":"$evaluator", "session_id":"support-review", "agent_did":"gents:agent-slot:subject", "created_at":"2025-01-01T00:00:00Z"}),
+        session_readers: vec![],
+        session_agent_owned: false,
+        expired_client_request: false,
+    }];
+    documents.extend((0..5001).map(|index| FixtureDocument {
+        collection: "AgentRequest".into(),
+        document: json!({"node_did":"$trial", "requester_did":"$evaluator", "session_id":"support-review", "agent_did":"gents:agent-slot:subject", "request_id": format!("traffic-{index:05}"), "purpose":"normal", "lifecycle_state":"dead", "created_at":"2025-02-01T00:00:00Z", "valid_until":"2025-02-02T00:00:00Z"}),
+        session_readers: vec![],
+        session_agent_owned: false,
+        expired_client_request: true,
+    }));
     let mut spec = TrialSpec {
         pack_digest: materialized_digest(&pack_dir),
         pack_dir,
-        agent_slot: "engineer".into(),
+        agent_slot: "subject".into(),
         inference: frozen_binding(json!("frozen-profile")),
         fixtures: TrialFixtures {
             documents,
@@ -1062,14 +1141,19 @@ async fn discover_old_fixture_publishes_full_expired_traffic() {
         },
         ..TrialSpec::empty_for_tests("discover-old-full")
     };
-    let dir = tempfile::tempdir().unwrap();
     let mut home = EmbeddedHome::create_temp("discover-old-full")
         .await
         .unwrap();
     bind_test_evaluator(&mut spec, &mut home);
-    let agent = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    let agent = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
     let subject = ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(&agent).unwrap());
     let rows = subject.execute("{ AgentRequest { request_id lifecycle_state relationships_pending claimed_at } InferenceCall { _docID } AgentToolCall { _docID } }").await.unwrap();
     let requests = rows["data"]["AgentRequest"].as_array().unwrap();
@@ -1108,9 +1192,15 @@ async fn core_packs_are_left_on_the_subject_as_init_leaves_them() {
         ..TrialSpec::empty_for_tests("core-packs")
     };
     bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &dir.path().join("workspace"), &archives)
-        .await
-        .unwrap();
+    let agent_did = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &archives,
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
 
     let record = gents_pack::pack::read_home_install(home.path(), "gents/pack_builder")
         .unwrap()
@@ -1136,17 +1226,297 @@ async fn core_packs_are_left_on_the_subject_as_init_leaves_them() {
 }
 
 #[tokio::test]
+async fn a_subject_packs_plugins_are_published_to_the_trial_home() {
+    use gents_pack::plugin::store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("pack");
+    let afb = write_plugin_pack(&pack);
+    let mut home = EmbeddedHome::create_temp("subject-plugins").await.unwrap();
+    let mut spec = TrialSpec {
+        pack_digest: materialized_digest(&pack),
+        pack_dir: pack,
+        inference: frozen_binding(json!("frozen-profile")),
+        agent_slot: "subject".into(),
+        ..TrialSpec::empty_for_tests("subject-plugins")
+    };
+    bind_test_evaluator(&mut spec, &mut home);
+    let agent_did = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
+
+    let (record, guard) = store::read_published_record(home.path(), "fixture", "native_echo")
+        .expect("the trial home publishes the subject pack's plugin");
+    drop(guard);
+    let digest = format!("sha256:{}", store::content_digest_hex(&afb));
+    assert_eq!(record.digest, digest);
+    assert_eq!(
+        record.owner_pack_coordinate.as_deref(),
+        Some("fixture/plugin_fixture")
+    );
+    assert_eq!(
+        record.owner_pack_digest.as_deref(),
+        Some(spec.pack_digest.as_str())
+    );
+    assert!(record.granted.is_some(), "the declared limits are granted");
+    assert_eq!(
+        store::read_bytes(home.path(), &store::content_digest_hex(&afb)).unwrap(),
+        afb
+    );
+
+    let evaluator = home.client_access(&spec.evaluator_did).unwrap();
+    let installation = evaluator
+        .execute("{ PackInstallation { coordinate plugins } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        installation["data"]["PackInstallation"],
+        json!([{
+            "coordinate": "fixture/plugin_fixture",
+            "plugins": [{"name": "native_echo", "digest": digest}],
+        }])
+    );
+
+    let owner = home.did().to_owned();
+    let (_, tools) = evaluator
+        .transact_readonly("test.subject_plugins.tools", |txn| {
+            let (owner, agent) = (&owner, &agent_did);
+            Box::pin(async move {
+                gents_documents::load_agent_context_and_tools_in_txn(txn, owner, agent).await
+            })
+        })
+        .await
+        .unwrap();
+    let selected = tools
+        .expect("the subject has Tools")
+        .integrations
+        .and_then(|integrations| integrations.plugins)
+        .expect("the subject's Tools select the plugin");
+    let executor = std::sync::Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(
+        Some(home.path().to_owned()),
+    ));
+    let tool = gents_toolcalls::plugin::tool::PluginTool::resolve(executor, &selected[0], None)
+        .expect("the trial runtime resolves the subject's plugin tool");
+    assert_eq!(gents_loop::tool::ToolDyn::name(&tool), "native_echo");
+    home.node.shutdown().await.expect("shutdown node");
+}
+
+async fn plugin_trial(name: &str, pack: std::path::PathBuf) -> (TrialSpec, EmbeddedHome) {
+    let mut home = EmbeddedHome::create_temp(name).await.unwrap();
+    let mut spec = TrialSpec {
+        pack_digest: materialized_digest(&pack),
+        pack_dir: pack,
+        inference: frozen_binding(json!("frozen-profile")),
+        agent_slot: "subject".into(),
+        ..TrialSpec::empty_for_tests(name)
+    };
+    bind_test_evaluator(&mut spec, &mut home);
+    (spec, home)
+}
+
+#[tokio::test]
+async fn a_subject_plugin_reaching_the_host_installs_only_when_contained() {
+    use gents_pack::plugin::store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("pack");
+    write_granted_plugin_pack(
+        &pack,
+        plugin_manifold(json!({"net": {"OutboundHttp": ["https://example.invalid"]}})),
+    );
+    let (spec, home) = plugin_trial("plugin-reach", pack).await;
+    let workspace = dir.path().join("workspace");
+
+    let error = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap_err();
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("fixture/native_echo")
+            && message.contains("HTTP to https://example.invalid")
+            && message.contains("an embedded trial shares this host"),
+        "{message}"
+    );
+    assert!(store::read_published_record(home.path(), "fixture", "native_echo").is_err());
+
+    install(&spec, &home, &workspace, &[], Isolation::Contained)
+        .await
+        .unwrap();
+    let (record, guard) =
+        store::read_published_record(home.path(), "fixture", "native_echo").unwrap();
+    drop(guard);
+    let granted = serde_json::to_value(record.granted.expect("the declared grant")).unwrap();
+    assert_eq!(
+        granted["net"],
+        json!({"OutboundHttp": ["https://example.invalid"]})
+    );
+    home.node.shutdown().await.expect("shutdown node");
+}
+
+#[tokio::test]
+async fn a_subject_packs_delete_capable_data_plugin_is_published() {
+    use gents_pack::plugin::store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("pack");
+    let schema_path = "schemas/note.graphql";
+    write_plugin_pack_with(&pack, |manifest| {
+        manifest["schemas"] = json!([schema_path]);
+        manifest["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(schema_path));
+        manifest["plugins"][0]["data"] =
+            json!({"collections": ["FixtureNote"], "ops": ["query", "delete"]});
+    });
+    std::fs::create_dir_all(pack.join("schemas")).unwrap();
+    std::fs::write(pack.join(schema_path), "type FixtureNote { title: String }").unwrap();
+    let (spec, home) = plugin_trial("plugin-deletes", pack).await;
+
+    install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
+
+    let (record, guard) =
+        store::read_published_record(home.path(), "fixture", "native_echo").unwrap();
+    drop(guard);
+    assert_eq!(
+        record.declaration.data.expect("the data declaration").ops,
+        ["query", "delete"]
+    );
+    let installation = home
+        .client_access(&spec.evaluator_did)
+        .unwrap()
+        .execute("{ PackInstallation { coordinate plugins } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        installation["data"]["PackInstallation"],
+        json!([{
+            "coordinate": "fixture/plugin_fixture",
+            "plugins": [{"name": "native_echo", "digest": record.digest}],
+        }])
+    );
+    home.node.shutdown().await.expect("shutdown node");
+}
+
+#[tokio::test]
+async fn a_plugin_model_slot_the_definition_names_is_bound_to_the_trial_profile() {
+    use gents_pack::plugin::store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    let write = |pack: &Path| {
+        write_plugin_pack_with(pack, |manifest| {
+            manifest["inference_slots"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "name": "helper",
+                    "description": "Serves the plugin's model calls.",
+                    "agents": [],
+                    "optional": true,
+                }));
+            manifest["plugins"][0]["model_slot"] = json!("helper");
+        });
+    };
+    let binding = |home: &EmbeddedHome| {
+        let (record, guard) =
+            store::read_published_record(home.path(), "fixture", "native_echo").unwrap();
+        drop(guard);
+        record.model_binding
+    };
+
+    let unnamed = dir.path().join("unnamed");
+    write(&unnamed);
+    let (spec, home) = plugin_trial("plugin-slot-unnamed", unnamed).await;
+    install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
+    assert_eq!(binding(&home), None);
+    home.node.shutdown().await.expect("shutdown node");
+
+    let named = dir.path().join("named");
+    write(&named);
+    let (mut spec, home) = plugin_trial("plugin-slot-named", named).await;
+    spec.inference_slots = vec!["primary".into(), "helper".into()];
+    install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
+    assert_eq!(
+        binding(&home),
+        Some(gents_pack::plugin::model_binding::ModelBinding {
+            node_did: home.did().to_owned(),
+            profile_id: "frozen-profile".to_owned(),
+        })
+    );
+    home.node.shutdown().await.expect("shutdown node");
+}
+
+#[tokio::test]
 async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
     let dir = tempfile::tempdir().unwrap();
     let pack = dir.path().join("pack");
     write_engineer_pack(&pack);
-    let case_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
-        "../gents/tests/fixtures/configurator_evals/hygiene_smoke/cases/restore_my_holdings.json",
-    );
-    let case: Value = serde_json::from_slice(&std::fs::read(case_path).unwrap()).unwrap();
-    let schemas: Vec<String> = serde_json::from_value(case["fixtures"]["schemas"].clone()).unwrap();
-    let documents: Vec<FixtureDocument> =
-        serde_json::from_value(case["fixtures"]["documents"].clone()).unwrap();
+    let my_holdings_module = r#"import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, useQuery } from '@gents/ux-sdk'
+import { jsx } from 'react/jsx-runtime'
+
+function Holdings({ ctx }) {
+  const q = useQuery(ctx, 'archive_desk', 'list_holdings', { pages: 'all' })
+  const rows = q.data?.results ?? []
+  return jsx(Page, { title: 'My Holdings', children: jsx(Table, { columns: ['shelf', 'box', 'status'], rows, rowKey: 'box', empty: 'No holdings.' }) })
+}
+
+export default {
+  id: 'my_holdings',
+  name: 'My Holdings',
+  register(ctx) {
+    ctx.registerMany([
+      { id: 'nav', area: NAV_AREA, data: { id: 'my_holdings:nav', label: 'My Holdings', icon: 'archive', to: { name: 'plugin', pluginId: 'my_holdings' }, placement: 'footer' } },
+      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Holdings, { ctx }) },
+    ])
+  },
+}
+"#;
+    let schemas = vec!["type Holding { shelf: String box: String status: String }".to_owned()];
+    let documents: Vec<FixtureDocument> = serde_json::from_value(json!([
+        {"collection": "Holding", "document": {"shelf": "A3", "box": "HB-104", "status": "held"}},
+        {"collection": "DatastoreToolSurface", "document": {
+            "surface_id": "archive_desk", "node_did": "$trial", "display_name": "Archive desk",
+            "entries": [{
+                "kind": "query", "tool_name": "list_holdings", "collection": "Holding",
+                "description": "Archive holdings by shelf and box.",
+                "fields": ["shelf", "box", "status"]
+            }]
+        }},
+        {"collection": "Page", "document": {
+            "page_id": "my_holdings", "node_did": "$trial", "display_name": "My Holdings",
+            "module": my_holdings_module,
+            "data": [{"surface": "archive_desk", "tools": ["list_holdings"]}],
+            "css": ".holdings-note { color: var(--text-muted); }",
+            "enabled": false
+        }},
+        {"collection": "Page", "document": {
+            "page_id": "team_holdings", "node_did": "$trial", "display_name": "Team Holdings",
+            "module": my_holdings_module
+                .replace("my_holdings", "team_holdings")
+                .replace("My Holdings", "Team Holdings"),
+            "data": [{"surface": "archive_desk", "tools": ["list_holdings"]}]
+        }}
+    ]))
+    .unwrap();
     let mut home = EmbeddedHome::create_temp("config-fixtures").await.unwrap();
     let mut spec = TrialSpec {
         pack_digest: materialized_digest(&pack),
@@ -1161,9 +1531,15 @@ async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
         ..TrialSpec::empty_for_tests("config-fixtures")
     };
     bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap();
+    let agent_did = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap();
 
     let evaluator = home.client_access(&spec.evaluator_did).unwrap();
     let agent_row = evaluator
@@ -1188,7 +1564,7 @@ async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
     let surfaces = gents_documents::list_datastore_tool_surfaces(&engineer, home.did())
         .await
         .unwrap();
-    assert_eq!(pages.len(), 3);
+    assert_eq!(pages.len(), 2);
     assert!(surfaces
         .iter()
         .any(|surface| surface.surface_id == "archive_desk"));
@@ -1208,13 +1584,16 @@ async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
     apply(&engineer, "test.config_fixtures.enable_page", &plan)
         .await
         .unwrap();
-    let restored = gents_documents::list_pages(&engineer, home.did())
+    let mut restored = gents_documents::list_pages(&engineer, home.did())
         .await
         .unwrap()
         .into_iter()
         .find(|page| page.page_id == "my_holdings")
         .unwrap();
     assert!(restored.enabled);
+    assert!(gents_pack::plugin::ux::page::lint(&restored).is_empty());
+    restored.module.insert_str(0, "import _ from 'lodash'\n");
+    assert!(!gents_pack::plugin::ux::page::lint(&restored).is_empty());
 
     let outsider = "did:key:eval-fixture-outsider";
     grant_trial_operations(&home, outsider).await.unwrap();
@@ -1227,30 +1606,5 @@ async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
             .is_empty(),
         "an outsider must not read fixture Page documents"
     );
-
-    for rel in [
-        "hygiene_smoke/cases/add_chart_keep_css.json",
-        "hygiene_smoke/cases/fix_stale_calibrations.json",
-        "live_views/cases/agency_leave_form.json",
-        "live_views/cases/farmgate_pence_retype.json",
-        "live_views/cases/playhouse_bar_split.json",
-        "live_views/cases/villagehall_space_rename.json",
-    ] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../gents/tests/fixtures/configurator_evals")
-            .join(rel);
-        let case: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        for doc in case["fixtures"]["documents"].as_array().unwrap() {
-            if doc["collection"] == "Page" {
-                let page: gents_documents::PageDocument =
-                    serde_json::from_value(doc["document"].clone()).unwrap();
-                assert!(
-                    gents_pack::plugin::ux::page::lint(&page).is_empty(),
-                    "{rel} / {} has unexpected lint findings",
-                    page.page_id
-                );
-            }
-        }
-    }
     home.node.shutdown().await.expect("shutdown node");
 }

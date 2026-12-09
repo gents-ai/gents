@@ -222,16 +222,19 @@ TS_PATHS = (
     "scripts/check-desktop-package-boundaries.mjs",
     "scripts/clean-desktop-package-dist.mjs", "scripts/pack-desktop-packages.sh",
     "scripts/packed-desktop-consumer/", ".github/scripts/install-browser-deps.sh",
-    "core-packs/pack_builder/manifest.json", "core-packs/web/manifest.json",
-    "core-packs/dynamic_workflows/manifest.json", "core-packs/charts/manifest.json",
-    "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
     "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
 # The starter bundle manifest: the Makefile builds the packs it lists,
 # gents-core-packs compiles it in and the lockstep check in ts-packages holds
-# it to the core-pack directories, so it is an input of all three.
+# it to pinned git sources, so it is an input of all three.
 STARTER_BUNDLE = "release/starter-bundle.json"
-CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE)
+# The synced Engineer persona inputs: gents-core-packs compiles its prompt and
+# its self_config grant in.
+ENGINEER_PACK = "crates/gents-core-packs/engineer/"
+CORE_PACK_PATHS = (
+    "crates/gents-core-packs/", "crates/gents-pack/", STARTER_BUNDLE,
+    "scripts/resolve-starter-pack-source.sh", "scripts/starter-bundle-stamp.sh",
+)
 NOTARY_PATHS = (
     ".github/scripts/notarize-staged-artifact.sh",
     ".github/scripts/notary_json.py",
@@ -414,7 +417,8 @@ def classify(path, members):
         return tags | {"proofs"}
     if under(path, CONTRACT_PATHS):
         return tags | {"contract"}
-    owner = "gents-core-packs" if path == STARTER_BUNDLE else crate_of(path, members)
+    embedded = path == STARTER_BUNDLE or path.startswith(ENGINEER_PACK)
+    owner = "gents-core-packs" if embedded else crate_of(path, members)
     if owner:
         # Q271 A: these carry the product version, which the lockstep check
         # reads in ts-packages, so they also select it.
@@ -1676,12 +1680,9 @@ def run_native(entry, packages):
         if os.environ.get("GITHUB_ACTIONS") and os.environ.get("CARGO_TARGET_DIR"):
             sh(["python3", ".github/scripts/ensure-rust-build-space.py", os.environ["CARGO_TARGET_DIR"]])
         if sh([".github/scripts/desktop-runtime-journey.sh", "build"]):
-            # The folded `runtime` suite; the CLI's integration binary is built
-            # too, and its cli_runtime:: suite also matches `runtime::`.
             cargo_test("native client runtime journey", [
-                "-p", "gents-cli", "-p", "gents-client-host", "-p", "gents-media-host",
-                "--features", "gents-client-host/runtime-e2e", "--test", "integration"],
-                harness=("runtime::", "--skip", "cli_runtime::", "--test-threads=1"))
+                "-p", "gents-client-host", "--features", "runtime-e2e", "--test", "integration"],
+                harness=("runtime::", "--test-threads=1"))
 
 
 SUMMARY = re.compile(r"^\s*Summary \[\s*([\d.]+)s\] (\d+) tests? run: (.*)$")

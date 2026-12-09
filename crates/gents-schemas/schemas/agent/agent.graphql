@@ -8,6 +8,7 @@ type Agent @policy(id: "$household", resource: "agents") {
     inference_profile_id: String @index
     enabled: Boolean @index
     tags: [String!]
+    request_workers: Int
     created_at: String
     updated_at: DateTime @index(direction: DESC)
 }

@@ -6,6 +6,13 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+- `gents-media-host` holds a voice conversation: the microphone and speaker
+  open together, microphone audio streams out in 20 ms frames at the rate
+  the client asks for, speech is queued in chunks and can be hushed at once,
+  and on macOS Apple's voice processing removes the speaker's echo from the
+  microphone. The media protocol moves to version 2: one-shot `capture`,
+  `finish`, `play`, `stop` and `devices` give way to `open`, `speak`, `hush`
+  and `close`, so clients of version 1 must upgrade with it.
 - Enrollment requests may name one-time X25519 and ML-KEM-768 sealing keys and
   the address the requesting device listens on, and an approval may carry an
   answer sealed to both keys (hybrid X25519 + ML-KEM-768 with HKDF-SHA256 and
@@ -50,6 +57,10 @@ source consistency checks, not a separate runtime compatibility version.
   classify every format 4 row, healthy or not, as
   `readiness_version_unsupported`, so a mixed-version fleet or an older
   desktop sees upgraded nodes as unknown until it is upgraded too.
+- The runtime no longer depends on `rig-core`: provider requests, responses,
+  streaming and the OpenAI Responses, Chat Completions and OpenRouter wires are
+  native to `gents-loop` and `gents-inference`. Request bodies and stream
+  handling are unchanged.
 
 ## 1.0.0-rc4 - 2026-12-03
 

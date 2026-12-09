@@ -74,16 +74,12 @@ fn sanitize_provider_arg_string(text: &str) -> String {
     sanitized
 }
 
-pub(in crate::loop_stream) async fn repair_and_rebuild_request<M>(
-    model: &M,
+pub(in crate::loop_stream) async fn repair_and_rebuild_request(
     history: &mut Vec<TaggedMessage>,
     new_messages: &mut Vec<TaggedMessage>,
     tools: &[Box<dyn ToolDyn>],
     config: &LoopConfig,
-) -> Result<CompletionRequest, StreamingError>
-where
-    M: CompletionModel,
-{
+) -> Result<CompletionRequest, StreamingError> {
     repair_provider_input(history, new_messages)?;
     strip_all_reasoning(history);
     strip_all_reasoning(new_messages);
@@ -96,5 +92,5 @@ where
         new_messages.push(prompt);
     }
     config.context_calibration.invalidate_anchor();
-    build_core(model, history, new_messages, tools, config).await
+    build_core(history, new_messages, tools, config).await
 }

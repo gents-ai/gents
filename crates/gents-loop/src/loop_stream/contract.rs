@@ -315,7 +315,7 @@ impl StructuredOutputConfig {
                     .map(|_| ())
                     .map_err(|error| {
                         format!(
-                            "{error}; raw_output_preview={}; finish_metadata=unavailable_at_rig_streaming_boundary",
+                            "{error}; raw_output_preview={}; finish_metadata=unavailable_at_streaming_boundary",
                             bounded_structured_output_preview(raw)
                         )
                     })

@@ -148,94 +148,167 @@ DOCS_ARTIFACT := gents-docs-$(RELEASE_VERSION)
 # (crates/gents-core-packs). `make core-packs` compiles their plugins to
 # wasm32-wasip1 and writes $(CORE_PACKS_DIR)/gents.<name>.pack with
 # CORE_PACK_TOOL, a gents CLI (default: the one build-cli makes), from inside
-# core-packs/ so its rust-toolchain.toml (with the wasm target) applies. A release
-# build refuses to start without all of them (GENTS_REQUIRE_CORE_PACKS=1);
-# CI builds them once and every release job embeds that same set. The packs
-# are the ones the starter bundle manifest lists, each built from its
-# source.local directory; crates/gents-core-packs/build.rs reads the same
+# each pack's parent directory so the rust-toolchain.toml above it (with the
+# wasm target) applies. A release build refuses to start without all of them
+# (GENTS_REQUIRE_CORE_PACKS=1); CI builds them once and every release job
+# embeds that same set. The packs are the ones the starter bundle manifest
+# lists, each built from its pinned git source
+# (scripts/resolve-starter-pack-source.sh), versioned there.
+# crates/gents-core-packs/build.rs reads the same
 # GENTS_STARTER_BUNDLE_MANIFEST and applies the same checks.
 GENTS_STARTER_BUNDLE_MANIFEST ?= release/starter-bundle.json
 CORE_PACKS_DIR ?= target/core-packs
+STARTER_BUNDLE_SOURCES_DIR ?= $(CARGO_TARGET_DIR)/starter-bundle-sources
 CLI_PROFILE_DIR := $(if $(filter-out dev,$(PROFILE)),$(PROFILE),debug)
 CORE_PACK_TOOL ?=
 CORE_PACK_TESTS ?=
 
-# Prints one "<name> <source.local>" line per pack of the manifest named by
-# its argument, refusing a manifest gents-core-packs would refuse.
+# Prints one tab-separated "<name> <plugins> <repo> <rev> <path>" line per
+# pack of the manifest named by its argument (<plugins> is the declared plugin
+# names joined by commas, or "-"), refusing a manifest gents-core-packs would
+# refuse.
 define STARTER_BUNDLE_PACKS
-import json, os, re, sys
+import json, posixpath, re, sys
 path = sys.argv[1]
+PROFILES = ("standard", "tool_caller", "opt_in_dynamic")
+NAME = r"[a-z][a-z0-9_]*"
 def refuse(reason):
     sys.exit(f"{path}: {reason}")
+def check_git_pin(owner, source, expected_name=None):
+    repo, rev, inside = (source.get(key) if isinstance(source, dict) else None for key in ("repo", "rev", "path"))
+    if not isinstance(repo, str) or not repo or re.search(r"\s", repo) or repo.startswith("-"):
+        refuse(f"{owner} has git.repo {repo!r}, which is not a repository URL")
+    if not isinstance(rev, str) or not re.fullmatch(r"[0-9a-f]{40}", rev):
+        refuse(f"{owner} has git.rev {rev!r}, which is not a full lowercase commit SHA")
+    if (not isinstance(inside, str) or not inside or re.search(r"\s", inside) or inside.startswith("/")
+            or posixpath.normpath(inside) != inside or ".." in inside.split("/")
+            or (expected_name is not None and posixpath.basename(inside) != expected_name)):
+        suffix = f" to a directory named {expected_name}" if expected_name is not None else ""
+        refuse(f"{owner} has git.path {inside!r}, which is not a relative path{suffix}")
+    return repo, rev, inside
 try:
     with open(path) as manifest:
-        packs = json.load(manifest)["packs"]
+        doc = json.load(manifest)
+        packs = doc["packs"]
 except (OSError, ValueError, KeyError, TypeError) as error:
     refuse(f"not a starter bundle manifest: {error!r}")
+if "engineer" in doc:
+    check_git_pin("engineer", doc["engineer"])
 if not isinstance(packs, list) or not packs:
     refuse('"packs" lists no packs')
 seen = set()
 for pack in packs:
     try:
-        coordinate, source = pack["coordinate"], pack["source"]["local"]
-    except (KeyError, TypeError):
-        refuse(f'a pack needs "coordinate" and "source"."local": {json.dumps(pack)}')
-    name = re.fullmatch(r"gents/([a-z][a-z0-9_]*)", coordinate) if isinstance(coordinate, str) else None
+        coordinate, source = pack["coordinate"], pack["source"]
+        (kind, source), = source.items()
+    except (KeyError, TypeError, ValueError, AttributeError):
+        refuse(f'a pack needs "coordinate" and a "source" that is "git": {json.dumps(pack)}')
+    name = re.fullmatch(f"gents/({NAME})", coordinate) if isinstance(coordinate, str) else None
     if not name:
         refuse(f"coordinate {coordinate!r} is not written gents/<name> with a snake_case name")
     name = name.group(1)
     if name in seen:
         refuse(f"{coordinate} is listed twice")
     seen.add(name)
-    if not isinstance(source, str) or not os.path.isdir(source) or os.path.basename(os.path.normpath(source)) != name:
-        refuse(f"{coordinate} has source.local {source!r}, which is not a directory named {name}")
-    print(name, source)
+    if pack.get("profile") not in PROFILES:
+        refuse(f"{coordinate} has profile {pack.get('profile')!r}, not one of {', '.join(PROFILES)}")
+    for field in ("purpose", "without"):
+        if not isinstance(pack.get(field), str) or not pack[field]:
+            refuse(f'{coordinate} needs a non-empty string "{field}"')
+    plugins = pack.get("plugins")
+    if not isinstance(plugins, list) or not all(isinstance(plugin, str) and re.fullmatch(NAME, plugin) for plugin in plugins):
+        refuse(f'{coordinate} needs "plugins", an array of snake_case plugin names: {json.dumps(plugins)}')
+    plugins = ",".join(plugins) or "-"
+    if kind != "git":
+        refuse(f'{coordinate} has a "source" that is not "git": {json.dumps(pack["source"])}')
+    repo, rev, inside = check_git_pin(coordinate, source, name)
+    print(name, plugins, repo, rev, inside, sep="\t")
 endef
 export STARTER_BUNDLE_PACKS
+
+# Prints what the pack manifest named by its argument declares: its plugin
+# names joined by commas (or "-"), then the names of its dependencies.
+define STARTER_PACK_DECLARES
+import json, sys
+with open(sys.argv[1]) as manifest:
+    pack = json.load(manifest)
+print(",".join(plugin["name"] for plugin in pack.get("plugins") or []) or "-")
+print(*(dependency.split("/")[-1] for dependency in pack.get("dependencies") or []))
+endef
+export STARTER_PACK_DECLARES
+
+# Shell: sets `listed` to the starter bundle's packs as STARTER_BUNDLE_PACKS
+# prints them.
+define LIST_STARTER_BUNDLE
+listed="$$(python3 -c "$$STARTER_BUNDLE_PACKS" "$(GENTS_STARTER_BUNDLE_MANIFEST)")"
+endef
+
+# Shell: sets `packs` to one tab-separated "<name> <directory>" line per pack
+# of `listed` that `wanted` names (every pack when it is empty) and per
+# dependency such a pack declares, each git source resolved to its checkout.
+# Refuses a pack whose own manifest declares other plugins than the starter
+# bundle manifest lists for it.
+define RESOLVE_STARTER_BUNDLE
+packs=""; resolved=" "; \
+	while :; do \
+		needed=""; \
+		while IFS=$$'\t' read -r pack plugins repo rev path; do \
+			case "$$resolved" in *" $$pack "*) continue ;; esac; \
+			case " $$wanted " in "  "|*" $$pack "*) ;; *) continue ;; esac; \
+			source="$$(scripts/resolve-starter-pack-source.sh "$(STARTER_BUNDLE_SOURCES_DIR)" "$$repo" "$$rev" "$$path")"; \
+			{ read -r declared; read -r dependencies; } < <(python3 -c "$$STARTER_PACK_DECLARES" "$$source/manifest.json"); \
+			[ "$$declared" = "$$plugins" ] || { echo "$(GENTS_STARTER_BUNDLE_MANIFEST) lists the plugins $$plugins for $$pack, but $$source/manifest.json declares $$declared; make the \"plugins\" of gents/$$pack in $(GENTS_STARTER_BUNDLE_MANIFEST) match" >&2; exit 1; }; \
+			packs+="$$pack"$$'\t'"$$source"$$'\n'; resolved+="$$pack "; needed+=" $$dependencies"; \
+		done <<< "$$listed"; \
+		[ -n "$$wanted" ] && [ -n "$${needed// /}" ] || break; \
+		wanted+="$$needed"; \
+	done; packs="$${packs%$$'\n'}"
+endef
 
 .PHONY: core-packs core-packs-test
 core-packs core-packs-test: SHELL := /bin/bash
 
 core-packs:
 	@set -euo pipefail; \
-	packs="$$(python3 -c "$$STARTER_BUNDLE_PACKS" "$(GENTS_STARTER_BUNDLE_MANIFEST)")"; \
-	while read -r pack source; do \
-		version="$$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$$source/manifest.json")"; \
-		test "$$version" = "$(RELEASE_VERSION)" || { echo "$$source/manifest.json has version $${version:-<none>}, not the workspace version $(RELEASE_VERSION); a core pack's version follows the runtime, so set its \"version\" to \"$(RELEASE_VERSION)\"" >&2; exit 1; }; \
-	done <<< "$$packs"; \
+	$(LIST_STARTER_BUNDLE); wanted=""; \
+	$(RESOLVE_STARTER_BUNDLE); \
 	tool="$(CORE_PACK_TOOL)"; \
 	if [ -z "$$tool" ]; then $(MAKE) build-cli; tool="$(CARGO_TARGET_DIR)/$(CLI_PROFILE_DIR)/gents"; fi; \
 	tool="$$(cd "$$(dirname "$$tool")" && pwd)/$$(basename "$$tool")"; \
 	mkdir -p "$(CORE_PACKS_DIR)"; out="$$(cd "$(CORE_PACKS_DIR)" && pwd)"; archives=(); \
-	while read -r pack source; do \
+	while IFS=$$'\t' read -r pack source; do \
 		(cd "$$(dirname "$$source")" && "$$tool" config pack build "$$pack" --out "$$out/gents.$$pack.pack") </dev/null; \
 		"$$tool" config pack verify "$$out/gents.$$pack.pack" </dev/null; \
 		archives+=("gents.$$pack.pack"); \
 	done <<< "$$packs"; \
-	printf '%s%s\n' "$$(git rev-parse HEAD:core-packs 2>/dev/null || echo unknown)" \
-		"$$(git status --porcelain -- core-packs 2>/dev/null | grep -q . && echo -dirty)" > "$$out/SOURCE"; \
-	cd "$$out"; sha256sum "$${archives[@]}" > SHA256SUMS-core-packs.txt
+	bash scripts/starter-bundle-stamp.sh "$(GENTS_STARTER_BUNDLE_MANIFEST)" > "$$out/SOURCE"; \
+	cd "$$out"; if command -v sha256sum >/dev/null; then sha256sum "$${archives[@]}"; else shasum -a 256 "$${archives[@]}"; fi > SHA256SUMS-core-packs.txt
 	@ls -l "$(CORE_PACKS_DIR)"
 
-# Each core pack's own suite (core-packs/test-pack.sh) against CORE_PACK_TOOL:
-# every pack of the starter bundle, or those of them CORE_PACK_TESTS names.
+# Each starter pack's own suite (from its repository's scripts/test-pack.sh)
+# against CORE_PACK_TOOL: every pack of the starter bundle, or those of them
+# CORE_PACK_TESTS names; only the sources of the packs under test and of their
+# dependencies are resolved.
 core-packs-test:
 	@test -n "$(CORE_PACK_TOOL)" || { echo "usage: make core-packs-test CORE_PACK_TOOL=<gents binary> [CORE_PACK_TESTS=<packs>]" >&2; exit 2; }
 	@set -euo pipefail; \
-	packs="$$(python3 -c "$$STARTER_BUNDLE_PACKS" "$(GENTS_STARTER_BUNDLE_MANIFEST)")"; \
-	for pack in $(CORE_PACK_TESTS); do \
-		grep -q "^$$pack " <<< "$$packs" || { echo "$$pack is not a pack of $(GENTS_STARTER_BUNDLE_MANIFEST)" >&2; exit 2; }; \
+	$(LIST_STARTER_BUNDLE); \
+	wanted="$(strip $(CORE_PACK_TESTS))"; \
+	for pack in $$wanted; do \
+		grep -q "^$$pack"$$'\t' <<< "$$listed" || { echo "$$pack is not a pack of $(GENTS_STARTER_BUNDLE_MANIFEST)" >&2; exit 2; }; \
 	done; \
-	runner="$(abspath core-packs/test-pack.sh)"; failed=""; \
-	while read -r pack source; do \
+	$(RESOLVE_STARTER_BUNDLE); \
+	failed=""; \
+	while IFS=$$'\t' read -r pack source; do \
 		case " $(CORE_PACK_TESTS) " in "  "|*" $$pack "*) ;; *) continue ;; esac; \
-		(cd "$$(dirname "$$source")" && GENTS="$(abspath $(CORE_PACK_TOOL))" "$$runner" "$$pack") </dev/null || failed="$$failed $$pack"; \
+		repo_root="$$(git -C "$$source" rev-parse --show-toplevel)"; \
+		(cd "$$repo_root" && GENTS="$(abspath $(CORE_PACK_TOOL))" "$$repo_root/scripts/test-pack.sh" "$$source") </dev/null || failed="$$failed $$pack"; \
 	done <<< "$$packs"; \
 	test -z "$$failed" || { echo "failed:$$failed" >&2; exit 1; }
 
 .PHONY: release-cli fast-dev-cli dist-cli dist-docs measure-build-graph measure-release-cli measure-build-attribution
 release-cli:
-	GENTS_REQUIRE_CORE_PACKS="$${GENTS_REQUIRE_CORE_PACKS:-1}" CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(GENTS_CARGO) build -p gents-cli --release --locked $(CARGO_TARGET_FLAG)
+	GENTS_REQUIRE_CORE_PACKS="$${GENTS_REQUIRE_CORE_PACKS:-1}" CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(GENTS_CARGO) build -p gents-cli --release --locked --features vera $(CARGO_TARGET_FLAG)
 
 fast-dev-cli:
 	$(GENTS_CARGO) build -p gents-cli --profile fast-dev --locked $(CARGO_TARGET_FLAG)
@@ -334,7 +407,6 @@ test-eval-drivers:
 	$(GENTS_CARGO) test -p gents-eval $(CARGO_PROFILE_FLAG)
 
 test-evals:
-	$(GENTS_CARGO) test -p gents-eval --test integration onboarding_evals:: $(CARGO_PROFILE_FLAG)
 	$(GENTS_CARGO) test -p gents-eval --test integration eval_runner_canary:: $(CARGO_PROFILE_FLAG)
 
 live-configurator-eval:

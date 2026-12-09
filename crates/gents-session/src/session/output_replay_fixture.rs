@@ -162,7 +162,8 @@ impl ReplayFixture {
             }
             _ => gents_loop::backend_provider::BackendProviderKind::OpenAiCompatible.as_str(),
         };
-        let destination: rig::http_client::Uri = uri.parse().expect("fixture destination");
+        let destination: gents_loop::provider::http::Uri =
+            uri.parse().expect("fixture destination");
         let endpoint = format!(
             "{}://{}",
             destination.scheme_str().expect("scheme"),

@@ -5,7 +5,7 @@ use super::controller::PendingCallMetadata;
 use super::permit::AdmissionPermit;
 use super::AdmissionRegistry;
 use gents_loop::provider_call::admission::AdmissionCallContext;
-use gents_loop::provider_call::{ForCall, ProviderCall};
+use gents_loop::provider_call::ProviderCall;
 
 const CANCELLED_BY_INTERRUPT_MSG: &str = "inference cancelled by request interrupt";
 
@@ -38,27 +38,6 @@ pub struct AdmittedCompletionModel<M> {
     max_rate_limit_wait: std::time::Duration,
     pub(crate) separate_reasoning: bool,
     pub agent_signer: Option<gents_store::identity::ManagedAgentSigner>,
-    /// The call this model was built for.
-    call: ProviderCall,
-}
-
-impl<M> ForCall for AdmittedCompletionModel<M>
-where
-    M: ForCall,
-{
-    fn for_call(&self, call: &ProviderCall) -> Self {
-        Self {
-            inner: self.inner.for_call(call),
-            admission: self.admission.clone(),
-            connection: self.connection.clone(),
-            model_name: self.model_name.clone(),
-            profile_id: self.profile_id.clone(),
-            max_rate_limit_wait: self.max_rate_limit_wait,
-            separate_reasoning: self.separate_reasoning,
-            agent_signer: self.agent_signer.clone(),
-            call: call.clone(),
-        }
-    }
 }
 
 impl<M> AdmittedCompletionModel<M> {
@@ -77,7 +56,6 @@ impl<M> AdmittedCompletionModel<M> {
             max_rate_limit_wait,
             separate_reasoning: false,
             agent_signer: None,
-            call: ProviderCall::default(),
         }
     }
 
@@ -85,8 +63,8 @@ impl<M> AdmittedCompletionModel<M> {
     /// interrupt token. On success the caller owns the permit's terminal.
     pub(crate) async fn admit<T, E>(
         &self,
-        observe_provider_activity: bool,
-        call: impl Future<Output = Result<T, E>>,
+        call: &ProviderCall,
+        provider: impl Future<Output = Result<T, E>>,
     ) -> Result<(T, AdmissionPermit), AdmittedCallError<E>>
     where
         E: std::fmt::Display,
@@ -94,7 +72,7 @@ impl<M> AdmittedCompletionModel<M> {
         let mut permit = self
             .admission
             .acquire_call_with_signer(
-                self.call.admission.as_ref(),
+                call.admission.as_ref(),
                 &self.connection,
                 self.model_name.as_deref(),
                 self.profile_id.as_deref(),
@@ -103,15 +81,10 @@ impl<M> AdmittedCompletionModel<M> {
             )
             .await
             .map_err(AdmittedCallError::Admission)?;
-        if observe_provider_activity {
-            permit.observe_provider_activity(
-                crate::rendered_request::scope::current_attempt_activity(
-                    self.call.capture.as_ref(),
-                ),
-            );
-        }
-        let result = match self
-            .call
+        permit.observe_provider_activity(crate::rendered_request::scope::current_attempt_activity(
+            call.capture.as_ref(),
+        ));
+        let result = match call
             .admission
             .as_ref()
             .and_then(|context| context.inference_token().cloned())
@@ -125,10 +98,10 @@ impl<M> AdmittedCompletionModel<M> {
                             CANCELLED_BY_INTERRUPT_MSG.into(),
                         )));
                     }
-                    result = call => result,
+                    result = provider => result,
                 }
             }
-            None => call.await,
+            None => provider.await,
         };
         match result {
             Ok(value) => Ok((value, permit)),

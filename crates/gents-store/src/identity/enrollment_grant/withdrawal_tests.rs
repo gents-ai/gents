@@ -255,15 +255,18 @@ async fn a_vera_home_reads_only_its_own_certified_assignments() -> anyhow::Resul
         subject: home.owner.did().into(),
         ..query.clone()
     };
-    let Err(crate::config_client::assignments::AssignmentReadError::Provider(refusal)) =
-        access.certified_assignments(other).await
-    else {
-        panic!("another subject's assignments were read");
-    };
-    assert!(matches!(
-        crate::config_client::assignment_receiver::dac_policy_error(&refusal),
-        Some(db::DacPolicyError::AssignmentSubject)
-    ));
+    let foreign = access.certified_assignments(other).await;
+    assert!(
+        matches!(
+            foreign,
+            Err(
+                crate::config_client::assignments::AssignmentReadError::Provider(
+                    defra_node::Error::Db(db::Error::DacPolicy(ref error))
+                )
+            ) if matches!(**error, db::DacPolicyError::AssignmentSubject)
+        ),
+        "{foreign:?}"
+    );
     let owner_access = ConfigAccess::Graphql(home.owner_endpoint.clone());
     let input = json!({"node_did": home.owner.did(), "enabled": true});
     let response = owner_access

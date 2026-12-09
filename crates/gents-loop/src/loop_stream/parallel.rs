@@ -34,9 +34,7 @@ where
     })
 }
 
-#[cfg(test)]
-use super::RigToolFunction;
-use super::{tool_dispatch, RigToolCall as ToolCall, SessionHook, ToolCallHookAction, ToolDyn};
+use super::{tool_dispatch, SessionHook, ToolCall, ToolCallHookAction, ToolDyn};
 use crate::session_hook::ForegroundResult;
 use crate::tool_call_lifecycle::runtime::{CurrentToolRuntimeContext, ToolOutcome};
 use futures::{stream::FuturesUnordered, StreamExt};
@@ -401,12 +399,13 @@ mod control_tests {
                     ToolCall {
                         id: id.to_string(),
                         call_id: Some(id.to_string()),
-                        function: RigToolFunction {
+                        function: gents_protocol::message::ToolFunction {
                             name: "probe".into(),
                             arguments: serde_json::json!({"id": id}),
                         },
                         signature: None,
                         additional_params: None,
+                        raw_arguments: None,
                     },
                     id.to_string(),
                 )

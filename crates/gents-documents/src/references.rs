@@ -454,7 +454,8 @@ impl ConfigReferences {
                     );
                 }
             }
-            Collection::Agent | Collection::AgentContext => {}
+            Collection::Agent => decode::<Agent>(value)?.validate()?,
+            Collection::AgentContext => {}
             Collection::Compaction => {
                 let doc: CompactionConfig = decode(value)?;
                 doc.validate()?;

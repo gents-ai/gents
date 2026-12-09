@@ -3,14 +3,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use gents_inference::llm::rig_compat::ProviderClient;
-use tokio::sync::{mpsc, watch, Mutex};
+use gents_loop::provider::ProviderClient;
+use tokio::sync::{watch, Mutex};
 
 use super::slot_tools::{ActiveSnapshots, SlotTools};
 use crate::runtime::agent::daemon::{AgentDaemon, AgentDaemonInit};
 use crate::turn::completion_factory::build_admitted_model;
+use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_inference::admission::AdmissionRegistry;
-use gents_protocol::row::AgentRequest;
 use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
 use gents_tools::surface::{ToolRuntimeContext, ToolSurface};
 
@@ -131,7 +131,7 @@ impl RuntimeContext {
         &self,
         agent: gents_tools::surface::AgentWithTools,
         tool_surface: Arc<ToolSurface>,
-        request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+        request_rx: Arc<Mutex<RequestReceiver>>,
         capacity: Arc<crate::runtime::agent::worker_capacity::WorkerCapacity>,
         slot_generation: u64,
         shutdown: watch::Receiver<bool>,
@@ -200,7 +200,7 @@ impl RuntimeContext {
     async fn run_agent_with_client<C>(
         &self,
         worker: ResolvedWorker,
-        request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+        request_rx: Arc<Mutex<RequestReceiver>>,
         capacity: Arc<crate::runtime::agent::worker_capacity::WorkerCapacity>,
         slot_generation: u64,
         shutdown: watch::Receiver<bool>,

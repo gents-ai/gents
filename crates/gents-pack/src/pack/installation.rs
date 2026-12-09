@@ -17,6 +17,8 @@ mod catalog;
 mod declared_access;
 mod dependencies;
 mod documents;
+#[cfg(test)]
+pub(crate) use documents::InstallationPause;
 mod host_roots;
 pub use host_roots::listed_root_agents;
 mod hosted;
@@ -1307,6 +1309,20 @@ impl PackChangeError {
             Self::Other(error) | Self::Grant(GrantError::Other(error)) => error,
             Self::Slots(error) => error.into_anyhow(),
             refusal => refusal.into(),
+        }
+    }
+
+    /// This failure of a pack transaction whose plugins were staged, saying
+    /// what became of the stage: restored when the transaction was confirmed
+    /// `rejected`, left published otherwise.
+    pub(crate) fn after_plugin_stage(self, rejected: bool) -> Self {
+        match self {
+            Self::Other(error) => Self::Other(error.context(if rejected {
+                "pack document transaction was rejected; local plugin records were restored"
+            } else {
+                "pack document outcome was not confirmed; local plugins remain published"
+            })),
+            refusal => refusal,
         }
     }
 }

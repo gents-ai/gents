@@ -4,9 +4,13 @@
 //! root) and, for each pack it lists, the archive `make core-packs` builds
 //! into `target/core-packs/` (or `GENTS_CORE_PACKS_DIR`). A build without the
 //! archives carries none, which init reports; `GENTS_REQUIRE_CORE_PACKS=1`,
-//! set by release builds, refuses a build missing any of them.
+//! set by release builds, refuses a build missing any of them, and one whose
+//! archives `make core-packs` built from another manifest. Also embeds
+//! the synced Engineer persona from `crates/gents-core-packs/engineer`: its
+//! prompt and the `self_config` grant of its Tools.
 
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 
 const PROFILES: [&str; 3] = ["standard", "tool_caller", "opt_in_dynamic"];
 
@@ -24,6 +28,151 @@ fn is_valid_pack_name(name: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
+/// Refuses a git pin whose `repo`, `rev` or `path` is malformed. When
+/// `expected_name` is set, the path must end in a directory of that name.
+fn check_git_pin(
+    manifest_path: &Path,
+    owner: &str,
+    git: &serde_json::Value,
+    expected_name: Option<&str>,
+) {
+    let manifest = manifest_path.display();
+    let field = |key: &str| git[key].as_str().unwrap_or_default();
+    let (repo, rev, path) = (field("repo"), field("rev"), field("path"));
+    assert!(
+        !repo.is_empty() && !repo.starts_with('-') && !repo.contains(char::is_whitespace),
+        "{manifest}: {owner} has git.repo {}, which is not a repository URL",
+        git["repo"]
+    );
+    assert!(
+        rev.len() == 40
+            && rev
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+        "{manifest}: {owner} has git.rev {}, which is not a full lowercase commit SHA",
+        git["rev"]
+    );
+    let segments: Vec<&str> = path.split('/').collect();
+    let valid_path = !path.contains(char::is_whitespace)
+        && segments
+            .iter()
+            .all(|segment| !matches!(*segment, "" | "." | ".."))
+        && expected_name.is_none_or(|name| segments.last() == Some(&name));
+    assert!(
+        valid_path,
+        "{manifest}: {owner} has git.path {}, which is not a valid relative path{}",
+        git["path"],
+        expected_name
+            .map(|name| format!(" to a directory named {name}"))
+            .unwrap_or_default()
+    );
+}
+
+/// Refuses a pack whose `source` is not `git`, a path named after the pack in
+/// a repository at a full commit SHA.
+fn check_source(manifest_path: &Path, coordinate: &str, name: &str, source: &serde_json::Value) {
+    let manifest = manifest_path.display();
+    let git = source
+        .as_object()
+        .filter(|kinds| kinds.len() == 1)
+        .and_then(|kinds| kinds.get("git"))
+        .unwrap_or_else(|| {
+            panic!("{manifest}: {coordinate} has a \"source\" that is not \"git\": {source}")
+        });
+    check_git_pin(manifest_path, coordinate, git, Some(name));
+}
+
+/// The plugin names a pack lists under `plugins`: `make core-packs` holds them
+/// to the `plugins` of the pack's own manifest.
+fn plugins(manifest_path: &Path, coordinate: &str, pack: &serde_json::Value) -> Vec<String> {
+    pack["plugins"]
+        .as_array()
+        .and_then(|plugins| {
+            plugins
+                .iter()
+                .map(|plugin| {
+                    plugin
+                        .as_str()
+                        .filter(|name| is_valid_pack_name(name))
+                        .map(str::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "{}: {coordinate} needs \"plugins\", an array of snake_case plugin names: {}",
+                manifest_path.display(),
+                pack["plugins"]
+            )
+        })
+}
+
+/// Refuses archives `make core-packs` built from another starter bundle
+/// manifest than `manifest_bytes`. The first `+`-separated field of the
+/// `SOURCE` it writes beside them is the manifest's SHA-256
+/// (`scripts/starter-bundle-stamp.sh`).
+///
+/// External premise: `.github/scripts/fetch-release-core-packs.sh` downloads
+/// the archives and their checksums without a `SOURCE`, so a directory
+/// without one is not checked.
+fn check_archives_source(dir: &Path, manifest_path: &Path, manifest_bytes: &[u8]) {
+    let source = dir.join("SOURCE");
+    if !source.is_file() {
+        return;
+    }
+    println!("cargo:rerun-if-changed={}", source.display());
+    let stamp = std::fs::read_to_string(&source)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", source.display()));
+    let built = stamp.trim().split('+').next().unwrap_or_default();
+    let current = format!("{:x}", Sha256::digest(manifest_bytes));
+    assert!(
+        built == current,
+        "GENTS_REQUIRE_CORE_PACKS=1 but the core packs in {} were built from a starter bundle manifest with SHA-256 {built}, not {} ({current}); run `make core-packs`",
+        dir.display(),
+        manifest_path.display()
+    );
+}
+
+/// Writes `engineer.rs`: the Engineer's prompt and the `self_config` grant of
+/// the `engineer-tools` Tools in the synced Engineer persona directory.
+fn embed_engineer(manifest_dir: &Path, out_dir: &Path) {
+    let pack = manifest_dir.join("engineer");
+    let prompt = pack.join("prompts/engineer.md");
+    let config_path = pack.join("pack_config.json");
+    println!("cargo:rerun-if-changed={}", prompt.display());
+    println!("cargo:rerun-if-changed={}", config_path.display());
+    let config: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&config_path)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", config_path.display())),
+    )
+    .unwrap_or_else(|error| panic!("{} is not JSON: {error}", config_path.display()));
+    let self_config = config["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|tools| tools["tools_id"] == "engineer-tools")
+        .map(|tools| &tools["self_config"])
+        .filter(|grant| grant.is_object())
+        .unwrap_or_else(|| {
+            panic!(
+                "{}: no Tools \"engineer-tools\" with a \"self_config\" object",
+                config_path.display()
+            )
+        });
+    let prompt = prompt
+        .canonicalize()
+        .unwrap_or_else(|error| panic!("reading {}: {error}", prompt.display()));
+    std::fs::write(
+        out_dir.join("engineer.rs"),
+        format!(
+            "pub static PROMPT: &str = include_str!({:?});\npub static SELF_CONFIG_JSON: &str = {:?};\n",
+            prompt.display().to_string(),
+            self_config.to_string()
+        ),
+    )
+    .expect("write engineer.rs");
+}
+
 fn main() {
     println!("cargo:rerun-if-env-changed=GENTS_CORE_PACKS_DIR");
     println!("cargo:rerun-if-env-changed=GENTS_REQUIRE_CORE_PACKS");
@@ -36,14 +185,21 @@ fn main() {
             .unwrap_or_else(|| PathBuf::from("release/starter-bundle.json")),
     );
     println!("cargo:rerun-if-changed={}", manifest_path.display());
-    let manifest: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(&manifest_path)
-            .unwrap_or_else(|error| panic!("reading {}: {error}", manifest_path.display())),
-    )
-    .unwrap_or_else(|error| panic!("{} is not JSON: {error}", manifest_path.display()));
+    let manifest_bytes = std::fs::read(&manifest_path)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", manifest_path.display()));
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)
+        .unwrap_or_else(|error| panic!("{} is not JSON: {error}", manifest_path.display()));
+    if let Some(engineer) = manifest.get("engineer") {
+        check_git_pin(&manifest_path, "engineer", engineer, None);
+    }
     let packs = manifest["packs"]
         .as_array()
         .unwrap_or_else(|| panic!("{} has no \"packs\" array", manifest_path.display()));
+    assert!(
+        !packs.is_empty(),
+        "{}: \"packs\" lists no packs",
+        manifest_path.display()
+    );
 
     let dir = std::env::var_os("GENTS_CORE_PACKS_DIR")
         .map(PathBuf::from)
@@ -55,6 +211,9 @@ fn main() {
     std::fs::create_dir_all(&dir).expect("create the core packs directory");
     println!("cargo:rerun-if-changed={}", dir.display());
     let required = std::env::var("GENTS_REQUIRE_CORE_PACKS").is_ok_and(|value| value == "1");
+    if required {
+        check_archives_source(&dir, &manifest_path, &manifest_bytes);
+    }
 
     let mut coordinates = Vec::new();
     let mut archives = Vec::new();
@@ -84,18 +243,7 @@ fn main() {
                     manifest_path.display()
                 )
             });
-        let source = pack["source"]["local"].as_str().unwrap_or_else(|| {
-            panic!(
-                "{}: {coordinate} needs a string \"source\".\"local\"",
-                manifest_path.display()
-            )
-        });
-        let source_dir = workspace.join(source);
-        assert!(
-            source_dir.is_dir() && source_dir.file_name().is_some_and(|base| base == name),
-            "{}: {coordinate} has source.local {source:?}, which is not a directory named {name} in the workspace",
-            manifest_path.display()
-        );
+        check_source(&manifest_path, coordinate, name, &pack["source"]);
         assert!(
             !coordinates.contains(&coordinate),
             "{}: {coordinate} is listed twice",
@@ -113,7 +261,8 @@ fn main() {
         };
         coordinates.push(coordinate);
         metas.push(format!(
-            "    crate::StarterPack {{ coordinate: {coordinate:?}, profile: {profile_variant}, purpose: {:?}, without: {:?} }},\n",
+            "    crate::StarterPack {{ coordinate: {coordinate:?}, profile: {profile_variant}, plugins: &{:?}, purpose: {:?}, without: {:?} }},\n",
+            plugins(&manifest_path, coordinate, pack),
             field("purpose"),
             field("without"),
         ));
@@ -134,9 +283,10 @@ fn main() {
         "GENTS_REQUIRE_CORE_PACKS=1 but these core packs are not built: {}; run `make core-packs`",
         missing.join(", ")
     );
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir")).join("archives.rs");
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir"));
+    embed_engineer(&manifest_dir, &out_dir);
     std::fs::write(
-        out,
+        out_dir.join("archives.rs"),
         format!(
             "pub static ARCHIVES: &[(&str, &[u8])] = &[\n{}];\npub static MANIFEST: &[crate::StarterPack] = &[\n{}];\n",
             archives.concat(),

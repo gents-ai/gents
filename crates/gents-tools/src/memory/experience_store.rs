@@ -20,7 +20,6 @@ use super::{
 };
 
 const DEFAULT_PAGE: usize = 25;
-const RRF_K: f64 = 60.0;
 const RECALL_ATTEMPTS_PER_PROBLEM: usize = 6;
 const RECALL_OUTCOMES_PER_ATTEMPT: usize = 4;
 pub(super) const NEWEST_UNRESOLVED_SCAN: usize = 50;
@@ -512,13 +511,14 @@ impl MemoryStore<'_> {
         query: &str,
         limit: usize,
     ) -> anyhow::Result<(&'static str, Vec<ProblemHit>)> {
+        let pool = crate::hybrid_rank::candidate_pool(limit);
         let filter = format!(
             "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}]}}",
             agent = gents_store::graphql::escape_graphql_string(self.agent_did),
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
         let bm25_query = format!(
-            "{{AgentMemoryProblem(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: BM25(query: \"{}\", fields: [\"name\"]) }}}}",
+            "{{AgentMemoryProblem(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: BM25(query: \"{}\", fields: [\"name\"]) }}}}",
             gents_store::graphql::escape_graphql_string(query),
         );
         let vector = self
@@ -528,7 +528,7 @@ impl MemoryStore<'_> {
             .map_err(|error| anyhow::anyhow!("embedding failed: {error}"))?;
         let literal = vector_literal(&vector);
         let dense_query = format!(
-            "{{AgentMemoryProblem(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
+            "{{AgentMemoryProblem(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
         );
         let (bm25, dense) = tokio::join!(
             self.read_document(&bm25_query),
@@ -957,35 +957,13 @@ fn fuse_problems(
     dense: Vec<(String, String)>,
     limit: usize,
 ) -> Vec<ProblemHit> {
-    let mut fused: Vec<ProblemHit> = Vec::new();
-    for (rank, (key, name)) in bm25.into_iter().enumerate() {
-        let score = 1.0 / (RRF_K + (rank + 1) as f64);
-        match fused.iter_mut().find(|hit| hit.problem_key == key) {
-            Some(hit) => hit.score += score,
-            None => fused.push(ProblemHit {
-                problem_key: key,
-                name,
-                score,
-            }),
-        }
-    }
-    for (rank, (key, name)) in dense.into_iter().enumerate() {
-        let score = 1.0 / (RRF_K + (rank + 1) as f64);
-        match fused.iter_mut().find(|hit| hit.problem_key == key) {
-            Some(hit) => hit.score += score,
-            None => fused.push(ProblemHit {
-                problem_key: key,
-                name,
-                score,
-            }),
-        }
-    }
-    fused.sort_by(|first, second| {
-        second
-            .score
-            .total_cmp(&first.score)
-            .then_with(|| first.problem_key.cmp(&second.problem_key))
-    });
-    fused.truncate(limit);
-    fused
+    crate::hybrid_rank::fuse(bm25, dense, |(key, _)| key.clone())
+        .into_iter()
+        .take(limit)
+        .map(|hit| ProblemHit {
+            problem_key: hit.row.0,
+            name: hit.row.1,
+            score: hit.score,
+        })
+        .collect()
 }
