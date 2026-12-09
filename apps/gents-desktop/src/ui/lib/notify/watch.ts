@@ -109,7 +109,7 @@ const ONE: Record<NotifyKind, (e: NotifyEvent) => string> = {
 const SAID: Record<NotifyKind, (e: NotifyEvent) => string> = {
   finished: (e) => `${e.title} finished`,
   failed: (e) => (e.worker ? `Worker ${e.title} failed` : `${e.title} failed`),
-  question: (e) => `${e.title} needs your answer`,
+  question: (e) => `Needs your answer: ${e.title}`,
   mailbox: (e) => `New in your mailbox: ${e.title}`,
 };
 
@@ -137,20 +137,20 @@ const replacing = (kind: NotifyKind) => (UNPACED.has(kind) ? {} : { replaces: ki
 export function noticesFor(events: readonly NotifyEvent[]): Told[] {
   const byKind = new Map<NotifyKind, NotifyEvent[]>();
   for (const e of events) byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), e]);
-  return [...byKind].map(([kind, told]) =>
-    told.length === 1
+  return [...byKind].map(([kind, group]) =>
+    group.length === 1
       ? {
-          title: ONE[kind](told[0]!),
-          body: told[0]!.title,
-          said: SAID[kind](told[0]!),
-          to: told[0]!.to,
+          title: ONE[kind](group[0]!),
+          body: group[0]!.title,
+          said: SAID[kind](group[0]!),
+          to: group[0]!.to,
           many: false,
           ...replacing(kind),
         }
       : {
-          title: COUNTED[kind](told.length),
-          said: COUNTED[kind](told.length),
-          body: listed(told.map((e) => e.title)),
+          title: COUNTED[kind](group.length),
+          said: COUNTED[kind](group.length),
+          body: listed(group.map((e) => e.title)),
           to: MANY_LEADS_TO[kind],
           many: true,
           ...replacing(kind),
@@ -216,7 +216,6 @@ export function watchNotifications(
     return e.session.nodeDid === nodeDid && e.session.sessionId === sessionId;
   };
 
-  /* settles true once the system took any of them */
   const tellAll = (events: readonly NotifyEvent[]) =>
     Promise.allSettled(noticesFor(events).map((notice) => teller.tell(notice))).then(
       (results) => {
@@ -226,8 +225,6 @@ export function watchNotifications(
       },
     );
 
-  /* the window opened at `opened` closes again, back to `before`, unless
-     the system took one of its notices */
   const tellPaced = (
     events: readonly NotifyEvent[],
     opened: number,
@@ -239,29 +236,26 @@ export function watchNotifications(
 
   const summarize = () => {
     paced = null;
-    const latest = new Map<string, NotifyEvent>();
-    for (const e of held)
-      if (!onScreen(e))
-        latest.set(e.session && e.kind === "finished" ? sessionOf(e) : e.key, e);
+    const events = latestPerSession(held.filter((e) => !onScreen(e)));
     held = [];
-    if (latest.size === 0 || deps.focused()) return;
+    if (events.length === 0 || deps.focused()) return;
     /* a burst flushing while the permission is read is held for the next
        summary, not told just before this one takes its place */
     const before = toldAt;
     const opened = deps.now();
     toldAt = opened;
     void due().then((now) => {
-      if (now === "tell" && !deps.focused())
-        tellPaced([...latest.values()], opened, before);
+      if (now === "tell" && !deps.focused()) tellPaced(events, opened, before);
       else if (toldAt === opened) toldAt = before;
     }, notShown);
   };
 
   const pace = (events: readonly NotifyEvent[]) => {
     const at = deps.now();
-    const open = toldAt !== null && at - toldAt < PACE;
+    /* a summary whose timer is late still covers what arrives before it runs */
+    const open = paced !== null || (toldAt !== null && at - toldAt < PACE);
     const urgent = events.filter((e) => UNPACED.has(e.kind));
-    const rest = events.filter((e) => !UNPACED.has(e.kind));
+    const rest = latestPerSession(events.filter((e) => !UNPACED.has(e.kind)));
     if (urgent.length > 0) void tellAll(urgent);
     if (open) held.push(...rest);
     else if (rest.length > 0) {
@@ -316,8 +310,18 @@ export function watchNotifications(
 
 const notShown = (error: unknown) => console.warn("notification not shown", error);
 
-const sessionOf = ({ session }: NotifyEvent) =>
-  `${session!.nodeDid}\u0000${session!.sessionId}`;
+/** A session that finished several turns is told once, as its latest. */
+const latestPerSession = (events: readonly NotifyEvent[]) => {
+  const latest = new Map<string, NotifyEvent>();
+  for (const e of events)
+    latest.set(
+      e.session && e.kind === "finished"
+        ? `${e.session.nodeDid}\u0000${e.session.sessionId}`
+        : e.key,
+      e,
+    );
+  return [...latest.values()];
+};
 
 /** Hands notices to the system, and opens what one is about when it is
     clicked. Where a click isn't reported, coming back to the window soon

@@ -16,6 +16,7 @@ import {
   BURST_QUIET,
   PACE,
   FOLLOW_WITHIN,
+  noticesFor,
   watchNotifications,
 } from "../src/ui/lib/notify/watch";
 import { preferences, resetPreferences } from "../src/ui/preferences";
@@ -152,6 +153,21 @@ describe("what the notifications tell", () => {
   });
 });
 
+describe("what a notification says", () => {
+  it("names a question only in its body, and in the app's own line", () => {
+    const before = fleetOf([session("a", "running")]);
+    const after = fleetOf([session("a", "running")], [question("q", "a")]);
+    const [asked] = noticesFor(
+      changesBetween(before, after, new Date(START).toISOString()),
+    );
+    expect(asked).toMatchObject({
+      title: "A session needs your answer",
+      body: "Session a",
+      said: "Needs your answer: Session a",
+    });
+  });
+});
+
 describe("the notification owner", () => {
   /* the owner's clock is the fake timers' own, so a timer reads the time
      it fires at */
@@ -267,7 +283,10 @@ describe("the notification owner", () => {
     failures = [];
     kinds = { finished: true, failed: true, question: true, mailbox: true };
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   it("tells a finished session after the burst settles", async () => {
     const { set } = start([session("a", "running")]);
@@ -443,6 +462,46 @@ describe("the notification owner", () => {
     ]);
   });
 
+  it("lets a late summary cover what arrived after its window ended", async () => {
+    const { set } = start(["a", "b", "c"].map((id) => session(id, "running")));
+    set([session("a", "completed"), session("b", "running"), session("c", "running")]);
+    await pass(10_000);
+    set([
+      session("a", "completed"),
+      session("b", "completed"),
+      session("c", "running"),
+    ]);
+    await pass(10_000);
+    holding = true;
+    set([
+      session("a", "completed"),
+      session("b", "completed"),
+      session("c", "completed"),
+    ]);
+    await pass(BURST_QUIET);
+    holding = false;
+    /* a throttled background window: the clock passes the window's end
+       before the summary's timer runs */
+    vi.setSystemTime(START + BURST_QUIET + PACE + 1000);
+    reads.forEach((answer) => answer());
+    await pass(0);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+    await pass(PACE);
+    expect(shown.map(named)).toEqual([
+      "Session finished: Session a",
+      "2 sessions finished",
+    ]);
+  });
+
+  it("tells a session that finished twice in one burst once", async () => {
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed", "r1"), session("b", "running")]);
+    await pass(1000);
+    set([session("a", "completed", "r2"), session("b", "running")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
+  });
+
   it("opens no window with a notice the system refused", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { set } = start([session("a", "running"), session("b", "running")]);
@@ -453,7 +512,6 @@ describe("the notification owner", () => {
     set([session("a", "completed"), session("b", "completed")]);
     await pass(BURST_QUIET);
     expect(shown.map(named)).toEqual(["Session finished: Session b"]);
-    vi.restoreAllMocks();
   });
 
   it("drops what it held once the window comes to the front", async () => {
@@ -670,7 +728,6 @@ describe("the notification owner", () => {
     await pass(0);
     expect({ shown, asked, requested }).toEqual({ shown: [], asked: [], requested: 0 });
     expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
   });
 
   it("neither tells nor offers where the device has no system notifications", async () => {
