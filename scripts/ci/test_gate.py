@@ -182,7 +182,7 @@ class Selection(unittest.TestCase):
             "cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
             "--profile", "ci-native",
         ])
-        self.assertEqual(bridge[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera")
+        self.assertEqual(bridge[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera-bridge")
         [wasm] = [item for item in calls if item[0][:2] == ["cargo", "build"]]
         self.assertEqual(wasm[0], [
             "cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", "--profile", "ci-native",

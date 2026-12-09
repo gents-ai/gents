@@ -1285,7 +1285,9 @@ def run_lint(selection):
     # "none" setup, so the check is that the generated hack is current.
     sh(["cargo", "hakari", "generate", "--diff"])
     # The product build: no test targets, so no dev-dependency features.
-    sh(["cargo", "check", *packages, *profile])
+    # Running clippy (rather than check) warms clippy-driver artifacts for the
+    # immediately following --all-targets pass instead of compiling twice.
+    sh(["cargo", "clippy", *packages, *profile, "--", "-D", "warnings"])
     sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
 
 
@@ -1308,7 +1310,7 @@ def run_lint_variants(selection):
                env={**os.environ, **side_tree_env("vera")})
         if "gents-desktop-bridge" in built:
             sh(["cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
-                *profile], env={**os.environ, **side_tree_env("vera")})
+                *profile], env={**os.environ, **side_tree_env("vera-bridge")})
     if "gents-loop" in built:
         if not rust_target_installed("wasm32-wasip1"):
             sh(["rustup", "target", "add", "wasm32-wasip1"])
@@ -1749,7 +1751,7 @@ def run_vera_tests(packages):
                  filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE)
 
 
-def native_tests(label, packages, flags, filterset, expected, profile=None):
+def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=()):
     """One `cargo nextest run`: one build, one parallel pool across its crates and binaries.
 
     Its JUnit report then fails a crate, or a macOS-only target, that ran no
@@ -1757,7 +1759,10 @@ def native_tests(label, packages, flags, filterset, expected, profile=None):
     every binary of one.
     """
     arguments = [*[flag for package in packages for flag in ("-p", package)], *flags]
-    features = sorted({feature for package in packages for feature in feature_flags(package)[1:]})
+    features = sorted({
+        *(feature for package in packages for feature in feature_flags(package)[1:]),
+        *extra_features,
+    })
     if features:
         arguments += ["--features", ",".join(features)]
     profile = profile or os.environ.get("PROFILE")
@@ -1797,17 +1802,48 @@ def run_native(entry, packages):
         fail(f"test:{entry['job']} runs tests that compile only on macOS; this host is {sys.platform}")
     if packages:
         native_tests(" ".join(packages), packages, [], None, set(packages))
-    for members, flags in macos_invocations(entry.get("macos_tests", [])):
-        expected = {binary_id(package, target) for package in members for target in macos_only_tests(package)}
-        native_tests(f"{' '.join(members)} {' '.join(flag for pair in flags for flag in pair)} (macOS only)",
-                     members, [flag for pair in flags for flag in pair], macos_filterset(members), expected)
-    if entry.get("journey"):
+    macos_packages = list(entry.get("macos_tests", []))
+    journey = bool(entry.get("journey"))
+    if not macos_packages and not journey:
+        return
+    # Combine macOS-only tests and the native client runtime journey into one
+    # package/feature graph so Cargo compiles the shared runtime stack once
+    # rather than three times back-to-back.
+    unified_packages = list(dict.fromkeys([
+        *macos_packages,
+        *(["gents-cli", "gents-client-host", "gents-media-host"] if journey else []),
+    ]))
+    target_pairs = sorted({
+        *(target for package in macos_packages for target in macos_only_tests(package)),
+        *({("--test", "integration")} if journey else set()),
+    })
+    target_flags = [flag for pair in target_pairs for flag in pair]
+    extra_features = ("gents-client-host/runtime-e2e",) if journey else ()
+    terms = []
+    expected = {binary_id(package, target) for package in macos_packages for target in macos_only_tests(package)}
+    if macos_packages:
+        terms.append(f"({macos_filterset(macos_packages)})")
+    if journey:
+        terms.append("(binary_id(=gents-client-host::integration) & test(/^runtime::/))")
+        expected.add("gents-client-host::integration")
         if os.environ.get("GITHUB_ACTIONS") and os.environ.get("CARGO_TARGET_DIR"):
             sh(["python3", ".github/scripts/ensure-rust-build-space.py", os.environ["CARGO_TARGET_DIR"]])
-        if sh([".github/scripts/desktop-runtime-journey.sh", "build"]):
-            cargo_test("native client runtime journey", [
-                "-p", "gents-client-host", "--features", "runtime-e2e", "--test", "integration"],
-                harness=("runtime::", "--test-threads=1"))
+        features = sorted({
+            *(feature for package in unified_packages for feature in feature_flags(package)[1:]),
+            *extra_features,
+        })
+        non_bin_flags = [flag for pair in target_pairs if pair[0] != "--bin" for flag in pair]
+        build_cmd = [
+            "cargo", "build", *profile_flags(),
+            *[flag for package in unified_packages for flag in ("-p", package)],
+            *non_bin_flags, "--bins",
+        ]
+        if features:
+            build_cmd += ["--features", ",".join(features)]
+        if not sh(build_cmd):
+            return
+    label = " ".join(unified_packages) + (" (macOS only + runtime journey)" if journey else " (macOS only)")
+    native_tests(label, unified_packages, target_flags, " | ".join(terms), expected, extra_features=extra_features)
 
 
 SUMMARY = re.compile(r"^\s*Summary \[\s*([\d.]+)s\] (\d+) tests? run: (.*)$")
