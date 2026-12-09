@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "@gents/ui/components/button";
@@ -45,6 +45,7 @@ function useRefold(scroller: HTMLElement | null, opener: Opener, open: boolean) 
   const opened = useRef(new Map<string, Opened>());
   const state = useRef(opener);
   state.current = opener;
+  const reset = useCallback(() => opened.current.clear(), []);
 
   /* the person's hand in a row: what find opened there stays */
   useEffect(() => {
@@ -122,9 +123,7 @@ function useRefold(scroller: HTMLElement | null, opener: Opener, open: boolean) 
       }
     },
     /** forgets what find opened, folding nothing: another session's rows */
-    reset() {
-      opened.current.clear();
-    },
+    reset,
   };
 }
 
@@ -275,6 +274,7 @@ export function FindBar({
       : -1;
   const current = at === -1 ? null : matches[at]!;
   const refold = useRefold(scroller, opener, open);
+  const { reset: forgetOpened } = refold;
 
   /* Search all: the older pages, read one at a time through the same reads
      scrolling up makes, until the session's start or Stop; never begun by
@@ -292,12 +292,12 @@ export function FindBar({
 
   /* another session closes the bar */
   useEffect(() => {
-    refold.reset();
+    forgetOpened();
     setAll(false);
     closeFind();
     setText("");
     setQuery("");
-  }, [sessionKey]);
+  }, [sessionKey, forgetOpened]);
 
   useEffect(() => {
     if (!open) return;
