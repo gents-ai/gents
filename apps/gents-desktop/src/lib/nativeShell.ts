@@ -249,6 +249,17 @@ export function setMenuBarStatus(status: MenuBarStatus) {
   return invoke<void>("desktop_set_menu_bar_status", status);
 }
 
+/** Whether the Gents icon shows in the menu bar, a setting the macOS shell
+    keeps itself (`bridge/menu_bar.rs`). */
+export function menuBarShown() {
+  return invoke<boolean>("desktop_menu_bar_shown");
+}
+
+/** Shows or hides the menu bar icon at once and keeps the choice. */
+export function setMenuBarShown(shown: boolean) {
+  return invoke<void>("desktop_set_menu_bar_shown", { shown });
+}
+
 export async function homeFolder(): Promise<string | null> {
   if (!inNativeShell()) return null;
   return homeDir();

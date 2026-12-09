@@ -292,7 +292,12 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
             _ => {}
         })
         .build(app)?;
-    tray.set_visible(true)?;
+    // Hidden before the run loop first draws it, so a hidden icon never flashes.
+    #[cfg(target_os = "macos")]
+    let shown = app.state::<super::menu_bar::MenuBarSetting>().shown();
+    #[cfg(not(target_os = "macos"))]
+    let shown = true;
+    tray.set_visible(shown)?;
 
     if local_node {
         let handle = app.handle().clone();
@@ -336,6 +341,19 @@ where
     if let Err(error) = open_in_main(app, path) {
         tracing::warn!(%error, path, "menu bar place not opened");
     }
+}
+
+/// Shows or hides the menu bar icon. A hidden icon keeps its menu and mark
+/// up to date, so it comes back as it would have been.
+#[cfg(target_os = "macos")]
+pub(super) fn show_icon<R>(app: &AppHandle<R>, shown: bool) -> Result<(), String>
+where
+    R: Runtime,
+{
+    app.tray_by_id(TRAY_ID)
+        .ok_or("the menu bar icon is missing")?
+        .set_visible(shown)
+        .map_err(|error| error.to_string())
 }
 
 // Synchronous, so it runs on the main thread with the menu's other changes.
