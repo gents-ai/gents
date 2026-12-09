@@ -1070,6 +1070,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   }, [sessionKey, entries.length > 0]);
 
   /* the guesses, corrected by what this session's first rows measure */
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- another session learns afresh
   const heights = useMemo(() => createHeightLearner(), [sessionKey]);
   /* read through a ref so the estimates keep their identity while a turn
      streams and its changes are worked out anew */

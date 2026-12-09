@@ -25,6 +25,7 @@ vi.mock("@gents/ui/components/popover", async () => {
   function Popover(props: RootProps) {
     const id = React.useId();
     const [mounted, setMounted] = React.useState(props.open);
+    const { onOpenChangeComplete } = props;
     React.useEffect(() => {
       if (props.open) {
         setMounted(true);
@@ -33,13 +34,13 @@ vi.mock("@gents/ui/components/popover", async () => {
         popoverControl.completions.set(id, () => {
           setMounted(false);
           popoverControl.completions.delete(id);
-          props.onOpenChangeComplete?.(false);
+          onOpenChangeComplete?.(false);
         });
       }
       return () => {
         popoverControl.completions.delete(id);
       };
-    }, [id, mounted, props.open, props.onOpenChangeComplete]);
+    }, [id, mounted, props.open, onOpenChangeComplete]);
     return (
       <Context.Provider value={{ ...props, mounted }}>
         {props.children}

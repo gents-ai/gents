@@ -1,7 +1,7 @@
 import { useMemo, type ComponentType } from "react";
 import { Bell, FlaskConical, SlidersHorizontal, Wrench } from "lucide-react";
 import type { FlagId } from "@/lib/flags";
-import { flag, usePreferences } from "@/preferences";
+import { flag, isOn, usePreferences } from "@/preferences";
 import { DeveloperPanel } from "./DeveloperPanel";
 import { ExperimentalPanel } from "./ExperimentalPanel";
 import { GeneralPanel } from "./GeneralPanel";
@@ -57,9 +57,11 @@ export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0]!.id;
     it is on. */
 export function useSettingsSections() {
   const flags = usePreferences((p) => p.flags);
-  return useMemo(() => shownSettingsSections(), [flags]);
+  return useMemo(() => sectionsWhere((id) => isOn(flags, id)), [flags]);
 }
 
 /** `useSettingsSections` outside React, as of now. */
-export const shownSettingsSections = () =>
-  SETTINGS_SECTIONS.filter((s) => !s.flag || flag(s.flag));
+export const shownSettingsSections = () => sectionsWhere(flag);
+
+const sectionsWhere = (on: (id: FlagId) => boolean) =>
+  SETTINGS_SECTIONS.filter((s) => !s.flag || on(s.flag));

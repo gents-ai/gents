@@ -100,7 +100,7 @@ export function OpenSession() {
       : undefined;
   const openCompaction = useCallback(
     (compaction: DesktopSessionSnapshot["context"]["compactions"][number]) => {
-      if (!session || compaction.messageSequence == null) return;
+      if (!session?.sessionId || compaction.messageSequence == null) return;
       openAt({
         sessionId: session.sessionId,
         nodeDid: session.nodeDid,
