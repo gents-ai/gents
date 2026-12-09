@@ -78,6 +78,9 @@ pub struct Tab {
     pub running_sel: Option<usize>,
     /// The session's turn in progress.
     pub turn: Option<String>,
+    /// The turn that answered a send of this tab. Only that turn keeps it working: another
+    /// client's turn is not the tab's (Lean `working`).
+    pub(super) own_turn: Option<String>,
     /// A send without a session is waiting for its `Started`.
     pub starting: bool,
     /// Whether the right pane is wanted while this tab shows. Not saved across runs.
@@ -141,6 +144,7 @@ impl Tab {
             running: Vec::new(),
             running_sel: None,
             turn: None,
+            own_turn: None,
             starting: false,
             sidebar: false,
             prompts: Vec::new(),

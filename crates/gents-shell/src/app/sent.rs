@@ -206,12 +206,13 @@ impl App {
         self.settle();
     }
 
-    /// Lean `working`: tab `id` stops working unless it follows a turn or a send is pending.
+    /// Lean `working`: tab `id` stops working unless its own turn runs or a send is pending.
     pub(super) fn stop_working(&mut self, id: u64) {
         let statuses = self.sent.iter().filter(|sent| sent.tab == id);
         let statuses = statuses.map(|sent| sent.status);
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
-            tab.following &= working(tab.turn.is_some(), statuses);
+            let own = tab.turn.is_some() && tab.turn == tab.own_turn;
+            tab.following &= working(own, statuses);
         }
     }
 

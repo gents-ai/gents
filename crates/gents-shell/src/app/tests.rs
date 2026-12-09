@@ -2906,6 +2906,24 @@ fn a_refused_second_send_keeps_the_running_turn_working() {
 }
 
 #[test]
+fn a_refused_send_stops_working_under_another_clients_turn() {
+    let (mut app, intents) = connected();
+    app.tabs[0].session = Some("s1".to_string());
+    app.apply(turn("desktop"));
+    type_text(&mut app, "hi");
+    press(&mut app, "enter");
+    app.apply(Update::StartFailed {
+        tab: app.tabs[0].id,
+        message: "refused".to_string(),
+        request: Some(request_of(&sent(&intents))),
+    });
+    assert!(
+        !app.tabs[0].following,
+        "the desktop's turn is not the tab's"
+    );
+}
+
+#[test]
 fn an_unsent_line_read_again_with_its_row_is_sent() {
     let (mut app, intents, request) = sent_hi();
     app.tick(Instant::now() + SEND_DEADLINE);

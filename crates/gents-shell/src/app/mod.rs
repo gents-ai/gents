@@ -466,6 +466,9 @@ impl App {
             Update::Turn { session, turn } => {
                 let answered = self.replied(&turn, true);
                 if let Some(tab) = self.showing(&session) {
+                    if answered {
+                        tab.own_turn = Some(turn.clone());
+                    }
                     tab.turn = Some(turn);
                     tab.following |= answered;
                 }
