@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import { useApp } from "../app/AppContext";
 import { navigate, reviewNavigation, type Route } from "../lib/router";
@@ -18,7 +18,7 @@ export function useFollowRoute(route: Route) {
   const nodeDid = "nodeDid" in route ? route.nodeDid : undefined;
   const listed = useFleet((state) => state.sessionsOf);
   const unknownNode = useFleet((state) => nodeIsUnknown(state, nodeDid));
-  function follow(fromSnapshot: boolean) {
+  const follow = useEffectEvent((fromSnapshot: boolean) => {
     if (unknownNode) return;
     const previous = stores.selection.getState();
     const destination =
@@ -40,7 +40,7 @@ export function useFollowRoute(route: Route) {
           ...(previous.nodeDid ? { nodeDid: previous.nodeDid } : {}),
         }),
     );
-  }
+  });
   useEffect(() => {
     follow(false);
   }, [followRoute, selectNode, sessionId, nodeDid, unknownNode]);

@@ -211,7 +211,7 @@ export function useAttachmentDraft(
       disposed = true;
       stop?.();
     };
-  }, [root, disabled, add]);
+  }, [root, disabled, add, key]);
   const total = items.reduce((sum, a) => sum + (a.content?.data.length ?? 0), 0);
   const error =
     items.filter((item) => !item.error).length > 4
@@ -344,7 +344,17 @@ export function useSentAttachmentPreviews(
       observer.disconnect();
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [api, nodeDid, sessionId, requestId, messageKey, signature, scope, attempt]);
+  }, [
+    api,
+    nodeDid,
+    sessionId,
+    items?.length,
+    requestId,
+    messageKey,
+    signature,
+    scope,
+    attempt,
+  ]);
   return {
     root,
     previews: previewScope === scope ? previews : {},

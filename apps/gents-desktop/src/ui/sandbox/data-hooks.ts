@@ -193,6 +193,12 @@ async function allPages(
   return out;
 }
 
+function currentNode(ctx: UxContext) {
+  return ctx.data.nodeDid === undefined
+    ? (ctx.shell?.selectedDeployment?.()?.nodeDid ?? null)
+    : ctx.data.nodeDid;
+}
+
 export function useQuery<T = unknown>(
   ctx: UxContext,
   surface: string,
@@ -221,11 +227,7 @@ export function useQuery<T = unknown>(
   });
   const [tick, setTick] = useState(0);
   const [watchEpoch, setWatchEpoch] = useState(0);
-  const currentNode = () =>
-    ctx.data.nodeDid === undefined
-      ? (ctx.shell?.selectedDeployment?.()?.nodeDid ?? null)
-      : ctx.data.nodeDid;
-  const [node, setNode] = useState(currentNode);
+  const [node, setNode] = useState(() => currentNode(ctx));
   const observedNode = useRef(node);
   const [stream, setStream] = useState<{ state: QueryStream; error: string | null }>({
     state: "off",
@@ -239,7 +241,7 @@ export function useQuery<T = unknown>(
 
   useEffect(() => {
     const updateNode = () => {
-      const next = currentNode();
+      const next = currentNode(ctx);
       if (observedNode.current !== next) {
         observedNode.current = next;
         generation.current++;
@@ -262,6 +264,7 @@ export function useQuery<T = unknown>(
       setState({ data: null, error: null, loading: enabled, updatedAt: null });
     if (!enabled) return;
     const mine = ++generation.current;
+    let stale = false;
     setState((s) => ({ ...s, loading: true }));
     const args = JSON.parse(argsKey) as Record<string, unknown>;
     const call: Call = (a) => ctx.data.call(surface, tool, a);
@@ -271,7 +274,7 @@ export function useQuery<T = unknown>(
       return recover ? recoverFields(call, args, page) : page;
     })()
       .then((result) => {
-        if (generation.current !== mine) return;
+        if (stale || generation.current !== mine) return;
         setState({
           data: result as T,
           error: null,
@@ -280,7 +283,7 @@ export function useQuery<T = unknown>(
         });
       })
       .catch((error: unknown) => {
-        if (generation.current !== mine) return;
+        if (stale || generation.current !== mine) return;
         setState((s) => ({
           ...s,
           error: error instanceof Error ? error.message : String(error),
@@ -288,8 +291,7 @@ export function useQuery<T = unknown>(
         }));
       });
     return () => {
-      /* a later run or the unmount makes this answer stale */
-      if (generation.current === mine) generation.current++;
+      stale = true;
     };
   }, [ctx, surface, tool, argsKey, enabled, tick, pages, maxRows, recover, node]);
 
