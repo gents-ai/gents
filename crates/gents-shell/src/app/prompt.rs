@@ -7,7 +7,7 @@ use super::transcript::{clip, elapsed, ChatLine, MarkedRows, Tab, ToolState};
 use super::{App, Mode, Pane};
 use crate::draw::panel::{self, Panel};
 use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
-use crate::keys::{KeyCtx, KeySet};
+use crate::keys::KeySet;
 use crate::sample::{RunState, Running, Tone};
 use crate::source::{Answer, Connection, Intent, MailboxEntry, Prompt};
 
@@ -352,12 +352,6 @@ impl App {
         self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
-    /// `enter` accepts where a panel's choices have the keys, as on the right pane's question;
-    /// in the message box it answers no prompt.
-    pub(super) fn enter_accepts(&self) -> bool {
-        self.shown_prompt().is_some() && self.ctx() == KeyCtx::Panel
-    }
-
     /// Whether `d` dismisses: on the right pane's subagent question, where it may be dismissed.
     pub(crate) fn d_dismisses(&self) -> bool {
         self.focus == Pane::Sidebar && self.shown_prompt().is_some_and(|prompt| prompt.dismissable)
@@ -468,15 +462,19 @@ impl App {
         }
     }
 
-    /// The prompt's main answer: where its choices have the keys and several are sent together,
-    /// the ticked ones. There is no "always".
+    /// Enter on the right pane's question sends the ticks where several are sent together, as
+    /// its status row says, and does nothing else there.
+    pub(super) fn enter_subagent(&mut self) {
+        if self.answered().is_some_and(several) {
+            self.send_ticks();
+        }
+    }
+
+    /// The prompt's main answer. There is no "always".
     pub(super) fn accept(&mut self) {
         let Some(prompt) = self.answered() else {
             return;
         };
-        if several(prompt) && self.choices_have_keys() {
-            return self.send_ticks();
-        }
         match prompt.answer.clone() {
             Answer::Ack => {
                 let item = prompt.item.clone();
@@ -844,14 +842,26 @@ mod tests {
         }
     }
 
-    /// The sidebar that shows the question takes its keys too.
+    /// The sidebar that shows the question takes the keys its status row names: a digit, and
+    /// not enter, which it names only to send ticks.
     #[test]
     fn the_sidebar_takes_the_keys_of_its_subagents_question() {
-        for (set, keys) in [(Regular, "enter"), (Vim, "1"), (Emacs, "1")] {
+        for set in [Regular, Vim, Emacs] {
             let (mut app, intended) = beside(set, Vec::new());
             app.apply(asked("c1", vec![prompt("a1", Answer::Ack, true)]));
             assert_eq!(app.focus, Pane::Sidebar, "{set:?}");
-            press(&mut app, keys);
+            let s = screen(&app);
+            let status = &s[s.len() - 2];
+            assert!(
+                status.contains("1 ok") && !status.contains("enter"),
+                "{status}"
+            );
+            press(&mut app, "enter");
+            assert!(
+                sent(&intended).is_empty(),
+                "{set:?}: enter is not on its row"
+            );
+            press(&mut app, "1");
             assert_eq!(sent(&intended), [dismissed("a1")], "{set:?}");
         }
     }

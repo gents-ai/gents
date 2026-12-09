@@ -1139,7 +1139,7 @@ impl App {
             Action::Prev if self.slash.is_some() => self.step_slash(false),
             Action::Complete => self.complete_slash(),
             Action::Submit if self.focus == Pane::Panel => self.enter_panel(),
-            Action::Submit if self.enter_accepts() => self.accept(),
+            Action::Submit if self.choices_have_keys() => self.enter_subagent(),
             Action::Submit => self.submit(),
             Action::Back => self.back(),
             Action::Interrupt => self.interrupt(),

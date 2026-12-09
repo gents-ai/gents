@@ -1065,7 +1065,7 @@ mod tests {
 
     #[test]
     fn the_keys_on_a_subagent_answer_its_prompt_while_the_box_is_bound() {
-        for (set, bind, answer) in [(Regular, "enter", "enter"), (Vim, "i", "1")] {
+        for (set, bind, answer) in [(Regular, "enter", "1"), (Vim, "i", "1")] {
             let (mut app, intended) = shown(set, vec![asking("q1")]);
             app.tabs[0].session = Some("s1".to_string());
             let researcher = Running {
