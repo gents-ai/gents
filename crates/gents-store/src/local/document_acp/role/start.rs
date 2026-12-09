@@ -35,21 +35,20 @@ where
 /// How `error` ended a start, and the transport key of the device Vera's
 /// certificate names when it names another.
 ///
-/// External premise: a start vera.rs refuses for its term fails with
-/// `HostError::Start` carrying the `TermRefusal`, which `term_refusal`
-/// returns; `Superseded` carries the certificate of the later term.
 fn outcome(error: &defra_node::Error) -> (Start, Option<String>) {
     let defra_node::Error::EmbeddedVera(hosted) = error else {
         return (Start::Other, None);
     };
     match hosted.term_refusal() {
         Some(TermRefusal::NotCertified) => (Start::NotCertified, None),
-        Some(TermRefusal::Superseded(certificate)) => (
-            Start::Superseded,
-            Some(hex::encode(certificate.change.holder.as_slice())),
-        ),
         Some(TermRefusal::HandedOver(_)) => (Start::HandedOver, None),
-        _ => (Start::Other, None),
+        refusal => match refusal.and_then(TermRefusal::superseding_change) {
+            Some(change) => (
+                Start::Superseded,
+                Some(hex::encode(change.holder.as_slice())),
+            ),
+            None => (Start::Other, None),
+        },
     }
 }
 
@@ -166,12 +165,10 @@ async fn learned_holder(
     let Ok(Err(error)) = resumed(data, key, node).await else {
         return None;
     };
-    match error.term_refusal() {
-        Some(TermRefusal::Superseded(certificate)) => {
-            Some(hex::encode(certificate.change.holder.as_slice()))
-        }
-        _ => None,
-    }
+    error
+        .term_refusal()
+        .and_then(TermRefusal::superseding_change)
+        .map(|change| hex::encode(change.holder.as_slice()))
 }
 
 /// Once the node of the shared home at `data` started: record the part of

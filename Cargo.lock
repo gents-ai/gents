@@ -385,7 +385,7 @@ dependencies = [
  "ureq",
  "wasmparser 0.260.0",
  "wasmtime 49.0.4",
- "webpki-roots 1.0.10",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -1106,12 +1106,6 @@ checksum = "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50"
 dependencies = [
  "zeroize",
 ]
-
-[[package]]
-name = "as-any"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0f477b951e452a0b6b4a10b53ccd569042d1d01729b519e02074a9c0958a063"
 
 [[package]]
 name = "ascii"
@@ -5803,7 +5797,6 @@ dependencies = [
  "rapidhash",
  "regex",
  "reqwest 0.13.2",
- "rig-core",
  "schema",
  "security-framework",
  "serde",
@@ -5870,7 +5863,6 @@ dependencies = [
  "query",
  "rapidhash",
  "reqwest 0.13.2",
- "rig-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6486,7 +6478,6 @@ dependencies = [
  "chrono",
  "db",
  "defra-core",
- "defra-http",
  "defra-node",
  "document",
  "flate2",
@@ -6507,7 +6498,6 @@ dependencies = [
  "rand 0.9.2",
  "rapidhash",
  "reqwest 0.13.2",
- "rig-core",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -6590,9 +6580,9 @@ dependencies = [
  "gents-lean-contract",
  "gents-lean-vocab",
  "gents-protocol",
+ "http",
  "rand 0.9.2",
  "rapidhash",
- "rig-core",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -6799,7 +6789,6 @@ dependencies = [
  "rapidhash",
  "regex",
  "reqwest 0.13.2",
- "rig-core",
  "schemars 1.2.1",
  "semver 1.0.28",
  "serde",
@@ -6897,7 +6886,6 @@ dependencies = [
  "libc",
  "query",
  "rapidhash",
- "rig-core",
  "schema",
  "serde",
  "serde_json",
@@ -6946,8 +6934,8 @@ dependencies = [
  "defra-node",
  "dirs 5.0.1",
  "document",
- "edge",
  "ed25519-dalek 3.0.0",
+ "edge",
  "events",
  "eventsource-stream",
  "futures",
@@ -7038,7 +7026,6 @@ dependencies = [
  "query",
  "rapidhash",
  "reqwest 0.13.2",
- "rig-core",
  "schema",
  "serde",
  "serde_json",
@@ -7191,7 +7178,6 @@ dependencies = [
  "httparse",
  "hybrid-array",
  "hyper",
- "hyper-rustls",
  "hyper-util",
  "idna",
  "indexmap 2.14.0",
@@ -7233,11 +7219,13 @@ dependencies = [
  "pulley-interpreter 49.0.4",
  "pulley-interpreter 50.0.1",
  "quote",
+ "rand 0.8.5",
+ "rand_chacha 0.3.1",
+ "rand_core 0.6.4",
  "regex",
  "regex-automata",
  "regex-syntax",
  "reqwest 0.13.2",
- "rig-core",
  "rmcp",
  "rustc-hash",
  "rustix",
@@ -9590,16 +9578,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
 
 [[package]]
-name = "mime_guess"
-version = "2.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
-dependencies = [
- "mime",
- "unicase",
-]
-
-[[package]]
 name = "minijinja"
 version = "2.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9883,15 +9861,6 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-time",
-]
-
-[[package]]
-name = "nanoid"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ffa00dec017b5b1a8b7cf5e2c008bfda1aa7e0697ac1508b491fdf2622fb4d8"
-dependencies = [
- "rand 0.8.5",
 ]
 
 [[package]]
@@ -10714,15 +10683,6 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "thiserror 1.0.69",
-]
-
-[[package]]
-name = "ordered-float"
-version = "5.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7d950ca161dc355eaf28f82b11345ed76c6e1f6eb1f4f4479e0323b9e2fbd0e"
-dependencies = [
- "num-traits",
 ]
 
 [[package]]
@@ -13191,7 +13151,6 @@ dependencies = [
  "js-sys",
  "log",
  "mime",
- "mime_guess",
  "native-tls",
  "percent-encoding",
  "pin-project-lite",
@@ -13265,38 +13224,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.60.2",
-]
-
-[[package]]
-name = "rig-core"
-version = "0.35.0"
-source = "git+https://github.com/jackzampolin/rig?rev=b12a51c9c544e1b0f5b3961e0293cf8868868730#b12a51c9c544e1b0f5b3961e0293cf8868868730"
-dependencies = [
- "as-any",
- "async-stream",
- "base64 0.22.1",
- "bytes",
- "eventsource-stream",
- "fastrand",
- "futures",
- "futures-timer",
- "glob",
- "http",
- "mime",
- "mime_guess",
- "nanoid",
- "ordered-float",
- "pin-project-lite",
- "reqwest 0.13.2",
- "schemars 1.2.1",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.23.1",
- "tracing",
- "tracing-futures",
- "url",
 ]
 
 [[package]]
@@ -15877,22 +15804,6 @@ dependencies = [
 
 [[package]]
 name = "tokio-tungstenite"
-version = "0.23.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6989540ced10490aaf14e6bad2e3d33728a2813310a0c71d1574304c49631cd"
-dependencies = [
- "futures-util",
- "log",
- "rustls",
- "rustls-pki-types",
- "tokio",
- "tokio-rustls",
- "tungstenite 0.23.0",
- "webpki-roots 0.26.11",
-]
-
-[[package]]
-name = "tokio-tungstenite"
 version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a9daff607c6d2bf6c16fd681ccb7eecc83e4e2cdc1ca067ffaadfca5de7f084"
@@ -16162,18 +16073,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracing-futures"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d095ae15e245a057c8e8451bab9b3ee1e1f68e9ba2b4fbc18d0ac5237835f2"
-dependencies = [
- "futures",
- "futures-task",
- "pin-project",
- "tracing",
-]
-
-[[package]]
 name = "tracing-journald"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16366,26 +16265,6 @@ dependencies = [
  "ttf-parser",
  "unicode-width",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "tungstenite"
-version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e2e2ce1e47ed2994fd43b04c8f618008d4cabdd5ee34027cf14f9d918edd9c8"
-dependencies = [
- "byteorder",
- "bytes",
- "data-encoding",
- "http",
- "httparse",
- "log",
- "rand 0.8.5",
- "rustls",
- "rustls-pki-types",
- "sha1 0.10.6",
- "thiserror 1.0.69",
- "utf-8",
 ]
 
 [[package]]
@@ -16694,7 +16573,7 @@ dependencies = [
  "serde_json",
  "ureq-proto",
  "utf8-zero",
- "webpki-roots 1.0.10",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -18188,15 +18067,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "58ec80e73fd8baf57bf0d9615554c75348bda990d6d5bbeab964dd068319fecb"
 dependencies = [
  "rustls-pki-types",
-]
-
-[[package]]
-name = "webpki-roots"
-version = "0.26.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "521bc38abb08001b01866da9f51eb7c5d647a19260e00054a8c7fd5f9e57f7a9"
-dependencies = [
- "webpki-roots 1.0.10",
 ]
 
 [[package]]
