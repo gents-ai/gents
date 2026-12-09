@@ -623,6 +623,23 @@ pub(crate) fn owned_by(relative: &str, owner: &str) -> bool {
             .is_some_and(|rest| rest == ".rs" || rest.starts_with('/'))
 }
 
+#[test]
+fn owners_match_whole_module_paths() {
+    let owner = "crates/gents-loop/src/provider_input";
+    assert!(owned_by("crates/gents-loop/src/provider_input.rs", owner));
+    assert!(owned_by(
+        "crates/gents-loop/src/provider_input/budget.rs",
+        owner
+    ));
+    assert!(!owned_by(
+        "crates/gents-loop/src/provider_input_budget.rs",
+        owner
+    ));
+    let file = "crates/gents-loop/src/provider.rs";
+    assert!(owned_by(file, file));
+    assert!(!owned_by("crates/gents-loop/src/provider.rs.bak", file));
+}
+
 pub(crate) fn item_cfg_test(item: &syn::Item) -> bool {
     let attributes = match item {
         syn::Item::Const(item) => &item.attrs,

@@ -10,6 +10,8 @@ Both read GENTS_CI_LIVE_MODEL_BASE_URL (OpenAI-compatible vLLM, including
 DIR/summary.md. Exit status: 0 pass (or probe usable), 1 fail or harness
 error, 3 skipped because the endpoint is not configured, unreachable or not
 serving the model. With --require-model, an unavailable model is an error.
+A run reads the suites from --suites-dir, or else GENTS_EVAL_SUITES_DIR, and
+hands that directory to the launcher of its scope.
 
 Embedded runs use the target's sampling. Contained runs use the native
 ladder's temperature of 1.0 and the target's top_p.
@@ -39,8 +41,9 @@ the isolated environments the host holds, not the model server. A case passes
 when at least MIN_PASS_RATE of its trials pass the grader. Every result
 records, per case, the trials planned and graded, the passes, the pass rate
 with its 95% Wilson interval, and the tokens and tool calls per passing
-trial, beside the model id, the Gents revision, the command-execution mode
-and the isolation.
+trial, beside the model id, the Gents revision, the revision of the suites'
+checkout (`-dirty` when the suites directory differs from it), the
+command-execution mode and the isolation.
 """
 import argparse
 import collections
@@ -69,6 +72,7 @@ SMOKE_CASES = (
     ("hygiene-smoke", "core-data-tables-totals"),
 )
 SMOKE_TRIALS = 3
+REVISIONS = ("gents_revision", "suites_revision")
 SHIPPED_SUBJECT = "gents init --engineer"
 CELL = "engineer"
 TARGET = "live-ci"
@@ -189,7 +193,8 @@ def launch(args, home, log_path, target, selection, concurrency, **extra):
                GENTS_EVAL_TARGET_FILE=str(target), GENTS_EVAL_PORT=str(free_port()), GENTS_EVAL_WATCH="0",
                GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="", GENTS_EVAL_AGENT_MEMORY="default",
                GENTS_EVAL_SUBJECT="", GENTS_EVAL_REASONING="high", GENTS_EVAL_SEED_BASE=str(args.seed_base),
-               GENTS_EVAL_COMMAND_EXECUTION=MODES[args.scope]["command_execution"], **extra)
+               GENTS_EVAL_COMMAND_EXECUTION=MODES[args.scope]["command_execution"],
+               **{suites.SUITES_DIR: str(args.suites_dir)}, **extra)
     command = ["bash", str(ROOT / "scripts/evals/run-ladder.sh"), selection, str(args.trials), str(concurrency)]
     log = open(log_path, "w")
     return subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True), log
@@ -348,9 +353,9 @@ def copy_logs(home, out, prefix=""):
             shutil.copy(log, out / f"{prefix}{log.name}")
 
 
-def container_suites():
+def container_suites(args):
     """Every suite the ladder scope does not run: those outside matrix.json's default list."""
-    registry = suites.matrix(ROOT)
+    registry = suites.matrix(ROOT, args.suites_dir)
     return [suite["id"] for suite in registry["suites"] if suite["id"] not in registry["default"]]
 
 
@@ -428,6 +433,7 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
     name = f"live-{args.scope}-{int(time.time())}"
     run_dir = args.container_root / name
     command = ["start", "--name", name, "--image", args.image, "--target", str(work / f"{TARGET}.json"),
+               "--suites-dir", str(args.suites_dir),
                "--trials", str(args.trials), "--per-replica", str(args.concurrency),
                "--seed-base", str(args.seed_base),
                "--command-execution", MODES[args.scope]["command_execution"],
@@ -452,6 +458,7 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
         return None
     summary["rows"] = [contained_row(entry, views.get(entry.get("slot"))) for entry in summary["slots"]]
     result.update(results=summary.get("results"), image=args.image, gents_revision=summary.get("image_commit"),
+                  suites_revision=summary.get("suites_commit"),
                   divergences=summary.get("divergences"),
                   tokens={side: sum(row["tokens"][side] or 0 for row in summary["rows"]) for side in ("input", "output")})
     if summary.get("command_execution") != MODES[args.scope]["command_execution"]:
@@ -491,7 +498,7 @@ def run_smoke(args, out, home, work, result):
     deadline = time.monotonic() + args.eval_timeout
     rows = []
     runs = []
-    revisions = set()
+    revisions = {field: set() for field in REVISIONS}
     cases = {}
     for suite_id, case_id in SMOKE_CASES:
         if time.monotonic() >= deadline:
@@ -508,7 +515,8 @@ def run_smoke(args, out, home, work, result):
         members = summary["rows"]
         split = members[0]["split"] if members else None
         rows.extend(members)
-        revisions.add(case_result["gents_revision"])
+        for field in REVISIONS:
+            revisions[field].add(case_result[field])
         stats = case_stats(members, args.trials, args.min_pass_rate)
         complete = (len(members) == args.trials and stats["finished"] == args.trials
                     and {row["trial_index"] for row in members} == set(range(args.trials))
@@ -517,19 +525,20 @@ def run_smoke(args, out, home, work, result):
         stats["verdict"] = ("incomplete" if not complete else
                             "pass" if stats["passes"] > args.trials // 2 else "fail")
         cases[f"{suite_id}/{case_id}"] = dict(suite=suite_id, case_id=case_id, split=split, **stats)
-    complete = len(revisions) == 1 and None not in revisions and all(
+    complete = all(len(found) == 1 and None not in found for found in revisions.values()) and all(
         cases.get(f"{suite_id}/{case_id}", {}).get("verdict") == "pass"
         for suite_id, case_id in SMOKE_CASES
     )
     result.update(cases=cases, trials_detail=rows, smoke_runs=runs, image=args.image,
-                  gents_revision=next(iter(revisions)) if len(revisions) == 1 else None,
+                  **{field: next(iter(found)) if len(found) == 1 else None for field, found in revisions.items()},
                   outcome="pass" if complete else "fail",
                   reason=("every smoke case had a passing majority" if complete else
-                          "a smoke case was incomplete, fell below a passing majority, or used a different revision"))
+                          "a smoke case was incomplete, fell below a passing majority, or used a different or "
+                          "unknown Gents or suites revision"))
 
 
 def run_suites(args, out, home, work, result):
-    selected = container_suites()
+    selected = container_suites(args)
     summary = run_contained(args, out, work, result, selected)
     if summary is None:
         return
@@ -556,9 +565,12 @@ def run_suites(args, out, home, work, result):
 
 
 def run_full_ladder(args, out, home, work, result):
-    registry = suites.matrix(ROOT)
+    registry = suites.matrix(ROOT, args.suites_dir)
     by_definition = {s["definition_id"]: s["id"] for s in registry["suites"]}
     rungs = registry["default"]
+    if not rungs:
+        result.update(outcome="error", reason="the ladder's matrix.json default list names no suite, so nothing would run")
+        return
     homes = [home / f"s{index}" for index in range(1, args.shards + 1)]
     started = time.monotonic()
     processes = []
@@ -615,9 +627,13 @@ def run_full_ladder(args, out, home, work, result):
         copy_logs(shard_home, out, f"s{index}-")
     failed = [r for r in rung_rows if r["verdict"] == "fail"]
     short = [r for r in rung_rows if r["verdict"] == "incomplete"]
-    if failed or short:
+    crashed = [status for status in statuses if status not in (0, None)]
+    graded = [r for r in rung_rows if r["verdict"] in ("pass", "fail")]
+    if failed or short or crashed or not graded:
         reason = "; ".join([f"{r['rung']} passed {r['passes']} of {r['finished']} finished trials (floor {args.rung_floor:.0%})" for r in failed]
-                           + [f"{r['rung']} finished only {r['finished']} trials before the deadline" for r in short])
+                           + [f"{r['rung']} finished only {r['finished']} trials before the deadline" for r in short]
+                           + [f"a ladder launcher exited {status}" for status in crashed]
+                           + ([] if graded else ["no rung was graded"]))
         outcome = "fail"
     else:
         reason = "every rung met its floor"
@@ -640,6 +656,13 @@ def run(args):
     blocked = probe(base_url, model)
     if blocked:
         return report_unavailable(args, result, blocked)
+    try:
+        args.suites_dir = suites.located(args.suites_dir)
+        result["suites_revision"] = suites.revision(args.suites_dir)
+    except SystemExit as refused:
+        write_result(out, dict(result, outcome="error", reason=str(refused)))
+        print(refused, file=sys.stderr)
+        return 1
     home = args.home or out.parent / "live-eval-home"
     if home.exists():
         reason = f"{home} exists; the eval needs a fresh home"
@@ -671,10 +694,7 @@ def base_result(args, model):
 
 
 def revision():
-    if os.environ.get("GITHUB_SHA"):
-        return os.environ["GITHUB_SHA"]
-    probe = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-    return probe.stdout.strip() or None
+    return os.environ.get("GITHUB_SHA") or suites.git(ROOT, "rev-parse", "HEAD")
 
 
 def render_summary(result):
@@ -702,6 +722,7 @@ def render_summary(result):
                   f"- Job rule: fails when a rung passes fewer than {result['rung_floor']:.0%} of its finished trials "
                   f"or finishes fewer than {result['min_finished']}"]
     lines += [f"- Model: `{result.get('model') or 'unset'}`, Gents `{result.get('gents_revision')}`, "
+              f"suites `{result.get('suites_revision')}`, "
               f"sampling: {result.get('sampling')}",
               f"- Command execution: {result.get('command_execution')}, isolation: {result.get('isolation')}"
               + (f"; results {result['results']}" if result.get("results") else ""),
@@ -787,6 +808,8 @@ def main():
                         help="where contained runs keep their slots until the eval copies their record")
     parser.add_argument("--per-replica", type=int, default=2, help="contained trials at once")
     parser.add_argument("--trial-timeout", type=int, default=3600, help="seconds each contained attempt may run")
+    parser.add_argument("--suites-dir", type=pathlib.Path,
+                        help=f"the directory that holds the suites (default ${suites.SUITES_DIR})")
     parser.add_argument("--home", type=pathlib.Path)
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--seed-base", type=int, default=1000, help="first trial seed for every case")

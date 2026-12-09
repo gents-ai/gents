@@ -2,7 +2,7 @@
 async fn responses_encrypted_reasoning_round_trip_through_owned_loop() {
     use axum::extract::State;
     use axum::routing::post;
-    use rig::client::CompletionClient;
+    use gents_loop::provider::ProviderClient;
     use std::sync::Mutex as StdMutex;
     fn sse(events: &[serde_json::Value]) -> String {
         events
@@ -56,17 +56,16 @@ async fn responses_encrypted_reasoning_round_trip_through_owned_loop() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let client = gents_inference::llm::rig_compat::providers::build_openai_responses_client(
+    let client = gents_inference::clients::openai_responses::OpenAiResponsesClient::new(
         "test-key",
         &format!("http://{address}/v1"),
         gents_inference::clients::inference_http::SessionTaggingHttpClient::new(
-            gents_inference::clients::inference_http::ResponsesNormalizingHttpClient::new(
-                gents_inference::rendered_request::RenderedRequestCapturingHttpClient::<
-                    gents_inference::clients::provider_http::ProviderHttpClient,
-                >::default(),
-            ),
+            gents_inference::rendered_request::RenderedRequestCapturingHttpClient::<
+                gents_inference::clients::provider_http::ProviderHttpClient,
+            >::default(),
         ),
         Default::default(),
+        gents_loop::openai_responses_wire::ResponsesDialect::OpenAi,
     )
     .unwrap();
     let backend = gents_inference::llm::backend_client::BackendClient::OpenAiResponses(client);

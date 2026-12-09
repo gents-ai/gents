@@ -45,7 +45,7 @@ chrono.workspace = true
 crypto.workspace = true
 cursor.workspace = true
 defra-core.workspace = true
-gents-loop = { workspace = true, features = ["native"] }
+gents-loop.workspace = true
 gents-protocol.workspace = true
 defra-node.workspace = true
 events.workspace = true
@@ -61,7 +61,6 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
-rig-core.workspace = true
 tokio-util = "0.7"
 tempfile = "3"
 

@@ -3,23 +3,14 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use defra_node::Node as EmbeddedNode;
-use futures::StreamExt as _;
 use gents_loop::provider_patches::patch_store_false;
 use reqwest::header::{HeaderMap, HeaderValue};
-use reqwest::Client as ReqwestClient;
-#[cfg(test)]
-use rig::http_client::{HttpClientExt, LazyBody, MultipartForm};
-#[cfg(test)]
-use rig::wasm_compat::WasmCompatSend;
-use serde_json::Value;
 
 use crate::auth::credential::{
     classify_oauth_auth_error, DbCredentialBearer, OAuthAuthProblem, OAuthRefreshKind,
     XAI_OAUTH_PRODUCT,
 };
-use crate::llm::rig_compat::http::{self as http_client, Request, Response, StreamingResponse};
-#[cfg(test)]
-use std::future::Future;
+use gents_loop::provider::http::{self as http_client, Request};
 
 pub const XAI_OAUTH_PROVIDER: &str = "xai-oauth";
 
@@ -39,7 +30,7 @@ pub fn default_model_name() -> &'static str {
 }
 
 pub fn normalize_endpoint(endpoint: &str) -> String {
-    let trimmed = endpoint.trim().trim_end_matches('/');
+    let trimmed = super::openai_endpoint::trimmed_base_url(endpoint);
     if trimmed.is_empty() {
         default_backend_endpoint().to_string()
     } else {
@@ -138,151 +129,10 @@ impl crate::auth::http::OAuthHttpPolicy for XaiGrokOAuthPolicy {
         }
         Request::from_parts(parts, body)
     }
-
-    fn patch_streaming(
-        &self,
-        _call: &gents_loop::provider_call::ProviderCall,
-        response: StreamingResponse,
-    ) -> StreamingResponse {
-        normalize_xai_usage_stream(response)
-    }
 }
 
-pub type XaiGrokOAuthHttpClient<S, H = ReqwestClient> =
+pub type XaiGrokOAuthHttpClient<S, H = crate::clients::provider_http::ProviderHttpClient> =
     crate::auth::http::BearerAuthHttpClient<S, XaiGrokOAuthPolicy, H>;
-
-fn normalize_xai_usage_stream(response: StreamingResponse) -> StreamingResponse {
-    let (parts, mut body) = response.into_parts();
-    let stream = async_stream::stream! {
-        let mut buffer = Vec::new();
-        while let Some(item) = body.next().await {
-            match item {
-                Ok(chunk) => {
-                    buffer.extend_from_slice(&chunk);
-                    while let Some(end) = sse_event_end(&buffer) {
-                        let remaining = buffer.split_off(end);
-                        let event = std::mem::replace(&mut buffer, remaining);
-                        yield Ok(normalize_xai_usage_event(&event));
-                    }
-                }
-                Err(error) => {
-                    if !buffer.is_empty() {
-                        yield Ok(Bytes::from(std::mem::take(&mut buffer)));
-                    }
-                    yield Err(error);
-                    return;
-                }
-            }
-        }
-        if !buffer.is_empty() {
-            yield Ok(Bytes::from(buffer));
-        }
-    };
-    Response::from_parts(parts, Box::pin(stream))
-}
-
-fn sse_event_end(buffer: &[u8]) -> Option<usize> {
-    for index in 0..buffer.len() {
-        if buffer[index..].starts_with(b"\r\n\r\n") {
-            return Some(index + 4);
-        }
-        if buffer[index..].starts_with(b"\n\n") {
-            return Some(index + 2);
-        }
-    }
-    None
-}
-
-fn normalize_xai_usage_event(event: &[u8]) -> Bytes {
-    let Ok(text) = std::str::from_utf8(event) else {
-        return Bytes::copy_from_slice(event);
-    };
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let content = text.trim_end_matches(['\r', '\n']);
-    let lines = content.lines().collect::<Vec<_>>();
-    let data = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(index, line)| {
-            line.strip_prefix("data:")
-                .map(|data| (index, data.strip_prefix(' ').unwrap_or(data)))
-        })
-        .collect::<Vec<_>>();
-    let [(data_index, data)] = data.as_slice() else {
-        return Bytes::copy_from_slice(event);
-    };
-    let Ok(mut value) = serde_json::from_str::<Value>(data) else {
-        return Bytes::copy_from_slice(event);
-    };
-    if !promote_xai_context_usage(&mut value) {
-        return Bytes::copy_from_slice(event);
-    }
-    let Ok(data) = serde_json::to_string(&value) else {
-        return Bytes::copy_from_slice(event);
-    };
-    let mut normalized = lines
-        .iter()
-        .enumerate()
-        .map(|(index, line)| {
-            if index == *data_index {
-                format!("data: {data}")
-            } else {
-                (*line).to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(newline);
-    normalized.push_str(newline);
-    normalized.push_str(newline);
-    Bytes::from(normalized)
-}
-
-fn promote_xai_context_usage(value: &mut Value) -> bool {
-    if !matches!(
-        value.get("type").and_then(Value::as_str),
-        Some("response.completed" | "response.incomplete")
-    ) {
-        return false;
-    }
-    let Some(usage) = value
-        .pointer_mut("/response/usage")
-        .and_then(Value::as_object_mut)
-    else {
-        return false;
-    };
-    let reported_input = usage
-        .get("input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or_default();
-    let reported_output = usage
-        .get("output_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or_default();
-    if reported_input > 0 || reported_output > 0 {
-        return false;
-    }
-    // The proxy can report actual model context in this extension while the
-    // billing counters stay zero; gents accounts model work.
-    let Some(context) = usage.get("context_details").and_then(Value::as_object) else {
-        return false;
-    };
-    let Some(input) = context.get("input_tokens").and_then(Value::as_u64) else {
-        return false;
-    };
-    let Some(output) = context.get("output_tokens").and_then(Value::as_u64) else {
-        return false;
-    };
-    if input == 0 && output == 0 {
-        return false;
-    }
-    usage.insert("input_tokens".to_owned(), Value::from(input));
-    usage.insert("output_tokens".to_owned(), Value::from(output));
-    usage.insert(
-        "total_tokens".to_owned(),
-        Value::from(input.saturating_add(output)),
-    );
-    true
-}
 
 async fn build_authenticated_http(
     node: Arc<EmbeddedNode>,
@@ -324,15 +174,16 @@ pub async fn build_responses_client(
     account_ref: Option<&str>,
     endpoint: &str,
     client_version: Option<&str>,
-) -> Result<crate::llm::rig_compat::providers::ResponsesClient<CapturingXaiGrokOAuthHttpClient>> {
-    let headers = build_xai_grok_oauth_headers(client_version)?;
+) -> Result<crate::clients::openai_responses::OpenAiResponsesClient<CapturingXaiGrokOAuthHttpClient>>
+{
     let endpoint = normalize_endpoint(endpoint);
     let http = build_authenticated_http(node, node_did, account_ref, client_version).await?;
-    crate::llm::rig_compat::providers::build_openai_responses_client(
+    crate::clients::openai_responses::OpenAiResponsesClient::new(
         "xai-oauth-managed",
         &endpoint,
         http,
-        headers,
+        HeaderMap::new(),
+        gents_loop::openai_responses_wire::ResponsesDialect::Xai,
     )
     .context("building Grok OAuth Responses client")
 }
@@ -343,16 +194,11 @@ pub async fn build_chat_completions_client(
     account_ref: Option<&str>,
     endpoint: &str,
     client_version: Option<&str>,
-) -> Result<crate::llm::rig_compat::providers::ChatCompletionsClient<CapturingXaiGrokOAuthHttpClient>>
-{
+) -> Result<crate::clients::openai_chat::OpenAiChatClient<CapturingXaiGrokOAuthHttpClient>> {
     let endpoint = normalize_endpoint(endpoint);
     let http = build_authenticated_http(node, node_did, account_ref, client_version).await?;
-    crate::llm::rig_compat::providers::build_openai_chat_completions_client(
-        "xai-oauth-managed",
-        &endpoint,
-        http,
-    )
-    .context("building Grok OAuth Chat Completions client")
+    crate::clients::openai_chat::OpenAiChatClient::new("xai-oauth-managed", &endpoint, http)
+        .context("building Grok OAuth Chat Completions client")
 }
 
 #[cfg(test)]
@@ -379,8 +225,8 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("Bearer tok-xyz")
         );
-        let body: Value = serde_json::from_slice(prepared.body()).unwrap();
-        assert_eq!(body.get("store").and_then(Value::as_bool), Some(false));
+        let body: serde_json::Value = serde_json::from_slice(prepared.body()).unwrap();
+        assert_eq!(body["store"], false);
     }
 
     #[test]
@@ -392,160 +238,6 @@ mod tests {
         let forbidden = http_client::Error::InvalidStatusCode("403".parse().expect("valid status"));
         assert!(is_bearer_rejection(statuses, &unauthorized));
         assert!(!is_bearer_rejection(statuses, &forbidden));
-    }
-
-    #[test]
-    fn terminal_context_usage_fills_zero_subscription_counters() {
-        let mut event = serde_json::json!({
-            "type": "response.completed",
-            "response": {
-                "usage": {
-                    "input_tokens": 0,
-                    "output_tokens": 0,
-                    "total_tokens": 0,
-                    "context_details": {
-                        "input_tokens": 6310,
-                        "output_tokens": 412
-                    }
-                }
-            }
-        });
-        assert!(promote_xai_context_usage(&mut event));
-        assert_eq!(event["response"]["usage"]["input_tokens"], 6310);
-        assert_eq!(event["response"]["usage"]["output_tokens"], 412);
-        assert_eq!(event["response"]["usage"]["total_tokens"], 6722);
-    }
-
-    #[test]
-    fn terminal_context_usage_never_replaces_reported_usage() {
-        let mut event = serde_json::json!({
-            "type": "response.completed",
-            "response": {
-                "usage": {
-                    "input_tokens": 100,
-                    "output_tokens": 20,
-                    "total_tokens": 120,
-                    "context_details": {
-                        "input_tokens": 90,
-                        "output_tokens": 10
-                    }
-                }
-            }
-        });
-        let original = event.clone();
-        assert!(!promote_xai_context_usage(&mut event));
-        assert_eq!(event, original);
-    }
-
-    #[tokio::test]
-    async fn usage_stream_normalizes_an_event_split_across_chunks() {
-        let chunks = vec![
-            Ok(Bytes::from_static(
-                b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":0,",
-            )),
-            Ok(Bytes::from_static(
-                b"\"output_tokens\":0,\"total_tokens\":0,\"context_details\":{\"input_tokens\":55,\"output_tokens\":8}}}}\n\n",
-            )),
-        ];
-        let body: rig::http_client::sse::BoxedStream = Box::pin(futures::stream::iter(chunks));
-        let response = Response::builder().status(200).body(body).unwrap();
-        let mut body = normalize_xai_usage_stream(response).into_body();
-        let mut output = Vec::new();
-        while let Some(chunk) = body.next().await {
-            output.extend_from_slice(&chunk.unwrap());
-        }
-        let output = String::from_utf8(output).unwrap();
-        assert!(output.starts_with("event: response.completed\ndata: "));
-        let data = output
-            .lines()
-            .find_map(|line| line.strip_prefix("data: "))
-            .unwrap();
-        let event: Value = serde_json::from_str(data).unwrap();
-        assert_eq!(event["response"]["usage"]["input_tokens"], 55);
-        assert_eq!(event["response"]["usage"]["output_tokens"], 8);
-        assert_eq!(event["response"]["usage"]["total_tokens"], 63);
-    }
-
-    #[derive(Clone, Debug, Default)]
-    struct HeaderCapturingInner {
-        headers: Arc<std::sync::Mutex<Option<HeaderMap>>>,
-    }
-
-    impl HttpClientExt for HeaderCapturingInner {
-        fn send<T, U>(
-            &self,
-            _req: Request<T>,
-        ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-        where
-            T: Into<Bytes> + WasmCompatSend,
-            U: From<Bytes> + WasmCompatSend + 'static,
-        {
-            std::future::ready(Err(http_client::Error::InvalidStatusCode(
-                "501".parse().expect("valid status"),
-            )))
-        }
-
-        fn send_multipart<U>(
-            &self,
-            req: Request<MultipartForm>,
-        ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-        where
-            U: From<Bytes> + WasmCompatSend + 'static,
-        {
-            *self.headers.lock().expect("capture lock") = Some(req.headers().clone());
-            std::future::ready(Err(http_client::Error::InvalidStatusCode(
-                "501".parse().expect("valid status"),
-            )))
-        }
-
-        fn send_streaming<T>(
-            &self,
-            _req: Request<T>,
-        ) -> impl Future<Output = http_client::Result<StreamingResponse>> + WasmCompatSend
-        where
-            T: Into<Bytes>,
-        {
-            std::future::ready(Err(http_client::Error::InvalidStatusCode(
-                "501".parse().expect("valid status"),
-            )))
-        }
-    }
-
-    #[tokio::test]
-    async fn send_multipart_carries_auth_and_identity_headers() {
-        let inner = HeaderCapturingInner::default();
-        let captured = inner.headers.clone();
-        let client =
-            XaiGrokOAuthHttpClient::with_inner(Arc::new(StaticBearer::new("tok-mp")), inner);
-        let req = Request::builder()
-            .method("POST")
-            .uri("https://cli-chat-proxy.grok.com/v1/files")
-            .body(MultipartForm::default())
-            .unwrap();
-        let _ = gents_loop::rig_compat::http::Transport::send_multipart(
-            &client,
-            &Default::default(),
-            req,
-        )
-        .await;
-        let headers = captured
-            .lock()
-            .expect("capture lock")
-            .clone()
-            .expect("multipart request reached inner client");
-        assert_eq!(
-            headers
-                .get("authorization")
-                .and_then(|value| value.to_str().ok()),
-            Some("Bearer tok-mp")
-        );
-        assert_eq!(
-            headers
-                .get("x-xai-token-auth")
-                .and_then(|value| value.to_str().ok()),
-            Some("xai-grok-cli"),
-            "multipart requests must carry the Grok-CLI identity headers too"
-        );
     }
 
     #[tokio::test]
@@ -619,11 +311,11 @@ mod tests {
     #[tokio::test]
     async fn the_captured_row_carries_the_store_false_grok_injects() {
         use crate::rendered_request::scope::{arm, test_scope, CaptureScopeKind};
-        use crate::rendered_request::transport::CountingInner;
         use crate::rendered_request::{
             AssemblyBuildPath, AssemblyTrace, RenderedCompletionRequest,
             RenderedRequestCaptureSink, RenderedRequestContext,
         };
+        use gents_loop::test_support::counting_transport::CountingInner;
         use std::sync::Mutex;
 
         let terminal = CountingInner::default();
@@ -680,7 +372,7 @@ mod tests {
                     .expect("assembled body"),
                 ))
                 .expect("request");
-            let _ = gents_loop::rig_compat::http::Transport::send_streaming(&client, &call, req)
+            let _ = gents_loop::provider::http::Transport::send_streaming(&client, &call, req)
                 .await
                 .expect("send");
         }

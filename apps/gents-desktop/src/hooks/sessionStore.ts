@@ -11,6 +11,7 @@ import {
   type RenderedTimelineItem,
   type RenderedToolCallView,
   type SessionGoalRead,
+  type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
 import type { SessionLoadState } from "../lib/loadingStatus";
 import { equal } from "./fleetStore";
@@ -31,6 +32,9 @@ export type SessionState = {
   /* the fold of the selected session's Goal reads (Lean
      `SessionObservation.fold`); only a read writes it */
   goal: HeldSessionGoal | null;
+  /* the selection's newest rows, drawn apart from the session while its
+     first read runs (Lean `ClientSessionLoad`, phase `preview`) */
+  preview: SessionRowsView | null;
 };
 
 export type SessionStore = StoreApi<SessionState>;
@@ -62,6 +66,7 @@ export function createSessionStore(session: DesktopSessionSnapshot | null = null
     facts: NO_FACTS,
     load: IDLE_LOAD,
     goal: null,
+    preview: null,
   }));
   if (session) {
     writeSession(store, session);
@@ -140,9 +145,25 @@ export function writeSessionGoalRead(store: SessionStore, read: SessionGoalRead)
   store.setState((state) => ({ goal: foldSessionGoalRead(state.goal, read) }));
 }
 
+/** Rows are drawn only in phase `preview`, so any other load drops them. */
 export function writeSessionLoad(store: SessionStore, load: SessionLoadState) {
-  if (equal(store.getState().load, load)) return;
-  store.setState({ load });
+  const state = store.getState();
+  const preview = load.phase === "preview" ? state.preview : null;
+  if (equal(state.load, load) && preview === state.preview) return;
+  store.setState({ load, preview });
+}
+
+export function writeSessionPreview(store: SessionStore, preview: SessionRowsView) {
+  store.setState((state) => ({ preview, load: { ...state.load, phase: "preview" } }));
+}
+
+/** The selection moved: its drawn rows go, and their load is still read. */
+export function dropSessionPreview(store: SessionStore) {
+  const { load } = store.getState();
+  writeSessionLoad(
+    store,
+    load.phase === "preview" ? { ...load, phase: "loading" } : load,
+  );
 }
 
 function sameItems(

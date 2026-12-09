@@ -415,7 +415,6 @@ test-eval-drivers:
 	$(GENTS_CARGO) test -p gents-eval $(CARGO_PROFILE_FLAG)
 
 test-evals:
-	$(GENTS_CARGO) test -p gents-eval --test integration onboarding_evals:: $(CARGO_PROFILE_FLAG)
 	$(GENTS_CARGO) test -p gents-eval --test integration eval_runner_canary:: $(CARGO_PROFILE_FLAG)
 
 live-configurator-eval:

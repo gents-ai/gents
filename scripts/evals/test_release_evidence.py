@@ -1,13 +1,22 @@
 from decimal import Decimal
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
-from release_evidence import check, compare, required_cases, ROOT
+SOURCE = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SOURCE / "scripts/evals"))
+from release_evidence import check, compare, required_cases  # noqa: E402
+from test_suites import commit, write_suite  # noqa: E402
 
 
 class ReleaseEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.configuration = {"model": "candidate", "gents_revision": "candidate-sha",
-                              "command_execution": "unrestricted"}
+                              "suites_revision": "suites-sha", "command_execution": "unrestricted"}
         self.expected = {"first": {("first", "case-a", "train"), ("first", "case-b", "validation")},
                          "second": {("second", "case-c", "validation")}}
 
@@ -53,10 +62,104 @@ class ReleaseEvidenceTests(unittest.TestCase):
         report = self.report(
             ("first", "case-a", "train", 3, 3),
             divergences=[{"severity": "narrows", "kind": "binary_not_checkout",
-                          "detail": "gents was built from old, the suites come from new"}],
+                          "detail": "gents was built from old, the launcher checkout is at new"}],
         )
         with self.assertRaisesRegex(ValueError, "binary does not match"):
             check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
+
+    def test_a_report_from_another_dirty_or_unrecorded_suites_revision_is_refused(self):
+        run = {"scope": "suites", "concurrency": 2, "trials": 3, "seed_base": 1000,
+               "agent_memory": "default", "reasoning_effort": "high"}
+        case = ("first", "case-a", "train")
+        expected = {"first": {case}}
+        candidate = self.report((*case, 3, 3), **run)
+        stock = self.report((*case, 3, 3), model="stock", **run)
+
+        def compared(candidate, stock):
+            return compare(expected, [candidate], [stock], self.configuration, "stock", 3, Decimal("1"), Decimal("0"))
+
+        self.assertTrue(compared(candidate, stock)["passed"])
+        for revision in ("other-suites-sha", "suites-sha-dirty", None):
+            with self.subTest(revision=revision):
+                with self.assertRaisesRegex(ValueError, "suites_revision does not match"):
+                    check(expected, [dict(candidate, suites_revision=revision)], self.configuration, 3, Decimal("1"))
+                with self.assertRaisesRegex(ValueError, "suites_revision does not match"):
+                    compared(dict(candidate, suites_revision=revision), stock)
+                with self.assertRaisesRegex(ValueError, "suites_revision does not match"):
+                    compared(candidate, dict(stock, suites_revision=revision))
+        unrecorded = dict(candidate)
+        del unrecorded["suites_revision"]
+        with self.assertRaisesRegex(ValueError, "suites_revision does not match"):
+            check(expected, [unrecorded], self.configuration, 3, Decimal("1"))
+
+    def test_the_required_revisions_are_the_clean_checkouts_the_gate_runs_against(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve()
+            (root / "repo/scripts/evals").mkdir(parents=True)
+            for name in ("release_evidence.py", "suites.py"):
+                shutil.copy(SOURCE / "scripts/evals" / name, root / "repo/scripts/evals")
+            gents = commit(root / "repo")
+            write_suite(root / "engineer/suites", "first", "first", [("case_a", "train", [1])])
+            suites_head = commit(root / "engineer")
+            configuration = {"model": "candidate", "sampling": "target", "command_execution": "off", "isolation": "embedded"}
+
+            def gate(suites_revision, gents_revision=gents):
+                self.configuration = {**configuration, "gents_revision": gents_revision, "suites_revision": suites_revision}
+                (root / "result.json").write_text(json.dumps(self.report(("first", "case-a", "train", 3, 3))))
+                return subprocess.run(
+                    [sys.executable, str(root / "repo/scripts/evals/release_evidence.py"), str(root / "result.json"),
+                     "--suites-dir", str(root / "engineer/suites"), "--suite", "first", "--split", "train",
+                     "--trials", "3", "--minimum-pass-rate", "1", "--model", "candidate", "--sampling", "target",
+                     "--command-execution", "off", "--isolation", "embedded"], capture_output=True, text=True)
+
+            accepted = gate(suites_head)
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            self.assertEqual(json.loads(accepted.stdout)["configuration"]["suites_revision"], suites_head)
+            for revision in (f"{suites_head}-dirty", gents, None):
+                with self.subTest(revision=revision):
+                    refused = gate(revision)
+                    self.assertEqual(refused.returncode, 2)
+                    self.assertIn("report suites_revision does not match", refused.stderr)
+            self.assertIn("report gents_revision does not match", gate(suites_head, suites_head).stderr)
+            (root / "engineer/suites/first/cases/case_a.json").write_text("{}")
+            dirty = gate(f"{suites_head}-dirty")
+            self.assertEqual(dirty.returncode, 2)
+            self.assertIn("clean suites checkout", dirty.stderr)
+
+    def test_untracked_suite_files_and_a_failed_git_status_are_never_a_clean_checkout(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve()
+            (root / "repo/scripts/evals").mkdir(parents=True)
+            for name in ("release_evidence.py", "suites.py"):
+                shutil.copy(SOURCE / "scripts/evals" / name, root / "repo/scripts/evals")
+            gents = commit(root / "repo")
+            write_suite(root / "engineer/suites", "first", "first", [("case_a", "train", [1])])
+            suites_head = commit(root / "engineer")
+            subprocess.run(["git", "-C", str(root / "engineer"), "config", "status.showUntrackedFiles", "no"], check=True)
+            self.configuration = {"model": "candidate", "sampling": "target", "command_execution": "off",
+                                  "isolation": "embedded", "gents_revision": gents, "suites_revision": suites_head}
+            (root / "result.json").write_text(json.dumps(self.report(("first", "case-a", "train", 3, 3))))
+
+            def gate():
+                return subprocess.run(
+                    [sys.executable, "-B", str(root / "repo/scripts/evals/release_evidence.py"), str(root / "result.json"),
+                     "--suites-dir", str(root / "engineer/suites"), "--suite", "first", "--split", "train",
+                     "--trials", "3", "--minimum-pass-rate", "1", "--model", "candidate", "--sampling", "target",
+                     "--command-execution", "off", "--isolation", "embedded"], capture_output=True, text=True)
+
+            self.assertEqual(gate().returncode, 0)
+            (root / "engineer/suites/first/vectors").mkdir()
+            (root / "engineer/suites/first/vectors/untracked.json").write_text("{}")
+            untracked = gate()
+            self.assertEqual(untracked.returncode, 2)
+            self.assertIn("clean suites checkout", untracked.stderr)
+            shutil.rmtree(root / "engineer/suites/first/vectors")
+            self.assertEqual(gate().returncode, 0)
+            (root / "engineer/.git/index").write_bytes(b"not an index")
+            unknown = gate()
+            self.assertNotEqual(unknown.returncode, 0)
+            self.assertIn("git status failed", unknown.stderr)
+            self.assertEqual(unknown.stdout, "")
 
     def test_duplicate_trial_cannot_substitute_for_a_missing_trial(self):
         report = self.report(("first", "case-a", "train", 3, 3))
@@ -124,10 +227,21 @@ class ReleaseEvidenceTests(unittest.TestCase):
         ])
 
     def test_case_inventory_comes_from_existing_suite_registry(self):
-        selected = required_cases(ROOT, ["hygiene-smoke"], ["train", "validation"])
-        self.assertIn(("hygiene-smoke", "kiln-flag-and-question", "train"), selected["hygiene-smoke"])
-        with self.assertRaisesRegex(ValueError, "unknown suite"):
-            required_cases(ROOT, ["nonexistent"], ["train"])
+        with tempfile.TemporaryDirectory() as temporary:
+            suite = pathlib.Path(temporary) / "hygiene_smoke"
+            (suite / "cases").mkdir(parents=True)
+            (suite / "suite.json").write_text(json.dumps({"id": "hygiene-smoke", "title": "Hygiene", "coverage": []}))
+            (suite / "pack_config.json").write_text(json.dumps({"eval_definitions": [{
+                "definition_id": "hygiene", "cases": ["./cases/kiln.json", "./cases/held.json"]}]}))
+            (suite / "cases/kiln.json").write_text(json.dumps(
+                {"case_id": "kiln-flag-and-question", "split": "train", "stages": []}))
+            (suite / "cases/held.json").write_text(json.dumps({"case_id": "held", "split": "held_out", "stages": []}))
+            selected = required_cases(temporary, ["hygiene-smoke"], ["train", "validation"])
+            self.assertEqual(selected, {"hygiene-smoke": {("hygiene-smoke", "kiln-flag-and-question", "train")}})
+            with self.assertRaisesRegex(ValueError, "unknown suite"):
+                required_cases(temporary, ["nonexistent"], ["train"])
+            with self.assertRaisesRegex(ValueError, "no selected cases"):
+                required_cases(temporary, ["hygiene-smoke"], ["validation"])
 
     def test_comparison_requires_release_floor_and_margin_in_each_suite(self):
         run = {"scope": "suites", "concurrency": 2, "trials": 3, "seed_base": 1000,

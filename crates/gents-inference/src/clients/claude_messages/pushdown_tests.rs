@@ -12,8 +12,8 @@ use gents_loop::claude_messages_body::plan_with_ids;
 use gents_loop::claude_messages_body::ClaudeAccountContext;
 use gents_loop::claude_messages_body::ClaudeRequestContext;
 use gents_loop::claude_messages_body::ClaudeRequestIds;
+use gents_loop::provider::streaming::RawStreamingChoice;
 use rapidhash::RapidHashSet;
-use rig::streaming::RawStreamingChoice;
 
 fn fail_closed_outcome(error: MessagesParseError) -> String {
     match error {
@@ -172,14 +172,14 @@ fn claude_thinking_events_as_sse(
 fn claude_request(
     preamble: Option<&str>,
     history: &[Message],
-    tools: Vec<rig::completion::ToolDefinition>,
-) -> rig::completion::CompletionRequest {
-    rig::completion::CompletionRequest {
-        model: None,
-        preamble: preamble.map(str::to_string),
-        chat_history: rig::OneOrMany::many(crate::llm::rig_compat::to_rig_messages(history))
-            .expect("at least one history row"),
-        documents: Vec::new(),
+    tools: Vec<gents_loop::tool::ToolDefinition>,
+) -> gents_loop::provider::completion::CompletionRequest {
+    gents_loop::provider::completion::CompletionRequest {
+        chat_history: preamble
+            .map(Message::system)
+            .into_iter()
+            .chain(history.iter().cloned())
+            .collect(),
         tools,
         temperature: None,
         max_tokens: Some(128),
@@ -228,15 +228,7 @@ fn claude_stream_follows_the_lean_model() {
                     .iter()
                     .filter_map(|event| match event {
                         RawStreamingChoice::ToolCall(call) => {
-                            let raw = call
-                                .additional_params
-                                .as_ref()
-                                .and_then(|params| {
-                                    params[gents_loop::rig_compat::RAW_TOOL_ARGUMENTS_PARAM]
-                                        .as_str()
-                                })
-                                .expect("streamed tool arguments")
-                                .to_owned();
+                            let raw = call.raw_arguments.clone().expect("streamed tool arguments");
                             assert_eq!(
                                 call.arguments,
                                 serde_json::from_str::<serde_json::Value>(&raw)
@@ -275,7 +267,7 @@ fn thinking_outcome(error: MessagesParseError) -> String {
 }
 
 fn sealed_block(
-    event: &RawStreamingChoice<crate::llm::rig_compat::model::StreamEnd>,
+    event: &RawStreamingChoice<gents_loop::provider::completion::StreamEnd>,
 ) -> Option<gents_lean_vocab::families::contracts_claude_thinking_stream::ClaudeStreamBlockWire> {
     use crate::llm::message::ReasoningContent;
     use gents_lean_vocab::families::contracts_claude_thinking_stream::{
@@ -291,7 +283,7 @@ fn sealed_block(
             arguments: None,
         }),
         RawStreamingChoice::Reasoning { content, .. } => {
-            let part = match crate::llm::rig_compat::from_rig_reasoning_part(content) {
+            let part = match content.clone() {
                 ReasoningContent::Text { text, signature } => ClaudeReasoningPartWire {
                     kind: "text".to_owned(),
                     payload: text,
@@ -319,15 +311,7 @@ fn sealed_block(
             parts: None,
             id: Some(call.id.parse().expect("modeled Nat tool id")),
             name: Some(call.name.clone()),
-            arguments: Some(
-                call.additional_params
-                    .as_ref()
-                    .and_then(|params| {
-                        params[gents_loop::rig_compat::RAW_TOOL_ARGUMENTS_PARAM].as_str()
-                    })
-                    .expect("streamed tool arguments")
-                    .to_owned(),
-            ),
+            arguments: Some(call.raw_arguments.clone().expect("streamed tool arguments")),
         }),
         _ => None,
     }
@@ -436,7 +420,7 @@ fn claude_thinking_seal_follows_the_lean_model() {
                     accumulator.push_reasoning_delta(id, &reasoning)
                 }
                 RawStreamingChoice::Reasoning { id, content } => {
-                    let part = crate::llm::rig_compat::from_rig_reasoning_part(&content);
+                    let part = content.clone();
                     accumulator
                         .push_provider_reasoning(
                             ProviderInputProfile::ClaudeMessages,
@@ -505,10 +489,10 @@ fn body_plan_follows_the_lean_model() {
                 }
             })
             .collect();
-        let tools: Vec<rig::completion::ToolDefinition> = input
+        let tools: Vec<gents_loop::tool::ToolDefinition> = input
             .tools
             .iter()
-            .map(|name| rig::completion::ToolDefinition {
+            .map(|name| gents_loop::tool::ToolDefinition {
                 name: name.clone(),
                 description: name.clone(),
                 parameters: serde_json::json!({"type": "object"}),

@@ -9,6 +9,7 @@ use gents_protocol::plugin::{
 };
 use sha2::{Digest, Sha256};
 
+use super::actor_calls;
 use super::data::{self, DataCaller};
 use super::job_calls::{self, JobCaller};
 use super::model_calls;
@@ -296,6 +297,7 @@ pub struct PluginExecutor {
     home: Option<PathBuf>,
     store: Option<store::StoreReadPin>,
     models: Option<Arc<dyn ModelResolver>>,
+    actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
     admitted: std::sync::Mutex<AdmittedCache>,
     services: super::service::Services,
     release: allowed::ReleaseDigests,
@@ -350,6 +352,7 @@ impl PluginExecutor {
             store: home.as_deref().map(store::StoreReadPin::capture),
             home,
             models: None,
+            actor_calls: None,
             admitted: std::sync::Mutex::new(AdmittedCache::default()),
             services: super::service::Services::default(),
             release: allowed::ReleaseDigests::embedded(),
@@ -400,6 +403,11 @@ impl PluginExecutor {
 
     pub fn with_models(mut self, models: Arc<dyn ModelResolver>) -> Self {
         self.models = Some(models);
+        self
+    }
+
+    pub fn with_actor_calls(mut self, router: Arc<gents_pack::actor::PackActorCallRouter>) -> Self {
+        self.actor_calls = Some(router);
         self
     }
 
@@ -1006,13 +1014,21 @@ impl PluginExecutor {
             if let (Some(actor), Some(data_actor)) = (actor.as_ref(), data_actor.as_ref()) {
                 anyhow::ensure!(actor == data_actor, "plugin caller differs from data actor");
             }
-            let (model, binding_note) = self.model_session(record, actor.as_ref().or(data_actor.as_ref())).await?;
+            let caller_did = actor.as_ref().or(data_actor.as_ref());
+            let (model, binding_note) = self.model_session(record, caller_did).await?;
             let mut calls = HostCalls {
                 model,
                 http: http_calls::Session::for_grant(&coordinate, &admitted.runner.manifold)?,
                 tools,
                 data: data::Session::for_call(record.declaration.data.as_ref(), data),
                 jobs: job_calls::Session::for_call(record.declaration.job.0, &coordinate, jobs),
+                actors: actor_calls::Session::for_call(
+                    self.actor_calls.clone(),
+                    &record.namespace,
+                    record.owner_pack_coordinate.as_deref(),
+                    &record.declaration.actor_calls,
+                    caller_did.map(identity::Did::as_str),
+                ),
             };
             let input = if record.declaration.imports_host_call() {
                 super::host_calls::prepare_input(input, &mut calls.tools)?
@@ -1337,6 +1353,7 @@ async fn drive(
         tools,
         data: None,
         jobs: None,
+        actors: None,
     };
     let declared = budget.wall_clock;
     let clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync> =

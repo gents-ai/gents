@@ -96,23 +96,10 @@ mod tests {
     use crate::runner::{embedded::observe::ToolCallEvidence, ScriptedExecutor};
     #[test]
     fn stock_records_accepts_requested_projection_without_requiring_filter_key_echo() {
-        let fixture: Value = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../gents/tests/fixtures/configurator_evals/datastore_and_acp/cases/stock_records.json"
-        )))
-        .unwrap();
-        let use_stage = fixture["stages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|stage| stage["stage_id"] == "use")
-            .unwrap();
-        let params = &use_stage["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|check| check["check"] == "tool_result_matches")
-            .unwrap()["params"];
+        let params = &json!({"expect":[
+            {"field":"collection","equals":"Part"},
+            {"field":"results","contains":"pump seals"}
+        ]});
         let mut stage = ScriptedExecutor::passed_evidence("did:test", "use", "unused", vec![])
             .stages
             .remove(0);

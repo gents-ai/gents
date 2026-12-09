@@ -1,6 +1,6 @@
 use super::*;
+use gents_loop::provider::streaming::RawStreamingChoice;
 use gents_loop::test_support::scripted_provider::{Reply, ScriptedProvider, Step};
-use rig::streaming::RawStreamingChoice;
 use std::time::Duration;
 
 async fn oneshot_fixture(
@@ -281,13 +281,13 @@ fn output_obligation_provider(
                         assert!(state["OneshotOutput"].as_array().unwrap().is_empty());
                         Reply::turn(vec![
                             RawStreamingChoice::ToolCall(
-                                rig::streaming::RawStreamingToolCall::new(
+                                gents_loop::provider::streaming::RawStreamingToolCall::new(
                                     "required-oneshot-write".into(),
                                     "write_oneshot_result".into(),
                                     serde_json::json!({"message": "durable output"}),
                                 ),
                             ),
-                            RawStreamingChoice::FinalResponse(()),
+                            RawStreamingChoice::FinalResponse(Default::default()),
                         ])
                     }
                     2 => Reply::text("output complete"),
@@ -488,12 +488,14 @@ async fn oneshot_configured_output_gate_requires_real_write_and_respects_trigger
 fn oneshot_bash_provider() -> ScriptedProvider {
     ScriptedProvider::responding(|dispatch| match dispatch.index {
         0 => Reply::turn(vec![
-            RawStreamingChoice::ToolCall(rig::streaming::RawStreamingToolCall::new(
-                "oneshot-bash".into(),
-                "bash".into(),
-                serde_json::json!({"command":"ls", "args":["."]}),
-            )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::ToolCall(
+                gents_loop::provider::streaming::RawStreamingToolCall::new(
+                    "oneshot-bash".into(),
+                    "bash".into(),
+                    serde_json::json!({"command":"ls", "args":["."]}),
+                ),
+            ),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]),
         1 => {
             let body = dispatch.body.as_ref().expect("captured provider body");

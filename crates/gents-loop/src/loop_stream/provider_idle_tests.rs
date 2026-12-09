@@ -15,7 +15,7 @@ use crate::test_support::doubles::{test_capture_scope, ScriptedWire, WireAttempt
 const IDLE: Duration = Duration::from_secs(30);
 
 fn config(retry_policy: CompletionRetryPolicy) -> LoopConfig {
-    let mut config = crate::end_to_end_test::test_loop_config();
+    let mut config = crate::test_support::owned_loop::test_loop_config();
     config.preamble = None;
     config.on_rendered_request = Some(arming_sink(CaptureScopeKind::Inference));
     config.retry_policy = retry_policy;

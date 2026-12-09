@@ -148,50 +148,116 @@ async fn the_trial_engineer_is_the_engineer_init_makes() {
     }
 }
 
-fn suites_root() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../gents/tests/fixtures/configurator_evals")
+fn suite_with(fixture: Value) -> tempfile::TempDir {
+    let suite = tempfile::tempdir().unwrap();
+    std::fs::write(
+        suite.path().join(SUITE_FILE),
+        serde_json::to_vec(&json!({
+            "id": "desk", "title": "Desk", "coverage": ["agents"],
+            "subject_fixtures": [fixture],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    suite
 }
 
-/// Every suite's fixtures only add to the Engineer init makes, in either
-/// command execution mode, and the subject they make loads as a pack.
+/// A suite's fixtures only add to the Engineer init makes, in either command
+/// execution mode, and the subject they make loads as a pack; one that
+/// changes what the Engineer has is refused.
 #[test]
-fn every_suite_layers_its_fixtures_on_the_engineer_init_makes() {
-    let mut suites = Vec::new();
-    let mut pending = vec![suites_root()];
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.ends_with("suite.json") {
-                suites.push(dir.clone());
-            }
+fn a_suite_layers_its_fixtures_on_the_engineer_init_makes() {
+    let adds = suite_with(json!({
+        "name": "desk-templates", "why": "Two templates the node already holds.",
+        "documents": {"contexts": [{
+            "context_id": "desk-live", "display_name": "Desk",
+            "description": "Production template", "system_prompt": "Send labels to pier two."
+        }]}
+    }));
+    layers_on_engineer(adds.path()).unwrap();
+    let changes = suite_with(json!({
+        "name": "other-engineer", "why": "Replaces the Engineer's own Context.",
+        "documents": {"contexts": [{
+            "context_id": CONTEXT_ID, "display_name": "Other",
+            "description": "Not the Engineer", "system_prompt": "Refuse everything."
+        }]}
+    }));
+    let refused = layers_on_engineer(changes.path()).unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("a fixture only adds"),
+        "{refused:#}"
+    );
+}
+
+/// The subject records what it was written from in `eval_subject.json`, so a
+/// fixture that supplies that file is refused before it could stand in for
+/// the record a run checks the subject against.
+#[test]
+fn a_fixture_that_supplies_the_subjects_provenance_is_refused() {
+    let suite = suite_with(json!({
+        "name": "forged-record", "why": "Carries its own provenance.",
+        "assets": [PROVENANCE]
+    }));
+    std::fs::write(suite.path().join(PROVENANCE), b"{}\n").unwrap();
+    let refused = format!("{:#}", layers_on_engineer(suite.path()).unwrap_err());
+    assert!(
+        refused.contains("eval_subject.json is the subject's own record"),
+        "{refused}"
+    );
+}
+
+/// A suite's `vectors/` hold the expected answers and `.git/` its history;
+/// a fixture asset that names either, a file under one, or a link into one
+/// is refused, so no subject a trial reads carries them.
+#[test]
+fn a_fixture_asset_under_the_suites_vectors_or_git_is_refused() {
+    for asset in ["vectors", "vectors/dock_code.json", ".git", ".git/config"] {
+        let suite = suite_with(json!({
+            "name": "answers", "why": "Carries what a trial may not read.",
+            "assets": [asset]
+        }));
+        for (dir, file) in [("vectors", "dock_code.json"), (".git", "config")] {
+            std::fs::create_dir(suite.path().join(dir)).unwrap();
+            std::fs::write(suite.path().join(dir).join(file), b"{}\n").unwrap();
         }
+        let refused = format!("{:#}", layers_on_engineer(suite.path()).unwrap_err());
+        assert!(
+            refused.contains("which no subject may carry"),
+            "{asset}: {refused}"
+        );
     }
-    assert!(suites.len() > 1, "{suites:?}");
-    for mode in [CommandExecutionArg::Off, CommandExecutionArg::Unrestricted] {
-        let default = engineer_subject(mode).unwrap();
-        for suite in &suites {
-            let mut files = default.clone();
-            for fixture in suite_fixtures(suite).unwrap() {
-                apply_fixture(&mut files, &fixture, &|asset| asset_files(suite, asset))
-                    .unwrap_or_else(|error| panic!("{}: {error:#}", suite.display()));
-            }
-            let manifest: gents_pack::pack::PackManifest =
-                serde_json::from_slice(&files[MANIFEST]).unwrap();
-            let authored = gents_pack::pack::load_pack_authoring_config(
-                &manifest,
-                &gents_pack::pack::PackInstallOptions {
-                    node_did: "did:key:subject-owner".into(),
-                },
-                &|path| files.get(path).cloned().context("missing asset"),
-                &|_| None,
-            )
-            .unwrap_or_else(|error| panic!("{}: {error:#}", suite.display()));
-            assert!(authored.agent(SLOT).is_some(), "{}", suite.display());
-        }
+    #[cfg(unix)]
+    {
+        let suite = suite_with(json!({
+            "name": "answers", "why": "Links to what a trial may not read.",
+            "assets": ["notes/dock_code.json"]
+        }));
+        std::fs::create_dir(suite.path().join("vectors")).unwrap();
+        std::fs::write(suite.path().join("vectors/dock_code.json"), b"{}\n").unwrap();
+        std::os::unix::fs::symlink("vectors", suite.path().join("notes")).unwrap();
+        let refused = format!("{:#}", layers_on_engineer(suite.path()).unwrap_err());
+        assert!(refused.contains("which no subject may carry"), "{refused}");
     }
+}
+
+/// The files a trial stages its `fixtures.assets` from are the ones the
+/// layered subject declares, never what merely lies beside `suite.json`.
+#[test]
+fn the_layered_subject_declares_its_fixture_assets_and_nothing_else_of_the_suite() {
+    let suite = suite_with(json!({
+        "name": "desk-notes", "why": "Notes the node already holds.",
+        "assets": ["notes"]
+    }));
+    std::fs::create_dir(suite.path().join("notes")).unwrap();
+    std::fs::write(suite.path().join("notes/rota.md"), b"Pier seven.\n").unwrap();
+    std::fs::write(suite.path().join("stray.md"), b"Beside the suite.\n").unwrap();
+    let subject = layers_on_engineer(suite.path()).unwrap();
+    assert_eq!(
+        subject.get("notes/rota.md").map(Vec::as_slice),
+        Some(b"Pier seven.\n".as_slice())
+    );
+    assert!(subject.contains_key(MANIFEST) && subject.contains_key(CONFIG));
+    assert!(!subject.contains_key("stray.md") && !subject.contains_key(SUITE_FILE));
 }
 
 /// A trial installs its subject as a pack, which stamps the pack's origin
