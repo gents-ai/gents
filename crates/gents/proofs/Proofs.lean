@@ -32,6 +32,7 @@ import Proofs.Shared.TextNormalization
 import Proofs.Shared.RequestEncoding
 import Proofs.Shared.OperationRecovery
 import Proofs.Shared.ToolResultText
+import Proofs.Shared.ReceiptStubIds
 import Proofs.Session.TitleText
 import Proofs.Session.ToolResultThreading
 import Proofs.Session.ToolExecution.ArgumentFailure
@@ -185,6 +186,7 @@ import Proofs.Pack.PluginActor
 
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.SearchIndex
+import Proofs.Session.AgentReadTarget
 
 import Proofs.Clients.InstallRepair
 import Proofs.Clients.RepairBackups

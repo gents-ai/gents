@@ -344,6 +344,7 @@ pub async fn agent_session_list(
         Some(_) => None,
     };
     let mut result = Vec::new();
+    let mut result_scopes = Vec::new();
     let mut next_cursor = None;
     let mut exhausted = false;
     for _ in 0..SCAN_PAGES {
@@ -454,19 +455,6 @@ pub async fn agent_session_list(
                         && target.agent_did == session.agent_did
                 })
                 .map_or(session.agent_did.as_str(), |target| target.name.as_str());
-            // The newest request of any state, queued or finished included,
-            // under the same ordering and purpose filter as `agent read`'s
-            // default view. `request_id` above stays the active request only.
-            let (latest_request_id, latest_request_lifecycle_state) = latest_request_fields(
-                &scope.session_id,
-                crate::session::load_latest_request(
-                    &access,
-                    &scope.node_did,
-                    &scope.session_id,
-                    Some(scope.requester_did.as_deref()),
-                )
-                .await,
-            );
             result.push(json!({
                 "session_id": session.session_id, "node_did": session.node_did,
                 "agent": agent, "agent_did": session.agent_did,
@@ -475,11 +463,12 @@ pub async fn agent_session_list(
                 "stopped_at": session.stopped_at,
                 "request_id": active.as_ref().map(|request| &request.request_id),
                 "lifecycle_state": active.as_ref().and_then(|request| request.lifecycle_state),
-                "latest_request_id": latest_request_id,
-                "latest_request_lifecycle_state": latest_request_lifecycle_state,
+                "latest_request_id": Value::Null,
+                "latest_request_lifecycle_state": Value::Null,
                 "last_activity_at": last_activity(session),
                 "can_message": listed.can_message, "can_interrupt": listed.can_interrupt
             }));
+            result_scopes.push(scope);
             if result.len() == limit {
                 exhausted = index + 1 == rows.len() && rows.len() < PAGE_SIZE;
                 break;
@@ -490,10 +479,51 @@ pub async fn agent_session_list(
             break;
         }
     }
+    populate_latest_requests(&access, &mut result, &result_scopes).await;
     result.splice(0..0, starter);
     Ok(
         json!({"ok": true, "sessions": result, "next_cursor": if exhausted { None } else { next_cursor }}),
     )
+}
+
+/// Batch-populates `latest_request_id` and `latest_request_lifecycle_state` for
+/// every listed session row, grouped by `(node_did, requester_did)` so a page
+/// issues batched reads instead of one query per row.
+async fn populate_latest_requests(
+    access: &ConfigAccess,
+    rows: &mut [Value],
+    scopes: &[SessionScope],
+) {
+    let mut grouped =
+        std::collections::BTreeMap::<(String, Option<String>), Vec<(usize, String)>>::new();
+    for (index, scope) in scopes.iter().enumerate() {
+        grouped
+            .entry((scope.node_did.clone(), scope.requester_did.clone()))
+            .or_default()
+            .push((index, scope.session_id.clone()));
+    }
+    for ((node_did, requester_did), entries) in grouped {
+        let session_ids: Vec<String> = entries.iter().map(|(_, id)| id.clone()).collect();
+        let mut loaded = crate::session::load_latest_requests_per_session(
+            access,
+            &node_did,
+            &session_ids,
+            Some(requester_did.as_deref()),
+        )
+        .await;
+        for (index, session_id) in entries {
+            let outcome = loaded.remove(&session_id).unwrap_or(Ok(None));
+            let (latest_request_id, latest_request_lifecycle_state) =
+                latest_request_fields(&session_id, outcome);
+            if let Some(object) = rows[index].as_object_mut() {
+                object.insert("latest_request_id".into(), latest_request_id);
+                object.insert(
+                    "latest_request_lifecycle_state".into(),
+                    latest_request_lifecycle_state,
+                );
+            }
+        }
+    }
 }
 
 /// The `latest_request_id` and `latest_request_lifecycle_state` values of one
