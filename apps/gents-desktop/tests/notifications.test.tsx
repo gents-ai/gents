@@ -168,7 +168,7 @@ describe("the notification owner", () => {
   let permission: NotifyPermission = "granted";
   let requested = 0;
   let offeredOnce = false;
-  let asked: { missed: Notice; turnOn: () => void }[] = [];
+  let asked: { missed: string; turnOn: () => void }[] = [];
   /* what the system answers Turn on with */
   let answer: NotifyPermission | Error = "granted";
   /* while holding, each permission read waits until the test answers it */
@@ -198,6 +198,9 @@ describe("the notification owner", () => {
   });
 
   const back = () => focusHandlers.forEach((then) => then());
+  /* a notice as the person reads it: a single one's name is in its body */
+  const named = (n: Notice) =>
+    /^\d+ /.test(n.title) ? n.title : `${n.title}: ${n.body}`;
 
   const start = (initial: SessionSummary[], reportsClicks = false) => {
     const fleet = createStore(() => fleetOf(initial) as FleetState);
@@ -271,7 +274,7 @@ describe("the notification owner", () => {
     set([session("a", "completed")]);
     expect(shown).toEqual([]);
     await pass(BURST_QUIET);
-    expect(shown.map((n) => n.title)).toEqual(["Finished: Session a"]);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
     expect(shown[0]!.replaces).toBe("finished");
   });
 
@@ -290,7 +293,7 @@ describe("the notification owner", () => {
       );
       await pass(7000);
     }
-    expect(shown[0]).toMatchObject({ title: "Finished: Session a" });
+    expect(shown[0]).toMatchObject({ title: "Session finished", body: "Session a" });
     expect(shown[0]!.at - began).toBe(BURST_QUIET);
     const during = shown.length;
     expect(during).toBeGreaterThanOrEqual(3);
@@ -320,18 +323,18 @@ describe("the notification owner", () => {
     await pass(10_000);
     set([session("a", "completed"), session("b", "completed")], [question("q", "a")]);
     await pass(BURST_QUIET);
-    expect(shown.map((n) => n.title)).toEqual([
-      "Finished: Session a",
-      "Needs your answer: Session a",
+    expect(shown.map(named)).toEqual([
+      "Session finished: Session a",
+      "A session needs your answer: Session a",
     ]);
     set(
       [session("a", "completed", "r2"), session("b", "completed")],
       [question("q", "a")],
     );
     await pass(PACE);
-    expect(shown.map((n) => [n.title, n.at - began])).toEqual([
-      ["Finished: Session a", BURST_QUIET],
-      ["Needs your answer: Session a", 20_000 + BURST_QUIET],
+    expect(shown.map((n) => [named(n), n.at - began])).toEqual([
+      ["Session finished: Session a", BURST_QUIET],
+      ["A session needs your answer: Session a", 20_000 + BURST_QUIET],
       ["2 sessions finished", BURST_QUIET + PACE],
     ]);
   });
@@ -359,9 +362,9 @@ describe("the notification owner", () => {
       session("c", "failed"),
     ]);
     await pass(PACE);
-    expect(shown.map((n) => [n.title, n.at - began])).toEqual([
-      ["Finished: Session a", BURST_QUIET],
-      ["Failed: Session c", 20_000 + BURST_QUIET],
+    expect(shown.map((n) => [named(n), n.at - began])).toEqual([
+      ["Session finished: Session a", BURST_QUIET],
+      ["Session failed: Session c", 20_000 + BURST_QUIET],
       ["2 sessions finished", BURST_QUIET + PACE],
     ]);
   });
@@ -386,7 +389,7 @@ describe("the notification owner", () => {
     }
     await pass(PACE);
     expect(shown.map((n) => [n.title, n.body])).toEqual([
-      ["Finished: Session a", undefined],
+      ["Session finished", "Session a"],
       ["3 sessions finished", "Session b, Session c, Session a"],
     ]);
   });
@@ -400,9 +403,9 @@ describe("the notification owner", () => {
       [item("m1"), item("m2")],
     );
     await pass(PACE);
-    expect(shown.map((n) => [n.title, n.replaces])).toEqual([
-      ["Finished: Session a", "finished"],
-      ["Finished: Session b", "finished"],
+    expect(shown.map((n) => [named(n), n.replaces])).toEqual([
+      ["Session finished: Session a", "finished"],
+      ["Session finished: Session b", "finished"],
       ["2 new items in the mailbox", "mailbox"],
     ]);
   });
@@ -433,10 +436,10 @@ describe("the notification owner", () => {
     reads[0]!();
     await pass(0);
     await pass(PACE);
-    expect(shown.map((n) => [n.title, n.at - began])).toEqual([
-      ["Finished: Session a", BURST_QUIET],
-      ["Finished: Session b", BURST_QUIET + PACE + BURST_QUIET],
-      ["Finished: Session c", BURST_QUIET + 2 * PACE],
+    expect(shown.map((n) => [named(n), n.at - began])).toEqual([
+      ["Session finished: Session a", BURST_QUIET],
+      ["Session finished: Session b", BURST_QUIET + PACE + BURST_QUIET],
+      ["Session finished: Session c", BURST_QUIET + 2 * PACE],
     ]);
   });
 
@@ -449,7 +452,7 @@ describe("the notification owner", () => {
     refusing = false;
     set([session("a", "completed"), session("b", "completed")]);
     await pass(BURST_QUIET);
-    expect(shown.map((n) => n.title)).toEqual(["Finished: Session b"]);
+    expect(shown.map(named)).toEqual(["Session finished: Session b"]);
     vi.restoreAllMocks();
   });
 
@@ -463,7 +466,7 @@ describe("the notification owner", () => {
     back();
     focused = false;
     await pass(PACE);
-    expect(shown.map((n) => n.title)).toEqual(["Finished: Session a"]);
+    expect(shown.map(named)).toEqual(["Session finished: Session a"]);
   });
 
   it("tells a burst of one kind as one notification", async () => {
@@ -518,7 +521,7 @@ describe("the notification owner", () => {
     const { set } = start([session("a", "running"), session("b", "running")]);
     set([session("a", "completed"), session("b", "failed")]);
     await pass(BURST_QUIET);
-    expect(shown.map((n) => n.title)).toEqual(["Failed: Session b"]);
+    expect(shown.map(named)).toEqual(["Session failed: Session b"]);
     enabled = false;
     set([session("a", "completed", "r2"), session("b", "failed", "r2")]);
     await pass(BURST_QUIET);
@@ -529,9 +532,9 @@ describe("the notification owner", () => {
     const { set } = start([session("a", "running")]);
     set([session("a", "running")], [question("q", "a"), item("m")]);
     await pass(BURST_QUIET);
-    expect(shown.map((n) => n.title)).toEqual([
-      "Needs your answer: Session a",
-      "In your mailbox: Item m",
+    expect(shown.map(named)).toEqual([
+      "A session needs your answer: Session a",
+      "New in your mailbox: Item m",
     ]);
     /* a question stays beside the others; a mailbox item takes its kind's place */
     expect(shown.map((n) => n.replaces)).toEqual([undefined, "mailbox"]);
@@ -552,7 +555,7 @@ describe("the notification owner", () => {
     await pass(1000);
     back();
     expect(offered.map(({ title, action }) => ({ title, action }))).toEqual([
-      { title: "Finished: Session a", action: "Open" },
+      { title: "Session a finished", action: "Open" },
     ]);
     expect(opened).toEqual([]);
     offered[0]!.open();
@@ -588,7 +591,7 @@ describe("the notification owner", () => {
     expect(asked).toEqual([]);
     back();
     await pass(0);
-    expect(asked.map(({ missed }) => missed.title)).toEqual(["Finished: Session a"]);
+    expect(asked.map(({ missed }) => missed)).toEqual(["Session a finished"]);
     expect(requested).toBe(0);
     asked[0]!.turnOn();
     await pass(0);
@@ -599,9 +602,12 @@ describe("the notification owner", () => {
     back();
     await pass(0);
     expect(asked).toHaveLength(1);
-    expect(shown.map((n) => n.title)).toEqual([
-      "Notifications are on",
-      "Finished: Session b",
+    expect(shown.map((n) => [n.title, n.body])).toEqual([
+      [
+        "Notifications are on",
+        "The app tells you here when a session finishes or needs you.",
+      ],
+      ["Session finished", "Session b"],
     ]);
     expect(failures).toEqual([]);
   });
@@ -630,7 +636,7 @@ describe("the notification owner", () => {
     back();
     reads.forEach((answer) => answer());
     await pass(0);
-    expect(asked.map(({ missed }) => missed.title)).toEqual(["Finished: Session a"]);
+    expect(asked.map(({ missed }) => missed)).toEqual(["Session a finished"]);
   });
 
   it("offers in one window only, the others reading that it was offered", async () => {

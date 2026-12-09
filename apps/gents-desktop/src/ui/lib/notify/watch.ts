@@ -30,7 +30,7 @@ const UNPACED: ReadonlySet<NotifyKind> = new Set(["question", "failed"]);
    notification offers what it was about; the app never goes there unasked */
 export const FOLLOW_WITHIN = 20_000;
 
-/** What a notification offers once the window is back: its own words, and
+/** What a notification offers once the window is back: what it told, and
     Open for one thing or Show for several. */
 export type Offer = { title: string; action: "Open" | "Show"; to: Route };
 
@@ -53,7 +53,7 @@ export type NotifyDeps = {
   markOffered: () => void;
   /** offers in the app to turn the system's notifications on, saying what
       was missed; only `turnOn` asks the system */
-  askOffer: (missed: Notice, turnOn: () => void) => void;
+  askOffer: (missed: string, turnOn: () => void) => void;
   /** says in the app that something the person asked for failed */
   failed: (message: string) => void;
 };
@@ -79,7 +79,7 @@ const defaults = (): NotifyDeps => ({
     showChoice({
       id: "notify-permission-offer",
       title: "Turn on desktop notifications?",
-      description: `While you were away: ${missed.title}`,
+      description: `While you were away: ${missed}`,
       icon: Bell,
       choices: [
         { label: "Not now", onSelect: () => {} },
@@ -96,12 +96,26 @@ const COUNTED: Record<NotifyKind, (n: number) => string> = {
   mailbox: (n) => `${n} new items in the mailbox`,
 };
 
+/* a notification's title shows on a locked screen even where its body is
+   hidden, so a title never names a session or an item */
 const ONE: Record<NotifyKind, (e: NotifyEvent) => string> = {
-  finished: (e) => `Finished: ${e.title}`,
-  failed: (e) => (e.worker ? `Worker failed: ${e.title}` : `Failed: ${e.title}`),
-  question: (e) => `Needs your answer: ${e.title}`,
-  mailbox: (e) => `In your mailbox: ${e.title}`,
+  finished: () => "Session finished",
+  failed: (e) => (e.worker ? "Worker failed" : "Session failed"),
+  question: () => "A session needs your answer",
+  mailbox: () => "New in your mailbox",
 };
+
+/** One thing told as a line in the app, where it may name what it is about. */
+const SAID: Record<NotifyKind, (e: NotifyEvent) => string> = {
+  finished: (e) => `${e.title} finished`,
+  failed: (e) => (e.worker ? `Worker ${e.title} failed` : `${e.title} failed`),
+  question: (e) => `${e.title} needs your answer`,
+  mailbox: (e) => `New in your mailbox: ${e.title}`,
+};
+
+/** What the app tells: the system's notice, where it leads, and the line
+    that says it in the app. */
+export type Told = Notice & { to: Route; many: boolean; said: string };
 
 const MANY_LEADS_TO: Record<NotifyKind, Route> = {
   finished: { name: "sessions" },
@@ -120,16 +134,22 @@ const replacing = (kind: NotifyKind) => (UNPACED.has(kind) ? {} : { replaces: ki
 /** One notification per kind for what arrived together. A paced kind's
     notice takes the place of the last one of its kind; a question or a
     failure stays beside the others until the person deals with it. */
-export function noticesFor(
-  events: readonly NotifyEvent[],
-): (Notice & { to: Route; many: boolean })[] {
+export function noticesFor(events: readonly NotifyEvent[]): Told[] {
   const byKind = new Map<NotifyKind, NotifyEvent[]>();
   for (const e of events) byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), e]);
   return [...byKind].map(([kind, told]) =>
     told.length === 1
-      ? { title: ONE[kind](told[0]!), to: told[0]!.to, many: false, ...replacing(kind) }
+      ? {
+          title: ONE[kind](told[0]!),
+          body: told[0]!.title,
+          said: SAID[kind](told[0]!),
+          to: told[0]!.to,
+          many: false,
+          ...replacing(kind),
+        }
       : {
           title: COUNTED[kind](told.length),
+          said: COUNTED[kind](told.length),
           body: listed(told.map((e) => e.title)),
           to: MANY_LEADS_TO[kind],
           many: true,
@@ -156,7 +176,7 @@ export function watchNotifications(
   let queued: NotifyEvent[] = [];
   let first = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let missed: Notice | null = null;
+  let missed: Told | null = null;
   let toldAt: number | null = null;
   let held: NotifyEvent[] = [];
   let paced: ReturnType<typeof setTimeout> | null = null;
@@ -178,9 +198,9 @@ export function watchNotifications(
       (error: unknown) =>
         deps.failed(`Couldn't turn on notifications: ${errorText(error)}`),
     );
-  const offer = (notice: Notice) => {
+  const offer = (notice: Told) => {
     deps.markOffered();
-    deps.askOffer(notice, pressedTurnOn);
+    deps.askOffer(notice.said, pressedTurnOn);
   };
   const stopOffering = deps.onFocus(() => {
     held = [];
@@ -313,9 +333,9 @@ export function createTeller(
     for (const { at: _at, ...offer } of recent)
       deps.offer(offer, () => deps.open(offer.to));
   });
-  const tell = (notice: Notice & { to: Route; many?: boolean }) => {
+  const tell = (notice: Notice & { to: Route; many?: boolean; said?: string }) => {
     const offer = {
-      title: notice.title,
+      title: notice.said ?? notice.title,
       action: notice.many ? ("Show" as const) : ("Open" as const),
       to: notice.to,
       at: deps.now(),
