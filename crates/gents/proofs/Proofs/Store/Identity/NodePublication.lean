@@ -17,8 +17,11 @@ inductive Publication where
   | awaitsTransportGrants
   deriving DecidableEq, Repr
 
-/-- Before preflight binds an account group, a Vera home serves without peer
-publication. Once bound, each publication checks the device's membership. -/
+/-- Before the device's account group is bound, a Vera home serves without peer
+publication. Preflight binds it, except on a backup that still owes requests
+from before a switch: its membership cannot be read yet, so it starts unbound
+and binds once nothing is owed or it is the active device. Once bound, each
+publication checks the device's membership. -/
 def publication (provider : Provider) (admitted : Bool := false) : Publication :=
   match provider with
   | .nodeStore => .proceeds
