@@ -3832,6 +3832,22 @@ fn the_status_row_names_a_panels_keys() {
         "{}",
         status_row(&app)
     );
+    let worded = crate::source::Prompt {
+        answer: crate::source::Answer::Choose {
+            options: vec!["a".to_string(), "b".to_string()],
+            multi_select: false,
+            free_text: true,
+            skip: false,
+        },
+        ..choose(false)
+    };
+    prompted(&mut app, worded);
+    let stepped = "ctrl-n/ctrl-p select   enter pick   ctrl-g close";
+    assert!(
+        status_row(&app).starts_with(stepped),
+        "{}",
+        status_row(&app)
+    );
 
     let entries = vec![
         crate::testing::entry("i1", "ask"),
@@ -3849,7 +3865,7 @@ fn the_status_row_names_a_panels_keys() {
     let entries = vec![asking("i1"), asking("i2")];
     let (mut app, _intended) = crate::testing::with_mailbox(Regular, (132, 36), entries);
     app.show_item(0);
-    let words = "1 type your answer   ] [ next, previous   esc close";
+    let words = "type your answer   ] [ next, previous   esc close";
     assert!(status_row(&app).starts_with(words), "{}", status_row(&app));
 }
 

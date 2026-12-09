@@ -75,19 +75,25 @@ fn layer_hints(kind: LayerKind, set: KeySet) -> Vec<Hint> {
 }
 
 /// The keys of the panel whose choices have them: its choices, then the shown item's own keys,
-/// then what esc does. Letters type an answer in words, so it then takes no `o` or `d`.
+/// then what esc does. Letters and digits type an answer in words, so it then takes no digit, `o`
+/// or `d`, and the focused panel's choices are stepped to.
 fn panel_hints(app: &App) -> Vec<Hint> {
     let Some(prompt) = app.answered() else {
         return Vec::new();
     };
     let shown = choices(prompt);
     let keys = CHOICES[shown.len().min(CHOICES.len()) - 1];
+    let letters = app.ctx() == KeyCtx::Panel;
+    let send = if several(prompt) { "send" } else { "pick" };
     let mut hints = match shown.as_slice() {
+        _ if !letters && app.focus == Pane::Panel && shown.len() > 1 => {
+            vec![(moves(app.keymap.set()), "select"), ("enter", send)]
+        }
+        _ if !letters => vec![("", "type your answer")],
         [(_, word)] => vec![(keys, *word)],
         _ if several(prompt) => vec![(keys, "pick"), ("enter", "send")],
         _ => vec![(keys, "choose")],
     };
-    let letters = app.ctx() == KeyCtx::Panel;
     match app.shown_entry().filter(|_| app.item_has_keys()) {
         Some(entry) => {
             if entry.opens.is_some() && letters {
@@ -117,11 +123,15 @@ fn hints(app: &App) -> Vec<Hint> {
     let set = app.keymap.set();
     match app.layers.last() {
         Some(top) if top.kind == LayerKind::Sidebar && app.view == View::Subagent => {
-            return vec![
+            let answer = app.answered().filter(|_| app.layer_answers());
+            let accept = answer.and_then(|prompt| choices(prompt).first().map(|&(_, word)| word));
+            let mut hints: Vec<Hint> = accept.map(|word| ("1/enter", word)).into_iter().collect();
+            hints.extend([
                 ("esc", "close"),
                 (moves(set), "scroll"),
                 ("pgup/pgdn", "page"),
-            ];
+            ]);
+            return hints;
         }
         Some(top) if top.only == Some(Group::Sessions) => {
             return vec![("", "type to filter sessions")];

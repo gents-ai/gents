@@ -432,7 +432,6 @@ impl App {
             Action::PageUp | Action::PageDown if top.kind == LayerKind::Sidebar => {
                 self.scroll_subagent(action == Action::PageUp, super::By::Page);
             }
-            Action::SecondAct if answers => self.dismiss(),
             Action::OpenSession if item_keys => self.open_item_session(),
             Action::Stop if top.kind == LayerKind::Sidebar => self.act(action),
             Action::SecondAct | Action::More => {

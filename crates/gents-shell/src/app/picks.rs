@@ -2,21 +2,30 @@ use super::prompt::choices;
 use super::{stepped, App};
 use crate::source::{Answer, Intent};
 
-/// The selected choice and the ticked options, in order, of the panel that asks `item`.
+/// The selected choice, the ticked options, in order, and the first body row shown of the panel
+/// that asks `item`.
 #[derive(Debug, Default)]
 pub(super) struct Picks {
     item: String,
     pub(super) selected: usize,
-    ticks: Vec<usize>,
+    pub(super) ticks: Vec<usize>,
+    pub(super) scroll: usize,
 }
 
+static UNPICKED: Picks = Picks {
+    item: String::new(),
+    selected: 0,
+    ticks: Vec::new(),
+    scroll: 0,
+};
+
 impl App {
-    /// The selected choice and the ticked options of the panel that asks `item`: none ticked and
-    /// the first selected until it is picked from.
-    pub(super) fn picks_of(&self, item: &str) -> (usize, &[usize]) {
+    /// The picks of the panel that asks `item`: none ticked, the first selected and the body
+    /// from its top until it is picked from or scrolled.
+    pub(super) fn picks_of(&self, item: &str) -> &Picks {
         match self.picks.item == item {
-            true => (self.picks.selected, &self.picks.ticks),
-            false => (0, &[]),
+            true => &self.picks,
+            false => &UNPICKED,
         }
     }
 
@@ -100,7 +109,7 @@ impl App {
     /// listed.
     pub(super) fn bound_ticks(&self) -> &[usize] {
         match self.bound_entry() {
-            Some(entry) => self.picks_of(&entry.prompt.item).1,
+            Some(entry) => &self.picks_of(&entry.prompt.item).ticks,
             None => &[],
         }
     }
@@ -189,10 +198,23 @@ mod tests {
         }
     }
 
+    /// Digits tick in vim, and in every key set where the answer takes no words.
     #[test]
     fn digits_tick_and_enter_sends_the_ticks() {
         for set in [Vim, Regular, Emacs] {
-            let (mut app, intended) = shown(set, vec![several()]);
+            let only_options = MailboxEntry {
+                prompt: Prompt {
+                    answer: Answer::Choose {
+                        options: CHANNELS.map(String::from).to_vec(),
+                        multi_select: true,
+                        free_text: set == Vim,
+                        skip: false,
+                    },
+                    ..several().prompt
+                },
+                ..several()
+            };
+            let (mut app, intended) = shown(set, vec![only_options]);
             press(&mut app, "1 3");
             let s = screen(&app);
             assert!(
@@ -284,7 +306,7 @@ mod tests {
     fn a_note_goes_with_the_ticks() {
         for (set, start) in [(Vim, "i"), (Vim, "4"), (Regular, ""), (Emacs, "")] {
             let (mut app, intended) = shown(set, vec![several()]);
-            press(&mut app, "1");
+            click_text(&mut app, "[ ] Stable");
             if !start.is_empty() {
                 press(&mut app, start);
             }
@@ -327,7 +349,7 @@ mod tests {
             (Emacs, "", "ctrl-g"),
         ] {
             let (mut app, intended) = shown(set, vec![several()]);
-            press(&mut app, "1");
+            click_text(&mut app, "[ ] Stable");
             if !start.is_empty() {
                 press(&mut app, start);
             }
@@ -450,7 +472,7 @@ mod tests {
     fn esc_from_an_empty_box_lets_go_of_the_item() {
         for (set, start) in [(Vim, "i"), (Regular, "x bs")] {
             let (mut app, _) = shown(set, vec![several()]);
-            press(&mut app, "1");
+            click_text(&mut app, "[ ] Stable");
             press(&mut app, start);
             press(&mut app, "esc");
             assert_eq!((bound(&app), app.focus), (None, Pane::Agent), "{set:?}");
@@ -523,6 +545,21 @@ mod tests {
         assert!(sent(&intended).is_empty());
         press(&mut app, "enter");
         assert_eq!(sent(&intended), [reply(vec![0, 2])]);
+    }
+
+    #[test]
+    fn a_click_on_a_wrapped_choice_picks_it() {
+        let long =
+            "Nightly, for the people who reported the sync stall on the second machine they \
+                    set up last Tuesday";
+        let wraps = asked("q1", false, "Which ships?", &["Stable", long, "Beta"]);
+        let (mut app, intended) = shown(Vim, vec![wraps]);
+        let s = screen(&app);
+        let (starts, _) = find(&s, "2 Nightly,").expect("the choice's first row");
+        let (ends, _) = find(&s, "Tuesday").expect("the choice's last row");
+        assert!(ends > starts, "the choice wraps");
+        click_text(&mut app, "Tuesday");
+        assert_eq!(sent(&intended), [reply(vec![1])]);
     }
 
     #[test]

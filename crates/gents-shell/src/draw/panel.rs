@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -10,7 +12,8 @@ use crate::layout::{inside, PAD_X, PAD_Y};
 use crate::sample::Tone;
 
 /// An approval, a question or a mailbox item as the conversation shows it: `choices` are labels
-/// and their descriptions, and `selected` is the one enter picks.
+/// and their descriptions, `selected` is the one enter picks, and `scroll` is the first body row
+/// shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Panel {
     pub title: String,
@@ -19,6 +22,7 @@ pub(crate) struct Panel {
     pub body: Vec<(String, Tone)>,
     pub choices: Vec<(String, String)>,
     pub selected: usize,
+    pub scroll: usize,
 }
 
 /// A panel's rows inside its padding: the title's, the body's, each keeping its line's tone,
@@ -80,6 +84,24 @@ fn choices_top(inner: Rect, rows: &Rows) -> u16 {
     inner.bottom().saturating_sub(choices).max(below_title)
 }
 
+/// The rows the body takes inside `inner`: under the title and a blank, down to a blank above the
+/// choices.
+fn body_rows(inner: Rect, rows: &Rows) -> Range<u16> {
+    let end = match rows.choices.is_empty() {
+        true => inner.bottom(),
+        false => choices_top(inner, rows).saturating_sub(1),
+    };
+    inner.y + rows.title.len() as u16 + 1..end
+}
+
+/// How many rows `area` shows of `panel`'s body at once, and how many of them it cannot.
+pub(crate) fn body_fit(area: Rect, panel: &Panel) -> (usize, usize) {
+    let inner = inside(area);
+    let rows = rows(panel, inner.width);
+    let room = body_rows(inner, &rows).len();
+    (room, rows.body.len().saturating_sub(room))
+}
+
 /// The choice `panel` draws on row `y` of `area`.
 pub(crate) fn choice_at(area: Rect, panel: &Panel, y: u16) -> Option<usize> {
     let inner = inside(area);
@@ -91,8 +113,8 @@ pub(crate) fn choice_at(area: Rect, panel: &Panel, y: u16) -> Option<usize> {
 
 /// A `FIELD` block, barred while `focused`: the title in heading bold with its meta after it and
 /// `right` at the end, the body, then the choices, `n label`, with their descriptions on one
-/// column. While focused the selected one leads with `›` in brand bold. A short area cuts the
-/// body, then the blank rows.
+/// column. While focused the selected one leads with `›` in brand bold. A short area shows the
+/// body from `scroll`, with a row saying how much more is cut below, then cuts the blank rows.
 pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     Clear.render(area, buf);
     let inner = block(buf, area, theme::FIELD, focused);
@@ -116,15 +138,23 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     }
     buf.set_stringn(right_x, inner.y, &panel.right, room, subtle);
 
-    let top = choices_top(inner, &rows);
-    let body_end = match rows.choices.is_empty() {
-        true => inner.bottom(),
-        false => top.saturating_sub(1),
+    let shown = body_rows(inner, &rows);
+    let body = &rows.body[panel
+        .scroll
+        .min(rows.body.len().saturating_sub(shown.len()))..];
+    let cut = match !shown.is_empty() && body.len() > shown.len() {
+        true => body.len() + 1 - shown.len(),
+        false => 0,
     };
-    let body_top = inner.y + rows.title.len() as u16 + 1;
-    for ((text, tone), y) in rows.body.iter().zip(body_top..body_end) {
+    for ((text, tone), y) in body.iter().zip(shown.clone()).take(body.len() - cut) {
         buf.set_stringn(inner.x, y, text, room, theme::tone(*tone));
     }
+    if cut > 0 {
+        let lines = if cut == 1 { "line" } else { "lines" };
+        let more = format!("… {cut} more {lines}");
+        buf.set_stringn(inner.x, shown.end - 1, more, room, subtle);
+    }
+    let top = choices_top(inner, &rows);
     let column = rows
         .choices
         .iter()
@@ -302,7 +332,7 @@ mod tests {
         for set in [Regular, Vim, Emacs] {
             let mut app = opened(set, vec![item.clone()]);
             assert!(find(&screen(&app), "3 type your own answer").is_some());
-            press(&mut app, "3");
+            press(&mut app, if set == Vim { "3" } else { "down down enter" });
             assert_eq!(app.focus, Pane::Agent, "{set:?}");
             let bound = app.tabs[0]
                 .answering

@@ -120,7 +120,7 @@ impl App {
     /// `prompt` as a panel: its summary, then its choices, each option ticked or not where
     /// several are sent together. A mailbox `entry` says who asked, where and when.
     pub(super) fn panel(&self, prompt: &Prompt, entry: Option<&MailboxEntry>) -> Panel {
-        let (selected, ticks) = self.picks_of(&prompt.item);
+        let picks = self.picks_of(&prompt.item);
         let summary = prompt.summary.iter().flat_map(|summary| summary.lines());
         let mut body: Vec<(String, Tone)> = summary
             .map(|line| (line.to_string(), Tone::Plain))
@@ -145,7 +145,7 @@ impl App {
             .into_iter()
             .map(|(choice, word)| match choice {
                 Choice::Option(at) if several => {
-                    let tick = if ticks.contains(&at) { 'x' } else { ' ' };
+                    let tick = if picks.ticks.contains(&at) { 'x' } else { ' ' };
                     (format!("[{tick}] {}", options[at]), String::new())
                 }
                 Choice::Option(at) => (options[at].clone(), String::new()),
@@ -161,7 +161,8 @@ impl App {
             right,
             body,
             choices: choices.collect(),
-            selected,
+            selected: picks.selected,
+            scroll: picks.scroll,
         }
     }
 
@@ -352,7 +353,7 @@ impl App {
     }
 
     /// Whether a Sidebar layer's keys answer the shown prompt: one that takes no typed text.
-    pub(super) fn layer_answers(&self) -> bool {
+    pub(crate) fn layer_answers(&self) -> bool {
         self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
@@ -452,20 +453,35 @@ impl App {
         let Some(prompt) = self.answered() else {
             return;
         };
-        let (selected, ticks) = self.picks_of(&prompt.item);
+        let selected = self.picks_of(&prompt.item).selected;
         let option = matches!(choices(prompt).get(selected), Some((Choice::Option(_), _)));
-        match (option && several(prompt), ticks.is_empty()) {
-            (true, true) => self.notice = Some("pick at least one option".to_string()),
-            (true, false) => self.send_picks(ticks.to_vec()),
-            (false, _) => self.choose(selected + 1),
+        match option && several(prompt) {
+            true => self.send_ticks(),
+            false => self.choose(selected + 1),
         }
     }
 
-    /// The prompt's main answer. There is no "always".
+    /// The answered prompt's ticked options are sent, where any are.
+    fn send_ticks(&mut self) {
+        let Some(prompt) = self.answered() else {
+            return;
+        };
+        let ticks = self.picks_of(&prompt.item).ticks.clone();
+        match ticks.is_empty() {
+            true => self.notice = Some("pick at least one option".to_string()),
+            false => self.send_picks(ticks),
+        }
+    }
+
+    /// The prompt's main answer: where its choices have the keys and several are sent together,
+    /// the ticked ones. There is no "always".
     pub(super) fn accept(&mut self) {
         let Some(prompt) = self.answered() else {
             return;
         };
+        if several(prompt) && self.choices_have_keys() {
+            return self.send_ticks();
+        }
         match prompt.answer.clone() {
             Answer::Ack => {
                 let item = prompt.item.clone();
@@ -524,7 +540,7 @@ impl App {
         Some(Intent::Reply {
             item: prompt.item.clone(),
             text: input.sent(),
-            picks: self.picks_of(&prompt.item).1.to_vec(),
+            picks: self.picks_of(&prompt.item).ticks.clone(),
         })
     }
 }
@@ -737,10 +753,15 @@ mod tests {
             let (mut app, intended) = showing(set, vec![question]);
             assert!(find(&screen(&app), "answer the prompt above").is_some());
             assert!(find(&screen(&app), "3 type your own answer").is_some());
-            press(&mut app, "3");
             match set {
-                Vim => assert_eq!(app.mode, Mode::Input),
-                Regular | Emacs => assert_eq!(app.notice.as_deref(), Some("type your reply")),
+                Vim => {
+                    press(&mut app, "3");
+                    assert_eq!(app.mode, Mode::Input);
+                }
+                Regular | Emacs => {
+                    press(&mut app, "down down enter");
+                    assert_eq!(app.notice.as_deref(), Some("type your reply"));
+                }
             }
             type_text(&mut app, "1");
             press(&mut app, "enter");
@@ -840,6 +861,70 @@ mod tests {
             press(&mut app, keys);
             assert_eq!(sent(&intended), [dismissed("a1")], "{set:?}");
         }
+    }
+
+    /// Vim's running rows have the keys, so a digit there answers no panel.
+    #[test]
+    fn a_digit_in_the_running_rows_answers_nothing() {
+        let gate = Prompt {
+            kind: "gate".to_string(),
+            ..prompt("g1", Answer::Ack, true)
+        };
+        let (mut app, intended) = showing(Vim, vec![gate]);
+        app.apply(Update::Running {
+            session: "s1".to_string(),
+            rows: crate::sample::running(),
+        });
+        press(&mut app, "i esc j");
+        assert!(app.in_running() && app.focus == Pane::Agent);
+        press(&mut app, "1");
+        assert!(sent(&intended).is_empty());
+    }
+
+    /// Enter sends what is ticked where several are sent together, and never picks unseen.
+    #[test]
+    fn enter_sends_the_ticks_of_a_subagents_question() {
+        let options = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let several = Answer::Choose {
+            options: options.clone(),
+            multi_select: true,
+            free_text: false,
+            skip: false,
+        };
+        for set in [Regular, Vim, Emacs] {
+            let (mut app, intended) = beside(set, Vec::new());
+            app.apply(asked("c1", vec![prompt("q1", several.clone(), true)]));
+            assert!(find(&screen(&app), "enter send").is_some(), "{set:?}");
+            press(&mut app, "enter");
+            assert!(sent(&intended).is_empty(), "{set:?}");
+            assert_eq!(app.notice.as_deref(), Some("pick at least one option"));
+            press(&mut app, "1 3 enter");
+            let picked = Intent::Reply {
+                item: "q1".to_string(),
+                text: String::new(),
+                picks: vec![0, 2],
+            };
+            assert_eq!(sent(&intended), [picked], "{set:?}");
+
+            app.apply(asked(
+                "c1",
+                vec![prompt("q2", choose(&["a", "b"], false, false), true)],
+            ));
+            press(&mut app, "enter");
+            assert!(
+                sent(&intended).is_empty(),
+                "{set:?}: no option picked unseen"
+            );
+        }
+    }
+
+    #[test]
+    fn d_on_a_subagents_question_that_must_be_answered_says_so() {
+        let (mut app, intended) = beside(Vim, Vec::new());
+        app.apply(asked("c1", vec![prompt("a1", Answer::Ack, false)]));
+        press(&mut app, "d");
+        assert_eq!(app.notice.as_deref(), Some(super::MUST_ANSWER));
+        assert!(sent(&intended).is_empty());
     }
 
     #[test]
@@ -948,8 +1033,9 @@ mod tests {
         assert!(find(&screen(&app), "Message Engineer").is_some(), "widened");
     }
 
-    /// The layer takes only the keys it draws: enter and `d` for a prompt that needs no text,
-    /// none for one that does. Closed, it leaves the box to the parent.
+    /// The layer takes only the keys it draws, as its status row names them: digits and enter
+    /// for a prompt that needs no text, none for one that does. Closed, it leaves the box to the
+    /// parent.
     #[test]
     fn the_narrow_layer_answers_with_the_keys_it_draws() {
         for set in [Regular, Vim, Emacs] {
@@ -958,7 +1044,10 @@ mod tests {
             app.apply(asked("c1", vec![prompt("g1", Answer::Ack, true)]));
             let s = screen(&app);
             assert!(find(&s, "1 ok").is_some(), "{set:?}: {s:#?}");
-            for keys in ["enter", "d", "1"] {
+            assert!(find(&s, "1/enter ok").is_some(), "{set:?}: {s:#?}");
+            press(&mut app, "d");
+            assert!(sent(&intended).is_empty(), "{set:?} d");
+            for keys in ["enter", "1"] {
                 press(&mut app, keys);
                 assert_eq!(sent(&intended), [dismissed("g1")], "{set:?} {keys}");
             }
@@ -1063,6 +1152,7 @@ mod tests {
                     choice("skip"),
                 ],
                 selected: 0,
+                scroll: 0,
             }
         );
 

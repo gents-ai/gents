@@ -180,7 +180,7 @@ impl App {
     }
 
     /// The session an item was asked in, as the session list opens it, and the subagent that
-    /// asked it beside: the item the keys answer, else the shown one.
+    /// asked it beside: the item the keys answer, else the shown one, which stays shown.
     pub(super) fn open_item_session(&mut self) {
         let listed = self.listed_entry().or_else(|| self.keyed_entry());
         let Some(entry) = listed.or_else(|| self.shown_entry()) else {
@@ -192,6 +192,8 @@ impl App {
             return;
         };
         let asker = self.agent_name(&entry.agent);
+        let kept = (self.shown_item.as_ref() == Some(&entry.prompt.item))
+            .then(|| entry.prompt.item.clone());
         let listed = self
             .sessions
             .iter()
@@ -200,6 +202,10 @@ impl App {
             (Some(session.tab.clone()), session.agent.clone())
         });
         self.open_tab_on(opens.root, name, agent);
+        if kept.is_some() {
+            self.shown_item = kept;
+            self.follow_panel(false);
+        }
         if let Some(child) = opens.child {
             self.open_subagent(child, asker);
         }
@@ -448,6 +454,7 @@ mod tests {
                     choice_row("skip"),
                 ],
                 selected: 0,
+                scroll: 0,
             }
         );
         let unknown = MailboxEntry {
@@ -542,6 +549,18 @@ mod tests {
         let s = screen(&app);
         assert!(find(&s, "i1 title  Engineer").is_some() && find(&s, "› 1 ok").is_some());
         assert!(find(&s, "line 0").is_some() && find(&s, "line 59").is_none());
+        let (cut, column) = find(&s, "more lines").expect("where the body is cut");
+        let (_, dots) = find(&s[usize::from(cut)..], "… ").expect("the marker");
+        assert_eq!(buffer(&app)[(dots, cut)].fg, theme::SUBTLE);
+        assert!(dots < column);
+        press(&mut app, &"pgdn ".repeat(10));
+        let s = screen(&app);
+        assert!(find(&s, "line 59").is_some(), "the body's end: {s:#?}");
+        assert!(find(&s, "i1 title  Engineer").is_some() && find(&s, "› 1 ok").is_some());
+        assert_eq!(find(&s, "more lines"), None);
+        press(&mut app, &"pgup ".repeat(10));
+        assert!(find(&screen(&app), "line 0").is_some());
+        let s = screen(&app);
         let (choice, _) = find(&s, "› 1 ok").expect("the choice");
         let (message, _) = find(&s, "> ").expect("the box");
         assert!(choice < message, "the box stays under the panel");
@@ -561,13 +580,29 @@ mod tests {
     }
 
     #[test]
-    fn another_tab_keeps_the_item() {
-        let (mut app, _) = with_mailbox(Vim, (132, 36), vec![entry("i1", "ask")]);
-        jump_to_mailbox(&mut app);
-        press(&mut app, "enter");
+    fn the_item_closes_when_the_session_changes_but_for_its_own() {
+        let (mut app, _) = shown(Vim, vec![entry("i1", "ask")]);
         let other = app.push_tab(Tab::new_session());
+        app.tabs[other].session = Some("s2".to_string());
+        app.apply(Update::Prompts {
+            session: "s2".to_string(),
+            prompts: vec![entry("g1", "gate").prompt],
+        });
         app.activate_tab(other);
-        assert!(find(&screen(&app), "i1 title  Engineer").is_some());
+        assert_eq!(app.shown_item, None);
+        assert!(
+            find(&screen(&app), "g1 title").is_some(),
+            "its own approval"
+        );
+
+        let (mut app, _) = shown(Vim, vec![entry("i1", "ask")]);
+        app.open_session(session_row("pack registry"));
+        assert_eq!(app.shown_item, None, "a session opened from the list");
+
+        let (mut app, _) = shown(Vim, vec![entry("i1", "ask")]);
+        press(&mut app, "o");
+        assert_eq!(app.shown_item.as_deref(), Some("i1"), "o opens its own");
+        assert_eq!(app.focus, Pane::Panel);
     }
 
     /// `with_mailbox` with the first entry shown and nothing sent yet.
@@ -611,7 +646,7 @@ mod tests {
             }]
         };
         for set in [Regular, Vim, Emacs] {
-            for keys in ["1", "enter", "d"] {
+            for keys in ["1", "enter"] {
                 let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
                 press(&mut app, keys);
                 assert_eq!(sent(&intended), dismissed(), "{set:?} {keys}");
@@ -634,13 +669,6 @@ mod tests {
             assert_eq!(app.take_clipboard().as_deref(), Some("key:1"), "{set:?}");
             assert!(sent(&intended).is_empty());
         }
-        let (mut app, intended) = shown(Vim, vec![choice()]);
-        press(&mut app, "d");
-        assert_eq!(
-            app.notice.as_deref(),
-            Some("this question needs an answer; it cannot be dismissed")
-        );
-        assert!(sent(&intended).is_empty());
     }
 
     #[test]
@@ -818,6 +846,23 @@ mod tests {
             press(&mut app, "enter");
             assert_eq!(sent(&intended), [reply("ship it")], "{set:?} {start}");
             assert_eq!(app.tabs[0].answering, None, "{set:?}: sending ends it");
+        }
+    }
+
+    #[test]
+    fn digits_type_into_an_answer_in_words() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = shown(set, vec![asking("q1")]);
+            let s = screen(&app);
+            let status = &s[s.len() - 2];
+            assert!(
+                status.contains("  type your answer   "),
+                "{set:?}: {status}"
+            );
+            assert!(!status.contains("1 type"), "{set:?}: {status}");
+            type_text(&mut app, "25 minutes");
+            assert_eq!(app.tabs[0].input.text(), "25 minutes", "{set:?}");
+            assert!(sent(&intended).is_empty(), "{set:?}");
         }
     }
 
@@ -1087,8 +1132,8 @@ mod tests {
     }
 
     #[test]
-    fn d_from_the_item_view_dismisses_the_item_not_the_gate() {
-        for set in [Regular, Emacs] {
+    fn d_on_an_item_dismisses_neither_it_nor_the_gate() {
+        for set in [Regular, Vim, Emacs] {
             let (mut app, intended) = with_mailbox(set, (132, 36), vec![entry("a1", "finished")]);
             app.tabs[0].session = Some("s1".to_string());
             app.apply(Update::Prompts {
@@ -1099,13 +1144,8 @@ mod tests {
             press(&mut app, "enter");
             assert_eq!(app.shown_item.as_deref(), Some("a1"), "{set:?}");
             press(&mut app, "d");
-            assert_eq!(
-                sent(&intended),
-                [Intent::Dismiss {
-                    item: "a1".to_string()
-                }],
-                "{set:?}: the notice, not the tab's gate"
-            );
+            assert!(sent(&intended).is_empty(), "{set:?}");
+            assert_eq!(find(&screen(&app), "d dismiss"), None, "{set:?}");
         }
     }
 

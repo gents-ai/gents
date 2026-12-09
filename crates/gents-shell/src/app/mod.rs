@@ -1090,9 +1090,6 @@ impl App {
         match action {
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
             Action::Insert(c @ ('[' | ']')) if self.item_has_keys() => self.step_item(c == ']'),
-            Action::Insert(c @ '1'..='9') if self.choices_have_keys() => {
-                self.choose(c as usize - '0' as usize);
-            }
             Action::Insert('o') | Action::OpenSession if self.listed_entry().is_some() => {
                 self.open_item_session();
             }
@@ -1160,11 +1157,8 @@ impl App {
             Action::OpenSearch => self.open_search(),
             Action::SearchNext if self.search.is_some() => self.step_match(true),
             Action::SearchPrev if self.search.is_some() => self.step_match(false),
-            Action::Choose(n) => self.choose(usize::from(n)),
-            Action::SecondAct
-                if (self.item_has_keys() || self.focus == Pane::Sidebar)
-                    && self.shown_prompt().is_some() =>
-            {
+            Action::Choose(n) if self.choices_have_keys() => self.choose(usize::from(n)),
+            Action::SecondAct if self.focus == Pane::Sidebar && self.shown_prompt().is_some() => {
                 self.dismiss();
             }
             Action::OpenSession if self.item_has_keys() => self.open_item_session(),
@@ -1176,12 +1170,11 @@ impl App {
                 if self.ctx() == KeyCtx::Panel && self.keymap.set() != KeySet::Vim => {}
             Action::ToggleSessions | Action::Bracket(false) => self.toggle_sessions(),
             Action::ToggleSidebar | Action::Bracket(true) => self.toggle_sidebar(),
-            Action::PageUp if matches!(self.focus, Pane::Agent | Pane::Panel) => {
-                self.scroll_agent(true, By::Page);
+            Action::PageUp | Action::PageDown if self.focus == Pane::Panel => {
+                self.scroll_panel(action == Action::PageUp);
             }
-            Action::PageDown if matches!(self.focus, Pane::Agent | Pane::Panel) => {
-                self.scroll_agent(false, By::Page);
-            }
+            Action::PageUp if self.focus == Pane::Agent => self.scroll_agent(true, By::Page),
+            Action::PageDown if self.focus == Pane::Agent => self.scroll_agent(false, By::Page),
             Action::PageUp if self.focus == Pane::Sidebar => self.scroll_subagent(true, By::Page),
             Action::PageDown if self.focus == Pane::Sidebar => {
                 self.scroll_subagent(false, By::Page);
@@ -1344,6 +1337,7 @@ impl App {
                     if self.subagent.is_some() {
                         self.set_view(View::Diff);
                     }
+                    self.shown_item = None;
                     self.activate_tab(self.active);
                 }
             }
@@ -1732,10 +1726,12 @@ impl App {
         }
     }
 
-    /// A subagent shows only beside the tab it was opened from.
+    /// A subagent shows only beside the tab it was opened from, and an opened mailbox item over
+    /// the session it was opened on.
     pub fn activate_tab(&mut self, index: usize) {
         if index != self.active {
             self.diff = None;
+            self.shown_item = None;
         }
         self.active = index;
         let left = self.subagent.as_ref().map(|shown| shown.id);
@@ -1819,6 +1815,7 @@ impl App {
         if self.says_lost() {
             return;
         }
+        self.shown_item = None;
         let current = &self.tabs[self.active];
         let untouched = current.session.is_none()
             && !current.starting
@@ -2039,6 +2036,27 @@ impl App {
         let lines = self.conversation_rows(area.width).len();
         let tab = &mut self.tabs[self.active];
         tab.scroll = scrolled(tab.scroll, up, by, lines, area.height);
+    }
+
+    /// The panel's body a page, less the row that says how much more is cut.
+    fn scroll_panel(&mut self, up: bool) {
+        let Some(pane) = self.panes().map(|panes| panes.agent) else {
+            return;
+        };
+        let Some((panel, area)) = self.panel_area(pane) else {
+            return;
+        };
+        let Some(item) = self.answered().map(|prompt| prompt.item.clone()) else {
+            return;
+        };
+        let (room, hidden) = panel::body_fit(area, &panel);
+        let page = room.saturating_sub(1).max(1);
+        let picks = self.picks_for(&item);
+        let scroll = picks.scroll.min(hidden);
+        picks.scroll = match up {
+            true => scroll.saturating_sub(page),
+            false => (scroll + page).min(hidden),
+        };
     }
 
     /// The sidebar's subagent, as `scroll_agent` scrolls the tab.
