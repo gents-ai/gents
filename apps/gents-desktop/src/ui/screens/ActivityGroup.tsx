@@ -337,7 +337,11 @@ export function ActivityGroup({
             />
           </span>
           <span className="flex min-w-0 items-center gap-1.5">
-            {live && <Spinner className="size-3.5 shrink-0 motion-reduce:hidden" />}
+            {/* the kit's spinner stops only when the system asks for less
+                motion, so it is hidden only then, not as it still moves */}
+            {live && (
+              <Spinner className="size-3.5 shrink-0 [@media(prefers-reduced-motion:reduce)]:hidden" />
+            )}
             {took === null ? (
               <span className="min-w-0 truncate">
                 {live ?? groupLabel(entry.members)}

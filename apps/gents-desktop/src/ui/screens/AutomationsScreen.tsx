@@ -29,6 +29,7 @@ import { cn } from "@gents/ui/lib/utils";
 import { href, navigate } from "@/lib/router";
 import { SEARCH_FIELD } from "@/lib/textAssist";
 import { browserStorage } from "@/lib/storage";
+import { reducedMotion } from "@/motion";
 import { useSelectedNode } from "@/hooks/useClient";
 import { pageConnection } from "@/lib/nodeConnection";
 import { Hint } from "./Hint";
@@ -444,7 +445,10 @@ function TemplateRow({
     return () => observer.disconnect();
   }, []);
   const step = (direction: 1 | -1) =>
-    strip.current?.scrollBy({ left: direction * 2 * CARD, behavior: "smooth" });
+    strip.current?.scrollBy({
+      left: direction * 2 * CARD,
+      behavior: reducedMotion() ? "auto" : "smooth",
+    });
   return (
     <section aria-label="Ideas" className="grid gap-3 rounded-2xl bg-raised/50 py-3">
       <div className="flex items-center gap-1 pr-2 pl-4">

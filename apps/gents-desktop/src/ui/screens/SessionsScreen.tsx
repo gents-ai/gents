@@ -47,6 +47,7 @@ import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { href } from "@/lib/router";
+import { reducedMotion } from "@/motion";
 import { useListWindow } from "@source-inc/gents-desktop-ui";
 import { Age } from "./time";
 import { defaultScope, sessionsInScope, type Scope } from "@/lib/scope";
@@ -509,9 +510,10 @@ function SessionList({
       const found = rows.find((row) => takeReveal(row.session.sessionId));
       if (!found) return;
       const id = found.session.sessionId;
-      list
-        ?.querySelector(`[data-testid="session-${CSS.escape(id)}"]`)
-        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+      list?.querySelector(`[data-testid="session-${CSS.escape(id)}"]`)?.scrollIntoView({
+        block: "center",
+        behavior: reducedMotion() ? "auto" : "smooth",
+      });
       setFlash(id);
     };
     reveal();

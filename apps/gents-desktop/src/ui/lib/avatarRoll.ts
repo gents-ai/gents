@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import { reducedMotion } from "@/motion";
 
 import { AVATARS, avatarSrc } from "./avatar";
 
@@ -137,10 +138,6 @@ export function preloadAvatars() {
       .catch(() => undefined);
   }
 }
-
-const reducedMotion = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export type Reel = { run: string[]; turn: number; landed?: boolean };
 

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useId, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
+import { reducedMotion } from "@/motion";
 
 type PartRef = (element: HTMLElement | null) => (() => void) | undefined;
 
@@ -74,11 +75,7 @@ export function useMorphCard(): Morph {
           updateCallbackDone?: Promise<unknown>;
         };
       };
-      if (
-        !doc.startViewTransition ||
-        matchMedia("(prefers-reduced-motion: reduce)").matches
-      )
-        return update();
+      if (!doc.startViewTransition || reducedMotion()) return update();
       const token = {};
       const each = (run: (element: HTMLElement, name: string) => void) => {
         for (const [key, elements] of parts.current)

@@ -1,0 +1,49 @@
+import { render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { applyReducedMotion, reducedMotion, resolveReducedMotion } from "@/motion";
+import { StreamText } from "@/screens/StreamText";
+
+function systemReduces(reduce: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: reduce && query === "(prefers-reduced-motion: reduce)",
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+afterEach(() => {
+  delete document.documentElement.dataset.reduceMotion;
+  vi.unstubAllGlobals();
+});
+
+describe("reduce motion", () => {
+  it("is on when chosen always or when the system asks, whichever the other is", () => {
+    expect(resolveReducedMotion("system", false)).toBe(false);
+    expect(resolveReducedMotion("system", true)).toBe(true);
+    expect(resolveReducedMotion("always", false)).toBe(true);
+    expect(resolveReducedMotion("always", true)).toBe(true);
+  });
+
+  it("marks the document while motion is reduced, and clears it once not", () => {
+    systemReduces(false);
+    applyReducedMotion("always");
+    expect(document.documentElement.dataset.reduceMotion).toBe("");
+    expect(reducedMotion()).toBe(true);
+    applyReducedMotion("system");
+    expect(document.documentElement.dataset.reduceMotion).toBeUndefined();
+    expect(reducedMotion()).toBe(false);
+    systemReduces(true);
+    applyReducedMotion("system");
+    expect(document.documentElement.dataset.reduceMotion).toBe("");
+  });
+
+  it("shows a streamed reply whole at once when chosen while the system does not ask", () => {
+    systemReduces(false);
+    applyReducedMotion("always");
+    const text = "The reply is shown whole, with no typing out.";
+    const { container } = render(<StreamText text={text} revealKey="reply-reduced" />);
+    expect(container.textContent).toBe(text);
+  });
+});

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "./Markdown";
+import { reducedMotion } from "@/motion";
 import {
   closeOpenFence,
   initialReveal,
@@ -7,14 +8,6 @@ import {
   stepReveal,
   type RevealState,
 } from "./stream-reveal";
-
-function smoothingOn() {
-  try {
-    return !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return true;
-  }
-}
 
 /* how much of each streamed reply has been shown, so a reply drawn again
    (its session reopened, its row scrolled back into view) starts where the
@@ -43,7 +36,7 @@ export function StreamText({
   /** names the reply, so a fresh mount resumes from what was shown */
   revealKey?: string;
 }) {
-  const [enabled] = useState(smoothingOn);
+  const [enabled] = useState(() => !reducedMotion());
   const [initial] = useState(() =>
     initialReveal(
       enabled

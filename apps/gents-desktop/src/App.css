@@ -6,7 +6,28 @@
 @source "./**/*.{ts,tsx}";
 @source inline("max-h-[calc(100dvh-2rem)]");
 
+/* motion is reduced as the root's data-reduce-motion says: set by the
+   Reduce motion setting, or by the system's while the setting follows it */
+@custom-variant motion-reduce (&:where([data-reduce-motion] *));
+@custom-variant motion-safe (&:where(:root:not([data-reduce-motion]) *));
+
 @layer base {
+  /* Animations and transitions end at once, in 1ms rather than none so
+     their end events still fire, and scrolling jumps. Spinners and loading
+     pulses keep moving, so work under way does not look stuck. */
+  :root[data-reduce-motion],
+  :root[data-reduce-motion] :not(.animate-spin, .animate-pulse),
+  :root[data-reduce-motion] :not(.animate-spin, .animate-pulse)::before,
+  :root[data-reduce-motion] :not(.animate-spin, .animate-pulse)::after,
+  :root[data-reduce-motion]::view-transition-group(*),
+  :root[data-reduce-motion]::view-transition-old(*),
+  :root[data-reduce-motion]::view-transition-new(*) {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
