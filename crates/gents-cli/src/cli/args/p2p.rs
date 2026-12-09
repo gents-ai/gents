@@ -84,6 +84,9 @@ pub(crate) enum P2pNetworkCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum P2pEnrollmentCommand {
+    /// Certify the local voter and hybrid transport keys of a paired backup.
+    #[cfg(feature = "vera")]
+    CertifyValidator(CertifyValidatorArgs),
     /// Grant a device membership in the account's Vera transport group.
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
@@ -98,6 +101,16 @@ pub(crate) enum P2pEnrollmentCommand {
     Deny(P2pEnrollmentDecisionArgs),
     #[command(about = "Revoke the current authorization for a request")]
     Revoke(P2pEnrollmentDecisionArgs),
+}
+
+#[cfg(feature = "vera")]
+#[derive(clap::Args)]
+pub(crate) struct CertifyValidatorArgs {
+    /// Paired backup's Vera transport identity in hexadecimal.
+    pub(crate) device: String,
+    /// Active Vera home to open locally.
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
 }
 
 #[cfg(feature = "vera")]

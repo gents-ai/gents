@@ -1,6 +1,8 @@
 mod access;
 #[cfg(feature = "vera")]
 mod account_recovery;
+#[cfg(feature = "vera")]
+mod certify_validator;
 mod connect;
 pub(crate) mod enrollment_admin;
 mod network;
@@ -33,6 +35,8 @@ pub(crate) async fn dispatch(command: P2pCommand) -> Result<()> {
         #[cfg(feature = "vera")]
         P2pCommand::RecoverDevice(args) => account_recovery::recover_device(args).await,
         P2pCommand::Enrollment { command } => match command {
+            #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::CertifyValidator(args) => certify_validator::run(args).await,
             P2pEnrollmentCommand::AdmitDevice(args) => {
                 enrollment_admin::device_membership(args, true).await
             }

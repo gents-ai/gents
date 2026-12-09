@@ -184,6 +184,13 @@ impl HomeDesk {
         &self.home
     }
 
+    /// The account entitled to approve changes to this shared home.
+    pub fn shared_account(&self) -> Result<identity::Did> {
+        super::recorded_connection(&self.data)?
+            .and_then(|connection| connection.shared_account().cloned())
+            .ok_or(DocumentAcpError::NotShared)
+    }
+
     /// This device's transport key, as the home's state lists it.
     pub fn own_key(&self) -> String {
         embedded_vera::transport_key(&self.device)
