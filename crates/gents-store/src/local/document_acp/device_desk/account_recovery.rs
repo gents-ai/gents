@@ -317,6 +317,14 @@ mod tests {
         .await;
         assert_eq!(opened, plaintext);
 
+        let mut wrong_branch = published.fence.clone();
+        wrong_branch.block_hash[0] ^= 1;
+        assert!(matches!(
+            reader.open_post_after(namespace, &published.id, &device, version, &wrong_branch).await,
+            Err(BulletinKeyError::Bulletin(SealedBulletinError::DiscardedFence(revision)))
+                if revision == wrong_branch.revision
+        ));
+
         let withdrawal = publisher
             .set_reader_with_fence(namespace, device, None)
             .await?;
