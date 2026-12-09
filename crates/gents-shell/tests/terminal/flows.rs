@@ -43,7 +43,7 @@ fn clicks_reach_the_app() {
     };
     let s = Shell::start(&["--keys", "vim"], 36, 132);
     s.wait_for_all(&["sample data", LIST]);
-    click(&s, 6, 5);
+    click(&s, 4, 5);
     s.wait_for_all(&["Reviewer · auth", "Triage · inbox", "1 allow   esc dismiss"]);
     click(&s, 28, 40);
     s.wait_for_all(&[
