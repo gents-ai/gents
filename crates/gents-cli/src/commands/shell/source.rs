@@ -2131,7 +2131,7 @@ impl Source {
             return self.owe(stale);
         }
         self.chatting = true;
-        if stale.sessions {
+        if stale.sessions() {
             self.read_ended();
         }
         let subscribe = CHAT
@@ -2708,7 +2708,7 @@ impl Source {
                 // A resend makes no change when the runtime already holds its request, so only a
                 // reread tells whether its turn and request already ended.
                 if resent {
-                    self.reread_chat(stale("AgentRequest"));
+                    self.reread_chat(stale(&self.principal, "AgentRequest", None));
                 }
             }
             Err(error) => {

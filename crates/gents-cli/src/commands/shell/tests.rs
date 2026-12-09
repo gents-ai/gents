@@ -2440,7 +2440,7 @@ async fn an_opening_a_scope_read_overtook_shows_its_own_read() {
 
     let opened = Update::Opened {
         session: "s3".to_string(),
-        lines: vec![line("hello", Tone::You, "m0"), blank()],
+        lines: vec![you("hello", "m0", "t3"), blank()],
     };
     let told = shell.until(|update| is_opened(update, "s3")).await;
     assert_eq!(told.last(), Some(&opened));
@@ -2505,7 +2505,7 @@ async fn a_sent_turn_shows_its_lines_without_a_node_read() {
     fake.node.text(&request, 0, MessageRole::User, "hi").await;
     fake.chat_changed("AgentMessage");
     fake.chat_changed("AgentOutputSegment");
-    let said = item(&session, line("hi", Tone::You, "m0"));
+    let said = item(&session, you("hi", "m0", &request.request_id));
     assert_eq!(shell.until(is_item).await.last(), Some(&said));
 
     fake.node.flush(&request, 0, "Hel").await;
