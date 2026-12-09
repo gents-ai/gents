@@ -502,7 +502,7 @@ fn the_startup_hint_gives_way_to_a_grown_box() {
     let s = screen(&app);
     let (row, _) = find(&s, "> a").expect("the box's first line");
     let after = s[usize::from(row)].split_once("> a").expect("the line").1;
-    assert!(after.trim_start().starts_with('│'), "{after:?}");
+    assert!(after.trim().is_empty(), "{after:?}");
     assert_eq!(find(&s, "start typing"), None, "{s:#?}");
     assert!(find(&s, "g e n t s").is_some());
 }
@@ -721,8 +721,8 @@ fn long_and_wide_text_keeps_the_cursor_in_the_box() {
     assert_eq!(position.y, 19);
     assert!(position.x >= 6 && position.x < 66, "{position:?}");
     let buf = terminal.backend().buffer();
-    assert_eq!(buf[(2, 19)].symbol(), "│");
-    assert_eq!(buf[(67, 19)].symbol(), "│");
+    assert_eq!(buf[(2, 19)].symbol(), "▎");
+    assert_eq!((buf[(66, 19)].symbol(), buf[(67, 19)].symbol()), (" ", " "));
     press(&mut app, "bs");
     assert_eq!(app.tabs[0].input.text().chars().count(), 99);
 }
@@ -778,13 +778,16 @@ fn session_app() -> App {
 
 #[test]
 fn rows_sit_directly_above_the_message_box() {
-    let s = screen(&session_app());
+    let app = session_app();
+    let s = screen(&app);
     assert_eq!(find(&s, "◆ Reviewer · auth grouping"), Some((26, 31)));
     assert_eq!(find(&s, "◆ Researcher · registry login"), Some((27, 31)));
     assert_eq!(find(&s, "◇ Triage · inbox"), Some((28, 31)));
     assert_eq!(find(&s, "▸ change unit · cli ux"), Some((29, 31)));
     assert_eq!(find(&s, "reading crates/gents-cli"), Some((26, 62)));
-    assert_eq!(find(&s, "╭").map(|at| at.0), Some(30));
+    let buf = buffer(&app);
+    assert_ne!(buf[(28, 29)].bg, theme::FIELD);
+    assert_eq!(buf[(28, 30)].bg, theme::FIELD);
 }
 
 #[test]
@@ -2178,7 +2181,7 @@ fn slash_opens_only_as_the_first_character() {
         Some((18, 30))
     );
     assert!(find(&s, "/quit").is_some());
-    assert_eq!(find(&s, "╭"), Some((30, 28)));
+    assert_eq!(find(&s, "▎"), Some((30, 28)));
     let buf = buffer(&app);
     assert_eq!(buf[(29, 18)].symbol(), "›");
     assert_eq!(buf[(31, 18)].fg, theme::BRAND);

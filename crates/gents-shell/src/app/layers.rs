@@ -598,7 +598,7 @@ mod tests {
     use crate::app::{Mode, Pane};
     use crate::draw::theme;
     use crate::keys::KeySet::{Emacs, Regular, Vim};
-    use crate::layout::KEYS_FULL_W;
+    use crate::layout::{EDGE, KEYS_FULL_W};
     use crate::sample::{self, MENUS};
     use crate::source::{Doc, EditedChoice, FormRef, NodeAct, NodeRef, PackAct, Prefs, Update};
     use crate::testing::{
@@ -1697,9 +1697,9 @@ mod tests {
         }
         let s = screen(&app);
         assert!(find(&s, "Quit").is_some());
-        assert!(find(&s, "clears, then stops the turn").is_some());
+        assert!(shows_words(&s, "clears, then stops the turn"));
         assert_eq!(find(&s, "ctrl-w h/j/k/l"), None);
-        press(&mut app, "k k");
+        press(&mut app, "k k k k k k");
         assert!(find(&screen(&app), "Open or close the last run").is_some());
 
         let mut app = App::new(Emacs, 60, 16);
@@ -1732,8 +1732,8 @@ mod tests {
             (Emacs, "ctrl-x ?", "ctrl-n"),
         ];
         for (set, open, down) in sets {
-            let height = sample::key_rows(set).len() as u16 + 8;
-            let mut app = App::new(set, KEYS_FULL_W, height);
+            let height = sample::key_rows(set).len() as u16 + 9;
+            let mut app = App::new(set, KEYS_FULL_W + 2 * EDGE, height);
             press(&mut app, open);
             let last = "clears, then stops the turn";
             assert_eq!(find(&screen(&app), last), None);
@@ -1764,7 +1764,7 @@ mod tests {
             press(&mut app, "ctrl-n");
         }
         let s = screen(&app);
-        assert!(find(&s, "clears, then stops the turn").is_some());
+        assert!(shows_words(&s, "clears, then stops the turn"));
         assert!(find(&s, "ctrl-x ctrl-c").is_some());
     }
 
@@ -1901,7 +1901,7 @@ mod tests {
         press(&mut app, "esc ctrl-w ]");
         press(&mut app, "j j enter");
         assert_eq!(find(&screen(&app), "esc back to files"), None);
-        press(&mut app, "j j j j j");
+        press(&mut app, "j j j j j j");
         assert!(find(&screen(&app), "esc back to files").is_some());
     }
 

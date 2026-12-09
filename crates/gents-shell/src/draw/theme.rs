@@ -153,6 +153,11 @@ pub fn tone(tone: Tone) -> Style {
 /// A reply's styled span, over the row's own style.
 pub(crate) fn look(look: Look) -> Style {
     let style = Style::new().add_modifier(look.modifier);
+    let style = if look.heading {
+        style.fg(HEADING)
+    } else {
+        style
+    };
     if look.code {
         style.bg(INLINE_CODE)
     } else {

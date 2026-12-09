@@ -4,6 +4,8 @@ pub mod form;
 pub mod layers;
 pub mod list;
 pub mod logo;
+#[cfg(test)]
+mod rules;
 pub mod sessions;
 pub mod setup;
 pub mod sidebar;
@@ -11,7 +13,7 @@ pub mod status;
 pub mod theme;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::{Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
@@ -21,7 +23,7 @@ use crate::app::layers::LayerKind;
 use crate::app::search::{matches, Match, Search};
 use crate::app::{App, Pane};
 use crate::keys::{in_key_set, KeyCtx};
-use crate::layout::{inside, layout, titled_area, Right, Screen, MIN_H, MIN_W};
+use crate::layout::{inside, layout, titled_area, Right, Screen, MIN_H, MIN_W, PAD_X};
 use crate::sample::{SidebarRow, Tone};
 
 pub(crate) const FOCUS_BAR: &str = "▎";
@@ -45,17 +47,20 @@ pub fn paint(app: &App, frame: &mut Frame) {
         .render(area, buf);
         return;
     };
+    let searching = app.ctx() == KeyCtx::SearchLine;
+    let focused = |pane| app.focus == pane && !searching;
     if let Some(rect) = panes.sessions {
-        sessions::draw(app, rect, app.focus == Pane::Sessions, buf);
+        sessions::draw(app, rect, focused(Pane::Sessions), buf);
     }
-    agent::draw(app, panes.agent, panes.sessions.is_some(), buf);
+    let sessions_docked = panes.sessions.is_some();
+    agent::draw(app, panes.agent, focused(Pane::Agent), sessions_docked, buf);
     match panes.right {
         Right::None => {}
         Right::Rail(rect) => sidebar::draw_rail(app, rect, buf),
-        Right::Sidebar(rect) => sidebar::draw(app, rect, app.focus == Pane::Sidebar, buf),
+        Right::Sidebar(rect) => sidebar::draw(app, rect, focused(Pane::Sidebar), buf),
     }
     if let Some(search) = &app.search {
-        draw_search(app, search, buf);
+        draw_search(app, search, searching, buf);
     }
     layers::draw(app, panes.above_status(area.width), buf);
     status::draw(app, panes.status, buf);
@@ -93,20 +98,36 @@ fn search_miss(app: &App, search: &Search) -> &'static str {
     }
 }
 
-fn search_room(rows: Rect, miss: &str) -> u16 {
-    rows.width
+/// The search line under `rows`, barred where `pane` bars its focus: the conversation at its
+/// blocks' edge, a list in its rows' leading cell. Also the column its text starts on.
+fn search_line(pane: Pane, rows: Rect) -> (Rect, u16) {
+    let line = Rect {
+        y: rows.bottom() - 1,
+        height: 1,
+        ..rows
+    };
+    match pane {
+        Pane::Agent => (line.outer(Margin::new(PAD_X, 0)), rows.x),
+        Pane::Sessions | Pane::Sidebar => (line, rows.x + 1),
+    }
+}
+
+fn search_room(rows: Rect, x: u16, miss: &str) -> u16 {
+    rows.right()
+        .saturating_sub(x)
         .saturating_sub((SEARCH_PREFIX.len() + miss.len()) as u16)
 }
 
 fn search_cursor(app: &App, search: &Search, rows: Rect) -> Position {
-    let room = search_room(rows, search_miss(app, search));
+    let (line, x) = search_line(search.pane, rows);
+    let room = search_room(rows, x, search_miss(app, search));
     let (_, column) = search.query.view(room);
-    let x = rows.x + SEARCH_PREFIX.len() as u16 + column;
-    Position::new(x, rows.bottom() - 1)
+    Position::new(x + SEARCH_PREFIX.len() as u16 + column, line.y)
 }
 
-/// Over rows already drawn: the matches in view, then the line in the last row.
-fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
+/// Over rows already drawn: the matches in view, then the line in the last row, with the focus
+/// bar while it `has_keys`.
+fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
     let Some(rows) = app.pane_rows(search.pane) else {
         return;
     };
@@ -145,13 +166,15 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         }
     }
 
+    let (line, x) = search_line(search.pane, rows);
+    block(buf, line, theme::FIELD, has_keys);
     let miss = search_miss(app, search);
-    let (query, _) = search.query.view(search_room(rows, miss));
+    let (query, _) = search.query.view(search_room(rows, x, miss));
     buf.set_stringn(
-        rows.x,
-        rows.bottom() - 1,
+        x,
+        line.y,
         format!("{SEARCH_PREFIX}{query}{miss}"),
-        usize::from(rows.width),
+        usize::from(rows.right().saturating_sub(x)),
         theme::tone(Tone::Accent),
     );
 }
@@ -440,50 +463,14 @@ mod tests {
     fn every_layer_draws_at_phone_sizes() {
         use std::panic::{catch_unwind, AssertUnwindSafe};
         use LayerKind::*;
-        use MenuId::*;
-        let menus = [
-            Accounts,
-            Agents,
-            Tools,
-            Tasks,
-            Status,
-            NodeSettings,
-            AppSettings,
-            Workflows,
-            Skills,
-            Triggers,
-            Schedules,
-            EventSources,
-            RemoteTools,
-            AllowedFolders,
-            UxPlugins,
-            Packs,
-            Profiles,
-            Usage,
-            Nodes,
-            Sharing,
-            More,
-            Ask,
-            General,
-            KeySets,
-            Themes,
-            Developer,
-            Experimental,
-        ];
         let kinds = [Jump, Picker, Keys, Sessions, Sidebar, Setup, Form];
-        // Exhaustive, so a new layer kind or menu stops compiling until it joins the lists above.
+        // Exhaustive, so a new layer kind stops compiling until it joins the list above.
         let _listed = |kind: LayerKind| match kind {
-            Jump | Picker | Keys | Sessions | Sidebar | Setup | Form => {}
-            Menu(
-                Accounts | Agents | Tools | Tasks | Status | NodeSettings | AppSettings | Workflows
-                | Skills | Triggers | Schedules | EventSources | RemoteTools | AllowedFolders
-                | UxPlugins | Packs | Profiles | Usage | Nodes | Sharing | More | Ask | General
-                | KeySets | Themes | Developer | Experimental,
-            ) => {}
+            Jump | Picker | Keys | Sessions | Sidebar | Setup | Form | Menu(_) => {}
         };
         let mut failed = Vec::new();
         for (w, h) in (MIN_W..60).flat_map(|w| [(w, MIN_H), (w, 21)]) {
-            for kind in kinds.into_iter().chain(menus.map(Menu)) {
+            for kind in kinds.into_iter().chain(rules::MENUS.map(Menu)) {
                 let drawn = catch_unwind(AssertUnwindSafe(|| {
                     let mut app = with_sample_session(App::new(Regular, w, h));
                     app.push_layer(kind);

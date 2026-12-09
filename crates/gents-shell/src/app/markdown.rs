@@ -8,18 +8,21 @@ use ratatui::style::Modifier;
 pub(crate) struct Look {
     pub modifier: Modifier,
     pub code: bool,
+    pub heading: bool,
 }
 
 impl Look {
     const CODE: Look = Look {
         modifier: Modifier::empty(),
         code: true,
+        heading: false,
     };
 
     pub(crate) fn styled(modifier: Modifier) -> Look {
         Look {
             modifier,
             code: false,
+            heading: false,
         }
     }
 
@@ -27,6 +30,7 @@ impl Look {
         Look {
             modifier: self.modifier | other.modifier,
             code: self.code || other.code,
+            heading: self.heading || other.heading,
         }
     }
 }
@@ -250,6 +254,7 @@ mod tests {
         Look {
             modifier,
             code: false,
+            heading: false,
         }
     }
 
@@ -261,6 +266,7 @@ mod tests {
         Look {
             modifier: Modifier::empty(),
             code: true,
+            heading: false,
         }
     }
 

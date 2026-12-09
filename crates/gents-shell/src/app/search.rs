@@ -681,22 +681,25 @@ mod tests {
         }
     }
 
+    /// With the one focus bar while it has the keys.
     #[test]
     fn the_line_sits_where_each_pane_keeps_it() {
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc /");
-        type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((29, 30)));
-
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc ctrl-w h /");
-        type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((31, 2)));
-
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc ctrl-w l ctrl-w l /");
-        type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((34, 100)));
+        for (keys, at, bar) in [
+            ("esc /", (29, 30), 28),
+            ("esc ctrl-w h /", (31, 3), 2),
+            ("esc ctrl-w l ctrl-w l /", (34, 101), 100),
+        ] {
+            let mut app = with_right_pane(App::new(Vim, 132, 36));
+            press(&mut app, keys);
+            type_text(&mut app, "q");
+            assert_eq!(find(&screen(&app), "search: q"), Some(at), "{keys}");
+            let buf = buffer(&app);
+            let bars = buf.content().iter();
+            let bars = bars.filter(|cell| cell.symbol() == "▎" && cell.fg == theme::BRAND);
+            assert_eq!(bars.count(), 1, "{keys}");
+            assert_eq!(buf[(bar, at.0)].symbol(), "▎", "{keys}");
+            assert_eq!(buf[(bar, at.0)].bg, theme::FIELD, "{keys}");
+        }
     }
 
     #[test]

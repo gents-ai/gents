@@ -11,8 +11,9 @@ const MENU: &str = " MENU ";
 /// The sessions list's first row, shown only while the list is.
 const LIST: &str = "+ New session";
 
-/// The focus bar on the list's selected row, which is tinted across.
+/// The focus bar off the message box and on the list's selected row, which is tinted across.
 fn wait_sessions_focused(s: &Shell) {
+    s.wait_gone("▎ >");
     s.wait_until("Sessions focused", text_on_background("▎", FIELD));
     let text = s.text();
     let row = text.lines().position(|line| line.starts_with("  ▎"));
@@ -95,9 +96,9 @@ fn a_reply_selection_reaches_the_terminal_clipboard_and_can_be_pasted() {
     assert_restored(&e);
 }
 
-/// Each word on a row of the box of its own, under the box's left edge: a key that broke no
-/// line, or sent, leaves `> alphabravo` or `> bravo` instead.
-const BOX_LINES: [&str; 4] = ["> alpha ", "│   bravo ", "│   charlie ", "│   delta "];
+/// Each word on a row of the box of its own, beside the box's focus bar: a key that broke no
+/// line, or sent, leaves `> alphabravo` or `> bravo` instead, and no `▎   bravo` row.
+const BOX_LINES: [&str; 4] = ["> alpha", "▎   bravo", "▎   charlie", "▎   delta"];
 
 /// Regular is the default key set: `?` shows its help, word/line editing keys
 /// and line-break keys (shift-enter, alt-enter, ctrl-j) edit the box, enter

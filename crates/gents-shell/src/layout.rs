@@ -41,9 +41,9 @@ pub struct Panes {
 }
 
 impl Panes {
-    /// The screen `width` wide above the status row, where layers float.
+    /// Where layers float: above the status row, inside the screen's blank edges.
     pub fn above_status(&self, width: u16) -> Rect {
-        Rect::new(0, 0, width, self.status.y)
+        Rect::new(EDGE, 1, width - 2 * EDGE, self.status.y - 1)
     }
 }
 
@@ -230,14 +230,14 @@ fn keys_height() -> u16 {
 pub fn layer_rect(kind: LayerKind, area: Rect, depth: u16, on_top: bool, widest: u16) -> Rect {
     let (want_w, want_h) = size_of(kind, on_top);
     let want_w = want_w.max(widest.saturating_add(2 * PAD_X));
-    // Four rows short of the terminal, which is two more than `area`.
+    // Four rows short of the terminal, which is one more than `area`.
     let want_h = match kind {
-        LayerKind::Form => want_h.min(area.height.saturating_sub(2)),
+        LayerKind::Form => want_h.min(area.height.saturating_sub(1)),
         _ => want_h,
     };
     let (w, h) = (want_w.min(area.width), want_h.min(area.height));
-    let center_x = (area.width - w) / 2;
-    let center_y = ((area.height - h) / 2).min(5);
+    let center_x = area.x + (area.width - w) / 2;
+    let center_y = ((area.bottom() - h) / 2).min(5);
     let (x, y) = match kind {
         LayerKind::Sessions => (3, 2),
         LayerKind::Picker | LayerKind::Setup | LayerKind::Form => {
@@ -389,7 +389,7 @@ mod tests {
             layer_rect(accounts, area, 1, true, 0),
         );
         assert_eq!((under.x, under.y), (top.x + 4, top.y + 2));
-        let short = Rect::new(0, 0, 132, 23);
+        let short = Rect::new(EDGE, 1, 128, 22);
         assert_eq!(layer_rect(LayerKind::Form, short, 0, true, 0).height, 21);
         let small = Rect::new(0, 0, 60, 15);
         assert_eq!(layer_rect(LayerKind::Keys, small, 0, true, 0), small);

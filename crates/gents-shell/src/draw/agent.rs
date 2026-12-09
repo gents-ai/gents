@@ -2,16 +2,18 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
-use ratatui::widgets::{Block, BorderType, Clear, Widget};
+use ratatui::widgets::{Clear, Widget};
 
-use super::{draw_footer, draw_no_matches, draw_row, draw_rows, logo, theme, titled_block, Pick};
+use super::{
+    block, draw_footer, draw_no_matches, draw_row, draw_rows, logo, theme, titled_block, Pick,
+};
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
 use crate::app::transcript::{clip, Tab};
 use crate::app::{App, Mode, Pane};
 use crate::keys::KeySet;
-use crate::layout::{running_area, titled_area};
+use crate::layout::{running_area, titled_area, PAD_X};
 use crate::sample::{note, Opens, RunState, Running, SidebarRow, Tone, SUBAGENT_MARK};
 use crate::source::Context;
 
@@ -26,8 +28,7 @@ const SLASH_FOOTER: &str = " tab complete · enter run · esc close";
 const RUNNING_STATUS_X: u16 = 32;
 const RUNNING_HINT_MIN_W: u16 = 64;
 
-pub fn draw(app: &App, area: Rect, sessions_docked: bool, buf: &mut Buffer) {
-    let focused = app.focus == Pane::Agent;
+pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &mut Buffer) {
     header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
 
     let tab = &app.tabs[app.active];
@@ -151,14 +152,14 @@ pub(crate) fn chat(
         }
         if *tone == Tone::You {
             let left = edge.saturating_sub(2) as u16;
-            let block = Rect::new(area.x + left, y, area.width - left, 1);
+            let block = Rect::new(area.x + left, y, area.width - left + PAD_X, 1);
             buf.set_style(block, Style::new().bg(theme::FIELD));
         }
         if let Some((message, half)) =
             half_row(rows, at).filter(|(message, _)| on_screen.contains(message))
         {
             let left = edges[message].saturating_sub(2) as u16;
-            let cells = half.repeat(usize::from(area.width - left));
+            let cells = half.repeat(usize::from(area.width - left + PAD_X));
             let style = Style::new().fg(theme::FIELD).bg(theme::BG);
             buf.set_string(area.x + left, y, cells, style);
         }
@@ -287,17 +288,14 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
 
 fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let tab = &app.tabs[app.active];
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(if focused { theme::BRAND } else { theme::SUBTLE }))
-        .render(area, buf);
-    let y = area.y + 1;
+    let inside = block(buf, area, theme::FIELD, focused);
+    let y = inside.y;
     let label = theme::tone(Tone::Label);
-    buf.set_string(area.x + 2, y, "> ", theme::tone(Tone::Accent));
+    buf.set_string(inside.x, y, "> ", label);
     let room = text_room(area);
     let text_x = area.x + TEXT_X;
     if !tab.input.is_empty() {
-        let shown = tab.input.shown_in(usize::from(area.height - 2));
+        let shown = tab.input.shown_in(usize::from(inside.height));
         for (line, y) in tab.input.lines()[shown].iter().zip(y..) {
             let text = line.view(room).0.replace('\t', TAB);
             buf.set_stringn(text_x, y, &text, room as usize, theme::tone(Tone::Plain));
@@ -309,10 +307,10 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 }
             }
         }
-        let room = usize::from(area.width.saturating_sub(3));
-        if let Some(answering) = app.answering(room.saturating_sub(2)) {
+        let room = usize::from(inside.width);
+        if let Some(answering) = app.answering(room) {
             let style = theme::tone(Tone::Warn);
-            buf.set_stringn(area.x + 2, area.y, format!(" {answering} "), room, style);
+            buf.set_stringn(inside.x, area.y, answering, room, style);
         }
         return;
     }
@@ -327,7 +325,9 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         return;
     }
     if area.width > 40 {
-        buf.set_string(area.right() - 12, y, "enter send", label);
+        let x = inside.right() - "enter send".len() as u16;
+        buf.set_string(x, y, "enter", theme::tone(Tone::Plain));
+        buf.set_string(x + "enter ".len() as u16, y, "send", label);
     }
 }
 
@@ -757,13 +757,29 @@ mod tests {
     fn message_box_follows_pane_focus() {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         let buf = buffer(&app);
-        assert_eq!(buf[(28, 30)].symbol(), "╭");
-        assert_eq!(buf[(95, 32)].symbol(), "╯");
-        assert_eq!(buf[(28, 30)].fg, theme::BRAND);
+        for y in 30..33 {
+            assert_eq!(buf[(28, y)].symbol(), "▎", "row {y}");
+            assert_eq!(buf[(28, y)].fg, theme::BRAND, "row {y}");
+            assert_eq!(buf[(95, y)].bg, theme::FIELD, "row {y}");
+        }
 
         app.focus = crate::app::Pane::Sessions;
         let buf = buffer(&app);
-        assert_eq!(buf[(28, 30)].fg, theme::SUBTLE);
+        assert_eq!(buf[(28, 30)].symbol(), " ");
+        assert_eq!(buf[(28, 30)].bg, theme::FIELD);
+    }
+
+    #[test]
+    fn the_message_box_reads_as_its_placeholder_and_hint() {
+        let app = with_right_pane(App::new(Vim, 132, 36));
+        let (s, buf) = (screen(&app), buffer(&app));
+        assert_eq!(find(&s, "> Message Engineer"), Some((31, 30)));
+        assert_eq!(buf[(32, 31)].fg, theme::SUBTLE);
+        assert_eq!(find(&s, "enter send"), Some((31, 84)));
+        assert_eq!(
+            (buf[(84, 31)].fg, buf[(90, 31)].fg),
+            (theme::DEFAULT, theme::SUBTLE)
+        );
     }
 
     /// Tells tab 0, bound to `s1`, that its session used `used` of a 200k window.
@@ -917,6 +933,7 @@ mod tests {
         Look {
             modifier: Modifier::BOLD,
             code: false,
+            heading: false,
         }
     }
 
@@ -924,6 +941,15 @@ mod tests {
         Look {
             modifier: Modifier::empty(),
             code: true,
+            heading: false,
+        }
+    }
+
+    fn head() -> Look {
+        Look {
+            modifier: Modifier::BOLD | Modifier::UNDERLINED,
+            code: false,
+            heading: true,
         }
     }
 
@@ -979,33 +1005,38 @@ mod tests {
     #[test]
     fn a_reply_table_draws_as_columns() {
         let tab = tab_with(&[("| a | bb |\n|---|---|\n| c😀 | `d` |", Tone::Reply)]);
-        assert_eq!(rows_at(&tab, 80), ["a   │ bb", "────┼───", "c😀 │ d"]);
+        assert_eq!(rows_at(&tab, 80), ["a    bb", "c😀  d"]);
         let marks = tab.marked_rows(80).1;
         assert_eq!(
-            (&marks[0], &marks[2]),
-            (&vec![(0..1, bold()), (6..8, bold())], &vec![(6..7, code())])
+            marks,
+            [vec![(0..1, head()), (5..7, head())], vec![(5..6, code())]]
         );
         let around = tab_with(&[("intro\n\n| a |\n|---|\n| 1 |\n\nafter", Tone::Reply)]);
-        assert_eq!(
-            rows_at(&around, 80),
-            ["intro", "", "a", "─", "1", "", "after"]
-        );
+        assert_eq!(rows_at(&around, 80), ["intro", "", "a", "1", "", "after"]);
+    }
+
+    #[test]
+    fn a_table_head_draws_as_underlined_headings() {
+        let app = reply_app("| a | bb |\n|---|---|\n| c | d |");
+        let (row, column) = find(&screen(&app), "a  bb").expect("the head");
+        let cell = &buffer(&app)[(column, row)];
+        assert_eq!(cell.fg, theme::HEADING);
+        assert!(cell
+            .modifier
+            .contains(Modifier::BOLD | Modifier::UNDERLINED));
     }
 
     #[test]
     fn a_wide_table_wraps_its_cells_inside_their_columns() {
         let tab = tab_with(&[("| k | words |\n|---|---|\n| 1 | aaa bbb ccc |", Tone::Reply)]);
-        assert_eq!(
-            rows_at(&tab, 11),
-            ["k │ words", "──┼────────", "1 │ aaa bbb", "  │ ccc"]
-        );
+        assert_eq!(rows_at(&tab, 11), ["k  words", "1  aaa bbb", "   ccc"]);
         assert!(
             tab.row_joins(11).iter().all(|join| *join == "\n"),
             "a table copies as drawn"
         );
         assert!(
             !rows_at(&tab, 2).is_empty(),
-            "a pane narrower than the rules still lays out"
+            "a pane narrower than the gaps still lays out"
         );
     }
 
