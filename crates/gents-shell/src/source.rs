@@ -139,6 +139,10 @@ impl Intent {
             Self::Reply { text, .. } => {
                 return Some(Update::Notice(format!("Reply was not sent: {text}")));
             }
+            Self::Open { session, .. } => {
+                let message = "The session could not be opened.".to_string();
+                return Some(Update::OpenFailed { session, message });
+            }
             _ => return None,
         };
         Some(Update::DraftReturned { tab, draft })

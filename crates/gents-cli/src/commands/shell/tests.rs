@@ -5961,3 +5961,18 @@ async fn a_failed_transcript_read_on_open_names_the_session() {
         "{update:?}"
     );
 }
+
+#[tokio::test]
+async fn an_open_while_the_node_has_no_work_fails_its_session() {
+    let shell = open_shell_with(Err("no runtime recorded".to_string()), Launch::default());
+
+    open(&shell, "s1");
+
+    let told = shell
+        .until(|update| matches!(update, Update::OpenFailed { .. }))
+        .await;
+    assert!(
+        matches!(told.last(), Some(Update::OpenFailed { session, .. }) if session == "s1"),
+        "{told:?}"
+    );
+}

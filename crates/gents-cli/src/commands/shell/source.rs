@@ -2233,8 +2233,9 @@ impl Source {
     /// Reads the session afresh: its running turn, which is told first so the shell never
     /// draws its card, then its transcript, the turn's text so far and its subagents.
     async fn open(&mut self, session: String) {
-        let Ok(work) = self.work.clone() else {
-            return;
+        let work = match self.work.clone() {
+            Ok(work) => work,
+            Err(message) => return self.tell(Update::OpenFailed { session, message }),
         };
         let access = work.access();
         match load_node_snapshot_on(&access, &self.principal).await {

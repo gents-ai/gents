@@ -665,6 +665,7 @@ impl App {
                     tab.turn = None;
                     tab.following = false;
                     tab.since = None;
+                    tab.opening = None;
                     tab.starting = false;
                 }
                 let opens: Vec<_> = next

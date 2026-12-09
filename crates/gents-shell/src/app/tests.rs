@@ -4135,3 +4135,27 @@ fn a_failed_open_clears_the_loader_and_says_why() {
     assert_eq!(app.notice.as_deref(), Some("the transcript is unreadable"));
     assert_eq!(app.tick_every(), None);
 }
+
+#[test]
+fn a_tab_stashed_while_opening_comes_back_without_the_loader() {
+    let (studio, rack) = (node("studio", true), node("rack-7", false));
+    let (mut app, _intents) = connected();
+    app.apply(Update::Node(studio.clone()));
+    app.tabs[0].session = Some("s1".to_string());
+    app.tabs[0].opening = Some(Instant::now());
+    app.apply(Update::Node(rack));
+    app.apply(Update::Node(studio));
+    assert_eq!(app.tabs[0].opening, None);
+}
+
+#[test]
+fn an_open_nobody_can_serve_fails_its_session() {
+    let open = Intent::Open {
+        session: "s1".to_string(),
+        agent: "Engineer".to_string(),
+    };
+    assert!(matches!(
+        open.unsent_submission(),
+        Some(Update::OpenFailed { session, .. }) if session == "s1"
+    ));
+}
