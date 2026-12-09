@@ -151,6 +151,8 @@ import Proofs.Tools.PeerRegistryDiscovery.RootAdmission
 
 import Proofs.Conformance.InvalidToolProgress
 import Proofs.Conformance.RepeatedToolFailure
+import Proofs.Conformance.ToolDispatchPersistence
+import Proofs.Conformance.BackgroundAdmission
 import Proofs.Conformance.ToolTimeouts
 
 import Proofs.Conformance.LogicalOutputObligation

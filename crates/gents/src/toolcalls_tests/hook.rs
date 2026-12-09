@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use gents_inference::llm::message::{AssistantContent, Message, ToolCall, ToolFunction};
-use gents_inference::llm::{HookAction, ToolCallHookAction};
+use gents_inference::llm::{HookAction, ToolCallHookAction, ToolResultHookAction};
 use gents_store::identity::NodeIdentity;
 use serde_json::json;
 
@@ -15,6 +15,7 @@ use gents_toolcalls::call::hook::*;
 mod admission_trace;
 mod background_admission;
 mod background_budget;
+mod conflict_denial;
 
 mod delegated_finality_tests;
 

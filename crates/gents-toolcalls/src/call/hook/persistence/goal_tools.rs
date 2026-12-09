@@ -3,6 +3,7 @@
 //! write) and the Goals plugin answers the call. The composition root hands
 //! the plugin's answerer to the hook.
 
+use super::after_effect;
 use std::sync::Arc;
 
 use anyhow::anyhow;
@@ -134,7 +135,7 @@ impl DefraSessionHook {
                 output_obligation_gate: self.output_obligation_gate.as_deref(),
             })
             .await?;
-        match reply {
+        after_effect(match reply {
             GoalToolReply::Complete(result) => {
                 self.complete_control_tool_call(&mut lifecycle, GOAL_TOOL_NAME, result)
                     .await
@@ -143,6 +144,6 @@ impl DefraSessionHook {
                 self.fail_control_tool_call(&mut lifecycle, GOAL_TOOL_NAME, result, failure)
                     .await
             }
-        }
+        })
     }
 }

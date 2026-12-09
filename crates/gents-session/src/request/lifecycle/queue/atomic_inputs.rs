@@ -1,53 +1,26 @@
 use super::*;
 
-use rapidhash::RapidHashMap;
-use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::sync::Arc;
 
 use nuclei::sync::Mutex;
-
-type BackgroundCompletionGate = Mutex<()>;
 
 pub struct ToolNotificationPublication {
     pub tool_call_doc_id: String,
     pub presentation: Vec<gents_protocol::output::PresentationPart>,
 }
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct BackgroundCompletionGateKey {
-    session_id: String,
-    node_did: String,
-    queue_key: String,
-}
-
-#[derive(Default)]
-struct BackgroundCompletionGates(
-    StdMutex<RapidHashMap<BackgroundCompletionGateKey, Weak<BackgroundCompletionGate>>>,
-);
+struct BackgroundCompletionGates;
 
 pub fn background_completion_gate(
     node: &Arc<EmbeddedNode>,
     session_id: &str,
     node_did: &str,
     queue_key: &str,
-) -> Arc<BackgroundCompletionGate> {
-    let key = BackgroundCompletionGateKey {
-        session_id: session_id.to_string(),
-        node_did: node_did.to_string(),
-        queue_key: queue_key.to_string(),
-    };
-    let gates = gents_store::node_extension::attached_or_default::<BackgroundCompletionGates>(node);
-    let mut gates = gates
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(gate) = gates.get(&key).and_then(Weak::upgrade) {
-        return gate;
-    }
-
-    gates.retain(|_, gate| gate.strong_count() > 0);
-    let gate = Arc::new(Mutex::new(()));
-    gates.insert(key, Arc::downgrade(&gate));
-    gate
+) -> Arc<Mutex<()>> {
+    gents_store::node_extension::keyed_gate::<BackgroundCompletionGates>(
+        node,
+        &format!("{session_id}\0{node_did}\0{queue_key}"),
+    )
 }
 
 /// The notification a finished background tool publishes into its parent's

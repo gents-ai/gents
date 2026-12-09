@@ -1,5 +1,5 @@
 use rapidhash::RapidHashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use gents_inference::llm::message::{
@@ -211,10 +211,7 @@ async fn goal_tool_interception_defaults_deny_and_create_depends_on_base_capabil
 use gents_store::test_support::first_content;
 
 fn hook_counters_for_test() -> HookCounters {
-    HookCounters {
-        failures: AtomicU64::new(0),
-        successes: AtomicU64::new(0),
-    }
+    HookCounters::default()
 }
 
 #[nuclei::test]

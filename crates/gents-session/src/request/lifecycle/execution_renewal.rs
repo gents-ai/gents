@@ -263,15 +263,8 @@ fn renewal_recheck_time(fixture_now: Option<DateTime<Utc>>) -> DateTime<Utc> {
     fixture_now.unwrap_or_else(Utc::now)
 }
 
-/// One due poll. Every admission and background dispatch start writes the
-/// request document, and DefraDB aborts a renewal when any write of that
-/// document commits first, so a burst of sibling admissions can exhaust a
-/// poll's attempts. After the poll that renewed it a lease period has one
-/// due poll with margin (the next lands at the deadline), so an exhausted
-/// poll is re-driven at once rather than at the next poll. Each re-drive
-/// rereads the request and ends as `Lost` once the lease is no longer live,
-/// so it never outlasts the lease (`tla/BackgroundAdmissionContention`,
-/// `RedriveLostPoll`).
+/// One due poll. Other writes of the request row can abort every attempt, so an exhausted
+/// poll is re-driven at once while the lease is live (`tla/BackgroundAdmissionContention`).
 #[cfg(any(test, feature = "test-fixtures"))]
 async fn renew_once_with_time(
     node: &std::sync::Arc<EmbeddedNode>,

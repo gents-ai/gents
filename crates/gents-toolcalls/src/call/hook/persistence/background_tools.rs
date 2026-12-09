@@ -261,7 +261,11 @@ impl DefraSessionHook {
             execution_tool_doc_id.clone(),
             cancellation_token.clone(),
         )?;
-        lifecycle.start_running().await?;
+        if let Err(error) = lifecycle.start_running().await {
+            return Err(parent_lifecycle
+                .release_child(&execution_tool_doc_id, error)
+                .await);
+        }
 
         let composes = parent_lifecycle.spawns_composing_invocation();
         let selected_tools = self.selected_loop_tools.lock().await.clone();

@@ -1,0 +1,4 @@
+---- MODULE MCBackgroundAdmissionContentionConcurrentRefused ----
+EXTENDS BackgroundAdmissionContention
+
+====

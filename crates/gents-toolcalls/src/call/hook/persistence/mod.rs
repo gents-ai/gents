@@ -18,16 +18,22 @@ use super::DefraSessionHook;
 
 mod background_control;
 mod background_tools;
+mod conflict_denial;
 mod foreground_handoff;
 pub mod goal_tools;
 pub mod helpers;
 mod prompt_hook;
 pub mod session_message;
 
+pub use conflict_denial::RefusedCall;
+pub use conflict_denial::{
+    after_effect, persistence_stage, refusals_exhausted, tool_persistence_action, AfterEffect,
+    ToolPersistenceAction, ToolPersistenceStage,
+};
 pub(crate) use helpers::count_live_backgrounded_rows_in;
 pub(crate) use helpers::BackgroundSlotRefusal;
 use helpers::*;
-pub use helpers::{reserve_background_slot_in_txn, BackgroundSlot};
+pub use helpers::{admission_gate, reserve_background_slot_in_txn, AdmissionGuard, BackgroundSlot};
 pub use prompt_hook::HookOwnedTool;
 
 impl DefraSessionHook {

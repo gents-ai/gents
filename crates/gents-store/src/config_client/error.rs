@@ -770,6 +770,14 @@ impl ConfigClientError {
         }
     }
 
+    /// The store's account of the race a conflict lost, for diagnostics.
+    pub fn conflict_detail(&self) -> Option<&str> {
+        match self.access() {
+            Self::TransactionConflict(conflict) => conflict.detail.as_deref(),
+            _ => None,
+        }
+    }
+
     /// Marks a conflict as met at a commit the store did not confirm aborted.
     pub(super) fn mark_unconfirmed_commit(&mut self) {
         match self {
@@ -968,6 +976,8 @@ impl ConfigClientError {
 pub struct TransactionConflict {
     pub(super) origin: ConflictSource,
     pub(super) repeatable: bool,
+    /// The store's account of the lost race, when it gave one; it names no key.
+    pub(super) detail: Option<String>,
 }
 
 /// External premise: DefraDB can wrap a policy refusal in the document

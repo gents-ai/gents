@@ -1,5 +1,5 @@
 ---- MODULE BackgroundAdmissionContention ----
-\* lean: TransactionReplay.disposition
+\* lean: TransactionReplay.disposition, ToolDispatch.persistenceFailureAction
 \* crates: gents-toolcalls, gents-session, gents-store
 \* traces: violates
 \* Concurrent writers of one request's `AgentRequest` row and session
@@ -12,8 +12,8 @@
 \*      then moves its own tool row from pending to running;
 \*   2. admission (`tool_call.admit_spawned_background`): reads the request's
 \*      background `AgentToolCall` rows to count live ones, reads the request
-\*      fence (lease deadline included) and the `AgentSession`, bumps
-\*      `AgentRequest.background_admission_sequence`, then creates the child;
+\*      fence (lease deadline included) and the `AgentSession`, then creates the
+\*      child, holding the request's in-process admission gate throughout;
 \*      a full budget refuses before writing;
 \*   3. receipt publication (`tool_call.complete_delivery`, or
 \*      `tool_call.fail_raw_with_presentation` for a refusal): rereads the
@@ -37,18 +37,17 @@
 \* session-scoped documents every call reads and writes (the request's
 \* `AgentToolCall` rows, the `AgentMessage` sequence index entry and the
 \* `AgentSession` document). Writers of one document conflict whichever of
-\* its fields they change: an admission bump of
-\* `background_admission_sequence` aborts an open renewal of
-\* `execution_lease_expires_at`, and a renewal aborts an open admission
-\* (`request_row_writers` tests). The receipt's observation refresh reads the
+\* its fields they change: a renewal of `execution_lease_expires_at` aborts
+\* an open admission that read the request. The receipt's observation refresh reads the
 \* request row too, and is modeled as conflicting with it.
 \*
 \* DefraDB transactions are optimistic: a commit aborts when a key it read or
 \* wrote changed after its snapshot. A predicate read does not see a sibling's
-\* newly created row, which is why admission bumps the sequence. Every attempt
-\* budget is bounded; exhausting it fails a call ("tool call persistence
-\* failed: DefraDB transaction conflict") with no owner to re-drive it, and
-\* ends a renewal poll, which only the renewal task can re-drive.
+\* newly created row, which is why the runtime runs one admission of a request
+\* at a time (`AdmissionGate`; Lean `Background.admitSerially`). Every attempt
+\* budget is bounded. Exhausting it ends a renewal poll, which only the renewal task
+\* can re-drive, and either loses the call or, with `RefuseConflicts`, refuses it alone
+\* (Lean `ToolDispatch.persistenceFailureAction`) so the turn goes on.
 \*
 \* `SequentialAdmission` selects the owned loop's order: it dispatches a
 \* non-read call such as `spawn_process` alone, and a read batch
@@ -64,7 +63,7 @@
 \* call's transaction is retrying. FALSE lets renewals commit back to back.
 \* trace actors: Begin, Abort, CommitStart, CommitAdmission, CommitReceipt => open
 \* trace actors: ChildCompletes => child
-EXTENDS Naturals, FiniteSets, LeanDecision_TransactionReplay
+EXTENDS Naturals, FiniteSets, LeanDecision_TransactionReplay, LeanDecision_ToolDispatch
 
 CONSTANTS
   N,                    \* calls in one assistant turn, admitted in order 1..N
@@ -75,9 +74,11 @@ CONSTANTS
   Renewals,             \* renewal commits the turn may see
   RenewTicks,           \* polls of one lease period before it lapses
   SequentialAdmission,  \* the owned loop's per-call order
-  BumpSequence,         \* admission writes the request admission sequence
+  AdmissionGate,        \* the runtime runs one admission of a request at a time
   RedriveLostPoll,      \* the renewal re-drives an exhausted poll at once
-  RenewalSpaced         \* the renewal cadence premise
+  RenewalSpaced,        \* the renewal cadence premise
+  RefuseConflicts,      \* an exhausted conflict refuses the call, not the turn
+  ReqWrites             \* other writes of the request row during the turn (interrupt, completion enqueue)
 
 ASSUME /\ N \in Nat \ {0}
        /\ Max \in Nat \ {0}
@@ -87,16 +88,17 @@ ASSUME /\ N \in Nat \ {0}
        /\ Renewals \in Nat
        /\ RenewTicks \in Nat \ {0}
        /\ SequentialAdmission \in BOOLEAN
-       /\ BumpSequence \in BOOLEAN
+       /\ AdmissionGate \in BOOLEAN
        /\ RedriveLostPoll \in BOOLEAN
        /\ RenewalSpaced \in BOOLEAN
+       /\ RefuseConflicts \in BOOLEAN
+       /\ ReqWrites \in Nat
 
 Calls == 1..N
 Keys == {"req", "sess"}
 
 \* Read-and-write sets. A dispatch start reads the request fence. Admission
-\* reads the fence and the session and, when it bumps the sequence, writes the
-\* request. A receipt reads the request and writes the session. A renewal
+\* reads the fence and the session and writes no shared document. A receipt reads the request and writes the session. A renewal
 \* reads and writes the request only.
 StartKeys == {"req"}
 AdmitKeys == {"req", "sess"}
@@ -107,7 +109,7 @@ Active == {"start", "admit", "publish"}
 
 VARIABLES
   ver,      \* committed version of each key
-  phase,    \* "start" | "admit" | "publish" | "settled" | "lost"
+  phase,    \* "start" | "admit" | "publish" | "settled" | "refused" | "lost"
   open,     \* an attempt of the call's current transaction is in flight
   snap,     \* key versions the open attempt observed
   liveSnap, \* live background count the open admission attempt observed
@@ -123,11 +125,12 @@ VARIABLES
   rCommits, \* renewals committed
   rTicks,   \* polls left before the lease lapses
   rLost,    \* renewal polls whose attempts all aborted
-  lease     \* "live" | "lapsed"
+  lease,    \* "live" | "lapsed"
+  rw        \* request-row writes by other actors so far
 
 callVars == <<phase, open, snap, liveSnap, tries, refused, child, receipts>>
 renewVars == <<rOpen, rSnap, rTries, rCommits, rTicks, rLost, lease>>
-vars == <<ver, callVars, rseen, startConflicted, renewVars>>
+vars == <<ver, callVars, rseen, startConflicted, renewVars, rw>>
 
 Live == Cardinality({c \in Calls : child[c] = "running"})
 
@@ -152,7 +155,7 @@ InSeries(c) == phase[c] \in Active /\ tries[c] > 0
 
 TypeOK ==
   /\ ver \in [Keys -> Nat]
-  /\ phase \in [Calls -> Active \cup {"settled", "lost"}]
+  /\ phase \in [Calls -> Active \cup {"settled", "refused", "lost"}]
   /\ open \in [Calls -> BOOLEAN]
   /\ snap \in [Calls -> [Keys -> Nat]]
   /\ liveSnap \in [Calls -> Nat]
@@ -169,6 +172,7 @@ TypeOK ==
   /\ rTicks \in 0..RenewTicks
   /\ rLost \in Nat
   /\ lease \in {"live", "lapsed"}
+  /\ rw \in 0..ReqWrites
 
 Init ==
   /\ ver = [k \in Keys |-> 0]
@@ -189,40 +193,59 @@ Init ==
   /\ rTicks = RenewTicks
   /\ rLost = 0
   /\ lease = "live"
+  /\ rw = 0
 
 \* The owned loop starts call c only after every earlier call's
 \* `on_tool_call` returned its receipt.
 MayStart(c) ==
   \/ ~SequentialAdmission
-  \/ \A d \in Calls : d < c => phase[d] \in {"settled", "lost"}
+  \/ \A d \in Calls : d < c => phase[d] \in {"settled", "refused", "lost"}
+
+\* The in-process admission gate of one request is held from a call's first
+\* admission attempt until its admission commits or fails.
+GateFree(c) ==
+  \/ ~AdmissionGate
+  \/ phase[c] # "admit"
+  \/ \A d \in Calls : d # c => ~(phase[d] = "admit" /\ tries[d] > 0)
 
 \* A lapsed lease fails every fence, so no call begins after it.
 Begin(c) ==
   /\ phase[c] \in Active
   /\ ~open[c]
   /\ MayStart(c)
+  /\ GateFree(c)
   /\ lease = "live"
   /\ open' = [open EXCEPT ![c] = TRUE]
   /\ snap' = [snap EXCEPT ![c] = ver]
   /\ liveSnap' = [liveSnap EXCEPT ![c] = Live]
   /\ tries' = [tries EXCEPT ![c] = @ + 1]
   /\ UNCHANGED <<ver, phase, refused, child, receipts, rseen, startConflicted,
-                 renewVars>>
+                 renewVars, rw>>
 
 Conflicts(c) == \E k \in KeysOf(c) : ver[k] # snap[c][k]
 
+\* The last abort: Lean `ToolDispatch.persistenceFailureAction` refuses the call alone
+\* (the receipt follows the admitted child, so it is after the effect); without the
+\* refusal the turn ends and the call is lost.
+Exhausted(c) ==
+  IF RefuseConflicts
+     /\ persistenceFailureAction(IF phase[c] = "publish" THEN "after_effect" ELSE "before_effect",
+                                 "aborted_conflict") # "terminate"
+    THEN "refused"
+    ELSE "lost"
+
 \* A conflicting commit aborts. The attempt loop retries only while its
-\* budget lasts; the last abort fails the call with no owner to re-drive it.
+\* budget lasts; the last abort ends the call.
 Abort(c) ==
   /\ open[c]
   /\ Conflicts(c)
   /\ open' = [open EXCEPT ![c] = FALSE]
   /\ phase' = IF Replays(tries[c], BudgetOf(c))
                 THEN phase
-                ELSE [phase EXCEPT ![c] = "lost"]
+                ELSE [phase EXCEPT ![c] = Exhausted(c)]
   /\ startConflicted' = (startConflicted \/ phase[c] = "start")
   /\ UNCHANGED <<ver, snap, liveSnap, tries, refused, child, receipts, rseen,
-                 renewVars>>
+                 renewVars, rw>>
 
 Bump(keys) == [k \in Keys |-> IF k \in keys THEN ver[k] + 1 ELSE ver[k]]
 
@@ -240,7 +263,7 @@ CommitStart(c) ==
   /\ ~Conflicts(c)
   /\ Settle(c, "admit")
   /\ UNCHANGED <<ver, snap, liveSnap, refused, child, receipts,
-                 startConflicted, renewVars>>
+                 startConflicted, renewVars, rw>>
 
 \* A refusal returns before any write, so it commits nothing and moves to
 \* the refusal receipt.
@@ -251,11 +274,10 @@ CommitAdmission(c) ==
   /\ Settle(c, "publish")
   /\ IF liveSnap[c] < Max
        THEN /\ child' = [child EXCEPT ![c] = "running"]
-            /\ ver' = IF BumpSequence THEN Bump({"req"}) ELSE ver
-            /\ UNCHANGED refused
+            /\ UNCHANGED <<refused, ver>>
        ELSE /\ refused' = [refused EXCEPT ![c] = TRUE]
             /\ UNCHANGED <<child, ver>>
-  /\ UNCHANGED <<snap, liveSnap, receipts, startConflicted, renewVars>>
+  /\ UNCHANGED <<snap, liveSnap, receipts, startConflicted, renewVars, rw>>
 
 CommitReceipt(c) ==
   /\ open[c]
@@ -264,7 +286,7 @@ CommitReceipt(c) ==
   /\ Settle(c, "settled")
   /\ ver' = Bump({"sess"})
   /\ receipts' = [receipts EXCEPT ![c] = @ + 1]
-  /\ UNCHANGED <<snap, liveSnap, refused, child, startConflicted, renewVars>>
+  /\ UNCHANGED <<snap, liveSnap, refused, child, startConflicted, renewVars, rw>>
 
 \* A running child finishes and writes its row and the session observation.
 \* Background completion recovery re-drives its transaction, so it is modeled
@@ -276,7 +298,7 @@ ChildCompletes(c) ==
   /\ child' = [child EXCEPT ![c] = "done"]
   /\ ver' = Bump({"sess"})
   /\ UNCHANGED <<phase, open, snap, liveSnap, tries, refused, receipts, rseen,
-                 startConflicted, renewVars>>
+                 startConflicted, renewVars, rw>>
 
 \* A renewal poll that is due begins an attempt while the turn runs.
 RenewBegin ==
@@ -288,7 +310,7 @@ RenewBegin ==
   /\ rSnap' = ver
   /\ rTries' = rTries + 1
   /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rCommits, rTicks,
-                 rLost, lease>>
+                 rLost, lease, rw>>
 
 RenewConflicts == \E k \in RenewKeys : ver[k] # rSnap[k]
 
@@ -309,7 +331,7 @@ RenewAbort ==
                  THEN UNCHANGED <<rTicks, lease>>
                  ELSE /\ rTicks' = rTicks - 1
                       /\ lease' = IF rTicks = 1 THEN "lapsed" ELSE "live"
-  /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rSnap, rCommits>>
+  /\ UNCHANGED <<ver, callVars, rseen, startConflicted, rSnap, rCommits, rw>>
 
 \* Under the cadence premise a renewal does not commit twice within one
 \* call's attempt series.
@@ -326,9 +348,19 @@ RenewCommit ==
   /\ rTicks' = RenewTicks
   /\ ver' = Bump(RenewKeys)
   /\ rseen' = [c \in Calls |-> rseen[c] \/ InSeries(c)]
-  /\ UNCHANGED <<callVars, startConflicted, rSnap, rLost, lease>>
+  /\ UNCHANGED <<callVars, startConflicted, rSnap, rLost, lease, rw>>
+
+\* Another actor writes the request row (an interrupt, a completion enqueue) while a
+\* turn runs; any open fence on it aborts.
+ReqWrite ==
+  /\ rw < ReqWrites
+  /\ TurnLive
+  /\ rw' = rw + 1
+  /\ ver' = Bump({"req"})
+  /\ UNCHANGED <<callVars, rseen, startConflicted, renewVars>>
 
 Next ==
+  \/ ReqWrite
   \/ \E c \in Calls :
        \/ Begin(c)
        \/ Abort(c)
@@ -365,9 +397,7 @@ ReceiptOnce ==
     /\ receipts[c] <= 1
     /\ (receipts[c] = 1) <=> (phase[c] = "settled")
 
-\* No renewal poll loses all its attempts to a sibling writer. Production
-\* does not guarantee this: admission bumps write the request row, so a burst
-\* of them exhausts a poll.
+\* No renewal poll loses all its attempts to a sibling writer.
 RenewalNeverLost == rLost = 0
 
 \* The lease never lapses while the turn runs: the weaker guarantee

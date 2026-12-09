@@ -214,6 +214,37 @@ fn take_dead(table: &mut RapidHashMap<usize, Slots>) -> Vec<Slots> {
         .collect()
 }
 
+/// Per-key async mutexes of one node, one table per `Tag`.
+pub struct KeyedGates<Tag>(
+    Mutex<RapidHashMap<String, Weak<nuclei::sync::Mutex<()>>>>,
+    std::marker::PhantomData<fn() -> Tag>,
+);
+
+impl<Tag> Default for KeyedGates<Tag> {
+    fn default() -> Self {
+        Self(Mutex::new(RapidHashMap::new()), std::marker::PhantomData)
+    }
+}
+
+/// The mutex for `key` on this node; every caller of one key shares it while any holds it.
+pub fn keyed_gate<Tag>(node: &Arc<EmbeddedNode>, key: &str) -> Arc<nuclei::sync::Mutex<()>>
+where
+    Tag: 'static,
+{
+    let gates = attached_or_default::<KeyedGates<Tag>>(node);
+    let mut gates = gates
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(gate) = gates.get(key).and_then(Weak::upgrade) {
+        return gate;
+    }
+    gates.retain(|_, gate| gate.strong_count() > 0);
+    let gate = Arc::new(nuclei::sync::Mutex::new(()));
+    gates.insert(key.to_owned(), Arc::downgrade(&gate));
+    gate
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

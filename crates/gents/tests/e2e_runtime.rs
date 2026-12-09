@@ -7,6 +7,8 @@ mod background_admission_contention;
 mod client_submission_contention;
 #[path = "e2e_runtime/completion_retry_tape.rs"]
 mod completion_retry_tape;
+#[path = "e2e_runtime/concurrent_tool_call_storage.rs"]
+mod concurrent_tool_call_storage;
 #[path = "e2e_runtime/document_config_bootstrap.rs"]
 mod document_config_bootstrap;
 #[path = "e2e_runtime/effective_model_binding.rs"]

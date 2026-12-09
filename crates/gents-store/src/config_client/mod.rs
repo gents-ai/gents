@@ -140,6 +140,15 @@ where
     retry::classified_transaction_conflict(error).is_some()
 }
 
+/// The store's account of the race a conflict lost; it names the access and the winning
+/// write, never the collection or document.
+pub fn classified_conflict_detail<E>(error: &E) -> Option<&str>
+where
+    E: TransactionFailure + ?Sized,
+{
+    error.config_client_error()?.conflict_detail()
+}
+
 /// For a typed DefraDB transaction conflict that outlasted the transaction
 /// owner's attempts, whether a client may repeat the failed operation (Lean
 /// `TransactionReplay.clientMayRepeat`); `None` when `error` is no conflict.
