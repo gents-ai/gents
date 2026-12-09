@@ -315,5 +315,13 @@ pub async fn enroll_validator_transport(
     device_state::administer(hosted, &signed)
         .await
         .map_err(|error| error.error)?;
+    let evidence = hosted
+        .certified_device_transport_evidence(&context, 0)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
+    device
+        .install_transport_binding(context, evidence)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
     Ok(staged)
 }

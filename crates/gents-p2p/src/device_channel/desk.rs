@@ -51,6 +51,15 @@ pub trait Desk: Send + Sync {
             "hybrid transport enrollment is unavailable".into(),
         ))
     }
+    async fn install_transport_binding(
+        &self,
+        _context: DeviceTransportEnrollmentContext,
+        _evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> Result<(), ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid transport installation is unavailable".into(),
+        ))
+    }
     async fn approve_term(
         &self,
         sender: &str,
@@ -128,6 +137,16 @@ impl Desk for HomeDesk {
         retained: Option<[u8; 32]>,
     ) -> Result<StagedDeviceTransport, ApprovalError> {
         HomeDesk::stage_validator_transport(self, context, retained)
+            .await
+            .map_err(|error| ApprovalError::Refused(error.to_string()))
+    }
+
+    async fn install_transport_binding(
+        &self,
+        context: DeviceTransportEnrollmentContext,
+        evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> Result<(), ApprovalError> {
+        HomeDesk::install_validator_transport(self, context, evidence)
             .await
             .map_err(|error| ApprovalError::Refused(error.to_string()))
     }

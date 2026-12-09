@@ -36,14 +36,19 @@ pub enum Ask {
         context: DeviceTransportEnrollmentContext,
         retained: Option<[u8; 32]>,
     },
+    TransportBinding {
+        context: DeviceTransportEnrollmentContext,
+        evidence: Box<serde_json::Value>,
+    },
 }
 
 impl Ask {
     pub(super) fn kind(&self) -> AskKind {
         match self {
-            Self::Standing | Self::VoterEnrollment { .. } | Self::TransportEnrollment { .. } => {
-                AskKind::Standing
-            }
+            Self::Standing
+            | Self::VoterEnrollment { .. }
+            | Self::TransportEnrollment { .. }
+            | Self::TransportBinding { .. } => AskKind::Standing,
             Self::RefreshAddress { .. } => AskKind::RefreshAddress,
             Self::ApproveTerm { .. } => AskKind::ApproveTerm,
             Self::TakeOver { .. } => AskKind::TakeOver,
@@ -56,7 +61,9 @@ impl Ask {
     pub(super) fn names(&self, from: &str, to: &str) -> bool {
         match self {
             Self::Standing | Self::RefreshAddress { .. } | Self::VoterEnrollment { .. } => true,
-            Self::TransportEnrollment { context, .. } => hex::encode(context.device) == to,
+            Self::TransportEnrollment { context, .. } | Self::TransportBinding { context, .. } => {
+                hex::encode(context.device) == to
+            }
             Self::ApproveTerm { change } => {
                 let holder = hex::encode(change.holder.as_slice());
                 holder == from || holder == to
@@ -94,6 +101,7 @@ pub enum Answer {
         key_id: [u8; 32],
         proof: String,
     },
+    TransportInstalled,
     /// The device did not confirm that it took the home over and may already
     /// have switched; the sender must remain fenced and reconcile rather than
     /// resume.

@@ -827,6 +827,17 @@ pub trait DevicePeer: super::TermApprover {
         ))
     }
 
+    /// Deliver certified transport evidence for this peer to verify and persist.
+    async fn install_transport_binding(
+        &self,
+        _context: vera_embedded::DeviceTransportEnrollmentContext,
+        _evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> std::result::Result<(), ApprovalError> {
+        Err(ApprovalError::Refused(
+            "hybrid transport installation is unavailable".into(),
+        ))
+    }
+
     /// Have the device take the home over under `certificate`, which names
     /// it.
     async fn take_over(

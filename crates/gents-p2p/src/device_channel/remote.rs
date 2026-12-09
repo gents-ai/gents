@@ -205,6 +205,32 @@ impl DevicePeer for RemoteDevice {
         }
     }
 
+    async fn install_transport_binding(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> Result<(), ApprovalError> {
+        let evidence = Box::new(
+            serde_json::to_value(evidence)
+                .map_err(|error| ApprovalError::Unreached(Box::new(error)))?,
+        );
+        let answer = tokio::time::timeout(
+            RPC_TIMEOUT,
+            self.ask(Ask::TransportBinding { context, evidence }),
+        )
+        .await
+        .map_err(|error| ApprovalError::Unreached(Box::new(error)))?;
+        match answer {
+            Ok(Answer::TransportInstalled) => Ok(()),
+            Ok(_) => Err(ApprovalError::Unreached(Box::new(ChannelError::Unexpected))),
+            Err(ChannelError::Declined(reason)) => Err(ApprovalError::Refused(reason)),
+            Err(ChannelError::Refused(verdict)) => {
+                Err(ApprovalError::AnsweredRefused(format!("{verdict:?}")))
+            }
+            Err(error) => Err(ApprovalError::Unreached(Box::new(error))),
+        }
+    }
+
     async fn take_over(&self, certificate: &TermCertificate) -> Result<(), TakeOverError> {
         let answer = tokio::time::timeout(
             RPC_TIMEOUT,
