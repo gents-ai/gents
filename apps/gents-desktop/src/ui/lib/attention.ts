@@ -37,14 +37,19 @@ export const shownWithSession = (
       triageOf(item.kind) === "done",
   );
 
-/** Whether something in the fleet waits on the person, as this device has
-    seen and opened it (Lean `Attention.lit`). */
-export function attentionLit(fleet: Pick<FleetState, "sessions" | "mailboxOf">) {
+/** How many things in the fleet wait on the person, as this device has
+    seen and opened them (Lean `Attention.count`); the menu bar icon is
+    marked exactly while it is above zero. */
+export function attentionCount(fleet: Pick<FleetState, "sessions" | "mailboxOf">) {
   const opened = mailboxSeen.state();
-  return (
-    Object.values(fleet.sessions).some(sessionWaits) ||
-    Object.values(fleet.mailboxOf).some((items) =>
-      items.some((item) => itemWaits(item, opened)),
-    )
-  );
+  let count = Object.values(fleet.sessions).filter(sessionWaits).length;
+  for (const items of Object.values(fleet.mailboxOf))
+    count += items.filter((item) => itemWaits(item, opened)).length;
+  return count;
 }
+
+/** How many sessions in the fleet are working, archived ones aside. */
+export const workingCount = (fleet: Pick<FleetState, "sessions">) =>
+  Object.values(fleet.sessions).filter(
+    (s) => !s.archivedAt && stateOf(s.turnState) === "working",
+  ).length;

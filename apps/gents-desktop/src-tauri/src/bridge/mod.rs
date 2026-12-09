@@ -12,15 +12,12 @@ mod product_telemetry;
 #[cfg(target_os = "macos")]
 mod swipe;
 #[cfg(desktop)]
+mod tray;
+#[cfg(desktop)]
 mod window_close;
 #[cfg(target_os = "macos")]
 mod windows;
 
-#[cfg(desktop)]
-use gents_desktop_bridge::contract::{
-    MANAGED_SERVER_TRAY_RESTART_EVENT, MANAGED_SERVER_TRAY_START_EVENT,
-    MANAGED_SERVER_TRAY_STOP_EVENT, MANAGED_SERVER_UPDATED_EVENT,
-};
 #[cfg(all(feature = "native-e2e", debug_assertions))]
 use gents_desktop_bridge::tauri_commands::e2e::NativeE2eLaunch;
 #[cfg(any(
@@ -36,13 +33,7 @@ use gents_desktop_bridge::{
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(desktop)]
 use std::sync::Arc;
-#[cfg(desktop)]
-use tauri::menu::{Menu, MenuItem};
-#[cfg(desktop)]
-use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
-#[cfg(desktop)]
-use tauri::{Emitter, Listener};
 
 /// On a phone the default worker pool starts on the phone's settings before
 /// first use, returned for the app to hold; async I/O runs on `DESKTOP_EDGE`.
@@ -146,7 +137,7 @@ pub fn run() {
             {
                 links::setup(app)?;
                 plugin_window::setup(app);
-                setup_tray(app)?;
+                tray::setup(app)?;
                 #[cfg(target_os = "macos")]
                 windows::setup(app)?;
                 #[cfg(target_os = "macos")]
@@ -170,7 +161,7 @@ pub fn run() {
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
-        attention::desktop_set_attention,
+        tray::desktop_set_menu_bar_status,
         browser::browser_open,
         browser::browser_select,
         browser::browser_place,
@@ -417,6 +408,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_place_for_the_main_view_is_sent_as_its_path() {
+        assert_eq!(
+            serde_json::to_value(MainNavigation { path: "/packs" }).unwrap(),
+            serde_json::json!({ "path": "/packs" })
+        );
+    }
+
+    #[test]
     fn native_tabs_reserve_chrome_outside_the_webview() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
@@ -460,94 +459,6 @@ struct TrayRuntimeState {
 }
 
 #[cfg(desktop)]
-const TRAY_ID: &str = "gents-managed-server";
-
-#[cfg(target_os = "macos")]
-fn tray_icon(
-    _app: &tauri::App,
-) -> Result<tauri::image::Image<'static>, Box<dyn std::error::Error>> {
-    Ok(tauri::image::Image::from_bytes(attention::icon_for(false))?)
-}
-
-#[cfg(all(desktop, not(target_os = "macos")))]
-fn tray_icon<'a>(
-    app: &'a tauri::App,
-) -> Result<tauri::image::Image<'a>, Box<dyn std::error::Error>> {
-    Ok(app
-        .default_window_icon()
-        .cloned()
-        .ok_or("missing application icon")?)
-}
-
-#[cfg(desktop)]
-fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let show = MenuItem::with_id(app, "show", "Open Gents", true, None::<&str>)?;
-    let start = MenuItem::with_id(app, "start", "Start Node", true, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop", "Stop Node", true, None::<&str>)?;
-    let restart = MenuItem::with_id(app, "restart", "Restart Node", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Desktop", true, None::<&str>)?;
-    let menu = if cfg!(any(target_os = "macos", target_os = "linux")) {
-        Menu::with_items(app, &[&show, &start, &stop, &restart, &quit])?
-    } else {
-        Menu::with_items(app, &[&show, &quit])?
-    };
-    app.manage(TrayRuntimeState {
-        active: Arc::new(AtomicBool::new(true)),
-        main_hidden_by_close: AtomicBool::new(false),
-    });
-    let tray = TrayIconBuilder::with_id(TRAY_ID)
-        .menu(&menu)
-        .tooltip("Gents local node")
-        .icon(tray_icon(app)?)
-        .icon_as_template(cfg!(target_os = "macos"))
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_main_window(app),
-            "start" => {
-                let _ = app.emit_to("main", MANAGED_SERVER_TRAY_START_EVENT, ());
-            }
-            "stop" => {
-                let _ = app.emit_to("main", MANAGED_SERVER_TRAY_STOP_EVENT, ());
-            }
-            "restart" => {
-                let _ = app.emit_to("main", MANAGED_SERVER_TRAY_RESTART_EVENT, ());
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .build(app)?;
-    tray.set_visible(true)?;
-
-    let tray_id = tray.id().clone();
-    let app_handle = app.handle().clone();
-    app.listen(MANAGED_SERVER_UPDATED_EVENT, move |event| {
-        let state = serde_json::from_str::<serde_json::Value>(event.payload())
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("state")
-                    .and_then(|state| state.as_str())
-                    .map(str::to_string)
-            });
-        if let Some(tray) = app_handle.tray_by_id(&tray_id) {
-            let _ = tray.set_tooltip(Some(managed_agent_tooltip(state.as_deref())));
-        }
-    });
-    Ok(())
-}
-
-#[cfg(desktop)]
-fn managed_agent_tooltip(state: Option<&str>) -> &'static str {
-    match state {
-        Some("running") => "Gents node service — running",
-        Some("starting") => "Gents node service — starting",
-        Some("stopped") | Some("disabled") => "Gents node service — stopped",
-        Some("external") => "Gents node — running outside the managed service",
-        Some("failed") | None => "Gents node service — status unavailable",
-        Some(_) => "Gents node service — status unavailable",
-    }
-}
-
-#[cfg(desktop)]
 fn main_closed_out_of_sight<R>(app: &tauri::AppHandle<R>, main: &tauri::WebviewWindow<R>) -> bool
 where
     R: tauri::Runtime,
@@ -571,4 +482,31 @@ where
         }
         let _ = window.set_focus();
     }
+}
+
+/// Sent to the main view with a place in the app to open, from a plugin's
+/// page in a window of its own or from the menu bar menu.
+#[cfg(desktop)]
+const MAIN_NAVIGATE_EVENT: &str = "desktop://main-navigate";
+
+#[cfg(desktop)]
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+struct MainNavigation<'a> {
+    path: &'a str,
+}
+
+/// Opens a place in the main view and brings it forward. The path only names
+/// a place; the main view reads it as it reads any of its own.
+#[cfg(desktop)]
+fn open_in_main<R>(app: &tauri::AppHandle<R>, path: &str) -> Result<(), String>
+where
+    R: tauri::Runtime,
+{
+    use tauri::Emitter;
+    if app.get_webview_window("main").is_none() {
+        return Err("the main view is closed".into());
+    }
+    show_main_window(app);
+    app.emit_to("main", MAIN_NAVIGATE_EVENT, MainNavigation { path })
+        .map_err(|error| error.to_string())
 }

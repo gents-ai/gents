@@ -35,10 +35,11 @@ export async function closePluginWindow(pluginId: string) {
 export const PLUGIN_WINDOW_EVENT = "desktop://plugin-window";
 export type PluginWindowChange = { pluginId: string; open: boolean };
 
-/** Sent to the main view with the place a plugin's page, in a window of its
-    own, asked to go to (`PLUGIN_NAVIGATE_EVENT` in `bridge/plugin_window.rs`). */
-export const PLUGIN_NAVIGATE_EVENT = "desktop://plugin-navigate";
-export type PluginNavigation = { path: string };
+/** Sent to the main view with a place to open, from a plugin's page in a
+    window of its own or from the menu bar menu (`MAIN_NAVIGATE_EVENT` in
+    `bridge/mod.rs`). */
+export const MAIN_NAVIGATE_EVENT = "desktop://main-navigate";
+export type MainNavigation = { path: string };
 
 /** From a plugin's own window: opens `path` in the main view, which comes
     forward. */
@@ -240,9 +241,12 @@ export function postClickableNotification(options: {
   return invoke("desktop_post_notification", options);
 }
 
-/** Marks the menu bar icon, or clears it. */
-export function setMenuBarAttention(lit: boolean) {
-  return invoke<void>("desktop_set_attention", { lit });
+/** What the menu bar icon and its menu show: how many things wait on the
+    person, which also marks the icon, and how many sessions are working. */
+export type MenuBarStatus = { waiting: number; working: number };
+
+export function setMenuBarStatus(status: MenuBarStatus) {
+  return invoke<void>("desktop_set_menu_bar_status", status);
 }
 
 export async function homeFolder(): Promise<string | null> {
