@@ -2,7 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopApp } from "../src/hooks/desktopApp";
-import { renderIn, testApp } from "./app-fixture";
+import { renderIn, renderRouted, testApp } from "./app-fixture";
+import { parseRoute } from "../src/ui/lib/router";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
@@ -124,6 +125,39 @@ describe("Add node enrollment", () => {
     expect(screen.queryByText("Remote connect")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Back/ }));
     expect(screen.getByText("Remote")).toBeVisible();
+  });
+
+  it("opens local setup from its own place, and closing it comes back to the nodes page", async () => {
+    const { app } = fleet([remote]);
+    const snapshot = app.stores.client.getState().snapshot!;
+    app.stores.client.setState({
+      snapshot: {
+        ...snapshot,
+        bootstrap: {
+          ...snapshot.bootstrap,
+          initConfigStatus: "absent",
+          initNodeDid: null,
+          nodeHomeExists: false,
+        },
+      },
+    });
+    renderRouted(app, parseRoute("/local-node/setup"), (route) =>
+      route.name === "localNodeSetup" ? (
+        <AgentsScreen setUpLocal />
+      ) : route.name === "nodes" ? (
+        <AgentsScreen />
+      ) : null,
+    );
+    expect(screen.getByText("Local node")).toBeVisible();
+    expect(screen.queryByText("Remote")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Back/ }));
+    expect(screen.getByText("Remote")).toBeVisible();
+  });
+
+  it("opens the nodes page from the set-up place once a local node exists", async () => {
+    const { app } = fleet([forge]);
+    renderIn(app, <AgentsScreen setUpLocal />);
+    expect(screen.getByText("Forge")).toBeVisible();
   });
 
   it.each([[forge], [remote]])(

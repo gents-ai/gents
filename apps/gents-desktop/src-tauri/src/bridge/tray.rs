@@ -23,6 +23,7 @@ const TRAY_ID: &str = "gents-managed-server";
 // The app menu's handler hears these too, so they are kept apart by prefix.
 const NODE: &str = "tray-node";
 const WAITING: &str = "tray-waiting";
+const NEW_SESSION: &str = "tray-new-session";
 const OPEN: &str = "tray-open";
 const SETTINGS: &str = "tray-settings";
 const QUIT: &str = "tray-quit";
@@ -38,14 +39,23 @@ struct Counts {
     working: u32,
 }
 
+/// What the Local node switch does when chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NodeSwitch {
+    Start,
+    Stop,
+    /// opens setting up a node on this machine in the main view
+    SetUp,
+}
+
 /// The menu's changing rows.
 #[derive(Debug, PartialEq, Eq)]
 struct MenuView {
-    /// the Local node switch: its label, whether it is on, and whether it
-    /// can be switched from here
+    /// the Local node switch: its label, whether it is on, and what choosing
+    /// it does; it is held while it does nothing
     node_label: &'static str,
     node_on: bool,
-    node_switchable: bool,
+    node_switch: Option<NodeSwitch>,
     status: String,
     /// the icon's tooltip: the status line once the node has reported
     tooltip: String,
@@ -54,22 +64,20 @@ struct MenuView {
 }
 
 /// The rows for the node's last known state (none before the first update)
-/// and the main view's counts. A node that is starting, or running outside
-/// the managed service, is not switched from here. Switching on a node not
-/// set up takes the main view's start, which opens setup.
+/// and the main view's counts. A node that is starting, or was started
+/// outside Gents, is not switched from here; one not set up is set up.
 fn menu_model(node: Option<ManagedServerState>, counts: Counts) -> MenuView {
-    let (node_on, node_switchable, state) = match node {
-        Some(ManagedServerState::Running) => (true, true, "Local node running"),
-        Some(ManagedServerState::Starting) => (true, false, "Local node starting"),
-        Some(ManagedServerState::External) => (
-            true,
-            false,
-            "Local node running outside the managed service",
-        ),
-        Some(ManagedServerState::Stopped) => (false, true, "Local node stopped"),
-        Some(ManagedServerState::Disabled) => (false, true, "Local node not set up"),
-        Some(ManagedServerState::Failed) => (false, true, "Local node failed"),
-        None => (false, false, "Local node status unavailable"),
+    use NodeSwitch::{SetUp, Start, Stop};
+    let (node_on, node_switch, state) = match node {
+        Some(ManagedServerState::Running) => (true, Some(Stop), "Local node running"),
+        Some(ManagedServerState::Starting) => (true, None, "Local node starting"),
+        Some(ManagedServerState::External) => {
+            (true, None, "Local node running (started outside Gents)")
+        }
+        Some(ManagedServerState::Stopped) => (false, Some(Start), "Local node stopped"),
+        Some(ManagedServerState::Disabled) => (false, Some(SetUp), "Local node not set up"),
+        Some(ManagedServerState::Failed) => (false, Some(Start), "Local node failed"),
+        None => (false, None, "Local node status unavailable"),
     };
     let status = match counts.working {
         0 => state.to_owned(),
@@ -92,7 +100,7 @@ fn menu_model(node: Option<ManagedServerState>, counts: Counts) -> MenuView {
     MenuView {
         node_label,
         node_on,
-        node_switchable,
+        node_switch,
         status,
         tooltip,
         waiting,
@@ -135,7 +143,7 @@ where
         let view = menu_model(shown.node, shown.counts);
         self.node.set_text(view.node_label)?;
         self.node.set_checked(view.node_on)?;
-        self.node.set_enabled(view.node_switchable)?;
+        self.node.set_enabled(view.node_switch.is_some())?;
         self.status.set_text(&view.status)?;
         let listed = self.menu.get(WAITING).is_some();
         match &view.waiting {
@@ -195,12 +203,14 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         app,
         NODE,
         view.node_label,
-        view.node_switchable,
+        view.node_switch.is_some(),
         view.node_on,
         None::<&str>,
     )?;
     let status = MenuItem::new(app, &view.status, false, None::<&str>)?;
     let waiting = MenuItem::with_id(app, WAITING, "", true, None::<&str>)?;
+    let new_session =
+        MenuItem::with_id(app, NEW_SESSION, "New session", true, Some("CmdOrCtrl+N"))?;
     let open = MenuItem::with_id(app, OPEN, "Open Gents", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?;
     let quit = MenuItem::with_id(app, QUIT, "Quit Gents", true, Some("CmdOrCtrl+Q"))?;
@@ -209,6 +219,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         menu.append_items(&[&node, &status, &PredefinedMenuItem::separator(app)?])?;
     }
     menu.append_items(&[
+        &new_session,
         &open,
         &settings,
         &PredefinedMenuItem::separator(app)?,
@@ -233,6 +244,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         .on_menu_event(|app, event| match event.id.as_ref() {
             NODE => switch_node(app),
             WAITING => open_place(app, "/mailbox"),
+            NEW_SESSION => open_place(app, "/sessions/new"),
             OPEN => show_main_window(app),
             SETTINGS => open_place(app, "/settings"),
             QUIT => app.exit(0),
@@ -266,12 +278,16 @@ where
     let menu = app.state::<TrayMenu<R>>();
     let shown = menu.shown();
     let view = menu_model(shown.node, shown.counts);
-    if view.node_switchable {
-        let event = if view.node_on {
-            MANAGED_SERVER_TRAY_STOP_EVENT
-        } else {
-            MANAGED_SERVER_TRAY_START_EVENT
-        };
+    let event = match view.node_switch {
+        Some(NodeSwitch::Start) => Some(MANAGED_SERVER_TRAY_START_EVENT),
+        Some(NodeSwitch::Stop) => Some(MANAGED_SERVER_TRAY_STOP_EVENT),
+        Some(NodeSwitch::SetUp) => {
+            open_place(app, "/local-node/setup");
+            None
+        }
+        None => None,
+    };
+    if let Some(event) = event {
         if let Err(error) = app.emit_to("main", event, ()) {
             tracing::warn!(%error, "node switch not sent to the main view");
         }
@@ -354,7 +370,7 @@ mod tests {
         );
         assert_eq!(
             line(ManagedServerState::External, 2),
-            "Local node running outside the managed service · 2 sessions working"
+            "Local node running (started outside Gents) · 2 sessions working"
         );
         assert_eq!(line(ManagedServerState::Failed, 0), "Local node failed");
         assert_eq!(
@@ -384,22 +400,38 @@ mod tests {
     fn the_switch_shows_the_node_and_is_held_while_it_is_not_ours_to_switch() {
         let switch = |node| {
             let view = menu_model(node, counts(2, 1));
-            (view.node_on, view.node_switchable)
+            (view.node_on, view.node_switch)
         };
-        assert_eq!(switch(Some(ManagedServerState::Running)), (true, true));
-        assert_eq!(switch(Some(ManagedServerState::Starting)), (true, false));
-        assert_eq!(switch(Some(ManagedServerState::External)), (true, false));
-        assert_eq!(switch(Some(ManagedServerState::Stopped)), (false, true));
-        assert_eq!(switch(Some(ManagedServerState::Failed)), (false, true));
-        assert_eq!(switch(Some(ManagedServerState::Disabled)), (false, true));
-        assert_eq!(switch(None), (false, false));
+        use NodeSwitch::{SetUp, Start, Stop};
+        assert_eq!(
+            switch(Some(ManagedServerState::Running)),
+            (true, Some(Stop))
+        );
+        assert_eq!(switch(Some(ManagedServerState::Starting)), (true, None));
+        assert_eq!(switch(Some(ManagedServerState::External)), (true, None));
+        assert_eq!(
+            switch(Some(ManagedServerState::Stopped)),
+            (false, Some(Start))
+        );
+        assert_eq!(
+            switch(Some(ManagedServerState::Failed)),
+            (false, Some(Start))
+        );
+        assert_eq!(
+            switch(Some(ManagedServerState::Disabled)),
+            (false, Some(SetUp))
+        );
+        assert_eq!(switch(None), (false, None));
     }
 
     #[test]
     fn a_node_not_set_up_is_switched_on_through_setup() {
         let view = menu_model(Some(ManagedServerState::Disabled), counts(0, 0));
         assert_eq!(view.node_label, "Set up local node…");
-        assert!(view.node_switchable && !view.node_on);
+        assert_eq!(
+            (view.node_on, view.node_switch),
+            (false, Some(NodeSwitch::SetUp))
+        );
         for node in STATES
             .into_iter()
             .filter(|node| *node != Some(ManagedServerState::Disabled))
