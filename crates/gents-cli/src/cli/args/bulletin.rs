@@ -197,7 +197,7 @@ mod tests {
         .unwrap();
         assert!(
             matches!(staged.bulletin.command, BulletinCommand::StageSigningKey { output }
-                if output == PathBuf::from("worker-enrollment.bin"))
+                if output == std::path::Path::new("worker-enrollment.bin"))
         );
         assert!(CommandLine::try_parse_from(["bulletin", "stage-signing-key"]).is_err());
         let args = CommandLine::try_parse_from([
@@ -210,7 +210,7 @@ mod tests {
         .unwrap();
         assert_eq!(args.bulletin.home, Some(PathBuf::from("local-home")));
         assert!(
-            matches!(args.bulletin.command, BulletinCommand::Publish { envelope, details: false } if envelope == PathBuf::from("saved.vsb"))
+            matches!(args.bulletin.command, BulletinCommand::Publish { envelope, details: false } if envelope == std::path::Path::new("saved.vsb"))
         );
     }
 }
