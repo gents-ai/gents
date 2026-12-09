@@ -446,9 +446,9 @@ where
     };
     let binding = lifecycle.background_receipt_binding()?;
     let start = lifecycle.dispatch_start()?;
-    let admission = lifecycle.admission().await?;
+    let admission_guard = lifecycle.admission().await?;
     let (start, binding, plan, receipt_for, admission) =
-        (&start, &binding, &plan, &receipt_for, &admission);
+        (&start, &binding, &plan, &receipt_for, &admission_guard);
     if lifecycle.actor().as_str() != cause.caller_agent_did
         || lifecycle.node_did() != cause.caller_node_did
         || lifecycle.session_id() != cause.caller_session_id
@@ -513,6 +513,7 @@ where
                 failure.error
             }
         })?;
+    drop(admission_guard);
     lifecycle.mark_started(started_at);
     gents_store::config_client::session_children::publish_session_children_with_access(
         &lifecycle.access()?,

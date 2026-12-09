@@ -66,10 +66,6 @@ async fn an_admission_that_loses_every_attempt_is_refused_and_the_turn_goes_on()
     };
     publish_and_adopt_tool_turns(hook, &[(id, None)], message).await;
     let doc = hook.active_request_doc_id().await.unwrap();
-    let lease_read = format!(
-        r#"{{AgentRequest(filter:{{_docID:{{_eq:"{}"}}}}){{execution_generation execution_lease_expires_at}}}}"#,
-        gents_store::graphql::escape_graphql_string(&doc)
-    );
     let envelope = gents_loop::tool::ToolCallEnvelope::default();
     let args = args.to_string();
     let mut call = PausedTransaction::named_attempts(
@@ -82,22 +78,7 @@ async fn an_admission_that_loses_every_attempt_is_refused_and_the_turn_goes_on()
     let mut aborts = 0;
     let mut reached = call.next_checkpoint().await;
     while reached == Some(Commit(ADMIT)) {
-        let row =
-            fixture.access.execute(&lease_read).await.unwrap()["data"]["AgentRequest"][0].clone();
-        let deadline: chrono::DateTime<chrono::Utc> = row["execution_lease_expires_at"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
-        renew_execution_lease_once_at_with_access(
-            &fixture.access,
-            &doc,
-            row["execution_generation"].as_str().unwrap(),
-            deadline,
-            deadline - chrono::TimeDelta::milliseconds(1),
-        )
-        .await
-        .unwrap();
+        lose_to_a_renewal(&fixture, &doc).await;
         reached = call.next_checkpoint().await;
         if reached == Some(Begin(ADMIT)) {
             aborts += 1;

@@ -425,8 +425,9 @@ impl ToolCallLifecycle {
         }
     }
 
-    /// A conflict after the child committed: retires it so no slot leaks, and tags the
-    /// failure as after the effect. A child that cannot be retired ends the turn.
+    /// A conflict after the child committed: retires the child so no slot leaks. The process
+    /// never launched, so the failure stays before the effect. A child that cannot be retired
+    /// ends the turn.
     pub(crate) async fn release_child(
         &self,
         child_doc_id: &str,
@@ -459,8 +460,7 @@ impl ToolCallLifecycle {
         }
         .await;
         match released {
-            Ok(()) => crate::call::hook::persistence::after_effect::<()>(Err(error))
-                .expect_err("an error is tagged"),
+            Ok(()) => error,
             Err(release_error) => anyhow::anyhow!(
                 "an admitted background child could not be released ({release_error:#}) after {error:#}"
             ),

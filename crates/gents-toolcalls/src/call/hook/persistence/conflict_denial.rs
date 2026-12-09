@@ -337,4 +337,52 @@ mod tests {
             refusals_exhausted(u32::try_from(input.streak).unwrap())
         });
     }
+
+    #[tokio::test]
+    async fn a_released_spawn_child_leaves_the_conflict_before_the_effect() {
+        let (PublishedAdmission { mut tool, .. }, _request_owner) =
+            crate::call::lifecycle::admission_fixture::published_admission_with_owner(
+                PublishedAdmissionOptions {
+                    name: "release-child".into(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let child = tool
+            .admit_spawned_background(
+                crate::call::lifecycle::SpawnedBackgroundToolAdmission {
+                    tool_name: "background_worker".into(),
+                    deadline_at: tool.deadline_at,
+                    selected_tool_identity: None,
+                },
+                "{\"ok\":true}",
+            )
+            .await
+            .unwrap();
+        let child_doc = child.doc_id().unwrap().to_owned();
+        let conflict =
+            anyhow::Error::from(gents_store::config_client::classified_conflict_for_test());
+        let error = tool.release_child(&child_doc, conflict).await;
+        assert_eq!(
+            persistence_stage(&error),
+            ToolPersistenceStage::BeforeEffect
+        );
+        assert_eq!(
+            tool_persistence_action(persistence_stage(&error), &error),
+            ToolPersistenceAction::DenyRetryable
+        );
+        let released = ToolCallLifecycle::load_by_doc_id_as(
+            tool.node().clone(),
+            tool.actor().clone(),
+            &child_doc,
+            tool.node_did(),
+            tool.session_id(),
+            tool.requester_did(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(released.state(), ToolCallState::Failed);
+    }
 }

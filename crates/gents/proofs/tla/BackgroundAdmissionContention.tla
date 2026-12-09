@@ -45,9 +45,9 @@
 \* wrote changed after its snapshot. A predicate read does not see a sibling's
 \* newly created row, which is why the runtime runs one admission of a request
 \* at a time (`AdmissionGate`; Lean `Background.admitSerially`). Every attempt
-\* budget is bounded; exhausting it fails a call ("tool call persistence
-\* failed: DefraDB transaction conflict") with no owner to re-drive it, and
-\* ends a renewal poll, which only the renewal task can re-drive.
+\* budget is bounded. Exhausting it ends a renewal poll, which only the renewal task
+\* can re-drive, and either loses the call or, with `RefuseConflicts`, refuses it alone
+\* (Lean `ToolDispatch.persistenceFailureAction`) so the turn goes on.
 \*
 \* `SequentialAdmission` selects the owned loop's order: it dispatches a
 \* non-read call such as `spawn_process` alone, and a read batch
