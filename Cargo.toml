@@ -40,7 +40,6 @@ members = [
     "crates/gents-shell",
     "crates/gents-workspace-hack",
 ]
-exclude = ["core-packs"]
 default-members = [
     "apps/fixture-host/src-tauri",
     "apps/gents-desktop/src-tauri",
