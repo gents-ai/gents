@@ -44,6 +44,8 @@ import Proofs.Conformance.ParkedUnassigned
 import Proofs.Conformance.CompletionPresentation
 import Proofs.Conformance.MessageTime
 import Proofs.Conformance.PostponedDeviceGroup
+import Proofs.Conformance.ReceiptStubIds
+import Proofs.Conformance.AgentReadTarget
 
 namespace Conformance.Contracts
 

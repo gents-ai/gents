@@ -111,7 +111,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 "new": "argv=[\"new\", \"<agent>\"] options={prompt|message|task, title?} — start a delegated session in the background.",
                 "message": "argv=[\"message\", \"<session_id>\"] options={message|prompt|task, delivery?} — send a message to a reachable session.",
                 "sessions": "argv=[\"sessions\"] options={filter?|agent|status|relationship|..., cursor?, limit?} — list reachable sessions.",
-                "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status).",
+                "read": "argv=[\"read\", \"<session_id>\"] options={view?, limit?, cursor?, request_id?} — inspect a session (last, recent, status); or argv=[\"read\"] options={request_id, view?} to read a request by its id alone.",
                 "interrupt": "argv=[\"interrupt\", \"<session_id>\"] — interrupt the current turn and pause its Goal.",
                 "stop": "argv=[\"stop\", \"<session_id>\"] — stop a same-node session, drain queued requests, and pause its Goal.",
                 "resume": "argv=[\"resume\", \"<session_id>\"] — clear the stop latch and resume a paused same-node session."
@@ -157,7 +157,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "sessions",
             "usage": { "argv": ["sessions"], "options": { "status": "busy", "limit": 20 } },
-            "description": "Find existing sessions you may message (plus the session that started you, which heads page 1 outside limit and accepts no messages). Archived sessions are hidden by default.",
+            "description": "Find existing sessions you may message (plus the session that started you, which heads page 1 outside limit and accepts no messages). Archived sessions are hidden by default. Each row's request_id and lifecycle_state name the running request (null when idle); latest_request_id and latest_request_lifecycle_state name the newest request, including queued and finished ones (null when this node has none or cannot read it).",
             "options": {
                 "agent": "Filter by target name or agent ID.",
                 "status": "busy | idle.",
@@ -176,13 +176,14 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "read",
             "usage": { "argv": ["read", "<session_id>"], "options": { "view": "last" } },
-            "description": "Inspect a reachable session. last returns the latest assistant message and request state; recent pages backward through bounded text/tool summaries; status shows work in flight, queued steering, and Goal.",
+            "usage_by_request_id": { "argv": ["read"], "options": { "request_id": "<request_id>", "view": "last" } },
+            "description": "Inspect a reachable session. last returns the latest assistant message and request state; recent pages backward through bounded text/tool summaries; status shows work in flight, queued steering, and Goal. With options.request_id and no session_id, reads the one same-node session that owns a request you made (last or status only).",
             "options": {
-                "session_id": "Target session_id (may also be passed positionally as argv[1]).",
-                "view": "last (default) | recent | status.",
+                "session_id": "Target session_id (may also be passed positionally as argv[1]). Optional when request_id is given.",
+                "view": "last (default) | recent | status. recent needs session_id.",
                 "limit": "integer 1..=6 (default 6, for recent).",
-                "cursor": "next_cursor from a previous recent page for this session.",
-                "request_id": "Optional request_id to inspect a specific request and its messages even after newer requests exist."
+                "cursor": "next_cursor from a previous recent page for this session (needs session_id).",
+                "request_id": "Optional request_id to inspect a specific request and its messages even after newer requests exist. Alone, it finds its own session; with session_id, a request of another session gives request: null."
             }
         }),
         Some("interrupt") => json!({
@@ -322,10 +323,10 @@ impl Tool for AgentTool {
         let description = if self.config.agent_new_enabled() {
             let targets = self.allowed_target_names().join(", ");
             format!(
-                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, new <agent> (targets: {targets}), message <session_id>, sessions, read <session_id>, interrupt|stop|resume <session_id>, help [verb]. new/message run in background; end turn for answer."
+                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, new <agent> (targets: {targets}), message <session_id>, sessions, read <session_id> | read options.request_id, interrupt|stop|resume <session_id>, help [verb]. new/message run in background; end turn for answer."
             )
         } else {
-            "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, message <session_id>, sessions, read <session_id>, interrupt|stop|resume <session_id>, help [verb]. message runs in background; end turn for answer."
+            "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: list, message <session_id>, sessions, read <session_id> | read options.request_id, interrupt|stop|resume <session_id>, help [verb]. message runs in background; end turn for answer."
                 .to_owned()
         };
         ToolDefinition {
@@ -627,6 +628,52 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("detached daemons"));
+    }
+
+    #[nuclei::test]
+    async fn read_help_examples_both_pass_argument_checks() {
+        let agent = AgentTool::new(AgentToolConfig {
+            enabled: true,
+            targets: Vec::new(),
+        });
+        let envelope = ToolCallEnvelope::default();
+        let call = |argv: Vec<String>, options: serde_json::Map<String, Value>| {
+            agent.call(AgentToolParams { argv, options }, &envelope)
+        };
+        let help = call(vec!["help".into(), "read".into()], Default::default())
+            .await
+            .unwrap();
+        let help: Value = serde_json::from_str(&help).unwrap();
+        assert_eq!(help["verb"], "read");
+        assert_eq!(help["usage"]["argv"], json!(["read", "<session_id>"]));
+        assert_eq!(help["usage_by_request_id"]["argv"], json!(["read"]));
+        assert_eq!(
+            help["usage_by_request_id"]["options"]["request_id"],
+            "<request_id>"
+        );
+
+        // Each example parses and validates; the tool then defers to the
+        // session hook, which is the only place a read runs.
+        for key in ["usage", "usage_by_request_id"] {
+            let example = &help[key];
+            let argv = serde_json::from_value(example["argv"].clone()).unwrap();
+            let options = example["options"].as_object().unwrap().clone();
+            let error = call(argv, options).await.unwrap_err().to_string();
+            assert!(
+                error.contains("runs only through the session hook"),
+                "{key}: {error}"
+            );
+        }
+
+        // Without either id the same call is refused as bad arguments.
+        let error = call(vec!["read".into()], Default::default())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("session_id or options.request_id is required"),
+            "{error}"
+        );
     }
 
     #[test]

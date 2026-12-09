@@ -304,4 +304,75 @@ mod tests {
             "completed request tool output is stubbed once user sends next message"
         );
     }
+
+    /// A dispatch receipt in the resumed request stays whole; once a later
+    /// request starts it is stubbed with both of its IDs.
+    #[test]
+    fn resume_keeps_a_dispatch_receipt_whole_and_a_later_request_stubs_it_with_its_ids() {
+        let session_id = "86a46b8e-01f1-45da-93a0-ce4ffcbd8f74";
+        let request_id = "24589644-a586-4ce7-9a5e-89a96d0004b1";
+        let receipt = serde_json::json!({
+            "ok": true,
+            "session_id": session_id,
+            "request_id": request_id,
+            "tool_call_id": "call-2",
+            "status": "running",
+            "pad": "x".repeat(600),
+        })
+        .to_string();
+        let rows = vec![
+            sequenced(1, "req-1", Message::user("first user turn")),
+            sequenced(2, "req-1", Message::assistant("first done")),
+            sequenced(3, "req-2", Message::user("second user turn")),
+            sequenced(4, "req-2", tool_call_msg("call-2", "b.rs")),
+            sequenced(5, "req-2", tool_result_msg("call-2", &receipt)),
+        ];
+        let message_times = RapidHashMap::default();
+        let dispatch = |resume: bool, request: &str| {
+            stored_history(
+                HistoryReader::Dispatch,
+                project_canonical_history_for_request(&rows, resume, request, &message_times)
+                    .expect("projection succeeds"),
+                |row| &row.message,
+                |row| row.current_request_context,
+            )
+            .into_iter()
+            .map(|row| row.message)
+            .collect::<Vec<_>>()
+        };
+
+        let resumed = dispatch(true, "req-2");
+        assert_eq!(
+            resumed.last(),
+            Some(&tool_result_msg("call-2", &receipt)),
+            "the resumed request keeps the receipt text as it was"
+        );
+
+        let later = dispatch(false, "req-3");
+        let Some(Message::User { content }) = later.last() else {
+            panic!("the receipt row is last: {later:?}");
+        };
+        let [UserContent::ToolResult(result)] = content.as_slice() else {
+            panic!("one tool result: {content:?}");
+        };
+        let [ToolResultContent::Text(stub)] = result.content.as_slice() else {
+            panic!("one text block: {result:?}");
+        };
+        assert!(
+            stub.text
+                .starts_with("[tool: read(b.rs), call_id: call-2, "),
+            "{}",
+            stub.text
+        );
+        assert!(
+            stub.text.contains(&format!("session_id: {session_id}")),
+            "{}",
+            stub.text
+        );
+        assert!(
+            stub.text.contains(&format!("request_id: {request_id}")),
+            "{}",
+            stub.text
+        );
+    }
 }

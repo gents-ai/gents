@@ -1405,6 +1405,26 @@ fn stub_sizes_depend_only_on_the_result() {
         signature: None,
         additional_params: None,
     });
+    let receipt_call = AssistantContent::ToolCall(ToolCall {
+        raw_arguments: None,
+        id: "receipt".to_string(),
+        call_id: Some("receipt".to_string()),
+        function: crate::llm::message::ToolFunction {
+            name: "agent".to_string(),
+            arguments: serde_json::json!({ "argv": ["new", "worker"] }),
+        },
+        signature: None,
+        additional_params: None,
+    });
+    let receipt = serde_json::json!({
+        "ok": true,
+        "session_id": "86a46b8e-01f1-45da-93a0-ce4ffcbd8f74",
+        "request_id": "24589644-a586-4ce7-9a5e-89a96d0004b1",
+        "tool_call_id": "receipt",
+        "status": "running",
+        "pad": "r".repeat(600),
+    })
+    .to_string();
     let messages = vec![
         tool_result_msg("orphan", &"o".repeat(600)),
         text_msg("user", "go"),
@@ -1422,6 +1442,14 @@ fn stub_sizes_depend_only_on_the_result() {
         text_msg("assistant", "next"),
         tool_call_msg("read", r#"{"path":"/tmp/x"}"#),
         tool_result_msg("call-1", &"x".repeat(5000)),
+        // A dispatch receipt: its stub keeps the receipt's IDs, which come
+        // from the result itself.
+        Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![receipt_call],
+        },
+        tool_result_msg("receipt", &receipt),
         // The first `dup` call's stub is shorter than this output; the
         // second's, naming a long path, is longer.
         Message::Assistant {
@@ -1463,6 +1491,26 @@ fn stub_sizes_depend_only_on_the_result() {
     assert!(before.iter().any(|(_, sizes)| !sizes.stub_saves_bytes()));
 
     let (stripped, _, _) = strip_tool_results(messages.clone());
+    let receipt_stub = stripped
+        .iter()
+        .find_map(|message| match message {
+            Message::User { content } => content.iter().find_map(|item| match item {
+                UserContent::ToolResult(result) if result.call_id.as_deref() == Some("receipt") => {
+                    match result.content.as_slice() {
+                        [ToolResultContent::Text(text)] => Some(text.text.clone()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("the receipt result is kept");
+    assert!(
+        receipt_stub.contains("session_id: 86a46b8e-01f1-45da-93a0-ce4ffcbd8f74")
+            && receipt_stub.contains("request_id: 24589644-a586-4ce7-9a5e-89a96d0004b1"),
+        "the receipt stub keeps both IDs: {receipt_stub}"
+    );
     for ((call, first), (_, second)) in before.iter().zip(measured(&stripped)) {
         if first.stub_saves_bytes() {
             assert_eq!(

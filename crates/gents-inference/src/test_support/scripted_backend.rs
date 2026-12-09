@@ -648,6 +648,27 @@ impl ScriptedBackend {
         self.state.lock().completion_bodies.clone()
     }
 
+    /// Resolves with the first answer `ready` gives over the completion
+    /// bodies observed so far, looking again each time the backend records a
+    /// request; fails with `what` once the backend has shown no change for
+    /// [`STALL_CEILING`].
+    pub async fn wait_for_completion_bodies<T>(
+        &self,
+        what: &str,
+        mut ready: impl FnMut(&[Value]) -> Option<T>,
+    ) -> T {
+        let observed = self
+            .state
+            .wait_within_stall_ceiling(|inner| ready(&inner.completion_bodies))
+            .await;
+        observed.unwrap_or_else(|| {
+            panic!(
+                "{what}: no answer within {STALL_CEILING:?}; {} completion bodies observed",
+                self.observed_completion_requests()
+            )
+        })
+    }
+
     pub fn observed_completion_requests(&self) -> usize {
         self.observed_completion_bodies().len()
     }

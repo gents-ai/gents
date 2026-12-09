@@ -361,20 +361,35 @@ impl AgentToolParams {
                     &["session_id", "view", "limit", "cursor", "request_id"],
                     "read",
                 )?;
-                let session_id = positional_or_option_string(
-                    &self.argv,
-                    &self.options,
-                    "session_id",
-                    "/session_id",
-                    "read",
-                )?;
+                // The positional slot is always a session id; a request id is
+                // accepted only as options.request_id (ids are opaque, so
+                // their shape cannot tell them apart).
+                let request_id =
+                    optional_string(&self.options, "request_id", "/options/request_id")?;
+                let session_id = if self.argv.len() < 2
+                    && matches!(self.options.get("session_id"), None | Some(Value::Null))
+                {
+                    if request_id.is_none() {
+                        return Err(AgentCommandError::new(
+                            "/session_id",
+                            "session_id or options.request_id is required",
+                        ));
+                    }
+                    None
+                } else {
+                    Some(positional_or_option_string(
+                        &self.argv,
+                        &self.options,
+                        "session_id",
+                        "/session_id",
+                        "read",
+                    )?)
+                };
                 let view: ReadView =
                     optional_typed(&self.options, "view", "/options/view")?.unwrap_or_default();
                 let limit: Option<usize> =
                     optional_typed(&self.options, "limit", "/options/limit")?;
                 let cursor = optional_string(&self.options, "cursor", "/options/cursor")?;
-                let request_id =
-                    optional_string(&self.options, "request_id", "/options/request_id")?;
                 Ok(AgentCommand::Read(AgentSessionReadArgs {
                     session_id,
                     view,

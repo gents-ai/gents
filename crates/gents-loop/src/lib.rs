@@ -28,6 +28,7 @@ pub mod provider_limit;
 pub mod provider_patches;
 pub mod provider_stream;
 pub mod provider_usage;
+pub mod receipt_ids;
 pub mod rendered_request;
 pub mod request_lifecycle;
 mod rt;

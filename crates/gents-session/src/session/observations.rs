@@ -354,6 +354,56 @@ pub async fn load_latest_requests_in_txn(
     Ok(latest_by_session)
 }
 
+/// Batch-loads the latest normal request per session while isolating
+/// per-session selection errors so one corrupt session does not fail the batch.
+pub async fn load_latest_requests_per_session(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_ids: &[String],
+    requester_scope: Option<Option<&str>>,
+) -> BTreeMap<String, Result<Option<SessionRequestFact>>> {
+    let mut latest_by_session = BTreeMap::new();
+    for batch in session_ids.chunks(REQUEST_FACT_SESSION_BATCH_SIZE) {
+        let query = request_fact_query(&scoped_request_sessions_filter(
+            node_did,
+            batch,
+            requester_scope,
+        ));
+        #[cfg(test)]
+        record_request_fact_batch_query();
+        let rows = match access
+            .execute(&query)
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|response| decode_request_facts(&response))
+        {
+            Ok(rows) => rows,
+            Err(error) => {
+                let message = format!("{error:#}");
+                for session_id in batch {
+                    latest_by_session.insert(session_id.clone(), Err(anyhow::anyhow!("{message}")));
+                }
+                continue;
+            }
+        };
+        let mut rows_by_session = BTreeMap::<String, Vec<SessionRequestFact>>::new();
+        for row in rows {
+            rows_by_session
+                .entry(row.session_id.clone())
+                .or_default()
+                .push(row);
+        }
+        for session_id in batch {
+            let outcome = match rows_by_session.remove(session_id) {
+                Some(session_rows) => latest_request_fact(session_rows),
+                None => Ok(None),
+            };
+            latest_by_session.insert(session_id.clone(), outcome);
+        }
+    }
+    latest_by_session
+}
+
 fn latest_request_fact(rows: Vec<SessionRequestFact>) -> Result<Option<SessionRequestFact>> {
     let mut identities = std::collections::BTreeSet::new();
     let mut latest = None;
