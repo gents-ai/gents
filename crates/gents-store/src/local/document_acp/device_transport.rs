@@ -52,7 +52,21 @@ impl DeviceTransportKeys {
     ) -> Result<StagedDeviceTransport, DeviceTransportError> {
         let seed = match retained {
             Some(key_id) => self.load(context, key_id)?,
-            None => TransportSeed::generate().map_err(|_| DeviceTransportError::Entropy)?,
+            None => {
+                let name = key_name(context);
+                let bytes = match self.0.get(&name) {
+                    Err(keyring::Error::NotFound(_)) => {
+                        let seed =
+                            TransportSeed::generate().map_err(|_| DeviceTransportError::Entropy)?;
+                        match self.0.create(&name, seed.encode().as_ref()) {
+                            Ok(()) | Err(keyring::Error::AlreadyExists(_)) => self.0.get(&name)?,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                    result => result?,
+                };
+                decode_seed(&bytes)?
+            }
         };
         let enrollment = seed
             .device_enrollment(
@@ -63,10 +77,6 @@ impl DeviceTransportKeys {
             )
             .map_err(|_| DeviceTransportError::Signature)?;
         let key_id = Sha256::digest(enrollment.key.public_key).into();
-        if retained.is_none() {
-            self.0
-                .create(&key_name(context, key_id), seed.encode().as_ref())?;
-        }
         Ok(StagedDeviceTransport { key_id, enrollment })
     }
 
@@ -98,12 +108,7 @@ impl DeviceTransportKeys {
         context: &DeviceTransportEnrollmentContext,
         key_id: [u8; 32],
     ) -> Result<TransportSeed, DeviceTransportError> {
-        let bytes = self.0.get(&key_name(context, key_id))?;
-        let seed = bytes
-            .as_slice()
-            .try_into()
-            .map_err(|_| DeviceTransportError::InvalidSeed)?;
-        let seed = TransportSeed::new(Zeroizing::new(seed));
+        let seed = decode_seed(&self.0.get(&key_name(context))?)?;
         let actual: [u8; 32] = Sha256::digest(seed.public_key()).into();
         if actual != key_id {
             return Err(DeviceTransportError::InvalidSeed);
@@ -112,12 +117,18 @@ impl DeviceTransportKeys {
     }
 }
 
-fn key_name(context: &DeviceTransportEnrollmentContext, key_id: [u8; 32]) -> String {
+fn decode_seed(bytes: &[u8]) -> Result<TransportSeed, DeviceTransportError> {
+    let seed = bytes
+        .try_into()
+        .map_err(|_| DeviceTransportError::InvalidSeed)?;
+    Ok(TransportSeed::new(Zeroizing::new(seed)))
+}
+
+fn key_name(context: &DeviceTransportEnrollmentContext) -> String {
     let mut name = Sha256::new();
     name.update(context.genesis_id);
     name.update(context.device);
     name.update(context.admission.to_be_bytes());
-    name.update(key_id);
     format!("vera-device-transport-{}", hex::encode(name.finalize()))
 }
 
@@ -143,10 +154,56 @@ mod tests {
         let retry = keys.stage(&context, Some(staged.key_id)).unwrap();
         assert_eq!(retry.key_id, staged.key_id);
         assert_eq!(retry.enrollment.key, staged.enrollment.key);
+        assert_eq!(keys.stage(&context, None).unwrap().key_id, staged.key_id);
         context.admission += 1;
         assert!(keys.stage(&context, Some(staged.key_id)).is_err());
         context.admission -= 1;
         context.genesis_id = [3; 32];
         assert!(keys.stage(&context, Some(staged.key_id)).is_err());
     }
+}
+
+/// Have the account certify the paired device's own transport key.
+pub async fn enroll_validator_transport(
+    node: &defra_node::Node,
+    owner: &crate::config_client::ConfigAccess,
+    account: &identity::Did,
+    device: &dyn super::DevicePeer,
+) -> super::Result<StagedDeviceTransport> {
+    use super::{device_state, DocumentAcpError};
+    if !owner.signs_as_account(account) {
+        return Err(DocumentAcpError::AccountKeyElsewhere);
+    }
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let mut key = [0; 32];
+    hex::decode_to_slice(device.key(), &mut key).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+    let context = hosted
+        .device_transport_context(key)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
+    let staged = device
+        .transport_enrollment(context.clone(), None)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
+    let key_id: [u8; 32] = Sha256::digest(staged.enrollment.key.public_key).into();
+    if staged.enrollment.device != context.device
+        || staged.enrollment.key.genesis_id != context.genesis_id
+        || staged.enrollment.key.admission != context.admission
+        || staged.key_id != key_id
+    {
+        return Err(DocumentAcpError::DevicesDamaged);
+    }
+    let expires_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+        + device_state::REQUEST_LIFETIME.as_secs();
+    let request = hosted
+        .device_transport_request(&staged.enrollment, expires_at)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
+    let signed = device_state::approved(owner, account, request).await?;
+    device_state::administer(hosted, &signed)
+        .await
+        .map_err(|error| error.error)?;
+    Ok(staged)
 }
