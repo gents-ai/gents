@@ -13,7 +13,7 @@ import {
   useSentTurnPlacement,
   useThemePreference,
 } from "@/preferences";
-import { MOD } from "../Shortcuts";
+import { MOD } from "../shortcutKeys";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
 import { Hint } from "../Hint";
