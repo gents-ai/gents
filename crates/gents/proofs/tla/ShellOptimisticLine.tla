@@ -30,7 +30,8 @@
 (*    commits and the reply is lost, or the create is dropped or refused.  *)
 (*  - Runtime: publishes a held request's message when its turn starts,   *)
 (*    in any order; the source's chat read tells its row. It may instead   *)
-(*    end a held request before claiming it, which never publishes it.    *)
+(*    end a held request before claiming it, which publishes nothing       *)
+(*    under its own request (a folded request's text is the head's row).   *)
 (*    The source reads the requests it sent again with each reread and    *)
 (*    tells `Ended` for one ended unclaimed.                               *)
 (*  - The person reads the session again, which tells `Opened` with the   *)
@@ -364,7 +365,8 @@ Switch ==
   /\ UNCHANGED <<status, attempt, retries, lines, turns, published, reopened, bound, sessions,
                  ended>>
 
-\* The runtime ends a request it holds before claiming it, so it never publishes its message.
+\* The runtime ends a request it holds before claiming it, which publishes nothing under its own
+\* request (a folded request's text is the head's own row, which the model leaves out).
 End ==
   \E id \in turns \ (Range(published) \cup ended) :
     /\ ended' = ended \cup {id}

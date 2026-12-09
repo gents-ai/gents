@@ -789,7 +789,12 @@ theorem ended_line_is_never_sent (status : Status) (published : Bool) (ending : 
 
 /-- How a client reads the end of its message's request from the request's `state` and whether
 it was ever `claimed`: an ending only for a terminal request the runtime never claimed, since a
-claimed request publishes its message first (`publish_authored_message` needs the claim). -/
+claimed request publishes its message first (`publish_authored_message` needs the claim).
+
+External premise: an unclaimed end publishes nothing under the request's own identity. A
+request folded into a running turn ends `superseded` unclaimed, and the head's turn publishes
+its text as the head's own row, so its line is `replaced`: the own line yields to that row,
+which the same change batch brings. -/
 def endedUnclaimed (state : RequestState) (claimed : Bool) : Option Ending :=
   if claimed then none
   else

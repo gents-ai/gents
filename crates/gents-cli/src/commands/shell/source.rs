@@ -613,8 +613,10 @@ async fn unended_requests(
     read.map_err(|error| format!("{error:#}"))
 }
 
-/// How the runtime ended a request it never claimed, which therefore never published its
-/// message: none while it may still run, or once it was claimed.
+/// How the runtime ended a request it never claimed, which therefore published nothing under
+/// its own identity: none while it may still run, or once it was claimed (Lean
+/// `endedUnclaimed`). A folded request reads `Replaced`: the head's turn publishes its text as
+/// the head's own row.
 pub(super) fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
     if row.claimed_at.is_some() {
         return None;
