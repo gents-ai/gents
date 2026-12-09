@@ -494,8 +494,8 @@ mod tests {
     use crate::sample::{Opens, Running, Tone};
     use crate::source::{Agent, Update};
     use crate::testing::{
-        asking, buffer, click_text, find, press, screen, shows_words, type_text, with_right_pane,
-        with_sample_session,
+        asking, buffer, click_text, find, line, press, screen, shows_words, type_text,
+        unpinned_rows, with_right_pane, with_sample_session,
     };
     use ratatui::style::Modifier;
     use std::time::Duration;
@@ -581,18 +581,7 @@ mod tests {
 
     fn chat_sized(width: u16, height: u16, lines: &[(&str, Tone)]) -> App {
         let mut app = App::new(Vim, width, height);
-        app.tabs[0].lines = lines
-            .iter()
-            .map(|&(text, tone)| ChatLine {
-                text: text.to_string(),
-                tone,
-                item: None,
-                change: None,
-                under: None,
-                tool: None,
-                request: None,
-            })
-            .collect();
+        app.tabs[0].lines = lines.iter().map(|&(text, tone)| line(text, tone)).collect();
         app
     }
 
@@ -1180,18 +1169,6 @@ mod tests {
         }
     }
 
-    fn line(text: &str, tone: Tone) -> ChatLine {
-        ChatLine {
-            text: text.to_string(),
-            tone,
-            item: None,
-            change: None,
-            under: None,
-            tool: None,
-            request: None,
-        }
-    }
-
     fn tool(verb: &str, subject: &str, state: ToolState) -> ChatLine {
         Tool {
             verb: verb.to_string(),
@@ -1543,15 +1520,9 @@ mod tests {
         chat_sized(width, height, &lines)
     }
 
-    /// The conversation's rows as drawn with no pin.
-    fn conversation_of(app: &App) -> Rect {
-        let pane = app.panes().expect("the panes").agent;
-        app.visible_rows(Pane::Agent, app.conversation_rect(pane))
-    }
-
     /// The text of the conversation's first row on screen.
     fn first_row(app: &App) -> String {
-        let rows = conversation_of(app);
+        let rows = unpinned_rows(app);
         let row = &screen(app)[usize::from(rows.y)];
         let cells = row.chars().skip(usize::from(rows.x));
         cells.take(usize::from(rows.width)).collect()
@@ -1560,7 +1531,7 @@ mod tests {
     #[test]
     fn the_pin_shows_your_message_on_the_first_conversation_row() {
         let app = pinning(40, 16, "Group the sign-in commands under one parent.", 20);
-        let rows = conversation_of(&app);
+        let rows = unpinned_rows(&app);
         let (s, buf) = (screen(&app), buffer(&app));
         let (y, x) = find(&s, "Group the sign-in").expect("the pin");
         assert_eq!(y, rows.y, "{s:#?}");
@@ -1583,7 +1554,7 @@ mod tests {
     fn a_long_word_is_cut_inside_the_pin() {
         let word = "crates/gents-shell/src/app/transcript.rs/and/more/of/it";
         let app = pinning(40, 16, word, 20);
-        let (rows, shown, buf) = (conversation_of(&app), first_row(&app), buffer(&app));
+        let (rows, shown, buf) = (unpinned_rows(&app), first_row(&app), buffer(&app));
         assert!(shown.ends_with('…'), "{shown}");
         let text = rows.x + shown.chars().take_while(|c| *c == ' ').count() as u16;
         let tinted: Vec<u16> = (rows.x - PAD_X..rows.right() + PAD_X)

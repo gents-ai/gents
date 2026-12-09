@@ -212,22 +212,11 @@ mod tests {
 
     #[test]
     fn paging_draws_every_row() {
-        use crate::app::transcript::ChatLine;
         use crate::keys::KeySet::Vim;
-        use crate::testing::{press, screen};
-        let line = |text: String, tone| ChatLine {
-            text,
-            tone,
-            item: None,
-            change: None,
-            under: None,
-            tool: None,
-            request: None,
-        };
+        use crate::testing::{line, press, screen};
         let mut app = App::new(Vim, 45, 21);
-        let mut lines = vec![line("Ship it.".to_string(), Tone::You)];
-        lines.push(line(String::new(), Tone::Plain));
-        lines.extend((0..60).map(|n| line(format!("reply {n}"), Tone::Reply)));
+        let mut lines = vec![line("Ship it.", Tone::You), line("", Tone::Plain)];
+        lines.extend((0..60).map(|n| line(&format!("reply {n}"), Tone::Reply)));
         app.tabs[0].lines = lines;
         for key in ["pgup", "pgdn"] {
             let mut seen = [false; 60];

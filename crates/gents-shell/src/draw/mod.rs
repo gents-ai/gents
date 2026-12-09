@@ -697,29 +697,18 @@ mod tests {
 
     #[test]
     fn search_never_lights_the_pin() {
-        use crate::app::transcript::ChatLine;
-        let line = |text: String, tone| ChatLine {
-            text,
-            tone,
-            item: None,
-            change: None,
-            under: None,
-            tool: None,
-            request: None,
-        };
+        use crate::testing::{line, unpinned_rows};
         let mut app = App::new(Vim, 45, 21);
-        let mut lines = vec![line("alpha".to_string(), Tone::You)];
-        lines.push(line(String::new(), Tone::Plain));
+        let mut lines = vec![line("alpha", Tone::You), line("", Tone::Plain)];
         lines.extend((0..20).map(|n| match n {
-            8 | 11 => line(format!("reply {n} needle"), Tone::Reply),
-            _ => line(format!("reply {n}"), Tone::Reply),
+            8 | 11 => line(&format!("reply {n} needle"), Tone::Reply),
+            _ => line(&format!("reply {n}"), Tone::Reply),
         }));
         app.tabs[0].lines = lines;
         press(&mut app, "esc /");
         type_text(&mut app, "needle");
         press(&mut app, "enter");
-        let pane = app.panes().expect("the panes").agent;
-        let area = app.visible_rows(Pane::Agent, app.conversation_rect(pane));
+        let area = unpinned_rows(&app);
         let shown = app.conversation_rows(area.width);
         let first = shown
             .iter()

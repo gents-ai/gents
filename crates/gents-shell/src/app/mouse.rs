@@ -3,6 +3,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::Span;
 
 use super::layers::LayerKind;
+use super::pin::scroll_to_message;
 use super::selection::Selection;
 use super::{App, Pane};
 use crate::draw::agent::{first_line, message_box_area, slash_area, slash_items, slash_rows};
@@ -199,6 +200,15 @@ impl App {
             return;
         }
         self.tabs[self.active].running_sel = None;
+        let rows = self.visible_rows(Pane::Agent, self.conversation_rect(pane));
+        if at.y == rows.y && pane.contains(at) {
+            if let (Some(start), _) = self.pinned(rows) {
+                let total = self.conversation_rows(rows.width).len();
+                self.tabs[self.active].scroll = scroll_to_message(total, rows.height, start);
+                self.focus_pane(Pane::Agent);
+                return;
+            }
+        }
         if let Some(file) = self.file_at(pane, at) {
             self.show_file(file);
             return;
@@ -742,25 +752,14 @@ mod tests {
 
     #[test]
     fn a_drag_onto_the_pin_starts_under_it() {
-        use crate::app::transcript::ChatLine;
         use crate::draw::agent::first_line;
         use crate::sample::Tone;
-        let line = |text: String, tone| ChatLine {
-            text,
-            tone,
-            item: None,
-            change: None,
-            under: None,
-            tool: None,
-            request: None,
-        };
+        use crate::testing::{line, unpinned_rows};
         let mut app = App::new(Vim, 45, 21);
-        let mut lines = vec![line("Ship it.".to_string(), Tone::You)];
-        lines.push(line(String::new(), Tone::Plain));
-        lines.extend((0..30).map(|n| line(format!("reply {n}"), Tone::Reply)));
+        let mut lines = vec![line("Ship it.", Tone::You), line("", Tone::Plain)];
+        lines.extend((0..30).map(|n| line(&format!("reply {n}"), Tone::Reply)));
         app.tabs[0].lines = lines;
-        let pane = app.panes().expect("the panes").agent;
-        let rows = app.visible_rows(Pane::Agent, app.conversation_rect(pane));
+        let rows = unpinned_rows(&app);
         let shown = app.conversation_rows(rows.width);
         let top = first_line(shown.len(), rows.height, 0);
         let row = |at: usize| shown[at].0.trim().to_string();
@@ -778,6 +777,77 @@ mod tests {
             "{copied}"
         );
         assert!(!copied.contains("hidden row"), "{copied}");
+    }
+
+    /// A reply, your message and 30 replies at 45x21, following: the message is pinned.
+    fn pinned_app() -> App {
+        use crate::sample::Tone;
+        use crate::testing::line;
+        let mut app = App::new(Vim, 45, 21);
+        app.tabs[0].lines = vec![
+            line("Done.", Tone::Reply),
+            line("", Tone::Plain),
+            line("Sort the new issues by area.", Tone::You),
+            line("", Tone::Plain),
+        ];
+        let replies = (0..30).map(|n| line(&format!("reply {n}"), Tone::Reply));
+        app.tabs[0].lines.extend(replies);
+        app
+    }
+
+    #[test]
+    fn clicking_the_pin_scrolls_to_its_message() {
+        use crate::draw::theme;
+        use crate::testing::{buffer, shows_words, unpinned_rows};
+        let mut app = pinned_app();
+        click_text(&mut app, "Sort the new issues");
+        let rows = unpinned_rows(&app);
+        let (s, buf) = (screen(&app), buffer(&app));
+        let (y, x) = find(&s, "Sort the new issues").expect("the message");
+        assert_eq!(y, rows.y + 1, "{s:#?}");
+        assert_eq!(buf[(x - 2, rows.y)].bg, theme::FIELD);
+        let below = &s[usize::from(y)..];
+        assert!(shows_words(below, "Sort the new issues by area."), "{s:#?}");
+        let shown: usize = s
+            .iter()
+            .map(|row| row.matches("Sort the new").count())
+            .sum();
+        assert_eq!(shown, 1, "{s:#?}");
+    }
+
+    #[test]
+    fn clicking_the_pin_over_a_file_row_opens_no_file() {
+        use crate::draw::agent::first_line;
+        use crate::sample::Tone;
+        use crate::testing::unpinned_rows;
+        let mut app = pinned_app();
+        let rows = unpinned_rows(&app);
+        let shown = app.conversation_rows(rows.width);
+        let covered = shown[first_line(shown.len(), rows.height, 0)]
+            .0
+            .trim()
+            .to_string();
+        let hidden = app.tabs[0]
+            .lines
+            .iter_mut()
+            .find(|line| line.text == covered);
+        hidden.expect("the row the pin covers").tone = Tone::File(0);
+        click_text(&mut app, "Sort the new issues");
+        assert_ne!(app.tabs[0].scroll, 0, "the jump");
+        assert_eq!(app.diff, None);
+    }
+
+    #[test]
+    fn clicking_the_pin_with_a_search_open_keeps_the_search() {
+        use crate::testing::unpinned_rows;
+        let mut app = pinned_app();
+        press(&mut app, "esc /");
+        click_text(&mut app, "Sort the new issues");
+        let (rows, s) = (unpinned_rows(&app), screen(&app));
+        let message = find(&s, "Sort the new issues").map(|at| at.0);
+        assert_eq!(message, Some(rows.y + 1), "{s:#?}");
+        assert!(app.search.is_some());
+        assert!(s[usize::from(rows.bottom())].contains("search:"), "{s:#?}");
     }
 
     #[test]

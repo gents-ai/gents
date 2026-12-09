@@ -16,8 +16,8 @@ use crate::source::{
     Answer, Context, Doc, FormRef, ItemSession, JobEnd, MailboxEntry, Prompt, Update,
 };
 use crate::testing::{
-    buffer, connected, entry, find, press, request_of, rows, screen, sent, type_text, with_mailbox,
-    with_right_pane, with_sample_session,
+    buffer, connected, entry, find, line, press, request_of, rows, screen, sent, type_text,
+    with_mailbox, with_right_pane, with_sample_session,
 };
 
 /// Each side of each breakpoint: the sessions list's, the header's, the narrow drops' and the
@@ -153,19 +153,10 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     pasted.handle(Event::Paste("a\nb\nc\nd\ne\nf".to_string()));
     let mut form = sample(Regular);
     form.open_form(FormRef::Edit(Doc::Schedule, "nightly".to_string()));
-    let line = |text: String, tone| ChatLine {
-        text,
-        tone,
-        item: None,
-        change: None,
-        under: None,
-        tool: None,
-        request: None,
-    };
     let mut pinned = App::new(Regular, w, h);
-    let message = "Group the sign-in commands under one parent.".to_string();
-    let mut lines = vec![line(message, Tone::You), line(String::new(), Tone::Plain)];
-    lines.extend((0..40).map(|n| line(format!("reply {n}"), Tone::Reply)));
+    let message = "Group the sign-in commands under one parent.";
+    let mut lines = vec![line(message, Tone::You), line("", Tone::Plain)];
+    lines.extend((0..40).map(|n| line(&format!("reply {n}"), Tone::Reply)));
     pinned.tabs[pinned.active].lines = lines;
     let mut screens = vec![
         (
