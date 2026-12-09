@@ -1,4 +1,11 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { AppToaster } from "../src/ui/app/AppToaster";
@@ -27,6 +34,13 @@ function ask() {
   return { later, now };
 }
 
+const gone = () =>
+  waitFor(() =>
+    expect(
+      screen.queryByRole("status", { name: "Turn on desktop notifications?" }),
+    ).toBeNull(),
+  );
+
 describe("a notice that asks the person to choose", () => {
   it("shows its text with the choices under it, the one that acts last", async () => {
     ask();
@@ -43,6 +57,7 @@ describe("a notice that asks the person to choose", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Turn on" }));
     expect(now).toHaveBeenCalledTimes(1);
     expect(later).not.toHaveBeenCalled();
+    await gone();
   });
 
   it("closing it chooses nothing", async () => {
@@ -53,5 +68,6 @@ describe("a notice that asks the person to choose", () => {
     fireEvent.click(notice.querySelector('button[aria-label="Close"]')!);
     expect(now).not.toHaveBeenCalled();
     expect(later).not.toHaveBeenCalled();
+    await gone();
   });
 });

@@ -121,7 +121,14 @@ const browser: NotifyPlatform = {
   async show({ title, body, onClick, replaces }) {
     if (Notification.permission !== "granted")
       throw new Error("Notifications aren't allowed for this page");
-    const shown = new Notification(title, { body, tag: replaces });
+    /* a browser shows a notice that takes a tag's place silently unless
+       asked to alert again; the DOM typings lack the option */
+    const options: NotificationOptions & { renotify?: boolean } = {
+      body,
+      tag: replaces,
+      renotify: replaces !== undefined,
+    };
+    const shown = new Notification(title, options);
     shown.onclick = () => {
       window.focus();
       onClick?.();

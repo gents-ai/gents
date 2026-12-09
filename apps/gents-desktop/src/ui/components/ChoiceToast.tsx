@@ -1,3 +1,4 @@
+import { Button } from "@gents/ui/components/button";
 import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
 import { toast } from "sonner";
@@ -42,13 +43,13 @@ export function showChoice({
           )}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {choices.map((choice, index) => (
-              <button
+              <Button
                 key={choice.label}
-                type="button"
+                variant="link"
                 className={
                   index === choices.length - 1
-                    ? "text-sm font-medium text-foreground hover:underline"
-                    : "text-sm font-medium text-muted-foreground hover:text-foreground"
+                    ? "h-auto p-0 text-sm font-medium text-foreground"
+                    : "h-auto p-0 text-sm font-medium text-muted-foreground hover:text-foreground hover:no-underline"
                 }
                 onClick={() => {
                   toast.dismiss(t);
@@ -56,18 +57,19 @@ export function showChoice({
                 }}
               >
                 {choice.label}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-xs"
           aria-label="Close"
-          className="absolute top-3 right-3 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="absolute top-3 right-3 text-muted-foreground"
           onClick={() => toast.dismiss(t)}
         >
           <X className="size-4" />
-        </button>
+        </Button>
       </div>
     ),
     { id, duration: Infinity },

@@ -17,12 +17,13 @@ export const BURST_MOST = 6000;
 /** Pacing. A burst told while no notice was told for this long is told at
     once, and opens a window of this length; what falls due inside it is
     held, and when it ends everything held is told as one summary (one
-    notice per kind, counted), which opens the next window. A question or a
-    failure needs the person, so it is never held: it is told at its burst,
-    and telling it neither opens nor ends a window. Held notices go the way
-    of a pending burst: dropped when
-    the window comes to the front, and without the ones about the session
-    on screen when the summary is due. */
+    notice per kind, counting each session once), which opens the next
+    window. A window opens only once the system took a notice. A question
+    or a failure needs the person, so it is never held: it is told at its
+    burst, and telling it neither opens nor ends a window. Held notices go
+    the way of a pending burst: dropped when the window comes to the front,
+    and without the ones about the session on screen when the summary is
+    due. */
 export const PACE = 60_000;
 const UNPACED: ReadonlySet<NotifyKind> = new Set(["question", "failed"]);
 /* without a click callback, coming back to the app this soon after a
@@ -114,8 +115,11 @@ const listed = (titles: string[]) =>
     ? `${titles.slice(0, 3).join(", ")}, and ${titles.length - 3} more`
     : titles.join(", ");
 
-/** One notification per kind for what arrived together, each in place of
-    the last one of its kind. */
+const replacing = (kind: NotifyKind) => (UNPACED.has(kind) ? {} : { replaces: kind });
+
+/** One notification per kind for what arrived together. A paced kind's
+    notice takes the place of the last one of its kind; a question or a
+    failure stays beside the others until the person deals with it. */
 export function noticesFor(
   events: readonly NotifyEvent[],
 ): (Notice & { to: Route; many: boolean })[] {
@@ -123,13 +127,13 @@ export function noticesFor(
   for (const e of events) byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), e]);
   return [...byKind].map(([kind, told]) =>
     told.length === 1
-      ? { title: ONE[kind](told[0]!), to: told[0]!.to, many: false, replaces: kind }
+      ? { title: ONE[kind](told[0]!), to: told[0]!.to, many: false, ...replacing(kind) }
       : {
           title: COUNTED[kind](told.length),
           body: listed(told.map((e) => e.title)),
           to: MANY_LEADS_TO[kind],
           many: true,
-          replaces: kind,
+          ...replacing(kind),
         },
   );
 }
@@ -192,29 +196,59 @@ export function watchNotifications(
     return e.session.nodeDid === nodeDid && e.session.sessionId === sessionId;
   };
 
-  const tellAll = (events: readonly NotifyEvent[]) => {
-    for (const notice of noticesFor(events)) void teller.tell(notice).catch(notShown);
-  };
+  /* settles true once the system took any of them */
+  const tellAll = (events: readonly NotifyEvent[]) =>
+    Promise.allSettled(noticesFor(events).map((notice) => teller.tell(notice))).then(
+      (results) => {
+        for (const result of results)
+          if (result.status === "rejected") notShown(result.reason);
+        return results.some((result) => result.status === "fulfilled");
+      },
+    );
+
+  /* the window opened at `opened` closes again, back to `before`, unless
+     the system took one of its notices */
+  const tellPaced = (
+    events: readonly NotifyEvent[],
+    opened: number,
+    before: number | null,
+  ) =>
+    void tellAll(events).then((shown) => {
+      if (!shown && toldAt === opened) toldAt = before;
+    });
 
   const summarize = () => {
     paced = null;
-    const events = held.filter((e) => !onScreen(e));
+    const latest = new Map<string, NotifyEvent>();
+    for (const e of held)
+      if (!onScreen(e))
+        latest.set(e.session && e.kind === "finished" ? sessionOf(e) : e.key, e);
     held = [];
-    if (events.length === 0 || deps.focused()) return;
+    if (latest.size === 0 || deps.focused()) return;
+    /* a burst flushing while the permission is read is held for the next
+       summary, not told just before this one takes its place */
+    const before = toldAt;
+    const opened = deps.now();
+    toldAt = opened;
     void due().then((now) => {
-      if (now !== "tell" || deps.focused()) return;
-      toldAt = deps.now();
-      tellAll(events);
+      if (now === "tell" && !deps.focused())
+        tellPaced([...latest.values()], opened, before);
+      else if (toldAt === opened) toldAt = before;
     }, notShown);
   };
 
   const pace = (events: readonly NotifyEvent[]) => {
     const at = deps.now();
     const open = toldAt !== null && at - toldAt < PACE;
-    const now = events.filter((e) => UNPACED.has(e.kind) || !open);
-    if (open) held.push(...events.filter((e) => !UNPACED.has(e.kind)));
-    if (now.some((e) => !UNPACED.has(e.kind))) toldAt = at;
-    tellAll(now);
+    const urgent = events.filter((e) => UNPACED.has(e.kind));
+    const rest = events.filter((e) => !UNPACED.has(e.kind));
+    if (urgent.length > 0) void tellAll(urgent);
+    if (open) held.push(...rest);
+    else if (rest.length > 0) {
+      const before = toldAt;
+      toldAt = at;
+      tellPaced(rest, at, before);
+    }
     if (held.length > 0 && !paced && toldAt !== null)
       paced = setTimeout(summarize, toldAt + PACE - at);
   };
@@ -261,6 +295,9 @@ export function watchNotifications(
 }
 
 const notShown = (error: unknown) => console.warn("notification not shown", error);
+
+const sessionOf = ({ session }: NotifyEvent) =>
+  `${session!.nodeDid}\u0000${session!.sessionId}`;
 
 /** Hands notices to the system, and opens what one is about when it is
     clicked. Where a click isn't reported, coming back to the window soon

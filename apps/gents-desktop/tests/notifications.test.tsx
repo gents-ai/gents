@@ -171,14 +171,17 @@ describe("the notification owner", () => {
   let asked: { missed: Notice; turnOn: () => void }[] = [];
   /* what the system answers Turn on with */
   let answer: NotifyPermission | Error = "granted";
-  /* a permission read the system has not answered yet */
-  let reading: Promise<void> | null = null;
+  /* while holding, each permission read waits until the test answers it */
+  let holding = false;
+  let reads: (() => void)[] = [];
+  /* the system refuses every notice */
+  let refusing = false;
   let failures: string[] = [];
 
   const platform = (reportsClicks: boolean): NotifyPlatform => ({
     supported,
     permission: async () => {
-      await reading;
+      if (holding) await new Promise<void>((answer) => reads.push(answer));
       return permission;
     },
     request: async () => {
@@ -187,7 +190,10 @@ describe("the notification owner", () => {
       permission = answer;
       return permission;
     },
-    show: async (n) => void shown.push({ ...n, at: now() }),
+    show: async (n) => {
+      if (refusing) throw new Error("refused");
+      shown.push({ ...n, at: now() });
+    },
     reportsClicks,
   });
 
@@ -252,7 +258,9 @@ describe("the notification owner", () => {
     offeredOnce = false;
     asked = [];
     answer = "granted";
-    reading = null;
+    holding = false;
+    reads = [];
+    refusing = false;
     failures = [];
     kinds = { finished: true, failed: true, question: true, mailbox: true };
   });
@@ -290,12 +298,16 @@ describe("the notification owner", () => {
     await pass(PACE);
     const gaps = shown.slice(1).map((n, i) => n.at - shown[i]!.at);
     expect(gaps.every((gap) => gap >= PACE)).toBe(true);
-    const counted = shown.map((n) =>
-      n.title.startsWith("Finished: ")
-        ? 1
-        : Number(/^(\d+) sessions finished$/.exec(n.title)![1]),
-    );
-    expect(counted.reduce((a, b) => a + b, 0)).toBe(finished);
+    /* each summary names every session that finished in its window once */
+    for (const summary of shown.slice(1, during)) {
+      expect(summary.title).toBe("3 sessions finished");
+      expect(summary.body!.split(", ").sort()).toEqual([
+        "Session a",
+        "Session b",
+        "Session c",
+      ]);
+    }
+    expect(finished).toBeGreaterThan(3 * during);
     expect(shown.slice(1).every((n) => n.replaces === "finished")).toBe(true);
   });
 
@@ -352,6 +364,93 @@ describe("the notification owner", () => {
       ["Failed: Session c", 20_000 + BURST_QUIET],
       ["2 sessions finished", BURST_QUIET + PACE],
     ]);
+  });
+
+  it("names each session once in a summary, however many turns it finished", async () => {
+    const ids = ["a", "b", "c"];
+    const { set } = start(ids.map((id) => session(id, "running")));
+    const turns = (done: Partial<Record<string, number>>) =>
+      ids.map((id) =>
+        session(id, done[id] ? "completed" : "running", `r${done[id] ?? 0}`),
+      );
+    set(turns({ a: 1 }));
+    await pass(10_000);
+    for (const done of [
+      { a: 1, b: 1 },
+      { a: 1, b: 1, c: 1 },
+      { a: 2, b: 1, c: 1 },
+      { a: 2, b: 2, c: 1 },
+    ]) {
+      set(turns(done));
+      await pass(10_000);
+    }
+    await pass(PACE);
+    expect(shown.map((n) => [n.title, n.body])).toEqual([
+      ["Finished: Session a", undefined],
+      ["3 sessions finished", "Session b, Session c, Session a"],
+    ]);
+  });
+
+  it("sums up each held kind on its own", async () => {
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(10_000);
+    set(
+      [session("a", "completed"), session("b", "completed")],
+      [item("m1"), item("m2")],
+    );
+    await pass(PACE);
+    expect(shown.map((n) => [n.title, n.replaces])).toEqual([
+      ["Finished: Session a", "finished"],
+      ["Finished: Session b", "finished"],
+      ["2 new items in the mailbox", "mailbox"],
+    ]);
+  });
+
+  it("holds a burst that flushes while the summary's permission is read", async () => {
+    const { set } = start(["a", "b", "c"].map((id) => session(id, "running")));
+    const began = now();
+    set([session("a", "completed"), session("b", "running"), session("c", "running")]);
+    await pass(10_000);
+    set([
+      session("a", "completed"),
+      session("b", "completed"),
+      session("c", "running"),
+    ]);
+    await pass(PACE - 10_000 + BURST_QUIET - 1);
+    holding = true;
+    await pass(1);
+    set([
+      session("a", "completed"),
+      session("b", "completed"),
+      session("c", "completed"),
+    ]);
+    await pass(BURST_QUIET);
+    holding = false;
+    expect(reads).toHaveLength(2);
+    reads[1]!();
+    await pass(0);
+    reads[0]!();
+    await pass(0);
+    await pass(PACE);
+    expect(shown.map((n) => [n.title, n.at - began])).toEqual([
+      ["Finished: Session a", BURST_QUIET],
+      ["Finished: Session b", BURST_QUIET + PACE + BURST_QUIET],
+      ["Finished: Session c", BURST_QUIET + 2 * PACE],
+    ]);
+  });
+
+  it("opens no window with a notice the system refused", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    refusing = true;
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(10_000);
+    refusing = false;
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    expect(shown.map((n) => n.title)).toEqual(["Finished: Session b"]);
+    vi.restoreAllMocks();
   });
 
   it("drops what it held once the window comes to the front", async () => {
@@ -434,6 +533,8 @@ describe("the notification owner", () => {
       "Needs your answer: Session a",
       "In your mailbox: Item m",
     ]);
+    /* a question stays beside the others; a mailbox item takes its kind's place */
+    expect(shown.map((n) => n.replaces)).toEqual([undefined, "mailbox"]);
   });
 
   it("opens what a clicked notification is about", async () => {
@@ -456,8 +557,10 @@ describe("the notification owner", () => {
     expect(opened).toEqual([]);
     offered[0]!.open();
     expect(opened).toEqual([{ name: "session", sessionId: "a", nodeDid: NODE }]);
+    await pass(PACE);
     set([session("a", "completed"), session("b", "completed")]);
     await pass(BURST_QUIET);
+    expect(shown).toHaveLength(2);
     await pass(FOLLOW_WITHIN + 1);
     back();
     expect(offered).toHaveLength(1);
@@ -519,14 +622,13 @@ describe("the notification owner", () => {
 
   it("offers at once when the person came back while the permission was read", async () => {
     permission = "default";
-    let answered = () => {};
-    reading = new Promise((resolve) => (answered = resolve));
+    holding = true;
     const { set } = start([session("a", "running")]);
     set([session("a", "completed")]);
     await pass(BURST_QUIET);
     focused = true;
     back();
-    answered();
+    reads.forEach((answer) => answer());
     await pass(0);
     expect(asked.map(({ missed }) => missed.title)).toEqual(["Finished: Session a"]);
   });
