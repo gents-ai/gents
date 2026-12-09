@@ -2582,9 +2582,6 @@ impl Source {
                 }
             }
             Err(error) => {
-                if let Some(request) = &request {
-                    self.unended.remove(request);
-                }
                 self.tell(Update::StartFailed {
                     tab,
                     message: format!("{error:#}"),
