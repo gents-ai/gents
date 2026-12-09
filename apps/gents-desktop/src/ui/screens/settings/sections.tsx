@@ -53,6 +53,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 
 export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0]!.id;
 
+const sectionsWhere = (on: (id: FlagId) => boolean) =>
+  SETTINGS_SECTIONS.filter((s) => !s.flag || on(s.flag));
+
 /** The sections shown now: those behind an experimental feature only while
     it is on. */
 export function useSettingsSections() {
@@ -62,6 +65,3 @@ export function useSettingsSections() {
 
 /** `useSettingsSections` outside React, as of now. */
 export const shownSettingsSections = () => sectionsWhere(flag);
-
-const sectionsWhere = (on: (id: FlagId) => boolean) =>
-  SETTINGS_SECTIONS.filter((s) => !s.flag || on(s.flag));
