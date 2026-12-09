@@ -781,14 +781,19 @@ async fn resolve_config_access_inner(
     // Owner-staged relationship changes of those writes are decided by this
     // node's own route, as the serving runtime decides them.
     let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
+    let owner_staged_router = owner_staged.router();
     let fence_route = owner_staged.clone();
-    let http = Some(
-        gents::defra_node::HttpConfig::with_listener(listener)?
-            .with_extra_routes(owner_staged.router())
-            .with_router_transform(std::sync::Arc::new(move |router| {
-                fence_route.wrap_relationship_fence(router)
-            })),
-    );
+    let router_transform: std::sync::Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+        std::sync::Arc::new(move |router| fence_route.wrap_relationship_fence(router));
+    let http: Option<gents::runtime::node_start::HttpConfigFactory> = Some(Box::new(move || {
+        let cloned = listener
+            .try_clone()
+            .expect("cloning bound loopback listener");
+        gents::defra_node::HttpConfig::with_listener(cloned)
+            .expect("building HTTP config from bound listener")
+            .with_extra_routes(owner_staged_router.clone())
+            .with_router_transform(router_transform.clone())
+    }));
     let (node, _admission) = match plugin_guard {
         Some(guard) => {
             gents::runtime::node_start::start_node_under_plugin_store(
