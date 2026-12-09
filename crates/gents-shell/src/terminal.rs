@@ -229,7 +229,9 @@ where
     app.tick(Instant::now());
     render(&app)?;
     loop {
-        let Ok(first) = next_input(receiver, app.tick_every()) else {
+        let tick = app.tick_every();
+        let tick = tick.or(app.waiting().then_some(Duration::from_secs(1)));
+        let Ok(first) = next_input(receiver, tick) else {
             return Err(io::Error::other("the terminal stopped sending input"));
         };
         let mut changed = first.is_none();

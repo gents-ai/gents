@@ -9,6 +9,8 @@ pub enum Effect {
     ShowSidebar(View),
     ShowDiff(Scope),
     Goal,
+    RetrySend,
+    DiscardSend,
     Quit,
 }
 
@@ -65,6 +67,8 @@ pub const COMMANDS: &[Command] = &[
     slash_only("usage", "/usage", "show your providers' usage limits", Effect::OpenMenu(MenuId::Usage)),
     command(Some("help"), "/help", &[], "show the keys", Effect::OpenKeys),
     command(Some("quit"), "Quit", &["q", "q!", "qa", "wq"], "quit", Effect::Quit),
+    slash_only("retry", "/retry", "send your unsent message again", Effect::RetrySend),
+    slash_only("discard", "/discard", "discard your unsent message", Effect::DiscardSend),
     command(None, "Switch key set", &["regular", "vim", "emacs", "keys"], "regular, vim or emacs", Effect::OpenMenu(MenuId::KeySets)),
     command(None, "Sign in", &["login"], "sign an agent's account in", Effect::OpenMenu(MenuId::Accounts)),
     command(Some("diff"), "Sidebar: Diff", &["diff", "changes"], SIDEBAR_VIEW, Effect::ShowDiff(Scope::Session)),

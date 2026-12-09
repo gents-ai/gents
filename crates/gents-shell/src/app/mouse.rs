@@ -720,6 +720,7 @@ mod tests {
             change: None,
             under: None,
             tool: None,
+            request: None,
         }];
         let shown = screen(&app);
         let start = find(&shown, "word0").expect("the reply");
@@ -835,6 +836,7 @@ mod tests {
             change: None,
             under: under.map(str::to_string),
             tool: None,
+            request: None,
         };
         let tab = &mut app.tabs[0];
         tab.lines.clear();
@@ -961,6 +963,7 @@ mod tests {
                 change: None,
                 under: under.map(str::to_string),
                 tool: None,
+                request: None,
             };
             app.tabs[0].put(line("  ✓ run   ls", "c2", None));
             app.tabs[0].put(line("Cargo.toml", "c2/output", Some("c2")));

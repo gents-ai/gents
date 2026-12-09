@@ -16,6 +16,28 @@ pub struct Prefs {
     pub motion: bool,
 }
 
+/// How the runtime ended a request before claiming it (Lean
+/// `ClientOptimisticSend.Ending`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    Interrupted,
+    Failed,
+    Expired,
+    Replaced,
+}
+
+impl Ending {
+    /// The model's name for it, which the shell also shows.
+    pub fn name(self) -> &'static str {
+        match self {
+            Ending::Interrupted => "interrupted",
+            Ending::Failed => "failed",
+            Ending::Expired => "expired",
+            Ending::Replaced => "replaced",
+        }
+    }
+}
+
 /// What the shell asks of its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -23,12 +45,19 @@ pub enum Intent {
         session: String,
         agent: String,
     },
+    /// Read the end of these requests the shell sent, which this source did not send.
+    Watch {
+        requests: Vec<String>,
+    },
     /// With no session, the source starts one and answers `Started` for `tab`.
     Send {
         tab: u64,
         session: Option<String>,
         agent: String,
         text: String,
+        /// The identity the app picked at enter: the runtime holds one request under it however
+        /// often it is sent.
+        request: String,
     },
     /// The slash list opened: answered with `Update::Skills` for `agent`.
     ReadSkills {
@@ -128,10 +157,21 @@ pub enum Intent {
     },
 }
 
+/// What the shell says of a submission the source never took.
+pub const NOT_SENT: &str = "Submission was not sent.";
+
 impl Intent {
+    /// What the shell is told of a submission the source never took: a message stays as its
+    /// own line, not sent; other drafts return to their box.
     pub fn unsent_submission(self) -> Option<Update> {
         let (tab, draft) = match self {
-            Self::Send { tab, text, .. } => (tab, text),
+            Self::Send { tab, request, .. } => {
+                return Some(Update::StartFailed {
+                    tab,
+                    message: NOT_SENT.to_string(),
+                    request: Some(request),
+                });
+            }
             Self::SendSkill {
                 tab, skill, text, ..
             } => (tab, format!("/{skill} {text}")),
@@ -206,10 +246,19 @@ pub enum Update {
         tab: u64,
         session: String,
     },
+    /// The runtime ended `request`, which this shell sent, before claiming it, so the session
+    /// never publishes its message.
+    Ended {
+        session: String,
+        request: String,
+        ending: Ending,
+    },
     /// The source could not start `tab`'s session or turn.
     StartFailed {
         tab: u64,
         message: String,
+        /// The message that was not sent, under the identity the app picked.
+        request: Option<String>,
     },
     /// The source could not open `session`.
     OpenFailed {

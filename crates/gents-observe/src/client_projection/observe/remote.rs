@@ -511,10 +511,10 @@ impl Drop for EndNotice {
     }
 }
 
-/// The change subscription of `collection`. A session's and a request's event
-/// also name the session scope, and a request's its trigger, which
-/// `delivery::Change::of` routes them by.
-pub(super) fn subscription(collection: &str) -> String {
+/// The change subscription of `collection`, of `node_did`'s documents when
+/// given. A session's and a request's event also name the session scope, and
+/// a request's its trigger, which `delivery::Change::of` routes them by.
+pub fn change_subscription(collection: &str, node_did: Option<&str>) -> String {
     let scope = match collection {
         gents_protocol::schemas::AGENT_REQUEST_NAME => {
             " session_id requester_did caused_by_trigger_id"
@@ -523,7 +523,13 @@ pub(super) fn subscription(collection: &str) -> String {
         gents_protocol::schemas::GOAL_NAME => " session_id",
         _ => "",
     };
-    format!("subscription {{ {collection}(showDeleted: true) {{ _docID _deleted{scope} }} }}")
+    let filter = node_did.map_or(String::new(), |node| {
+        let node = gents_store::graphql::escape_graphql_string(node);
+        format!(", filter: {{ node_did: {{ _eq: \"{node}\" }} }}")
+    });
+    format!(
+        "subscription {{ {collection}(showDeleted: true{filter}) {{ _docID _deleted{scope} }} }}"
+    )
 }
 
 /// DefraDB emits changes only after subscription response headers; arm every
@@ -543,7 +549,7 @@ async fn arm(
         .iter()
         .copied()
         .chain(["AgentToolControl", "AgentToolControlClaim"])
-        .map(|collection| (collection, subscription(collection)))
+        .map(|collection| (collection, change_subscription(collection, None)))
         .collect::<Vec<_>>();
     /* every root is opened at once: one round trip for the set instead of one
     per root, and a slow handshake does not hold the rest back. All are

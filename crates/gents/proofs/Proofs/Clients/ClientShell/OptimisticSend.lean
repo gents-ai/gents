@@ -1,7 +1,8 @@
 import Lean
+import Proofs.Session.Request.State
 
 /-!
-Desktop chat submission: a standard optimistic send.
+Desktop and terminal shell chat submission: a standard optimistic send.
 
 The client picks the request identity when the person sends, shows the
 message as pending at once and keeps its payload. It sends one signed create.
@@ -33,7 +34,10 @@ Code owners of each action:
   deadline with the kept payload (`ChatDraft.pendingUntil`), so every window
   derives the same status from the shared draft and a closed or crashed
   window's send also fails at its deadline. A window's in-memory state never
-  decides the status.
+  decides the status. The terminal shell's deadline is `SEND_DEADLINE`
+  (`gents-shell` `app::sent`), held in memory with its send: one shell is the
+  only view of its sends, and its own lines end with it, so no other view
+  derives their status.
 * `receive true` marks the message confirmed before the view applies the
   reply; a failure to update the view is reported as such and never shows a
   confirmed message as failed.
@@ -64,6 +68,12 @@ Decisions (#3538, user):
 TLA `ClientSubmissionContention` checks the same flow with the runtime's
 conflict rebuild, and its REDs show that a retry under a fresh identity
 duplicates the turn and that a failed message without its payload is stuck.
+
+The terminal shell keeps each message as an `app::sent::Sent` and draws its
+own line (`ownLine`) until the session's row of the same identity takes its
+place (`land` is `Tab::put`, `reopen` is `Tab::reopen`); `working` decides
+whether its tab shows the agent working. TLA `ShellOptimisticLine` checks the
+shell's interleavings with its source and the runtime.
 -/
 
 namespace ClientOptimisticSend
@@ -707,6 +717,327 @@ theorem compose_draws_sending_row {s s' : State} {id : Nat} (h : Reachable s)
   rw [composed]
   simp [keptRow]
 
+/-! ### A client whose reply carries no row: the terminal shell -/
+
+/-- How the runtime ended the request of a message before claiming it: interrupted (by a
+stop, or removed by its author), refused at admission, expired in the queue, or replaced by
+another request. -/
+inductive Ending where
+  | interrupted
+  | failed
+  | expired
+  | replaced
+  deriving DecidableEq, Repr
+
+/-- What the shell's own line shows: its message's view, or how its request ended. -/
+inductive Drawn where
+  | view (token : ViewToken)
+  | ended (ending : Ending)
+  deriving DecidableEq, Repr
+
+/-- The line a client draws for its own message when its reply carries no row of the session,
+or none. `published` is whether the transcript holds the session's row for the message's
+identity; `ended` is how the runtime ended the message's request before claiming it, once the
+client has read that.
+
+Decisions (user, the terminal shell): the line is drawn at compose and looks like a sent line
+until the session's row of the same identity takes its place; a failed one stays, shown not
+sent with Retry and Discard; a discarded one draws nothing. The shell's reply is the request
+receipt, which names the request but carries no row, and a queued request's message is
+published only when its turn starts, so a confirmed message keeps its line until its row
+lands (`own_line_outlives_the_reply`). The desktop's reply carries the row, so there
+`keptRow` draws nothing once the message is confirmed
+(`own_line_is_kept_row_until_confirmed`).
+
+Decision (review, the terminal shell): the runtime writes a request's message only once it
+claims the request (`publish_authored_message` needs the claim's execution generation), so a
+request it ended before claiming never publishes its message, and a resend under its identity
+returns the ended request (`send_client_request`), which never runs. That line shows the
+message not sent with how it ended and offers neither Retry nor Discard
+(`ended_line_is_never_sent`), as the desktop draws the request's own input not sent with its
+state, and stops being an own line (`endOwn`); a replaced one draws nothing, as the desktop
+hides it. -/
+def ownLine (status : Status) (published : Bool) (ended : Option Ending) : Option Drawn :=
+  match published, status, ended with
+  | true, _, _ => none
+  | false, .discarded, _ => none
+  | false, _, some .replaced => none
+  | false, _, some ending => some (.ended ending)
+  | false, status, none => some (.view (view status false false).shown)
+
+/-- The reply never removes the line: a confirmed message the session has not published
+still draws it. -/
+theorem own_line_outlives_the_reply (m : Message) (kept : m.status ≠ .discarded) :
+    ownLine (onReply true m).status false none = some (.view .delivered) := by
+  simp [onReply, kept, ownLine, view]
+
+theorem own_line_yields_to_the_row (status : Status) (ended : Option Ending) :
+    ownLine status true ended = none := by
+  simp [ownLine]
+
+/-- The shell's line is the desktop's kept row, except that a confirmed message whose row has
+not landed still draws it. -/
+theorem own_line_is_kept_row_until_confirmed (status : Status) (published : Bool) :
+    ownLine status published none = (keptRow status false published).map Drawn.view ∨
+      (status = .confirmed ∧ published = false) := by
+  cases status <;> cases published <;> simp [ownLine, keptRow, view]
+
+/-- A message whose request ended unclaimed never looks sent or pending. -/
+theorem ended_line_is_never_sent (status : Status) (published : Bool) (ending : Ending)
+    (token : ViewToken) : ownLine status published (some ending) ≠ some (.view token) := by
+  cases status <;> cases published <;> cases ending <;> simp [ownLine]
+
+/-- How a client reads the end of its message's request from the request's `state` and whether
+it was ever `claimed`: an ending only for a terminal request the runtime never claimed, since a
+claimed request publishes its message first (`publish_authored_message` needs the claim).
+
+External premise: an unclaimed end publishes nothing under the request's own identity. A
+request folded into a running turn ends `superseded` unclaimed, and the head's turn publishes
+its text as the head's own row, so its line is `replaced`: the own line yields to that row.
+The shell reads the request's end and the session's rows in separate reads, so until both are
+read the text may briefly show nowhere or twice. -/
+def endedUnclaimed (state : RequestState) (claimed : Bool) : Option Ending :=
+  if claimed then none
+  else
+    match state with
+    | .interrupted => some .interrupted
+    | .failed => some .failed
+    | .dead => some .expired
+    | .superseded => some .replaced
+    | _ => none
+
+theorem claimed_request_never_ended_unclaimed (state : RequestState) :
+    endedUnclaimed state true = none := by
+  simp [endedUnclaimed]
+
+/-- Whether the shell's tab shows its agent working: while a message it sent is `pending`, or
+while it follows the turn a reply named (`turn`, until the session's read ends it).
+
+Decision (review, the terminal shell): the tab never contradicts its lines. A message failed by
+its deadline or a refusal stops the tab working unless another message is pending or a turn
+runs (`working_needs_a_reason`), so a line marked not sent never sits under a working tab of its
+own making. Retry on a tab whose first send has not yet started its session (no `Started`)
+sends nothing again and only waits anew: that send is still the source's to take, under the
+same identity, and a second send with no session would start a second session (TLA
+`ShellOptimisticLine`, `OneSession`, RED `RetryUnbound`). The reply to each send (one entry of
+`State.wire`) shows the tab working whenever it comes, also after the deadline stopped it or the
+session's row took the line's place; another client's turn answers no send and is not the tab's.
+A refusal or the end of a turn stops it only when no other reason remains
+(`RunningTurnIsWorking`, `PendingIsWorking`, REDs `LateReplyIdle`, `ClearOnRefusal` and
+`ClearAtTurnEnd`). -/
+def working (turn : Bool) (statuses : List Status) : Bool :=
+  turn || statuses.any (fun status => decide (status = .pending))
+
+theorem working_needs_a_reason (statuses : List Status) (idle : ∀ s ∈ statuses, s ≠ .pending) :
+    working false statuses = false := by
+  simp only [working, Bool.false_or, List.any_eq_false]
+  intro s mem
+  simpa using idle s mem
+
+/-- A line of a transcript the client draws: its own line for the message it sent as request
+`id`, or a line the session told under `item`, which is the session's row of the message sent
+as `request` when it shows one (another is a reply, a tool line or a turn's live text). `text`
+is what the line shows. -/
+inductive Line where
+  | own (id text : Nat)
+  | told (item : Nat) (request : Option Nat) (text : Nat)
+  deriving DecidableEq, Repr
+
+/-- The line a line takes the place of: the own line of the same request identity, or the line
+told under the same item. -/
+def Line.key : Line → Nat ⊕ Nat
+  | .own id _ => .inl id
+  | .told item _ _ => .inr item
+
+def Line.isOwn : Line → Bool
+  | .own .. => true
+  | _ => false
+
+/-- The own line a told line takes the place of: the one for the message it is the row of. -/
+def Line.replaces : Line → Option (Nat ⊕ Nat)
+  | .told _ (some id) _ => some (.inl id)
+  | _ => none
+
+/-- Where the client's own lines that end the transcript begin. -/
+def waitingFrom (lines : List Line) : Nat :=
+  lines.length - (lines.reverse.takeWhile Line.isOwn).length
+
+/-- The key of the line a landing `line` takes the place of: the own line of its message while
+the transcript draws one, else its own key. -/
+def landsOn (lines : List Line) (line : Line) : Nat ⊕ Nat :=
+  match line.replaces with
+  | some own => if lines.any (fun shown => decide (shown.key = own)) then own else line.key
+  | none => line.key
+
+/-- A told line lands in the transcript (`Tab::put`). The session's row of a message this
+client sent takes the place of its own line, and any other line told under the row's item
+goes, so the message shows once even when the row's item first carried the turn's live text or
+a copy of the row read without its request. Any other line takes the place of the line with
+its key. Otherwise it goes before the client's own lines that end the transcript, which stay
+last until their rows land.
+
+Decision (user): a published message replaces only the line holding its request identity,
+in place: never a line with equal text, so two sends of equal text are two lines
+(`land_matches_identity_only`), and never at the reply, which changes no line
+(`own_line_outlives_the_reply`). -/
+def land (lines : List Line) (line : Line) : List Line :=
+  if lines.any (fun shown => decide (shown.key = landsOn lines line)) then
+    (lines.filter fun shown =>
+        decide (shown.key = landsOn lines line) || decide (shown.key ≠ line.key)).map
+      fun shown => if shown.key = landsOn lines line then line else shown
+  else
+    lines.take (waitingFrom lines) ++ line :: lines.drop (waitingFrom lines)
+
+/-- `Ended` (`App::ended`): the own line for request `id` stops being an own line and becomes a
+line under `item`, an item no session line uses (the shell's line has no item), keeping its
+place and its text, which now shows how the request ended.
+
+Decision (review, the terminal shell): the ended line offers nothing and never moves. Lines that
+land later go after it, since only own lines stay last (`land`), and a read of the session
+again drops it like any line the session does not hold (`reopen`). -/
+def endOwn (lines : List Line) (id item : Nat) : List Line :=
+  lines.map fun shown =>
+    match shown with
+    | .own own text => if own = id then .told item none text else shown
+    | _ => shown
+
+theorem endOwn_leaves_no_own_line (lines : List Line) (id item : Nat) :
+    ∀ shown ∈ endOwn lines id item, shown.key ≠ .inl id := by
+  intro shown mem
+  unfold endOwn at mem
+  obtain ⟨before, _, rfl⟩ := List.mem_map.mp mem
+  cases before with
+  | own own text => by_cases same : own = id <;> simp [same, Line.key]
+  | told => simp [Line.key]
+
+/-- The client reads the session again (`Opened`, `Tab::reopen`): its rows replace the
+transcript, and each own line the rows do not hold stays after them, in order, so a sent line
+never vanishes before its row lands (TLA `ShellOptimisticLine`, RED `DropOnReopen`). -/
+def reopen (rows lines : List Line) : List Line :=
+  rows ++ lines.filter fun shown =>
+    shown.isOwn && !rows.any (fun row => decide (row.replaces = some shown.key))
+
+theorem replaces_own {line : Line} {own : Nat ⊕ Nat} (h : line.replaces = some own) :
+    line.key ≠ own ∧ ∃ id, own = .inl id := by
+  cases line with
+  | own => simp [Line.replaces] at h
+  | told item request text =>
+    cases request with
+    | none => simp [Line.replaces] at h
+    | some id =>
+      simp only [Line.replaces, Option.some.injEq] at h
+      subst h
+      exact ⟨by simp [Line.key], id, rfl⟩
+
+theorem land_matches_identity_only {lines : List Line} {shown : Line} (line : Line)
+    (mem : shown ∈ lines) (other : shown.key ≠ line.key)
+    (kept : shown.key ≠ landsOn lines line) : shown ∈ land lines line := by
+  unfold land
+  split
+  · exact List.mem_map.mpr ⟨shown, List.mem_filter.mpr ⟨mem, by simp [other]⟩, by simp [kept]⟩
+  · rw [← List.take_append_drop (waitingFrom lines) lines] at mem
+    rcases List.mem_append.mp mem with front | back
+    · exact List.mem_append_left _ front
+    · exact List.mem_append_right _ (List.mem_cons_of_mem _ back)
+
+theorem landsOn_of_unheld {lines : List Line} {line : Line}
+    (held : ¬ lines.any (fun shown => decide (shown.key = landsOn lines line)) = true) :
+    landsOn lines line = line.key := by
+  unfold landsOn at held ⊢
+  cases replaced : line.replaces with
+  | none => rfl
+  | some own =>
+    simp only [replaced] at held ⊢
+    by_cases drawn : lines.any (fun shown => decide (shown.key = own)) = true
+    · rw [if_pos drawn] at held
+      exact absurd drawn held
+    · rw [if_neg drawn]
+
+theorem landsOn_drawn {lines : List Line} {line : Line} {own : Nat ⊕ Nat}
+    (row : line.replaces = some own) {before : Line} (mem : before ∈ lines)
+    (same : before.key = own) : landsOn lines line = own := by
+  have drawn : lines.any (fun shown => decide (shown.key = own)) = true :=
+    List.any_eq_true.mpr ⟨before, mem, by simp [same]⟩
+  simp [landsOn, row, drawn]
+
+/-- Landing keeps one line per key and draws the line. -/
+theorem land_one_line_per_key (lines : List Line) (line : Line)
+    (nodup : (lines.map Line.key).Nodup) :
+    ((land lines line).map Line.key).Nodup ∧ line ∈ land lines line := by
+  by_cases held : lines.any (fun shown => decide (shown.key = landsOn lines line)) = true
+  · simp only [land, held, ↓reduceIte]
+    refine ⟨?_, ?_⟩
+    · rw [List.map_map, List.Nodup, List.pairwise_map]
+      have pairs : (lines.filter fun shown => decide (shown.key = landsOn lines line) ||
+          decide (shown.key ≠ line.key)).Pairwise (fun a b => a.key ≠ b.key) :=
+        (List.pairwise_map.mp nodup).filter _
+      refine pairs.imp_of_mem ?_
+      intro a b memA memB differ
+      have keptA : a.key = landsOn lines line ∨ a.key ≠ line.key := by
+        simpa using (List.mem_filter.mp memA).2
+      have keptB : b.key = landsOn lines line ∨ b.key ≠ line.key := by
+        simpa using (List.mem_filter.mp memB).2
+      simp only [Function.comp_apply]
+      by_cases targetA : a.key = landsOn lines line <;>
+        by_cases targetB : b.key = landsOn lines line
+      · exact absurd (targetA.trans targetB.symm) differ
+      · rw [if_pos targetA, if_neg targetB]
+        exact fun same => keptB.resolve_left targetB same.symm
+      · rw [if_neg targetA, if_pos targetB]
+        exact keptA.resolve_left targetA
+      · rw [if_neg targetA, if_neg targetB]
+        exact differ
+    · obtain ⟨shown, mem, same⟩ := List.any_eq_true.mp held
+      have target : shown.key = landsOn lines line := of_decide_eq_true same
+      exact List.mem_map.mpr
+        ⟨shown, List.mem_filter.mpr ⟨mem, by simp [target]⟩, by rw [if_pos target]⟩
+  · have target := landsOn_of_unheld held
+    have fresh : line.key ∉ lines.map Line.key := by
+      intro found
+      obtain ⟨shown, mem, same⟩ := List.mem_map.mp found
+      exact held (List.any_eq_true.mpr ⟨shown, mem, by simp [same, target]⟩)
+    simp only [land, held, Bool.false_eq_true, ↓reduceIte]
+    have perm : (lines.take (waitingFrom lines) ++ line :: lines.drop (waitingFrom lines)).Perm
+        (line :: lines) := by
+      refine List.perm_middle.trans ?_
+      rw [List.take_append_drop]
+    refine ⟨?_, perm.symm.subset (List.mem_cons_self _ _)⟩
+    rw [(perm.map Line.key).nodup_iff, List.map_cons, List.nodup_cons]
+    exact ⟨fresh, nodup⟩
+
+/-- Once the session's row of a message lands, the client draws no own line for it. -/
+theorem land_drops_the_own_line (lines : List Line) (line : Line) {own : Nat ⊕ Nat}
+    (row : line.replaces = some own) : ∀ shown ∈ land lines line, shown.key ≠ own := by
+  obtain ⟨differ, _⟩ := replaces_own row
+  intro shown mem
+  unfold land at mem
+  split at mem
+  · obtain ⟨before, kept, rfl⟩ := List.mem_map.mp mem
+    by_cases same : before.key = landsOn lines line
+    · rw [if_pos same]
+      exact differ
+    · rw [if_neg same]
+      intro bad
+      exact same (by rw [landsOn_drawn row (List.mem_filter.mp kept).1 bad, bad])
+  · rename_i held
+    have absent : ∀ before ∈ lines, before.key ≠ own := by
+      intro before inLines bad
+      apply held
+      rw [landsOn_drawn row inLines bad]
+      exact List.any_eq_true.mpr ⟨before, inLines, by simp [bad]⟩
+    rw [List.mem_append, List.mem_cons] at mem
+    rcases mem with front | rfl | back
+    · exact absent shown (List.mem_of_mem_take front)
+    · exact differ
+    · exact absent shown (List.mem_of_mem_drop back)
+
+/-- Reading the session again keeps every own line its rows do not hold. -/
+theorem reopen_keeps_unpublished_own_lines {rows lines : List Line} {shown : Line}
+    (mem : shown ∈ lines) (own : shown.isOwn = true)
+    (unheld : rows.any (fun row => decide (row.replaces = some shown.key)) = false) :
+    shown ∈ reopen rows lines :=
+  List.mem_append_right _ (List.mem_filter.mpr ⟨mem, by simp [own, unheld]⟩)
+
 /-! ### Conformance cases -/
 
 def statusToken : Status → String
@@ -799,8 +1130,69 @@ def traceCasesJson : Json :=
     Json.mkObj [("actions", toJson (actions.map actionJson)),
       ("after", toJson (replay init actions))])
 
+def endingToken : Ending → String
+  | .interrupted => "interrupted"
+  | .failed => "failed"
+  | .expired => "expired"
+  | .replaced => "replaced"
+
+def ownLineCasesJson : Json :=
+  toJson (allStatuses.flatMap fun status => [false, true].flatMap fun published =>
+    [none, some Ending.interrupted, some .failed, some .expired, some .replaced].map fun ended =>
+    Json.mkObj [("status", toJson (statusToken status)), ("published", toJson published),
+      ("ended", toJson (ended.map endingToken)),
+      ("line", match ownLine status published ended with
+        | some (.view token) => Json.mkObj [("view", toJson (viewTokenString token))]
+        | some (.ended ending) => Json.mkObj [("ended", toJson (endingToken ending))]
+        | none => Json.null)])
+
+def workingCasesJson : Json :=
+  toJson ([false, true].flatMap fun turn =>
+    [[], [Status.pending], [.confirmed], [.failed], [.discarded], [.failed, .pending],
+      [.confirmed, .failed]].map fun statuses =>
+      Json.mkObj [("turn", toJson turn), ("statuses", toJson (statuses.map statusToken)),
+        ("working", toJson (working turn statuses))])
+
+def lineJson : Line → Json
+  | .own id text => Json.mkObj [("kind", toJson "own"), ("id", toJson id), ("text", toJson text)]
+  | .told item request text => Json.mkObj [("kind", toJson "told"), ("item", toJson item),
+      ("request", toJson request), ("text", toJson text)]
+
+def linesJson (lines : List Line) : Json := toJson (lines.map lineJson)
+
+/-- Every list of at most `n` lines from `alphabet` with one line per key. -/
+def transcripts (alphabet : List Line) : Nat → List (List Line)
+  | 0 => [[]]
+  | n + 1 => [] :: (transcripts alphabet n).flatMap fun lines =>
+      (alphabet.filter fun line => !lines.any (fun shown => decide (shown.key = line.key))).map
+        (· :: lines)
+
+/-- Transcripts of own lines, rows and other told lines, two of them of equal text; item 2
+carries a turn's live text. -/
+def caseLines : List Line :=
+  [.own 1 0, .own 2 0, .told 1 (some 1) 0, .told 2 none 0, .told 3 (some 3) 0]
+
+/-- Rows of an own line's message, one under the item of the live text and one under a fresh
+item, a row read again, and other told lines. -/
+def landedLines : List Line :=
+  [.told 1 (some 1) 1, .told 2 (some 2) 0, .told 4 (some 1) 0, .told 3 (some 3) 1,
+   .told 2 none 1, .told 5 none 0]
+
+def landCasesJson : Json :=
+  toJson ((transcripts caseLines 3).flatMap fun lines =>
+    landedLines.map fun line =>
+      Json.mkObj [("lines", linesJson lines), ("line", lineJson line),
+        ("after", linesJson (land lines line))])
+
+def reopenCasesJson : Json :=
+  toJson ((transcripts [.told 1 (some 1) 1, .told 4 (some 2) 0, .told 2 none 0] 2).flatMap
+    fun rows => (transcripts caseLines 3).map fun lines =>
+      Json.mkObj [("rows", linesJson rows), ("lines", linesJson lines),
+        ("after", linesJson (reopen rows lines))])
+
 def casesJson : String :=
   (Json.mkObj [("views", viewCasesJson), ("rows", rowCasesJson),
-    ("traces", traceCasesJson)]).compress
+    ("traces", traceCasesJson), ("ownLines", ownLineCasesJson), ("workings", workingCasesJson),
+    ("lands", landCasesJson), ("reopens", reopenCasesJson)]).compress
 
 end ClientOptimisticSend

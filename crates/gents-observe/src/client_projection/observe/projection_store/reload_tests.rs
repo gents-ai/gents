@@ -489,7 +489,8 @@ fn patch_fence_matches_the_lean_model() {
             };
             match step.step.as_str() {
                 "scope_event" => {
-                    store.observe_scope_event(&scopes(&step.named));
+                    let named: Vec<_> = step.named.iter().map(|scope| session(*scope)).collect();
+                    store.observe_scope_event(&named);
                 }
                 "unscoped_event" => {
                     store.observe_request_event();

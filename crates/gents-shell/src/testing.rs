@@ -147,6 +147,15 @@ pub fn sent(intents: &Receiver<Intent>) -> Vec<Intent> {
     intents.try_iter().filter(|intent| !read(intent)).collect()
 }
 
+/// The identity the app picked for the first message among `sends`.
+pub fn request_of(sends: &[Intent]) -> String {
+    let request = sends.iter().find_map(|intent| match intent {
+        Intent::Send { request, .. } => Some(request.clone()),
+        _ => None,
+    });
+    request.expect("a message")
+}
+
 fn painted(app: &App, paint: fn(&App, &mut Frame)) -> Buffer {
     let (width, height) = app.size;
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
@@ -236,6 +245,7 @@ pub fn numbered(count: usize) -> Vec<ChatLine> {
             change: None,
             under: None,
             tool: None,
+            request: None,
         })
         .collect()
 }

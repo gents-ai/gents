@@ -477,11 +477,13 @@ pub(super) fn transcript(
                 delivered.push(call);
             }
             MessageRole::User if shown.has_visible_body() => {
-                let asked = row.message.request_doc_id.as_deref();
-                let opened = asked.and_then(|doc| requests.get(doc).copied());
-                match opened.and_then(|request| opening(request, &body, &id)) {
+                let held = request.and_then(|request| requests.get(request)).copied();
+                match held.and_then(|held| opening(held, &body, &id)) {
                     Some(opening) => lines.extend(opening),
-                    None => lines.push(shown_line(body, Tone::You, id)),
+                    None => lines.push(ChatLine {
+                        request: held.map(|held| held.request_id.clone()),
+                        ..shown_line(body, Tone::You, id)
+                    }),
                 }
             }
             MessageRole::Assistant => {
@@ -858,6 +860,7 @@ fn shown_line(text: String, tone: Tone, item: String) -> ChatLine {
         change: None,
         under: None,
         tool: None,
+        request: None,
     }
 }
 
@@ -1791,7 +1794,11 @@ mod tests {
     #[test]
     fn a_typed_opening_message_stays_the_persons() {
         let (read, _) = opened_by(json!({}), "Fix the parser.");
-        assert_eq!(read.lines, vec![line("Fix the parser.", Tone::You, "m0")]);
+        let typed = ChatLine {
+            request: Some("r1".to_string()),
+            ..line("Fix the parser.", Tone::You, "m0")
+        };
+        assert_eq!(read.lines, vec![typed]);
     }
 
     #[test]

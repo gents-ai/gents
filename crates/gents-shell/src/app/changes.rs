@@ -450,6 +450,7 @@ mod tests {
             change: None,
             under: None,
             tool: None,
+            request: None,
         }
     }
 

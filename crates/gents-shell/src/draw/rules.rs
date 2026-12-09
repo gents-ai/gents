@@ -95,6 +95,7 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         change: None,
         under: None,
         tool: None,
+        request: None,
     });
     let mut search = pressed(sample(Vim), "esc /");
     type_text(&mut search, "probes");

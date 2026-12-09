@@ -7,9 +7,14 @@ use chrono::{DateTime, Local, Utc};
 use gents_observe::client_file_review::tool_file_changes_on;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView};
 use gents_observe::client_projection::canonical_output::CanonicalLiveText;
+use gents_observe::client_projection::observe::{
+    change_subscription, requeue, reread, retry, settle_collection_reload, settle_node_reload,
+    snapshot_retry_delay, CollectionSettlement, ObservedStore, ObservedStores, Requeue, Reread,
+    Retry, Settlement,
+};
 use gents_observe::client_projection::query::{
-    load_node_snapshot_on, load_session_compaction_entries_on, load_session_live_text_on,
-    load_session_transcript_window_on, TranscriptWindow,
+    load_node_snapshot_on, load_partial_read_on, load_session_compaction_entries_on,
+    load_session_live_text_on, load_session_transcript_window_on, PartialRead, TranscriptWindow,
 };
 use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
@@ -23,15 +28,16 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
 use gents_session::session::mailbox::MailboxItem;
+use gents_session::views::requests::RequestRows;
+use gents_session::views::transcript::Scope;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    Agent, BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job,
-    MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, Readiness, SavedAccount,
+    Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Input, Intent,
+    Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, Readiness, SavedAccount,
     Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
-use gents_store::graphql::escape_graphql_string;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -95,8 +101,8 @@ pub(super) async fn run(
         tree,
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
-    let mut source = Source::new(updates, work, home, runtime.clone(), watching);
-    source.principal = node.did.clone();
+    let principal = node.did.clone();
+    let mut source = Source::new(updates, work, home, runtime.clone(), watching, principal);
     source.node = node;
     source.local = local;
     source.tree = tree;
@@ -137,7 +143,8 @@ pub(super) async fn run(
     // The node replays nothing, so the feed is open before the first read.
     let mut failed = None;
     for collection in CHAT {
-        let changes = watch(&work, &chat_document(collection, &source.principal), true).await;
+        let document = change_subscription(collection, Some(&source.principal));
+        let changes = watch(&work, &document, true).await;
         if let Some(error) = source.chat_watched(collection, changes) {
             failed.get_or_insert(error);
         }
@@ -145,11 +152,9 @@ pub(super) async fn run(
     if let Some(error) = failed {
         source.tell(Update::Notice(chat_not_live(&error)));
     }
-    match load_node_snapshot_on(&work.access(), &source.principal).await {
-        Ok(store) => source.store = Arc::new(store),
-        Err(error) => source.tell(Update::Notice(format!("{error:#}"))),
-    }
-    source.listed = items::sessions(&source.store, &source.principal, today());
+    let (settled, error) = read_node(&work.access(), &source.principal, &source.store).await;
+    source.node_settled(settled, error);
+    source.listed = items::sessions(&source.store.snapshot(), &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
@@ -263,7 +268,7 @@ struct AgentsRead {
 /// A runtime publishes which agents can run a little after their configuration changes, so
 /// its readiness is watched as the chat's documents are: each event is a hint to read again.
 async fn read_agents(work: Work, node: &str, subscribe: bool) -> AgentsRead {
-    let document = chat_document("NodeReadiness", node);
+    let document = change_subscription("NodeReadiness", Some(node));
     let changes = watch(&work, &document, subscribe).await;
     let read = runnable(&work.access(), node).await;
     AgentsRead { changes, read }
@@ -306,27 +311,27 @@ pub(super) const CHAT: [&str; 6] = [
     "InferenceCall",
 ];
 
-pub(super) fn chat_document(collection: &str, node: &str) -> String {
-    let node = escape_graphql_string(node);
-    format!(
-        r#"subscription {{ {collection}(filter: {{ node_did: {{ _eq: "{node}" }} }}) {{ _docID }} }}"#
-    )
-}
-
-/// What a change to `collection` makes stale: requests and sessions change the list, the
-/// running turns and the subagents, messages and tool calls the transcripts, and inference calls the context meter. A running
-/// turn's live text is read on every change.
-fn stale(collection: &str) -> Stale {
+/// What a change to `collection` on `node` makes stale: a request's or a session's `change`
+/// the scopes it names, which hold the list, the running turns and the subagents, or the whole
+/// node when it names none or the feed was renewed; messages and tool calls the transcripts, and
+/// inference calls the context meter. A running turn's live text is read on every change.
+fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
     match collection {
-        "AgentRequest" | "AgentSession" => Stale {
-            sessions: true,
-            transcripts: false,
-            context: false,
-        },
+        "AgentRequest" | "AgentSession" => {
+            match change.map(|change| reread(node, collection, change)) {
+                Some(Ok(Reread::Partial(scopes))) => Stale {
+                    scopes,
+                    ..Default::default()
+                },
+                _ => Stale {
+                    node: true,
+                    ..Default::default()
+                },
+            }
+        }
         "AgentMessage" | "AgentToolCall" => Stale {
-            sessions: false,
             transcripts: true,
-            context: false,
+            ..Default::default()
         },
         "InferenceCall" => Stale {
             context: true,
@@ -336,20 +341,27 @@ fn stale(collection: &str) -> Stale {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 struct Stale {
-    sessions: bool,
+    /// The whole node, whose read takes every scope with it.
+    node: bool,
+    scopes: PartialRead,
     transcripts: bool,
     context: bool,
 }
 
 impl Stale {
-    fn and(self, other: Stale) -> Stale {
-        Stale {
-            sessions: self.sessions || other.sessions,
-            transcripts: self.transcripts || other.transcripts,
-            context: self.context || other.context,
-        }
+    fn and(mut self, other: Stale) -> Stale {
+        self.node |= other.node;
+        self.scopes.extend(other.scopes);
+        self.transcripts |= other.transcripts;
+        self.context |= other.context;
+        self
+    }
+
+    /// Whether the sessions, the running turns and the subagents are read.
+    fn sessions(&self) -> bool {
+        self.node || !self.scopes.is_empty()
     }
 }
 
@@ -366,7 +378,8 @@ enum Feed {
 }
 
 enum Watched {
-    Changed(Feed),
+    /// With the change the feed delivered.
+    Changed(Feed, Value),
     /// With the error, when the stream broke rather than closed.
     Ended(Feed, Option<String>),
     /// The subscription's bearer is due for renewal: subscribe again and reread.
@@ -376,6 +389,10 @@ enum Watched {
     /// The sent replies' requests as read again.
     Replied(Vec<AgentRequestRow>),
     Chatted(Box<ChatRead>),
+    /// The requests the shell sent whose end was not read yet, as read again.
+    Unended(Result<Vec<AgentRequestRow>, String>),
+    /// The back-off after a failed read of the node is over: read it again.
+    NodeDue,
     Tree(Result<Vec<Change>, String>),
     /// A sign-in's answer, with the token `CancelSignIn` cancels for it.
     SignedIn(CancellationToken, Result<SavedAccount, String>),
@@ -500,8 +517,8 @@ async fn forward(mut changes: Changes, feed: Feed, watching: mpsc::UnboundedSend
     let ended = loop {
         tokio::select! {
             change = changes.recv() => match change {
-                Ok(Some(_)) => {
-                    let _ = watching.send(Watched::Changed(feed));
+                Ok(Some(change)) => {
+                    let _ = watching.send(Watched::Changed(feed, change));
                 }
                 Ok(None) if changes.end() == Some(SubscriptionEnd::RenewalDue) => {
                     let _ = watching.send(Watched::Renew(feed));
@@ -534,8 +551,10 @@ type Edits = RapidHashMap<String, Option<Vec<Change>>>;
 struct ChatRead {
     /// The chat subscriptions it opened first, those that were not live.
     changes: Vec<(&'static str, Option<Result<Changes, String>>)>,
-    /// The node's sessions and requests, when they were stale.
-    store: Option<Result<ClientStore, String>>,
+    /// How the whole node's read settled, with its error, when the node was stale.
+    node: Option<(Settlement, Option<String>)>,
+    /// The stale scopes' read and how it settled, when the node was not stale.
+    scopes: Option<(PartialRead, CollectionSettlement)>,
     sessions: Vec<SessionRead>,
 }
 
@@ -567,34 +586,80 @@ async fn read_chat(
     node: String,
     stale: Stale,
     subscribe: Vec<&'static str>,
-    observed: Arc<ClientStore>,
+    store: Arc<ObservedStore>,
     asking: Vec<Asking>,
     edits: Edits,
 ) -> ChatRead {
     let mut changes = Vec::with_capacity(subscribe.len());
     for collection in subscribe {
-        let document = chat_document(collection, &node);
+        let document = change_subscription(collection, Some(&node));
         changes.push((collection, watch(&work, &document, true).await));
     }
     let access = work.access();
-    let store = match stale.sessions {
-        true => Some(load_node_snapshot_on(&access, &node).await),
+    let node_read = match stale.node {
+        true => Some(read_node(&access, &node, &store).await),
         false => None,
     };
-    let store = store.map(|read| read.map_err(|error| format!("{error:#}")));
-    let observed = match &store {
-        Some(Ok(store)) => store,
-        _ => observed.as_ref(),
+    let scopes = match stale.node || stale.scopes.is_empty() {
+        true => None,
+        false => {
+            let captured = store.capture_read();
+            let read = load_partial_read_on(&access, &node, &stale.scopes).await;
+            let scopes = stale.scopes.clone();
+            Some(settle_collection_reload(&store, &captured, scopes, read))
+        }
     };
+    let observed = store.snapshot();
     let mut sessions = Vec::with_capacity(asking.len());
     for asked in asking {
-        sessions.push(read_session(&access, &node, observed, asked, stale, &edits).await);
+        sessions.push(read_session(&access, &node, &observed, asked, &stale, &edits).await);
     }
     ChatRead {
         changes,
-        store,
+        node: node_read,
+        scopes: scopes.map(|settled| (stale.scopes, settled)),
         sessions,
     }
+}
+
+/// The rows of the requests the shell sent and has not read the end of.
+async fn unended_requests(
+    access: &ConfigAccess,
+    node: &str,
+    requests: Vec<String>,
+) -> Result<Vec<AgentRequestRow>, String> {
+    let rows = RequestRows::new(Scope::Node(node.to_owned())).request_ids(requests);
+    let read = access.read_view(&rows).await;
+    read.map_err(|error| format!("{error:#}"))
+}
+
+/// How the runtime ended a request it never claimed, which therefore published nothing under
+/// its own identity: none while it may still run, or once it was claimed (Lean
+/// `endedUnclaimed`). A folded request reads `Replaced`: the head's turn publishes its text as
+/// the head's own row.
+pub(super) fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
+    if row.claimed_at.is_some() {
+        return None;
+    }
+    match row.lifecycle_state? {
+        RequestLifecycleState::Interrupted => Some(Ending::Interrupted),
+        RequestLifecycleState::Failed => Some(Ending::Failed),
+        RequestLifecycleState::Dead => Some(Ending::Expired),
+        RequestLifecycleState::Superseded => Some(Ending::Replaced),
+        _ => None,
+    }
+}
+
+/// The node's read, published through the fence captured before it, with its error.
+async fn read_node(
+    access: &ConfigAccess,
+    node: &str,
+    store: &ObservedStore,
+) -> (Settlement, Option<String>) {
+    let captured = store.capture_read();
+    let read = load_node_snapshot_on(access, node).await;
+    let error = read.as_ref().err().map(|error| format!("{error:#}"));
+    (settle_node_reload(store, &captured, read), error)
 }
 
 /// `stale` says what to read beside the live text of a running turn: the transcript, and the
@@ -604,7 +669,7 @@ async fn read_session(
     node: &str,
     observed: &ClientStore,
     asked: Asking,
-    stale: Stale,
+    stale: &Stale,
     edits: &Edits,
 ) -> SessionRead {
     let Asking {
@@ -658,7 +723,7 @@ async fn read_session(
         );
         shown.unwrap_or_default()
     });
-    let children = match stale.sessions {
+    let children = match stale.sessions() {
         true => {
             let scope = SessionScope {
                 node_did: node.to_string(),
@@ -743,6 +808,8 @@ struct Source {
     open: RapidHashSet<String>,
     /// What each of `open` was last told.
     chats: RapidHashMap<String, Chat>,
+    /// The requests the shell sent whose end is not read yet.
+    unended: RapidHashSet<String>,
     /// This node's agents as setup lists them, which names subagents.
     agents: Vec<AgentView>,
     /// Every agent the shell was ever told, which a turn may go to: its runtime answers a
@@ -761,7 +828,7 @@ struct Source {
     reading_agents: bool,
     agents_again: bool,
     /// The node's sessions and requests as last read, which the running turns are found in.
-    store: Arc<ClientStore>,
+    store: Arc<ObservedStore>,
     /// The sessions list last told.
     listed: Vec<Session>,
     /// The chat collections whose subscription is open.
@@ -769,6 +836,10 @@ struct Source {
     /// A chat reread is out, and `chat_again` is what one more asked for meanwhile reads.
     chatting: bool,
     chat_again: Option<Stale>,
+    /// The reads of the node that failed in a row, which the next one's back-off grows with.
+    node_failures: u32,
+    /// The back-off after a failed read of the node is pending (`ObserverResync.Slot.waiting`).
+    node_waiting: bool,
     edits: Edits,
     /// Requests the user stopped: one still running until the runtime stops it is not shown
     /// as the tab's turn again.
@@ -838,11 +909,13 @@ impl Source {
         home: PathBuf,
         runtime: Handle,
         watching: mpsc::UnboundedSender<Watched>,
+        principal: String,
     ) -> Source {
         Source {
             updates,
             open: RapidHashSet::new(),
             chats: RapidHashMap::new(),
+            unended: RapidHashSet::new(),
             agents: Vec::new(),
             shown_agents: Vec::new(),
             told_agents: Vec::new(),
@@ -851,11 +924,13 @@ impl Source {
             readiness_live: false,
             reading_agents: false,
             agents_again: false,
-            store: Arc::default(),
+            store: ObservedStores::new().ensure(&principal),
             listed: Vec::new(),
             chat_live: RapidHashSet::new(),
             chatting: false,
             chat_again: None,
+            node_failures: 0,
+            node_waiting: false,
             edits: RapidHashMap::new(),
             interrupted: RapidHashSet::new(),
             parents: RapidHashMap::new(),
@@ -871,7 +946,7 @@ impl Source {
             again: false,
             jobs: Shown::new(),
             background: Shown::new(),
-            principal: String::new(),
+            principal,
             node: this_computer(),
             local: this_computer(),
             mailbox_live: false,
@@ -1065,12 +1140,20 @@ impl Source {
         }
         match intent {
             Intent::Open { session, .. } => self.open(session).await,
+            Intent::Watch { requests } => {
+                self.unended.extend(requests);
+                self.read_ended();
+            }
             Intent::Send {
                 tab,
                 session,
                 agent,
                 text,
-            } => self.send(tab, session, &agent, text, Vec::new()).await,
+                request,
+            } => {
+                self.send(tab, session, &agent, text, Vec::new(), Some(request))
+                    .await
+            }
             Intent::ReadSkills { agent } => self.read_skills(agent).await,
             Intent::SendSkill {
                 tab,
@@ -1082,9 +1165,14 @@ impl Source {
                 let listed = self.skills.get(&agent).into_iter().flatten();
                 if !listed.into_iter().any(|listed| *listed == skill) {
                     let message = format!("unknown skill /{skill}");
-                    return self.tell(Update::StartFailed { tab, message });
+                    return self.tell(Update::StartFailed {
+                        tab,
+                        message,
+                        request: None,
+                    });
                 }
-                self.send(tab, session, &agent, text, vec![skill]).await
+                self.send(tab, session, &agent, text, vec![skill], None)
+                    .await
             }
             Intent::SetGoal {
                 tab,
@@ -1780,9 +1868,9 @@ impl Source {
 
     fn watched(&mut self, event: Watched) {
         match event {
-            Watched::Changed(Feed::Work) => self.reread_work(),
-            Watched::Changed(Feed::Mailbox) => self.reread_prompts(),
-            Watched::Changed(Feed::Chat(collection)) => {
+            Watched::Changed(Feed::Work, _) => self.reread_work(),
+            Watched::Changed(Feed::Mailbox, _) => self.reread_prompts(),
+            Watched::Changed(Feed::Chat(collection), change) => {
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
                 if matches!(collection, "AgentRequest" | "AgentSession") {
@@ -1796,7 +1884,7 @@ impl Source {
                 if collection == "AgentRequest" {
                     self.reread_replies();
                 }
-                self.reread_chat(stale(collection));
+                self.reread_chat(stale(&self.principal, collection, Some(&change)));
             }
             Watched::Ended(Feed::Work, error) => {
                 self.live = false;
@@ -1816,7 +1904,7 @@ impl Source {
                 self.readiness_live = false;
                 self.reread_agents();
             }
-            Watched::Changed(Feed::Readiness) | Watched::Configured => self.reread_agents(),
+            Watched::Changed(Feed::Readiness, _) | Watched::Configured => self.reread_agents(),
             Watched::Agents(read) => self.agents_read(*read),
             // The loop ends the source on it: the shell has no chat without its feed.
             Watched::Ended(Feed::Chat(collection), _) => {
@@ -1832,12 +1920,22 @@ impl Source {
             }
             Watched::Renew(Feed::Chat(collection)) => {
                 self.chat_live.remove(collection);
-                self.reread_chat(stale(collection));
+                self.reread_chat(stale(&self.principal, collection, None));
             }
             Watched::Read(read) => self.landed(*read),
             Watched::Asked(asked) => self.asked(*asked),
             Watched::Replied(read) => self.replied(read),
             Watched::Chatted(read) => self.chatted(*read),
+            Watched::Unended(Ok(rows)) => self.tell_ended(rows),
+            Watched::Unended(Err(error)) => self.tell(Update::Notice(error)),
+            Watched::NodeDue => {
+                self.node_waiting = false;
+                let owed = self.chat_again.take().unwrap_or_default();
+                self.reread_chat(owed.and(Stale {
+                    node: true,
+                    ..Default::default()
+                }));
+            }
             Watched::Tree(tree) => {
                 self.reading_tree = false;
                 self.tell(Update::WorkingTree(tree));
@@ -2013,16 +2111,32 @@ impl Source {
     }
 
     /// One reread at a time, off the chat loop, as `reread_work` reads: a change while one is
-    /// out asks for one more, which reads all that the changes since made stale.
-    fn reread_chat(&mut self, stale: Stale) {
+    /// out asks for one more, which reads all that the changes since made stale. While the
+    /// back-off after a failed read of the node is pending, reads of the node and its scopes
+    /// wait for it (`ObserverResync.startable`, `collectionStartable`).
+    fn reread_chat(&mut self, mut stale: Stale) {
         let Ok(work) = self.work.clone() else {
             return;
         };
+        if self.node_waiting && stale.sessions() {
+            let node = std::mem::take(&mut stale.node);
+            let scopes = std::mem::take(&mut stale.scopes);
+            self.owe(Stale {
+                node,
+                scopes,
+                ..Default::default()
+            });
+            if !stale.transcripts && !stale.context {
+                return;
+            }
+        }
         if self.chatting {
-            self.chat_again = Some(self.chat_again.unwrap_or_default().and(stale));
-            return;
+            return self.owe(stale);
         }
         self.chatting = true;
+        if stale.sessions() {
+            self.read_ended();
+        }
         let subscribe = CHAT
             .into_iter()
             .filter(|collection| !self.chat_live.contains(collection));
@@ -2034,11 +2148,27 @@ impl Source {
             next: chat.next,
         });
         let asking = asking.collect();
-        let (node, observed) = (self.principal.clone(), self.store.clone());
+        let (node, store) = (self.principal.clone(), self.store.clone());
         let (edits, done) = (self.edits.clone(), self.watching.clone());
         self.spawn(async move {
-            let read = read_chat(work, node, stale, subscribe, observed, asking, edits).await;
+            let read = read_chat(work, node, stale, subscribe, store, asking, edits).await;
             let _ = done.send(Watched::Chatted(Box::new(read)));
+        });
+    }
+
+    /// Reads the requests the shell sent whose end it has not read, beside any other read.
+    fn read_ended(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.unended.is_empty() {
+            return;
+        }
+        let requests = self.unended.iter().cloned().collect();
+        let (node, done) = (self.principal.clone(), self.watching.clone());
+        self.spawn(async move {
+            let read = unended_requests(&work.access(), &node, requests).await;
+            let _ = done.send(Watched::Unended(read));
         });
     }
 
@@ -2053,22 +2183,74 @@ impl Source {
         if let Some(error) = failed {
             self.tell(Update::Notice(chat_not_live(&error)));
         }
-        match read.store {
-            Some(Ok(store)) => {
-                self.store = Arc::new(store);
-                self.tell_sessions();
-                self.tell_mailbox();
-                self.tell_turns();
-            }
-            Some(Err(error)) => self.tell(Update::Notice(error)),
-            None => {}
+        let settled = read.scopes.as_ref().map(|(_, settled)| *settled);
+        let published = match read.node {
+            Some((node, error)) => self.node_settled(node, error),
+            None => settled == Some(CollectionSettlement::Published),
+        };
+        if published {
+            self.tell_sessions();
+            self.tell_mailbox();
+            self.tell_turns();
         }
         for session in read.sessions {
             self.chatted_session(session);
         }
+        if let Some((scopes, settled)) = read.scopes {
+            let again = match requeue(settled) {
+                Requeue::Nothing => None,
+                Requeue::Parts => Some(Stale {
+                    scopes,
+                    ..Default::default()
+                }),
+                Requeue::Node => Some(Stale {
+                    node: true,
+                    ..Default::default()
+                }),
+            };
+            if let Some(again) = again {
+                self.owe(again);
+            }
+        }
         if let Some(stale) = self.chat_again.take() {
             self.reread_chat(stale);
         }
+    }
+
+    /// Adds `stale` to what the next chat read reads.
+    fn owe(&mut self, stale: Stale) {
+        self.chat_again = Some(self.chat_again.take().unwrap_or_default().and(stale));
+    }
+
+    /// Tells a failed read of the node once per streak of failures and asks for the read
+    /// `ObserverResync.retry` names; true when it published.
+    fn node_settled(&mut self, settled: Settlement, error: Option<String>) -> bool {
+        let failures = std::mem::take(&mut self.node_failures);
+        let repeated = failures > 0 && settled == Settlement::TransportFailed;
+        if let Some(error) = error.filter(|_| !repeated) {
+            self.tell(Update::Notice(error));
+        }
+        match retry(settled) {
+            Retry::Nothing => {}
+            Retry::Now => self.owe(Stale {
+                node: true,
+                ..Default::default()
+            }),
+            Retry::Backoff => {
+                self.node_failures = failures.saturating_add(1);
+                self.node_waiting = true;
+                let (due, delay) = (self.watching.clone(), snapshot_retry_delay(failures));
+                self.spawn(async move {
+                    tokio::select! {
+                        () = tokio::time::sleep(delay) => {
+                            let _ = due.send(Watched::NodeDue);
+                        }
+                        () = due.closed() => {}
+                    }
+                });
+            }
+        }
+        settled == Settlement::Published
     }
 
     /// A read for an earlier opening of its tab is older than that opening told, so it tells
@@ -2115,7 +2297,7 @@ impl Source {
 
     /// The sessions list, when it changed.
     fn tell_sessions(&mut self) {
-        let listed = items::sessions(&self.store, &self.principal, today());
+        let listed = items::sessions(&self.store.snapshot(), &self.principal, today());
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
@@ -2124,23 +2306,51 @@ impl Source {
 
     /// The mailbox list, when it differs from what the shell was last told.
     fn tell_mailbox(&mut self) {
-        let list = work::mailbox(&self.mailbox, &self.principal, &self.store, today());
+        let list = work::mailbox(
+            &self.mailbox,
+            &self.principal,
+            &self.store.snapshot(),
+            today(),
+        );
         if self.told_mailbox.as_ref() != Some(&list) {
             self.told_mailbox = Some(list.clone());
             self.tell(Update::Mailbox(list));
         }
     }
 
+    /// Each unended request that ended is no longer read, and one the runtime never claimed is
+    /// told ended: the session never publishes its message.
+    fn tell_ended(&mut self, rows: Vec<AgentRequestRow>) {
+        for row in rows {
+            let terminal = RequestLifecycleState::is_terminal;
+            if !row.lifecycle_state.is_some_and(terminal) {
+                continue;
+            }
+            self.unended.remove(&row.request_id);
+            let (Some(session), Some(ending)) = (row.session_id.clone(), ended_unclaimed(&row))
+            else {
+                continue;
+            };
+            let request = row.request_id;
+            self.tell(Update::Ended {
+                session,
+                request,
+                ending,
+            });
+        }
+    }
+
     /// Each open session's turn that ended, with why when it failed, then any that started.
     fn tell_turns(&mut self) {
         let mut told = Vec::new();
+        let store = self.store.snapshot();
         for (session, chat) in &mut self.chats {
-            let now = turn_of(&self.store, &self.principal, &self.interrupted, session);
+            let now = turn_of(&store, &self.principal, &self.interrupted, session);
             if chat.turn == now {
                 continue;
             }
             if let Some(turn) = chat.turn.take() {
-                let failed = failure(&self.store, &turn);
+                let failed = failure(&store, &turn);
                 let session = session.clone();
                 told.push(Update::TurnEnded { session, turn });
                 told.extend(failed.map(Update::Notice));
@@ -2238,14 +2448,24 @@ impl Source {
             Err(message) => return self.tell(Update::OpenFailed { session, message }),
         };
         let access = work.access();
-        match load_node_snapshot_on(&access, &self.principal).await {
-            Ok(store) => self.store = Arc::new(store),
+        let captured = self.store.capture_read();
+        let fresh = match load_node_snapshot_on(&access, &self.principal).await {
+            Ok(fresh) => fresh,
             Err(error) => {
                 let message = format!("{error:#}");
                 return self.tell(Update::OpenFailed { session, message });
             }
+        };
+        if !self
+            .store
+            .replace_reloaded_snapshot_at_read(&captured, fresh.clone())
+        {
+            self.reread_chat(Stale {
+                node: true,
+                ..Default::default()
+            });
         }
-        let listed = self.store.sessions.iter();
+        let listed = fresh.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
         let found = listed.find(|row| row.session_id == session);
         let kept = self
@@ -2260,12 +2480,14 @@ impl Source {
             next: 0,
         };
         let every = Stale {
-            context: true,
-            sessions: true,
+            node: true,
             transcripts: true,
+            context: true,
+            ..Default::default()
         };
         let node = &self.principal;
-        let read = read_session(&access, node, &self.store, asked, every, &self.edits).await;
+        let read = read_session(&access, node, &fresh, asked, &every, &self.edits).await;
+        let turn = turn_of(&fresh, &self.principal, &self.interrupted, &session);
         let transcript = match read.transcript {
             Some(Ok(transcript)) => transcript,
             Some(Err(error)) => {
@@ -2280,7 +2502,6 @@ impl Source {
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
-        let turn = turn_of(&self.store, &self.principal, &self.interrupted, &session);
         let chat = self.chats.entry(session.clone()).or_default();
         chat.opened += 1;
         chat.requester = requester;
@@ -2448,27 +2669,44 @@ impl Source {
         agent: &str,
         text: String,
         skills: Vec<String>,
+        request: Option<String>,
     ) {
         let work = match self.work.clone() {
             Ok(work) => work,
-            Err(message) => return self.tell(Update::StartFailed { tab, message }),
+            Err(message) => {
+                return self.tell(Update::StartFailed {
+                    tab,
+                    message,
+                    request,
+                })
+            }
         };
         if !self.shown_agents.iter().any(|shown| shown == agent) {
             let message = not_connected(agent);
-            return self.tell(Update::StartFailed { tab, message });
+            return self.tell(Update::StartFailed {
+                tab,
+                message,
+                request,
+            });
         }
         let session = self.session_for(tab, session);
-        let unrestricted_run = self.unrestricted_agent.as_deref() == Some(agent);
-        let submitted = submit(
-            &work,
-            &self.principal,
-            &session,
-            agent,
-            &text,
-            skills,
-            unrestricted_run,
-        )
-        .await;
+        let resent = request
+            .clone()
+            .is_some_and(|sent| !self.unended.insert(sent));
+        let input = MessageSendInput {
+            node_did: self.principal.clone(),
+            session_id: Some(session.clone()),
+            agent_did: Some(agent.to_owned()),
+            content: text,
+            request_id: request.clone(),
+            input: RequestInput {
+                selected_skill_ids: skills,
+                unrestricted_run: self.unrestricted_agent.as_deref() == Some(agent),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let submitted = submit(&work, input).await;
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
@@ -2479,11 +2717,19 @@ impl Source {
                 chat.turn = Some(submitted.request_id.clone());
                 let turn = submitted.request_id;
                 self.tell(Update::Turn { session, turn });
+                // A resend makes no change when the runtime already holds its request, so only a
+                // reread tells whether its turn and request already ended.
+                if resent {
+                    self.reread_chat(stale(&self.principal, "AgentRequest", None));
+                }
             }
-            Err(error) => self.tell(Update::StartFailed {
-                tab,
-                message: format!("{error:#}"),
-            }),
+            Err(error) => {
+                self.tell(Update::StartFailed {
+                    tab,
+                    message: format!("{error:#}"),
+                    request,
+                });
+            }
         }
     }
 
@@ -2492,11 +2738,21 @@ impl Source {
     async fn goal(&mut self, tab: u64, session: Option<String>, agent: &str, objective: String) {
         let work = match self.work.clone() {
             Ok(work) => work,
-            Err(message) => return self.tell(Update::StartFailed { tab, message }),
+            Err(message) => {
+                return self.tell(Update::StartFailed {
+                    tab,
+                    message,
+                    request: None,
+                })
+            }
         };
         if !self.shown_agents.iter().any(|shown| shown == agent) {
             let message = not_connected(agent);
-            return self.tell(Update::StartFailed { tab, message });
+            return self.tell(Update::StartFailed {
+                tab,
+                message,
+                request: None,
+            });
         }
         let session = self.session_for(tab, session);
         let principal = &self.principal;
@@ -2523,6 +2779,7 @@ impl Source {
             Err(error) => self.tell(Update::StartFailed {
                 tab,
                 message: format!("Couldn’t set the goal: {error:#}"),
+                request: None,
             }),
         }
     }
@@ -2554,29 +2811,9 @@ impl Source {
 
 /// The user's message. A turn still running in the session finishes first: the shell has no
 /// per-message choice to steer it.
-async fn submit(
-    work: &Work,
-    node: &str,
-    session: &str,
-    agent: &str,
-    text: &str,
-    skills: Vec<String>,
-    unrestricted_run: bool,
-) -> anyhow::Result<RequestReceipt> {
+async fn submit(work: &Work, input: MessageSendInput) -> anyhow::Result<RequestReceipt> {
     let access = work.access();
     let signer = crate::request_helpers::client_signer(&access)?;
-    let input = MessageSendInput {
-        node_did: node.to_owned(),
-        session_id: Some(session.to_owned()),
-        agent_did: Some(agent.to_owned()),
-        content: text.to_owned(),
-        input: RequestInput {
-            selected_skill_ids: skills,
-            unrestricted_run,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     let sent = gents::operations::request::send(&access, &signer, input).await;
     Ok(sent.map_err(crate::operation_failure::OperationFailure::from)?)
 }
@@ -2622,6 +2859,7 @@ fn blank() -> ChatLine {
         change: None,
         under: None,
         tool: None,
+        request: None,
     }
 }
 
@@ -2648,7 +2886,14 @@ mod tests {
         let (watching, watched) = mpsc::unbounded_channel();
         let off = Err(OFF.to_string());
         let runtime = test_runtime_handle();
-        let source = Source::new(updates, off, PathBuf::new(), runtime, watching);
+        let source = Source::new(
+            updates,
+            off,
+            PathBuf::new(),
+            runtime,
+            watching,
+            String::new(),
+        );
         (source, told, watched)
     }
 
@@ -2908,7 +3153,14 @@ mod tests {
         let (updates, told) = std::sync::mpsc::channel();
         let (watching, watched) = mpsc::unbounded_channel();
         let runtime = test_runtime_handle();
-        let source = Source::new(updates, work, home.path().into(), runtime, watching);
+        let source = Source::new(
+            updates,
+            work,
+            home.path().into(),
+            runtime,
+            watching,
+            String::new(),
+        );
         let told = Arc::new(std::sync::Mutex::new(told));
         (source, told, watched, [home, keys])
     }
@@ -3004,6 +3256,54 @@ mod tests {
         );
         let menus = told.lock().unwrap().try_iter().count();
         assert_eq!(menus, 0, "no Update::Menu follows the Ask");
+    }
+
+    /// A read of the node asked during the back-off after a failed one waits for it
+    /// (`ObserverResync.startable`): the source hears the back-off end before any read lands.
+    #[tokio::test]
+    async fn a_node_read_waits_out_the_back_off() {
+        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+        let node = || Stale {
+            node: true,
+            ..Default::default()
+        };
+
+        source.reread_chat(node());
+        let failed = within(watched.recv()).await.unwrap();
+        assert!(matches!(failed, Watched::Chatted(_)), "the read failed");
+        source.watched(failed);
+        source.reread_chat(node());
+
+        let next = within(watched.recv()).await.unwrap();
+        assert!(
+            matches!(next, Watched::NodeDue),
+            "no read before the back-off ends"
+        );
+    }
+
+    /// The back-off's timer ends with the source's loop, so a switch does not wait it out: on
+    /// a paused clock, a timer still pending would advance it.
+    #[tokio::test]
+    async fn the_back_off_ends_with_the_source() {
+        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+
+        source.reread_chat(Stale {
+            node: true,
+            ..Default::default()
+        });
+        let failed = within(watched.recv()).await.unwrap();
+        source.watched(failed);
+        tokio::time::pause();
+        let paused = tokio::time::Instant::now();
+        drop(watched);
+        source.tasks.close();
+        source.tasks.wait().await;
+
+        assert_eq!(
+            tokio::time::Instant::now(),
+            paused,
+            "the back-off was waited out"
+        );
     }
 
     #[tokio::test]

@@ -252,8 +252,8 @@ mod tests {
     use crate::sample::{Opens, RunState, Running, Tone, View};
     use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
     use crate::testing::{
-        buffer, click_text, drain, entry, find, kinds, press, screen, sent, session_row, type_text,
-        with_mailbox,
+        buffer, click_text, drain, entry, find, kinds, press, request_of, screen, sent,
+        session_row, type_text, with_mailbox,
     };
 
     /// Vim's jump bar onto the Mailbox entry.
@@ -919,11 +919,12 @@ mod tests {
 
     #[test]
     fn esc_ends_the_binding_and_keeps_the_text() {
-        let send = |app: &App, text: &str| Intent::Send {
+        let send = |app: &App, text: &str, request: String| Intent::Send {
             tab: app.tabs[0].id,
             session: None,
             agent: "Engineer".to_string(),
             text: text.to_string(),
+            request,
         };
         let (mut app, intended) = shown(Regular, vec![asking("q1")]);
         type_text(&mut app, "draft");
@@ -934,7 +935,8 @@ mod tests {
         );
         assert!(find(&screen(&app), "answering").is_none());
         press(&mut app, "enter");
-        assert_eq!(sent(&intended), [send(&app, "draft")]);
+        let sends = sent(&intended);
+        assert_eq!(sends, [send(&app, "draft", request_of(&sends))]);
 
         let (mut app, intended) = shown(Vim, vec![asking("q1")]);
         press(&mut app, "i");
@@ -948,7 +950,8 @@ mod tests {
         press(&mut app, "esc");
         assert_eq!(bound(&app), None);
         press(&mut app, "i enter");
-        assert_eq!(sent(&intended), [send(&app, "later")]);
+        let sends = sent(&intended);
+        assert_eq!(sends, [send(&app, "later", request_of(&sends))]);
     }
 
     #[test]
@@ -1016,13 +1019,15 @@ mod tests {
         press(&mut app, "h i");
         type_text(&mut app, "hi");
         press(&mut app, "enter");
+        let sends = sent(&intended);
         let hi = Intent::Send {
             tab: app.tabs[0].id,
             session: None,
             agent: "Engineer".to_string(),
             text: "hi".to_string(),
+            request: request_of(&sends),
         };
-        assert_eq!(sent(&intended), [hi]);
+        assert_eq!(sends, [hi]);
     }
 
     #[test]
@@ -1127,13 +1132,15 @@ mod tests {
         let (mut app, intended) = shown(Regular, vec![entry("a1", "finished")]);
         type_text(&mut app, "hello");
         press(&mut app, "enter");
+        let sends = sent(&intended);
         let hello = Intent::Send {
             tab: app.tabs[0].id,
             session: None,
             agent: "Engineer".to_string(),
             text: "hello".to_string(),
+            request: request_of(&sends),
         };
-        assert_eq!(sent(&intended), [hello]);
+        assert_eq!(sends, [hello]);
     }
 
     #[test]
