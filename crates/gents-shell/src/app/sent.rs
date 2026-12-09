@@ -176,6 +176,7 @@ impl App {
             Instant::now(),
         );
         self.sent.push(sent);
+        self.unanswered.push(request.clone());
         Intent::Send {
             tab: tab.id,
             session: tab.session.clone(),
@@ -206,7 +207,7 @@ impl App {
     }
 
     /// Lean `working`: tab `id` stops working unless it follows a turn or a send is pending.
-    fn stop_working(&mut self, id: u64) {
+    pub(super) fn stop_working(&mut self, id: u64) {
         let statuses = self.sent.iter().filter(|sent| sent.tab == id);
         let statuses = statuses.map(|sent| sent.status);
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
@@ -271,6 +272,7 @@ impl App {
             return;
         }
         tab.starting = tab.session.is_none();
+        self.unanswered.push(sent.request.clone());
         let intent = Intent::Send {
             tab: tab.id,
             session: tab.session.clone(),
@@ -293,13 +295,16 @@ impl App {
         }
     }
 
-    /// Lean `receive`.
-    pub(super) fn replied(&mut self, request: &str, ok: bool) {
+    /// Lean `receive`, and whether the reply answers a send of this shell.
+    pub(super) fn replied(&mut self, request: &str, ok: bool) -> bool {
+        let answered = self.unanswered.iter().position(|sent| sent == request);
+        let answered = answered.map(|at| self.unanswered.swap_remove(at)).is_some();
         let sent = self.sent.iter_mut().find(|sent| sent.request == request);
         if let Some(sent) = sent {
             sent.reply(ok);
             self.settle();
         }
+        answered
     }
 
     /// Draws each sent message's own line as Lean `ownLine` says, and forgets the messages that

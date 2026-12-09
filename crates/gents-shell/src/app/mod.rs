@@ -214,6 +214,8 @@ pub struct App {
     clipboard: Option<String>,
     /// The messages this shell sent whose own line shows, while they may still fail.
     pub(crate) sent: Vec<sent::Sent>,
+    /// The request of each send the source has not answered, once per send (Lean `State.wire`).
+    unanswered: Vec<String>,
     next_tab: u64,
     quit: bool,
 }
@@ -333,6 +335,7 @@ impl App {
             now: None,
             clipboard: None,
             sent: Vec::new(),
+            unanswered: Vec::new(),
             next_tab: 0,
             quit: false,
         };
@@ -443,6 +446,7 @@ impl App {
                 if let Some(request) = request {
                     self.replied(&request, false);
                 }
+                self.stop_working(tab);
             }
             Update::Item { session, line } => {
                 let file = self.selected_file();
@@ -459,9 +463,10 @@ impl App {
                 tone,
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
-                self.replied(&turn, true);
+                let answered = self.replied(&turn, true);
                 if let Some(tab) = self.showing(&session) {
                     tab.turn = Some(turn);
+                    tab.following |= answered;
                 }
             }
             Update::TurnEnded { session, turn } => {
@@ -726,7 +731,6 @@ impl App {
     fn start_failed(&mut self, tab: u64, message: String) {
         if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
             tab.starting = false;
-            tab.following = false;
             self.notice = Some(message);
         }
     }

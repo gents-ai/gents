@@ -794,7 +794,11 @@ runs (`working_needs_a_reason`), so a line marked not sent never sits under a wo
 own making. Retry on a tab whose first send has not yet started its session (no `Started`)
 sends nothing again and only waits anew: that send is still the source's to take, under the
 same identity, and a second send with no session would start a second session (TLA
-`ShellOptimisticLine`, `OneSession`, RED `RetryUnbound`). -/
+`ShellOptimisticLine`, `OneSession`, RED `RetryUnbound`). The reply to each send (one entry of
+`State.wire`) shows the tab working whenever it comes, also after the deadline stopped it or the
+session's row took the line's place; another client's turn answers no send and is not the tab's.
+A refusal stops it only when no other reason remains (`RunningTurnIsWorking`, REDs
+`LateReplyIdle` and `ClearOnRefusal`). -/
 def working (turn : Bool) (statuses : List Status) : Bool :=
   turn || statuses.any (fun status => decide (status = .pending))
 

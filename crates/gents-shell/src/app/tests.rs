@@ -2854,6 +2854,43 @@ fn retry_on_a_tab_still_starting_waits_again_and_sends_nothing() {
     assert!(app.waiting());
 }
 
+#[test]
+fn a_reply_after_the_deadline_shows_its_turn_working() {
+    let (mut app, _intents, request) = sent_hi();
+    app.tick(Instant::now() + SEND_DEADLINE);
+    assert!(!app.tabs[0].following);
+    app.apply(turn(&request));
+    assert!(app.tabs[0].following, "its turn runs");
+}
+
+#[test]
+fn a_reply_after_its_row_landed_shows_its_turn_working() {
+    let (mut app, _intents, request) = sent_hi();
+    app.tick(Instant::now() + SEND_DEADLINE);
+    app.apply(Update::Item {
+        session: "s1".to_string(),
+        line: row_of("hi", "m1", &request),
+    });
+    assert!(app.sent.is_empty(), "the row took the line's place");
+    app.apply(turn(&request));
+    assert!(app.tabs[0].following, "its turn runs");
+}
+
+#[test]
+fn a_refused_second_send_keeps_the_running_turn_working() {
+    let (mut app, intents, request) = sent_hi();
+    app.apply(turn(&request));
+    type_text(&mut app, "more");
+    press(&mut app, "enter");
+    let more = request_of(&sent(&intents));
+    app.apply(Update::StartFailed {
+        tab: app.tabs[0].id,
+        message: "refused".to_string(),
+        request: Some(more),
+    });
+    assert!(app.tabs[0].following, "the first turn still runs");
+}
+
 /// The runtime ended `request` in session `s1` before claiming it.
 fn ended_unclaimed(request: &str, ending: Ending) -> Update {
     Update::Ended {

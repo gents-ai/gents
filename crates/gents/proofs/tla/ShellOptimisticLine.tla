@@ -47,9 +47,11 @@
 (*  `DropAtReply` (the reply removes the own line),                        *)
 (*  `FreshRetry` (Retry sends under a new identity),                       *)
 (*  `DropOnReopen` (`Opened` keeps only the rows),                         *)
-(*  `DropOnSwitch` (the tab comes back without its sends),                 *)
+(*  `DropOnSwitch` (the tab comes back without its send records),         *)
 (*  `RetryUnbound` (Retry on a starting tab sends again with no session),  *)
 (*  `KeepWorking` (the deadline leaves the tab working),                   *)
+(*  `LateReplyIdle` (a reply after the deadline leaves the tab idle),      *)
+(*  `ClearOnRefusal` (a refusal stops the tab working under a turn),       *)
 (*  `KeepEnded` (the line of a request ended unclaimed still looks sent),  *)
 (*  `ForgetOnSwitch` (the new source never reads the tab's sent requests). *)
 (***************************************************************************)
@@ -64,9 +66,11 @@ CONSTANTS
   FreshRetry,    \* Retry picks a new identity
   KeepOnReopen,  \* `Opened` keeps the own lines its rows do not hold
   Switches,      \* times the person switches to another node and back
-  KeepOnSwitch,  \* the tab comes back with its sends
+  KeepOnSwitch,  \* the tab comes back with its send records
   RetryUnbound,  \* Retry on a starting tab sends again with no session
   KeepWorking,   \* the deadline leaves the tab working
+  FollowTurn,    \* the reply to each send shows the tab working
+  KeepOnRefusal, \* a refusal leaves the tab working while another reason remains
   MarkEnded,     \* the app marks a line whose request ended unclaimed
   WatchOnSwitch  \* the tab tells the new source the requests of its own lines
 
@@ -87,10 +91,12 @@ VARIABLES
   following,  \* the tab shows its agent working
   turn,       \* the identity whose turn the tab follows, or NoTurn
   ended,      \* identities whose request the runtime ended before claiming it
-  unended     \* identities whose end the source reads
+  unended,    \* identities whose end the source reads
+  records,    \* messages whose send the app holds (`App::sent`)
+  told        \* the identity whose turn the source told last and not ended, or NoTurn
 
 vars == <<status, attempt, retries, lines, wire, turns, published, updates, reopened, switched,
-          bound, starting, sessions, following, turn, ended, unended>>
+          bound, starting, sessions, following, turn, ended, unended, records, told>>
 
 tab == <<bound, starting, sessions, following, turn>>
 
@@ -174,6 +180,8 @@ Init ==
   /\ turn = NoTurn
   /\ ended = {}
   /\ unended = {}
+  /\ records = {}
+  /\ told = NoTurn
 
 Enter(m) ==
   /\ status[m] = "none"
@@ -186,18 +194,23 @@ Enter(m) ==
   /\ UNCHANGED <<attempt, retries, turns, published, updates, reopened, switched,
                  bound, sessions, turn>>
   /\ UNCHANGED <<ended, unended>>
+  /\ records' = records \cup {m}
+  /\ UNCHANGED told
 
 Deadline(m) ==
   /\ status[m] = "pending"
+  /\ m \in records
   /\ status' = [status EXCEPT ![m] = "failed"]
   /\ following' = (following /\ (KeepWorking \/ Working(turn, status')))
   /\ UNCHANGED <<attempt, retries, lines, wire, turns, published, updates, reopened, switched,
                  bound, starting, sessions, turn>>
   /\ UNCHANGED <<ended, unended>>
+  /\ UNCHANGED <<records, told>>
 
 \* Offered on the failed message's own line (Lean `ownLine`).
 Retry(m) ==
   /\ status[m] = "failed" /\ retries[m] < MaxRetries
+  /\ m \in records
   /\ \E i \in 1..Len(lines) : lines[i] = Own(Id(m))
   /\ LET next == IF FreshRetry THEN attempt[m] + 1 ELSE attempt[m]
          id == <<m, next>>
@@ -212,15 +225,18 @@ Retry(m) ==
   /\ following' = TRUE
   /\ UNCHANGED <<turns, published, updates, reopened, switched, bound, sessions, turn>>
   /\ UNCHANGED <<ended, unended>>
+  /\ UNCHANGED <<records, told>>
 
 Discard(m) ==
   /\ status[m] = "failed"
+  /\ m \in records
   /\ \E i \in 1..Len(lines) : lines[i] = Own(Id(m))
   /\ status' = [status EXCEPT ![m] = "discarded"]
   /\ lines' = Without(lines, m)
   /\ UNCHANGED <<attempt, retries, wire, turns, published, updates, reopened, switched,
                  bound, starting, sessions, following, turn>>
   /\ UNCHANGED <<ended, unended>>
+  /\ UNCHANGED <<records, told>>
 
 Commit ==
   /\ wire # <<>>
@@ -232,6 +248,8 @@ Commit ==
                  bound, starting, following, turn>>
   /\ unended' = unended \cup {Head(wire).id}
   /\ UNCHANGED ended
+  /\ told' = Head(wire).id
+  /\ UNCHANGED records
 
 LoseReply ==
   /\ wire # <<>>
@@ -243,6 +261,7 @@ LoseReply ==
                  bound, starting, following, turn>>
   /\ unended' = unended \cup {Head(wire).id}
   /\ UNCHANGED ended
+  /\ UNCHANGED <<records, told>>
 
 Drop ==
   /\ wire # <<>>
@@ -253,6 +272,7 @@ Drop ==
                  bound, starting, following, turn>>
   /\ unended' = unended \cup {Head(wire).id}
   /\ UNCHANGED ended
+  /\ UNCHANGED <<records, told>>
 
 Publish ==
   \E id \in turns \ (Range(published) \cup ended) :
@@ -261,6 +281,7 @@ Publish ==
     /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, reopened, switched>>
     /\ UNCHANGED tab
     /\ UNCHANGED <<ended, unended>>
+    /\ UNCHANGED <<records, told>>
 
 ReadAgain ==
   /\ reopened < Reopens
@@ -269,6 +290,7 @@ ReadAgain ==
   /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, switched>>
   /\ UNCHANGED tab
   /\ UNCHANGED <<ended, unended>>
+  /\ UNCHANGED <<records, told>>
 
 Apply ==
   /\ updates # <<>>
@@ -282,12 +304,18 @@ Apply ==
                /\ status' = [status EXCEPT ![m] = Replied(@, TRUE)]
                /\ lines' = IF DropAtReply THEN Without(lines, m) ELSE lines
                /\ turn' = u.id
-               /\ UNCHANGED <<bound, starting, following>>
+               /\ following' = (FollowTurn \/ following)
+               /\ UNCHANGED <<bound, starting>>
           [] u.kind = "failed" ->
-               /\ status' = [status EXCEPT ![u.id[1]] = Replied(@, FALSE)]
+               LET refused == [status EXCEPT ![u.id[1]] = Replied(@, FALSE)] IN
+               /\ status' = refused
                /\ starting' = FALSE
-               /\ following' = FALSE
+               /\ following' = (KeepOnRefusal /\ following /\ Working(turn, refused))
                /\ UNCHANGED <<lines, bound, turn>>
+          [] u.kind = "turnEnded" ->
+               /\ turn' = IF turn = u.id THEN NoTurn ELSE turn
+               /\ following' = (following /\ turn # u.id)
+               /\ UNCHANGED <<status, lines, bound, starting>>
           [] u.kind = "row" ->
                /\ status' = [status EXCEPT ![u.id[1]] = Observed(@)]
                /\ lines' = Land(lines, Row(u.id))
@@ -308,25 +336,26 @@ Apply ==
   /\ updates' = Tail(updates)
   /\ UNCHANGED <<attempt, retries, wire, turns, published, reopened, switched, sessions>>
   /\ UNCHANGED <<ended, unended>>
+  /\ UNCHANGED <<records, told>>
 
-\* Without `KeepOnSwitch` the tab comes back holding no send: each own line stays drawn, but
-\* no deadline, Retry or Discard acts on it.
+\* Without `KeepOnSwitch` the tab comes back holding no send record: each own line stays drawn,
+\* but no deadline, Retry or Discard acts on it.
 Switch ==
   /\ switched < Switches
   /\ updates = <<>>
   /\ switched' = switched + 1
   /\ wire' = <<>>
   /\ updates' = <<[kind |-> "opened", rows |-> published]>>
-  /\ status' = IF KeepOnSwitch THEN status
-               ELSE [m \in Msgs |-> IF status[m] \in {"pending", "failed"} THEN "none"
-                                                                         ELSE status[m]]
+  /\ records' = IF KeepOnSwitch THEN records ELSE {}
+  /\ told' = NoTurn
   /\ starting' = FALSE
   /\ following' = FALSE
   /\ turn' = NoTurn
   /\ unended' = IF WatchOnSwitch /\ bound # 0
                   THEN {lines[i].id : i \in {j \in 1..Len(lines) : lines[j].kind = "own"}}
                   ELSE {}
-  /\ UNCHANGED <<attempt, retries, lines, turns, published, reopened, bound, sessions, ended>>
+  /\ UNCHANGED <<status, attempt, retries, lines, turns, published, reopened, bound, sessions,
+                 ended>>
 
 \* The runtime ends a request it holds before claiming it, so it never publishes its message.
 End ==
@@ -335,6 +364,7 @@ End ==
     /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, updates, reopened,
                    switched, unended>>
     /\ UNCHANGED tab
+    /\ UNCHANGED <<records, told>>
 
 \* A reread of the requests the source sent finds one ended unclaimed (`Update::Ended`).
 TellEnded ==
@@ -344,11 +374,24 @@ TellEnded ==
     /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, reopened, switched,
                    ended>>
     /\ UNCHANGED tab
+    /\ UNCHANGED <<records, told>>
+
+\* The source tells the turn it told last ended once its request ran or ended (`TurnEnded`).
+\* An earlier turn's end changes nothing: the app already follows the later one. Telling it
+\* only once the app applied every earlier update orders the app's updates as any other time.
+EndTurn ==
+  /\ updates = <<>>
+  /\ told \in Range(published) \cup ended
+  /\ told' = NoTurn
+  /\ updates' = Append(updates, [kind |-> "turnEnded", id |-> told])
+  /\ UNCHANGED <<status, attempt, retries, lines, wire, turns, published, reopened, switched,
+                 ended, unended, records>>
+  /\ UNCHANGED tab
 
 Next ==
   \/ \E m \in Msgs : Enter(m) \/ Deadline(m) \/ Retry(m) \/ Discard(m)
   \/ Commit \/ LoseReply \/ Drop \/ Publish \/ ReadAgain \/ Switch \/ Apply
-  \/ End \/ TellEnded
+  \/ End \/ TellEnded \/ EndTurn
 
 Spec == Init /\ [][Next]_vars
 
@@ -373,12 +416,14 @@ NoVanishedLine ==
 \* The runtime holds at most one request per message.
 AtMostOneTurn == \A m \in Msgs : Cardinality({id \in turns : id[1] = m}) <= 1
 
-\* Every own line is a message the tab holds: a pending one its deadline fails, a failed one
-\* Retry and Discard act on, or a confirmed one whose row lands.
+\* Every own line is a message the tab holds: a pending one its deadline fails and a failed one
+\* Retry and Discard act on keep their send record; a confirmed one waits for its row.
 OwnLinesAreHeld ==
   \A i \in 1..Len(lines) :
+    LET m == lines[i].id[1] IN
     lines[i].kind = "own" =>
-      status[lines[i].id[1]] \in {"pending", "confirmed", "failed", "ended"}
+      /\ status[m] \in {"pending", "confirmed", "failed", "ended"}
+      /\ status[m] \in {"pending", "failed"} => m \in records
 
 \* The tab never starts a second session: every send of its messages goes to one.
 OneSession == sessions <= 1
@@ -386,6 +431,9 @@ OneSession == sessions <= 1
 \* The tab shows its agent working only while a message is pending or a turn runs, never for a
 \* message its deadline failed.
 WorkingIsJustified == following => Working(turn, status)
+
+\* The running turn of a message the tab sent shows the agent working, whenever its reply came.
+RunningTurnIsWorking == turn # NoTurn => following
 
 \* A line whose request ended unclaimed never looks sent for longer than the end takes to reach
 \* the tab: the source still reads it, the end is on its way, or the line shows it.
