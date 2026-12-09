@@ -131,7 +131,10 @@ pub fn resolve(buf: &mut Buffer, theme: Theme) {
     }
 }
 
-pub const SELECTED: Style = Style::new().fg(HEADING).bg(FIELD);
+pub const SELECTED: Style = Style::new()
+    .fg(HEADING)
+    .bg(FIELD)
+    .add_modifier(Modifier::BOLD);
 
 pub fn tone(tone: Tone) -> Style {
     let color = match tone {

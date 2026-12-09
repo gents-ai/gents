@@ -412,7 +412,7 @@ mod tests {
         session_tab(&mut app);
         press(&mut app, "ctrl-w h /");
         type_text(&mut app, "flaky");
-        assert_eq!(cell_bg(&app, "○ flaky", 2), theme::MARKER);
+        assert_eq!(cell_bg(&app, "• flaky", 2), theme::MARKER);
         assert_ne!(buffer(&app)[(30, 1)].bg, theme::MARKER);
 
         let mut app = with_right_pane(App::new(Vim, 132, 36));
@@ -686,7 +686,7 @@ mod tests {
     fn the_line_sits_where_each_pane_keeps_it() {
         for (keys, at, bar) in [
             ("esc /", (29, 30), 28),
-            ("esc ctrl-w h /", (31, 3), 2),
+            ("esc ctrl-w h /", (34, 3), 2),
             ("esc ctrl-w l ctrl-w l /", (34, 101), 100),
         ] {
             let mut app = with_right_pane(App::new(Vim, 132, 36));
@@ -721,7 +721,7 @@ mod tests {
     fn wide_text_highlights_the_right_cells() {
         let mut app = App::new(Vim, 132, 36);
         app.tabs[0].lines = vec![ChatLine {
-            text: "日本語 test".to_string(),
+            text: "日本語 unique".to_string(),
             tone: Tone::Plain,
             item: None,
             change: None,
@@ -729,14 +729,14 @@ mod tests {
             tool: None,
         }];
         press(&mut app, "esc /");
-        type_text(&mut app, "TEST");
-        let (row, column) = find(&screen(&app), "test").expect("the text");
+        type_text(&mut app, "UNIQUE");
+        let (row, column) = find(&screen(&app), "unique").expect("the text");
         let buf = buffer(&app);
         assert_ne!(buf[(column - 1, row)].bg, theme::MARKER);
-        for x in column..column + 4 {
+        for x in column..column + 6 {
             assert_eq!(buf[(x, row)].bg, theme::MARKER);
         }
-        assert_ne!(buf[(column + 4, row)].bg, theme::MARKER);
+        assert_ne!(buf[(column + 6, row)].bg, theme::MARKER);
     }
 
     #[test]

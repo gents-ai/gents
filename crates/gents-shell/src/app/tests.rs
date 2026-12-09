@@ -4,6 +4,7 @@ use crate::draw;
 use crate::draw::theme;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::sample::{RunState, Running};
+use crate::source::SessionState;
 use crate::testing::{
     buffer, find, keys, kinds, numbered, press, resolved, right_pane, screen, sent, session_row,
     type_text, with_right_pane, with_sample_session,
@@ -1948,7 +1949,7 @@ fn rows_skip_non_selectable_and_clamp() {
     for _ in 0..20 {
         press(&mut app, "k");
     }
-    assert_eq!(app.sessions_sel, session_row("+ New session"));
+    assert_eq!(app.sessions_sel, session_row("cli ux redesign"));
 
     press(&mut app, "ctrl-w l ctrl-w l");
     let files = app.view_sel[View::Diff as usize];
@@ -2060,10 +2061,10 @@ fn docked_toggles_flip_wanted() {
     let mut app = with_right_pane(App::new(Emacs, 132, 36));
     press(&mut app, "ctrl-x [");
     assert!(!app.wanted().sessions);
-    assert_eq!(find(&screen(&app), "+ New session"), None);
+    assert_eq!(find(&screen(&app), "TODAY"), None);
     press(&mut app, "ctrl-x [");
     assert!(app.wanted().sessions);
-    assert!(find(&screen(&app), "+ New session").is_some());
+    assert!(find(&screen(&app), "TODAY").is_some());
 }
 
 #[test]
@@ -2532,56 +2533,54 @@ fn texts(rows: &[SidebarRow]) -> Vec<&str> {
 }
 
 #[test]
-fn session_rows_group_by_day_with_state_marks() {
-    let rows = session_rows(&[
+fn session_rows_group_by_day_with_marks() {
+    let sessions = [
         listed("one", Day::Today, SessionState::Active),
         listed("two", Day::Today, SessionState::Error),
         listed("three", Day::Yesterday, SessionState::Idle),
-    ]);
+        listed("four", Day::Older, SessionState::Idle),
+    ];
+    let rows = session_rows(&sessions, Some("one"), &["three"]);
     assert_eq!(
         texts(&rows),
         [
-            " + New session",
-            "",
             " TODAY",
-            " ● one",
-            " ! two",
+            " • one",
+            " ◦ two",
             "",
             " YESTERDAY",
-            " ○ three"
+            " ! three",
+            "",
+            " OLDER",
+            " ◦ four"
         ]
     );
-    assert!(rows.iter().all(|row| row.text != " OLDER"));
-    let tones: Vec<Tone> = rows[3..].iter().map(|row| row.tone).collect();
-    use Tone::{Label, Plain, Warn};
-    assert_eq!(tones, [Plain, Warn, Plain, Label, Plain]);
-    assert_eq!(rows[4].action, RowAction::OpenSession(1));
+    let tones: Vec<Tone> = rows.iter().map(|row| row.tone).collect();
+    use Tone::{Label, Plain, Secondary};
     assert_eq!(
-        (rows[7].name.as_ref(), rows[7].date),
+        tones,
+        [Label, Plain, Plain, Plain, Label, Plain, Plain, Label, Secondary]
+    );
+    assert_eq!(rows[2].action, RowAction::OpenSession(1));
+    assert_eq!(
+        (rows[5].name.as_ref(), rows[5].date),
         ("three", "yesterday")
     );
 }
 
 #[test]
 fn an_older_session_gets_its_own_group() {
-    let rows = session_rows(&[
-        listed("new", Day::Today, SessionState::Idle),
-        listed("old", Day::Older, SessionState::Idle),
-    ]);
-    assert_eq!(
-        texts(&rows),
-        [
-            " + New session",
-            "",
-            " TODAY",
-            " ○ new",
-            "",
-            " OLDER",
-            " ○ old"
-        ]
+    let rows = session_rows(
+        &[
+            listed("new", Day::Today, SessionState::Idle),
+            listed("old", Day::Older, SessionState::Idle),
+        ],
+        None,
+        &[],
     );
-    assert_eq!(rows[6].action, RowAction::OpenSession(1));
-    assert_eq!(rows[6].date, "older");
+    assert_eq!(texts(&rows), [" TODAY", " ◦ new", "", " OLDER", " ◦ old"]);
+    assert_eq!(rows[4].action, RowAction::OpenSession(1));
+    assert_eq!(rows[4].date, "older");
 }
 
 fn connected() -> (App, std::sync::mpsc::Receiver<Intent>) {
@@ -3004,11 +3003,11 @@ fn a_relist_keeps_the_selected_session() {
     let (mut app, _intents) = connected();
     let today = |name| listed(name, Day::Today, SessionState::Idle);
     app.apply(Update::Sessions(vec![today("one"), today("two")]));
-    app.sessions_sel = 3;
-    assert_eq!(app.session_rows()[app.sessions_sel].text, " ○ one");
+    app.sessions_sel = 1;
+    assert_eq!(app.session_rows()[app.sessions_sel].text, " ◦ one");
 
     app.apply(Update::Sessions(vec![today("two"), today("one")]));
-    assert_eq!(app.session_rows()[app.sessions_sel].text, " ○ one");
+    assert_eq!(app.session_rows()[app.sessions_sel].text, " ◦ one");
 }
 
 #[test]
@@ -3021,10 +3020,10 @@ fn a_refreshed_list_keeps_the_selection_in_range() {
     let mut renamed = listed("weekly triage", Day::Today, SessionState::Idle);
     renamed.tab = "triage, renamed".to_string();
     app.apply(Update::Sessions(vec![renamed]));
-    assert_eq!(app.sessions_sel, 3);
+    assert_eq!(app.sessions_sel, 1);
     assert_eq!(
         app.session_rows()[app.sessions_sel].text,
-        " ○ weekly triage"
+        " • weekly triage"
     );
     assert_eq!(app.tabs[0].name, "triage, renamed");
 
@@ -3032,10 +3031,10 @@ fn a_refreshed_list_keeps_the_selection_in_range() {
         session: "weekly triage".to_string(),
         state: SessionState::Error,
     });
-    let row = &app.session_rows()[3];
+    let row = &app.session_rows()[1];
     assert_eq!(
         (row.text.as_ref(), row.tone),
-        (" ! weekly triage", Tone::Warn)
+        (" • weekly triage", Tone::Plain)
     );
 }
 
@@ -3081,9 +3080,8 @@ fn a_starter_tab_already_sent_from_keeps_its_agent_and_sends_no_prompt() {
 #[test]
 fn a_new_session_tab_takes_the_default_agent() {
     let (mut app, _intents) = with_runtime_agents();
-    app.focus = Pane::Sessions;
-    app.sessions_sel = 0;
-    press(&mut app, "enter enter");
+    app.push_layer(LayerKind::Picker);
+    press(&mut app, "enter");
     assert_eq!(app.tabs.len(), 2);
     assert_eq!(agent_of(&app.tabs[1]), ("default", "local:default"));
 

@@ -123,11 +123,14 @@ pub fn titled_area(rect: Rect) -> Rect {
     }
 }
 
-/// The sessions list's rows above its mailbox's, which take a row per line under a blank row and
-/// the mailbox's label, at most two fifths of the list.
+/// The sessions list's rows above its mailbox's, which take a row per item under a blank row and
+/// the mailbox's label, at most two fifths of the list, and nothing with no items.
 pub fn left_boxes(pane: Rect, lines: usize) -> (Rect, Rect) {
     let most = (usize::from(pane.height) * 2 / 5).max(3);
-    let height = (lines.max(1) + 2).min(most).min(usize::from(pane.height)) as u16;
+    let height = match lines {
+        0 => 0,
+        lines => (lines + 2).min(most).min(usize::from(pane.height)) as u16,
+    };
     let sessions = Rect {
         height: pane.height - height,
         ..pane
@@ -335,7 +338,7 @@ mod tests {
         let pane = Rect::new(0, 0, 28, 35);
         assert_eq!(
             left_boxes(pane, 0),
-            (Rect::new(0, 0, 28, 32), Rect::new(0, 34, 28, 1))
+            (Rect::new(0, 0, 28, 35), Rect::new(0, 35, 28, 0))
         );
         assert_eq!(
             left_boxes(pane, 2),

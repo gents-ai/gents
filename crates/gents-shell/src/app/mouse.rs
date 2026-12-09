@@ -126,7 +126,7 @@ impl App {
     fn click_sessions(&mut self, rect: Rect, at: Position) {
         let (sessions, rows) = self.left_boxes(rect);
         if rows.contains(at) {
-            let lines = mailbox_lines(&self.mailbox_rows(), rows.width);
+            let lines = mailbox_lines(self, rows.width);
             let shown = list::shown(&lines, rows.height, self.mailbox_sel);
             if let Some(line) = shown.get(usize::from(at.y - rows.y)) {
                 self.show_item(line.row);
@@ -373,12 +373,9 @@ mod tests {
         let session = || session_app(132, 36);
         let files = || with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         type Target = (fn() -> App, &'static str, &'static str, fn(&App) -> bool);
-        let targets: [Target; 10] = [
+        let targets: [Target; 9] = [
             (fresh, "", "pack registry", |app| {
                 (app.tabs[0].name.as_str(), app.focus) == ("packs", Pane::Panel)
-            }),
-            (fresh, "", "+ New session", |app| {
-                top(app) == Some(LayerKind::Picker)
             }),
             (fresh, "ctrl-p", "App settings", |app| {
                 top(app) == Some(LayerKind::Menu(MenuId::AppSettings))
@@ -414,14 +411,6 @@ mod tests {
             click_text(&mut app, target);
             assert!(done(&app), "{target}");
         }
-    }
-
-    #[test]
-    fn a_click_on_plus_opens_the_picker() {
-        let mut app = App::new(Vim, 132, 36);
-        let (row, column) = find(&screen(&app), " + ").expect("the new tab chip");
-        click(&mut app, column + 1, row);
-        assert_eq!(top(&app), Some(LayerKind::Picker));
     }
 
     #[test]
@@ -486,8 +475,7 @@ mod tests {
     #[test]
     fn a_click_on_a_picker_row_opens_that_agent() {
         let mut app = App::new(Vim, 132, 36);
-        let (row, column) = find(&screen(&app), " + ").expect("the new tab chip");
-        click(&mut app, column + 1, row);
+        app.push_layer(LayerKind::Picker);
         click_text(&mut app, "Reviewer ");
         assert_eq!(app.tabs[app.active].agent, "Reviewer");
         assert!(app.layers.is_empty());

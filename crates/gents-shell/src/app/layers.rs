@@ -8,7 +8,6 @@ use super::{first_selectable, step_row, stepped, App};
 use crate::commands::COMMANDS;
 use crate::draw::layers::{jump_rows, key_texts};
 use crate::draw::list;
-use crate::draw::sessions::date_room;
 use crate::draw::setup::list_rows;
 use crate::draw::theme::Theme;
 use crate::filter::subsequence;
@@ -365,9 +364,8 @@ impl App {
             LayerKind::Picker => self.agents.iter().map(|agent| cells(&agent.text)).max(),
             LayerKind::Sessions => {
                 let mailbox = self.mailbox_rows();
-                let dated = mailbox
-                    .iter()
-                    .map(|row| cells(&row.text) + usize::from(date_room(row)));
+                let dated = (mailbox.iter().zip(&self.mailbox))
+                    .map(|(row, entry)| cells(&row.text) + 1 + cells(&entry.when));
                 widest(self.session_rows()).max(dated.max())
             }
             LayerKind::Sidebar => widest(self.view_rows(self.view)),
@@ -1134,7 +1132,7 @@ mod tests {
         assert_eq!(top(&app), LayerKind::Sessions);
         assert!(app.wanted().sessions);
         let s = screen(&app);
-        assert!(find(&s, "+ New session").is_some());
+        assert!(find(&s, "TODAY").is_some());
         assert_eq!(find(&s, "esc close   j/k move"), Some((22, 2)));
         press(&mut app, "esc");
         assert!(app.layers.is_empty());
@@ -1196,7 +1194,7 @@ mod tests {
         press(&mut app, "esc ctrl-w [");
         app.handle(Event::Resize(132, 36));
         assert!(app.layers.is_empty());
-        assert_eq!(find(&screen(&app), "+ New session"), Some((1, 3)));
+        assert_eq!(find(&screen(&app), "TODAY"), Some((1, 3)));
 
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc ctrl-w [");
@@ -1205,7 +1203,7 @@ mod tests {
         assert_eq!(top(&app), LayerKind::Sessions);
         app.handle(Event::Resize(132, 36));
         assert!(app.layers.is_empty());
-        assert_eq!(find(&screen(&app), "+ New session"), None);
+        assert_eq!(find(&screen(&app), "TODAY"), None);
 
         let mut app = App::new(Vim, 70, 24);
         press(&mut app, "esc ctrl-w [");
@@ -1587,10 +1585,7 @@ mod tests {
 
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc");
-        app.focus = Pane::Sessions;
-        app.sessions_sel = 0;
-        press(&mut app, "enter");
-        assert_eq!(top(&app), LayerKind::Picker);
+        app.push_layer(LayerKind::Picker);
         press(&mut app, "ctrl-n enter");
         assert_eq!(app.tabs.len(), 2);
         assert_eq!(app.tabs[1].agent, "Reviewer");
@@ -1848,7 +1843,7 @@ mod tests {
     fn sessions_layer_opens_a_session() {
         let mut app = App::new(Vim, 70, 24);
         press(&mut app, "esc ctrl-w [");
-        assert!(find(&screen(&app), "+ New session").is_some());
+        assert!(find(&screen(&app), "TODAY").is_some());
         let start = app.sessions_sel;
         for (index, row) in app.session_rows().into_iter().enumerate() {
             app.sessions_sel = index;
@@ -1860,17 +1855,6 @@ mod tests {
         assert!(app.layers.is_empty());
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.tabs[0].name, "flaky");
-    }
-
-    #[test]
-    fn new_session_row_in_a_sessions_layer_stacks_the_picker() {
-        let mut app = App::new(Vim, 70, 24);
-        press(&mut app, "esc ctrl-w [");
-        app.sessions_sel = 0;
-        press(&mut app, "enter");
-        assert_eq!(kinds(&app), [LayerKind::Sessions, LayerKind::Picker]);
-        press(&mut app, "esc");
-        assert_eq!(kinds(&app), [LayerKind::Sessions]);
     }
 
     #[test]

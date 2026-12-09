@@ -241,7 +241,7 @@ pub fn numbered(count: usize) -> Vec<ChatLine> {
 }
 
 pub fn session_row(text: &str) -> usize {
-    session_rows(&sample::sessions())
+    session_rows(&sample::sessions(), None, &[])
         .iter()
         .position(|row| row.text.contains(text))
         .expect("a sample session")
