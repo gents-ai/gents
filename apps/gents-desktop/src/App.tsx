@@ -42,7 +42,7 @@ import { usePlatformSetup, useWindowTitle } from "./ui/app/platform";
 import {
   pluginWindowStart,
   useClosesWhenPluginGone,
-  useNavigationFromPluginWindows,
+  useMainNavigation,
   type PluginWindowStart,
 } from "./ui/app/pluginWindow";
 import { useFirstRun } from "./ui/app/useFirstRun";
@@ -218,7 +218,7 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   useEffect(() => markMenuBar(app.stores), [app]);
   /* the UX plugin host and its doors: reads the stores, re-renders nothing */
   useUxHost(app, bridge.listenToUpdates);
-  useNavigationFromPluginWindows();
+  useMainNavigation();
   return <NodeNavigationGuard />;
 }
 

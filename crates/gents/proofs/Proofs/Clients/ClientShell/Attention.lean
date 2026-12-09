@@ -8,7 +8,8 @@ person, a question among them, arrived after this device started keeping
 what it opened and has not been opened here. Looking clears it: a session
 on screen is seen (`SessionShown.keepsSeen`), and so are the questions it
 asked and the notices that it failed or finished; an item opened is
-opened. -/
+opened. The menu bar menu counts the same things (`count`), and the mark is
+lit exactly while that count is above zero. -/
 
 namespace Attention
 
@@ -137,5 +138,37 @@ theorem lit_is_monotone (sessions more : List Session) (items extra : List Item)
     (on : lit sessions items = true) : lit (sessions ++ more) (items ++ extra) = true := by
   simp only [lit, Bool.or_eq_true, List.any_append] at *
   rcases on with h | h <;> simp [h]
+
+/-- How many things wait on the person, the number the menu bar menu shows
+(`attentionCount`): each waiting session and each waiting item is one. -/
+def count (sessions : List Session) (items : List Item) : Nat :=
+  sessions.countP Session.waits + items.countP Item.waits
+
+/-- The menu's row and the icon's mark never disagree: the mark is lit
+exactly while the count is above zero, so the native side derives both from
+the count alone. -/
+theorem lit_iff_count_pos (sessions : List Session) (items : List Item) :
+    lit sessions items = decide (count sessions items > 0) := by
+  rw [Bool.eq_iff_iff]
+  simp only [lit, count, Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq, gt_iff_lt]
+  rw [← List.countP_pos_iff, ← List.countP_pos_iff]
+  omega
+
+/-- Each waiting session is one more thing on the count. -/
+theorem a_waiting_session_adds_one (sessions : List Session) (items : List Item) (s : Session)
+    (waits : s.waits = true) :
+    count (s :: sessions) items = count sessions items + 1 := by
+  simp [count, List.countP_cons, waits]
+  omega
+
+/-- Everything that does not wait leaves the count where it was. -/
+theorem quiet_rows_leave_the_count (sessions more : List Session) (items extra : List Item)
+    (quietSessions : ∀ s ∈ more, s.waits = false) (quietItems : ∀ i ∈ extra, i.waits = false) :
+    count (sessions ++ more) (items ++ extra) = count sessions items := by
+  have : more.countP Session.waits = 0 := List.countP_eq_zero.mpr fun s mem => by
+    simp [quietSessions s mem]
+  have : extra.countP Item.waits = 0 := List.countP_eq_zero.mpr fun i mem => by
+    simp [quietItems i mem]
+  simp [count, List.countP_append, *]
 
 end Attention

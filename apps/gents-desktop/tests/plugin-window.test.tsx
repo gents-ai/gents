@@ -36,7 +36,7 @@ import { PLUGIN_PAGE_AREA } from "@/contrib/types";
 import {
   pluginWindowStart,
   useClosesWhenPluginGone,
-  useNavigationFromPluginWindows,
+  useMainNavigation,
 } from "@/app/pluginWindow";
 import { buildUxHost, resetUxDoors } from "@/hooks/useUxHost";
 import { href } from "@/lib/router";
@@ -371,20 +371,30 @@ describe("a place a windowed page asks to go to", () => {
   it("is gone to by the main window, and by no other", async () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     const go = vi.fn();
-    const main = renderHook(() => useNavigationFromPluginWindows(go));
+    const main = renderHook(() => useMainNavigation(go));
     await act(async () => {});
-    act(() => shell.tell("desktop://plugin-navigate", { path: "/packs/acme%2Ftools" }));
+    act(() => shell.tell("desktop://main-navigate", { path: "/packs/acme%2Ftools" }));
     expect(go).toHaveBeenLastCalledWith({ name: "packs", item: "acme/tools" });
-    act(() => shell.tell("desktop://plugin-navigate", { path: 7 }));
+    act(() => shell.tell("desktop://main-navigate", { path: 7 }));
     expect(go).toHaveBeenCalledTimes(1);
     main.unmount();
 
     shell.reset();
     shell.here.label = "gents-view-2";
-    renderHook(() => useNavigationFromPluginWindows(go));
+    renderHook(() => useMainNavigation(go));
     await act(async () => {});
-    act(() => shell.tell("desktop://plugin-navigate", { path: "/packs" }));
+    act(() => shell.tell("desktop://main-navigate", { path: "/packs" }));
     expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the menu bar menu's Settings and Mailbox in the main window", async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    const go = vi.fn();
+    renderHook(() => useMainNavigation(go));
+    await act(async () => {});
+    act(() => shell.tell("desktop://main-navigate", { path: "/settings" }));
+    act(() => shell.tell("desktop://main-navigate", { path: "/mailbox" }));
+    expect(go.mock.calls).toEqual([[{ name: "settings" }], [{ name: "mailbox" }]]);
   });
 });
 
