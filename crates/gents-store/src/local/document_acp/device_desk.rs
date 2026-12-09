@@ -189,6 +189,23 @@ impl HomeDesk {
         embedded_vera::transport_key(&self.device)
     }
 
+    /// Stage this device's hybrid validator transport key for an enrollment challenge.
+    pub async fn stage_validator_transport(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        retained: Option<[u8; 32]>,
+    ) -> anyhow::Result<super::device_transport::StagedDeviceTransport> {
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        anyhow::ensure!(
+            context.genesis_id == hosted.genesis_id()
+                && context.device.as_slice() == self.device.public_key().as_ref(),
+            "the transport challenge does not name this device and deployment"
+        );
+        let keys = super::device_transport::DeviceTransportKeys::for_home(&self.data, &self.key);
+        Ok(tokio::task::spawn_blocking(move || keys.stage(&context, retained)).await??)
+    }
+
     /// Where the device channel persists its active replay-protection nonce
     /// window so accepted nonces survive process restarts.
     pub fn nonces_path(&self) -> PathBuf {
