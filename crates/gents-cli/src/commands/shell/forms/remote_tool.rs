@@ -99,7 +99,7 @@ pub(super) async fn test(values: &[(String, String)], id: &str) -> (String, Tone
         Err(problem) => Err(problem.message),
     };
     match tested {
-        Ok(test) => (format!("ok · {} tools", test.tools.len()), Tone::Accent),
+        Ok(test) => (format!("ok · {} tools", test.tools.len()), Tone::Plain),
         Err(error) => (format!("Test failed: {error}"), Tone::Warn),
     }
 }

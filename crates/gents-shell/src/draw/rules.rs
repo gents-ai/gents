@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::Event;
 
 use super::spinner::SPIN;
 use super::theme::{self, Theme};
@@ -10,8 +11,10 @@ use crate::app::transcript::{sample_chat, ChatLine, Tool, ToolState};
 use crate::app::App;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::layout::{layout, Screen};
-use crate::sample::{MenuId, Tone};
-use crate::source::{Answer, Context, ItemSession, MailboxEntry, Prompt, Update};
+use crate::sample::{MenuId, Tone, View};
+use crate::source::{
+    Answer, Context, Doc, FormRef, ItemSession, JobEnd, MailboxEntry, Prompt, Update,
+};
 use crate::testing::{
     buffer, connected, entry, find, press, rows, screen, type_text, with_mailbox, with_right_pane,
     with_sample_session,
@@ -129,6 +132,17 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
             ..entry("q", "ask").prompt
         }],
     });
+    let beside = |view, diff| {
+        let mut app = with_right_pane(sample(Regular));
+        app.set_view(view);
+        app.diff = diff;
+        app.jobs[1].ended = Some(JobEnd::Done);
+        app
+    };
+    let mut pasted = sample(Regular);
+    pasted.handle(Event::Paste("a\nb\nc\nd\ne\nf".to_string()));
+    let mut form = sample(Regular);
+    form.open_form(FormRef::Edit(Doc::Schedule, "nightly".to_string()));
     let mut screens = vec![
         (
             "mailbox list",
@@ -166,6 +180,19 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
             "right panel focused",
             pressed(with_right_pane(sample(Vim)), "esc ctrl-w l"),
         ),
+        (
+            "theme menu, another theme selected",
+            pressed(layered(LayerKind::Menu(Themes)), "down"),
+        ),
+        (
+            "keys menu, another set selected",
+            pressed(layered(LayerKind::Menu(KeySets)), "down"),
+        ),
+        ("a finished job", beside(View::Workflows, None)),
+        ("a finished background agent", beside(View::Agents, None)),
+        ("a file's diff by turn", beside(View::Diff, Some(0))),
+        ("schedule form", form),
+        ("pasted text in the box", pasted),
     ]
     .into_iter()
     .map(|(name, app)| (name.to_string(), app))
@@ -415,6 +442,25 @@ fn below_60_the_header_drops_the_model_and_shortens_waiting() {
         narrow.contains("cli ux") && narrow.contains("! 1 needs you"),
         "{narrow}"
     );
+}
+
+#[test]
+fn at_60_the_model_gives_way_to_a_new_sessions_name() {
+    let app = waiting_on(App::new(Regular, 60, 24));
+    let agent = app
+        .agents
+        .iter()
+        .find(|agent| agent.id == app.tabs[0].agent_id);
+    assert_eq!(
+        agent.and_then(|agent| agent.model.as_deref()),
+        Some("sonnet 5.5")
+    );
+    let header = screen(&app)[1].clone();
+    assert!(
+        header.contains("New session") && header.contains("! pack registry login needs you"),
+        "{header}"
+    );
+    assert!(!header.contains("sonnet"), "{header}");
 }
 
 #[test]

@@ -392,7 +392,7 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 for (at, _) in text.match_indices(badge) {
                     let x = text_x + Span::raw(&text[..at]).width() as u16;
                     let w = (Span::raw(badge).width() as u16).min(room.saturating_sub(x - text_x));
-                    buf.set_style(Rect::new(x, y, w, 1), theme::tone(Tone::Accent));
+                    buf.set_style(Rect::new(x, y, w, 1), theme::tone(Tone::Label));
                 }
             }
         }
@@ -543,7 +543,7 @@ mod tests {
         app.handle(ratatui::crossterm::event::Event::Paste(six));
         let s = screen(&app);
         let (y, x) = find(&s, "[Pasted text #1 +6 lines]").expect("the badge");
-        assert_eq!(buffer(&app)[(x, y)].fg, theme::BRAND);
+        assert_eq!(buffer(&app)[(x, y)].fg, theme::SUBTLE);
     }
 
     fn chat_app() -> App {

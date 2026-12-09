@@ -160,7 +160,7 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
                 let label = &action_lines(form, index, body.rect.width)[at].text;
                 let on = form.focus == form.fields.len() + index && at == 0;
                 let pick = if on { Pick::Chosen } else { Pick::No };
-                draw_row(buf, body.rect, y, label, Tone::Accent, pick);
+                draw_row(buf, body.rect, y, label, Tone::Plain, pick);
             }
         }
     }

@@ -53,7 +53,7 @@ pub fn job_rows(
     let mut rows = vec![header(counts, as_of), note("", Tone::Plain)];
     for (index, job) in shown {
         let (mark, tone) = match (job.ended, job.waiting) {
-            (Some(JobEnd::Done), _) => ('✓', Tone::Accent),
+            (Some(JobEnd::Done), _) => ('✓', Tone::Label),
             (Some(JobEnd::Failed), _) => ('✗', Tone::Del),
             (None, true) => ('!', Tone::Warn),
             (None, false) => ('●', Tone::Plain),
@@ -94,7 +94,7 @@ pub fn background_rows(
     let mut rows = vec![header(counts, as_of), note("", Tone::Plain)];
     for call in calls {
         let (mark, tone) = match call.done {
-            true => ('✓', Tone::Accent),
+            true => ('✓', Tone::Label),
             false => ('●', Tone::Plain),
         };
         let name = format!(" {mark} {}", call.name);
@@ -517,7 +517,7 @@ mod tests {
         let shown = [
             row(" 0 running   0 waiting   2 finished", Tone::Label, false),
             row("", Tone::Plain, false),
-            row(" ✓ a job: fix login", Tone::Accent, true),
+            row(" ✓ a job: fix login", Tone::Label, true),
             row("     finished", Tone::Label, false),
             row(" ✗ b job: fix login", Tone::Del, true),
             row("     failed", Tone::Label, false),
@@ -594,7 +594,7 @@ mod tests {
             row("", Tone::Plain),
             row(" ● bash", Tone::Plain),
             row("     pending", Tone::Label),
-            row(" ✓ lint", Tone::Accent),
+            row(" ✓ lint", Tone::Label),
             row("     pending", Tone::Label),
         ];
         assert_eq!(shown(&app), s1);

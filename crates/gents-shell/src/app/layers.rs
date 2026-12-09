@@ -58,21 +58,17 @@ impl App {
             (MenuId::Themes, ..) => [Theme::Dark, Theme::Light]
                 .into_iter()
                 .map(|theme| {
-                    let (text, tone) = match theme == self.theme {
-                        true => (format!(" ● {}", theme.name()), Tone::Accent),
-                        false => (format!("   {}", theme.name()), Tone::Plain),
-                    };
-                    item(text, tone, RowAction::UseTheme(theme))
+                    let mark = if theme == self.theme { '●' } else { ' ' };
+                    let text = format!(" {mark} {}", theme.name());
+                    item(text, Tone::Plain, RowAction::UseTheme(theme))
                 })
                 .collect(),
             (MenuId::KeySets, ..) => [KeySet::Regular, KeySet::Vim, KeySet::Emacs]
                 .into_iter()
                 .map(|set| {
-                    let (text, tone) = match set == self.keymap.set() {
-                        true => (format!(" ● {}", set.name()), Tone::Accent),
-                        false => (format!("   {}", set.name()), Tone::Plain),
-                    };
-                    item(text, tone, RowAction::UseKeys(set))
+                    let mark = if set == self.keymap.set() { '●' } else { ' ' };
+                    let text = format!(" {mark} {}", set.name());
+                    item(text, Tone::Plain, RowAction::UseKeys(set))
                 })
                 .collect(),
             (MenuId::Developer | MenuId::Experimental, ..) => notes(),
@@ -1032,7 +1028,7 @@ mod tests {
         assert_eq!(
             shown(&app, MenuId::Themes),
             [
-                (" ● dark".to_string(), Tone::Accent),
+                (" ● dark".to_string(), Tone::Plain),
                 ("   light".to_string(), Tone::Plain)
             ]
         );

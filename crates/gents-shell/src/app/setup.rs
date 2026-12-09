@@ -652,7 +652,7 @@ mod tests {
         app.push_layer(LayerKind::Menu(MenuId::Accounts));
         let add = MenuRow {
             text: " + Add a provider".to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: Some(MenuAct::OpenSetup),
             d: None,
             more: Vec::new(),

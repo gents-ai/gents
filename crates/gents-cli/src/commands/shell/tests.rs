@@ -4755,7 +4755,7 @@ async fn a_schedule_runs_now_through_its_trigger() {
     let refused = super::forms::act(&access, &did, &run("weekly"), &act, &[], "weekly").await;
 
     let (text, tone) = started;
-    assert_eq!(tone, Tone::Accent, "{text}");
+    assert_eq!(tone, Tone::Plain, "{text}");
     let request = text.strip_prefix("Schedule started · ").expect(&text);
     let query = format!(
         r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ caused_by_trigger_kind retry_key }} }}"#,
@@ -5160,7 +5160,7 @@ async fn folder_rows_toggle_and_remove() {
     };
     let add = MenuRow {
         text: " + Add a folder".to_string(),
-        tone: Tone::Accent,
+        tone: Tone::Plain,
         enter: Some(MenuAct::Open(FormRef::AddFolder)),
         d: None,
         more: Vec::new(),
@@ -5373,7 +5373,7 @@ async fn choosing_a_profile_moves_only_that_agent() {
         shown_rows(&engineer),
         [
             ("   Other · other-model", Tone::Plain),
-            (" ● profile · model", Tone::Accent)
+            (" ● profile · model", Tone::Plain)
         ]
     );
     let choose = profile_rows(&work, &did("scout"))
@@ -5389,7 +5389,7 @@ async fn choosing_a_profile_moves_only_that_agent() {
     assert_eq!(
         shown_rows(&scout),
         [
-            (" ● Other · other-model", Tone::Accent),
+            (" ● Other · other-model", Tone::Plain),
             ("   profile · model", Tone::Plain)
         ]
     );

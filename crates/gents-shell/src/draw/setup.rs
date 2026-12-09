@@ -55,7 +55,7 @@ pub fn draw(app: &App, rect: Rect, focused: bool, buf: &mut Buffer) {
                     ..list
                 };
                 Paragraph::new(format!(" {url}"))
-                    .style(theme::tone(Tone::Accent))
+                    .style(theme::tone(Tone::Plain))
                     .wrap(Wrap { trim: false })
                     .render(below, buf);
             }
