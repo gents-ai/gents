@@ -362,13 +362,24 @@ struct ChildRow {
 }
 
 #[nuclei::test]
-async fn exhausted_budget_after_failed_or_dead_request_materializes_wrapup_not_retry() {
+async fn exhausted_budget_after_failed_request_materializes_wrapup_not_retry() {
+    assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_retry("failed").await;
+}
+
+#[nuclei::test]
+async fn exhausted_budget_after_dead_request_materializes_wrapup_not_retry() {
+    assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_retry("dead").await;
+}
+
+async fn assert_exhausted_budget_after_terminal_request_materializes_wrapup_not_retry(
+    terminal: &str,
+) {
     use gents_inference::test_support::scripted_backend::{
         StreamChunk, StreamPlan, StreamResponse, StreamScript,
     };
 
     let objective = "Respect the budget even when execution fails";
-    for terminal in ["failed", "dead"] {
+    {
         let db = trial_store(&format!("goal-budget-after-{terminal}")).await;
         let fixture = crate::support::managed_agent_fixture(&db).await;
         let agent_identity = fixture.agent.clone();

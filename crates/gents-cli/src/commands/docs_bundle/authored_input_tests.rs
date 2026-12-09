@@ -264,11 +264,11 @@ fn conform(
     label: &str,
     base: &Value,
     schema: &Schema,
+    validator: &jsonschema::Validator,
     accepts: &dyn Fn(&Value) -> bool,
     failures: &mut Vec<String>,
 ) -> usize {
     let root = schema.as_value();
-    let validator = jsonschema::validator_for(root).expect("exported schema compiles");
     let rejection = |instance: &Value| {
         validator
             .iter_errors(instance)
@@ -404,7 +404,10 @@ fn read_json(path: &Path) -> Option<Value> {
 fn every_repository_pack_the_loaders_accept_validates_against_the_reference() {
     let root = repository_root();
     let pack_schema = authored_pack_config_schema();
+    let pack_validator = jsonschema::validator_for(pack_schema.as_value()).expect("compiles");
     let manifest_schema = schema_for!(PackManifest);
+    let manifest_validator =
+        jsonschema::validator_for(manifest_schema.as_value()).expect("compiles");
     let documents: Vec<_> = Collection::ALL
         .into_iter()
         .map(|collection| {
@@ -446,7 +449,14 @@ fn every_repository_pack_the_loaders_accept_validates_against_the_reference() {
             .unwrap_or(&path)
             .display()
             .to_string();
-        manifest_mutations += conform(&label, &manifest, &manifest_schema, &parses, &mut failures);
+        manifest_mutations += conform(
+            &label,
+            &manifest,
+            &manifest_schema,
+            &manifest_validator,
+            &parses,
+            &mut failures,
+        );
     }
 
     let mut accepted = BTreeSet::new();
@@ -468,6 +478,7 @@ fn every_repository_pack_the_loaders_accept_validates_against_the_reference() {
             &label,
             &config,
             &pack_schema,
+            &pack_validator,
             &|value| decodes(value, dir, None),
             &mut failures,
         );
@@ -826,11 +837,33 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
         assert!(!decodes(&config, dir, None), "the loader rejects {config}");
         assert!(!validator.is_valid(&config), "the schema accepts {config}");
     }
+    let padded_query_schema = schema
+        .as_value()
+        .pointer("/$defs/SurfaceToolDecl/anyOf/2/properties/kind/anyOf/1")
+        .expect("SurfaceToolDecl padded query kind pattern");
+    assert!(
+        padded_query_schema
+            .get("pattern")
+            .and_then(Value::as_str)
+            .is_some_and(|pattern| pattern.contains("query")),
+        "unexpected padded query schema: {padded_query_schema}"
+    );
+    let kind_validator =
+        jsonschema::validator_for(padded_query_schema).expect("padded query pattern compiles");
     let mismatches: Vec<_> = ('\0'..='\u{3000}')
         .chain(['\u{feff}', '\u{205f}', '\u{2028}', '\u{2029}'])
         .filter(|padding| {
-            let config = surface_entry(json!(format!("{padding}query")));
-            decodes(&config, dir, None) != validator.is_valid(&config)
+            let padded = format!("{padding}query");
+            let accepted_by_trim = padded.trim() == "query";
+            let accepted_by_pattern = kind_validator.is_valid(&json!(&padded));
+            if accepted_by_trim != accepted_by_pattern {
+                return true;
+            }
+            if accepted_by_trim {
+                let config = surface_entry(json!(&padded));
+                return !decodes(&config, dir, None) || !validator.is_valid(&config);
+            }
+            false
         })
         .map(|padding| format!("U+{:04X}", u32::from(padding)))
         .take(20)

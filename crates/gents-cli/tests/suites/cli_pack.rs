@@ -1555,17 +1555,12 @@ fn release_starter_fixture(
 ) -> Result<()> {
     let dir = scratch.join(name);
     copy_dir_all(&fixture_pack_dir("job_plugin_fixture"), &dir)?;
-    std::fs::remove_file(dir.join("plugins/job_fixture.afb")).ok();
+    std::fs::remove_dir_all(dir.join("plugins/job_fixture")).ok();
     if plugin != "job_fixture" {
         std::fs::rename(
-            dir.join("plugins/job_fixture"),
-            dir.join("plugins").join(plugin),
+            dir.join("plugins/job_fixture.afb"),
+            dir.join(format!("plugins/{plugin}.afb")),
         )?;
-        for file in ["Cargo.toml", "Cargo.lock"] {
-            let path = dir.join("plugins").join(plugin).join(file);
-            let text = std::fs::read_to_string(&path)?;
-            std::fs::write(&path, text.replace("job_fixture", plugin))?;
-        }
     }
     let manifest_path = dir.join("manifest.json");
     let mut manifest = read_json_file(&manifest_path)?;
@@ -1584,7 +1579,7 @@ fn release_starter_fixture(
     let entry = &mut manifest["plugins"][0];
     entry["name"] = plugin.into();
     entry["artifact"] = format!("plugins/{plugin}.afb").into();
-    entry["source"] = format!("plugins/{plugin}").into();
+    entry.as_object_mut().unwrap().remove("source");
     entry["job"] = job.into();
     entry.as_object_mut().unwrap().remove("data");
     entry["manifold"] = serde_json::json!({
@@ -1622,7 +1617,6 @@ fn release_starter_fixture(
             "system_prompt": "Work.", "tools_id": "${GENTS_PACK_NODE_DID}-wf-worker"}]);
     }
     edit_pack_config(&dir, |existing| *existing = config)?;
-    build_pack(scratch, &dir)?;
     let mut archive = Vec::new();
     gents_pack::pack::archive::write_pack(&dir, &mut archive)
         .with_context(|| format!("packing {name}"))?;

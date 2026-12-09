@@ -865,14 +865,41 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn held_user_promotion_and_revert_match_native_job_permissions() -> anyhow::Result<()> {
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_0(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(0, 4).await
+    }
+
+    #[nuclei::test]
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_1(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(1, 4).await
+    }
+
+    #[nuclei::test]
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_2(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(2, 4).await
+    }
+
+    #[nuclei::test]
+    async fn held_user_promotion_and_revert_match_native_job_permissions_shard_3(
+    ) -> anyhow::Result<()> {
+        replay_held_user_promotion_shard(3, 4).await
+    }
+
+    async fn replay_held_user_promotion_shard(shard: usize, of: usize) -> anyhow::Result<()> {
         use gents_lean_vocab::families::optimization_promotion_held_transition::{
             JournalWire, PromotionOutput,
         };
         use gents_store::config_client::GraphqlEndpoint;
         use gents_store::identity::NodeIdentity;
 
-        for case in gents_lean_vocab::families::optimization_promotion_held_transition::cases() {
+        for case in gents_lean_vocab::family::shard(
+            gents_lean_vocab::families::optimization_promotion_held_transition::cases(),
+            shard,
+            of,
+        ) {
             let (harness, request) =
                 accepting_harness(&format!("native-promotion-{}", case.input.name)).await;
             let keys = tempfile::tempdir()?;
