@@ -27,6 +27,7 @@ use crate::http::router::{
     ServeLifecycleHandle, ToolSurface,
 };
 use crate::http::runtime_contract_router;
+use crate::keychain_startup;
 use crate::tool_ceiling::{format_tool_ceiling, host_tool_ceiling, parse_cli_tool_arg};
 use gents_protocol::row::{
     project_node_readiness_summary, AgentReadinessState, NodeReadinessSummary,
@@ -38,6 +39,7 @@ use gents_service::home_state::display_host;
 use gents_service::home_state::read_init_config;
 use gents_service::home_state::resolve_home_dir;
 use gents_service::home_state::write_runtime_state;
+use gents_service::keychain_wait::WaitEnd;
 use gents_service::state::P2pAdmissionState;
 
 mod home_watch;
@@ -390,6 +392,11 @@ async fn serve_with_startup(
     let _keychain_prompt_guard =
         gents_service::process_resources::prevent_keychain_prompts(args.no_keychain_prompts)?;
     gents_service::process_resources::prepare()?;
+    if keychain_startup::should_wait(startup.is_none(), args.no_keychain_prompts) {
+        if let WaitEnd::Shutdown = keychain_startup::wait(&args).await? {
+            return Ok(());
+        }
+    }
     gents_store::service::executable_build_id().await?;
     let mut store_lifetime = None;
     let outcome = serve_foreground(args, edge, startup, &mut store_lifetime, client).await;

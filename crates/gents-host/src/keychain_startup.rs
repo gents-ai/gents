@@ -18,14 +18,12 @@ use crate::serve::wait_for_shutdown_signal;
 /// Keychain dialogs waits: an unanswered dialog is what keeps the Keychain
 /// from answering, and a foreground `gents server` should report the refusal
 /// while the operator is watching it.
-#[allow(dead_code)] // the server start-up calls it
-fn should_wait(native_supervised_start: bool, no_keychain_prompts: bool) -> bool {
+pub(crate) fn should_wait(native_supervised_start: bool, no_keychain_prompts: bool) -> bool {
     native_supervised_start && no_keychain_prompts
 }
 
 /// A home's store key lives in the login Keychain only when its recorded
 /// custody says so; file custody, no record, or no home never waits.
-#[allow(dead_code)] // the server start-up calls it
 fn needs_wait<A, B>(config: &Option<StoredInitConfig<A, B>>) -> bool {
     config.as_ref().is_some_and(|config| {
         config.store_encryption.as_ref().is_some_and(|encryption| {
@@ -37,7 +35,6 @@ fn needs_wait<A, B>(config: &Option<StoredInitConfig<A, B>>) -> bool {
 /// Waits until the store key can be read, a shutdown signal arrives, or the
 /// error will not pass on its own. Returns `Readable` for every home the wait
 /// does not apply to, so the normal path still reports its own errors.
-#[allow(dead_code)] // the server start-up calls it
 pub(crate) async fn wait(args: &ServeArgs) -> anyhow::Result<WaitEnd> {
     let home_dir = resolve_home_dir(args.home.as_deref());
     let Ok(config) = read_init_config(&home_dir) else {
