@@ -617,6 +617,11 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
             None => std::env::current_exe().context("resolving the gents executable")?,
         };
         let manager = NativeServiceManager::new(NativeServiceConfig::new(home, executable)?)?;
+        let clears_keychain_wait = matches!(
+            action,
+            gents_service::args::ServiceAction::Stop { .. }
+                | gents_service::args::ServiceAction::Uninstall
+        );
         match gents_service::lifecycle::perform(&manager, &action)? {
             ServiceLifecycleReceipt::Status { service, network } => {
                 let wait = current_keychain_wait(&manager.config().user_home)
@@ -638,6 +643,9 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
                 }
             }
             ServiceLifecycleReceipt::Done | ServiceLifecycleReceipt::Installed(_) => {}
+        }
+        if clears_keychain_wait {
+            keychain_wait::clear(&keychain_wait::wait_file(&manager.config().user_home));
         }
         Ok(())
     })
