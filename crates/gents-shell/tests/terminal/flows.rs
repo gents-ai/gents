@@ -67,7 +67,7 @@ fn clicks_reach_the_app() {
 #[test]
 fn a_bracketed_paste_is_one_message() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "INSERT", "Message Engineer"]);
+    s.wait_for_all(&["sample data", "INSERT", "What should we work on?"]);
     s.send("\x1b[200~first line\n\n    second line\x1b[201~");
     s.wait_for_all(&["> first line", "    second line"]);
     s.send("\x1b[200~p1\np2\np3\np4\np5\np6\x1b[201~");
@@ -84,7 +84,7 @@ fn a_bracketed_paste_is_one_message() {
 #[test]
 fn a_reply_selection_reaches_the_terminal_clipboard_and_can_be_pasted() {
     let s = Shell::start(&[], 36, 132);
-    s.wait_for_all(&["sample data", "Message Engineer"]);
+    s.wait_for_all(&["sample data", "What should we work on?"]);
     s.send("hello\r");
     let reply = "sample reply: nothing is wired to an agent yet.";
     s.wait_for_all(&[reply, "Message Engineer"]);
@@ -114,9 +114,9 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     let s = Shell::start(&[], 36, 132);
     s.wait_for_all(&[
         "sample data",
-        "F6 next pane",
-        "ctrl-o sessions",
-        "Message Engineer",
+        "tab agent",
+        "ctrl-b sessions",
+        "What should we work on?",
     ]);
     s.send("?");
     s.wait_for_all(&[
@@ -143,7 +143,7 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     s.wait_for_all(&["> ZXalphaY"]);
     // cmd-right, cmd-backspace
     s.send("\x1b[1;9C\x1b[127;9u");
-    s.wait_for_all(&["Message Engineer"]);
+    s.wait_for_all(&["What should we work on?"]);
 
     s.send("alpha\x1b[13;2ubravo\x1b\rcharlie\ndelta");
     s.wait_for_all(&BOX_LINES);
@@ -159,7 +159,7 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
 #[test]
 fn vim_flow() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "INSERT", "Message Engineer", LIST]);
+    s.wait_for_all(&["sample data", "INSERT", "What should we work on?", LIST]);
 
     s.send("hello");
     s.wait_for_all(&["hello"]);
@@ -182,7 +182,7 @@ fn vim_flow() {
     s.send(":tabnew\r");
     s.wait_for_all(&["New session · pick an agent", "Researcher"]);
     s.send("\r");
-    s.wait_for_all(&["New session  with Engineer", "INSERT", "g e n t s"]);
+    s.wait_for_all(&["New session  with Engineer", "INSERT", "YOUR AGENTS"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
     s.send("\x17h");
@@ -272,7 +272,7 @@ fn emacs_flow() {
     s.send("\x18t");
     s.wait_for_all(&["New session · pick an agent"]);
     s.send("\r");
-    s.wait_for_all(&["New session  with Engineer", "g e n t s"]);
+    s.wait_for_all(&["New session  with Engineer", "YOUR AGENTS"]);
     s.send("\x18o");
     wait_sessions_focused(&s);
     s.send("\r");
@@ -323,7 +323,7 @@ fn emacs_flow() {
 #[test]
 fn vim_editing_chords_and_esc_sequences() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["INSERT", "Message Engineer"]);
+    s.wait_for_all(&["INSERT", "What should we work on?"]);
     s.send("alpha\x1b\rbravo");
     s.wait_for_all(&[BOX_LINES[0], BOX_LINES[1], "INSERT"]);
     s.send("\r");

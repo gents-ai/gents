@@ -13,6 +13,7 @@ pub(crate) mod selection;
 pub mod setup;
 mod table;
 pub mod transcript;
+mod welcome;
 pub mod work;
 
 use std::sync::mpsc::Sender;
@@ -205,6 +206,8 @@ pub struct App {
     switching_node: bool,
     pub connection: Connection,
     pub branch: Option<String>,
+    /// The shell's folder, with the home folder as `~`.
+    pub folder: Option<String>,
     /// The node the shell is on, as the source last told it.
     pub node: Option<NodeRef>,
     /// The node before the last switch, for Switch to last node.
@@ -344,6 +347,7 @@ impl App {
             switching_node: false,
             connection: Connection::Sample,
             branch: None,
+            folder: None,
             node: None,
             last_node: None,
             stashed: RapidHashMap::new(),
@@ -697,6 +701,7 @@ impl App {
         let name = self.agent_name(&agent);
         let first = &mut self.tabs[0];
         first.session = Some(session.clone());
+        first.welcome = false;
         first.agent = name;
         first.agent_id = agent.clone();
         first.opening = Some(Instant::now());
@@ -757,7 +762,8 @@ impl App {
 
     pub fn wanted(&self) -> Wanted {
         Wanted {
-            sessions: self.sessions_wanted,
+            sessions: self.sessions_wanted
+                && !(self.sessions.is_empty() && self.mailbox.is_empty()),
             sidebar: self.tabs[self.active].sidebar,
         }
     }
@@ -1137,6 +1143,7 @@ impl App {
             Action::Submit if self.slash.is_some() => self.run_slash(),
             Action::Next if self.slash.is_some() => self.step_slash(true),
             Action::Prev if self.slash.is_some() => self.step_slash(false),
+            Action::Complete if self.slash.is_none() && self.switches_agent() => self.next_agent(),
             Action::Complete => self.complete_slash(),
             Action::Submit if self.focus == Pane::Panel => self.enter_panel(),
             Action::Submit if self.choices_have_keys() => self.enter_subagent(),
@@ -1310,6 +1317,40 @@ impl App {
     fn step_slash(&mut self, forward: bool) {
         let max = self.slash_matches().len().saturating_sub(1);
         self.slash = self.slash.map(|selected| stepped(selected, forward, max));
+    }
+
+    /// The tab still shows the welcome and no session, so its agent can be picked.
+    fn on_welcome(&self) -> bool {
+        let tab = &self.tabs[self.active];
+        tab.welcome && tab.session.is_none()
+    }
+
+    /// Tab on the welcome's empty box.
+    pub(crate) fn switches_agent(&self) -> bool {
+        let input = self.focus == Pane::Agent && self.ctx() == KeyCtx::Input;
+        input && self.on_welcome() && self.tabs[self.active].input.is_empty()
+    }
+
+    /// The tab's agent becomes the next one that can run.
+    fn next_agent(&mut self) {
+        let tab = &self.tabs[self.active];
+        let at = self
+            .agents
+            .iter()
+            .position(|agent| agent.id == tab.agent_id);
+        let after = self
+            .agents
+            .iter()
+            .chain(&self.agents)
+            .skip(at.map_or(0, |at| at + 1));
+        let next = after
+            .take(self.agents.len())
+            .find(|agent| agent.ready == Readiness::Ready);
+        if let Some(next) = next.cloned() {
+            let tab = &mut self.tabs[self.active];
+            tab.set_agent(&next);
+            tab.agent_picked = true;
+        }
     }
 
     fn complete_slash(&mut self) {
@@ -1835,6 +1876,7 @@ impl App {
         let agent_name = self.agent_name(&agent);
         let tab = &mut self.tabs[self.active];
         tab.session = Some(session.clone());
+        tab.welcome = false;
         if let Some(name) = name {
             tab.name = name;
         }

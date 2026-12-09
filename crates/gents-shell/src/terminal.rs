@@ -90,7 +90,9 @@ impl Drop for TerminalGuard {
 pub fn run(set: KeySet) -> io::Result<()> {
     let (width, height) = terminal::size()?;
     let (sender, receiver) = mpsc::channel();
-    run_app(App::new(set, width, height), sender, receiver, None).map(|_| ())
+    let mut app = App::new(set, width, height);
+    app.folder = folder();
+    run_app(app, sender, receiver, None).map(|_| ())
 }
 
 /// `sender` and `receiver` are one channel; the source keeps its own clone of `sender`.
@@ -106,7 +108,20 @@ pub fn run_connected(
     let mut app = App::connected(prefs.keys, width, height, intents);
     app.theme = prefs.theme;
     app.motion = prefs.motion;
+    app.folder = folder();
     run_app(app, sender, receiver, resume)
+}
+
+fn folder() -> Option<String> {
+    let folder = std::env::current_dir().ok()?;
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let shown =
+        match home.and_then(|home| folder.strip_prefix(home).ok().map(|rest| rest.to_owned())) {
+            Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+            Some(rest) => format!("~/{}", rest.display()),
+            None => folder.display().to_string(),
+        };
+    Some(shown)
 }
 
 fn run_app(

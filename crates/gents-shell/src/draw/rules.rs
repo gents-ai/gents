@@ -126,6 +126,12 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
             pressed(with_mailbox(Vim, (w, h), waiting()).0, "esc g m enter"),
         ),
         ("focused question", question),
+        ("first run", {
+            let mut app = App::new(Regular, w, h);
+            app.sessions.clear();
+            app.mailbox.clear();
+            app
+        }),
         ("regular start", App::new(Regular, w, h)),
         ("vim start", App::new(Vim, w, h)),
         ("emacs start", App::new(Emacs, w, h)),

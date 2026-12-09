@@ -1202,7 +1202,8 @@ mod tests {
                 (Some("q1"), "do it"),
                 "{set:?}"
             );
-            let (app, _) = shown(set, vec![asking("q1")]);
+            let (mut app, _) = shown(set, vec![asking("q1")]);
+            app.tabs[0].welcome = false;
             let s = screen(&app);
             assert!(find(&s, "  1 type your answer").is_some(), "{set:?}");
             assert_eq!(find(&s, "›"), None, "{set:?}: the box has the keys");

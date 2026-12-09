@@ -64,7 +64,7 @@ fn assert_cooked(e: &Exit) {
 #[test]
 fn ctrl_c_twice_quits_and_restores_the_terminal() {
     let s = Shell::start(&[], 36, 132);
-    s.wait_for_all(&["sample data", "F6 next pane"]);
+    s.wait_for_all(&["sample data", "tab agent"]);
     s.send("\x03");
     s.wait_for_all(&["ctrl-c again to quit"]);
     s.send("\x03");

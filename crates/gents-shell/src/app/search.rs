@@ -314,6 +314,7 @@ mod tests {
     #[test]
     fn emacs_search_moves_while_open_and_enter_ends() {
         let mut app = App::new(Emacs, 132, 36);
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = numbered(40);
         press(&mut app, "ctrl-s");
         assert_eq!(app.ctx(), KeyCtx::SearchLine);

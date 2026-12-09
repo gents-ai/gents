@@ -995,7 +995,7 @@ mod tests {
             }]
         );
         app.tabs[0].following = false;
-        assert!(find(&screen(&app), "Message The Engineer").is_some());
+        assert!(find(&screen(&app), "What should we work on?").is_some());
     }
 
     #[test]
