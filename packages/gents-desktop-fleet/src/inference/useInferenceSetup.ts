@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 
 import type {
   CodexLoginResult,
+  GoogleLoginResult,
   GrokLoginResult,
 } from "@source-inc/gents-desktop-client";
 import {
   CODEX_DEFAULT_MODEL,
   CODEX_ENDPOINT,
+  GOOGLE_AI_ULTRA_DEFAULT_MODEL,
+  GOOGLE_AI_ULTRA_ENDPOINT,
   GROK_DEFAULT_MODEL,
   GROK_ENDPOINT,
   LOCAL_PROBE_URLS,
@@ -14,6 +17,7 @@ import {
   OPENAI_DEFAULT_MODEL,
   OPENAI_ENDPOINT,
   PROVIDER_CODEX,
+  PROVIDER_GOOGLE_AI_ULTRA,
   PROVIDER_GROK,
   PROVIDER_OPENAI,
   WIRE_CHAT_COMPLETIONS,
@@ -41,6 +45,9 @@ export function useInferenceSetup({
   onGrokLogin,
   onCancelGrokLogin,
   onGrokLoginUrl,
+  onGoogleLogin,
+  onCancelGoogleLogin,
+  onGoogleLoginUrl,
 }: InferenceSetupOptions) {
   const targets = resolveTargets(deployment);
   const [step, setStep] = useState<WizardStep>("choose");
@@ -89,14 +96,25 @@ export function useInferenceSetup({
 
   const [grokAuthUrl, setGrokAuthUrl] = useState<string | null>(null);
   const [grokResult, setGrokResult] = useState<GrokLoginResult | null>(null);
+  const [googleAuthUrl, setGoogleAuthUrl] = useState<string | null>(null);
+  const [googleResult, setGoogleResult] = useState<GoogleLoginResult | null>(
+    null,
+  );
 
   const cancelAndClose = useCallback(() => {
     if (signingIn) {
       void Promise.resolve(onCancelCodexLogin?.()).catch(() => {});
       void Promise.resolve(onCancelGrokLogin?.()).catch(() => {});
+      void Promise.resolve(onCancelGoogleLogin?.()).catch(() => {});
     }
     onClose();
-  }, [signingIn, onCancelCodexLogin, onCancelGrokLogin, onClose]);
+  }, [
+    signingIn,
+    onCancelCodexLogin,
+    onCancelGrokLogin,
+    onCancelGoogleLogin,
+    onClose,
+  ]);
 
   useEffect(() => {
     const handler = (event: globalThis.KeyboardEvent) => {
@@ -264,6 +282,40 @@ export function useInferenceSetup({
     }
   }
 
+  async function signInWithGoogle() {
+    if (!onGoogleLogin) {
+      setError("Google AI Ultra login is not available in this build");
+      return;
+    }
+    setSubmitting(true);
+    setSigningIn(true);
+    setError(null);
+    setGoogleAuthUrl(null);
+    let unlisten: (() => void) | undefined;
+    try {
+      unlisten = await onGoogleLoginUrl?.(setGoogleAuthUrl);
+      const result = await onGoogleLogin(deployment.nodeDid);
+      setGoogleResult(result);
+      await persistBackend({
+        name: backendName("Google AI Ultra"),
+        providerKind: PROVIDER_GOOGLE_AI_ULTRA,
+        endpoint: GOOGLE_AI_ULTRA_ENDPOINT,
+        modelName: GOOGLE_AI_ULTRA_DEFAULT_MODEL,
+        auth: result.signIn.accountRef
+          ? { kind: "node_oauth", account_ref: result.signIn.accountRef }
+          : { kind: "node_oauth" },
+      });
+      setDone(`Google AI Ultra · ${GOOGLE_AI_ULTRA_DEFAULT_MODEL}`);
+    } catch (caught) {
+      setError(String(caught));
+    } finally {
+      unlisten?.();
+      setGoogleAuthUrl(null);
+      setSigningIn(false);
+      setSubmitting(false);
+    }
+  }
+
   function backToOptions() {
     setError(null);
     setStep("choose");
@@ -278,6 +330,9 @@ export function useInferenceSetup({
     detection,
     done,
     error,
+    googleAuthUrl,
+    googleAvailable: Boolean(onGoogleLogin),
+    googleResult,
     grokAuthUrl,
     grokResult,
     localModel,
@@ -299,6 +354,7 @@ export function useInferenceSetup({
     setOpenaiModel,
     setStep,
     signInWithChatGpt,
+    signInWithGoogle,
     signInWithGrok,
     submitCustom,
     submitLocal,

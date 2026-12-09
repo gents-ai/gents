@@ -500,6 +500,7 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
             AuthCommand::Login { command } => match command {
                 AuthLoginCommand::Codex(args) => commands::codex_login::codex_login(args).await,
                 AuthLoginCommand::Grok(args) => commands::grok_login::grok_login(args).await,
+                AuthLoginCommand::Google(args) => commands::google_login::google_login(args).await,
                 AuthLoginCommand::Claude(args) => commands::claude_login::claude_login(args).await,
                 AuthLoginCommand::ClaudeGateway(args) => {
                     commands::claude_gateway_login::claude_gateway_login(args).await

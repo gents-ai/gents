@@ -217,7 +217,7 @@ fn connection_preset(
     provider: InferenceProviderId,
     method: InferenceAuthMethod,
 ) -> Option<BackendPresetArg> {
-    use InferenceAuthMethod::{ApiKey, ChatGptOauth, ClaudeOauth, GrokOauth};
+    use InferenceAuthMethod::{ApiKey, ChatGptOauth, ClaudeOauth, GoogleAiUltraOauth, GrokOauth};
     match (provider, method) {
         (InferenceProviderId::OpenAi, ChatGptOauth) => Some(BackendPresetArg::ChatGptCodex),
         (InferenceProviderId::OpenAi, ApiKey) => Some(BackendPresetArg::OpenAi),
@@ -227,6 +227,7 @@ fn connection_preset(
         (InferenceProviderId::Anthropic, ApiKey) => Some(BackendPresetArg::Anthropic),
         (InferenceProviderId::Grok, GrokOauth) => Some(BackendPresetArg::XaiGrokOAuth),
         (InferenceProviderId::Grok, ApiKey) => Some(BackendPresetArg::XaiApiKey),
+        (InferenceProviderId::Google, GoogleAiUltraOauth) => Some(BackendPresetArg::GoogleAiUltra),
         (InferenceProviderId::OpenRouter, ApiKey) => Some(BackendPresetArg::OpenRouter),
         _ => None,
     }

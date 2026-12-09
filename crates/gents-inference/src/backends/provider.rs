@@ -16,6 +16,7 @@ impl BackendProviderOauthExt for BackendProviderKind {
         match self {
             Self::ChatGptCodex => Some(crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER),
             Self::XaiGrokOAuth => Some(crate::clients::xai_grok::XAI_OAUTH_PROVIDER),
+            Self::GoogleAiUltra => Some(crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER),
             Self::ClaudeCliSubscription => Some(crate::auth::claude::CLAUDE_OAUTH_PROVIDER),
             Self::ClaudeGateway => Some(crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER),
             _ => None,
@@ -53,6 +54,7 @@ fn provider_display_name(kind: BackendProviderKind) -> &'static str {
         BackendProviderKind::OpenRouter => "OpenRouter",
         BackendProviderKind::ChatGptCodex => "ChatGPT Codex",
         BackendProviderKind::XaiGrokOAuth => "Grok / xAI OAuth",
+        BackendProviderKind::GoogleAiUltra => "Google AI Ultra plan",
         BackendProviderKind::ClaudeCliSubscription => "Claude CLI subscription",
         BackendProviderKind::AnthropicApiKey => "Anthropic API key",
         BackendProviderKind::ClaudeBedrock => "Amazon Bedrock",
@@ -301,6 +303,14 @@ pub async fn discover_models(
     if kind.is_claude_platform() {
         return probe_platform_reachability(client, kind, endpoint).await;
     }
+    if kind == BackendProviderKind::GoogleAiUltra {
+        if oauth_credential.is_none() {
+            anyhow::bail!(
+                "Google AI Ultra model discovery requires an OAuthCredential document; run `gents accounts login google` for the node DID first"
+            );
+        }
+        return Ok(google_ai_ultra_advertised_models());
+    }
     let xai_api = kind == BackendProviderKind::OpenAiCompatible
         && crate::backends::setup::is_xai_api_endpoint(endpoint);
     let endpoint = match kind {
@@ -475,6 +485,28 @@ pub async fn discover_models(
         failure_class = tracing::field::Empty,
     ))
     .await
+}
+
+pub fn google_ai_ultra_advertised_models() -> Vec<AdvertisedModel> {
+    gents_loop::google_interactions_wire::GOOGLE_AI_ULTRA_MODELS
+        .iter()
+        .map(|model| AdvertisedModel {
+            model_name: model.id.to_owned(),
+            display_name: Some(model.display_name.to_owned()),
+            context_window: Some(model.context_window),
+            max_context_window: None,
+            max_output_tokens: Some(model.max_output_tokens),
+            reasoning_efforts: Some(
+                model
+                    .thinking_levels
+                    .iter()
+                    .filter_map(|effort| {
+                        gents_documents::inference_defaults::ReasoningEffort::parse(effort).ok()
+                    })
+                    .collect(),
+            ),
+        })
+        .collect()
 }
 
 pub fn truncate_probe_body(body: &str) -> String {

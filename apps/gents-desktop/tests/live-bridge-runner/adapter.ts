@@ -104,6 +104,8 @@ export function createBridgeHttpAdapter(
     cancelCodexLogin: unsupported("cancelCodexLogin"),
     grokLogin: unsupported("grokLogin"),
     cancelGrokLogin: unsupported("cancelGrokLogin"),
+    googleLogin: unsupported("googleLogin"),
+    cancelGoogleLogin: unsupported("cancelGoogleLogin"),
     claudeLogin: unsupported("claudeLogin"),
     cancelClaudeLogin: unsupported("cancelClaudeLogin"),
     listInstalledPacks: (nodeDid) =>

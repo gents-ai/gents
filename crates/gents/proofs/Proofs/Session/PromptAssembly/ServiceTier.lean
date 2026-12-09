@@ -1,7 +1,7 @@
 namespace PromptAssembly.ServiceTier
 
 inductive Family where
-  | openAiCompatible | chatGptCodex | openRouter | xaiGrokOAuth
+  | openAiCompatible | chatGptCodex | openRouter | xaiGrokOAuth | googleAiUltra
   | claudeSubscription | anthropicApiKey
   | claudeBedrock | claudeVertex | claudeFoundry | claudeAnthropicAws
   | claudeMantle | claudeGoogleCloud | claudeGateway
@@ -16,6 +16,7 @@ def Family.wireName : Family → String
   | .chatGptCodex => "ChatGptCodex"
   | .openRouter => "OpenRouter"
   | .xaiGrokOAuth => "XaiGrokOAuth"
+  | .googleAiUltra => "GoogleAiUltra"
   | .claudeSubscription => "ClaudeCliSubscription"
   | .anthropicApiKey => "AnthropicApiKey"
   | .claudeBedrock => "ClaudeBedrock"
@@ -86,7 +87,7 @@ structure Case where
   deriving Repr
 
 def cases : List Case :=
-  [Family.openAiCompatible, .chatGptCodex, .openRouter, .xaiGrokOAuth,
+  [Family.openAiCompatible, .chatGptCodex, .openRouter, .xaiGrokOAuth, .googleAiUltra,
     .claudeSubscription, .anthropicApiKey, .claudeBedrock, .claudeVertex, .claudeFoundry,
     .claudeAnthropicAws, .claudeMantle, .claudeGoogleCloud, .claudeGateway].flatMap fun family =>
       [none, some Tier.standard, some Tier.fast].map fun requested => { family, requested }

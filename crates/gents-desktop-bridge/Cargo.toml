@@ -54,6 +54,7 @@ gents-server = { package = "gents-cli", path = "../gents-cli", default-features 
 gents-service.workspace = true
 gents-chatgpt-login.workspace = true
 gents-claude-login.workspace = true
+gents-google-login.workspace = true
 gents-desktop-core = { workspace = true, features = ["typescript"] }
 gents-protocol = { workspace = true, features = ["typescript"] }
 hostname.workspace = true

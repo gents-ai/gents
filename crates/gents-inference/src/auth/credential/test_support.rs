@@ -97,6 +97,8 @@ pub(crate) async fn seed_credential_with_refresh_token(
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
     crate::auth::credential::upsert_oauth_credential_on(access, &credential)
         .await

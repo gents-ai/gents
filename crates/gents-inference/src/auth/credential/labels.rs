@@ -37,6 +37,9 @@ pub(super) fn sign_in_product(provider: &str) -> Option<OAuthProduct> {
             Some(crate::auth::claude::CLAUDE_OAUTH_PRODUCT)
         }
         crate::clients::xai_grok::XAI_OAUTH_PROVIDER => Some(XAI_OAUTH_PRODUCT),
+        crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER => {
+            Some(crate::auth::google_refresh::GOOGLE_AI_ULTRA_OAUTH_PRODUCT)
+        }
         _ => None,
     }
 }

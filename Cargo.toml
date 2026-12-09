@@ -20,6 +20,7 @@ members = [
     "crates/gents-chatgpt-login",
     "crates/gents-claude",
     "crates/gents-claude-login",
+    "crates/gents-google-login",
     "crates/gents-cli",
     "crates/gents-core-packs",
     "crates/gents-service",
@@ -59,6 +60,7 @@ default-members = [
     "crates/gents-chatgpt-login",
     "crates/gents-claude",
     "crates/gents-claude-login",
+    "crates/gents-google-login",
     "crates/gents-cli",
     "crates/gents-service",
     "crates/gents-host",
@@ -128,6 +130,7 @@ gents-login-ui = { path = "crates/gents-login-ui" }
 gents-shell = { path = "crates/gents-shell" }
 gents-claude = { path = "crates/gents-claude" }
 gents-claude-login = { path = "crates/gents-claude-login" }
+gents-google-login = { path = "crates/gents-google-login" }
 gents-schemas = { path = "crates/gents-schemas" }
 gents-desktop-core = { path = "crates/gents-desktop-core" }
 gents-service = { path = "crates/gents-service" }

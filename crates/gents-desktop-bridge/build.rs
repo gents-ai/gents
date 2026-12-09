@@ -122,6 +122,8 @@ const COMMANDS: &[&str] = &[
     "desktop_codex_login_cancel",
     "desktop_grok_login",
     "desktop_grok_login_cancel",
+    "desktop_google_login",
+    "desktop_google_login_cancel",
     "desktop_claude_login",
     "desktop_claude_login_cancel",
     "desktop_provider_accounts_list",

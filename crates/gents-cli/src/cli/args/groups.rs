@@ -2,7 +2,7 @@ use clap::Subcommand;
 
 use super::{
     AccountsCommand, BackgroundCommand, ClaudeGatewayLoginArgs, ClaudeLoginArgs, CloudLoginArgs,
-    CodexAuthProbeArgs, CodexLoginArgs, DocumentCommand, ExportArgs, FleetCommand,
+    CodexAuthProbeArgs, CodexLoginArgs, DocumentCommand, ExportArgs, FleetCommand, GoogleLoginArgs,
     GrokAuthProbeArgs, GrokLoginArgs, QueryArgs, RequestCommand, ResponseCommand, SchemaCommand,
     TraceCommand, WriteArgs,
 };
@@ -35,6 +35,11 @@ pub(crate) enum AuthLoginCommand {
         about = "Sign in with Grok / xAI subscription OAuth and store credentials in DefraDB"
     )]
     Grok(GrokLoginArgs),
+    #[command(
+        about = "Sign in with Google (AI Ultra plan) and store OAuth credentials in DefraDB",
+        after_help = "Default: opens the browser and listens on a localhost callback. Use --manual on remote hosts: open the printed URL in a browser, then paste the final http://127.0.0.1:... callback URL."
+    )]
+    Google(GoogleLoginArgs),
     #[command(
         about = "Sign in with the Claude subscription (OAuth) and store credentials in DefraDB",
         after_help = "Default: opens the browser and listens on a localhost callback. Use --manual on hosts without a browser: open the printed URL anywhere, then paste the code shown on Anthropic's page."

@@ -97,6 +97,7 @@ pub enum OAuthRefreshKind {
     ChatGpt,
     Claude,
     Xai,
+    GoogleAiUltra,
     /// A Claude Code cloud gateway sign-in; the credential's `account_id` names the gateway.
     Gateway,
 }
@@ -124,6 +125,7 @@ pub struct RefreshedTokens {
     pub is_fedramp: bool,
     pub plan_type: Option<String>,
     pub access_token_expires_at: DateTime<Utc>,
+    pub dpop_nonce: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +156,10 @@ pub struct OAuthCredential {
     pub provider_account_key: Option<String>,
     #[serde(default)]
     pub label: Option<String>,
+    #[serde(default)]
+    pub dpop_key: Option<String>,
+    #[serde(default)]
+    pub dpop_nonce: Option<String>,
 }
 
 const REDACTED: &str = "[redacted]";
@@ -169,6 +175,7 @@ impl std::fmt::Debug for RefreshedTokens {
             .field("is_fedramp", &self.is_fedramp)
             .field("plan_type", &self.plan_type)
             .field("access_token_expires_at", &self.access_token_expires_at)
+            .field("dpop_nonce", &self.dpop_nonce.as_ref().map(|_| "[present]"))
             .finish()
     }
 }
@@ -197,6 +204,8 @@ impl std::fmt::Debug for OAuthCredential {
                 &self.provider_account_key.as_ref().map(|_| REDACTED),
             )
             .field("label", &self.label)
+            .field("dpop_key", &self.dpop_key.as_ref().map(|_| REDACTED))
+            .field("dpop_nonce", &self.dpop_nonce.as_ref().map(|_| "[present]"))
             .finish()
     }
 }

@@ -43,6 +43,8 @@ function providerOf(b: InferenceBackendView): ProviderId {
       return "anthropic";
     case "XaiGrokOAuth":
       return "grok";
+    case "GoogleAiUltra":
+      return "google";
     case "OpenRouter":
       return "openrouter";
   }

@@ -25,6 +25,9 @@ pub fn preset_account_backend(
         crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER => (Id::OpenAi, Auth::ChatGptOauth),
         crate::auth::claude::CLAUDE_OAUTH_PROVIDER => (Id::Anthropic, Auth::ClaudeOauth),
         crate::clients::xai_grok::XAI_OAUTH_PROVIDER => (Id::Grok, Auth::GrokOauth),
+        crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER => {
+            (Id::Google, Auth::GoogleAiUltraOauth)
+        }
         other => anyhow::bail!("no backend reads sign-ins of provider {other:?}"),
     };
     let spec = crate::backends::setup::connection_spec(provider_id, auth, "")?;

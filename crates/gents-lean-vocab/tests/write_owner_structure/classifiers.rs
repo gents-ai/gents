@@ -108,6 +108,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-eval/src/report/store.rs", &["unresolvable"]),
     ("crates/gents-eval/src/runner/embedded/executor/outcome.rs", &["provider_reason_from_failure"]),
     ("crates/gents-loop/src/error.rs", &["ProviderReport::classify_failure_text"]),
+    ("crates/gents-loop/src/google_interactions_wire/error.rs", &["classify_rate_limit", "hint_for"]),
     ("crates/gents-loop/src/tool.rs", &["schema_args_error"]),
     ("crates/gents-loop/src/tool_call_lifecycle/runtime.rs", &["classify_error_text"]),
     ("crates/gents-observe/src/observe/trace_export.rs", &["looks_like_deadline_or_inference_failure"]),

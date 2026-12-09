@@ -26,6 +26,7 @@ use crate::cli::args::BackendPresetArg;
 use crate::commands::accounts::AccountRow;
 use crate::commands::claude_login::{run_claude_login, ClaudeLoginOptions};
 use crate::commands::codex_login::{run_codex_login, CodexLoginOptions};
+use crate::commands::google_login::{run_google_login, GoogleLoginOptions};
 use crate::commands::grok_login::{run_grok_login, GrokLoginOptions};
 
 pub(super) const ALREADY_WAITING: &str = "A sign-in is already waiting. Finish or cancel it first.";
@@ -58,7 +59,7 @@ pub(super) fn catalog(accounts: &[AccountRow]) -> Vec<SetupProvider> {
 fn auth(method: InferenceAuthMethod) -> SetupAuth {
     use InferenceAuthMethod::*;
     match method {
-        ChatGptOauth | ClaudeOauth | GrokOauth => SetupAuth::SignIn,
+        ChatGptOauth | ClaudeOauth | GrokOauth | GoogleAiUltraOauth => SetupAuth::SignIn,
         ApiKey => SetupAuth::Key,
         OptionalApiKey => SetupAuth::OptionalKey,
     }
@@ -287,6 +288,7 @@ pub(crate) async fn connect_first_sign_in(
         InferenceAuthMethod::ChatGptOauth => BackendPresetArg::ChatGptCodex,
         InferenceAuthMethod::ClaudeOauth => BackendPresetArg::ClaudeCliSubscription,
         InferenceAuthMethod::GrokOauth => BackendPresetArg::XaiGrokOAuth,
+        InferenceAuthMethod::GoogleAiUltraOauth => BackendPresetArg::GoogleAiUltra,
         InferenceAuthMethod::ApiKey | InferenceAuthMethod::OptionalApiKey => return Ok(None),
     };
     let Some(model) = preset.default_model_name() else {
@@ -469,6 +471,19 @@ where
             };
             let login = run_grok_login(access, node_did, &options, shown, cancel);
             waited(login, cancel, "Grok").await.map(|done| done.sign_in)
+        }
+        InferenceAuthMethod::GoogleAiUltraOauth => {
+            let options = GoogleLoginOptions {
+                provider,
+                label,
+                manual: false,
+                open_browser: true,
+            };
+            let login =
+                run_google_login(access, node_did, &options, |url| on_url(url.into()), cancel);
+            waited(login, cancel, "Google AI Ultra")
+                .await
+                .map(|done| done.sign_in)
         }
         InferenceAuthMethod::ApiKey | InferenceAuthMethod::OptionalApiKey => {
             return Err("an API key needs no sign-in".to_string());

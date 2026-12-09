@@ -231,6 +231,11 @@ export function createDesktopApiAdapter(
         request: { nodeDid, provider: provider ?? null, label: label ?? null },
       }),
     cancelGrokLogin: () => invokeDesktop("desktop_grok_login_cancel"),
+    googleLogin: (nodeDid, provider, label) =>
+      invokeDesktop("desktop_google_login", {
+        request: { nodeDid, provider: provider ?? null, label: label ?? null },
+      }),
+    cancelGoogleLogin: () => invokeDesktop("desktop_google_login_cancel"),
     claudeLogin: (nodeDid, provider, label) =>
       invokeDesktop("desktop_claude_login", {
         request: { nodeDid, provider: provider ?? null, label: label ?? null },

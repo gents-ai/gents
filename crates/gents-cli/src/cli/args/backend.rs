@@ -34,6 +34,8 @@ pub(crate) enum BackendPresetArg {
     ChatGptCodex,
     #[value(name = "xai-oauth")]
     XaiGrokOAuth,
+    #[value(name = "google-ai-ultra", alias = "google")]
+    GoogleAiUltra,
     #[value(name = "xai")]
     XaiApiKey,
     #[value(
@@ -60,6 +62,7 @@ impl BackendPresetArg {
             Self::OpenRouter => "openrouter",
             Self::ChatGptCodex => "chatgpt-codex",
             Self::XaiGrokOAuth => "xai-oauth",
+            Self::GoogleAiUltra => "google-ai-ultra",
             Self::XaiApiKey => "xai",
             Self::ClaudeCliSubscription => "claude-cli-subscription",
             Self::Anthropic => "anthropic",
@@ -74,6 +77,7 @@ impl BackendPresetArg {
             Self::OpenRouter => BackendProviderKind::OpenRouter,
             Self::ChatGptCodex => BackendProviderKind::ChatGptCodex,
             Self::XaiGrokOAuth => BackendProviderKind::XaiGrokOAuth,
+            Self::GoogleAiUltra => BackendProviderKind::GoogleAiUltra,
             Self::ClaudeCliSubscription => BackendProviderKind::ClaudeCliSubscription,
             Self::Anthropic => BackendProviderKind::AnthropicApiKey,
             Self::Vllm => BackendProviderKind::Vllm,
@@ -96,6 +100,9 @@ impl BackendPresetArg {
             Self::XaiGrokOAuth => {
                 Some(gents_inference::clients::xai_grok::default_backend_endpoint())
             }
+            Self::GoogleAiUltra => {
+                Some(gents_inference::clients::google_interactions::default_backend_endpoint())
+            }
             Self::XaiApiKey => Some(gents_inference::backends::setup::XAI_API_ENDPOINT),
             Self::ClaudeCliSubscription => {
                 Some(gents_inference::clients::claude_subscription::default_backend_endpoint())
@@ -113,6 +120,9 @@ impl BackendPresetArg {
             Self::LlamaCpp => Some(crate::DEFAULT_INIT_MODEL_NAME),
             Self::ChatGptCodex => Some(crate::DEFAULT_CHATGPT_CODEX_MODEL_NAME),
             Self::XaiGrokOAuth => Some(crate::DEFAULT_XAI_GROK_OAUTH_MODEL_NAME),
+            Self::GoogleAiUltra => {
+                Some(gents_inference::clients::google_interactions::default_model_name())
+            }
             Self::ClaudeCliSubscription => {
                 Some(gents_inference::clients::claude_subscription::default_model_name())
             }
@@ -134,6 +144,7 @@ impl BackendPresetArg {
             Self::GenericOpenAiCompatible
             | Self::ChatGptCodex
             | Self::XaiGrokOAuth
+            | Self::GoogleAiUltra
             | Self::ClaudeCliSubscription
             | Self::Ollama
             | Self::Vllm
@@ -148,6 +159,7 @@ impl BackendPresetArg {
             | Self::OpenRouter
             | Self::ChatGptCodex
             | Self::XaiGrokOAuth
+            | Self::GoogleAiUltra
             | Self::ClaudeCliSubscription
             | Self::Anthropic
             | Self::Ollama

@@ -1053,9 +1053,11 @@ def replayOriginOfName : String → PromptAssembly.ClaudeMap.ReplayOrigin
 def replayWireName : PromptAssembly.ClaudeMap.ReplayWire → String
   | .claudeMessages => "claude_messages"
   | .responses => "responses"
+  | .googleInteractions => "google_interactions"
 
 def replayWireOfName : String → PromptAssembly.ClaudeMap.ReplayWire
   | "claude_messages" => .claudeMessages
+  | "google_interactions" => .googleInteractions
   | _ => .responses
 
 structure ReasoningWitnessWire where

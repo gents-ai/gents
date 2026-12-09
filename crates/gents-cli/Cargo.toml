@@ -60,6 +60,7 @@ chrono.workspace = true
 clap.workspace = true
 gents-chatgpt-login.workspace = true
 gents-claude-login.workspace = true
+gents-google-login.workspace = true
 gents-desktop-core.workspace = true
 gents-service.workspace = true
 gents-host.workspace = true

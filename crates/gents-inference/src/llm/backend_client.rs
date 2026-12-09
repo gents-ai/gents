@@ -33,6 +33,11 @@ pub enum BackendClient {
     ),
     XaiGrokChatCompletions(OpenAiChatClient<CapturingXaiGrokOAuthHttpClient>),
     XaiGrokResponses(OpenAiResponsesClient<CapturingXaiGrokOAuthHttpClient>),
+    GoogleAiUltra(
+        crate::clients::google_interactions::GoogleInteractionsClient<
+            crate::clients::google_interactions::CapturingGoogleInteractionsHttpClient,
+        >,
+    ),
     ClaudeSubscription(ClaudeSubscriptionClient<crate::auth::credential::DbCredentialBearer>),
     /// A Messages client with a static credential: the Anthropic API key, or a
     /// Claude platform backend, whose route names its provider kind.
@@ -48,6 +53,7 @@ impl BackendClient {
             Self::ChatGptCodex(client) => client.destination().clone(),
             Self::XaiGrokChatCompletions(client) => client.destination().clone(),
             Self::XaiGrokResponses(client) => client.destination().clone(),
+            Self::GoogleAiUltra(client) => client.destination().clone(),
             Self::ClaudeSubscription(_) => return claude_subscription_replay_issuer(),
             Self::AnthropicApiKey(client) => client.route.issuer_uri()?.parse()?,
         };
@@ -77,6 +83,7 @@ impl BackendClient {
             Self::XaiGrokChatCompletions(_) | Self::XaiGrokResponses(_) => {
                 BackendProviderKind::XaiGrokOAuth.as_str()
             }
+            Self::GoogleAiUltra(_) => BackendProviderKind::GoogleAiUltra.as_str(),
             Self::ClaudeSubscription(_) => BackendProviderKind::ClaudeCliSubscription.as_str(),
             Self::AnthropicApiKey(client) => client
                 .route
@@ -258,6 +265,33 @@ pub async fn build_backend_client(
                 Ok(BackendClient::XaiGrokResponses(client))
             }
         }
+        BackendProviderKind::GoogleAiUltra => {
+            let client = tokio::time::timeout(
+                build_timeout,
+                crate::clients::google_interactions::build_google_interactions_client(
+                    cache.clone(),
+                    node,
+                    agent.node_did(),
+                    agent.backend_auth.oauth_account_ref(),
+                    &agent.backend_endpoint,
+                    agent.client_version.as_deref(),
+                ),
+            )
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "timed out after {build_timeout:?} building the Google AI Ultra completion client"
+                )
+            })
+            .and_then(|result| result)
+            .with_context(|| {
+                format!(
+                    "building Google AI Ultra completion client for agent {}",
+                    agent.agent_did
+                )
+            })?;
+            Ok(BackendClient::GoogleAiUltra(client))
+        }
         BackendProviderKind::ClaudeCliSubscription => {
             let build = async {
                 match &agent.backend_auth {
@@ -424,6 +458,7 @@ macro_rules! with_backend_client {
             $crate::llm::backend_client::BackendClient::ChatGptCodex($c) => $body,
             $crate::llm::backend_client::BackendClient::XaiGrokChatCompletions($c) => $body,
             $crate::llm::backend_client::BackendClient::XaiGrokResponses($c) => $body,
+            $crate::llm::backend_client::BackendClient::GoogleAiUltra($c) => $body,
             $crate::llm::backend_client::BackendClient::ClaudeSubscription($c) => $body,
             $crate::llm::backend_client::BackendClient::AnthropicApiKey($c) => $body,
         }
@@ -703,6 +738,8 @@ mod tests {
             connected_at: None,
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         crate::auth::credential::upsert_oauth_credential(node, &credential)
             .await

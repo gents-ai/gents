@@ -882,6 +882,58 @@ Denies the desktop_goal_submission_resume command without any pre-configured sco
 <tr>
 <td>
 
+`gents-desktop-bridge:allow-desktop-google-login`
+
+</td>
+<td>
+
+Enables the desktop_google_login command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-google-login`
+
+</td>
+<td>
+
+Denies the desktop_google_login command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:allow-desktop-google-login-cancel`
+
+</td>
+<td>
+
+Enables the desktop_google_login_cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`gents-desktop-bridge:deny-desktop-google-login-cancel`
+
+</td>
+<td>
+
+Denies the desktop_google_login_cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `gents-desktop-bridge:allow-desktop-grok-login`
 
 </td>

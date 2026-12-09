@@ -356,6 +356,8 @@ async fn usage_wiring_claude_built_client_holds_its_account_reporter() {
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
     let doc_id = crate::auth::credential::upsert_oauth_credential(&node, &credential)
         .await

@@ -77,6 +77,7 @@ pub(crate) async fn refresh_chatgpt_token(
         is_fedramp: id_claims.is_fedramp,
         plan_type: id_claims.plan_type,
         access_token_expires_at,
+        dpop_nonce: None,
     })
 }
 

@@ -264,6 +264,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
     let chatgpt_provider = gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER;
     let xai_provider = gents_inference::clients::xai_grok::XAI_OAUTH_PROVIDER;
     let claude_provider = gents_inference::auth::claude::CLAUDE_OAUTH_PROVIDER;
+    let google_provider = gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER;
     let credential = |provider| {
         gents_inference::auth::credential::resolve_oauth_credential(
             &access,
@@ -272,10 +273,11 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
             gents_inference::auth::credential::AccountPick::ProviderDefault,
         )
     };
-    let (chatgpt_credential, xai_credential, claude_credential) = tokio::join!(
+    let (chatgpt_credential, xai_credential, claude_credential, google_credential) = tokio::join!(
         credential(chatgpt_provider),
         credential(xai_provider),
         credential(claude_provider),
+        credential(google_provider),
     );
     let mut chatgpt_auth_check = match chatgpt_credential {
         Ok(Some(credential))
@@ -399,6 +401,46 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         }),
     };
 
+    let mut google_auth_check = match google_credential {
+        Ok(Some(credential))
+            if gents_inference::auth::credential::token_is_fresh(
+                credential.access_token_expires_at,
+            ) =>
+        {
+            json!({
+                "ok": true,
+                "credential_id": credential.credential_id,
+                "provider": credential.provider,
+                "expires_at": credential.access_token_expires_at,
+            })
+        }
+        Ok(Some(credential)) => json!({
+            "ok": false,
+            "credential_id": credential.credential_id,
+            "provider": credential.provider,
+            "expires_at": credential.access_token_expires_at,
+            "guidance": gents_inference::auth::google_refresh::classify_google_auth_error(
+                &node_did,
+                google_provider,
+                &gents_inference::auth::credential::OAuthAuthProblem::Expired,
+            ),
+        }),
+        Ok(None) => json!({
+            "ok": false,
+            "provider": google_provider,
+            "guidance": gents_inference::auth::google_refresh::classify_google_auth_error(
+                &node_did,
+                google_provider,
+                &gents_inference::auth::credential::OAuthAuthProblem::Missing,
+            ),
+        }),
+        Err(error) => json!({
+            "ok": false,
+            "provider": google_provider,
+            "error": error.to_string(),
+        }),
+    };
+
     for (check, provider, classify) in [
         (
             &mut chatgpt_auth_check,
@@ -415,6 +457,11 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
             &mut claude_auth_check,
             claude_provider,
             gents_inference::auth::claude::classify_claude_auth_error,
+        ),
+        (
+            &mut google_auth_check,
+            google_provider,
+            gents_inference::auth::google_refresh::classify_google_auth_error,
         ),
     ] {
         check["accounts"] = match &accounts {
@@ -457,6 +504,15 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
     });
     let claude_auth_ok = claude_auth_gate(claude_backend_configured, &claude_auth_check);
 
+    let google_backend_configured = backend_reports.iter().any(|report| {
+        report.get("provider_kind").and_then(Value::as_str)
+            == Some(
+                gents_inference::backends::provider::BackendProviderKind::GoogleAiUltra.as_str(),
+            )
+            && report.get("enabled").and_then(Value::as_bool) == Some(true)
+    });
+    let google_auth_ok = claude_auth_gate(google_backend_configured, &google_auth_check);
+
     let status = if schemas_ok
         && principal_present
         && default_agent_ok
@@ -466,6 +522,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         && chatgpt_auth_ok
         && xai_auth_ok
         && claude_auth_ok
+        && google_auth_ok
         && p2p_ok
         && runtime_node_readiness_ok
         && config_load_error.is_none()
@@ -499,6 +556,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
             "chatgpt_auth": chatgpt_auth_check,
             "xai_auth": xai_auth_check,
             "claude_auth": claude_auth_check,
+            "google_auth": google_auth_check,
             "backends": backend_reports,
             "p2p": {
                 "ok": p2p_ok,

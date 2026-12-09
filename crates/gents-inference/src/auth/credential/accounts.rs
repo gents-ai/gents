@@ -181,10 +181,11 @@ pub fn no_switch_candidate_note(provider: &str, model: &str) -> String {
     }
 }
 
-const ACCOUNT_PROVIDERS: [&str; 3] = [
+const ACCOUNT_PROVIDERS: [&str; 4] = [
     crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER,
     crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
     crate::clients::xai_grok::XAI_OAUTH_PROVIDER,
+    crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER,
 ];
 
 fn account_filter(node_did: &str, credential_id: Option<&str>) -> String {

@@ -102,7 +102,7 @@ GROUPS = [
         "gents-memory-embed",
         "gents-lean-vocab",
         "gents-callback-fixture-create-workspace", "gents-claude", "gents-claude-login",
-        "gents-chatgpt-login", "gents-login-ui", "gents-fs-runner", "gents-shell",
+        "gents-chatgpt-login", "gents-google-login", "gents-login-ui", "gents-fs-runner", "gents-shell",
         "gents-core-packs", "gents-workspace-hack",
     ], timeout=60),
     Group("store", "portable", [

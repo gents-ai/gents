@@ -1,6 +1,7 @@
 pub mod chatgpt_codex;
 pub mod claude_messages;
 pub mod claude_subscription;
+pub mod google_interactions;
 pub mod inference_http;
 pub mod openai_chat;
 pub mod openai_endpoint;

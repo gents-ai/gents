@@ -638,6 +638,8 @@ fn test_credential() -> OAuthCredential {
         connected_at: None,
         provider_account_key: Some("org-test:account-test".to_owned()),
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 

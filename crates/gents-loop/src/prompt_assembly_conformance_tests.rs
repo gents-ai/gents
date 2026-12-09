@@ -852,6 +852,7 @@ fn native_replay_wire(wire: &str) -> crate::claude_messages_body::ReplayWire {
     match wire {
         "claude_messages" => ReplayWire::ClaudeMessages,
         "responses" => ReplayWire::Responses,
+        "google_interactions" => ReplayWire::GoogleInteractions,
         other => panic!("unmodeled replay wire {other}"),
     }
 }

@@ -207,11 +207,12 @@ pub enum ProviderInputProfile {
     ChatGptCodexResponses,
     XaiResponses,
     ClaudeMessages,
+    GoogleInteractions,
 }
 
 impl ProviderInputProfile {
     pub fn carries_tool_result_images(self) -> bool {
-        self == Self::ClaudeMessages
+        matches!(self, Self::ClaudeMessages | Self::GoogleInteractions)
     }
 
     pub fn replay_wire(self) -> Option<crate::claude_messages_body::ReplayWire> {
@@ -221,6 +222,7 @@ impl ProviderInputProfile {
             Self::OpenAiResponsesNormalized | Self::ChatGptCodexResponses | Self::XaiResponses => {
                 Some(ReplayWire::Responses)
             }
+            Self::GoogleInteractions => Some(ReplayWire::GoogleInteractions),
             Self::OpenAiChatCompletions | Self::OpenRouterChatCompletions => None,
         }
     }
@@ -249,6 +251,7 @@ impl ProviderInputProfile {
             | (BackendProviderKind::ClaudeMantle, _)
             | (BackendProviderKind::ClaudeGoogleCloud, _)
             | (BackendProviderKind::ClaudeGateway, _) => Self::ClaudeMessages,
+            (BackendProviderKind::GoogleAiUltra, _) => Self::GoogleInteractions,
         }
     }
 
@@ -260,6 +263,7 @@ impl ProviderInputProfile {
             Self::ChatGptCodexResponses => "chatgpt_codex_wire_json_bytes_div_4_v1",
             Self::XaiResponses => "xai_responses_wire_json_bytes_div_4_v1",
             Self::ClaudeMessages => "claude_messages_wire_json_bytes_div_4_v1",
+            Self::GoogleInteractions => "google_interactions_wire_json_bytes_div_4_v1",
         }
     }
 }
@@ -392,6 +396,9 @@ impl ProviderInputCounter {
             ProviderInputProfile::ClaudeMessages => {
                 crate::claude_messages_body::build_messages_body(&self.model, request)?
             }
+            ProviderInputProfile::GoogleInteractions => {
+                crate::google_interactions_wire::request_body(&self.model, request)?
+            }
         };
         if let Some(tier) = self.service_tier {
             tier.apply(&mut body)?;
@@ -473,7 +480,16 @@ fn projected_accounting(
 ) -> Result<ProviderInputProjection> {
     remove_output_limits(&mut body);
 
-    let messages = field_estimate(&body, &["messages", "system", "input", "instructions"])?;
+    let messages = field_estimate(
+        &body,
+        &[
+            "messages",
+            "system",
+            "system_instruction",
+            "input",
+            "instructions",
+        ],
+    )?;
     let tool_schemas = field_estimate(&body, &["tools", "tool_choice"])?;
     let claude_schema = body
         .get("output_config")

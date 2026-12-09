@@ -12,6 +12,7 @@ const PROVIDER_LOGIN_URL_EVENT = {
   openai: "desktop://codex-login-url",
   anthropic: "desktop://claude-login-url",
   grok: "desktop://grok-login-url",
+  google: "desktop://google-login-url",
 } as const;
 
 export type OauthProvider = keyof typeof PROVIDER_LOGIN_URL_EVENT;

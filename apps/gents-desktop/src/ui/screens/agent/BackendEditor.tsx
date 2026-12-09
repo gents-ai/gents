@@ -35,6 +35,7 @@ import { ProviderSummary } from "./ProviderSummary";
 import { href } from "@/lib/router";
 import { ProviderLogo } from "../ProviderLogo";
 import { useApp } from "@/app/AppContext";
+import { useSetupCatalog } from "@/hooks/useProviders";
 import { toastFailure } from "@/lib/failure";
 import { healthy, isSubscriptionKind, KINDS, SUBSCRIPTION } from "./inferenceKinds";
 import { UsageRows, UsageSkeleton } from "./ProviderUsage";
@@ -115,6 +116,7 @@ export function BackendEditor({
       removeProviderAccount,
     },
   } = useApp();
+  const { catalog } = useSetupCatalog();
   const [rotating, setRotating] = useState(false);
   const base = {
     name: "agent" as const,
@@ -221,6 +223,14 @@ export function BackendEditor({
   const [discoveries] = useState(newestWins);
   const id = (f: string) => `${backend.backendId}-${f}`;
   const subscription = d.draft.providerKind in SUBSCRIPTION;
+  const selectableKinds = KINDS.filter((kind) => {
+    if (kind.value === d.draft.providerKind) return true;
+    const sub = SUBSCRIPTION[kind.value];
+    if (!sub || !catalog) return true;
+    return catalog.providers.some((provider) =>
+      provider.authMethods.includes(sub.authMethod),
+    );
+  });
   useEffect(() => {
     discoveries.supersede();
     setDiscoveredModels(null);
@@ -366,7 +376,7 @@ export function BackendEditor({
             description="Decides how it is paid for: a key, or a subscription sign-in."
             value={d.draft.providerKind}
             onChange={(v) => d.set("providerKind", v)}
-            items={KINDS}
+            items={selectableKinds}
           />
           {!subscription && (
             <ChoiceRow
@@ -424,7 +434,7 @@ export function BackendEditor({
                 description="Decides how it is paid for: a key, or a subscription sign-in."
                 value={d.draft.providerKind}
                 onChange={(v) => d.set("providerKind", v)}
-                items={KINDS}
+                items={selectableKinds}
               />
               {!subscription && (
                 <ChoiceRow
@@ -626,7 +636,7 @@ export function BackendEditor({
         <TextRow
           id={id("client-version")}
           label="Client version"
-          description="The version a ChatGPT or Grok sign-in advertises to its provider, or blank for the built-in version."
+          description="The version a ChatGPT, Grok, or Google AI Ultra sign-in advertises to its provider, or blank for the built-in version."
           value={d.draft.clientVersion}
           onChange={(v) => d.set("clientVersion", v)}
           placeholder="Built-in version"

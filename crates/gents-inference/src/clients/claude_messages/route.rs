@@ -324,6 +324,7 @@ impl ClaudeRoute {
             | BackendProviderKind::OpenRouter
             | BackendProviderKind::ChatGptCodex
             | BackendProviderKind::XaiGrokOAuth
+            | BackendProviderKind::GoogleAiUltra
             | BackendProviderKind::ClaudeCliSubscription
             | BackendProviderKind::AnthropicApiKey => {
                 return Err(ClaudeRouteError::NotAPlatform { kind })

@@ -349,6 +349,8 @@ async fn discover_models_sends_chatgpt_codex_version_header_and_query_param() {
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
 
     let models = discover_models(
@@ -470,6 +472,8 @@ fn claude_credential() -> crate::auth::credential::OAuthCredential {
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 
@@ -492,6 +496,8 @@ fn grok_credential() -> crate::auth::credential::OAuthCredential {
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 

@@ -49,6 +49,8 @@ export function createProviders({ api, store, client }: ProviderParams) {
         return api.claudeLogin(nodeDid, null, label);
       case "grok":
         return api.grokLogin(nodeDid, null, label);
+      case "google":
+        return api.googleLogin(nodeDid, null, label);
     }
   }
 
@@ -157,6 +159,8 @@ export function createProviders({ api, store, client }: ProviderParams) {
           return api.cancelClaudeLogin();
         case "grok":
           return api.cancelGrokLogin();
+        case "google":
+          return api.cancelGoogleLogin();
       }
     },
     canRetryProviderSave: Boolean(api.retrySaveProviderAccount),

@@ -30,6 +30,9 @@ pub fn apply_refreshed_tokens(credential: &mut OAuthCredential, refreshed: Refre
     if refreshed.plan_type.is_some() {
         credential.chatgpt_plan_type = refreshed.plan_type;
     }
+    if refreshed.dpop_nonce.is_some() {
+        credential.dpop_nonce = refreshed.dpop_nonce;
+    }
     credential.is_fedramp = refreshed.is_fedramp || credential.is_fedramp;
     credential.access_token_expires_at = refreshed.access_token_expires_at;
     credential.last_refresh = Some(Utc::now());
@@ -43,6 +46,7 @@ fn provider_account_key(kind: OAuthRefreshKind, credential: &OAuthCredential) ->
             credential.account_id.as_deref(),
         ),
         OAuthRefreshKind::Xai => crate::auth::xai_login::xai_account_key(&credential.access_token),
+        OAuthRefreshKind::GoogleAiUltra => credential.provider_account_key.clone(),
         OAuthRefreshKind::Claude => None,
         OAuthRefreshKind::Gateway => credential.provider_account_key.clone(),
     }
@@ -352,6 +356,20 @@ impl DbCredentialBearer {
                 crate::auth::xai_refresh::refresh_xai_token(&endpoint, refresh_token, &self.http)
                     .await
             }
+            OAuthRefreshKind::GoogleAiUltra => {
+                let endpoint = self.refresh_endpoint(|| {
+                    gents_protocol::google_ai_ultra_oauth::TOKEN_URL.to_string()
+                });
+                crate::auth::google_refresh::refresh_google_token(
+                    &endpoint,
+                    None,
+                    refresh_token,
+                    credential.dpop_key.as_deref(),
+                    credential.dpop_nonce.as_deref(),
+                    &self.http,
+                )
+                .await
+            }
             OAuthRefreshKind::Gateway => {
                 crate::claude_gateway_login::refresh_gateway_token(
                     credential.account_id.as_deref(),
@@ -603,6 +621,8 @@ mod native_access_tests {
             connected_at: None,
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         let doc = upsert_oauth_credential_on(&user_access, &credential).await?;
         assert_eq!(
