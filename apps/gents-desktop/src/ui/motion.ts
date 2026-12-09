@@ -20,9 +20,12 @@ export const resolveReducedMotion = (
 /* the root's data-reduce-motion drives the motion-reduce and motion-safe
    variants and the app-wide rule in App.css */
 export function applyReducedMotion(preference: ReduceMotionPreference) {
-  if (resolveReducedMotion(preference, systemReducedMotion()))
-    document.documentElement.dataset.reduceMotion = "";
-  else delete document.documentElement.dataset.reduceMotion;
+  markReducedMotion(document, resolveReducedMotion(preference, systemReducedMotion()));
+}
+
+export function markReducedMotion(doc: Document, reduced: boolean) {
+  if (reduced) doc.documentElement.dataset.reduceMotion = "";
+  else delete doc.documentElement.dataset.reduceMotion;
 }
 
 /** Whether motion is reduced now, for code that animates outside CSS. */

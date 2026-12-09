@@ -41,6 +41,10 @@ export interface LoadedPlugin {
   notifications?: unknown;
 }
 
+/** How the app is drawn, which a frame follows: its theme, and whether
+    motion is reduced (by the person's setting or the system's). */
+export type Appearance = { theme: "light" | "dark"; reduceMotion: boolean };
+
 export type HostToFrame =
   | {
       t: "init";
@@ -49,7 +53,7 @@ export type HostToFrame =
       storage: Record<string, unknown>;
       shell: ShellSnapshot;
       dataNodeDid?: string | null;
-      theme: "light" | "dark";
+      appearance: Appearance;
     }
   | { t: "activate" }
   | { t: "show"; surface: string; props: Record<string, unknown> }
@@ -58,7 +62,7 @@ export type HostToFrame =
   | { t: "data-watch"; id: string; value: unknown }
   | { t: "data-watch-closed"; id: string; reason?: string }
   | { t: "shell"; shell: ShellSnapshot }
-  | { t: "theme"; theme: "light" | "dark" }
+  | { t: "appearance"; appearance: Appearance }
   | { t: "invoke"; callback: string; args: unknown[] }
   | { t: "reply"; id: number; ok: true; value: unknown }
   | { t: "reply"; id: number; ok: false; error: string };

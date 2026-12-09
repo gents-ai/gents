@@ -38,6 +38,11 @@
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
   }
+  /* inherited into shadow trees (the diff viewer's), which the rule above
+     cannot reach */
+  :root[data-reduce-motion] {
+    --reduced-motion-duration: 1ms;
+  }
   /* apart, so a WebView without view transitions keeps the rule above */
   :root[data-reduce-motion]::view-transition-group(*),
   :root[data-reduce-motion]::view-transition-old(*),
