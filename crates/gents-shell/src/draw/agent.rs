@@ -7,39 +7,31 @@ use ratatui::widgets::{Clear, Widget};
 use std::time::Instant;
 
 use super::{
-    block, draw_footer, draw_no_matches, draw_row, draw_rows, logo, panel, spinner, status, theme,
+    block, draw_footer, draw_no_matches, draw_row, draw_rows, panel, spinner, status, theme,
     titled_block, Pick,
 };
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
 use crate::app::transcript::{clip, Tab, Tool, ToolState};
-use crate::app::{App, Mode, Pane};
-use crate::keys::{in_key_set, KeyCtx, KeySet};
+use crate::app::{App, Pane};
+use crate::keys::{in_key_set, KeyCtx};
 use crate::layout::{running_area, titled_area, PAD_X};
 use crate::sample::{note, RunState, SidebarRow, Tone};
 use crate::source::Context;
 
-const WORD: &str = "g e n t s";
-const HINT_SESSIONS_DOCKED: &str = "Pick a session on the left, or just start typing";
-const HINT: &str = "Just start typing";
-const HINT_NORMAL_SESSIONS_DOCKED: &str = "Pick a session on the left, or press i to start typing";
-const HINT_NORMAL: &str = "Press i to start typing";
 const TEXT_X: u16 = 4;
 const SLASH_H: u16 = 15;
 const SLASH_FOOTER: &str = " tab complete · enter run · esc close";
 const RUNNING_HINT_MIN_W: u16 = 64;
 
-pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &mut Buffer) {
+pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
 
     let tab = &app.tabs[app.active];
     let message = message_box_area(area, app.message_rows(area));
     if let Some(since) = tab.opening {
         opening(app, tab, since, app.conversation_rect(area), buf);
-    } else if tab.lines.is_empty() && tab.running.is_empty() && !app.panel_shown() {
-        let typing = app.keymap.set() != KeySet::Vim || app.mode == Mode::Input;
-        startup(area, message.y, sessions_docked, typing, buf);
     } else {
         let rows = app.visible_rows(Pane::Agent, app.conversation_rect(area));
         let (shown, marks, tools) = app.conversation(rows.width);
@@ -143,27 +135,6 @@ fn header(app: &App, area: Rect, buf: &mut Buffer) {
     let model_x = area.right() - used as u16;
     buf.set_string(model_x, area.y, model, Style::new().fg(theme::DEFAULT));
     buf.set_string(area.right() - right_w as u16, area.y, &right, style);
-}
-
-/// A grown message box, whose top is `box_top`, can take the hint's row but none higher.
-fn startup(pane: Rect, box_top: u16, sessions_docked: bool, typing: bool, buf: &mut Buffer) {
-    let (x, y, w, h) = (pane.x, pane.y, pane.width, pane.height);
-    logo::draw(buf, Rect::new(x + 1, y + 2, w - 2, h - 12));
-    let hint = match (sessions_docked, typing) {
-        (true, true) => HINT_SESSIONS_DOCKED,
-        (false, true) => HINT,
-        (true, false) => HINT_NORMAL_SESSIONS_DOCKED,
-        (false, false) => HINT_NORMAL,
-    };
-    centered(buf, pane, y + h - 10, WORD, Tone::Accent);
-    if y + h - 8 < box_top {
-        centered(buf, pane, y + h - 8, hint, Tone::Label);
-    }
-}
-
-fn centered(buf: &mut Buffer, pane: Rect, y: u16, text: &str, tone: Tone) {
-    let x = pane.x + pane.width.saturating_sub(Span::raw(text).width() as u16) / 2;
-    buf.set_string(x, y, text, theme::tone(tone));
 }
 
 pub fn first_line(total: usize, height: u16, scroll: usize) -> usize {
@@ -481,7 +452,8 @@ mod tests {
     use super::*;
     use crate::app::markdown::Look;
     use crate::app::transcript::{sample_chat, ChatLine, Tab, Tool, ToolState};
-    use crate::keys::KeySet::{Emacs, Regular, Vim};
+    use crate::app::Mode;
+    use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::layout::{layout, Screen};
     use crate::sample::{Opens, Running, Tone};
     use crate::source::{Agent, Update};
@@ -492,12 +464,9 @@ mod tests {
     use ratatui::style::Modifier;
     use std::time::Duration;
 
-    fn no_logo(app: &App) -> bool {
-        buffer(app).content().iter().all(|c| c.bg != theme::HEADING)
-    }
-
     fn tab_of(texts: &[&str]) -> Tab {
         let mut tab = Tab::new_session();
+        tab.welcome = false;
         tab.lines = texts
             .iter()
             .map(|text| ChatLine {
@@ -547,60 +516,6 @@ mod tests {
         let s = screen(&app);
         let (y, x) = find(&s, "[Pasted text #1 +6 lines]").expect("the badge");
         assert_eq!(buffer(&app)[(x, y)].fg, theme::BRAND);
-    }
-
-    #[test]
-    fn startup_pane() {
-        let s = screen(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(find(&s, "New session  with Engineer"), Some((1, 30)));
-        assert_eq!(find(&s, "g e n t s"), Some((24, 57)));
-        let hint = "Pick a session on the left, or just start typing";
-        assert_eq!(find(&s, hint), Some((26, 38)));
-        assert_eq!(find(&s, "Message Engineer"), Some((31, 32)));
-        assert_eq!(find(&s, "enter send"), Some((31, 84)));
-        assert!(find(
-            &screen(&with_right_pane(App::new(Vim, 70, 24))),
-            "Just start typing"
-        )
-        .is_some());
-    }
-
-    #[test]
-    fn the_startup_line_fits_the_mode() {
-        let mut app = with_right_pane(App::new(Vim, 132, 36));
-        press(&mut app, "esc");
-        let s = screen(&app);
-        let docked = "Pick a session on the left, or press i to start typing";
-        assert!(find(&s, docked).is_some());
-        assert_eq!(find(&s, "just start typing"), None);
-        press(&mut app, "i");
-        assert!(find(&screen(&app), "just start typing").is_some());
-
-        let mut app = with_right_pane(App::new(Vim, 70, 24));
-        press(&mut app, "esc");
-        let s = screen(&app);
-        assert!(find(&s, "Press i to start typing").is_some());
-        assert_eq!(find(&s, "Just start typing"), None);
-
-        let mut app = with_right_pane(App::new(Vim, 110, 24));
-        press(&mut app, "esc");
-        let s = screen(&app);
-        let (row, column) = find(&s, docked).expect("the line inside the narrowest pane");
-        assert!(column > 28 && column + 54 < 101, "{column}");
-        assert_eq!(row, 14);
-
-        let mut app = with_right_pane(App::new(Emacs, 132, 36));
-        press(&mut app, "esc");
-        assert!(find(&screen(&app), "just start typing").is_some());
-    }
-
-    #[test]
-    fn logo_sits_where_the_pictures_put_it() {
-        let buf = buffer(&with_right_pane(App::new(Vim, 132, 36)));
-        assert_eq!(buf[(59, 6)].bg, theme::HEADING);
-        assert_ne!(buf[(58, 6)].bg, theme::HEADING);
-        assert_eq!(buf[(41, 9)].bg, theme::HEADING);
-        assert_ne!(buf[(40, 9)].bg, theme::HEADING);
     }
 
     fn chat_app() -> App {
@@ -748,34 +663,14 @@ mod tests {
     }
 
     #[test]
-    fn no_logo_with_messages() {
-        let mut app = App::new(Vim, 132, 36);
-        app.tabs[0].lines = sample_chat();
-        let s = screen(&app);
-        assert_eq!(find(&s, "g e n t s"), None);
-        assert_eq!(find(&s, "Group the sign-in").map(|at| at.0), Some(4));
-        assert!(no_logo(&app));
-        assert_eq!(find(&s, "Message Engineer"), Some((31, 32)));
-    }
-
-    #[test]
     fn chat_uses_the_agent_of_the_tab() {
         let mut app = App::new(Vim, 132, 36);
         app.tabs[0].agent = "Reviewer".to_string();
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = sample_chat();
         let s = screen(&app);
         assert_eq!(find(&s, "Reviewer"), Some((1, 48)));
         assert_eq!(find(&s, "Engineer"), None);
-    }
-
-    #[test]
-    fn short_window_has_no_logo_and_no_overlap() {
-        let app = App::new(Vim, 60, 16);
-        let s = screen(&app);
-        assert!(no_logo(&app));
-        assert_eq!(find(&s, "g e n t s").map(|(row, _)| row), Some(4));
-        assert_eq!(find(&s, "Just start typing").map(|(row, _)| row), Some(6));
-        assert_eq!(find(&s, "Message Engineer").map(|(row, _)| row), Some(11));
     }
 
     #[test]
@@ -822,7 +717,8 @@ mod tests {
 
     #[test]
     fn the_message_box_reads_as_its_placeholder_and_hint() {
-        let app = with_right_pane(App::new(Vim, 132, 36));
+        let mut app = with_right_pane(App::new(Vim, 132, 36));
+        app.tabs[0].welcome = false;
         let (s, buf) = (screen(&app), buffer(&app));
         assert_eq!(find(&s, "> Message Engineer"), Some((31, 30)));
         assert_eq!(buf[(32, 31)].fg, theme::SUBTLE);
@@ -1205,20 +1101,13 @@ mod tests {
         assert_eq!(app.tabs[0].agent_id, "local:default");
         press(&mut app, "ctrl-c");
         let s = screen(&app);
-        assert!(find(&s, "Message default").is_some());
+        assert!(find(&s, "What should we work on?").is_some());
         assert!(find(&s, "New session  with default").is_some());
 
         app.push_layer(crate::app::layers::LayerKind::Picker);
         let s = screen(&app);
         assert!(find(&s, "default agent").is_some());
         assert!(find(&s, "reviewer agent").is_some());
-    }
-
-    #[test]
-    fn centering_counts_columns_not_bytes() {
-        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
-        centered(&mut buf, Rect::new(0, 0, 10, 1), 0, "日本", Tone::Plain);
-        assert_eq!(buf[(3, 0)].symbol(), "日");
     }
 
     #[test]
@@ -1267,6 +1156,7 @@ mod tests {
             session: "s1".to_string(),
             turn: "t1".to_string(),
         });
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = lines;
         app
     }
@@ -1286,6 +1176,7 @@ mod tests {
     #[test]
     fn your_message_is_a_right_aligned_field_block() {
         let mut app = App::new(Regular, 132, 36);
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = sample_chat();
         let (s, buf) = (screen(&app), buffer(&app));
         let text = "Group the sign-in commands under one parent.";

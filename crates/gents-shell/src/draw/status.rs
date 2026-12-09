@@ -177,6 +177,18 @@ fn hints(app: &App) -> Vec<Hint> {
         return hints;
     }
     let (mut hints, stop) = match (set, app.mode) {
+        (KeySet::Regular, _) if app.on_welcome() => {
+            let mut hints = vec![
+                ("enter", "send"),
+                ("tab", "agent"),
+                (jump(set, app.mode), "jump"),
+            ];
+            if !app.sessions.is_empty() {
+                hints.push(("ctrl-b", "sessions"));
+            }
+            hints.push(("?", "keys"));
+            (hints, Some("esc"))
+        }
         (KeySet::Regular, _) => (
             vec![
                 (jump(set, app.mode), "jump"),
@@ -212,6 +224,13 @@ fn hints(app: &App) -> Vec<Hint> {
             Some("esc"),
         ),
     };
+    if app.on_welcome() {
+        match (set, app.mode) {
+            (KeySet::Vim, Mode::Input) => hints.insert(2, ("tab", "agent")),
+            (KeySet::Emacs, _) => hints.insert(0, ("tab", "agent")),
+            _ => {}
+        }
+    }
     let stops = match stop {
         Some("esc") => app.esc_stops(),
         _ => app.turn_runs(),

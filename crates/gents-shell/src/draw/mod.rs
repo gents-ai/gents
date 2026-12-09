@@ -54,8 +54,7 @@ pub fn paint(app: &App, frame: &mut Frame) {
     if let Some(rect) = panes.sessions {
         sessions::draw(app, rect, focused(Pane::Sessions), buf);
     }
-    let sessions_docked = panes.sessions.is_some();
-    agent::draw(app, panes.agent, focused(Pane::Agent), sessions_docked, buf);
+    agent::draw(app, panes.agent, focused(Pane::Agent), buf);
     match panes.right {
         Right::None => {}
         Right::Rail(rect) => sidebar::draw_rail(app, rect, buf),

@@ -7,7 +7,7 @@ use crate::sample::{RunState, Running};
 use crate::source::SessionState;
 use crate::testing::{
     buffer, find, keys, kinds, numbered, press, resolved, right_pane, screen, sent, session_row,
-    type_text, with_right_pane, with_sample_session,
+    shows_words, type_text, with_right_pane, with_sample_session,
 };
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -91,6 +91,7 @@ fn empty_tab_starts_in_input_and_esc_i_round_trips() {
 fn enter_sends_and_appends_a_sample_reply() {
     for set in [Vim, Emacs] {
         let mut app = with_right_pane(App::new(set, 132, 36));
+        app.tabs[0].welcome = false;
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         let s = screen(&app);
@@ -491,22 +492,6 @@ fn many_running_rows_in_the_smallest_window_leave_the_box_drawn() {
 }
 
 #[test]
-fn the_startup_hint_gives_way_to_a_grown_box() {
-    let mut app = App::new(Regular, 132, 36);
-    type_text(&mut app, "a");
-    for line in ["b", "c", "d", "e", "f"] {
-        press(&mut app, "shift-enter");
-        type_text(&mut app, line);
-    }
-    let s = screen(&app);
-    let (row, _) = find(&s, "> a").expect("the box's first line");
-    let after = s[usize::from(row)].split_once("> a").expect("the line").1;
-    assert!(after.trim().is_empty(), "{after:?}");
-    assert_eq!(find(&s, "start typing"), None, "{s:#?}");
-    assert!(find(&s, "g e n t s").is_some());
-}
-
-#[test]
 fn a_click_on_the_grown_box_starts_typing_in_it() {
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "one");
@@ -628,6 +613,7 @@ fn pasted_newline_sends_that_line() {
 #[test]
 fn scroll_never_runs_past_the_content() {
     let mut app = App::new(Vim, 132, 36);
+    app.tabs[0].welcome = false;
     app.tabs[0].lines = numbered(40);
     press(&mut app, "esc");
     for _ in 0..100 {
@@ -652,6 +638,7 @@ fn scroll_never_runs_past_the_content() {
 fn gg_and_shift_g_or_alt_angles_go_to_the_top_and_bottom() {
     for (set, top, bottom) in [(Vim, "esc g g", "G"), (Emacs, "alt-<", "alt->")] {
         let mut app = App::new(set, 132, 36);
+        app.tabs[0].welcome = false;
         app.tabs[0].lines = numbered(40);
         press(&mut app, top);
         assert_eq!(app.tabs[0].scroll, 40 - 27, "{set:?}");
@@ -674,6 +661,7 @@ fn gg_and_shift_g_or_alt_angles_go_to_the_top_and_bottom() {
 #[test]
 fn scroll_comes_back_at_once_after_the_window_grows() {
     let mut app = App::new(Vim, 70, 24);
+    app.tabs[0].welcome = false;
     app.tabs[0].lines = numbered(40);
     press(&mut app, "esc");
     for _ in 0..100 {
@@ -1667,7 +1655,7 @@ fn clear_on_a_session_tab_shows_a_fresh_tab() {
         app.open_session(session_row("pack registry"));
         app.run_effect(Effect::ClearTab);
         let s = screen(&app);
-        assert!(find(&s, "start typing").is_some(), "{width}");
+        assert!(shows_words(&s, "YOUR AGENTS"), "{width}");
         assert_eq!(find(&s, "Reviewer    auth"), None, "{width}");
     }
 }
@@ -3738,6 +3726,7 @@ fn f1_opens_the_jump_bar_in_every_set() {
 #[test]
 fn f6_and_shift_f6_walk_the_panes_both_ways() {
     let (mut app, _intended) = crate::testing::connected(Regular, 132, 36);
+    app.sessions = crate::sample::sessions();
     app.tabs[0].session = Some("s1".to_string());
     app.tabs[0].sidebar = true;
     type_text(&mut app, "draft");
@@ -3766,13 +3755,15 @@ fn status_row(app: &App) -> String {
 
 #[test]
 fn the_status_row_spells_keys_per_set() {
-    let app = App::new(Regular, 132, 36);
+    let mut app = App::new(Regular, 132, 36);
+    app.tabs[0].welcome = false;
     assert!(
         status_row(&app).starts_with("ctrl-p jump   ctrl-o sessions   F6 next pane   ? keys"),
         "{}",
         status_row(&app)
     );
     let mut app = App::new(Vim, 132, 36);
+    app.tabs[0].welcome = false;
     press(&mut app, "esc");
     let normal = "NORMAL   i type   j k scroll   / search   ? keys";
     assert!(status_row(&app).starts_with(normal), "{}", status_row(&app));
@@ -3786,7 +3777,8 @@ fn the_status_row_spells_keys_per_set() {
     assert_eq!(buf[(column + 2, row)].fg, theme::SUBTLE, "the action");
     press(&mut app, "i");
     assert!(status_row(&app).starts_with("INSERT   esc normal   enter send   ctrl-p jump"));
-    let app = App::new(Emacs, 132, 36);
+    let mut app = App::new(Emacs, 132, 36);
+    app.tabs[0].welcome = false;
     let emacs = "ctrl-x o next pane   alt-x jump   ctrl-x ? keys";
     assert!(status_row(&app).starts_with(emacs), "{}", status_row(&app));
 }
@@ -4197,4 +4189,112 @@ fn an_open_nobody_can_serve_fails_its_session() {
         open.unsent_submission(),
         Some(Update::OpenFailed { session, .. }) if session == "s1"
     ));
+}
+
+fn first_run() -> App {
+    let mut app = App::new(Regular, 132, 36);
+    app.sessions.clear();
+    app.mailbox.clear();
+    app
+}
+
+#[test]
+fn first_run_welcome_lists_agents_and_things_to_try() {
+    let s = screen(&first_run());
+    assert!(shows_words(&s, "YOUR AGENTS"));
+    assert!(shows_words(
+        &s,
+        "› Engineer sonnet 5.5 via ChatGPT writes and changes code"
+    ));
+    assert!(shows_words(
+        &s,
+        "Researcher signed out of Claude reads docs and the web ctrl-p sign in"
+    ));
+    assert!(shows_words(&s, "TRY"));
+    assert!(shows_words(&s, "have Reviewer check it"));
+    assert_eq!(find(&s, "▀▀▀").map(|(_, column)| column), Some(4));
+}
+
+#[test]
+fn returning_welcome_has_the_hint_instead_of_try() {
+    let s = screen(&App::new(Regular, 132, 36));
+    assert!(shows_words(&s, "YOUR AGENTS"));
+    assert_eq!(find(&s, "TRY"), None);
+    assert!(shows_words(&s, "tab switches it."));
+    assert_eq!(find(&s, "▀▀▀").map(|(_, column)| column), Some(30));
+}
+
+#[test]
+fn the_welcome_marks_the_first_ready_agent() {
+    let mut app = first_run();
+    app.agents.swap(0, 2);
+    app.tabs[0].set_agent(&app.agents[1]);
+    let s = screen(&app);
+    assert!(shows_words(&s, "› Engineer"));
+    assert_eq!(find(&s, "› Researcher"), None);
+}
+
+#[test]
+fn tab_on_an_empty_box_switches_to_the_next_ready_agent() {
+    let mut app = first_run();
+    press(&mut app, "tab");
+    let s = screen(&app);
+    assert!(shows_words(&s, "with Reviewer"));
+    assert!(shows_words(&s, "› Reviewer"));
+    press(&mut app, "tab");
+    assert_eq!(app.tabs[0].agent, "Engineer");
+}
+
+#[test]
+fn tab_in_a_typed_box_does_not_switch_agents() {
+    let mut app = first_run();
+    type_text(&mut app, "hi");
+    press(&mut app, "tab");
+    assert_eq!(app.tabs[0].agent, "Engineer");
+}
+
+#[test]
+fn the_welcome_scrolls_away_with_the_conversation() {
+    let mut app = first_run();
+    type_text(&mut app, "hi");
+    app.tabs[0].lines = numbered(40);
+    let s = screen(&app);
+    assert_eq!(find(&s, "YOUR AGENTS"), None);
+}
+
+#[test]
+fn the_welcome_stays_above_the_first_message() {
+    let mut app = first_run();
+    app.tabs[0].lines = numbered(1);
+    let s = screen(&app);
+    let (welcome, _) = find(&s, "YOUR AGENTS").expect("the welcome");
+    let (said, _) = find(&s, &app.tabs[0].lines[0].text).expect("the message");
+    assert!(welcome < said, "{s:#?}");
+}
+
+#[test]
+fn an_existing_session_has_no_welcome() {
+    let s = screen(&with_sample_session(App::new(Regular, 132, 36)));
+    assert_eq!(find(&s, "YOUR AGENTS"), None);
+}
+
+#[test]
+fn first_run_has_no_sessions_list() {
+    use crate::layout::{layout, Screen};
+    let app = first_run();
+    let Screen::Shell(panes) = layout(132, 36, app.wanted()) else {
+        panic!("fits");
+    };
+    assert!(panes.sessions.is_none());
+}
+
+#[test]
+fn the_welcome_status_row_adds_tab_to_every_set() {
+    let regular = "enter send   tab agent   ctrl-p jump   ctrl-b sessions   ? keys";
+    assert!(status_row(&App::new(Regular, 132, 36)).starts_with(regular));
+    assert!(status_row(&first_run()).starts_with("enter send   tab agent   ctrl-p jump   ? keys"));
+    let insert = "INSERT   esc normal   enter send   tab agent   ctrl-p jump";
+    assert!(status_row(&App::new(Vim, 132, 36)).starts_with(insert));
+    let emacs = "tab agent   ctrl-x o next pane   alt-x jump";
+    assert!(status_row(&App::new(Emacs, 132, 36)).starts_with(emacs));
 }

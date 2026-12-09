@@ -14,6 +14,8 @@ use crate::source::{Answer, Connection, Intent, MailboxEntry, Prompt};
 const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed";
 /// The message box while no agent can run: enter opens Setup.
 const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.";
+/// The message box on a new tab.
+const WELCOME: &str = "What should we work on?";
 
 /// What picking a choice does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,7 +181,8 @@ impl App {
 
     /// What joins each of `conversation_rows` to the row before in a copy.
     pub fn conversation_joins(&self, width: u16) -> Vec<&'static str> {
-        self.tabs[self.active].row_joins(width)
+        let lead = vec!["\n"; self.welcome_rows().len()];
+        [lead, self.tabs[self.active].row_joins(width)].concat()
     }
 
     /// The active tab's conversation, or Thinking while a turn it sent runs no tool.
@@ -189,7 +192,9 @@ impl App {
 
     /// The text of `conversation_rows`, each closed run's row with its whole first line.
     pub fn conversation_text(&self, width: u16) -> Vec<String> {
-        let mut rows = self.tabs[self.active].whole_rows(width);
+        let welcome = self.welcome_rows();
+        let mut rows: Vec<String> = welcome.iter().map(|((row, _), _)| row.clone()).collect();
+        rows.extend(self.tabs[self.active].whole_rows(width));
         let after = self.conversation_rows(width).into_iter().skip(rows.len());
         rows.extend(after.map(|(row, _)| row));
         rows
@@ -200,7 +205,16 @@ impl App {
     /// newest line of the agent's reasoning.
     pub(crate) fn conversation(&self, width: u16) -> MarkedRows<'_> {
         let tab = &self.tabs[self.active];
-        let (mut rows, mut marks, tools) = tab.marked_rows(width);
+        let (mut rows, mut marks, mut tools) = (Vec::new(), Vec::new(), Vec::new());
+        for (row, look) in self.welcome_rows() {
+            rows.push(row);
+            marks.push(look);
+            tools.push(None);
+        }
+        let (own, looks, used) = tab.marked_rows(width);
+        rows.extend(own);
+        marks.extend(looks);
+        tools.extend(used);
         if self.thinking() && !tab.lines.iter().any(runs) {
             let head = format!("{} Thinking", self.spin(tab.since));
             marks.push(vec![(0..10, Look::toned(Tone::Accent))]);
@@ -285,6 +299,7 @@ impl App {
             Some(_) if !tab.prompts.is_empty() => "answer the prompt above".to_string(),
             Some(shown) => format!("answer {}'s question", shown.agent),
             None if self.no_agent().is_some() => NO_AGENT.to_string(),
+            None if tab.welcome && tab.lines.is_empty() => WELCOME.to_string(),
             None => format!("Message {}", tab.agent),
         }
     }
@@ -628,6 +643,7 @@ mod tests {
     fn sent_hello() -> (App, Receiver<Intent>) {
         let (mut app, intended) = connected(Vim, 132, 36);
         app.agents = crate::sample::agents();
+        app.tabs[0].welcome = false;
         type_text(&mut app, "hello");
         press(&mut app, "enter");
         (app, intended)

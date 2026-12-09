@@ -146,6 +146,8 @@ pub struct Tab {
     pub scroll: usize,
     pub input: Lines,
     pub agent_picked: bool,
+    /// The tab opened new, not on an existing session: its conversation starts with the welcome.
+    pub welcome: bool,
     pub running: Vec<Running>,
     /// The selected running row, while those rows have the keys.
     pub running_sel: Option<usize>,
@@ -225,6 +227,7 @@ impl Tab {
             scroll: 0,
             input: Lines::default(),
             agent_picked: false,
+            welcome: true,
             running: Vec::new(),
             running_sel: None,
             turn: None,

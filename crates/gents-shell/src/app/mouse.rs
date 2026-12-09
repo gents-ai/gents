@@ -237,7 +237,12 @@ impl App {
         let mut rows = self.conversation_rows(width);
         let whole = self.conversation_text(width);
         let (anchor, mut end) = selection.ordered();
-        for at in self.tabs[self.active].mark_rows(width) {
+        let lead = self.welcome_rows().len();
+        for at in self.tabs[self.active]
+            .mark_rows(width)
+            .into_iter()
+            .map(|at| at + lead)
+        {
             let shown = without_mark(&rows[at].0).to_string();
             let all = without_mark(&whole[at]);
             // A closed run's `…` stands for the rest of its first line: a selection over it copies that.
@@ -305,7 +310,7 @@ impl App {
         let tab = &self.tabs[self.active];
         let total = self.conversation_rows(area.width).len();
         let row = first_line(total, area.height, tab.scroll) + usize::from(at.y - area.y);
-        tab.opener_at(area.width, row)
+        tab.opener_at(area.width, row.checked_sub(self.welcome_rows().len())?)
     }
 
     fn wheel(&mut self, at: Position, down: bool) {
