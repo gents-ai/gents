@@ -152,6 +152,8 @@ async fn finish(
 mod tests {
     use std::time::Duration;
 
+    use acp::{DocumentACP as _, Subject};
+
     use super::*;
     use crate::config_client::ConfigAccess;
     use crate::local::backend_protection::ProtectedBackendStore;
@@ -339,6 +341,57 @@ mod tests {
             async || follower.get_policy(&policy).await.ok().flatten(),
         )
         .await;
+        let owner = identity::Did::new(actor)?;
+        let reader = identity::Did::new(paired.active_home.identity.did().to_owned())?;
+        let target = Subject::entity(reader.clone());
+        let document = "recovered-acp-object";
+        successor
+            .register_doc_object(&owner, &policy, "users", document, &[])
+            .await
+            .context("register a new object under the recovered policy")?;
+        assert!(
+            successor
+                .add_relationship(
+                    &owner,
+                    target.clone(),
+                    &policy,
+                    "users",
+                    document,
+                    "reader",
+                    &[]
+                )
+                .await?
+        );
+        found_on_node(
+            &paired.active,
+            "the former holder verifies the new read grant",
+            async || {
+                follower
+                    .check_named_permission(&reader, "read", &policy, "users", document)
+                    .await
+                    .ok()
+                    .filter(|allowed| *allowed)
+            },
+        )
+        .await;
+        assert!(
+            successor
+                .delete_relationship(&owner, target, &policy, "users", document, "reader", &[])
+                .await?
+        );
+        found_on_node(
+            &paired.active,
+            "the former holder verifies the read grant was revoked",
+            async || {
+                follower
+                    .check_named_permission(&reader, "read", &policy, "users", document)
+                    .await
+                    .ok()
+                    .filter(|allowed| !*allowed)
+            },
+        )
+        .await;
+
         verify_encrypted_publication(&paired)
             .await
             .context("publish and read back the certified encrypted bulletin")?;
