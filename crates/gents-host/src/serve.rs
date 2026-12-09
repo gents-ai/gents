@@ -819,14 +819,18 @@ async fn serve_foreground(
         identity.did(),
     );
     let fence_route = owner_staged.clone();
-    let http_config = defra_node::HttpConfig::with_addr(http_addr)
-        .with_authenticated_routes(extra_routes)
-        .with_router_transform(Arc::new(move |router| {
+    let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+        Arc::new(move |router| {
             crate::http::gzip_requests::wrap(
                 authority
                     .wrap(streams.wrap(edge.wrap(fence_route.wrap_relationship_fence(router)))),
             )
-        }));
+        });
+    let make_http_config: gents::runtime::node_start::HttpConfigFactory = Box::new(move || {
+        defra_node::HttpConfig::with_addr(http_addr)
+            .with_authenticated_routes(extra_routes.clone())
+            .with_router_transform(router_transform.clone())
+    });
     anyhow::ensure!(
         server_identity.node_identity_did.as_deref() == Some(identity.did()),
         "runtime identity does not match the protected store identity"
@@ -835,7 +839,7 @@ async fn serve_foreground(
         protected_backend,
         &backend_store_key,
         identity.clone(),
-        Some(http_config),
+        Some(make_http_config),
         p2p_config,
         tool_ceiling.clone(),
         &home_dir,

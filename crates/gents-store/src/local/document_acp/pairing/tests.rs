@@ -94,7 +94,7 @@ pub(in crate::local::document_acp) fn held(
 /// An account's shared home on two devices: the active device and a backup
 /// paired with it, both running.
 pub(in crate::local::document_acp) struct Paired {
-    _directory: tempfile::TempDir,
+    pub(in crate::local::document_acp) _directory: tempfile::TempDir,
     pub(in crate::local::document_acp) owner: ConfigAccess,
     pub(in crate::local::document_acp) active_home: DeviceHome,
     pub(in crate::local::document_acp) active: Arc<Node>,
