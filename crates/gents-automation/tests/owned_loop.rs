@@ -87,16 +87,12 @@ async fn config_container_repairs_preserve_native_validation_and_the_invalid_bud
     assert_eq!(collected.tool_results.len(), 11);
     let rows = tool_call_rows(&lifecycle.access().unwrap()).await;
     assert_eq!(rows.len(), 11);
-    for index in 0..10 {
+    for (index, result) in collected.tool_results.iter().enumerate().take(10) {
         let row = rows
             .iter()
             .find(|row| row["tool_call_id"] == format!("config-repair-{index}"))
             .unwrap();
-        assert_eq!(
-            row["lifecycle_state"], "completed",
-            "{}",
-            collected.tool_results[index]
-        );
+        assert_eq!(row["lifecycle_state"], "completed", "{result}");
     }
     let refused = rows
         .iter()

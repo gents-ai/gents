@@ -2083,7 +2083,7 @@ async fn live_goal_does_not_suppress_completion_wake() -> Result<()> {
 #[nuclei::test(threads = 4)]
 #[ignore = "stress scenario: select GENTS_LIVE_TARGET and GENTS_LIVE_SOAK_SEED, then pass --ignored"]
 async fn live_randomized_soak() -> Result<()> {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
     init_live_test_tracing();
     let seed = std::env::var("GENTS_LIVE_SOAK_SEED")

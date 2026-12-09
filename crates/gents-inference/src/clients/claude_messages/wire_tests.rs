@@ -71,6 +71,7 @@ pub(super) struct Server {
 
 impl Server {
     pub(super) async fn start(replies: Vec<Reply>) -> Self {
+        let _ = gents_store::test_support::test_edge();
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
         let seen = Arc::new(Mutex::new(Vec::new()));

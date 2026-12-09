@@ -87,7 +87,7 @@ commonware-codec = "2026.10.0"
 anyhow = "1"
 async-tungstenite = "0.35.0"
 axum = { version = "0.8", default-features = false, features = ["form", "json", "matched-path", "original-uri", "query", "tower-log", "tracing"] }
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 futures-io = "0.3"
 http = "1"
@@ -151,7 +151,7 @@ gents-workspace-hack = { path = "crates/gents-workspace-hack" }
 defra-node = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011", default-features = false }
 defra-http = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" }
 defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011", default-features = false }
-dirs = "5"
+dirs = "7"
 events = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" }
 hostname = "0.4"
 identity = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "7032e6100e44463b47c5286e3f776d3e5e221011" }
@@ -180,7 +180,7 @@ vera-node = { git = "https://github.com/sourcenetwork/vera.rs", rev = "05d33c8f5
 vera-crypto = "=0.2.0"
 # The DID vera.rs seeds genesis policies under (`acp::GENESIS_POLICY_CREATOR`).
 vera-modules = "=0.2.0"
-rand = "0.9"
+rand = "0.10"
 serde = { version = "1", features = ["derive"] }
 # Capture storage peels bounded envelopes through RawValue and requires exact
 # finite-float round trips without relying on transitive feature unification.
@@ -192,8 +192,8 @@ hkdf = "0.12"
 zeroize = "1.9"
 subtle = "2.6"
 thiserror = "2"
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "macros", "time", "fs", "net", "io-util", "io-std"] }
-toml = "0.8"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "macros", "time", "fs", "net", "io-util"] }
+toml = "1.1"
 tracing = "0.1"
 tracing-opentelemetry = { version = "0.33", default-features = false }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -138,10 +138,13 @@ struct Target<'a> {
 /// Returns `false` inside `without_child_relationship_repair` test scopes.
 pub fn inline_child_publication_enabled() -> bool {
     #[cfg(any(test, feature = "test-fixtures"))]
-    if SKIP_CHILD_REPAIR.try_with(|()| ()).is_ok() {
-        return false;
+    {
+        SKIP_CHILD_REPAIR.try_with(|()| ()).is_err()
     }
-    true
+    #[cfg(not(any(test, feature = "test-fixtures")))]
+    {
+        true
+    }
 }
 
 /// Stages the native `parent` relationship for an agent-owned session child

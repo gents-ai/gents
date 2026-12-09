@@ -745,15 +745,17 @@ class VeraTests(unittest.TestCase):
             self.assertIn("vera", info["features"], package)
             if flags == ("--lib",):
                 lib = next(target for target in info["targets"] if "lib" in target["kind"])
-                module = Path(lib["src_path"]).parent.joinpath(*test_filter.strip(":").split("::"))
-                self.assertTrue(module.with_suffix(".rs").is_file() or module.is_dir(), test_filter)
+                for item in gate.vera_filters(test_filter):
+                    module = Path(lib["src_path"]).parent.joinpath(*item.strip(":").split("::"))
+                    self.assertTrue(module.with_suffix(".rs").is_file() or module.is_dir(), item)
                 continue
             self.assertEqual(flags[0], "--test", package)
             test = next(target for target in info["targets"]
                         if "test" in target["kind"] and target["name"] == flags[1])
             sources = "\n".join(path.read_text() for path in Path(test["src_path"]).parent.glob("*.rs"))
-            for module in test_filter.strip(":").split("::"):
-                self.assertRegex(sources, rf"\bmod {module};", test_filter)
+            for item in gate.vera_filters(test_filter):
+                for module in item.strip(":").split("::"):
+                    self.assertRegex(sources, rf"\bmod {module};", item)
 
     def test_the_groups_holding_the_crates_run_their_vera_tests(self):
         selection = with_event("push", lambda: select(everything=True))
@@ -817,8 +819,8 @@ class VeraTests(unittest.TestCase):
             "gents-store/vera,gents-p2p/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
         )
         filterset = arguments[arguments.index("-E") + 1]
-        for package, (target, test_filter) in gate.VERA_TESTS.items():
-            self.assertIn(f"(binary_id(={gate.binary_id(package, target)}) & test(~{test_filter}))", filterset)
+        for package in gate.VERA_TESTS:
+            self.assertIn(gate.vera_package_filterset(package), filterset)
         # Single-package selections pass only that package's target flag and feature.
         for package, expected_tail in (
             ("gents-store", ["run", "-p", "gents-store", "--lib", "--features", "gents-store/vera"]),
@@ -861,8 +863,7 @@ class VeraTests(unittest.TestCase):
         ])
         filterset = vera[vera.index("-E") + 1]
         for package in entry["vera"].split():
-            target, test_filter = gate.VERA_TESTS[package]
-            self.assertIn(f"(binary_id(={gate.binary_id(package, target)}) & test(~{test_filter}))", filterset)
+            self.assertIn(gate.vera_package_filterset(package), filterset)
 
     def test_they_wait_for_the_lean_contract(self):
         selection = with_event("push", lambda: sharded(3, everything=True))

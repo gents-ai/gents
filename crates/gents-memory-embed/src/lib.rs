@@ -11,9 +11,74 @@ use model2vec_rs::model::StaticModel;
 pub const MODEL_ID: &str = "minishlab/blink-multilingual-64M-int8";
 pub const DIMENSIONS: usize = 256;
 
+#[cfg(not(debug_assertions))]
 const CONFIG: &[u8] = include_bytes!("../assets/blink-multilingual-64M-int8/config.json");
+#[cfg(not(debug_assertions))]
 const TOKENIZER: &[u8] = include_bytes!("../assets/blink-multilingual-64M-int8/tokenizer.json");
+#[cfg(not(debug_assertions))]
 const WEIGHTS: &[u8] = include_bytes!("../assets/blink-multilingual-64M-int8/model.safetensors");
+
+#[cfg(debug_assertions)]
+struct DebugAssets {
+    tokenizer: Vec<u8>,
+    weights: Vec<u8>,
+    config: Vec<u8>,
+}
+
+#[cfg(debug_assertions)]
+fn load_debug_assets() -> Result<DebugAssets, EmbedError> {
+    let dir = resolve_debug_assets_dir()?;
+    let read = |name: &str| {
+        let path = dir.join(name);
+        std::fs::read(&path)
+            .map_err(|error| EmbedError::Load(format!("reading {}: {error}", path.display())))
+    };
+    Ok(DebugAssets {
+        tokenizer: read("tokenizer.json")?,
+        weights: read("model.safetensors")?,
+        config: read("config.json")?,
+    })
+}
+
+#[cfg(debug_assertions)]
+fn resolve_debug_assets_dir() -> Result<std::path::PathBuf, EmbedError> {
+    use std::path::{Path, PathBuf};
+
+    const CRATE_REL: &str = "assets/blink-multilingual-64M-int8";
+    const WORKSPACE_REL: &str = "crates/gents-memory-embed/assets/blink-multilingual-64M-int8";
+
+    let has_weights = |dir: &Path| dir.join("model.safetensors").is_file();
+
+    let harness_roots = ["NEXTEST_WORKSPACE_ROOT", "CARGO_MANIFEST_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from);
+    let platform_roots = [
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+        std::env::current_dir().ok(),
+    ]
+    .into_iter()
+    .flatten();
+
+    for root in harness_roots.chain(platform_roots) {
+        let direct = root.join(CRATE_REL);
+        if has_weights(&direct) {
+            return Ok(direct);
+        }
+        for ancestor in root.ancestors() {
+            let candidate = ancestor.join(WORKSPACE_REL);
+            if has_weights(&candidate) {
+                return Ok(candidate);
+            }
+        }
+    }
+
+    Err(EmbedError::Load(format!(
+        "could not locate {WORKSPACE_REL}; run from the repository checkout or build in release mode"
+    )))
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum EmbedError {
@@ -31,11 +96,18 @@ pub struct StaticEmbedder {
 impl StaticEmbedder {
     pub async fn load() -> Result<Self, EmbedError> {
         nuclei::task::spawn_blocking(|| {
-            StaticModel::from_bytes(TOKENIZER, WEIGHTS, CONFIG, None)
-                .map(|model| Self {
-                    model: Arc::new(Mutex::new(model)),
-                })
-                .map_err(|error| EmbedError::Load(format!("{error:#}")))
+            #[cfg(not(debug_assertions))]
+            let model = StaticModel::from_bytes(TOKENIZER, WEIGHTS, CONFIG, None)
+                .map_err(|error| EmbedError::Load(format!("{error:#}")))?;
+            #[cfg(debug_assertions)]
+            let model = {
+                let assets = load_debug_assets()?;
+                StaticModel::from_bytes(&assets.tokenizer, &assets.weights, &assets.config, None)
+                    .map_err(|error| EmbedError::Load(format!("{error:#}")))?
+            };
+            Ok(Self {
+                model: Arc::new(Mutex::new(model)),
+            })
         })
         .join()
         .await

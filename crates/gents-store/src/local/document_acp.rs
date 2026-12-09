@@ -897,7 +897,7 @@ pub fn node_policy_ids(node: &defra_node::Node) -> &'static gents_protocol::sche
 
 /// Where `node` decides document access.
 pub fn provider_of(node: &defra_node::Node) -> DocumentAcp {
-    #[cfg(any(test, feature = "vera"))]
+    #[cfg(feature = "vera")]
     {
         if node.vera_acp().is_some() {
             return DocumentAcp::Vera;

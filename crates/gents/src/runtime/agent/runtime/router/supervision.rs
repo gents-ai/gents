@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use nuclei::sync::watch;
-use rand::Rng;
+use rand::RngExt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RestartPolicy {
