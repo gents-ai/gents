@@ -209,3 +209,95 @@ fn the_fake_supervisor_rejects_a_running_job_that_is_not_loaded() {
         detail: None,
     });
 }
+
+fn launchd_definition(arguments: &[&str]) -> String {
+    let arguments = arguments
+        .iter()
+        .map(|argument| format!("<string>{argument}</string>"))
+        .collect::<String>();
+    format!(
+        "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>\
+         <key>Label</key><string>{SERVICE_LABEL}</string>\
+         <key>ProgramArguments</key><array>{arguments}</array>\
+         </dict></plist>"
+    )
+}
+
+#[test]
+fn launchd_arguments_accepts_every_ordered_combination_of_the_optional_flags() {
+    let executable = "/opt/gents/bin/gents";
+    let home = "/Users/operator/.gents";
+    let registry = "https://registry.example";
+
+    let accepted: Vec<Vec<&str>> = vec![
+        vec![home],
+        vec![home, SYSTEM_LOG_FLAG],
+        vec![home, NO_KEYCHAIN_PROMPTS_FLAG],
+        vec![home, NO_KEYCHAIN_PROMPTS_FLAG, SYSTEM_LOG_FLAG],
+        vec![home, REGISTRY_FLAG, registry],
+        vec![home, REGISTRY_FLAG, registry, SYSTEM_LOG_FLAG],
+        vec![home, REGISTRY_FLAG, registry, NO_KEYCHAIN_PROMPTS_FLAG],
+        vec![
+            home,
+            REGISTRY_FLAG,
+            registry,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+            SYSTEM_LOG_FLAG,
+        ],
+    ];
+    for tail in &accepted {
+        let mut arguments = vec![executable, "server", "--home"];
+        arguments.extend(tail.iter().copied());
+        let plist = launchd_definition(&arguments);
+        assert_eq!(
+            launchd_arguments(&plist).expect("the definition is a foreground server invocation"),
+            arguments,
+            "tail: {tail:?}"
+        );
+        assert_eq!(
+            launchd_home(&plist).expect("the home is the fourth argument"),
+            home
+        );
+        assert_eq!(
+            launchd_executable(&plist).expect("the executable is the first argument"),
+            executable
+        );
+    }
+
+    let rejected: Vec<Vec<&str>> = vec![
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+            REGISTRY_FLAG,
+            registry,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            SYSTEM_LOG_FLAG,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+        ],
+        vec![executable, "server", "--home", home, "--verbose"],
+        vec![executable, "server", "--home"],
+        vec![executable, "server", home],
+    ];
+    for arguments in &rejected {
+        assert!(
+            launchd_arguments(&launchd_definition(arguments)).is_err(),
+            "this definition must not parse: {arguments:?}"
+        );
+    }
+}

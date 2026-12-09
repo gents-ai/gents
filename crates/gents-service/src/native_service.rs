@@ -32,6 +32,10 @@ pub const SYSTEMD_UNIT: &str = "gents-runtime-native-e2e.service";
 /// supervised runtime logs to the system log. A definition without it still
 /// parses, and its refresh or a managed update renders it.
 pub const SYSTEM_LOG_FLAG: &str = "--system-log";
+/// The `gents server` argument that makes a supervised runtime fail instead of
+/// displaying macOS Keychain access dialogs. A definition without it still
+/// parses.
+pub const NO_KEYCHAIN_PROMPTS_FLAG: &str = "--no-keychain-prompts";
 /// The `gents server` argument a definition renders when the home records a
 /// pack registry.
 pub const REGISTRY_FLAG: &str = "--registry";
@@ -1885,8 +1889,18 @@ fn launchd_arguments(plist: &str) -> Result<Vec<String>> {
         || !matches!(
             &values[3..],
             [_] | [_, SYSTEM_LOG_FLAG]
+                | [_, NO_KEYCHAIN_PROMPTS_FLAG]
+                | [_, NO_KEYCHAIN_PROMPTS_FLAG, SYSTEM_LOG_FLAG]
                 | [_, REGISTRY_FLAG, _]
                 | [_, REGISTRY_FLAG, _, SYSTEM_LOG_FLAG]
+                | [_, REGISTRY_FLAG, _, NO_KEYCHAIN_PROMPTS_FLAG]
+                | [
+                    _,
+                    REGISTRY_FLAG,
+                    _,
+                    NO_KEYCHAIN_PROMPTS_FLAG,
+                    SYSTEM_LOG_FLAG
+                ]
         )
     {
         bail!("launchd definition is not a Gents foreground server invocation");
