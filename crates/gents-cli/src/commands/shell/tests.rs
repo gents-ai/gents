@@ -5939,3 +5939,25 @@ fn pack_rows_install_update_and_remove() {
     assert_eq!(named(" acme/web").enter, Some(MenuAct::Pack(web)));
     assert_eq!(named(" acme/git · Installed").enter, None);
 }
+
+#[tokio::test]
+async fn a_failed_transcript_read_on_open_names_the_session() {
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fails = failing.clone();
+    let fake = FakeGraphql::start(ChatNode::new().await, move |_| {
+        let failed = fails.load(std::sync::atomic::Ordering::SeqCst);
+        failed.then(|| json!({ "data": null, "errors": [{ "message": "the store is closed" }] }))
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    failing.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    open(&shell, "s1");
+
+    let update = shell.next().await;
+    assert!(
+        matches!(&update, Update::OpenFailed { session, .. } if session == "s1"),
+        "{update:?}"
+    );
+}

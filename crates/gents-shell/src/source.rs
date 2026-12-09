@@ -207,6 +207,11 @@ pub enum Update {
         tab: u64,
         message: String,
     },
+    /// The source could not open `session`.
+    OpenFailed {
+        session: String,
+        message: String,
+    },
     Item {
         session: String,
         line: ChatLine,

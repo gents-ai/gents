@@ -4118,3 +4118,20 @@ fn opening_a_session_shows_the_fill_then_still_waiting() {
     assert_eq!(app.tabs[0].opening, None);
     assert_eq!(find(&screen(&app), "Opening flaky"), None);
 }
+
+#[test]
+fn a_failed_open_clears_the_loader_and_says_why() {
+    let (mut app, _intents) = crate::testing::connected(Vim, 132, 36);
+    app.sessions = crate::sample::sessions();
+    enter_on_session(&mut app, "flaky");
+    assert!(app.tabs[0].opening.is_some());
+
+    app.apply(Update::OpenFailed {
+        session: "flaky recovery test".to_string(),
+        message: "the transcript is unreadable".to_string(),
+    });
+
+    assert_eq!(app.tabs[0].opening, None);
+    assert_eq!(app.notice.as_deref(), Some("the transcript is unreadable"));
+    assert_eq!(app.tick_every(), None);
+}

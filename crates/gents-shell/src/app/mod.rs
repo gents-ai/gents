@@ -451,6 +451,12 @@ impl App {
             }
             Update::Started { tab, session } => self.started(tab, session),
             Update::StartFailed { tab, message } => self.start_failed(tab, message),
+            Update::OpenFailed { session, message } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.opening = None;
+                }
+                self.notice = Some(message);
+            }
             Update::Item { session, line } => {
                 let file = self.selected_file();
                 if let Some(tab) = self.showing(&session) {

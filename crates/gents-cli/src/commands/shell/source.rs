@@ -2239,7 +2239,10 @@ impl Source {
         let access = work.access();
         match load_node_snapshot_on(&access, &self.principal).await {
             Ok(store) => self.store = Arc::new(store),
-            Err(error) => return self.tell(Update::Notice(format!("{error:#}"))),
+            Err(error) => {
+                let message = format!("{error:#}");
+                return self.tell(Update::OpenFailed { session, message });
+            }
         }
         let listed = self.store.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
@@ -2264,7 +2267,12 @@ impl Source {
         let read = read_session(&access, node, &self.store, asked, every, &self.edits).await;
         let transcript = match read.transcript {
             Some(Ok(transcript)) => transcript,
-            Some(Err(error)) => return self.tell(Update::Notice(error)),
+            Some(Err(error)) => {
+                return self.tell(Update::OpenFailed {
+                    session,
+                    message: error,
+                })
+            }
             None => items::Transcript::default(),
         };
         self.edits.extend(read.edits);
