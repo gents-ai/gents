@@ -976,7 +976,7 @@ theorem land_one_line_per_key (lines : List Line) (line : Line)
     exact ⟨fresh, nodup⟩
 
 /-- Once the session's row of a message lands, the client draws no own line for it. -/
-theorem land_shows_the_message_once (lines : List Line) (line : Line) {own : Nat ⊕ Nat}
+theorem land_drops_the_own_line (lines : List Line) (line : Line) {own : Nat ⊕ Nat}
     (row : line.replaces = some own) : ∀ shown ∈ land lines line, shown.key ≠ own := by
   obtain ⟨differ, _⟩ := replaces_own row
   intro shown mem
