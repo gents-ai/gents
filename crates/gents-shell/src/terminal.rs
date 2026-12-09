@@ -214,8 +214,7 @@ where
     app.tick(Instant::now());
     render(&app)?;
     loop {
-        let tick = app.ticking().then_some(TICK);
-        let Ok(first) = next_input(receiver, tick) else {
+        let Ok(first) = next_input(receiver, app.tick_every()) else {
             return Err(io::Error::other("the terminal stopped sending input"));
         };
         let mut changed = first.is_none();
@@ -242,9 +241,6 @@ where
         }
     }
 }
-
-/// How often a screen that changes with time alone is drawn: the working row counts seconds.
-const TICK: Duration = Duration::from_secs(1);
 
 /// The next input, waiting at most `tick` when one is set; none once it passes.
 fn next_input(

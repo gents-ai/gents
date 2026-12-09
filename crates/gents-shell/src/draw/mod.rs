@@ -9,6 +9,7 @@ mod rules;
 pub mod sessions;
 pub mod setup;
 pub mod sidebar;
+pub mod spinner;
 pub mod status;
 pub mod theme;
 

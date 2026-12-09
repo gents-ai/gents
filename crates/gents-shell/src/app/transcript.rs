@@ -106,6 +106,8 @@ pub struct Tab {
     pub following: bool,
     /// When the tab sent the turn it follows.
     pub since: Option<Instant>,
+    /// When the tab asked to open its session, until the lines arrive.
+    pub opening: Option<Instant>,
     /// The items whose lines are open, showing the lines under them. Not saved across runs.
     pub open: RapidHashSet<String>,
     /// The mailbox item the box's text answers, by doc id and title, from when an answer started
@@ -163,6 +165,7 @@ impl Tab {
             prompts: Vec::new(),
             following: false,
             since: None,
+            opening: None,
             open: RapidHashSet::new(),
             answering: None,
             context: None,

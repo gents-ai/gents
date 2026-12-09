@@ -212,7 +212,7 @@ pub struct App {
     /// The conversation text a left drag covers; kept after the release until the next press.
     pub(crate) selection: Option<selection::Selection>,
     /// The time the shell last drew at, for the working row's count. Set by the input loop only.
-    now: Option<Instant>,
+    pub(crate) now: Option<Instant>,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
     next_tab: u64,
@@ -695,6 +695,7 @@ impl App {
         first.session = Some(session.clone());
         first.agent = name;
         first.agent_id = agent.clone();
+        first.opening = Some(Instant::now());
         self.emit(Intent::Open { session, agent });
     }
 
@@ -709,6 +710,7 @@ impl App {
             return;
         };
         tab.lines = lines;
+        tab.opening = None;
         // The source tells the prompts again after each open.
         tab.prompts.clear();
         // Opening left an empty tab in input mode; a user who has acted since keeps their mode.
@@ -1797,6 +1799,7 @@ impl App {
         }
         tab.agent = agent_name;
         tab.agent_id = agent.clone();
+        tab.opening = Some(Instant::now());
         self.activate_tab(self.active);
         self.emit(Intent::Open { session, agent });
     }

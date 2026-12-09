@@ -4,8 +4,11 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Clear, Widget};
 
+use std::time::Instant;
+
 use super::{
-    block, draw_footer, draw_no_matches, draw_row, draw_rows, logo, theme, titled_block, Pick,
+    block, draw_footer, draw_no_matches, draw_row, draw_rows, logo, spinner, theme, titled_block,
+    Pick,
 };
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
@@ -33,7 +36,9 @@ pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &m
 
     let tab = &app.tabs[app.active];
     let message = message_box_area(area, app.message_rows(area));
-    if tab.lines.is_empty() && tab.running.is_empty() && tab.prompts.is_empty() {
+    if let Some(since) = tab.opening {
+        opening(app, tab, since, app.conversation_rect(area), buf);
+    } else if tab.lines.is_empty() && tab.running.is_empty() && tab.prompts.is_empty() {
         let typing = app.keymap.set() != KeySet::Vim || app.mode == Mode::Input;
         startup(area, message.y, sessions_docked, typing, buf);
     } else {
@@ -56,6 +61,21 @@ pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &m
     message_box(app, message, focused, buf);
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
+    }
+}
+
+fn opening(app: &App, tab: &Tab, since: Instant, rows: Rect, buf: &mut Buffer) {
+    let now = app.now.unwrap_or(since);
+    let subtle = Style::new().fg(theme::SUBTLE);
+    let room = usize::from(rows.width);
+    let fill = spinner::fill(since, now, app.motion);
+    let (x, _) = buf.set_stringn(rows.x, rows.y, fill, room, subtle);
+    let (x, _) = buf.set_stringn(x, rows.y, "  Opening ", room, subtle);
+    let name = Style::new().fg(theme::DEFAULT);
+    let left = usize::from(rows.right().saturating_sub(x));
+    buf.set_stringn(x, rows.y, &tab.name, left, name);
+    if now.saturating_duration_since(since) >= spinner::STILL_WAITING && rows.height > 1 {
+        buf.set_stringn(rows.x, rows.y + 1, "still waiting", room, subtle);
     }
 }
 

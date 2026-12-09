@@ -1,13 +1,14 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::layout::Rect;
 
 use super::markdown::Marks;
 use super::picks::{pick_key_row, pickable};
-use super::transcript::{elapsed, joined_rows, Tab};
+use super::transcript::{elapsed, joined_rows, ChatLine, Tab, ToolState};
 use super::{App, Mode, Pane};
+use crate::draw::spinner::{FILL_EVERY, SPIN_EVERY};
 use crate::keys::{in_key_set, KeyCtx, KeySet};
-use crate::sample::Tone;
+use crate::sample::{RunState, Running, Tone};
 use crate::source::{Answer, Connection, Intent, Prompt};
 
 const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed";
@@ -228,7 +229,7 @@ impl App {
         if !tab.prompts.is_empty() {
             let shown = self.first_prompt(width).into_iter();
             rows.extend(shown.map(|(row, tone, _)| (row, tone)));
-        } else if self.ticking() {
+        } else if self.thinking() {
             let spent = self.now.zip(tab.since);
             let spent = spent.map(|(now, since)| elapsed(now.saturating_duration_since(since)));
             let working = match spent {
@@ -318,11 +319,36 @@ impl App {
         self.now = Some(now);
     }
 
-    /// Whether the screen changes with time alone: a turn the active tab follows counts up
-    /// while it asks nothing.
-    pub fn ticking(&self) -> bool {
+    /// A turn the active tab follows counts up while it asks nothing.
+    fn thinking(&self) -> bool {
         let tab = &self.tabs[self.active];
         tab.following && tab.prompts.is_empty() && !matches!(self.connection, Connection::Lost(_))
+    }
+
+    /// How often the screen changes with time alone: the fill while the active tab opens, the
+    /// spinner while a tool, a turn or a subagent runs; once a second without motion.
+    pub fn tick_every(&self) -> Option<Duration> {
+        let tab = &self.tabs[self.active];
+        let tool = |line: &ChatLine| {
+            line.tool
+                .as_ref()
+                .is_some_and(|t| t.state == ToolState::Running)
+        };
+        let working = |row: &Running| row.state == RunState::Working;
+        if tab.opening.is_some() {
+            return Some(if self.motion {
+                FILL_EVERY
+            } else {
+                Duration::from_secs(1)
+            });
+        }
+        let spins =
+            self.thinking() || tab.lines.iter().any(tool) || tab.running.iter().any(working);
+        spins.then_some(if self.motion {
+            SPIN_EVERY
+        } else {
+            Duration::from_secs(1)
+        })
     }
 
     /// What the shell should copy to the terminal's clipboard, once.
@@ -613,7 +639,10 @@ mod tests {
         app.tick(since + Duration::from_secs(83));
         let counted = Some(("working… 1m 23s".to_string(), Tone::Label));
         assert_eq!(last_row(&app), counted);
-        assert!(app.ticking(), "a followed turn redraws while it runs");
+        assert!(
+            app.tick_every().is_some(),
+            "a followed turn redraws while it runs"
+        );
     }
 
     #[test]
@@ -669,7 +698,7 @@ mod tests {
         let rows = app.conversation_rows(80);
         assert!(!rows.contains(&working().unwrap()), "{rows:?}");
         assert!(
-            !app.ticking(),
+            app.tick_every().is_none(),
             "nothing on screen counts while a prompt waits"
         );
     }

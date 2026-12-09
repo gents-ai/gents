@@ -4059,3 +4059,62 @@ fn a_signed_out_agent_given_at_start_falls_back_to_the_default() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn nothing_ticks_while_idle() {
+    assert_eq!(App::new(Vim, 132, 36).tick_every(), None);
+}
+
+fn running_tool() -> App {
+    use super::transcript::{Tool, ToolState};
+    let mut app = App::new(Vim, 132, 36);
+    app.tabs[0].lines = vec![Tool {
+        verb: "run".to_string(),
+        subject: "ls".to_string(),
+        state: ToolState::Running,
+        since: None,
+        reason: None,
+    }
+    .line(None)];
+    app
+}
+
+#[test]
+fn a_running_tool_ticks_every_100ms() {
+    use std::time::Duration;
+    assert_eq!(
+        running_tool().tick_every(),
+        Some(Duration::from_millis(100))
+    );
+}
+
+#[test]
+fn without_motion_it_ticks_each_second() {
+    use std::time::Duration;
+    let mut app = running_tool();
+    app.motion = false;
+    assert_eq!(app.tick_every(), Some(Duration::from_secs(1)));
+}
+
+#[test]
+fn opening_a_session_shows_the_fill_then_still_waiting() {
+    use std::time::Duration;
+    let (mut app, _intents) = crate::testing::connected(Vim, 132, 36);
+    app.sessions = crate::sample::sessions();
+    enter_on_session(&mut app, "flaky");
+    assert_eq!(app.tick_every(), Some(Duration::from_millis(60)));
+    let since = app.tabs[0].opening.expect("the open started the fill");
+    app.tick(since);
+    let shown = screen(&app);
+    assert!(find(&shown, "Opening flaky").is_some(), "{shown:#?}");
+    assert_eq!(find(&shown, "still waiting"), None);
+    app.tick(since + Duration::from_secs(8));
+    assert!(find(&screen(&app), "still waiting").is_some());
+
+    app.apply(Update::Opened {
+        session: "flaky recovery test".to_string(),
+        lines: sample_chat(),
+    });
+    assert_eq!(app.tabs[0].opening, None);
+    assert_eq!(find(&screen(&app), "Opening flaky"), None);
+}
