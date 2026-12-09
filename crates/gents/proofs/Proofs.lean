@@ -19,6 +19,7 @@ import Proofs.Store.NativeClaimLifetime
 import Proofs.Store.StoreHandoff
 import Proofs.Store.StoreMigration
 import Proofs.Store.CustomCrdts
+import Proofs.Store.PostponedDeviceGroup
 import Proofs.Inference.Operations
 import Proofs.Inference.Scheduling
 import Proofs.Inference.AccountListing
