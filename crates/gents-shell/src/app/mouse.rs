@@ -8,6 +8,7 @@ use super::{App, Pane};
 use crate::draw::agent::{first_line, message_box_area, slash_area, slash_items, slash_rows};
 use crate::draw::layers::{jump_rows, list_area};
 use crate::draw::list::{self, row_at};
+use crate::draw::panel;
 use crate::draw::sessions::mailbox_lines;
 use crate::draw::sidebar::{self, first_diff_row, scope_at, scope_y};
 use crate::draw::status::node_at;
@@ -157,9 +158,6 @@ impl App {
         if !rows.contains(at) {
             return;
         }
-        if self.view == View::Mailbox {
-            return self.click_pick(self.visible_rows(Pane::Sidebar, rows), at);
-        }
         if let Some(file) = self.diff {
             let row = usize::from(at.y - rows.y);
             let height = self.visible_rows(Pane::Sidebar, rows).height;
@@ -182,6 +180,13 @@ impl App {
         let slash = slash_area(pane, message_rows);
         if self.slash.is_some() && slash.contains(at) {
             self.click_slash(slash_rows(slash), at);
+            return;
+        }
+        if let Some((panel, area)) = self.panel_area(pane).filter(|(_, area)| area.contains(at)) {
+            self.focus_pane(Pane::Panel);
+            if let Some(choice) = panel::choice_at(area, &panel, at.y) {
+                self.choose(choice + 1);
+            }
             return;
         }
         let rows = self.tabs[self.active].running.len() as u16;
@@ -380,9 +385,9 @@ mod tests {
             (fresh, "ctrl-p", "App settings", |app| {
                 top(app) == Some(LayerKind::Menu(MenuId::AppSettings))
             }),
-            (session, "", "Triage · inbox", |app| {
+            (session, "", "Reviewer    auth", |app| {
                 let shown = app.subagent.as_ref().map(|shown| shown.agent.as_str());
-                (shown, app.tabs[0].agent.as_str()) == (Some("Triage"), "Engineer")
+                (shown, app.tabs[0].agent.as_str()) == (Some("Reviewer"), "Engineer")
                     && (app.view, app.focus, app.ctx())
                         == (View::Subagent, Pane::Sidebar, KeyCtx::Normal)
             }),
@@ -419,7 +424,7 @@ mod tests {
         let lines = app.tabs[0].lines.clone();
         app.tabs[0].lines = numbered(40);
         app.tabs[0].lines.extend(lines);
-        app.tabs[0].scroll = 3;
+        app.tabs[0].scroll = 1;
         click_text(&mut app, "A shell/mod.rs");
         assert_eq!(app.diff, Some(2));
     }
@@ -468,7 +473,11 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 104, 30)));
         click(&mut app, 100, 5);
         assert_eq!(top(&app), Some(LayerKind::Sidebar));
-        click_text(&mut app, "M cli/mod.rs");
+        let s = screen(&app);
+        let row = s.iter().rposition(|row| row.contains("M cli/mod.rs"));
+        let row = row.expect("the layer's row, under the conversation's");
+        let (_, column) = find(&s[row..], "M cli/mod.rs").expect("the file");
+        click(&mut app, column, row as u16);
         assert_eq!(app.diff, Some(1));
     }
 
@@ -653,7 +662,7 @@ mod tests {
     #[test]
     fn other_buttons_do_nothing() {
         let mut app = session_app(132, 36);
-        let (row, column) = find(&screen(&app), "Triage · inbox").expect("a row");
+        let (row, column) = find(&screen(&app), "Reviewer    auth").expect("a row");
         for kind in [
             MouseEventKind::Down(MouseButton::Right),
             MouseEventKind::Up(MouseButton::Left),
@@ -995,8 +1004,8 @@ mod tests {
     fn emacs_takes_the_same_clicks() {
         let mut app = App::new(Emacs, 132, 36);
         click_text(&mut app, "pack registry");
-        click_text(&mut app, "Triage · inbox");
-        assert!(find(&screen(&app), "Subagent: Triage").is_some());
+        click_text(&mut app, "Reviewer    auth");
+        assert!(find(&screen(&app), "Subagent: Reviewer").is_some());
         assert_eq!(app.tabs[0].agent, "Engineer");
     }
 }

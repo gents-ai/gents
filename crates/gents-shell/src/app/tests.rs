@@ -94,10 +94,10 @@ fn enter_sends_and_appends_a_sample_reply() {
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         let s = screen(&app);
-        assert_eq!(find(&s, "hi "), Some((3, 90)));
+        assert_eq!(find(&s, "hi "), Some((4, 92)));
         assert_eq!(find(&s, "Engineer"), Some((1, 48)));
         let reply = "sample reply: nothing is wired to an agent yet.";
-        assert_eq!(find(&s, reply), Some((5, 31)));
+        assert_eq!(find(&s, reply), Some((7, 31)));
         assert!(app.tabs[0].input.is_empty());
         assert!(buffer(&app)
             .content()
@@ -594,10 +594,16 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         .into_iter()
         .map(|(row, _)| row)
         .collect();
-    let edge = " ".repeat(31);
+    let edge = " ".repeat(33);
     assert_eq!(
         rows,
-        [format!("{edge}one"), edge.clone(), format!("{edge}    two")]
+        [
+            String::new(),
+            format!("{edge}one"),
+            edge.clone(),
+            format!("{edge}    two"),
+            String::new()
+        ]
     );
 }
 
@@ -780,11 +786,11 @@ fn session_app() -> App {
 fn rows_sit_directly_above_the_message_box() {
     let app = session_app();
     let s = screen(&app);
-    assert_eq!(find(&s, "◆ Reviewer · auth grouping"), Some((26, 31)));
-    assert_eq!(find(&s, "◆ Researcher · registry login"), Some((27, 31)));
-    assert_eq!(find(&s, "◇ Triage · inbox"), Some((28, 31)));
-    assert_eq!(find(&s, "▸ change unit · cli ux"), Some((29, 31)));
-    assert_eq!(find(&s, "reading crates/gents-cli"), Some((26, 62)));
+    assert_eq!(find(&s, "Reviewer    auth grouping"), Some((26, 32)));
+    assert_eq!(find(&s, "! Researcher  registry login"), Some((27, 30)));
+    assert_eq!(find(&s, "✓ Engineer    inbox"), Some((28, 30)));
+    assert_eq!(find(&s, "change unit cli ux"), Some((29, 32)));
+    assert_eq!(find(&s, "reading crates/gents-cli"), Some((26, 94)));
     let buf = buffer(&app);
     assert_ne!(buf[(28, 29)].bg, theme::FIELD);
     assert_eq!(buf[(28, 30)].bg, theme::FIELD);
@@ -793,13 +799,12 @@ fn rows_sit_directly_above_the_message_box() {
 #[test]
 fn a_long_running_row_keeps_its_status_apart_from_its_title() {
     let mut app = session_app();
-    let row = &mut app.tabs[0].running[1];
+    let row = &mut app.tabs[0].running[2];
     row.name = "wf-read-only".to_string();
     row.job = "Disk scan: modules summary.".to_string();
     row.status = "finished".to_string();
-    row.state = RunState::Done;
     let s = screen(&app);
-    let title = "◇ wf-read-only · Disk scan: modules summary.";
+    let title = "✓ wf-read-only Disk scan: modules summary.";
     let (y, x) = find(&s, title).expect("the whole title");
     let after = &s[usize::from(y)]
         .chars()
@@ -807,27 +812,30 @@ fn a_long_running_row_keeps_its_status_apart_from_its_title() {
         .collect::<String>();
     let status = after[title.len()..].trim_start();
     assert!(status.starts_with("finished"), "{after:?}");
+    let end = |text: &str| find(&s, text).map(|at| at.1 + text.chars().count() as u16);
     assert_eq!(
-        find(&s, "reading crates/gents-cli").map(|at| at.1),
-        find(&s, "finished").map(|at| at.1),
-        "the statuses stay in one column"
+        end("reading crates/gents-cli"),
+        end("finished"),
+        "the statuses end on one column"
     );
 
     let mut app = session_app();
     app.handle(Event::Resize(60, 36));
-    app.tabs[0].running[1].job = "a title much longer than the row has room for".into();
+    app.tabs[0].running[0].job = "a title much longer than the row has room for".into();
     let s = screen(&app);
-    let (y, _) = find(&s, "Researcher · a title").expect("the row");
+    let (y, _) = find(&s, "Reviewer    a").expect("the row");
     let shown = &s[usize::from(y)];
     let cut = shown.find('…').expect("the title is cut");
-    let status = shown.find("running for 4m").expect("the status whole");
+    let status = shown
+        .find("reading crates/gents-cli")
+        .expect("the status whole");
     assert!(cut < status, "{shown:?}");
 }
 
 #[test]
 fn a_tab_with_nothing_running_has_no_rows() {
     let s = screen(&App::new(Vim, 132, 36));
-    assert_eq!(find(&s, "◆"), None);
+    assert_eq!(find(&s, "auth grouping"), None);
     assert_eq!(find(&s, "select"), None);
 }
 
@@ -1235,12 +1243,12 @@ fn running_rows_follow_their_update() {
     let s = screen(&app);
     let drawn = buffer(&app);
     for (text, color) in [
-        ("◆ researcher · researcher job", theme::BRAND),
-        ("◇ triage · triage job", theme::SUBTLE),
-        ("✗ scout · scout job", theme::WARN),
+        ("researcher  researcher job", theme::FAINT),
+        ("triage      triage job", theme::SUBTLE),
+        ("scout       scout job", theme::DEL),
     ] {
         let (row, column) = find(&s, text).expect(text);
-        assert_eq!(drawn[(column, row)].fg, color, "{text}");
+        assert_eq!(drawn[(column - 2, row)].fg, color, "{text}");
     }
 
     press(&mut app, "up");
@@ -1383,8 +1391,9 @@ fn rows_draw_at_every_breakpoint() {
     ] {
         let mut app = App::new(Vim, width, height);
         app.open_session(session_row("pack registry"));
+        app.tabs[app.active].prompts.clear();
         let s = screen(&app);
-        assert!(find(&s, "▸ change unit").is_some(), "{width}x{height}");
+        assert!(find(&s, "change unit cli ux").is_some(), "{width}x{height}");
         assert!(find(&s, "reading crates").is_some(), "{width}x{height}");
     }
 }
@@ -1659,7 +1668,7 @@ fn clear_on_a_session_tab_shows_a_fresh_tab() {
         app.run_effect(Effect::ClearTab);
         let s = screen(&app);
         assert!(find(&s, "start typing").is_some(), "{width}");
-        assert_eq!(find(&s, "◆ Reviewer · auth"), None, "{width}");
+        assert_eq!(find(&s, "Reviewer    auth"), None, "{width}");
     }
 }
 
@@ -1969,7 +1978,7 @@ fn opening_a_session_reuses_an_empty_tab_and_never_duplicates() {
     assert_eq!(app.focus, Pane::Agent);
     assert_eq!(app.mode, Mode::Normal);
     assert!(find(&screen(&app), "Group the sign-in").is_some());
-    assert!(find(&screen(&app), "! Allow Reviewer").is_some());
+    assert!(find(&screen(&app), "Allow Reviewer").is_some());
 
     enter_on_session(&mut app, "cli ux");
     assert_eq!(app.tabs.len(), 2);
@@ -3263,19 +3272,16 @@ fn the_sample_prompt_takes_its_keys() {
         enter_on_session(&mut app, "flaky");
         press(&mut app, "f6");
         assert_eq!(app.focus, Pane::Panel);
-        assert!(find(&screen(&app), "! Allow Reviewer").is_some());
+        assert!(find(&screen(&app), "Allow Reviewer").is_some());
         press(&mut app, key);
         assert_eq!(app.notice.as_deref(), notice, "{key}");
-        assert_eq!(find(&screen(&app), "! Allow Reviewer"), None, "{key}");
+        assert_eq!(find(&screen(&app), "Allow Reviewer"), None, "{key}");
     }
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     enter_on_session(&mut app, "flaky");
     press(&mut app, "f6 a y n");
     assert_eq!(app.notice, None);
-    assert!(
-        find(&screen(&app), "! Allow Reviewer").is_some(),
-        "no always"
-    );
+    assert!(find(&screen(&app), "Allow Reviewer").is_some(), "no always");
 
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     press(&mut app, "esc");
@@ -3807,6 +3813,41 @@ fn the_status_row_names_a_panels_keys() {
     let ask = crate::testing::entry("a1", "ask").prompt;
     prompted(&mut app, ask);
     assert!(status_row(&app).starts_with("1 ok   ctrl-g dismiss"));
+    let choose = |multi_select| crate::source::Prompt {
+        answer: crate::source::Answer::Choose {
+            options: vec!["a".to_string(), "b".to_string()],
+            multi_select,
+            free_text: false,
+            skip: false,
+        },
+        dismissable: false,
+        ..crate::testing::entry("q1", "ask").prompt
+    };
+    prompted(&mut app, choose(false));
+    assert!(status_row(&app).starts_with("1-2 choose   ctrl-g close"));
+    prompted(&mut app, choose(true));
+    let several = "1-2 pick   enter send   ctrl-g close";
+    assert!(
+        status_row(&app).starts_with(several),
+        "{}",
+        status_row(&app)
+    );
+    let worded = crate::source::Prompt {
+        answer: crate::source::Answer::Choose {
+            options: vec!["a".to_string(), "b".to_string()],
+            multi_select: false,
+            free_text: true,
+            skip: false,
+        },
+        ..choose(false)
+    };
+    prompted(&mut app, worded);
+    let worded_keys = "1-3 choose   ctrl-g close";
+    assert!(
+        status_row(&app).starts_with(worded_keys),
+        "{}",
+        status_row(&app)
+    );
 
     let entries = vec![
         crate::testing::entry("i1", "ask"),
@@ -3824,7 +3865,7 @@ fn the_status_row_names_a_panels_keys() {
     let entries = vec![asking("i1"), asking("i2")];
     let (mut app, _intended) = crate::testing::with_mailbox(Regular, (132, 36), entries);
     app.show_item(0);
-    let words = "enter answer   ] [ next, previous   esc close";
+    let words = "type your answer   ] [ next, previous   esc close";
     assert!(status_row(&app).starts_with(words), "{}", status_row(&app));
 }
 
@@ -3835,9 +3876,9 @@ fn a_focused_panel_carries_the_bar() {
     let s = screen(&app);
     let (row, column) = find(&s, "Allow Engineer to run").expect("the gate");
     let buf = buffer(&app);
-    assert_eq!(buf[(column - 4, row)].symbol(), draw::FOCUS_BAR);
+    assert_eq!(buf[(column - 2, row)].symbol(), draw::FOCUS_BAR);
     let (row, _) = find(&s, "> ").expect("the message box");
-    assert_ne!(buf[(column - 4, row)].symbol(), draw::FOCUS_BAR);
+    assert_ne!(buf[(column - 2, row)].symbol(), draw::FOCUS_BAR);
 }
 
 #[test]

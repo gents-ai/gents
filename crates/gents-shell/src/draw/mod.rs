@@ -4,6 +4,7 @@ pub mod form;
 pub mod layers;
 pub mod list;
 pub mod logo;
+pub mod panel;
 #[cfg(test)]
 mod rules;
 pub mod sessions;
@@ -154,11 +155,9 @@ fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
         if hidden {
             continue;
         }
-        let style = Style::new().fg(theme::BG).bg(theme::MARKER);
-        let style = if index == search.current {
-            style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-        } else {
-            style
+        let style = match index == search.current {
+            true => Style::new().fg(theme::MARKER_INK).bg(theme::MARKER),
+            false => Style::new().add_modifier(Modifier::UNDERLINED),
         };
         for (at, y) in (top..drawn.len()).zip(area.top()..area.bottom()) {
             if let Some(cells) = line_cells(&drawn[at], starts[at], found, area.x, y) {
@@ -171,13 +170,15 @@ fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
     block(buf, line, theme::FIELD, has_keys);
     let miss = search_miss(app, search);
     let (query, _) = search.query.view(search_room(rows, x, miss));
-    buf.set_stringn(
-        x,
-        line.y,
-        format!("{SEARCH_PREFIX}{query}{miss}"),
-        usize::from(rows.right().saturating_sub(x)),
-        theme::tone(Tone::Accent),
-    );
+    let mut x = x;
+    for (text, tone) in [
+        (SEARCH_PREFIX, Tone::Label),
+        (query, Tone::Plain),
+        (miss, Tone::Label),
+    ] {
+        let room = usize::from(rows.right().saturating_sub(x));
+        x = buf.set_stringn(x, line.y, text, room, theme::tone(tone)).0;
+    }
 }
 
 /// The lines `pane` draws of its search `lines`, the first in view, and the area they fill: a

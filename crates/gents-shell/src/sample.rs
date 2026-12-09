@@ -26,6 +26,8 @@ pub enum Tone {
     You,
     /// An agent's prose.
     Reply,
+    /// A row of a reply's code block: on a tinted block across the conversation.
+    Code,
     /// A changed file in the conversation, which opens that file's diff.
     File(usize),
 }
@@ -79,8 +81,6 @@ pub enum View {
     Agents,
     /// The conversation of a subagent opened from the tab's running rows.
     Subagent,
-    /// The mailbox item the left pane's list opened.
-    Mailbox,
 }
 
 /// What the Diff view lists: this tab's session, or the folder its tools work in.
@@ -322,10 +322,6 @@ pub fn changes() -> Vec<ChatLine> {
     ]
 }
 
-/// Leads the sample subagents' replies, as the glyph of their running rows; a conversation
-/// accents it.
-pub const SUBAGENT_MARK: &str = " ◆";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunState {
     Working,
@@ -353,65 +349,53 @@ pub struct Running {
     pub opens: Opens,
 }
 
-type Chat = &'static [(&'static str, Tone)];
+/// Your message to a subagent and its reply.
+type Chat = [&'static str; 2];
 
-/// Name, job, status, state and conversation. Each is the session `child:<name>`.
-const SUBAGENTS: [(&str, &str, &str, RunState, Chat); 3] = [
+/// Each tool's verb, subject and state.
+type Tools = &'static [(&'static str, &'static str, ToolState)];
+
+/// Name, job, status, state, conversation and tool calls. Each is the session `child:<name>`.
+const SUBAGENTS: [(&str, &str, &str, RunState, Chat, Tools); 3] = [
     (
         "Reviewer",
         "auth grouping",
         "reading crates/gents-cli",
         RunState::Working,
+        [
+            "Review the `gents auth` grouping and report only real problems.",
+            "Checking the new subcommands against the old login flags.",
+        ],
         &[
+            ("read", "crates/gents-cli/src/cli/args.rs", ToolState::Done),
             (
-                "Review the `gents auth` grouping and report only real problems.",
-                Tone::You,
+                "read",
+                "crates/gents-cli/src/cli/mod.rs",
+                ToolState::Running,
             ),
-            ("", Tone::Plain),
-            (
-                " ◆ Checking the new subcommands against the old login flags.",
-                Tone::Reply,
-            ),
-            ("", Tone::Plain),
-            ("  ✓ read  crates/gents-cli/src/cli/args.rs", Tone::Label),
-            ("  … read  crates/gents-cli/src/cli/mod.rs", Tone::Warn),
-            ("", Tone::Plain),
         ],
     ),
     (
         "Researcher",
         "registry login",
-        "running for 4m",
-        RunState::Working,
-        &[
-            (
-                "Find out how the pack registry expects clients to sign in.",
-                Tone::You,
-            ),
-            ("", Tone::Plain),
-            (
-                " ◆ Reading the registry client and its token handling.",
-                Tone::Reply,
-            ),
-            ("", Tone::Plain),
-            ("  … search  registry token refresh", Tone::Warn),
-            ("", Tone::Plain),
+        "signed out of Claude",
+        RunState::SignedOut,
+        [
+            "Find out how the pack registry expects clients to sign in.",
+            "Reading the registry client and its token handling.",
         ],
+        &[("search", "registry token refresh", ToolState::Done)],
     ),
     (
-        "Triage",
+        "Engineer",
         "inbox",
-        "finished 2m ago",
+        "done 2m 4s",
         RunState::Done,
-        &[
-            ("Sort the new issues by area.", Tone::You),
-            ("", Tone::Plain),
-            (
-                " ◆ Done: 4 for the CLI, 2 for packs, 1 for desktop.",
-                Tone::Reply,
-            ),
-            ("", Tone::Plain),
+        [
+            "Sort the new issues by area.",
+            "Done: 4 for the CLI, 2 for packs, 1 for desktop.",
         ],
+        &[],
     ),
 ];
 
@@ -432,7 +416,7 @@ pub fn running() -> Vec<Running> {
     );
     SUBAGENTS
         .iter()
-        .map(|&(name, job, status, state, _)| {
+        .map(|&(name, job, status, state, ..)| {
             row(
                 name,
                 job,
@@ -511,17 +495,37 @@ pub(crate) fn approval(agent: &str) -> Prompt {
     }
 }
 
-fn chat_lines(chat: Chat) -> Vec<ChatLine> {
-    chat.iter()
-        .map(|&(text, tone)| ChatLine {
-            text: text.to_string(),
-            tone,
-            item: None,
-            change: None,
-            under: None,
-            tool: None,
-        })
-        .collect()
+/// Your message, a blank, the reply, a blank, then the tool rows and a blank after them.
+fn chat_lines([asked, replied]: Chat, tools: Tools) -> Vec<ChatLine> {
+    let line = |text: &str, tone| ChatLine {
+        text: text.to_string(),
+        tone,
+        item: None,
+        change: None,
+        under: None,
+        tool: None,
+    };
+    let blank = || line("", Tone::Plain);
+    let mut lines = vec![
+        line(asked, Tone::You),
+        blank(),
+        line(replied, Tone::Reply),
+        blank(),
+    ];
+    if !tools.is_empty() {
+        lines.extend(tools.iter().map(|&(verb, subject, state)| {
+            Tool {
+                verb: verb.to_string(),
+                subject: subject.to_string(),
+                state,
+                since: None,
+                reason: None,
+            }
+            .line(None)
+        }));
+        lines.push(blank());
+    }
+    lines
 }
 
 /// What a source would answer, at once. Its lines carry no transcript item, so each appends.
@@ -532,7 +536,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 .iter()
                 .find(|(name, ..)| session.strip_prefix("child:") == Some(name));
             let (lines, rows, prompts) = match child {
-                Some(&(.., chat)) => (chat_lines(chat), Vec::new(), Vec::new()),
+                Some(&(.., chat, tools)) => (chat_lines(chat, tools), Vec::new(), Vec::new()),
                 None => {
                     let approval = Prompt {
                         item: format!("sample:approval:{session}"),

@@ -397,7 +397,7 @@ impl App {
         }
         let width = self.size.0;
         let answers = self.layer_answers();
-        let item_keys = self.item_has_keys() || self.listed_entry().is_some();
+        let item_keys = self.listed_entry().is_some();
         let editing = (self.layers.iter())
             .any(|layer| matches!(layer.kind, LayerKind::Form | LayerKind::Setup));
         let Some(top) = self.layers.last_mut() else {
@@ -410,7 +410,8 @@ impl App {
                     top.selected = 0;
                 }
             }
-            Action::Submit if answers => self.accept(),
+            Action::Submit if answers => self.enter_panel(),
+            Action::Choose(n) if answers => self.choose(usize::from(n)),
             Action::Submit => self.submit_layer(),
             Action::Back => self.back(),
             Action::Interrupt => {
@@ -429,9 +430,8 @@ impl App {
             Action::Next => self.step_layer(true),
             Action::Prev => self.step_layer(false),
             Action::PageUp | Action::PageDown if top.kind == LayerKind::Sidebar => {
-                self.scroll_sidebar(action == Action::PageUp, super::By::Page);
+                self.scroll_subagent(action == Action::PageUp, super::By::Page);
             }
-            Action::SecondAct if answers => self.dismiss(),
             Action::OpenSession if item_keys => self.open_item_session(),
             Action::Stop if top.kind == LayerKind::Sidebar => self.act(action),
             Action::SecondAct | Action::More => {

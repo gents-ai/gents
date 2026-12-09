@@ -1,12 +1,12 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::{agent, block, draw_row, draw_rows, theme, Pick};
+use super::{agent, block, draw_row, draw_rows, panel, theme, Pick};
 use crate::app::changes::rail_rows;
 use crate::app::transcript::Tab;
 use crate::app::{App, Pane};
 use crate::layout::{inside, sidebar_rows_area, EDGE};
-use crate::sample::{note, Scope, SidebarRow, Tone, View};
+use crate::sample::{Scope, SidebarRow, Tone, View};
 
 const SCOPES: [(Scope, &str); 2] = [(Scope::Session, "session"), (Scope::Tree, "working tree")];
 const SCOPE_GAP: u16 = 3;
@@ -55,10 +55,9 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 .map_or("", |shown| shown.agent.as_str());
             format!("Subagent: {name}")
         }
-        View::Mailbox => "Mailbox".to_string(),
     };
     let list = match (app.view, &app.subagent, app.diff) {
-        (View::Subagent, Some(_), _) | (View::Mailbox, ..) | (.., Some(_)) => None,
+        (View::Subagent, Some(_), _) | (.., Some(_)) => None,
         _ => Some(app.view_rows(app.view)),
     };
     let picked = list.as_ref().and_then(|shown| selected(app, shown));
@@ -75,8 +74,6 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         draw_rows(buf, rows, &shown, picked, pick);
     } else if let (View::Subagent, Some(shown)) = (app.view, &app.subagent) {
         draw_subagent(app, shown, app.visible_rows(Pane::Sidebar, rows), buf);
-    } else if app.view == View::Mailbox {
-        draw_item(app, app.visible_rows(Pane::Sidebar, rows), buf);
     } else if let Some(file) = app.diff {
         draw_diff(app, app.visible_rows(Pane::Sidebar, rows), file, buf);
     }
@@ -112,33 +109,17 @@ fn draw_diff(app: &App, area: Rect, file: usize, buf: &mut Buffer) {
     }
 }
 
-/// The shown item's rows from its scroll, as a diff draws from its own.
-fn draw_item(app: &App, area: Rect, buf: &mut Buffer) {
-    let Some(entry) = app.shown_entry() else {
-        draw_rows(
-            buf,
-            area,
-            &[note(" nothing waiting", Tone::Label)],
-            None,
-            Pick::No,
-        );
-        return;
-    };
-    let rows = app.item_rows(entry, area.width);
-    let first = first_diff_row(app.item_scroll, rows.len(), area.height);
-    for ((text, tone), y) in rows[first..].iter().zip(area.top()..area.bottom()) {
-        draw_row(buf, area, y, text, *tone, Pick::No);
-    }
-}
-
-/// Its first prompt at the top, then its conversation, drawn as the tab draws one.
+/// Its first prompt's panel at the top, then its conversation, drawn as the tab draws one.
 fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) {
-    let (prompt, below) = app.subagent_rows(area);
-    for ((text, tone), y) in prompt.iter().zip(area.top()..below.top()) {
-        draw_row(buf, area, y, text, *tone, Pick::No);
+    let (asked, below) = app.subagent_panel(area);
+    if let Some(asked) = asked {
+        let height = (below.top() - area.top()).saturating_sub(1);
+        panel::draw(buf, Rect { height, ..area }, &asked, false);
     }
-    let (rows, marks) = shown.marked_rows(below.width);
+    let (rows, marks, tools) = shown.marked_rows(below.width);
     agent::chat(&rows, &marks, shown.scroll, below, buf);
+    let first = agent::first_line(rows.len(), below.height, shown.scroll);
+    agent::running_tools(app, &tools, None, first, below, buf);
 }
 
 /// Its rows start at its first column: they lead with a space, and seven columns hold a count

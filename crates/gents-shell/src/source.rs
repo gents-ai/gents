@@ -681,7 +681,8 @@ pub struct BackgroundCall {
     pub done: bool,
 }
 
-/// A mailbox item as it is answered: under the conversation that asked it, or in the Mailbox view.
+/// A mailbox item as it is answered: on the panel of the conversation that asked it, or of the
+/// Mailbox list's opened item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub item: String,
