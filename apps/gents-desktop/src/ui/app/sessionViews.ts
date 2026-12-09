@@ -3,7 +3,7 @@ import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 
 import { browserStorage } from "@/lib/storage";
-import type { SessionKey } from "../../hooks/fleetStore";
+import { shareUnchanged, type SessionKey } from "../../hooks/fleetStore";
 
 /** Where the reader left a session: the row read, its distance below the
     top of the view, and its message number, for reading the page around it
@@ -96,7 +96,9 @@ const store = createStore<SessionViews>()(
     name: KEY,
     version: 1,
     storage: createJSONStorage(() => browserStorage),
-    merge: (stored) => restoreSessionViews(stored),
+    /* what another window left unchanged keeps its identity here, so a
+       place it saves never reads as a change to the marks */
+    merge: (stored, current) => shareUnchanged(current, restoreSessionViews(stored)),
   }),
 );
 

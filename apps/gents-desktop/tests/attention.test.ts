@@ -5,7 +5,7 @@ import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-
 import { markMenuBar } from "../src/hooks/menuBarMark";
 import { sessionKeyOf } from "../src/hooks/fleetStore";
 import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
-import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
+import { resetSessionViews, seenMarks, sessionViews } from "../src/ui/app/sessionViews";
 import { node, publish, testApp } from "./app-fixture";
 
 const NODE = "did:key:z6MkAgent";
@@ -52,13 +52,17 @@ const question = (itemId: string, sessionId: string): MailboxItemView =>
     createdAt: later(),
   }) as MailboxItemView;
 
-const note = (itemId: string): MailboxItemView =>
+const note = (
+  itemId: string,
+  kind = "flag",
+  sessionId: string | null = null,
+): MailboxItemView =>
   ({
     itemId,
     nodeDid: NODE,
     targetNodeDid: NODE,
-    sessionId: null,
-    kind: "flag",
+    sessionId,
+    kind,
     action: "review",
     status: "open",
     title: "Worth a look",
@@ -144,6 +148,57 @@ describe("the menu bar mark", () => {
     expect(sent()).toEqual([true]);
     act(() => mailboxSeen.open([item]));
     expect(sent()).toEqual([true, false]);
+  });
+
+  it("never lights for a notice that work finished", () => {
+    const { sent } = watched({ mailboxItems: [note("i1", "finished", "s1")] });
+    expect(sent()).toEqual([false]);
+  });
+
+  it("clears once a failed session is on screen with its failure notice, but not its gate", () => {
+    const failure = note("i1", "failed", "s1");
+    const gate = note("i2", "gate", "s1");
+    const { app, sent } = watched({
+      sessions: [session("s1", "failed")],
+      mailboxItems: [failure],
+    });
+    show(app, "s1");
+    expect(sent()).toEqual([true, false]);
+
+    act(() =>
+      publish(app, [
+        node({
+          nodeDid: NODE,
+          sessions: [session("s1", "failed")],
+          mailboxItems: [failure, gate],
+        }),
+      ]),
+    );
+    expect(sent()).toEqual([true, false, true]);
+  });
+
+  it("hears nothing from another window's write that changed no mark or item", () => {
+    const failed = session("s1", "failed");
+    watched({ sessions: [failed], mailboxItems: [note("i1")] });
+    const marks = vi.fn();
+    const opened = vi.fn();
+    const stops = [seenMarks.follow(marks), mailboxSeen.follow(opened)];
+    act(() => {
+      for (const key of ["gents-session-views", "gents-mailbox-seen"])
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    /* a reading place another window saved */
+    act(() => sessionViews.setPlace("s1", { key: "row", offset: 0, sequence: 1 }));
+    const placed = localStorage.getItem("gents-session-views");
+    act(() => sessionViews.setPlace("s1", null));
+    localStorage.setItem("gents-session-views", placed!);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "gents-session-views" }));
+    });
+    expect(sessionViews.placeOf("s1")).toEqual({ key: "row", offset: 0, sequence: 1 });
+    for (const stop of stops) stop();
+    expect(marks).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it("clears when another window shows the failed session", () => {

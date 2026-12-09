@@ -61,14 +61,16 @@ describe("generated menu bar attention", () => {
 
   it("drives itemWaits with every Lean case", async () => {
     const cases = await loadLeanFamilyCases<{
-      input: { pending: boolean; opened: boolean; fresh: boolean };
+      input: { pending: boolean; notice: boolean; opened: boolean; fresh: boolean };
       expected: boolean;
     }>("families::attention_item_waits::cases()");
-    expect(cases).toHaveLength(8);
+    expect(cases).toHaveLength(16);
     for (const { input, expected } of cases) {
       const item = {
         itemId: "i1",
         nodeDid: "did:key:node",
+        /* a notice that work finished, or something worth a look */
+        kind: input.notice ? "finished" : "flag",
         status: input.pending ? "open" : "acted",
         createdAt: input.fresh ? AFTER : BEFORE,
       } as MailboxItemView;

@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
 
 import { browserStorage } from "@/lib/storage";
+import { shareUnchanged } from "../../hooks/fleetStore";
 
 /** The mailbox items opened on this device, in the order first opened, the
     latest first, and when it started keeping them. An item is new until it is
@@ -39,7 +40,8 @@ const store = createStore<MailboxSeen>()(
     name: KEY,
     version: 1,
     storage: createJSONStorage(() => browserStorage),
-    merge: (stored) => restoreMailboxSeen(stored),
+    /* a write from another window that changed nothing notifies no one */
+    merge: (stored, current) => shareUnchanged(current, restoreMailboxSeen(stored)),
   }),
 );
 

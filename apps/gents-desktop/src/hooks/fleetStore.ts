@@ -63,23 +63,33 @@ export function listedSession(
   return fleet.byNodeSessionId[nodeKeyOf({ nodeDid })]?.get(sessionId) ?? null;
 }
 
-/** The open questions the agent in a session asked this client. The one
-    place they are read from, so a change in who files them changes only
-    this. */
-export const sessionQuestions = (
+type SessionScope = { nodeDid: string; sessionId: string };
+
+/** The open mailbox items the agent in a session filed for this client. */
+export const sessionItems = (
   fleet: Pick<FleetState, "mailboxOf">,
-  scope: { nodeDid: string; sessionId: string },
+  scope: SessionScope,
 ): MailboxItemView[] =>
   Object.values(fleet.mailboxOf)
     .flat()
     .filter(
       (m) =>
-        m.kind === "ask" &&
         m.status === "open" &&
         m.sessionId === scope.sessionId &&
-        m.targetNodeDid === scope.nodeDid &&
-        parseMailboxQuestion(m) !== null,
+        m.targetNodeDid === scope.nodeDid,
     );
+
+/** Whether an item is a question its session asked. The one place
+    questions are told apart, so a change in who files them changes only
+    this. */
+export const isSessionQuestion = (m: MailboxItemView) =>
+  m.kind === "ask" && parseMailboxQuestion(m) !== null;
+
+/** The open questions the agent in a session asked this client. */
+export const sessionQuestions = (
+  fleet: Pick<FleetState, "mailboxOf">,
+  scope: SessionScope,
+): MailboxItemView[] => sessionItems(fleet, scope).filter(isSessionQuestion);
 
 const EMPTY: FleetState = {
   nodeKeys: [],

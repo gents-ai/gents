@@ -3,11 +3,12 @@ the person (`ui/lib/attention.ts`, set by `hooks/menuBarMark.ts`).
 
 The mark is calm: work that just finished is no reason to come back. It
 lights while a top-level session failed and that failure has not been on
-screen here, or while an open mailbox item, a question among them,
-arrived after this device started keeping what it opened and has not been
-opened here. Looking clears it: a session on screen is seen
-(`SessionShown.keepsSeen`), and so are the questions it asked; an item
-opened is opened. -/
+screen here, or while an open mailbox item that asks something of the
+person, a question among them, arrived after this device started keeping
+what it opened and has not been opened here. Looking clears it: a session
+on screen is seen (`SessionShown.keepsSeen`), and so are the questions it
+asked and the notices that it failed or finished; an item opened is
+opened. -/
 
 namespace Attention
 
@@ -27,11 +28,12 @@ person sees; an archived session was put away. -/
 def sessionWaits (turn : Turn) (worker archived unseen : Bool) : Bool :=
   turn == .failed && !worker && !archived && unseen
 
-/-- A mailbox item waits on the person while it is open (`pending`), has not
-been opened here, and arrived after this device started keeping what it
-opened (`fresh`): history from before is not news. -/
-def itemWaits (pending opened fresh : Bool) : Bool :=
-  pending && !opened && fresh
+/-- A mailbox item waits on the person while it is open (`pending`), is not a
+notice that work finished (`notice`, the Mailbox's done items, which ask
+nothing), has not been opened here, and arrived after this device started
+keeping what it opened (`fresh`): history from before is not news. -/
+def itemWaits (pending notice opened fresh : Bool) : Bool :=
+  pending && !notice && !opened && fresh
 
 structure Session where
   turn : Turn
@@ -41,12 +43,13 @@ structure Session where
 
 structure Item where
   pending : Bool
+  notice : Bool
   opened : Bool
   fresh : Bool
 
 def Session.waits (s : Session) : Bool := sessionWaits s.turn s.worker s.archived s.unseen
 
-def Item.waits (i : Item) : Bool := itemWaits i.pending i.opened i.fresh
+def Item.waits (i : Item) : Bool := itemWaits i.pending i.notice i.opened i.fresh
 
 /-- The mark is lit while any session or item waits on the person. -/
 def lit (sessions : List Session) (items : List Item) : Bool :=
@@ -93,6 +96,13 @@ theorem opened_item_is_dark (sessions : List Session) (items : List Item)
   items_without_a_waiting_one sessions items fun i mem => by
     simp [Item.waits, itemWaits, opened i mem]
 
+/-- Notices that work finished never light the mark, however many arrive. -/
+theorem finished_notices_alone_never_light (sessions : List Session) (items : List Item)
+    (notices : ∀ i ∈ items, i.notice = true) :
+    lit sessions items = lit sessions [] :=
+  items_without_a_waiting_one sessions items fun i mem => by
+    simp [Item.waits, itemWaits, notices i mem]
+
 /-- Once every session has been on screen and every item opened, the mark is
 dark. -/
 theorem looking_at_everything_darkens (sessions : List Session) (items : List Item)
@@ -111,13 +121,15 @@ theorem an_unseen_failure_lights (sessions : List Session) (items : List Item)
     List.any_eq_true.mpr ⟨s, mem, by simp [Session.waits, sessionWaits, failed, own, kept, unseen]⟩
   simp [lit, this]
 
-/-- A new open item lights the mark whatever else there is. -/
+/-- A new open item that asks something of the person lights the mark
+whatever else there is. -/
 theorem a_new_open_item_lights (sessions : List Session) (items : List Item)
-    (i : Item) (mem : i ∈ items) (pending : i.pending = true)
+    (i : Item) (mem : i ∈ items) (pending : i.pending = true) (asks : i.notice = false)
     (unopened : i.opened = false) (fresh : i.fresh = true) :
     lit sessions items = true := by
   have : items.any Item.waits = true :=
-    List.any_eq_true.mpr ⟨i, mem, by simp [Item.waits, itemWaits, pending, unopened, fresh]⟩
+    List.any_eq_true.mpr
+      ⟨i, mem, by simp [Item.waits, itemWaits, pending, asks, unopened, fresh]⟩
   simp [lit, this]
 
 /-- More sessions or items never put a lit mark out. -/
