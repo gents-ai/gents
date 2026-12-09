@@ -397,7 +397,7 @@ async fn serve_with_startup(
     outcome
 }
 
-async fn wait_for_shutdown_signal() {
+pub(crate) async fn wait_for_shutdown_signal() {
     #[cfg(unix)]
     {
         use nuclei::signal::unix::{signal, SignalKind};
