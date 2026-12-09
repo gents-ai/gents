@@ -2891,6 +2891,20 @@ fn a_refused_second_send_keeps_the_running_turn_working() {
     assert!(app.tabs[0].following, "the first turn still runs");
 }
 
+#[test]
+fn an_unsent_line_read_again_with_its_row_is_sent() {
+    let (mut app, intents, request) = sent_hi();
+    app.tick(Instant::now() + SEND_DEADLINE);
+    app.apply(Update::Opened {
+        session: "s1".to_string(),
+        lines: vec![row_of("hi", "m1", &request)],
+    });
+    assert_eq!(app.tabs[0].lines, [row_of("hi", "m1", &request)]);
+    type_text(&mut app, "/retry");
+    press(&mut app, "enter");
+    assert!(sent(&intents).is_empty(), "the session holds it");
+}
+
 /// The runtime ended `request` in session `s1` before claiming it.
 fn ended_unclaimed(request: &str, ending: Ending) -> Update {
     Update::Ended {

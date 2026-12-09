@@ -340,6 +340,7 @@ mod conformance {
     use super::*;
     use crate::app::transcript::{blank, own_item, ChatLine, Tab};
     use crate::sample::Tone;
+    use crate::source::Update;
 
     fn cases() -> Value {
         let output = gents_lean_contract::run_prepared_generator(
@@ -411,11 +412,30 @@ mod conformance {
         }
     }
 
+    /// Lean `observe` as the shell takes it: the session's row of `held` lands on its own line
+    /// in a real tab, and `settle` forgets the message.
+    fn observe(held: Sent) {
+        let (mut app, _intents) = crate::testing::connected(crate::keys::KeySet::Vim, 80, 24);
+        app.tabs[0].session = Some("s1".to_string());
+        app.compose(0, held.text);
+        app.sent[0].status = held.status;
+        let request = Some(app.sent[0].request.clone());
+        let line = ChatLine {
+            request,
+            ..line(&serde_json::json!({ "kind": "told", "item": 1, "text": 0 }))
+        };
+        app.apply(Update::Item {
+            session: "s1".to_string(),
+            line: line.clone(),
+        });
+        assert_eq!(app.tabs[0].lines, [line, blank()]);
+        assert!(app.sent.is_empty(), "{:?}", app.sent);
+    }
+
     /// The model's runtime and transport around one `Sent`: each create waits on the wire until
     /// the trace commits, refuses or drops it, and each reply until it is received or lost. The
-    /// clock moves only at the trace's deadlines. At `observe` the session's row takes the place
-    /// of the own line and `settle` forgets the message, which Lean shows as confirmed with no
-    /// payload: no later reply reaches it.
+    /// clock moves only at the trace's deadlines. After `observe` the shell holds no send, which
+    /// Lean shows as confirmed with no payload: no later reply reaches it.
     fn replay(trace: &Value) {
         let mut now = Instant::now();
         let (mut sent, mut wire, mut replies) = (None::<Sent>, 0, Vec::new());
@@ -459,7 +479,7 @@ mod conformance {
                     wire += 1;
                 }
                 "discard" => sent.as_mut().unwrap().discard(),
-                "observe" => sent = None,
+                "observe" => observe(sent.take().unwrap()),
                 other => panic!("unmodeled action {other}"),
             }
             let status = sent.as_ref().map_or(Status::Confirmed, |sent| sent.status);
