@@ -399,7 +399,7 @@ impl App {
         }
         let width = self.size.0;
         let answers = self.layer_answers();
-        let item_keys = self.item_has_keys();
+        let item_keys = self.item_has_keys() || self.listed_entry().is_some();
         let editing = (self.layers.iter())
             .any(|layer| matches!(layer.kind, LayerKind::Form | LayerKind::Setup));
         let Some(top) = self.layers.last_mut() else {

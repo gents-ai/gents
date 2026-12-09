@@ -1548,7 +1548,7 @@ fn switching_tabs_closes_a_diff_and_moves_focus_from_the_pane() {
     assert!(app.diff.is_some());
     app.activate_tab(1);
     assert_eq!(app.diff, None);
-    assert_eq!(app.focus, Pane::Agent);
+    assert_eq!(app.focus, Pane::Panel, "the tab's gate, over an empty box");
 }
 
 #[test]
@@ -3811,6 +3811,16 @@ fn the_status_row_names_a_panels_keys() {
     app.show_item(0);
     let item = "1 ok   o open session   ] [ next, previous   esc close";
     assert!(status_row(&app).starts_with(item), "{}", status_row(&app));
+
+    let asking = |id| crate::source::MailboxEntry {
+        prompt: crate::testing::asking(id),
+        ..crate::testing::entry(id, "ask")
+    };
+    let entries = vec![asking("i1"), asking("i2")];
+    let (mut app, _intended) = crate::testing::with_mailbox(Regular, (132, 36), entries);
+    app.show_item(0);
+    let words = "enter answer   ] [ next, previous   esc close";
+    assert!(status_row(&app).starts_with(words), "{}", status_row(&app));
 }
 
 #[test]
@@ -3827,16 +3837,137 @@ fn a_focused_panel_carries_the_bar() {
 
 #[test]
 fn mailbox_item_brackets_work_in_every_set() {
+    let asking = |id| crate::source::MailboxEntry {
+        prompt: crate::testing::asking(id),
+        ..crate::testing::entry(id, "ask")
+    };
+    let acks = || {
+        vec![
+            crate::testing::entry("i1", "ask"),
+            crate::testing::entry("i2", "ask"),
+        ]
+    };
     for set in [Regular, Vim, Emacs] {
+        for entries in [acks(), vec![asking("i1"), asking("i2")]] {
+            let (mut app, _intended) = crate::testing::with_mailbox(set, (132, 36), entries);
+            app.show_item(0);
+            press(&mut app, "]");
+            assert_eq!(app.shown_item.as_deref(), Some("i2"), "{set:?}");
+            press(&mut app, "[");
+            assert_eq!(app.shown_item.as_deref(), Some("i1"), "{set:?}");
+            assert!(app.tabs[0].input.is_empty(), "{set:?}");
+        }
+    }
+}
+
+/// "esc stop" shows exactly where esc stops a turn: a docked subagent view closes first.
+#[test]
+fn esc_stop_shows_only_where_esc_stops_the_turn() {
+    let stop = |session: &str, turn: &str| Intent::Interrupt {
+        session: session.to_string(),
+        agent: "local:default".to_string(),
+        turn: turn.to_string(),
+    };
+    for (set, esc) in [(Regular, "esc"), (Emacs, "ctrl-g")] {
+        let (mut app, intents) = with_subagents();
+        app.keymap = Keymap::new(set);
+        press(&mut app, "up up enter");
+        for (session, turn) in [("s1", "t0"), ("c1", "t1")] {
+            app.apply(Update::Turn {
+                session: session.to_string(),
+                turn: turn.to_string(),
+            });
+        }
+        sent(&intents);
+        let hint = format!("{esc} stop");
+        let hinted = status_row(&app).contains(&hint);
+        press(&mut app, esc);
+        let stopped = sent(&intents).contains(&stop("c1", "t1"));
+        assert_eq!(hinted, stopped, "{set:?}: the subagent view");
+        assert!(
+            status_row(&app).contains(&hint),
+            "{set:?}: {}",
+            status_row(&app)
+        );
+        press(&mut app, esc);
+        assert_eq!(
+            sent(&intents),
+            [stop("s1", "t0")],
+            "{set:?}: the tab's turn"
+        );
+    }
+}
+
+#[test]
+fn the_mailbox_list_opens_a_session_and_esc_leaves_it() {
+    let open = || Intent::Open {
+        session: "flaky recovery test".to_string(),
+        agent: "Reviewer".to_string(),
+    };
+    for (set, list, esc, row) in [
+        (
+            Regular,
+            "ctrl-y",
+            "esc",
+            "up/down move   enter answer   o open session   esc back",
+        ),
+        (
+            Vim,
+            "g m",
+            "esc",
+            "NORMAL   j k move   enter answer   o open session   esc back",
+        ),
+        (
+            Emacs,
+            "ctrl-x m",
+            "ctrl-g",
+            "ctrl-n/p move   enter answer   o open session   ctrl-g back",
+        ),
+    ] {
         let entries = vec![
             crate::testing::entry("i1", "ask"),
             crate::testing::entry("i2", "ask"),
         ];
-        let (mut app, _intended) = crate::testing::with_mailbox(set, (132, 36), entries);
-        app.show_item(0);
-        press(&mut app, "]");
-        assert_eq!(app.shown_item.as_deref(), Some("i2"), "{set:?}");
-        press(&mut app, "[");
-        assert_eq!(app.shown_item.as_deref(), Some("i1"), "{set:?}");
+        let (mut app, intended) = crate::testing::with_mailbox(set, (132, 36), entries);
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Turn {
+            session: "s1".to_string(),
+            turn: "t1".to_string(),
+        });
+        app.mode = Mode::Normal;
+        press(&mut app, list);
+        assert!(
+            status_row(&app).starts_with(row),
+            "{set:?}: {}",
+            status_row(&app)
+        );
+        press(&mut app, esc);
+        assert_eq!(sent(&intended), [], "{set:?}: esc stops nothing");
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
+        press(&mut app, list);
+        press(&mut app, "o");
+        assert_eq!(sent(&intended), [open()], "{set:?}");
+
+        let entries = vec![crate::testing::entry("i1", "ask")];
+        let (mut app, intended) = crate::testing::with_mailbox(set, (45, 21), entries);
+        app.mode = Mode::Normal;
+        press(&mut app, list);
+        assert_eq!(kinds(&app), [LayerKind::Sessions], "{set:?}");
+        press(&mut app, "o");
+        assert_eq!(sent(&intended), [open()], "{set:?}: the list as a layer");
     }
+}
+
+/// Switching to a tab whose prompt shows is the panel appearing: an empty box gives it the keys.
+#[test]
+fn switching_to_a_tab_that_asks_focuses_its_panel_over_an_empty_box() {
+    let other = session_row("pack review notes");
+    let mut app = with_sample_session(App::new(Regular, 132, 36));
+    app.open_session(other);
+    app.open_session(crate::sample::START_SESSION);
+    assert_eq!(app.focus, Pane::Panel);
+    type_text(&mut app, "hel");
+    app.open_session(other);
+    app.open_session(crate::sample::START_SESSION);
+    assert_eq!(app.focus, Pane::Agent, "a draft keeps the keys");
 }

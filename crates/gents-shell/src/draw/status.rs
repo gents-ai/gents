@@ -92,7 +92,7 @@ fn panel_hints(app: &App) -> Vec<Hint> {
     }
     match app.shown_entry() {
         Some(entry) => {
-            if entry.opens.is_some() {
+            if entry.opens.is_some() && app.ctx() == KeyCtx::Panel {
                 hints.push(("o", "open session"));
             }
             if app.mailbox.len() > 1 {
@@ -151,16 +151,21 @@ fn hints(app: &App) -> Vec<Hint> {
     if app.slash.is_some() {
         return vec![("tab", "complete"), ("enter", "run"), ("esc", "close")];
     }
-    if app.ctx() == KeyCtx::Panel {
+    if app.ctx() == KeyCtx::Panel || app.item_has_keys() {
         return panel_hints(app);
     }
-    if app.focus == Pane::Sessions && app.mailbox_sel.is_some() {
+    if let Some(entry) = app.listed_entry() {
         let moves = match set {
             KeySet::Regular => "up/down",
             KeySet::Vim => "j k",
             KeySet::Emacs => "ctrl-n/p",
         };
-        return vec![(moves, "move"), ("enter", "answer")];
+        let mut hints = vec![(moves, "move"), ("enter", "answer")];
+        if entry.opens.is_some() {
+            hints.push(("o", "open session"));
+        }
+        hints.push(("esc", "back"));
+        return hints;
     }
     let (mut hints, stop) = match (set, app.mode) {
         (KeySet::Regular, _) => (
@@ -194,7 +199,11 @@ fn hints(app: &App) -> Vec<Hint> {
             Some("esc"),
         ),
     };
-    if let Some(stop) = stop.filter(|_| app.turn_runs()) {
+    let stops = match stop {
+        Some("esc") => app.esc_stops(),
+        _ => app.turn_runs(),
+    };
+    if let Some(stop) = stop.filter(|_| stops) {
         hints.insert(0, (stop, "stop"));
     }
     hints

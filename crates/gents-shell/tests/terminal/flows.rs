@@ -185,7 +185,9 @@ fn vim_flow() {
     wait_sessions_focused(&s);
     s.send("\r");
     s.wait_gone("New session  with Engineer");
-    s.wait_for_all(&["Group the sign-in commands", "NORMAL"]);
+    s.wait_for_all(&["Group the sign-in commands", "1 allow   esc dismiss"]);
+    s.send("\x1b");
+    s.wait_for_all(&["NORMAL"]);
 
     s.send(":rev");
     s.wait_for_all(&["Jump to", ": rev", "SESSIONS", "flaky recovery test", JUMP]);

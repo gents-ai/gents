@@ -179,7 +179,7 @@ impl App {
     }
 
     /// Whether the shown item's view has the keys.
-    pub(super) fn item_has_keys(&self) -> bool {
+    pub(crate) fn item_has_keys(&self) -> bool {
         self.sidebar_has_keys() && self.shown_entry().is_some()
     }
 
@@ -193,6 +193,15 @@ impl App {
     pub(super) fn keyed_entry(&self) -> Option<&MailboxEntry> {
         let shown = self.shown_entry().filter(|_| self.item_has_keys());
         shown.or_else(|| self.bound_entry().filter(|_| self.box_has_keys()))
+    }
+
+    /// The Mailbox list's selected item, while the sessions list has the keys.
+    pub(crate) fn listed_entry(&self) -> Option<&MailboxEntry> {
+        let keys = match self.layers.last() {
+            Some(top) => top.kind == LayerKind::Sessions,
+            None => self.focus == Pane::Sessions,
+        };
+        self.mailbox.get(self.mailbox_sel.filter(|_| keys)?)
     }
 
     /// The item the active tab's box answers, while it is listed.
@@ -269,7 +278,8 @@ impl App {
     /// The session an item was asked in, as the session list opens it, and the subagent that
     /// asked it beside: the item the keys answer, else the shown one.
     pub(super) fn open_item_session(&mut self) {
-        let Some(entry) = self.keyed_entry().or_else(|| self.shown_entry()) else {
+        let listed = self.listed_entry().or_else(|| self.keyed_entry());
+        let Some(entry) = listed.or_else(|| self.shown_entry()) else {
             self.notice = Some("nothing to open".to_string());
             return;
         };
@@ -624,7 +634,7 @@ mod tests {
             "moving the selection keeps the shown item"
         );
         press(&mut app, "esc");
-        assert_eq!((app.focus, app.view), (Pane::Sessions, View::Mailbox));
+        assert_eq!((app.focus, app.view), (Pane::Agent, View::Mailbox));
     }
 
     #[test]
@@ -982,7 +992,6 @@ mod tests {
             text: text.to_string(),
         };
         let (mut app, intended) = shown(Regular, vec![asking("q1")]);
-        press(&mut app, "enter");
         type_text(&mut app, "draft");
         press(&mut app, "esc");
         assert_eq!(
@@ -1145,7 +1154,6 @@ mod tests {
     fn a_resize_keeps_the_binding_and_opens_no_layer() {
         let (mut app, intended) = with_mailbox(Regular, (132, 36), vec![asking("q1")]);
         app.show_item(0);
-        press(&mut app, "enter");
         type_text(&mut app, "draft");
         app.handle(Event::Resize(104, 30));
         assert!(app.layers.is_empty());
@@ -1296,5 +1304,23 @@ mod tests {
             "a letter bound to nothing"
         );
         assert!(app.tabs[0].input.is_empty());
+    }
+
+    #[test]
+    fn regular_and_emacs_type_every_letter_of_an_answer_in_words() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = shown(set, vec![asking("q1")]);
+            type_text(&mut app, "do it");
+            assert_eq!(sent(&intended), Vec::<Intent>::new(), "{set:?}");
+            assert_eq!(
+                (bound(&app), app.tabs[0].input.text().as_str()),
+                (Some("q1"), "do it"),
+                "{set:?}"
+            );
+            let (app, _) = shown(set, vec![asking("q1")]);
+            let keys = item_key_row(&asking("q1").prompt, set, false, true, false);
+            assert_eq!(keys, "  type a reply, enter sends", "{set:?}");
+            assert!(find(&right_pane(&app), "type a reply, enter sends").is_some());
+        }
     }
 }

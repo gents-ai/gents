@@ -205,3 +205,17 @@ fn drawing_does_not_read_the_theme() {
         assert_eq!(differs, None, "{name}");
     }
 }
+
+#[test]
+fn no_screen_shows_a_mode_chip() {
+    for size in SIZES {
+        for (name, app) in screens(size) {
+            for row in rows(&buffer(&app)) {
+                let chip = ["INPUT", "EMACS", "MENU", "JUMP"]
+                    .into_iter()
+                    .find(|chip| row.split_whitespace().any(|word| word == *chip));
+                assert_eq!(chip, None, "{name} {size:?}: {row}");
+            }
+        }
+    }
+}

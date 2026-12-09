@@ -72,8 +72,9 @@ pub(super) fn pick_rows(
     rows
 }
 
-/// How the list is answered with `set`'s keys, or in a Sidebar layer, which takes no words.
-pub(super) fn pick_key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String {
+/// How the list is answered with `set`'s keys, or in a Sidebar layer, which takes no words, and
+/// dismissed by `dismiss`, a key or none.
+pub(super) fn pick_key_row(prompt: &Prompt, set: KeySet, layer: bool, dismiss: &str) -> String {
     let Answer::Choose {
         multi_select,
         free_text,
@@ -109,8 +110,8 @@ pub(super) fn pick_key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String 
         let start = if vim { "i to type" } else { "type" };
         row.push_str(&format!("   {start} {typed}"));
     }
-    if prompt.dismissable {
-        row.push_str("   d dismiss");
+    if prompt.dismissable && !dismiss.is_empty() {
+        row.push_str(&format!("   {dismiss} dismiss"));
     }
     row
 }
@@ -512,23 +513,23 @@ mod tests {
     fn the_pick_key_row_says_which_keys_apply() {
         let several = several().prompt;
         assert_eq!(
-            pick_key_row(&several, Vim, false),
+            pick_key_row(&several, Vim, false, "d"),
             "  j/k move · enter pick or send   i to type a note"
         );
         assert_eq!(
-            pick_key_row(&several, Regular, false),
+            pick_key_row(&several, Regular, false, "d"),
             "  ↑/↓ move · enter pick or send   type a note"
         );
         assert_eq!(
-            pick_key_row(&several, Emacs, false),
+            pick_key_row(&several, Emacs, false, "d"),
             "  ctrl-n/p move · enter pick or send   type a note"
         );
         assert_eq!(
-            pick_key_row(&one().prompt, Vim, false),
+            pick_key_row(&one().prompt, Vim, false, "d"),
             "  j/k move · enter sends   i to type your own words"
         );
         assert_eq!(
-            pick_key_row(&several, Vim, true),
+            pick_key_row(&several, Vim, true, "d"),
             "  j/k move · enter pick or send"
         );
         let skippable = |free_text| Prompt {
@@ -541,11 +542,11 @@ mod tests {
             ..several.clone()
         };
         assert_eq!(
-            pick_key_row(&skippable(true), Vim, false),
+            pick_key_row(&skippable(true), Vim, false, "d"),
             "  j/k move · enter pick or send   i to type a note or skip"
         );
         assert_eq!(
-            pick_key_row(&skippable(false), Regular, false),
+            pick_key_row(&skippable(false), Regular, false, "d"),
             "  ↑/↓ move · enter pick or send   type skip"
         );
         let plain = Prompt {
@@ -559,7 +560,7 @@ mod tests {
             ..several
         };
         assert_eq!(
-            pick_key_row(&plain, Vim, false),
+            pick_key_row(&plain, Vim, false, "d"),
             "  j/k move · enter sends   d dismiss"
         );
     }

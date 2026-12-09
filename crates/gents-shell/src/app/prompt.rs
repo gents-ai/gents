@@ -92,7 +92,8 @@ fn subagent_dismiss(prompt: &Prompt, set: KeySet, layer: bool) -> &'static str {
 }
 
 /// `key_row`, then the Mailbox view's own keys: opening the item's session where it `opens`, and
-/// in the docked view stepping to the next or previous item where there are `more`.
+/// in the docked view stepping to the next or previous item where there are `more`. Regular and
+/// emacs type the letters of an answer in words, so its view takes no `d` or `o`.
 pub(super) fn item_key_row(
     prompt: &Prompt,
     set: KeySet,
@@ -100,11 +101,13 @@ pub(super) fn item_key_row(
     opens: bool,
     more: bool,
 ) -> String {
+    let letters = layer || set == KeySet::Vim || !takes_words(prompt);
+    let dismiss = if letters { "d" } else { "" };
     let mut row = match pickable(prompt) {
-        true => pick_key_row(prompt, set, layer),
-        false => key_row(prompt, set, layer, set == KeySet::Vim && !layer, "d"),
+        true => pick_key_row(prompt, set, layer, dismiss),
+        false => key_row(prompt, set, layer, set == KeySet::Vim && !layer, dismiss),
     };
-    if opens {
+    if opens && letters {
         row.push_str("   o open session");
     }
     if more && !layer {
@@ -165,6 +168,21 @@ pub(super) fn wrapped(rows: Vec<(String, Tone)>, width: u16) -> Vec<(String, Ton
 /// Whether the box's text answers `prompt`.
 pub(super) fn typed(prompt: &Prompt) -> bool {
     matches!(prompt.answer, Answer::Reply | Answer::Choose { .. })
+}
+
+/// Whether `prompt` is answered in words: a reply, or a question with no options, or one that
+/// takes its own words or a skip.
+fn takes_words(prompt: &Prompt) -> bool {
+    match &prompt.answer {
+        Answer::Reply => true,
+        Answer::Choose {
+            options,
+            free_text,
+            skip,
+            ..
+        } => options.is_empty() || *free_text || *skip,
+        Answer::Ack | Answer::Document { .. } => false,
+    }
 }
 
 impl App {
@@ -334,22 +352,29 @@ impl App {
         picks || self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
-    /// `enter` accepts on a panel, in vim's normal mode, and elsewhere from an empty box.
+    /// `enter` accepts on a panel and the shown item, in vim's normal mode, and elsewhere from an
+    /// empty box.
     pub(super) fn enter_accepts(&self) -> bool {
         self.shown_prompt().is_some()
             && match (self.keymap.set(), self.ctx()) {
                 (_, KeyCtx::Panel) => true,
                 (KeySet::Vim, ctx) => ctx == KeyCtx::Normal,
-                (_, ctx) => ctx == KeyCtx::Input && self.tabs[self.active].input.is_empty(),
+                (_, ctx) => {
+                    self.item_has_keys()
+                        || (ctx == KeyCtx::Input && self.tabs[self.active].input.is_empty())
+                }
             }
     }
 
     /// Whether a panel has the keys: the focused prompt in the conversation, the right pane's
     /// shown item, or its subagent's question that takes no typed text, which typing would
-    /// otherwise answer.
+    /// otherwise answer. Regular and emacs type an item's answer in words, letters and all.
     pub(crate) fn panel_has_keys(&self) -> bool {
         let untyped = self.subagent_has_keys() && self.shown_prompt().is_some_and(|p| !typed(p));
-        self.layers.is_empty() && (self.focus == Pane::Panel || self.item_has_keys() || untyped)
+        let vim = self.keymap.set() == KeySet::Vim;
+        let item = (self.shown_entry().filter(|_| self.item_has_keys()))
+            .is_some_and(|entry| vim || !takes_words(&entry.prompt));
+        self.layers.is_empty() && (self.focus == Pane::Panel || item || untyped)
     }
 
     /// The prompt an answer goes to: the mailbox item the keys answer, else the first prompt

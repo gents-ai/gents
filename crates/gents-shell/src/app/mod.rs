@@ -1036,6 +1036,10 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
+            Action::Insert(c @ ('[' | ']')) if self.item_has_keys() => self.step_item(c == ']'),
+            Action::Insert('o') | Action::OpenSession if self.listed_entry().is_some() => {
+                self.open_item_session();
+            }
             Action::Insert(_) if self.item_takes_text() => {
                 self.start_answer();
                 self.edit(action);
@@ -1336,7 +1340,9 @@ impl App {
     }
 
     fn back(&mut self) {
-        if let Some(top) = self.layers.last() {
+        if self.esc_stops() {
+            self.stop();
+        } else if let Some(top) = self.layers.last() {
             if top.kind == LayerKind::Sidebar && self.diff.is_some() {
                 self.diff = None;
             } else {
@@ -1354,6 +1360,8 @@ impl App {
             self.close_subagent();
         } else if self.focus == Pane::Sidebar && self.view == View::Mailbox {
             self.back_to_mailbox();
+        } else if self.listed_entry().is_some() {
+            self.focus_pane(Pane::Agent);
         } else if self.focus == Pane::Agent && self.note_held() {
             self.focus_pane(Pane::Sidebar);
         } else if self.keymap.set() == KeySet::Vim && self.mode == Mode::Input {
@@ -1361,10 +1369,26 @@ impl App {
             if self.focus == Pane::Agent {
                 self.tabs[self.active].answering = None;
             }
-        } else if self.focus == Pane::Agent && self.tabs[self.active].answering.take().is_some() {
-        } else {
-            self.stop();
+        } else if self.focus == Pane::Agent {
+            self.tabs[self.active].answering = None;
         }
+    }
+
+    /// Whether esc stops the running turn: nothing is open that `back` undoes first.
+    pub(crate) fn esc_stops(&self) -> bool {
+        let tab = &self.tabs[self.active];
+        let sidebar = self.diff.is_some() || self.subagent.is_some() || self.view == View::Mailbox;
+        let agent = self.note_held() || tab.answering.is_some();
+        let open = !self.layers.is_empty()
+            || self.slash.is_some()
+            || tab.running_sel.is_some()
+            || self.focus == Pane::Panel
+            || self.search.is_some()
+            || (self.focus == Pane::Sidebar && sidebar)
+            || self.listed_entry().is_some()
+            || (self.focus == Pane::Agent && agent)
+            || (self.keymap.set() == KeySet::Vim && self.mode == Mode::Input);
+        !open && self.turn_runs()
     }
 
     /// The right pane goes back to how it was before the subagent opened, and the conversation
@@ -1668,6 +1692,7 @@ impl App {
         } else {
             Mode::Normal
         };
+        self.follow_panel(false);
         self.keep_file_selected(None);
         for view in [View::Workflows, View::Agents] {
             let rows = self.view_rows(view);
