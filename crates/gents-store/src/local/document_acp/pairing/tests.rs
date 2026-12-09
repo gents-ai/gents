@@ -99,6 +99,12 @@ impl Paired {
     /// Create the home on its active device, pair a second device with it
     /// and run both, the backup caught up with the block that listed it.
     pub(in crate::local::document_acp) async fn start() -> anyhow::Result<Self> {
+        Self::start_with_bulletin(false).await
+    }
+
+    pub(in crate::local::document_acp) async fn start_with_bulletin(
+        sealed_bulletin: bool,
+    ) -> anyhow::Result<Self> {
         let directory = tempfile::tempdir()?;
         let (account, _) = account_key(directory.path(), "account.key").await?;
         let active_home = DeviceHome::new(
@@ -108,7 +114,9 @@ impl Paired {
             node_identity(directory.path(), "active.key").await?,
         )
         .await?;
-        active_home.create_active(&account).await?;
+        active_home
+            .create_active_with_bulletin(&account, sealed_bulletin)
+            .await?;
         let (active, url) = active_home.serve().await?;
         let owner = account_access(&url, &account, &active)?;
         let backup_home = DeviceHome::new(

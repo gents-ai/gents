@@ -135,13 +135,14 @@ impl HomeDesk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local::document_acp::embedded_vera;
     use crate::local::document_acp::pairing::tests::{Paired, POLICY};
     use crate::test_support::found_on_node;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
     ) -> anyhow::Result<()> {
-        let paired = Paired::start().await?;
+        let paired = Paired::start_with_bulletin(true).await?;
         let account = paired.account()?;
         let backup = HomeDesk::open(&paired.backup_home.data, &paired.backup_home.key)?
             .expect("paired backup has a home desk");
@@ -218,6 +219,7 @@ mod tests {
         for (node, active) in [(&paired.active, false), (&paired.backup, true)] {
             let hosted = node.embedded_vera().expect("shared home runs Vera");
             assert_eq!(hosted.is_active().await, active);
+            assert!(embedded_vera::sealed_bulletin(hosted.record())?);
             let installed = hosted
                 .term_certificate()
                 .await?
