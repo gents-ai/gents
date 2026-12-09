@@ -59,7 +59,7 @@ pub async fn serve(
     home: &Home,
     document_acp: DocumentAcp,
 ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
-    serve_with(home, document_acp, None, None).await
+    serve_with(home, document_acp, None, None, None).await
 }
 
 /// Serve `home` over HTTP behind its edge with the owner-staged route, as the
@@ -68,7 +68,14 @@ pub async fn serve_with_owner_staged(
     home: &Home,
     document_acp: DocumentAcp,
 ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
-    serve_with(home, document_acp, Some(OwnerStagedRoute::new()), None).await
+    serve_with(
+        home,
+        document_acp,
+        Some(OwnerStagedRoute::new()),
+        None,
+        None,
+    )
+    .await
 }
 
 async fn serve_with(
@@ -76,6 +83,7 @@ async fn serve_with(
     document_acp: DocumentAcp,
     owner_staged: Option<OwnerStagedRoute>,
     transport_account: Option<&identity::Did>,
+    owing: Option<Arc<std::sync::atomic::AtomicBool>>,
 ) -> anyhow::Result<(Arc<defra_node::Node>, String)> {
     let (listener, address) = tokio::task::spawn_blocking(|| -> std::io::Result<_> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
@@ -101,8 +109,12 @@ async fn serve_with(
     let p2p = transport_account.map(|_| {
         gents_p2p::test_support::transport::test_p2p_config(&Default::default(), &home.data)
     });
-    let (node, _admission) = ProtectedBackendStore::open(&home.data, &home.key, &home.lock)
-        .await?
+    let store = ProtectedBackendStore::open(&home.data, &home.key, &home.lock).await?;
+    let store = match owing {
+        Some(owing) => store.owing_requests(owing),
+        None => store,
+    };
+    let (node, _admission) = store
         .preflight_with_account(&home.key, &home.node, document_acp, transport_account)
         .await?
         .start_node_with_projection(

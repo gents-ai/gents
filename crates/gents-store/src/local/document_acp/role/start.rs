@@ -69,7 +69,12 @@ pub(crate) async fn settle_refused(
     let Some((recorded, pending)) = parts(&deployment) else {
         return Ok(false);
     };
-    let (start, holder) = outcome(error);
+    let (mut start, mut holder) = outcome(error);
+    if start == Start::Other && recorded == super::Part::Active && pending == super::Pending::None {
+        if let Some(later) = learned_holder(data, key, node).await {
+            (start, holder) = (Start::Superseded, Some(later));
+        }
+    }
     let next = settle(recorded, pending, start);
     tracing::info!(
         ?recorded,
@@ -109,6 +114,17 @@ pub(crate) async fn settle_refused(
 
 /// Undo the handover the stopped node of the home at `data` announced.
 async fn resume_stopped(data: &Path, key: &StoreKey, node: &Arc<dyn NodeIdentity>) -> Result<()> {
+    resumed(data, key, node)
+        .await?
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+}
+
+/// `HostedNode::resume_stopped` on the stopped node of the home at `data`.
+async fn resumed(
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Result<std::result::Result<(), vera_embedded::Error>> {
     let data = data.to_path_buf();
     let key = key.duplicate();
     let node = node.clone();
@@ -123,11 +139,38 @@ async fn resume_stopped(data: &Path, key: &StoreKey, node: &Arc<dyn NodeIdentity
             start_deadline: config.start_deadline,
             stop_deadline: config.stop_deadline,
         };
-        HostedNode::resume_stopped(&config)
-            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+        Ok(HostedNode::resume_stopped(&config))
     })
     .await
     .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?
+}
+
+/// The transport key of the device that holds a later term, when the node
+/// of the home at `data` learned of it during a start that then failed for
+/// another reason: a device that starts active after another took the home
+/// asks the others, stores their certificate and proposes nothing, so its
+/// first verified block never comes.
+///
+/// External premise: vera.rs stores a later term's certificate as soon as it
+/// learns it, and `resume_stopped` refuses with `TermRefusal::Superseded`
+/// when the stored certificate names another device. On a device recorded
+/// active with no switch pending it announced no handover and did not last
+/// run as a backup, or its start would have been refused for that, so the
+/// call changes nothing else.
+async fn learned_holder(
+    data: &Path,
+    key: &StoreKey,
+    node: &Arc<dyn NodeIdentity>,
+) -> Option<String> {
+    let Ok(Err(error)) = resumed(data, key, node).await else {
+        return None;
+    };
+    match error.term_refusal() {
+        Some(TermRefusal::Superseded(certificate)) => {
+            Some(hex::encode(certificate.change.holder.as_slice()))
+        }
+        _ => None,
+    }
 }
 
 /// Once the node of the shared home at `data` started: record the part of

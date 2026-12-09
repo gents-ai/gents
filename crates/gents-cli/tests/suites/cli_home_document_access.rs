@@ -987,5 +987,143 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     )
     .await?;
     prompted(active_root.path(), "write after verified account recovery")?;
-    stop(serve_a_backup).await
+    let recovered_term = receipt["term"].as_u64().context("recovery receipt term")?;
+
+    // Stop the recovered device as its service manager does. The device the
+    // account recovered from is down, so nobody takes the home and it stays.
+    stop(serve_a_backup).await?;
+    let (part, _) = recorded_part(&active_data)?;
+    anyhow::ensure!(
+        part == "active",
+        "the recovered device left the home while no other device ran: {part}"
+    );
+
+    // Restart both, the recovered device first: it validates in the term the
+    // account certified.
+    let (serve_a3, port_a3, ready_a3) = spawn_server_with_ready_json_recovering(
+        active_root.path(),
+        allocate_port()?,
+        &p2p_args_a,
+        &[],
+    )
+    .context("restarting the recovered device")?;
+    anyhow::ensure!(
+        ready_a3["readiness_status"] != "backup",
+        "the recovered device did not start active again: {ready_a3}"
+    );
+    let graphql_a3 = graphql_url(port_a3);
+    crate::support::waits::wait_for_runtime_state_active_agent(
+        active_root.path(),
+        &graphql_a3,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    anyhow::ensure!(
+        held_term(&active_data)? == (recovered_term, active_transport_key.clone()),
+        "the recovered device does not hold the recovery term"
+    );
+
+    // The device killed while active still records itself active in the
+    // earlier term. It must not validate against the later one: it comes
+    // back as the recovered device's backup.
+    let (serve_b2, port_b2, ready_b2) = spawn_server_with_ready_json_recovering(
+        backup_root.path(),
+        allocate_port()?,
+        &p2p_args_b,
+        &[],
+    )
+    .context("restarting the device killed while active")?;
+    let graphql_b2 = graphql_url(port_b2);
+    anyhow::ensure!(
+        ["backup", "holding"].contains(&ready_b2["readiness_status"].as_str().unwrap_or_default()),
+        "the device killed while active did not come back without its agent: {ready_b2}"
+    );
+    let (part, holder) = crate::support::waits::wait_for_file_matching(
+        &backup_data,
+        gents_store::test_support::STALL_CEILING,
+        || recorded_part(&backup_data),
+        |(part, holder)| {
+            part == "backup" && holder.as_deref() == Some(active_transport_key.as_str())
+        },
+    )
+    .await
+    .context("the device killed while active does not follow the recovered device")?;
+    anyhow::ensure!(part == "backup" && holder.is_some());
+    wait_for_runtime_state_graphql(
+        backup_root.path(),
+        &graphql_b2,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    anyhow::ensure!(
+        held_term(&backup_data)? == (recovered_term, active_transport_key.clone()),
+        "the device killed while active does not hold the recovery term"
+    );
+
+    let before = sessions(active_root.path(), Some(&graphql_a3))?;
+    prompted(active_root.path(), "write after both devices restarted")?;
+    let after = sessions(active_root.path(), Some(&graphql_a3))?;
+    anyhow::ensure!(
+        after.iter().map(|(_, requests)| requests).sum::<u64>()
+            > before.iter().map(|(_, requests)| requests).sum::<u64>(),
+        "the write after both restarts was not kept: {before:?} then {after:?}"
+    );
+    kept(&before, &after, "after both devices restarted")?;
+
+    // A hand-over completes only once the successor holds the final block, so
+    // the restarted backup taking the home shows it holds the write.
+    stop(serve_a3).await?;
+    let (part, _) = recorded_part(&active_data)?;
+    anyhow::ensure!(
+        part == "backup",
+        "the recovered device did not hand the home to the restarted backup: {part}"
+    );
+    let (part, _) = recorded_part(&backup_data)?;
+    anyhow::ensure!(
+        part == "active",
+        "the restarted backup did not take the home with the write: {part}"
+    );
+    let mut serve_b2 = serve_b2;
+    if let Some(status) = serve_b2.child.try_wait()? {
+        let (stdout_text, stderr_text) = serve_b2.captured_output()?;
+        anyhow::bail!(
+            "the restarted backup exited after taking the home ({status}):\nstdout:\n{stdout_text}\nstderr:\n{stderr_text}"
+        );
+    }
+    stop(serve_b2).await
+}
+
+/// The part the shared home at `data` records for this device, and the
+/// transport key of the device it records as active.
+#[cfg(feature = "vera")]
+fn recorded_part(data: &Path) -> Result<(String, Option<String>)> {
+    let record: Value =
+        serde_json::from_slice(&fs::read(data.join(".gents-embedded-vera-deployment"))?)?;
+    let part = record["connection"]["device"]["part"]
+        .as_str()
+        .with_context(|| format!("the home records no part: {record}"))?
+        .to_owned();
+    let holder = record["devices"]
+        .as_array()
+        .and_then(|devices| devices.iter().find(|device| device["part"] == "active"))
+        .and_then(|device| device["key"].as_str())
+        .map(str::to_owned);
+    Ok((part, holder))
+}
+
+/// The term of the newest certificate the node of the home at `data` holds,
+/// and the transport key of the device it names.
+#[cfg(feature = "vera")]
+fn held_term(data: &Path) -> Result<(u64, String)> {
+    let path = data.join("vera").join("node").join("term.json");
+    let record: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let change = &record["certificate"]["change"];
+    let term = change["term"]
+        .as_u64()
+        .with_context(|| format!("{} holds no certificate: {record}", path.display()))?;
+    let holder = change["holder"]
+        .as_str()
+        .map(|holder| holder.trim_start_matches("0x").to_owned())
+        .with_context(|| format!("{} names no holder: {record}", path.display()))?;
+    Ok((term, holder))
 }

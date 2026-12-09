@@ -759,15 +759,19 @@ fn publication_with_admission(provider: DocumentAcp, admitted: bool) -> Publicat
 
 /// Recheck the configured account's membership at a certified revision before publishing.
 pub async fn node_publication(node: &defra_node::Node) -> Result<Publication> {
-    let Some(group) = crate::node_extension::attached::<
-        crate::config_client::transport_replica::TransportReplica,
-    >(node) else {
+    let gate = crate::node_extension::attached::<
+        crate::config_client::transport_replica::TransportGate,
+    >(node);
+    let Some(group) = gate.as_deref().and_then(|gate| gate.admitted()) else {
         return Ok(publication(provider_of(node)));
     };
-    let admitted = group
-        .check_receiver(node)
-        .await
-        .map_err(DocumentAcpError::TransportMembership)?;
+    let admitted = match group.check_receiver(node).await {
+        Ok(admitted) => admitted,
+        // The membership of a backup that owes requests cannot be read: it
+        // publishes nothing until they are confirmed or it is active again.
+        Err(_) if super::postponed_device_group::owes(node).await => false,
+        Err(error) => return Err(DocumentAcpError::TransportMembership(error)),
+    };
     Ok(publication_with_admission(provider_of(node), admitted))
 }
 
@@ -842,10 +846,10 @@ pub fn access_wakes(provider: DocumentAcp) -> bool {
 
 /// [`periodic`] for `node`, whose provider is fixed while it runs.
 pub fn node_periodic(node: &defra_node::Node, publication: Periodic) -> PeriodicLoop {
-    if crate::node_extension::attached::<crate::config_client::transport_replica::TransportReplica>(
+    if crate::node_extension::attached::<crate::config_client::transport_replica::TransportGate>(
         node,
     )
-    .is_some()
+    .is_some_and(|gate| gate.admitted().is_some())
     {
         PeriodicLoop::Beats
     } else {

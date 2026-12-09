@@ -12,8 +12,10 @@ use tokio::io::AsyncWriteExt;
 use super::{
     document_acp::{self, DocumentAcp, DocumentAcpError},
     home::StoreLock,
+    postponed_device_group::{self, Owing, PostponedDeviceGroup},
     store_key::StoreKey,
 };
+use crate::config_client::transport_replica::TransportGate;
 use crate::identity::NodeIdentity;
 
 /// This build's lineage marker (Lean `BackendPreflight.markerPrefix`):
@@ -583,7 +585,7 @@ impl<'a> FreshBackendStore<'a> {
                 ..
             } = connection
             {
-                require_device_group(&node, &did, &anchor.account).await?;
+                postponed_device_group::admit(&node, &did, &anchor.account, false).await?;
             }
             if !matches!(connection, document_acp::VeraConnection::Solo) {
                 crate::schema::catalog::ensure_admission_schema(&node)
@@ -815,6 +817,7 @@ pub struct ProtectedBackendStore<'a> {
     data: PathBuf,
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
+    owing: Owing,
 }
 
 impl<'a> ProtectedBackendStore<'a> {
@@ -837,12 +840,22 @@ impl<'a> ProtectedBackendStore<'a> {
             data,
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
+            owing: Owing::default(),
         })
     }
 
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    /// State whether the node is a backup that owes requests instead of
+    /// asking the node.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    #[must_use]
+    pub fn owing_requests(mut self, owing: Arc<std::sync::atomic::AtomicBool>) -> Self {
+        self.owing = Owing::stated(owing);
         self
     }
 
@@ -858,7 +871,9 @@ impl<'a> ProtectedBackendStore<'a> {
     }
 
     /// Use the expected account's certified group when configuring a Vera
-    /// receiver. Complete the lookup before opening any network listener.
+    /// receiver. Complete the lookup before opening any network listener,
+    /// unless the node is a backup that owes requests: its lookup is
+    /// postponed, and the node starts with everything the group gates closed.
     pub async fn preflight_with_account(
         self,
         key: &StoreKey,
@@ -890,20 +905,23 @@ impl<'a> ProtectedBackendStore<'a> {
                 validate_binding(&node).await?;
                 match account {
                     None => Ok(None),
+                    Some(_) if self.owing.owes(&node).await => Ok(Some(TransportGate::default())),
                     Some(account) => {
-                        let group = require_device_group(&node, &did, account).await?;
-                        if shared_account.is_some() {
-                            crate::schema::catalog::verify_installed_transport(&node)
-                                .await
-                                .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+                        let shared = shared_account.is_some();
+                        match postponed_device_group::admit(&node, &did, account, shared).await {
+                            Ok(group) => Ok(Some(TransportGate::open(group))),
+                            // Demoted while the lookup ran.
+                            Err(_) if self.owing.owes(&node).await => {
+                                Ok(Some(TransportGate::default()))
+                            }
+                            Err(error) => Err(error),
                         }
-                        Ok(Some(group))
                     }
                 }
             }
             .await;
             let closed = close_temporary_node(node, &self.data).await;
-            let transport_replica = checked.map_err(|error| match error {
+            let transport = checked.map_err(|error| match error {
                 BackendProtectionError::InvalidBinding => BackendProtectionError::Incompatible(
                     gents_protocol::operations::install_repair::IncompatibleStore {
                         kind: gents_protocol::operations::install_repair::IncompatibleStoreKind::OtherVersionSchema,
@@ -916,9 +934,25 @@ impl<'a> ProtectedBackendStore<'a> {
             if !stamped {
                 super::store_compat::record_compatible(&self.data, ids)?;
             }
+            let postponed = match (&transport, account) {
+                (Some(gate), Some(account)) if gate.admitted().is_none() => {
+                    tracing::info!(
+                        "this backup owes requests; its device group check waits for them"
+                    );
+                    Some(Arc::new(PostponedDeviceGroup {
+                        gate: gate.clone(),
+                        device: did.clone(),
+                        account: account.clone(),
+                        shared: shared_account.is_some(),
+                        owing: self.owing.clone(),
+                    }))
+                }
+                _ => None,
+            };
             Ok::<_, BackendProtectionError>(PreflightProtectedBackendStore {
                 store: self,
-                transport_replica,
+                transport,
+                postponed,
                 node_did: did,
                 document_acp,
                 memory: crate::local::storage_backend::StoreMemory::SERVER,
@@ -994,7 +1028,8 @@ impl ProtectedBackendStore<'_> {
 
 pub struct PreflightProtectedBackendStore<'a> {
     store: ProtectedBackendStore<'a>,
-    transport_replica: Option<crate::config_client::transport_replica::TransportReplica>,
+    transport: Option<TransportGate>,
+    postponed: Option<Arc<PostponedDeviceGroup>>,
     node_did: String,
     document_acp: DocumentAcp,
     memory: crate::local::storage_backend::StoreMemory,
@@ -1047,8 +1082,11 @@ impl PreflightProtectedBackendStore<'_> {
             return Err(BackendProtectionError::WrongNode);
         }
         let mut extensions = composition.clone();
-        if let Some(group) = &self.transport_replica {
-            extensions.attach(Arc::new(group.clone()))?;
+        if let Some(gate) = &self.transport {
+            extensions.attach(Arc::new(gate.clone()))?;
+        }
+        if let Some(postponed) = &self.postponed {
+            extensions.attach(postponed.clone())?;
         }
         let data = self.store.data.clone();
         let started = self
@@ -1073,9 +1111,7 @@ impl PreflightProtectedBackendStore<'_> {
             runtime.clone(),
             policy,
             plugins,
-            self.transport_replica
-                .as_ref()
-                .map(|replica| replica.reader_manager()),
+            self.transport.clone(),
             document_acp::recorded_policy_ids(&self.store.data)?,
         )
         .map_err(|error| BackendProtectionError::Schema(error.into()))?;
@@ -1091,8 +1127,8 @@ impl PreflightProtectedBackendStore<'_> {
             document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)
                 .await?;
         let builder = configure(builder);
-        let builder = match self.transport_replica {
-            Some(replica) => builder.with_replica_registration(replica.registration()),
+        let builder = match &self.transport {
+            Some(gate) => builder.with_replica_registration(gate.registration()),
             None => builder,
         };
         let node = build_configured(builder, &self.store.data, self.document_acp).await?;
@@ -1123,18 +1159,6 @@ impl BackendAdmission {
         }
         validate_binding(node).await
     }
-}
-
-async fn require_device_group(
-    node: &Arc<defra_node::Node>,
-    device: &str,
-    account: &identity::Did,
-) -> Result<crate::config_client::transport_replica::TransportReplica> {
-    let actor = identity::Did::new(device).map_err(|_| BackendProtectionError::WrongNode)?;
-    crate::config_client::ConfigAccess::local_as(node.clone(), actor)
-        .transport_replica(account)
-        .await?
-        .ok_or_else(|| BackendProtectionError::DeviceNotAdmitted(account.clone()))
 }
 
 /// The owner grants the Node `Identity.GrantSets.nodeRuntimePermissions` once,
