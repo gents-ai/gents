@@ -84,7 +84,7 @@ async fn serve_claiming(
             &home.key,
             home.node.clone(),
             {
-                let http = defra_node::HttpConfig::with_listener(listener)?.with_router_transform(
+                let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
                     Arc::new({
                         let edge = HttpEdge::new(DocumentAcp::Vera, home.node.did());
                         move |router: axum::Router| {
@@ -111,9 +111,16 @@ async fn serve_claiming(
                                 ),
                             ))
                         }
-                    }),
-                );
-                move |builder: defra_node::NodeBuilder| builder.with_http(http)
+                    });
+                move |builder: defra_node::NodeBuilder| {
+                    let cloned = listener
+                        .try_clone()
+                        .expect("cloning bound loopback listener");
+                    let http = defra_node::HttpConfig::with_listener(cloned)
+                        .expect("building HTTP config from bound listener")
+                        .with_router_transform(router_transform.clone());
+                    builder.with_http(http)
+                }
             },
             Arc::new(crate::surface::ToolCeiling::meta_only()),
             Vec::new(),

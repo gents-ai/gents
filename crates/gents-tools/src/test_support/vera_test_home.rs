@@ -91,12 +91,9 @@ async fn serve_with(
         Ok((listener, address))
     })
     .await??;
-    let mut http = defra_node::HttpConfig::with_listener(listener)?;
-    if let Some(route) = &owner_staged {
-        http = http.with_authenticated_routes(route.router());
-    }
+    let auth_router = owner_staged.as_ref().map(|route| route.router());
     let fence_route = owner_staged.clone();
-    let http = http.with_router_transform(Arc::new({
+    let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> = Arc::new({
         let edge = HttpEdge::new(document_acp, home.node.did());
         move |router| {
             let router = match &fence_route {
@@ -105,7 +102,7 @@ async fn serve_with(
             };
             edge.wrap(router)
         }
-    }));
+    });
     let p2p = transport_account.map(|_| {
         gents_p2p::test_support::transport::test_p2p_config(&Default::default(), &home.data)
     });
@@ -121,8 +118,17 @@ async fn serve_with(
             &home.key,
             home.node.clone(),
             move |builder: defra_node::NodeBuilder| {
+                let cloned = listener
+                    .try_clone()
+                    .expect("cloning bound loopback listener");
+                let mut http = defra_node::HttpConfig::with_listener(cloned)
+                    .expect("building HTTP config from bound listener");
+                if let Some(router) = &auth_router {
+                    http = http.with_authenticated_routes(router.clone());
+                }
+                let http = http.with_router_transform(router_transform.clone());
                 let builder = builder.with_http(http);
-                match p2p {
+                match p2p.clone() {
                     Some(config) => builder.with_pinc(config),
                     None => builder,
                 }

@@ -340,12 +340,10 @@ async fn start(
         authenticated = authenticated.merge(routes(served.clone()));
     }
     let fence_route = owner_staged.clone();
-    let http = defra_node::HttpConfig::with_listener(listener.into_std()?)?
-        .with_extra_routes(status_route(served.clone()))
-        .with_authenticated_routes(authenticated)
-        .with_router_transform(Arc::new(move |router| {
-            fence_route.wrap_relationship_fence(router)
-        }));
+    let std_listener = listener.into_std()?;
+    let status = status_route(served.clone());
+    let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+        Arc::new(move |router| fence_route.wrap_relationship_fence(router));
     let configure = serving.configure.clone();
     let path = path.to_owned();
     let (node, admission) = protected
@@ -353,6 +351,14 @@ async fn start(
             key,
             identity.clone(),
             move |builder| {
+                let cloned = std_listener
+                    .try_clone()
+                    .expect("cloning bound loopback listener");
+                let http = defra_node::HttpConfig::with_listener(cloned)
+                    .expect("building HTTP config from bound listener")
+                    .with_extra_routes(status.clone())
+                    .with_authenticated_routes(authenticated.clone())
+                    .with_router_transform(router_transform.clone());
                 let builder = builder.with_http(http);
                 match &configure {
                     Some(configure) => configure(&path, builder),
