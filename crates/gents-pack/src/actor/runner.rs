@@ -16,11 +16,12 @@ use gents_store::local::pack_kv::{PackKvError, PackKvStore, PackKvWriteOp};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
+use super::rpc::{InboundActorCall, PackActorCallRouter, MAX_ACTOR_CALL_PAYLOAD_BYTES};
 use super::stream::{
     encode_frame, send_encoded_frame, PackStreamRouter, VerifiedPackFrame,
     PACK_STREAM_BULK_PROTOCOL, PACK_STREAM_PROTOCOL,
@@ -41,6 +42,7 @@ const MAX_PEER_SENDERS: usize = 256;
 const PEER_OUTBOX_MAX_BYTES: usize = 16 * 1024 * 1024;
 const P2P_SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const PEER_SENDER_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_PENDING_ACTOR_CALLS: usize = 128;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ActorError {
@@ -92,6 +94,19 @@ enum ActorRequest {
         #[serde(default)]
         fields: Map<String, Value>,
     },
+    CallReply {
+        call_id: String,
+        #[serde(default = "default_true")]
+        ok: bool,
+        #[serde(default)]
+        payload_b64: Option<String>,
+        #[serde(default)]
+        error: Option<String>,
+    },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +152,11 @@ enum ActorEvent {
     CollectionChanged {
         collection: String,
     },
+    Call {
+        call_id: String,
+        caller_did: String,
+        payload_b64: String,
+    },
     Shutdown,
 }
 
@@ -156,6 +176,8 @@ struct ActorContext {
     kv: Option<PackKvStore>,
     stream_rx: Option<mpsc::Receiver<VerifiedPackFrame>>,
     collection_rx: Option<mpsc::Receiver<String>>,
+    call_rx: Option<mpsc::Receiver<InboundActorCall>>,
+    pending_calls: RapidHashMap<String, oneshot::Sender<Result<Vec<u8>, String>>>,
     peer_senders: RapidHashMap<(String, bool), mpsc::Sender<OutboundPeerFrame>>,
     peer_sender_tasks: JoinSet<()>,
     peer_outbox_bytes: Arc<Semaphore>,
@@ -278,6 +300,12 @@ impl ActorContext {
                 self.handle_doc_mutate(action, &collection, doc_id.as_deref(), &fields)
                     .await
             }
+            ActorRequest::CallReply {
+                call_id,
+                ok,
+                payload_b64,
+                error,
+            } => self.handle_call_reply(&call_id, ok, payload_b64.as_deref(), error),
         }
     }
 
@@ -307,6 +335,9 @@ impl ActorContext {
         let sleep = tokio::time::sleep(Duration::from_millis(wait_ms));
         tokio::pin!(sleep);
 
+        self.pending_calls.retain(|_, tx| !tx.is_closed());
+        let accept_calls_now = self.pending_calls.len() < MAX_PENDING_ACTOR_CALLS;
+
         let event = tokio::select! {
             () = self.cancel.cancelled() => {
                 self.stop.stopped.store(true, Ordering::Release);
@@ -329,9 +360,57 @@ impl ActorContext {
                     None => std::future::pending().await,
                 }
             } => ActorEvent::CollectionChanged { collection },
+            inbound = recv_live_actor_call(&mut self.call_rx), if accept_calls_now => {
+                let call_id = inbound.call_id;
+                self.pending_calls.insert(call_id.clone(), inbound.reply);
+                ActorEvent::Call {
+                    call_id,
+                    caller_did: inbound.caller_did,
+                    payload_b64: B64.encode(&inbound.payload),
+                }
+            }
             () = &mut sleep => ActorEvent::Tick { now_ms: now_ms() },
         };
         ok_json(json!({ "ok": true, "event": event }))
+    }
+
+    fn handle_call_reply(
+        &mut self,
+        call_id: &str,
+        ok: bool,
+        payload_b64: Option<&str>,
+        error: Option<String>,
+    ) -> Vec<u8> {
+        let Some(reply_tx) = self.pending_calls.remove(call_id) else {
+            return err_json(format!("unknown or already replied call_id `{call_id}`"));
+        };
+        if ok {
+            let payload = match payload_b64 {
+                Some(b64) => match decode_b64(b64, "payload_b64") {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        let _ = reply_tx.send(Err(e.clone()));
+                        return err_json(e);
+                    }
+                },
+                None => Vec::new(),
+            };
+            if payload.len() > MAX_ACTOR_CALL_PAYLOAD_BYTES {
+                let msg = format!(
+                    "actor call reply exceeds max size ({} bytes > {} bytes)",
+                    payload.len(),
+                    MAX_ACTOR_CALL_PAYLOAD_BYTES
+                );
+                let _ = reply_tx.send(Err(msg.clone()));
+                return err_json(msg);
+            }
+            let _ = reply_tx.send(Ok(payload));
+        } else {
+            let _ = reply_tx.send(Err(
+                error.unwrap_or_else(|| "actor rejected call".to_owned())
+            ));
+        }
+        ok_json(json!({ "ok": true }))
     }
 
     async fn handle_kv_get(&self, key_b64: &str) -> Vec<u8> {
@@ -746,6 +825,7 @@ fn spawn_collection_bridge(
 pub async fn run_actor(
     node: Arc<defra_node::Node>,
     router: Option<Arc<PackStreamRouter>>,
+    call_router: Option<Arc<PackActorCallRouter>>,
     record: InstalledPlugin,
     afb_bytes: Vec<u8>,
     cancel: CancellationToken,
@@ -783,6 +863,18 @@ pub async fn run_actor(
     };
     let collection_rx =
         spawn_collection_bridge(&node, &actor.watch_collections, cancel.child_token());
+    let (call_rx, call_guard) = if actor.accept_calls {
+        match call_router.as_ref() {
+            Some(call_router) => {
+                let (rx, guard) =
+                    call_router.register(pack_id.clone(), record.owner_pack_coordinate.clone());
+                (Some(rx), Some(guard))
+            }
+            None => (None, None),
+        }
+    } else {
+        (None, None)
+    };
 
     let access = match node.node_identity_did() {
         Some(raw) => Some(ConfigAccess::local_as(
@@ -845,6 +937,8 @@ pub async fn run_actor(
         kv,
         stream_rx,
         collection_rx,
+        call_rx,
+        pending_calls: RapidHashMap::new(),
         peer_senders: RapidHashMap::new(),
         peer_sender_tasks: JoinSet::new(),
         peer_outbox_bytes: Arc::new(Semaphore::new(PEER_OUTBOX_MAX_BYTES)),
@@ -866,6 +960,9 @@ pub async fn run_actor(
         }
     }
     drop(calls_rx);
+    drop(call_guard);
+    ctx.call_rx = None;
+    ctx.pending_calls.clear();
     ctx.peer_senders.clear();
     if cancel.is_cancelled() {
         while ctx.peer_sender_tasks.join_next().await.is_some() {}
@@ -904,4 +1001,82 @@ pub async fn run_actor(
         }
     }
     Ok(())
+}
+
+async fn recv_live_actor_call(
+    call_rx: &mut Option<mpsc::Receiver<InboundActorCall>>,
+) -> InboundActorCall {
+    let Some(rx) = call_rx.as_mut() else {
+        return std::future::pending().await;
+    };
+    while let Some(inbound) = rx.recv().await {
+        if !inbound.reply.is_closed() {
+            return inbound;
+        }
+    }
+    *call_rx = None;
+    std::future::pending().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::rpc::{ActorCallError, SiblingActorCall};
+    use super::*;
+    use gents_store::test_support::STALL_CEILING;
+
+    #[tokio::test]
+    async fn timed_out_router_calls_are_skipped_before_reaching_guest() {
+        let router = PackActorCallRouter::new();
+        let (rx, _guard) = router.register("gents/echo_actor".into(), Some("gents/raft".into()));
+        let mut call_rx = Some(rx);
+
+        // Two callers time out while their calls are queued in the router inbox.
+        for payload in [b"stale-1".as_slice(), b"stale-2".as_slice()] {
+            let timed_out = router
+                .call(SiblingActorCall {
+                    target_name: "echo_actor",
+                    target_coordinate: "gents/echo_actor",
+                    caller_allowed_targets: &["echo_actor".to_owned()],
+                    caller_owner_pack: Some("gents/raft"),
+                    caller_did: "did:key:caller",
+                    payload: payload.to_vec(),
+                    timeout: Duration::ZERO,
+                })
+                .await;
+            assert!(matches!(timed_out, Err(ActorCallError::Timeout { .. })));
+        }
+
+        // A live caller arrives behind the timed-out calls.
+        let live_caller = tokio::spawn({
+            let router = Arc::clone(&router);
+            async move {
+                router
+                    .call(SiblingActorCall {
+                        target_name: "echo_actor",
+                        target_coordinate: "gents/echo_actor",
+                        caller_allowed_targets: &["echo_actor".to_owned()],
+                        caller_owner_pack: Some("gents/raft"),
+                        caller_did: "did:key:caller",
+                        payload: b"fresh".to_vec(),
+                        timeout: STALL_CEILING,
+                    })
+                    .await
+            }
+        });
+
+        // The actor event loop skips both timed-out calls and delivers only the live call.
+        let delivered = tokio::time::timeout(STALL_CEILING, recv_live_actor_call(&mut call_rx))
+            .await
+            .expect("live call must be delivered before STALL_CEILING");
+        assert_eq!(delivered.payload, b"fresh");
+        delivered
+            .reply
+            .send(Ok(b"ok".to_vec()))
+            .expect("reply reaches live caller");
+        let reply = live_caller
+            .await
+            .expect("caller join")
+            .expect("live call succeeds");
+        assert_eq!(reply, b"ok");
+    }
 }

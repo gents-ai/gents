@@ -6,8 +6,8 @@
 //! archives carries none, which init reports; `GENTS_REQUIRE_CORE_PACKS=1`,
 //! set by release builds, refuses a build missing any of them, and one whose
 //! archives `make core-packs` built from another manifest. Also embeds
-//! the Engineer persona from `core-packs/engineer`: its prompt and the
-//! `self_config` grant of its Tools.
+//! the synced Engineer persona from `crates/gents-core-packs/engineer`: its
+//! prompt and the `self_config` grant of its Tools.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -28,56 +28,58 @@ fn is_valid_pack_name(name: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-/// Refuses a pack whose `source` is neither `local`, a directory of the
-/// workspace named after the pack, nor `git`, a path named after the pack in
-/// a repository at a full commit SHA.
-fn check_source(
-    workspace: &Path,
+/// Refuses a git pin whose `repo`, `rev` or `path` is malformed. When
+/// `expected_name` is set, the path must end in a directory of that name.
+fn check_git_pin(
     manifest_path: &Path,
-    coordinate: &str,
-    name: &str,
-    source: &serde_json::Value,
+    owner: &str,
+    git: &serde_json::Value,
+    expected_name: Option<&str>,
 ) {
     let manifest = manifest_path.display();
-    let kinds = source.as_object().filter(|kinds| kinds.len() == 1);
-    if let Some(local) = kinds.and_then(|kinds| kinds.get("local")) {
-        let directory = local.as_str().map(|local| workspace.join(local));
-        assert!(
-            directory
-                .is_some_and(|dir| dir.is_dir() && dir.file_name().is_some_and(|base| base == name)),
-            "{manifest}: {coordinate} has source.local {local}, which is not a directory named {name} in the workspace"
-        );
-    } else if let Some(git) = kinds.and_then(|kinds| kinds.get("git")) {
-        let field = |key: &str| git[key].as_str().unwrap_or_default();
-        let (repo, rev, path) = (field("repo"), field("rev"), field("path"));
-        assert!(
-            !repo.is_empty() && !repo.starts_with('-') && !repo.contains(char::is_whitespace),
-            "{manifest}: {coordinate} has source.git.repo {}, which is not a repository URL",
-            git["repo"]
-        );
-        assert!(
-            rev.len() == 40
-                && rev
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
-            "{manifest}: {coordinate} has source.git.rev {}, which is not a full lowercase commit SHA",
-            git["rev"]
-        );
-        let segments: Vec<&str> = path.split('/').collect();
-        assert!(
-            !path.contains(char::is_whitespace)
-                && segments.last() == Some(&name)
-                && segments
-                    .iter()
-                    .all(|segment| !matches!(*segment, "" | "." | "..")),
-            "{manifest}: {coordinate} has source.git.path {}, which is not a relative path to a directory named {name}",
-            git["path"]
-        );
-    } else {
-        panic!(
-            "{manifest}: {coordinate} has a \"source\" that is neither \"local\" nor \"git\": {source}"
-        );
-    }
+    let field = |key: &str| git[key].as_str().unwrap_or_default();
+    let (repo, rev, path) = (field("repo"), field("rev"), field("path"));
+    assert!(
+        !repo.is_empty() && !repo.starts_with('-') && !repo.contains(char::is_whitespace),
+        "{manifest}: {owner} has git.repo {}, which is not a repository URL",
+        git["repo"]
+    );
+    assert!(
+        rev.len() == 40
+            && rev
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+        "{manifest}: {owner} has git.rev {}, which is not a full lowercase commit SHA",
+        git["rev"]
+    );
+    let segments: Vec<&str> = path.split('/').collect();
+    let valid_path = !path.contains(char::is_whitespace)
+        && segments
+            .iter()
+            .all(|segment| !matches!(*segment, "" | "." | ".."))
+        && expected_name.is_none_or(|name| segments.last() == Some(&name));
+    assert!(
+        valid_path,
+        "{manifest}: {owner} has git.path {}, which is not a valid relative path{}",
+        git["path"],
+        expected_name
+            .map(|name| format!(" to a directory named {name}"))
+            .unwrap_or_default()
+    );
+}
+
+/// Refuses a pack whose `source` is not `git`, a path named after the pack in
+/// a repository at a full commit SHA.
+fn check_source(manifest_path: &Path, coordinate: &str, name: &str, source: &serde_json::Value) {
+    let manifest = manifest_path.display();
+    let git = source
+        .as_object()
+        .filter(|kinds| kinds.len() == 1)
+        .and_then(|kinds| kinds.get("git"))
+        .unwrap_or_else(|| {
+            panic!("{manifest}: {coordinate} has a \"source\" that is not \"git\": {source}")
+        });
+    check_git_pin(manifest_path, coordinate, git, Some(name));
 }
 
 /// The plugin names a pack lists under `plugins`: `make core-packs` holds them
@@ -132,9 +134,9 @@ fn check_archives_source(dir: &Path, manifest_path: &Path, manifest_bytes: &[u8]
 }
 
 /// Writes `engineer.rs`: the Engineer's prompt and the `self_config` grant of
-/// the `engineer-tools` Tools in its pack's configuration.
-fn embed_engineer(workspace: &Path, out_dir: &Path) {
-    let pack = workspace.join("core-packs/engineer");
+/// the `engineer-tools` Tools in the synced Engineer persona directory.
+fn embed_engineer(manifest_dir: &Path, out_dir: &Path) {
+    let pack = manifest_dir.join("engineer");
     let prompt = pack.join("prompts/engineer.md");
     let config_path = pack.join("pack_config.json");
     println!("cargo:rerun-if-changed={}", prompt.display());
@@ -187,6 +189,9 @@ fn main() {
         .unwrap_or_else(|error| panic!("reading {}: {error}", manifest_path.display()));
     let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)
         .unwrap_or_else(|error| panic!("{} is not JSON: {error}", manifest_path.display()));
+    if let Some(engineer) = manifest.get("engineer") {
+        check_git_pin(&manifest_path, "engineer", engineer, None);
+    }
     let packs = manifest["packs"]
         .as_array()
         .unwrap_or_else(|| panic!("{} has no \"packs\" array", manifest_path.display()));
@@ -238,13 +243,7 @@ fn main() {
                     manifest_path.display()
                 )
             });
-        check_source(
-            &workspace,
-            &manifest_path,
-            coordinate,
-            name,
-            &pack["source"],
-        );
+        check_source(&manifest_path, coordinate, name, &pack["source"]);
         assert!(
             !coordinates.contains(&coordinate),
             "{}: {coordinate} is listed twice",
@@ -285,7 +284,7 @@ fn main() {
         missing.join(", ")
     );
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("out dir"));
-    embed_engineer(&workspace, &out_dir);
+    embed_engineer(&manifest_dir, &out_dir);
     std::fs::write(
         out_dir.join("archives.rs"),
         format!(

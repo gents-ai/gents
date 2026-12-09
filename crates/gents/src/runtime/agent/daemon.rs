@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use gents_inference::llm::rig_compat::ProviderModel;
+use gents_loop::provider::ProviderModel;
 use tokio::task::JoinError;
 
 /// Tracing target of the daemon's request interruption events; tests observe it by this name.

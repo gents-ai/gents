@@ -82,3 +82,16 @@ assert os.environ['CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER'] == 'intel-override'
 PY
 cargo build --offline --locked --profile fast-dev > "$scratch/direct.log" 2>&1
 ./target/fast-dev/linker-cache-fixture
+
+# Two independent checkouts sharing GENTS_LINKER_CACHE_DIR emit the same -C linker path.
+shared_cache="$scratch/shared-linker-cache"
+other_repo="$scratch/other-repo"
+mkdir -p "$other_repo/scripts/ci"
+cp "$repo_root/scripts/macos-clang-lld.sh" "$other_repo/scripts/"
+cp "$repo_root/scripts/ci/macos_linker.py" "$other_repo/scripts/ci/"
+(cd "$other_repo" && git init -q)
+shared_a="$(cd "$source_root" && GENTS_LINKER_CACHE_DIR="$shared_cache" linker)"
+shared_b="$(cd "$other_repo" && GENTS_LINKER_CACHE_DIR="$shared_cache" linker)"
+[[ "$shared_a" = "$shared_b" ]]
+[[ "$shared_a" = "$shared_cache/"* ]]
+[[ "$(stat -f '%Lp' "$shared_a")" = 500 ]]

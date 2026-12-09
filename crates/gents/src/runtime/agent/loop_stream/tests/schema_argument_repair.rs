@@ -33,12 +33,12 @@ async fn schema_argument_repairs_drive_the_owned_loop() {
             case.input.native_input.0.clone(),
         )));
     }
-    turn.push(RawStreamingChoice::FinalResponse(()));
+    turn.push(RawStreamingChoice::FinalResponse(Default::default()));
     let model = scripted(vec![
         turn,
         vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let collected = collect_owned_scripted_stream(
@@ -68,7 +68,7 @@ async fn schema_argument_repairs_drive_the_owned_loop() {
         .unwrap()
         .chat_history
         .iter()
-        .map(gents_inference::llm::rig_compat::from_rig_message)
+        .cloned()
         .filter_map(|message| match message {
             Message::Assistant { content, .. } => Some(content),
             _ => None,

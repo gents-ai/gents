@@ -7,6 +7,7 @@ pub mod checks;
 pub mod optimization;
 pub mod report;
 pub mod runner;
+pub mod verify_suites;
 
 pub(crate) use gents::eval::*;
 

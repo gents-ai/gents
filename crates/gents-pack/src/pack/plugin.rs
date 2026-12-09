@@ -47,9 +47,13 @@ pub struct PackPlugin {
     /// Optional background WASM actor declaration. When present, the node
     /// supervises a persistent WASM instance over `gents::host_call` with
     /// optional pack-scoped local KV, multiplexed P2P streams, watched
-    /// collections, and timer ticks.
+    /// collections, sibling RPC calls, and timer ticks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<PluginActorDeclaration>,
+    /// Names of sibling background actor plugins in the same pack that this
+    /// plugin may call via `actor_calls` rounds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actor_calls: Vec<String>,
 }
 
 /// A host function a plugin artifact may import (wasm module `gents`).
@@ -95,6 +99,10 @@ pub struct PluginActorDeclaration {
     /// Pack-owned DefraDB collections whose mutations wake this actor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch_collections: Vec<String>,
+    /// Allows sibling foreground plugins in the same pack to send in-process
+    /// request/response calls delivered as `ActorEvent::Call`.
+    #[serde(default)]
+    pub accept_calls: bool,
     /// Optional default wake interval in milliseconds (`>= 10` when set).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick_ms: Option<u64>,
@@ -153,6 +161,7 @@ impl Default for PackPlugin {
             data: None,
             host_imports: Vec::new(),
             actor: None,
+            actor_calls: Vec::new(),
         }
     }
 }

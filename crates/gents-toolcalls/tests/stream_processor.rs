@@ -1127,11 +1127,11 @@ async fn corrupt_tool_call_arguments_persist_object_shaped() {
         .unwrap();
     let corrupt_call: Result<LoopStreamItem, gents_loop::error::LoopStreamError> =
         Ok(LoopStreamItem::ToolCall {
-            tool_call: gents_inference::llm::rig_compat::from_rig_tool_call(
-                &rig::completion::message::ToolCall {
+            tool_call: gents_loop::provider::streaming::ingested_tool_call(
+                &gents_protocol::message::ToolCall {
                     id: "result-1".to_string(),
                     call_id: Some("call-1".to_string()),
-                    function: rig::completion::message::ToolFunction {
+                    function: gents_protocol::message::ToolFunction {
                         name: "describe_tool".to_string(),
                         arguments: serde_json::Value::String(
                             gents_store::test_support::CORRUPT_TOOL_ARGS_589.to_string(),
@@ -1139,6 +1139,7 @@ async fn corrupt_tool_call_arguments_persist_object_shaped() {
                     },
                     signature: None,
                     additional_params: None,
+                    raw_arguments: None,
                 },
             ),
             internal_call_id: "internal-1".to_string(),

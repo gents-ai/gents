@@ -149,8 +149,8 @@ pub enum LoopFailureCause {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompletionFailure {
-    /// A transport failure; `status` is the HTTP status when Rig's
-    /// `http_client::Error` carries one.
+    /// A transport failure; `status` is the HTTP status when the transport's
+    /// `provider::http::Error` carries one.
     Http {
         status: Option<u16>,
     },
@@ -326,9 +326,12 @@ fn classify_cause(
     }
     let reason = strip_provider_limit_marker(reason).to_string();
     let permanent = match failure {
-        CompletionFailure::Http { status } => status.map_or(report.permanent_status, |status| {
-            PERMANENT_HTTP_STATUSES.contains(&status)
-        }),
+        CompletionFailure::Http { status } => {
+            !report.malformed_tool_call
+                && status.map_or(report.permanent_status, |status| {
+                    PERMANENT_HTTP_STATUSES.contains(&status)
+                })
+        }
         CompletionFailure::Provider(_) => {
             !report.malformed_tool_call
                 && (report.permanent_status
@@ -347,11 +350,11 @@ fn classify_cause(
 
 /// What a provider failure's rendered text reports.
 ///
-/// External premise: Rig's `CompletionModel` carries provider failures as
-/// `CompletionError::ProviderError(String)` and transport failures as
-/// `http_client::Error`, so a provider's verdict reaches the loop only as text.
-/// The transports render these facts into that text: HTTP statuses in Rig's
-/// `InvalidStatusCode*` display or a proxy body, vLLM/LiteLLM tool-call JSON
+/// External premise: a provider's failure is its own wording. A `Model`
+/// carries it as `CompletionError::ProviderError(String)` and a transport
+/// failure as `provider::http::Error`, so a provider's verdict reaches the
+/// loop only as text. The transports render these facts into that text: HTTP
+/// statuses in the `InvalidStatusCode*` display or a proxy body, vLLM/LiteLLM tool-call JSON
 /// parse 400s as `BadRequestError` with a `line/column/(char` position, the
 /// Claude Messages parser's `MessagesParseError` fail-closed `tool_use` causes
 /// and `ProviderRefusal` (`stop_reason: refusal`), and the Anthropic/OpenAI
@@ -384,8 +387,8 @@ pub struct ProviderReport {
 
 impl ProviderReport {
     /// External premise: a provider failure reaches the loop as text through
-    /// Rig's `ProviderError(String)`; its status and kind exist only in the
-    /// provider's wording.
+    /// `CompletionError::ProviderError(String)`; its status and kind exist only
+    /// in the provider's wording.
     pub fn classify_failure_text(text: &str) -> Self {
         let lower = text.to_ascii_lowercase();
         let has_status = |status: u16| {

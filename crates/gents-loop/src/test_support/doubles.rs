@@ -11,19 +11,18 @@ use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use gents_protocol::message::Message;
 use gents_protocol::plugin::{PluginExecutionReceipt, PluginExecutionVerdict};
-use rig::completion::{CompletionError, CompletionModel, CompletionRequest, CompletionResponse};
-use rig::http_client::{
-    self, HttpClientExt, LazyBody, MultipartForm, Request, Response, StreamingResponse,
-};
-use rig::streaming::{RawStreamingChoice, RawStreamingToolCall, StreamingCompletionResponse};
-use rig::wasm_compat::WasmCompatSend;
 use serde_json::{json, Value};
 use tokio::sync::{Mutex as AsyncMutex, Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use crate::live_output::{CanonicalOutputAppender, DeferredToolWrites, LiveOutputError};
 use crate::loop_stream::{ReboundTools, ToolRebinding};
-use crate::provider_call::{ForCall, ProviderCall};
+use crate::provider::completion::{CompletionRequest, StreamEnd};
+use crate::provider::error::CompletionError;
+use crate::provider::http::{self as http_client, Request, Response, StreamingResponse, Transport};
+use crate::provider::streaming::{ModelStream, RawStreamingChoice, RawStreamingToolCall};
+use crate::provider::ProviderModel;
+use crate::provider_call::ProviderCall;
 use crate::rendered_request::scope::{test_scope, RequestCaptureScope};
 use crate::rendered_request::transport::RenderedRequestCapturingHttpClient;
 use crate::rendered_request::{
@@ -85,273 +84,13 @@ fn simple_tool_def(
     })
 }
 
-#[cfg(feature = "native")]
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ResponsesArgs {
-    pub(crate) text: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) mode: Option<ResponsesMode>,
-}
-
-#[cfg(feature = "native")]
-#[derive(serde::Deserialize, serde::Serialize)]
-pub(crate) enum ResponsesMode {
-    Normal,
-}
-
-#[cfg(feature = "native")]
-pub(crate) struct ResponsesTool(pub(crate) Arc<Mutex<Vec<String>>>);
-
-#[cfg(feature = "native")]
-impl Tool for ResponsesTool {
-    const NAME: &'static str = "echo";
-    type Error = ToolError;
-    type Args = ResponsesArgs;
-    type Output = String;
-
-    async fn definition(&self, _: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.into(),
-            description: String::new(),
-            parameters: json!({
-                "type": "object",
-                "required": ["text"],
-                "properties": {
-                    "text": {"type": "string"},
-                    "mode": {"type": "string", "enum": ["Normal"]}
-                },
-                "additionalProperties": false
-            }),
-        }
-    }
-
-    async fn call(
-        &self,
-        args: Self::Args,
-        _context: &ToolCallEnvelope,
-    ) -> Result<String, Self::Error> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::to_string(&args).unwrap());
-        Ok(args.text.to_uppercase())
-    }
-}
-
-pub(crate) struct EchoTool {
-    pub(crate) calls: Arc<Mutex<Vec<String>>>,
-    pub(crate) policy_allows: bool,
-}
-
-#[derive(serde::Deserialize)]
-pub(crate) struct EchoArgs {
-    pub(crate) text: String,
-}
-
-impl Tool for EchoTool {
-    const NAME: &'static str = "echo";
-    type Error = ToolError;
-    type Args = EchoArgs;
-    type Output = String;
-
-    async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Echoes its input, uppercased.".to_string(),
-            parameters: json!({
-                "type": "object",
-                "properties": { "text": { "type": "string" } },
-                "required": ["text"],
-            }),
-        }
-    }
-
-    fn admit(&self, _args: &Self::Args, _context: &ToolCallEnvelope) -> Result<(), Self::Error> {
-        if self.policy_allows {
-            Ok(())
-        } else {
-            Err(ToolError::ReportedFailure {
-                class: FailureClass::PolicyDenied,
-                text: "echo denied by tool policy".into(),
-            })
-        }
-    }
-
-    fn into_dyn_error(error: Self::Error) -> ToolError {
-        error
-    }
-
-    async fn call(
-        &self,
-        args: Self::Args,
-        _context: &ToolCallEnvelope,
-    ) -> Result<Self::Output, Self::Error> {
-        self.calls
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .push(args.text.clone());
-        Ok(args.text.to_uppercase())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum RecordedCall {
-    CompletionCall { prompt: String },
-    ToolCall { tool_name: String },
-    AdmissionRejected { tool_name: String, outcome: String },
-    ToolResult { tool_name: String, outcome: String },
-}
-
-#[derive(Default)]
-pub(crate) struct AdmissionGate {
-    pub(crate) entered: Notify,
-    pub(crate) release: Notify,
-}
-
-#[derive(Default)]
-pub(crate) struct SettlementGate {
-    pub(crate) entered: Notify,
-    pub(crate) dropped: AtomicBool,
-    pub(crate) caller: Mutex<Option<&'static str>>,
-    pub(crate) read_scope: Option<fn() -> Option<&'static str>>,
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct RecordingHook {
-    pub(crate) log: Arc<Mutex<Vec<RecordedCall>>>,
-    pub(crate) deny_dispatch: bool,
-    pub(crate) admission_gate: Option<Arc<AdmissionGate>>,
-    pub(crate) settlement_gate: Option<Arc<SettlementGate>>,
-}
-
-impl RecordingHook {
-    fn log(&self, call: RecordedCall) {
-        self.log
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .push(call);
-    }
-
-    pub(crate) fn calls(&self) -> Vec<RecordedCall> {
-        self.log
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .clone()
-    }
-}
-
-#[async_trait]
-impl SessionHook for RecordingHook {
-    type Error = std::convert::Infallible;
-
-    async fn on_completion_call_with_context(
-        &self,
-        prompt: &Message,
-        _history: &[Message],
-        _context: Option<&Message>,
-    ) -> HookAction {
-        self.log(RecordedCall::CompletionCall {
-            prompt: prompt.rag_text().unwrap_or_default(),
-        });
-        HookAction::Continue
-    }
-
-    async fn on_tool_call(
-        &self,
-        tool_name: &str,
-        _tool_call_id: Option<String>,
-        _internal_call_id: &str,
-        _args: &str,
-        _context: &ToolCallEnvelope,
-    ) -> ToolCallHookAction {
-        self.log(RecordedCall::ToolCall {
-            tool_name: tool_name.to_string(),
-        });
-        if let Some(gate) = &self.admission_gate {
-            gate.entered.notify_one();
-            gate.release.notified().await;
-        }
-        if self.deny_dispatch {
-            ToolCallHookAction::Terminate {
-                reason: "dispatch not acknowledged".to_owned(),
-            }
-        } else {
-            ToolCallHookAction::Continue
-        }
-    }
-
-    async fn on_tool_admission_rejected(
-        &self,
-        tool_name: &str,
-        _tool_call_id: Option<String>,
-        _internal_call_id: &str,
-        _args: &str,
-        outcome: &ToolOutcome,
-    ) -> HookAction {
-        self.log(RecordedCall::AdmissionRejected {
-            tool_name: tool_name.to_string(),
-            outcome: outcome.model_facing_text().to_string(),
-        });
-        HookAction::Continue
-    }
-
-    async fn on_tool_result(
-        &self,
-        tool_name: &str,
-        _tool_call_id: Option<String>,
-        _internal_call_id: &str,
-        _args: &str,
-        outcome: &ToolOutcome,
-    ) -> crate::ToolResultHookAction {
-        if let Some(gate) = &self.settlement_gate {
-            struct Dropped(Arc<SettlementGate>);
-            impl Drop for Dropped {
-                fn drop(&mut self) {
-                    self.0.dropped.store(true, Ordering::SeqCst);
-                }
-            }
-            let _guard = Dropped(gate.clone());
-            *gate.caller.lock().unwrap() = gate.read_scope.and_then(|read| read());
-            gate.entered.notify_one();
-            std::future::pending::<()>().await;
-        }
-        self.log(RecordedCall::ToolResult {
-            tool_name: tool_name.to_string(),
-            outcome: outcome.model_facing_text().to_string(),
-        });
-        crate::ToolResultHookAction::Continue
-    }
-
-    async fn foreground_live_output_writer(
-        &self,
-        internal_call_id: &str,
-    ) -> crate::live_output::LiveToolOutputWriter {
-        crate::live_output::LiveToolOutputRegistry::default()
-            .writer_for(internal_call_id.to_string())
-            .await
-    }
-
-    async fn session_id(&self) -> Option<String> {
-        Some("in-memory-session".to_string())
-    }
-
-    async fn register_stream_tool_call_identity(
-        &self,
-        _internal_call_id: &str,
-        _result_id: &str,
-        _call_id: Option<&str>,
-    ) {
-    }
-}
-
 pub(crate) struct GatedChunk {
     pub(crate) open: Arc<AtomicBool>,
     pub(crate) emitted: Arc<AtomicBool>,
 }
 
 impl futures::Stream for GatedChunk {
-    type Item = Result<RawStreamingChoice<()>, CompletionError>;
+    type Item = Result<RawStreamingChoice<StreamEnd>, CompletionError>;
 
     fn poll_next(
         self: Pin<&mut Self>,
@@ -370,44 +109,19 @@ impl futures::Stream for GatedChunk {
 pub(crate) struct GatedModel {
     pub(crate) open: Arc<AtomicBool>,
     pub(crate) emitted: Arc<AtomicBool>,
-    pub(crate) call: ProviderCall,
 }
 
-impl ForCall for GatedModel {
-    fn for_call(&self, call: &ProviderCall) -> Self {
-        Self {
-            call: call.clone(),
-            ..self.clone()
-        }
-    }
-}
-
-#[allow(refining_impl_trait)]
-impl CompletionModel for GatedModel {
-    type Response = ();
-    type StreamingResponse = ();
-    type Client = ();
-
-    fn make(_: &Self::Client, _: impl Into<String>) -> Self {
-        unreachable!()
-    }
-
-    async fn completion(
-        &self,
-        _: CompletionRequest,
-    ) -> Result<CompletionResponse<Self::Response>, CompletionError> {
-        unreachable!()
-    }
-
+impl ProviderModel for GatedModel {
     async fn stream(
         &self,
-        _: CompletionRequest,
-    ) -> Result<StreamingCompletionResponse<Self::StreamingResponse>, CompletionError> {
-        let _ = crate::rendered_request::scope::claim_pending(self.call.capture.as_ref());
-        Ok(StreamingCompletionResponse::stream(Box::pin(GatedChunk {
+        _: &CompletionRequest,
+        call: &ProviderCall,
+    ) -> Result<ModelStream, CompletionError> {
+        let _ = crate::rendered_request::scope::claim_pending(call.capture.as_ref());
+        Ok(Box::pin(GatedChunk {
             open: self.open.clone(),
             emitted: self.emitted.clone(),
-        })))
+        }))
     }
 }
 
@@ -832,39 +546,12 @@ impl ScriptedWire {
     }
 }
 
-#[expect(
-    clippy::manual_async_fn,
-    reason = "the trait requires a 'static future, which an async fn borrowing &self cannot provide"
-)]
-impl HttpClientExt for ScriptedWire {
-    fn send<T, U>(
+impl Transport for ScriptedWire {
+    fn send_streaming(
         &self,
-        _req: Request<T>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-    where
-        T: Into<Bytes> + WasmCompatSend,
-        U: From<Bytes> + WasmCompatSend + 'static,
-    {
-        async { unreachable!("the owned loop only streams") }
-    }
-
-    fn send_multipart<U>(
-        &self,
-        _req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-    where
-        U: From<Bytes> + WasmCompatSend + 'static,
-    {
-        async { unreachable!("the owned loop only streams") }
-    }
-
-    fn send_streaming<T>(
-        &self,
-        _req: Request<T>,
-    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + WasmCompatSend
-    where
-        T: Into<Bytes>,
-    {
+        _call: &ProviderCall,
+        _req: Request<Bytes>,
+    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
         self.sends.fetch_add(1, Ordering::SeqCst);
         let attempt = self
             .attempts
@@ -890,7 +577,7 @@ impl HttpClientExt for ScriptedWire {
                     std::future::pending::<()>().await;
                 }
             };
-            let body: rig::http_client::sse::BoxedStream = Box::pin(body);
+            let body: crate::provider::http::BoxedStream = Box::pin(body);
             Ok(Response::builder().status(200).body(body)?)
         }
     }
@@ -900,13 +587,11 @@ impl HttpClientExt for ScriptedWire {
 pub(crate) struct WireModel {
     client: RenderedRequestCapturingHttpClient<ScriptedWire>,
     finalize_delays: Arc<Mutex<VecDeque<Duration>>>,
-    call: ProviderCall,
 }
 
 impl WireModel {
     pub(crate) fn new(wire: &ScriptedWire, attempts: &[WireAttempt]) -> Self {
         Self {
-            call: Default::default(),
             client: RenderedRequestCapturingHttpClient::new(wire.clone()),
             finalize_delays: Arc::new(Mutex::new(
                 attempts
@@ -918,36 +603,12 @@ impl WireModel {
     }
 }
 
-impl ForCall for WireModel {
-    fn for_call(&self, call: &ProviderCall) -> Self {
-        Self {
-            call: call.clone(),
-            ..self.clone()
-        }
-    }
-}
-
-#[allow(refining_impl_trait)]
-impl CompletionModel for WireModel {
-    type Response = ();
-    type StreamingResponse = ();
-    type Client = ();
-
-    fn make(_client: &Self::Client, _model: impl Into<String>) -> Self {
-        unreachable!("constructed directly")
-    }
-
-    async fn completion(
-        &self,
-        _request: CompletionRequest,
-    ) -> Result<CompletionResponse<()>, CompletionError> {
-        unreachable!("the owned loop only ever calls stream()")
-    }
-
+impl ProviderModel for WireModel {
     async fn stream(
         &self,
-        _request: CompletionRequest,
-    ) -> Result<StreamingCompletionResponse<()>, CompletionError> {
+        _request: &CompletionRequest,
+        call: &ProviderCall,
+    ) -> Result<ModelStream, CompletionError> {
         let finalize_delay = self
             .finalize_delays
             .lock()
@@ -964,9 +625,7 @@ impl CompletionModel for WireModel {
             .uri("https://provider.test/v1/messages")
             .body(Bytes::from(body.to_string()))
             .expect("request");
-        let response =
-            crate::rig_compat::http::Transport::send_streaming(&self.client, &self.call, request)
-                .await?;
+        let response = Transport::send_streaming(&self.client, call, request).await?;
         let mut body = response.into_body();
         let items = async_stream::stream! {
             let mut buffer = Vec::new();
@@ -989,26 +648,24 @@ impl CompletionModel for WireModel {
                             value["text"].as_str().unwrap().to_string(),
                         )),
                         Some("tool_use") => yield Ok(RawStreamingChoice::ToolCall(
-                            RawStreamingToolCall {
-                                id: "call_1".into(),
-                                internal_call_id: "call_1".into(),
-                                call_id: Some("call_1".into()),
-                                name: "echo".into(),
-                                arguments: json!({"text": "hi"}),
-                                signature: None,
-                                additional_params: None,
-                            },
+                            RawStreamingToolCall::new(
+                                "call_1".into(),
+                                "echo".into(),
+                                json!({"text": "hi"}),
+                            )
+                            .with_internal_call_id("call_1".into())
+                            .with_call_id("call_1".into()),
                         )),
                         Some("message_stop") => {
                             tokio::time::sleep(finalize_delay).await;
-                            yield Ok(RawStreamingChoice::FinalResponse(()));
+                            yield Ok(RawStreamingChoice::FinalResponse(StreamEnd::default()));
                         }
                         _ => {}
                     }
                 }
             }
         };
-        Ok(StreamingCompletionResponse::stream(Box::pin(items)))
+        Ok(Box::pin(items))
     }
 }
 

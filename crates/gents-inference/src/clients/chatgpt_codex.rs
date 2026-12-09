@@ -1,19 +1,12 @@
-use std::future::Future;
 use std::sync::Arc;
 
-use crate::llm::rig_compat::http::{
-    self as http_client, HeaderMap, HeaderValue, LazyBody, Request, ReqwestClient, Response,
-    Transport,
-};
-#[cfg(test)]
-use crate::llm::rig_compat::http::{MultipartForm, StreamingResponse};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Duration, Utc};
 use defra_node::Node as EmbeddedNode;
+use gents_loop::provider::http::{self as http_client, HeaderMap, HeaderValue, Request};
 use gents_loop::provider_call::ProviderCall;
 use gents_loop::provider_patches::patch_instructions_body;
-use serde_json::{json, Value};
 
 use crate::auth::credential::{
     oauth_credential_id, DbCredentialBearer, OAuthCredential, OAuthRefreshKind,
@@ -70,7 +63,7 @@ impl OAuthCredential {
 }
 
 pub fn normalize_endpoint(endpoint: &str) -> String {
-    let trimmed = endpoint.trim().trim_end_matches('/');
+    let trimmed = super::openai_endpoint::trimmed_base_url(endpoint);
     if trimmed.is_empty() {
         default_backend_endpoint().to_string()
     } else {
@@ -126,9 +119,7 @@ pub fn chatgpt_codex_client_version(client_version: Option<&str>) -> String {
 const CHATGPT_CODEX_CLIENT_VERSION: &str = "0.172.0";
 
 #[derive(Clone, Default)]
-pub struct ChatGptCodexPolicy {
-    pub service_tier: Option<crate::resolved::ServiceTier>,
-}
+pub struct ChatGptCodexPolicy;
 
 impl crate::auth::http::OAuthHttpPolicy for ChatGptCodexPolicy {
     const REJECTION_STATUSES: &'static [u16] = &[401, 403];
@@ -156,9 +147,6 @@ impl crate::auth::http::OAuthHttpPolicy for ChatGptCodexPolicy {
             if let Some(patched) = patch_instructions_body(&body) {
                 body = patched;
             }
-            if let Some(patched) = self.service_tier.and_then(|tier| tier.patch(&body).ok()) {
-                body = patched.into();
-            }
             let join = call
                 .admission
                 .as_ref()
@@ -176,8 +164,8 @@ impl crate::auth::http::OAuthHttpPolicy for ChatGptCodexPolicy {
         Request::from_parts(parts, body)
     }
 
-    /// The Codex client's streaming completion API dispatches `/responses`.
-    /// Other endpoints use buffered sends, which check the URI before capture.
+    /// Every `/responses` call is a streaming send: the backend answers only
+    /// as an event stream.
     fn patch_streaming(
         &self,
         call: &ProviderCall,
@@ -185,46 +173,6 @@ impl crate::auth::http::OAuthHttpPolicy for ChatGptCodexPolicy {
     ) -> http_client::StreamingResponse {
         retain_turn_state(call, response.headers());
         response
-    }
-
-    fn send_via<T>(
-        &self,
-        call: &ProviderCall,
-        inner: &T,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static
-    where
-        T: Clone + Transport + 'static,
-    {
-        let inner = inner.clone();
-        let call = call.clone();
-        async move {
-            let is_responses_request = req.uri().path().ends_with("/responses");
-            let request_body = req.body().clone();
-            let response = Transport::send(&inner, &call, req).await?;
-
-            if is_responses_request {
-                retain_turn_state(&call, response.headers());
-            }
-            let status = response.status();
-            let headers = response.headers().clone();
-            let response_body = response.into_body().await?;
-            let body = if is_responses_request {
-                let text = String::from_utf8_lossy(&response_body);
-                synthesize_completion_response(&request_body, &text)
-            } else {
-                response_body
-            };
-
-            let mut response_builder = Response::builder().status(status);
-            if let Some(response_headers) = response_builder.headers_mut() {
-                *response_headers = headers;
-            }
-            let body: LazyBody<Bytes> = Box::pin(async move { Ok(body) });
-            response_builder
-                .body(body)
-                .map_err(http_client::Error::Protocol)
-        }
     }
 }
 
@@ -258,111 +206,8 @@ fn retain_turn_state(call: &ProviderCall, headers: &HeaderMap) {
     }
 }
 
-pub type ChatGptCodexHttpClient<S, H = ReqwestClient> =
+pub type ChatGptCodexHttpClient<S, H = crate::clients::provider_http::ProviderHttpClient> =
     crate::auth::http::BearerAuthHttpClient<S, ChatGptCodexPolicy, H>;
-
-fn synthesize_completion_response(request_body: &[u8], sse_body: &str) -> Bytes {
-    if let Some(response) = completed_response(sse_body) {
-        if let Ok(body) = serde_json::to_vec(&response) {
-            return Bytes::from(body);
-        }
-    }
-
-    let model = serde_json::from_slice::<Value>(request_body)
-        .ok()
-        .and_then(|request| {
-            request
-                .get("model")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned)
-        })
-        .unwrap_or_else(|| "gpt-5.2".to_string());
-    let text = streamed_output_text(sse_body);
-    let response = json!({
-        "id": "gents-chatgpt-codex-response",
-        "object": "response",
-        "created_at": chrono::Utc::now().timestamp().max(0) as u64,
-        "status": "completed",
-        "error": null,
-        "incomplete_details": null,
-        "instructions": null,
-        "max_output_tokens": null,
-        "model": model,
-        "usage": null,
-        "output": [
-            {
-                "type": "message",
-                "id": "gents-chatgpt-codex-message",
-                "role": "assistant",
-                "status": "completed",
-                "content": [
-                    {
-                        "type": "output_text",
-                        "text": text
-                    }
-                ]
-            }
-        ]
-    });
-    Bytes::from(serde_json::to_vec(&response).unwrap_or_else(|_| b"{}".to_vec()))
-}
-
-fn completed_response(sse_body: &str) -> Option<Value> {
-    sse_events(sse_body).into_iter().find_map(|event| {
-        if event.get("type").and_then(Value::as_str) == Some("response.completed") {
-            event
-                .get("response")
-                .filter(|response| response.get("output").is_some())
-                .cloned()
-        } else {
-            None
-        }
-    })
-}
-
-fn streamed_output_text(sse_body: &str) -> String {
-    let mut deltas = String::new();
-    let mut done_text = None;
-    for event in sse_events(sse_body) {
-        match event.get("type").and_then(Value::as_str) {
-            Some("response.output_text.delta") => {
-                if let Some(delta) = event.get("delta").and_then(Value::as_str) {
-                    deltas.push_str(delta);
-                }
-            }
-            Some("response.output_text.done") => {
-                done_text = event
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-            }
-            _ => {}
-        }
-    }
-    if deltas.is_empty() {
-        done_text.unwrap_or_default()
-    } else {
-        deltas
-    }
-}
-
-fn sse_events(sse_body: &str) -> Vec<Value> {
-    sse_body
-        .split("\n\n")
-        .filter_map(|event| {
-            let data = event
-                .lines()
-                .filter_map(|line| line.strip_prefix("data:"))
-                .map(str::trim_start)
-                .collect::<Vec<_>>()
-                .join("\n");
-            if data.is_empty() || data == "[DONE]" {
-                return None;
-            }
-            serde_json::from_str::<Value>(&data).ok()
-        })
-        .collect()
-}
 
 pub async fn build_responses_client(
     cache: Arc<crate::usage_observation::UsageCache>,
@@ -373,7 +218,7 @@ pub async fn build_responses_client(
     service_tier: Option<crate::resolved::ServiceTier>,
     client_version: Option<&str>,
 ) -> Result<
-    crate::llm::rig_compat::providers::ResponsesClient<
+    crate::clients::openai_responses::OpenAiResponsesClient<
         ChatGptCodexHttpClient<
             DbCredentialBearer,
             crate::rendered_request::RenderedRequestCapturingHttpClient<
@@ -412,13 +257,15 @@ pub async fn build_responses_client(
             ),
         ),
     )
-    .with_policy(ChatGptCodexPolicy { service_tier });
-    crate::llm::rig_compat::providers::build_openai_responses_client(
+    .with_policy(ChatGptCodexPolicy);
+    crate::clients::openai_responses::OpenAiResponsesClient::new(
         "chatgpt-oauth-managed",
         &endpoint,
         http,
         headers,
+        gents_loop::openai_responses_wire::ResponsesDialect::ChatGptCodex,
     )
+    .map(|client| client.with_service_tier(service_tier))
     .context("building ChatGPT Codex Responses client")
 }
 

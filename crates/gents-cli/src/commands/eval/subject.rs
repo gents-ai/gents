@@ -11,16 +11,16 @@ use serde_json::{json, Value};
 
 use crate::cli::{CommandExecutionArg, EvalSubjectArgs};
 use gents_eval::runner::divergence::{build_divergence, definition_divergences, Divergence};
+use gents_eval::verify_suites::suite_file::{
+    SubjectFixture, SuiteFile, ENGINEER_CONTEXT_ID as CONTEXT_ID, ENGINEER_SLOT as SLOT,
+    ENGINEER_TOOLS_ID as TOOLS_ID, SUITE_FILE,
+};
 
 use crate::commands::init::{
     default_agent_documents, default_engineer_init, wide_open_tools_document,
     DefaultAgentDocuments, DefaultAgentIds,
 };
 
-/// Suites' cells, checks and fixtures name the Engineer by these ids.
-pub(crate) const SLOT: &str = "engineer";
-const TOOLS_ID: &str = "engineer-tools";
-const CONTEXT_ID: &str = "engineer-context";
 const PROMPT_PATH: &str = "agents/engineer/system_prompt.md";
 const NODE_DID: &str = "${GENTS_PACK_NODE_DID}";
 const CONFIG: &str = "pack_config.json";
@@ -38,27 +38,6 @@ const DOCUMENT_IDS: [(&str, &str); 6] = [
 ];
 
 pub(crate) type SubjectFiles = BTreeMap<String, Vec<u8>>;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SubjectFixture {
-    pub(crate) name: String,
-    pub(crate) why: String,
-    #[serde(default)]
-    pub(crate) documents: BTreeMap<String, Vec<Value>>,
-    #[serde(default)]
-    pub(crate) engineer: BTreeMap<String, Value>,
-    #[serde(default)]
-    pub(crate) slot_agents: Vec<String>,
-    #[serde(default)]
-    pub(crate) assets: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct SuiteFile {
-    #[serde(default)]
-    subject_fixtures: Vec<SubjectFixture>,
-}
 
 /// What `write` made the subject from, so a run can derive it again and say
 /// how it differs from the Engineer init makes.
@@ -350,12 +329,56 @@ fn turn_off_commands(files: &mut SubjectFiles) -> Result<()> {
 }
 
 pub(crate) fn suite_fixtures(dir: &Path) -> Result<Vec<SubjectFixture>> {
-    let path = dir.join("suite.json");
+    let path = dir.join(SUITE_FILE);
     let suite: SuiteFile = serde_json::from_slice(
         &std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?,
     )
     .with_context(|| format!("parsing the subject fixtures of {}", path.display()))?;
     Ok(suite.subject_fixtures)
+}
+
+/// The files the subject `write` makes of the suite declares, which a run
+/// freezes: in either command execution mode it only adds to the Engineer
+/// init makes and loads as a pack holding every file it declares. The modes
+/// differ in the Engineer's configuration alone, so either's files name what
+/// a trial can stage.
+pub(crate) fn layers_on_engineer(suite: &Path) -> Result<SubjectFiles> {
+    let fixtures = suite_fixtures(suite)?;
+    let mut subject = SubjectFiles::new();
+    for command_execution in [CommandExecutionArg::Off, CommandExecutionArg::Unrestricted] {
+        let provenance = Provenance {
+            from: None,
+            command_execution,
+            fixtures: fixtures.clone(),
+        };
+        let files = layered(
+            engineer_subject(CommandExecutionArg::Unrestricted)?,
+            &provenance,
+            &|asset| asset_files(suite, asset),
+        )?;
+        let manifest: gents_pack::pack::PackManifest = serde_json::from_slice(&files[MANIFEST])
+            .context("the layered subject's manifest is not a pack manifest")?;
+        let authored = gents_pack::pack::load_pack_authoring_config(
+            &manifest,
+            &gents_pack::pack::PackInstallOptions {
+                node_did: "did:key:subject-owner".into(),
+            },
+            &|path| files.get(path).cloned().context("missing asset"),
+            &|_| None,
+        )?;
+        anyhow::ensure!(
+            authored.agent(SLOT).is_some(),
+            "the layered subject has no {SLOT} agent"
+        );
+        for asset in &manifest.metadata.assets {
+            anyhow::ensure!(
+                files.contains_key(asset),
+                "the layered subject declares {asset} and does not hold it"
+            );
+        }
+        subject = declared(&files);
+    }
+    Ok(subject)
 }
 
 /// A fixture only adds: one that would change or drop anything the subject
@@ -434,12 +457,18 @@ pub(crate) fn apply_fixture(
                 .all(|component| matches!(component, Component::Normal(_))),
             "fixture {name}: asset {asset} is not a path inside its suite"
         );
+        withheld(name, asset)?;
         let found = assets(asset)?;
         anyhow::ensure!(
             !found.is_empty(),
             "fixture {name}: asset {asset} names no file"
         );
         for (relative, bytes) in found {
+            withheld(name, &relative)?;
+            anyhow::ensure!(
+                relative != PROVENANCE,
+                "fixture {name}: {PROVENANCE} is the subject's own record of what it was written from; a fixture may not supply it"
+            );
             let declared = manifest["assets"]
                 .as_array_mut()
                 .context("the subject declares no assets")?;
@@ -454,6 +483,19 @@ pub(crate) fn apply_fixture(
     layered.insert(CONFIG.to_owned(), pretty(&config)?);
     layered.insert(MANIFEST.to_owned(), pretty(&manifest)?);
     *files = layered;
+    Ok(())
+}
+
+/// A suite's `vectors/` hold the expected answers and `.git/` its history,
+/// so no subject, which a trial reads, carries a file of either.
+const WITHHELD: [&str; 2] = ["vectors", ".git"];
+
+fn withheld(fixture: &str, path: &str) -> Result<()> {
+    let top = path.split('/').next().unwrap_or(path);
+    anyhow::ensure!(
+        !WITHHELD.contains(&top),
+        "fixture {fixture}: asset {path} is under the suite's {top}/, which no subject may carry"
+    );
     Ok(())
 }
 
@@ -520,6 +562,27 @@ fn engineer_document<'a>(config: &'a mut Value, part: &str) -> Result<&'a mut Va
 
 fn asset_files(suite: &Path, asset: &str) -> Result<Vec<(String, Vec<u8>)>> {
     let root = suite.join(asset);
+    let held = suite
+        .canonicalize()
+        .with_context(|| format!("resolving {}", suite.display()))?;
+    let resolved = root
+        .canonicalize()
+        .with_context(|| format!("reading fixture asset {}", root.display()))?;
+    let within = resolved.strip_prefix(&held).ok().with_context(|| {
+        format!(
+            "fixture asset {} resolves outside its suite",
+            root.display()
+        )
+    })?;
+    anyhow::ensure!(
+        !within
+            .components()
+            .next()
+            .is_some_and(|top| WITHHELD.iter().any(|name| top.as_os_str() == *name)),
+        "fixture asset {} resolves under the suite's {}, which no subject may carry",
+        root.display(),
+        within.display()
+    );
     let mut pending = vec![root.clone()];
     let mut found = Vec::new();
     while let Some(path) = pending.pop() {

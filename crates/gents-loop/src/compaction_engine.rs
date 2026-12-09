@@ -19,10 +19,10 @@ use super::{
     MAX_CLAUDE_GUIDED_SUMMARY_RETRIES, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX,
     MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
 };
+use crate::provider::ProviderModel;
 use crate::provider_input::budget::{
     compaction_retention_target, configured_output_ceiling, summary_output_ceiling,
 };
-use crate::rig_compat::ProviderModel;
 
 pub trait ReductionEngine: Send + Sync {
     /// The retained tail's budget for reducing `messages` under `admission`
@@ -324,7 +324,6 @@ where
                 let mut max_chunk_messages = remaining.len();
                 let (chunk_len, chunk_input_tokens, checkpoint) = loop {
                     let (chunk_len, chunk_input_tokens) = largest_fitting_summary_chunk(
-                        self.model.as_ref(),
                         remaining,
                         max_chunk_messages,
                         rolling_summary.as_deref(),
