@@ -7,7 +7,7 @@ use ratatui::widgets::{Clear, Widget};
 use std::time::Instant;
 
 use super::{
-    block, draw_footer, draw_no_matches, draw_row, draw_rows, logo, spinner, status, theme,
+    block, draw_footer, draw_no_matches, draw_row, draw_rows, logo, panel, spinner, status, theme,
     titled_block, Pick,
 };
 use crate::app::input::TAB;
@@ -15,7 +15,7 @@ use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
 use crate::app::transcript::{clip, Tab, Tool, ToolState};
 use crate::app::{App, Mode, Pane};
-use crate::keys::{in_key_set, KeySet};
+use crate::keys::{in_key_set, KeyCtx, KeySet};
 use crate::layout::{running_area, titled_area, PAD_X};
 use crate::sample::{note, RunState, SidebarRow, Tone};
 use crate::source::Context;
@@ -37,7 +37,7 @@ pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &m
     let message = message_box_area(area, app.message_rows(area));
     if let Some(since) = tab.opening {
         opening(app, tab, since, app.conversation_rect(area), buf);
-    } else if tab.lines.is_empty() && tab.running.is_empty() && tab.prompts.is_empty() {
+    } else if tab.lines.is_empty() && tab.running.is_empty() && !app.panel_shown() {
         let typing = app.keymap.set() != KeySet::Vim || app.mode == Mode::Input;
         startup(area, message.y, sessions_docked, typing, buf);
     } else {
@@ -47,18 +47,15 @@ pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &m
         let first = first_line(shown.len(), rows.height, tab.scroll);
         let stop = app.esc_stops().then(|| in_key_set(app.keymap.set(), "esc"));
         running_tools(app, &tools, stop.as_deref(), first, rows, buf);
-        if app.focus == Pane::Panel {
-            let asked = marks.len().max(first)..shown.len();
-            let bar = Style::new().fg(theme::BRAND);
-            for y in (rows.top() + (asked.start - first) as u16..rows.bottom()).take(asked.len()) {
-                buf.set_string(area.x, y, super::FOCUS_BAR, bar);
-            }
-        }
         if let Some(selection) = app.selection {
             selected(selection, shown.len(), tab.scroll, rows, buf);
         }
     }
     running_rows(app, tab, area, buf);
+    if let Some((shown, rect)) = app.panel_area(area) {
+        let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine;
+        panel::draw(buf, rect, &shown, focused);
+    }
     message_box(app, message, focused, buf);
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
@@ -98,9 +95,10 @@ pub fn cursor(app: &App, pane: Rect) -> Position {
     let rows = app.message_rows(pane);
     let area = message_box_area(pane, rows);
     let input = &app.tabs[app.active].input;
+    let caption = u16::from(app.box_caption());
     let (_, column) = input.current().view(text_room(area));
-    let row = input.row() - input.shown_in(usize::from(rows)).start;
-    Position::new(area.x + TEXT_X + column, area.y + 1 + row as u16)
+    let row = input.row() - input.shown_in(usize::from(rows - caption)).start;
+    Position::new(area.x + TEXT_X + column, area.y + 1 + caption + row as u16)
 }
 
 fn header(app: &App, area: Rect, buf: &mut Buffer) {
@@ -373,13 +371,21 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
 fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let tab = &app.tabs[app.active];
     let inside = block(buf, area, theme::FIELD, focused);
-    let y = inside.y;
+    let caption = u16::from(app.box_caption());
+    if let Some(answering) = app
+        .answering(usize::from(inside.width))
+        .filter(|_| caption > 0)
+    {
+        let room = usize::from(inside.width);
+        buf.set_stringn(inside.x, inside.y, answering, room, theme::tone(Tone::Warn));
+    }
+    let y = inside.y + caption;
     let label = theme::tone(Tone::Label);
     buf.set_string(inside.x, y, "> ", label);
     let room = text_room(area);
     let text_x = area.x + TEXT_X;
     if !tab.input.is_empty() {
-        let shown = tab.input.shown_in(usize::from(inside.height));
+        let shown = tab.input.shown_in(usize::from(inside.height - caption));
         for (line, y) in tab.input.lines()[shown].iter().zip(y..) {
             let text = line.view(room).0.replace('\t', TAB);
             buf.set_stringn(text_x, y, &text, room as usize, theme::tone(Tone::Plain));
@@ -390,11 +396,6 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                     buf.set_style(Rect::new(x, y, w, 1), theme::tone(Tone::Accent));
                 }
             }
-        }
-        let room = usize::from(inside.width);
-        if let Some(answering) = app.answering(room) {
-            let style = theme::tone(Tone::Warn);
-            buf.set_stringn(inside.x, area.y, answering, room, style);
         }
         return;
     }
@@ -639,6 +640,7 @@ mod tests {
     #[test]
     fn your_message_has_two_columns_of_tint_each_side() {
         let mut app = with_sample_session(App::new(Vim, 45, 21));
+        app.tabs[app.active].prompts.clear();
         app.tabs[app.active].scroll = 500;
         let (s, buf) = (screen(&app), buffer(&app));
         let widest = "Group the sign-in commands";
@@ -889,10 +891,14 @@ mod tests {
     fn a_phone_conversation_shows_its_reply_approval_and_box() {
         let mut app = App::new(Regular, 45, 21);
         app.tabs[0].lines = sample_chat();
-        app.tabs[0].running = crate::sample::running();
         app.tabs[0].prompts = vec![crate::sample::approval("Engineer")];
         let s = screen(&app);
-        for text in ["! Allow Engineer", "3 files changed", "Message Engineer"] {
+        for text in [
+            "Allow Engineer",
+            "gents-cli`?",
+            "A shell/mod.rs",
+            "Message Engineer",
+        ] {
             assert!(find(&s, text).is_some(), "{text}: {s:#?}");
         }
     }
@@ -1348,7 +1354,8 @@ mod tests {
 
     #[test]
     fn narrow_agent_rows_keep_their_names_whole() {
-        let app = with_sample_session(App::new(Regular, 40, 16));
+        let mut app = with_sample_session(App::new(Regular, 40, 16));
+        app.tabs[0].prompts.clear();
         let s = screen(&app);
         for running in &app.tabs[0].running {
             let name = format!("{:<11} ", running.name);

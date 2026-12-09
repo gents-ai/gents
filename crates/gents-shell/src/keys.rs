@@ -326,7 +326,7 @@ impl Keymap {
     fn character(&mut self, ctx: KeyCtx, c: char) -> Action {
         match (ctx, c) {
             (KeyCtx::Input | KeyCtx::Filter | KeyCtx::SearchLine, _) => Action::Insert(c),
-            (KeyCtx::Panel, '1'..='9') => Action::Choose(c as u8 - b'0'),
+            (KeyCtx::Panel | KeyCtx::Menu, '1'..='9') => Action::Choose(c as u8 - b'0'),
             (KeyCtx::Panel, '[') => Action::Bracket(false),
             (KeyCtx::Panel, ']') => Action::Bracket(true),
             (KeyCtx::Panel, 'd') => Action::SecondAct,

@@ -5,11 +5,12 @@ use ratatui::text::Span;
 
 use super::theme;
 use crate::app::layers::LayerKind;
+use crate::app::prompt::{choices, several};
 use crate::app::{App, Mode, Pane};
 use crate::jump::Group;
 use crate::keys::{in_key_set, KeyCtx, KeySet};
 use crate::sample::{Tone, View};
-use crate::source::{Answer, Connection};
+use crate::source::Connection;
 
 fn right(connection: &Connection, branch: Option<&str>, width: u16) -> String {
     match (connection, branch) {
@@ -73,42 +74,39 @@ fn layer_hints(kind: LayerKind, set: KeySet) -> Vec<Hint> {
     }
 }
 
-/// The keys of the panel that has them: its choice, then the shown item's own keys, then what
-/// esc does.
+/// The keys of the panel whose choices have them: its choices, then the shown item's own keys,
+/// then what esc does. Letters type an answer in words, so it then takes no `o` or `d`.
 fn panel_hints(app: &App) -> Vec<Hint> {
     let Some(prompt) = app.answered() else {
         return Vec::new();
     };
-    let mut hints = vec![match &prompt.answer {
-        Answer::Ack if prompt.kind == "gate" => ("1", "allow"),
-        Answer::Ack => ("1", "ok"),
-        Answer::Document { .. } => ("1", "copy the key"),
-        Answer::Choose { options, .. } if !options.is_empty() => {
-            (CHOICES[options.len().min(CHOICES.len()) - 1], "choose")
-        }
-        Answer::Reply | Answer::Choose { .. } => ("enter", "answer"),
-    }];
-    if app.focus == Pane::Panel {
-        hints.push((
-            "esc",
-            if prompt.dismissable {
-                "dismiss"
-            } else {
-                "close"
-            },
-        ));
-        return hints;
-    }
-    match app.shown_entry() {
+    let shown = choices(prompt);
+    let keys = CHOICES[shown.len().min(CHOICES.len()) - 1];
+    let mut hints = match shown.as_slice() {
+        [(_, word)] => vec![(keys, *word)],
+        _ if several(prompt) => vec![(keys, "pick"), ("enter", "send")],
+        _ => vec![(keys, "choose")],
+    };
+    let letters = app.ctx() == KeyCtx::Panel;
+    match app.shown_entry().filter(|_| app.item_has_keys()) {
         Some(entry) => {
-            if entry.opens.is_some() && app.ctx() == KeyCtx::Panel {
+            if entry.opens.is_some() && letters {
                 hints.push(("o", "open session"));
             }
             if app.mailbox.len() > 1 {
                 hints.push(("] [", "next, previous"));
             }
         }
-        None if prompt.dismissable => hints.push(("d", "dismiss")),
+        None if app.focus == Pane::Panel => {
+            let esc = if prompt.dismissable {
+                "dismiss"
+            } else {
+                "close"
+            };
+            hints.push(("esc", esc));
+            return hints;
+        }
+        None if prompt.dismissable && letters => hints.push(("d", "dismiss")),
         None => {}
     }
     hints.push(("esc", "close"));
@@ -118,10 +116,7 @@ fn panel_hints(app: &App) -> Vec<Hint> {
 fn hints(app: &App) -> Vec<Hint> {
     let set = app.keymap.set();
     match app.layers.last() {
-        Some(top)
-            if top.kind == LayerKind::Sidebar
-                && matches!(app.view, View::Subagent | View::Mailbox) =>
-        {
+        Some(top) if top.kind == LayerKind::Sidebar && app.view == View::Subagent => {
             return vec![
                 ("esc", "close"),
                 (moves(set), "scroll"),
@@ -160,7 +155,7 @@ fn hints(app: &App) -> Vec<Hint> {
     if app.slash.is_some() {
         return vec![("tab", "complete"), ("enter", "run"), ("esc", "close")];
     }
-    if app.ctx() == KeyCtx::Panel || app.item_has_keys() {
+    if app.choices_have_keys() {
         return panel_hints(app);
     }
     if let Some(entry) = app.listed_entry() {

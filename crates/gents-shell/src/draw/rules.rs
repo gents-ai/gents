@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::layout::{layout, Screen};
 use crate::sample::{MenuId, Tone};
-use crate::source::Update;
+use crate::source::{Answer, Prompt, Update};
 use crate::testing::{
     buffer, connected, entry, press, rows, type_text, with_mailbox, with_right_pane,
     with_sample_session,
@@ -101,12 +101,31 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     };
     running.tabs[0].lines = [sample_chat(), vec![tool.line(None)]].concat();
     running.tick(since + Duration::from_secs(12));
-    let waiting = vec![entry("a", "gate"), entry("b", "ask")];
+    let waiting = || vec![entry("a", "gate"), entry("b", "ask")];
+    let (mut question, _asked) = connected(Vim, w, h);
+    question.tabs[0].session = Some("s1".to_string());
+    question.apply(Update::Prompts {
+        session: "s1".to_string(),
+        prompts: vec![Prompt {
+            answer: Answer::Choose {
+                options: vec!["stable".to_string(), "beta".to_string()],
+                multi_select: false,
+                free_text: true,
+                skip: false,
+            },
+            ..entry("q", "ask").prompt
+        }],
+    });
     let mut screens = vec![
         (
             "mailbox list",
-            pressed(with_mailbox(Vim, (w, h), waiting).0, "esc g m"),
+            pressed(with_mailbox(Vim, (w, h), waiting()).0, "esc g m"),
         ),
+        (
+            "opened mailbox item",
+            pressed(with_mailbox(Vim, (w, h), waiting()).0, "esc g m enter"),
+        ),
+        ("focused question", question),
         ("regular start", App::new(Regular, w, h)),
         ("vim start", App::new(Vim, w, h)),
         ("emacs start", App::new(Emacs, w, h)),

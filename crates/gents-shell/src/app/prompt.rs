@@ -3,167 +3,65 @@ use std::time::{Duration, Instant};
 use ratatui::layout::Rect;
 
 use super::markdown::Look;
-use super::picks::{pick_key_row, pickable};
-use super::transcript::{clip, elapsed, joined_rows, ChatLine, MarkedRows, Tab, ToolState};
+use super::transcript::{clip, elapsed, ChatLine, MarkedRows, Tab, ToolState};
 use super::{App, Mode, Pane};
+use crate::draw::panel::{self, Panel};
 use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
-use crate::keys::{in_key_set, KeyCtx, KeySet};
+use crate::keys::{KeyCtx, KeySet};
 use crate::sample::{RunState, Running, Tone};
-use crate::source::{Answer, Connection, Intent, Prompt};
+use crate::source::{Answer, Connection, Intent, MailboxEntry, Prompt};
 
 const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed";
 /// The message box while no agent can run: enter opens Setup.
 const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.";
 
-/// How `prompt` is answered with `set`'s keys, or in a Sidebar layer, which takes enter and `d`
-/// and no typed text, and dismissed by `dismiss`, a key or none. Where `i_first`, as in vim's
-/// Mailbox view, letters stay commands and only option numbers type until `i`.
-pub(super) fn key_row(
-    prompt: &Prompt,
-    set: KeySet,
-    layer: bool,
-    i_first: bool,
-    dismiss: &str,
-) -> String {
-    if layer && typed(prompt) {
-        return "  too narrow to answer here".to_string();
-    }
-    let mut row = match &prompt.answer {
-        Answer::Ack if layer => "  enter ok".to_string(),
-        Answer::Ack if prompt.kind == "gate" => "  1 allow".to_string(),
-        Answer::Ack => "  1 ok".to_string(),
-        Answer::Reply if i_first => "  i to type a reply, enter sends".to_string(),
-        Answer::Reply => "  type a reply, enter sends".to_string(),
+/// What picking a choice does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Choice {
+    /// The prompt's one answer: it is acknowledged, or its document's key copied.
+    Accept,
+    Option(usize),
+    /// The message box takes the answer.
+    Words,
+    Skip,
+}
+
+/// `prompt`'s choices in order, each with what the status row calls it. An option shows as its
+/// own text.
+pub(crate) fn choices(prompt: &Prompt) -> Vec<(Choice, &'static str)> {
+    let (options, free_text, skip) = match &prompt.answer {
+        Answer::Ack if prompt.kind == "gate" => return vec![(Choice::Accept, "allow")],
+        Answer::Ack => return vec![(Choice::Accept, "ok")],
+        Answer::Document { .. } => return vec![(Choice::Accept, "copy the key")],
+        Answer::Reply => return vec![(Choice::Words, "type your answer")],
         Answer::Choose {
             options,
             free_text,
             skip,
             ..
-        } if i_first => {
-            let words = match (*free_text || options.is_empty(), *skip) {
-                (true, true) => Some("i to type a reply or skip"),
-                (true, false) => Some("i to type a reply"),
-                (false, true) => Some("i to type skip"),
-                (false, false) => None,
-            };
-            let row = match (options.len(), words) {
-                (0, words) => format!("  {}", words.unwrap_or_default()),
-                (n, Some(words)) => format!("  type 1-{n}, or {words}"),
-                (n, None) => format!("  type 1-{n}"),
-            };
-            row + ", enter sends"
-        }
-        Answer::Choose {
-            options,
-            free_text,
-            skip,
-            ..
-        } => {
-            let mut row = match options.len() {
-                0 => "  type your answer".to_string(),
-                n if *free_text => format!("  type 1-{n}, or your own words"),
-                n => format!("  type 1-{n}"),
-            };
-            if *skip {
-                row.push_str(", or skip");
-            }
-            row + ", enter sends"
-        }
-        Answer::Document { collection, .. } => {
-            let document = match collection.as_str() {
-                "" => "a document".to_string(),
-                collection => format!("a {collection} document"),
-            };
-            format!("  answer with {document}   enter copies its key")
-        }
+        } => (options.len(), *free_text, *skip),
     };
-    if prompt.dismissable && !dismiss.is_empty() {
-        row.push_str(&in_key_set(set, &format!("   {dismiss} dismiss")));
-    }
-    row
-}
-
-/// The key that dismisses a subagent's question: `d` where its view takes bare keys, as a layer,
-/// a panel and vim's normal mode do; regular and emacs type a typed answer's letters.
-fn subagent_dismiss(prompt: &Prompt, set: KeySet, layer: bool) -> &'static str {
-    match layer || !typed(prompt) || set == KeySet::Vim {
-        true => "d",
-        false => "",
-    }
-}
-
-/// `key_row`, then the Mailbox view's own keys: opening the item's session where it `opens`, and
-/// in the docked view stepping to the next or previous item where there are `more`. Regular and
-/// emacs type the letters of an answer in words, so its view takes no `d` or `o`.
-pub(super) fn item_key_row(
-    prompt: &Prompt,
-    set: KeySet,
-    layer: bool,
-    opens: bool,
-    more: bool,
-) -> String {
-    let letters = layer || set == KeySet::Vim || !takes_words(prompt);
-    let dismiss = if letters { "d" } else { "" };
-    let mut row = match pickable(prompt) {
-        true => pick_key_row(prompt, set, layer, dismiss),
-        false => key_row(prompt, set, layer, set == KeySet::Vim && !layer, dismiss),
+    let words = match (options, free_text) {
+        (0, _) => Some("type your answer"),
+        (_, true) => Some("type your own answer"),
+        (_, false) => None,
     };
-    if opens && letters {
-        row.push_str("   o open session");
-    }
-    if more && !layer {
-        row.push_str("   ] [ next, previous");
-    }
-    row
-}
-
-/// The prompt's title and summary.
-pub(super) fn asked_rows(prompt: &Prompt) -> Vec<(String, Tone)> {
-    let mut rows = vec![(format!("! {}", prompt.title), Tone::Warn)];
-    let summary = prompt.summary.iter().flat_map(|summary| summary.lines());
-    rows.extend(summary.map(|line| (format!("  {line}"), Tone::Label)));
-    rows
-}
-
-/// The prompt, its `keys`, and how many more wait behind it.
-pub(super) fn prompt_rows(prompt: &Prompt, waiting: usize, keys: String) -> Vec<(String, Tone)> {
-    let mut rows = asked_rows(prompt);
-    if let Answer::Choose { options, .. } = &prompt.answer {
-        let numbered = options.iter().zip(1..);
-        rows.extend(numbered.map(|(option, n)| (format!("  {n} {option}"), Tone::Plain)));
-    }
-    rows.push((keys, Tone::Label));
-    if waiting > 0 {
-        rows.push((format!("  {waiting} more waiting"), Tone::Label));
-    }
-    rows
-}
-
-/// `tab`'s first prompt's rows, with the keys `keys` gives it, wrapped to `width`, each with what
-/// joins it to the row before in a copy.
-fn wrapped_prompt<F>(tab: &Tab, width: u16, keys: F) -> Vec<(String, Tone, &'static str)>
-where
-    F: FnOnce(&Prompt) -> String,
-{
-    let Some(prompt) = tab.prompts.first() else {
-        return Vec::new();
-    };
-    wrapped(
-        prompt_rows(prompt, tab.prompts.len() - 1, keys(prompt)),
-        width,
-    )
-}
-
-/// Each row wrapped to `width`, keeping its tone, with what joins it to the row before in a copy.
-pub(super) fn wrapped(rows: Vec<(String, Tone)>, width: u16) -> Vec<(String, Tone, &'static str)> {
-    rows.into_iter()
-        .flat_map(|(text, tone)| {
-            let wrapped = joined_rows(&text, usize::from(width));
-            wrapped
-                .into_iter()
-                .map(move |(row, join)| (row, tone, join))
-        })
+    (0..options)
+        .map(|at| (Choice::Option(at), "choose"))
+        .chain(words.map(|words| (Choice::Words, words)))
+        .chain(skip.then_some((Choice::Skip, "skip")))
         .collect()
+}
+
+/// Whether several of `prompt`'s options are ticked and then sent together.
+pub(crate) fn several(prompt: &Prompt) -> bool {
+    matches!(
+        prompt.answer,
+        Answer::Choose {
+            multi_select: true,
+            ..
+        }
+    )
 }
 
 /// Whether `line` is a tool that runs.
@@ -205,29 +103,88 @@ fn takes_words(prompt: &Prompt) -> bool {
 }
 
 impl App {
-    /// Whether the active tab shows a prompt, the panel `Pane::Panel` focuses.
+    /// Whether the conversation shows a panel, which `Pane::Panel` focuses.
     pub(crate) fn panel_shown(&self) -> bool {
-        !self.tabs[self.active].prompts.is_empty()
+        self.shown_entry().is_some() || !self.tabs[self.active].prompts.is_empty()
+    }
+
+    /// The panel the conversation shows: the opened mailbox item, else the tab's first prompt.
+    pub(crate) fn shown_panel(&self) -> Option<Panel> {
+        if let Some(entry) = self.shown_entry() {
+            return Some(self.panel(&entry.prompt, Some(entry)));
+        }
+        let prompts = &self.tabs[self.active].prompts;
+        Some(waiting(self.panel(prompts.first()?, None), prompts.len()))
+    }
+
+    /// `prompt` as a panel: its summary, then its choices, each option ticked or not where
+    /// several are sent together. A mailbox `entry` says who asked, where and when.
+    pub(super) fn panel(&self, prompt: &Prompt, entry: Option<&MailboxEntry>) -> Panel {
+        let (selected, ticks) = self.picks_of(&prompt.item);
+        let summary = prompt.summary.iter().flat_map(|summary| summary.lines());
+        let mut body: Vec<(String, Tone)> = summary
+            .map(|line| (line.to_string(), Tone::Plain))
+            .collect();
+        let (options, key) = match &prompt.answer {
+            Answer::Choose { options, .. } => (options.as_slice(), ""),
+            Answer::Document { collection, key } => {
+                let document = match collection.as_str() {
+                    "" => "a document".to_string(),
+                    collection => format!("a {collection} document"),
+                };
+                body.push((format!("answer with {document}"), Tone::Secondary));
+                (&[][..], key.as_str())
+            }
+            Answer::Ack | Answer::Reply => (&[][..], ""),
+        };
+        let several = several(prompt);
+        if several {
+            body.push(("choose any that apply".to_string(), Tone::Secondary));
+        }
+        let choices = choices(prompt)
+            .into_iter()
+            .map(|(choice, word)| match choice {
+                Choice::Option(at) if several => {
+                    let tick = if ticks.contains(&at) { 'x' } else { ' ' };
+                    (format!("[{tick}] {}", options[at]), String::new())
+                }
+                Choice::Option(at) => (options[at].clone(), String::new()),
+                Choice::Accept => (word.to_string(), key.to_string()),
+                Choice::Words | Choice::Skip => (word.to_string(), String::new()),
+            });
+        let (meta, right) = entry.map_or_else(Default::default, |entry| {
+            (self.asked_by(entry), format!("asked {}", entry.when))
+        });
+        Panel {
+            title: prompt.title.clone(),
+            meta,
+            right,
+            body,
+            choices: choices.collect(),
+            selected,
+        }
+    }
+
+    /// Who asked `entry`, and in which session where it names one.
+    fn asked_by(&self, entry: &MailboxEntry) -> String {
+        let asker = self.agent_name(&entry.agent);
+        let Some(opens) = &entry.opens else {
+            return asker.to_string();
+        };
+        let listed = self
+            .sessions
+            .iter()
+            .find(|session| session.id == opens.root);
+        let name = listed.map_or(&opens.root, |session| &session.name);
+        format!("{asker} · {name}")
     }
 
     /// What joins each of `conversation_rows` to the row before in a copy.
     pub fn conversation_joins(&self, width: u16) -> Vec<&'static str> {
-        let mut joins = self.tabs[self.active].row_joins(width);
-        joins.extend(self.first_prompt(width).into_iter().map(|(.., join)| join));
-        joins
+        self.tabs[self.active].row_joins(width)
     }
 
-    /// The active tab's first prompt as its conversation shows it.
-    fn first_prompt(&self, width: u16) -> Vec<(String, Tone, &'static str)> {
-        let set = self.keymap.set();
-        let tab = &self.tabs[self.active];
-        wrapped_prompt(tab, width, |prompt| {
-            key_row(prompt, set, false, false, "esc")
-        })
-    }
-
-    /// The active tab's conversation, with its first prompt under it, or Thinking while a turn it
-    /// sent runs no tool.
+    /// The active tab's conversation, or Thinking while a turn it sent runs no tool.
     pub fn conversation_rows(&self, width: u16) -> Vec<(String, Tone)> {
         self.conversation(width).0
     }
@@ -246,10 +203,7 @@ impl App {
     pub(crate) fn conversation(&self, width: u16) -> MarkedRows<'_> {
         let tab = &self.tabs[self.active];
         let (mut rows, mut marks, tools) = tab.marked_rows(width);
-        if !tab.prompts.is_empty() {
-            let shown = self.first_prompt(width).into_iter();
-            rows.extend(shown.map(|(row, tone, _)| (row, tone)));
-        } else if self.thinking() && !tab.lines.iter().any(runs) {
+        if self.thinking() && !tab.lines.iter().any(runs) {
             let head = format!("{} Thinking", self.spin(tab.since));
             marks.push(vec![(0..10, Look::toned(Tone::Accent))]);
             let spent = self.spent(tab.since).map(|spent| format!("  {spent}"));
@@ -274,48 +228,46 @@ impl App {
         (spent >= ELAPSED_AFTER).then(|| elapsed(spent))
     }
 
-    /// The sidebar's subagent's first prompt, pinned to the top of `rows`, and the rows below it
-    /// and a blank, which its conversation fills. The tab's own prompt is answered first, so
-    /// meanwhile it draws no keys.
-    pub fn subagent_rows(&self, rows: Rect) -> (Vec<(String, Tone)>, Rect) {
+    /// The sidebar's subagent's first prompt as a panel at the top of `rows`, and the rows below
+    /// it and a blank, which its conversation fills. The tab's own prompt is answered first, and
+    /// a layer too narrow for the box answers no typed prompt, so meanwhile it offers no choices.
+    pub(crate) fn subagent_panel(&self, rows: Rect) -> (Option<Panel>, Rect) {
         let tab = &self.tabs[self.active];
-        let (layer, set) = (self.sidebar_layer_open(), self.keymap.set());
-        let keys = |prompt: &Prompt| match tab.prompts.is_empty() {
-            true => key_row(
-                prompt,
-                set,
-                layer,
-                false,
-                subagent_dismiss(prompt, set, layer),
-            ),
-            false => format!("  answer {}'s prompt first", tab.agent),
+        let shown = self.subagent.as_ref();
+        let Some((prompt, asked)) = shown.and_then(|shown| Some((shown.prompts.first()?, shown)))
+        else {
+            return (None, rows);
         };
-        let prompt = self
-            .subagent
-            .as_ref()
-            .map_or_else(Vec::new, |shown| wrapped_prompt(shown, rows.width, keys));
-        let prompt: Vec<(String, Tone)> = prompt
-            .into_iter()
-            .map(|(row, tone, _)| (row, tone))
-            .collect();
-        let top = match prompt.len() {
-            0 => 0,
-            shown => (shown as u16 + 1).min(rows.height),
+        let mut panel = waiting(self.panel(prompt, None), asked.prompts.len());
+        let note = match tab.prompts.is_empty() {
+            false => Some(format!("answer {}'s prompt first", tab.agent)),
+            true if self.sidebar_layer_open() && typed(prompt) => {
+                Some("too narrow to answer here".to_string())
+            }
+            true => None,
         };
+        if let Some(note) = note {
+            panel.choices.clear();
+            panel.body.push((note, Tone::Label));
+        }
+        let top = (panel::height(&panel, rows.width) + 1).min(rows.height);
         let below = Rect {
             y: rows.y + top,
             height: rows.height - top,
             ..rows
         };
-        (prompt, below)
+        (Some(panel), below)
     }
 
-    /// The tab whose first prompt the box answers: the active tab, else the subagent the sidebar
-    /// shows on screen.
+    /// The tab whose first prompt the box answers: the active tab, unless a mailbox item's panel
+    /// shows over its own, else the subagent the sidebar shows on screen.
     pub(super) fn prompted(&self) -> Option<&Tab> {
-        let tab = &self.tabs[self.active];
+        let tab = self
+            .shown_entry()
+            .is_none()
+            .then(|| &self.tabs[self.active]);
         let shown = self.subagent_shown();
-        [Some(tab), shown]
+        [tab, shown]
             .into_iter()
             .flatten()
             .find(|asking| !asking.prompts.is_empty())
@@ -399,36 +351,34 @@ impl App {
         first.filter(|_| keys && !self.box_is_held())
     }
 
-    /// Whether a Sidebar layer's keys answer the shown prompt: one that takes no typed text, or
-    /// the shown item's list.
+    /// Whether a Sidebar layer's keys answer the shown prompt: one that takes no typed text.
     pub(super) fn layer_answers(&self) -> bool {
-        let picks = self.item_has_keys() && self.picks_shown();
-        picks || self.shown_prompt().is_some_and(|prompt| !typed(prompt))
+        self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
-    /// `enter` accepts on a panel and the shown item, in vim's normal mode, and elsewhere from an
+    /// `enter` accepts on the right pane's question, in vim's normal mode, and elsewhere from an
     /// empty box.
     pub(super) fn enter_accepts(&self) -> bool {
         self.shown_prompt().is_some()
             && match (self.keymap.set(), self.ctx()) {
                 (_, KeyCtx::Panel) => true,
                 (KeySet::Vim, ctx) => ctx == KeyCtx::Normal,
-                (_, ctx) => {
-                    self.item_has_keys()
-                        || (ctx == KeyCtx::Input && self.tabs[self.active].input.is_empty())
-                }
+                (_, ctx) => ctx == KeyCtx::Input && self.tabs[self.active].input.is_empty(),
             }
     }
 
-    /// Whether a panel has the keys: the focused prompt in the conversation, the right pane's
-    /// shown item, or its subagent's question that takes no typed text, which typing would
-    /// otherwise answer. Regular and emacs type an item's answer in words, letters and all.
+    /// Whether a panel's choices have the keys: the focused panel's, or the right pane's subagent
+    /// question's while the pane has them and the tab asks nothing first.
+    pub(crate) fn choices_have_keys(&self) -> bool {
+        let subagent = self.subagent_has_keys() && self.shown_prompt().is_some();
+        self.layers.is_empty() && (self.focus == Pane::Panel || subagent)
+    }
+
+    /// Whether the keys are the panel's own, which no box takes as typing: in vim always, and
+    /// elsewhere where the answer is not in words, whose letters type it.
     pub(crate) fn panel_has_keys(&self) -> bool {
-        let untyped = self.subagent_has_keys() && self.shown_prompt().is_some_and(|p| !typed(p));
-        let vim = self.keymap.set() == KeySet::Vim;
-        let item = (self.shown_entry().filter(|_| self.item_has_keys()))
-            .is_some_and(|entry| vim || !takes_words(&entry.prompt));
-        self.layers.is_empty() && (self.focus == Pane::Panel || item || untyped)
+        let words = self.answered().is_some_and(takes_words);
+        self.choices_have_keys() && (self.keymap.set() == KeySet::Vim || !words)
     }
 
     /// The prompt an answer goes to: the mailbox item the keys answer, else the first prompt
@@ -453,35 +403,61 @@ impl App {
         }
     }
 
-    /// The message box takes the keys back, dismissing the prompt where it may be.
+    /// The opened item closes; else the message box takes the keys back, dismissing the prompt
+    /// where it may be.
     pub(super) fn leave_panel(&mut self) {
+        if self.item_has_keys() {
+            return self.close_item();
+        }
         if self.answered().is_some_and(|prompt| prompt.dismissable) {
             self.dismiss();
         }
         self.focus_pane(Pane::Agent);
     }
 
-    /// Choice `n`, counted from 1: an acknowledgement's or a document's only one, or a question's
-    /// option, picked on the shown item's list as enter picks it there.
+    /// Choice `n`, counted from 1, becomes the selected one and is picked: an option is sent, or
+    /// ticked where several are sent together, and a choice in words starts the answer.
     pub(super) fn choose(&mut self, n: usize) {
         let Some(prompt) = self.answered() else {
             return;
         };
-        match &prompt.answer {
-            Answer::Ack | Answer::Document { .. } if n == 1 => self.accept(),
-            Answer::Choose { options, .. } if (1..=options.len()).contains(&n) => {
-                if self.item_has_keys() {
-                    self.item_cursor = n - 1;
-                    return self.pick();
-                }
-                let item = prompt.item.clone();
-                if !self.says_lost() {
-                    let picks = vec![n - 1];
-                    let text = String::new();
-                    self.emit(Intent::Reply { item, text, picks });
-                }
+        let picked = n
+            .checked_sub(1)
+            .and_then(|at| choices(prompt).get(at).copied());
+        let Some((choice, _)) = picked else {
+            return;
+        };
+        let (item, several) = (prompt.item.clone(), several(prompt));
+        self.picks_for(&item).selected = n - 1;
+        match choice {
+            Choice::Accept => self.accept(),
+            Choice::Option(at) if several => self.toggle_tick(&item, at),
+            Choice::Option(at) => self.send_picks(vec![at]),
+            Choice::Words => self.write_answer(),
+            Choice::Skip if !self.says_lost() => {
+                let text = "skip".to_string();
+                self.emit(Intent::Reply {
+                    item,
+                    text,
+                    picks: Vec::new(),
+                });
             }
-            _ => {}
+            Choice::Skip => {}
+        }
+    }
+
+    /// Enter on the focused panel picks its selected choice; on an option where several are sent
+    /// together it sends the ticked ones.
+    pub(super) fn enter_panel(&mut self) {
+        let Some(prompt) = self.answered() else {
+            return;
+        };
+        let (selected, ticks) = self.picks_of(&prompt.item);
+        let option = matches!(choices(prompt).get(selected), Some((Choice::Option(_), _)));
+        match (option && several(prompt), ticks.is_empty()) {
+            (true, true) => self.notice = Some("pick at least one option".to_string()),
+            (true, false) => self.send_picks(ticks.to_vec()),
+            (false, _) => self.choose(selected + 1),
         }
     }
 
@@ -500,16 +476,20 @@ impl App {
                 self.notice = Some(format!("copied the item key {key}"));
                 self.clipboard = Some(key);
             }
-            Answer::Choose { .. } if self.item_has_keys() && self.picks_shown() => self.pick(),
-            Answer::Reply | Answer::Choose { .. } if self.item_has_keys() => self.start_answer(),
-            Answer::Reply | Answer::Choose { .. } => {
-                self.focus_pane(Pane::Agent);
-                match self.keymap.set() {
-                    KeySet::Vim => self.mode = Mode::Input,
-                    KeySet::Regular | KeySet::Emacs => {
-                        self.notice = Some("type your reply".to_string());
-                    }
-                }
+            Answer::Reply | Answer::Choose { .. } => self.write_answer(),
+        }
+    }
+
+    /// The message box takes the answer: bound to the opened item, else to the first prompt.
+    fn write_answer(&mut self) {
+        if self.item_has_keys() {
+            return self.start_answer();
+        }
+        self.focus_pane(Pane::Agent);
+        match self.keymap.set() {
+            KeySet::Vim => self.mode = Mode::Input,
+            KeySet::Regular | KeySet::Emacs => {
+                self.notice = Some("type your reply".to_string());
             }
         }
     }
@@ -534,7 +514,7 @@ impl App {
     }
 
     /// The box's text answers what `answered` names, where that takes typed text, unless the text
-    /// is a command.
+    /// is a command, with the options ticked on its panel.
     pub(super) fn prompt_reply(&self) -> Option<Intent> {
         let prompt = self.answered()?;
         let input = &self.tabs[self.active].input;
@@ -544,9 +524,18 @@ impl App {
         Some(Intent::Reply {
             item: prompt.item.clone(),
             text: input.sent(),
-            picks: self.bound_ticks().to_vec(),
+            picks: self.picks_of(&prompt.item).1.to_vec(),
         })
     }
+}
+
+/// `panel` with how many of `prompts` wait behind it at its right.
+fn waiting(panel: Panel, prompts: usize) -> Panel {
+    let right = match prompts.saturating_sub(1) {
+        0 => String::new(),
+        more => format!("{more} more waiting"),
+    };
+    Panel { right, ..panel }
 }
 
 #[cfg(test)]
@@ -557,6 +546,7 @@ mod tests {
 
     use crate::app::layers::LayerKind;
     use crate::app::{App, Mode, Pane};
+    use crate::draw::panel::Panel;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone};
     use crate::source::{Answer, Intent, Prompt, Update};
@@ -611,27 +601,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_wrapped_prompt_line_copies_whole() {
-        use crate::app::selection::Selection;
-        let long = vec!["word"; 30].join(" ");
-        let mut asked = prompt("p1", Answer::Ack, true);
-        asked.summary = Some(long.clone());
-        let (app, _) = showing(Vim, vec![asked]);
-        let shown = app.tabs[app.active].wrapped_rows(80).len();
-        let rows = app.conversation_rows(80);
-        assert!(rows.len() > shown + 3, "the summary wraps");
-        let all = Selection {
-            anchor: (shown, 0),
-            end: (rows.len() - 1, 200),
-        };
-        let copied = all.text(&rows, &app.conversation_joins(80));
-        assert!(copied.contains(&format!("  {long}\n")), "{copied}");
+    /// The panel the conversation shows.
+    fn panel(app: &App) -> Panel {
+        app.shown_panel().expect("a panel")
     }
 
-    fn prompt_rows(app: &App) -> Vec<(String, Tone)> {
-        let shown = app.tabs[app.active].wrapped_rows(80).len();
-        app.conversation_rows(80)[shown..].to_vec()
+    /// The labels of the shown panel's choices.
+    fn labels(app: &App) -> Vec<String> {
+        panel(app)
+            .choices
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect()
     }
 
     fn last_row(app: &App) -> Option<(String, Tone)> {
@@ -755,7 +736,8 @@ mod tests {
             let question = prompt("q1", choose(&["yes", "no"], true, false), false);
             let (mut app, intended) = showing(set, vec![question]);
             assert!(find(&screen(&app), "answer the prompt above").is_some());
-            press(&mut app, "enter");
+            assert!(find(&screen(&app), "3 type your own answer").is_some());
+            press(&mut app, "3");
             match set {
                 Vim => assert_eq!(app.mode, Mode::Input),
                 Regular | Emacs => assert_eq!(app.notice.as_deref(), Some("type your reply")),
@@ -829,7 +811,7 @@ mod tests {
             app.apply(asked("c1", vec![prompt("q1", Answer::Reply, true)]));
             let pane = right_pane(&app);
             let row = |text| find(&pane, text).map(|(row, _)| row);
-            assert_eq!(row("! q1 title"), Some(3), "{set:?}: {pane:#?}");
+            assert_eq!(row("q1 title"), Some(4), "{set:?}: {pane:#?}");
             assert!(row("message 39").is_some(), "{set:?}: {pane:#?}");
             let s = screen(&app);
             assert!(
@@ -857,6 +839,21 @@ mod tests {
             assert_eq!(app.focus, Pane::Sidebar, "{set:?}");
             press(&mut app, keys);
             assert_eq!(sent(&intended), [dismissed("a1")], "{set:?}");
+        }
+    }
+
+    #[test]
+    fn brackets_on_a_subagents_question_toggle_no_pane() {
+        for set in [Regular, Emacs] {
+            let (mut app, _) = beside(set, Vec::new());
+            app.apply(asked("c1", vec![prompt("a1", Answer::Ack, true)]));
+            let wanted = (app.tabs[0].sidebar, app.sessions_wanted);
+            press(&mut app, "] [");
+            assert_eq!(
+                (app.tabs[0].sidebar, app.sessions_wanted),
+                wanted,
+                "{set:?}"
+            );
         }
     }
 
@@ -960,14 +957,11 @@ mod tests {
             assert_eq!(kinds(&app), [LayerKind::Sidebar], "{set:?}");
             app.apply(asked("c1", vec![prompt("g1", Answer::Ack, true)]));
             let s = screen(&app);
-            assert!(
-                find(&s, "enter ok   d dismiss").is_some(),
-                "{set:?}: {s:#?}"
-            );
-            press(&mut app, "enter");
-            assert_eq!(sent(&intended), [dismissed("g1")], "{set:?}");
-            press(&mut app, "d");
-            assert_eq!(sent(&intended), [dismissed("g1")], "{set:?}");
+            assert!(find(&s, "1 ok").is_some(), "{set:?}: {s:#?}");
+            for keys in ["enter", "d", "1"] {
+                press(&mut app, keys);
+                assert_eq!(sent(&intended), [dismissed("g1")], "{set:?} {keys}");
+            }
 
             app.apply(asked("c1", vec![prompt("d1", document(), true)]));
             press(&mut app, "enter");
@@ -976,7 +970,7 @@ mod tests {
             app.apply(asked("c1", vec![prompt("q1", Answer::Reply, true)]));
             let s = screen(&app);
             assert!(find(&s, "too narrow to answer here").is_some(), "{set:?}");
-            assert_eq!(find(&s, "type a reply"), None, "{set:?}");
+            assert_eq!(find(&s, "type your answer"), None, "{set:?}");
             assert_eq!(find(&s, "dismiss"), None, "{set:?}");
             press(&mut app, "enter d 1");
             assert!(sent(&intended).is_empty(), "{set:?}");
@@ -1001,7 +995,7 @@ mod tests {
             let pane = right_pane(&app);
             let first = "answer Engineer's prompt first";
             assert!(shows_words(&pane, first), "{set:?}: {pane:#?}");
-            assert_eq!(find(&pane, "type a reply"), None, "{set:?}");
+            assert_eq!(find(&pane, "type your answer"), None, "{set:?}");
             assert!(find(&screen(&app), "Message Engineer").is_some(), "{set:?}");
             assert_eq!(app.focus, Pane::Sidebar, "{set:?}");
             press(&mut app, keys);
@@ -1047,72 +1041,61 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_lists_its_options_and_keys_per_key_set() {
+    fn a_choice_lists_its_options_then_its_words() {
         let choice = Prompt {
             summary: Some("Which channel ships?\nstable ships today".to_string()),
             ..prompt("q1", choose(&["stable", "beta"], true, true), false)
         };
-        let (app, _) = showing(Vim, vec![choice.clone(), prompt("q2", Answer::Ack, true)]);
-        let row = |text: &str, tone| (text.to_string(), tone);
+        let (app, _) = showing(Vim, vec![choice, prompt("q2", Answer::Ack, true)]);
+        let row = |text: &str| (text.to_string(), Tone::Plain);
+        let choice = |text: &str| (text.to_string(), String::new());
         assert_eq!(
-            prompt_rows(&app),
-            [
-                row("! q1 title", Tone::Warn),
-                row("  Which channel ships?", Tone::Label),
-                row("  stable ships today", Tone::Label),
-                row("  1 stable", Tone::Plain),
-                row("  2 beta", Tone::Plain),
-                row(
-                    "  type 1-2, or your own words, or skip, enter sends",
-                    Tone::Label
-                ),
-                row("  1 more waiting", Tone::Label),
-            ]
-        );
-        let (app, _) = showing(Emacs, vec![choice]);
-        let keys = "  type 1-2, or your own words, or skip, enter sends";
-        assert_eq!(
-            prompt_rows(&app).last().map(|row| row.0.as_str()),
-            Some(keys)
+            panel(&app),
+            Panel {
+                title: "q1 title".to_string(),
+                meta: String::new(),
+                right: "1 more waiting".to_string(),
+                body: vec![row("Which channel ships?"), row("stable ships today")],
+                choices: vec![
+                    choice("stable"),
+                    choice("beta"),
+                    choice("type your own answer"),
+                    choice("skip"),
+                ],
+                selected: 0,
+            }
         );
 
-        let pick = choose(&["a", "b", "c"], false, false);
         let table = [
-            (Vim, Answer::Ack, "  1 ok   esc dismiss"),
-            (Emacs, Answer::Ack, "  1 ok   ctrl-g dismiss"),
-            (
-                Vim,
-                Answer::Reply,
-                "  type a reply, enter sends   esc dismiss",
-            ),
-            (
-                Emacs,
-                Answer::Reply,
-                "  type a reply, enter sends   ctrl-g dismiss",
-            ),
-            (Vim, pick.clone(), "  type 1-3, enter sends   esc dismiss"),
-            (Emacs, pick, "  type 1-3, enter sends   ctrl-g dismiss"),
-            (
-                Vim,
-                choose(&[], true, false),
-                "  type your answer, enter sends   esc dismiss",
-            ),
-            (
-                Vim,
-                document(),
-                "  answer with a Review document   enter copies its key   esc dismiss",
-            ),
-            (
-                Emacs,
-                document(),
-                "  answer with a Review document   enter copies its key   ctrl-g dismiss",
-            ),
+            (Answer::Ack, vec!["ok"]),
+            (Answer::Reply, vec!["type your answer"]),
+            (choose(&["a", "b", "c"], false, false), vec!["a", "b", "c"]),
+            (choose(&[], true, false), vec!["type your answer"]),
+            (choose(&["a"], false, true), vec!["a", "skip"]),
+            (document(), vec!["copy the key"]),
         ];
-        for (set, answer, want) in table {
-            let (app, _) = showing(set, vec![prompt("p1", answer, true)]);
-            let rows = prompt_rows(&app);
-            assert_eq!(rows.last().map(|row| row.0.as_str()), Some(want), "{set:?}");
+        for (answer, want) in table {
+            let (app, _) = showing(Vim, vec![prompt("p1", answer.clone(), true)]);
+            assert_eq!(labels(&app), want, "{answer:?}");
         }
+        let (app, _) = showing(Vim, vec![prompt("p1", document(), true)]);
+        let shown = panel(&app);
+        assert_eq!(shown.choices[0].1, "key:1", "the key it copies");
+        let body = ("answer with a Review document".to_string(), Tone::Secondary);
+        assert_eq!(shown.body, [body]);
+    }
+
+    #[test]
+    fn a_skip_choice_sends_skip() {
+        let (mut app, intended) =
+            showing(Vim, vec![prompt("p1", choose(&["a"], false, true), false)]);
+        press(&mut app, "2");
+        let skipped = Intent::Reply {
+            item: "p1".to_string(),
+            text: "skip".to_string(),
+            picks: Vec::new(),
+        };
+        assert_eq!(sent(&intended), [skipped]);
     }
 
     #[test]
@@ -1122,9 +1105,8 @@ mod tests {
             key: "key:1".to_string(),
         };
         let (app, _) = showing(Vim, vec![prompt("d1", unnamed, true)]);
-        let rows = prompt_rows(&app);
-        let keys = "  answer with a document   enter copies its key   esc dismiss";
-        assert_eq!(rows.last().map(|row| row.0.as_str()), Some(keys));
+        let body = ("answer with a document".to_string(), Tone::Secondary);
+        assert_eq!(panel(&app).body, [body]);
     }
 
     #[test]

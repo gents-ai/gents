@@ -4,6 +4,7 @@ pub mod form;
 pub mod layers;
 pub mod list;
 pub mod logo;
+pub mod panel;
 #[cfg(test)]
 mod rules;
 pub mod sessions;

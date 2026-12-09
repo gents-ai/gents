@@ -1391,6 +1391,7 @@ fn rows_draw_at_every_breakpoint() {
     ] {
         let mut app = App::new(Vim, width, height);
         app.open_session(session_row("pack registry"));
+        app.tabs[app.active].prompts.clear();
         let s = screen(&app);
         assert!(find(&s, "change unit cli ux").is_some(), "{width}x{height}");
         assert!(find(&s, "reading crates").is_some(), "{width}x{height}");
@@ -1977,7 +1978,7 @@ fn opening_a_session_reuses_an_empty_tab_and_never_duplicates() {
     assert_eq!(app.focus, Pane::Agent);
     assert_eq!(app.mode, Mode::Normal);
     assert!(find(&screen(&app), "Group the sign-in").is_some());
-    assert!(find(&screen(&app), "! Allow Reviewer").is_some());
+    assert!(find(&screen(&app), "Allow Reviewer").is_some());
 
     enter_on_session(&mut app, "cli ux");
     assert_eq!(app.tabs.len(), 2);
@@ -3271,19 +3272,16 @@ fn the_sample_prompt_takes_its_keys() {
         enter_on_session(&mut app, "flaky");
         press(&mut app, "f6");
         assert_eq!(app.focus, Pane::Panel);
-        assert!(find(&screen(&app), "! Allow Reviewer").is_some());
+        assert!(find(&screen(&app), "Allow Reviewer").is_some());
         press(&mut app, key);
         assert_eq!(app.notice.as_deref(), notice, "{key}");
-        assert_eq!(find(&screen(&app), "! Allow Reviewer"), None, "{key}");
+        assert_eq!(find(&screen(&app), "Allow Reviewer"), None, "{key}");
     }
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     enter_on_session(&mut app, "flaky");
     press(&mut app, "f6 a y n");
     assert_eq!(app.notice, None);
-    assert!(
-        find(&screen(&app), "! Allow Reviewer").is_some(),
-        "no always"
-    );
+    assert!(find(&screen(&app), "Allow Reviewer").is_some(), "no always");
 
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     press(&mut app, "esc");
@@ -3815,6 +3813,25 @@ fn the_status_row_names_a_panels_keys() {
     let ask = crate::testing::entry("a1", "ask").prompt;
     prompted(&mut app, ask);
     assert!(status_row(&app).starts_with("1 ok   ctrl-g dismiss"));
+    let choose = |multi_select| crate::source::Prompt {
+        answer: crate::source::Answer::Choose {
+            options: vec!["a".to_string(), "b".to_string()],
+            multi_select,
+            free_text: false,
+            skip: false,
+        },
+        dismissable: false,
+        ..crate::testing::entry("q1", "ask").prompt
+    };
+    prompted(&mut app, choose(false));
+    assert!(status_row(&app).starts_with("1-2 choose   ctrl-g close"));
+    prompted(&mut app, choose(true));
+    let several = "1-2 pick   enter send   ctrl-g close";
+    assert!(
+        status_row(&app).starts_with(several),
+        "{}",
+        status_row(&app)
+    );
 
     let entries = vec![
         crate::testing::entry("i1", "ask"),
@@ -3832,7 +3849,7 @@ fn the_status_row_names_a_panels_keys() {
     let entries = vec![asking("i1"), asking("i2")];
     let (mut app, _intended) = crate::testing::with_mailbox(Regular, (132, 36), entries);
     app.show_item(0);
-    let words = "enter answer   ] [ next, previous   esc close";
+    let words = "1 type your answer   ] [ next, previous   esc close";
     assert!(status_row(&app).starts_with(words), "{}", status_row(&app));
 }
 
@@ -3843,9 +3860,9 @@ fn a_focused_panel_carries_the_bar() {
     let s = screen(&app);
     let (row, column) = find(&s, "Allow Engineer to run").expect("the gate");
     let buf = buffer(&app);
-    assert_eq!(buf[(column - 4, row)].symbol(), draw::FOCUS_BAR);
+    assert_eq!(buf[(column - 2, row)].symbol(), draw::FOCUS_BAR);
     let (row, _) = find(&s, "> ").expect("the message box");
-    assert_ne!(buf[(column - 4, row)].symbol(), draw::FOCUS_BAR);
+    assert_ne!(buf[(column - 2, row)].symbol(), draw::FOCUS_BAR);
 }
 
 #[test]
