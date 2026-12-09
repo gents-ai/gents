@@ -719,7 +719,7 @@ mod tests {
             (theme::DEFAULT, theme::BG)
         );
         assert_eq!(buf[(118, 34)].symbol(), "s");
-        assert_eq!(buf[(118, 34)].fg, theme::BRAND);
+        assert_eq!(buf[(118, 34)].fg, theme::SUBTLE);
     }
 
     #[test]

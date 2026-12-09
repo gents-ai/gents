@@ -176,8 +176,8 @@ impl App {
     }
 
     fn click_agent(&mut self, pane: Rect, at: Position) {
-        let message_rows = self.message_rows(pane);
-        let slash = slash_area(pane, message_rows);
+        let (message_rows, pad) = (self.message_rows(pane), self.box_pad());
+        let slash = slash_area(pane, message_rows, pad);
         if self.slash.is_some() && slash.contains(at) {
             self.click_slash(slash_rows(slash), at);
             return;
@@ -206,7 +206,7 @@ impl App {
             self.tabs[self.active].toggle(item);
             return;
         }
-        if message_box_area(pane, message_rows).contains(at) {
+        if message_box_area(pane, message_rows, pad).contains(at) {
             self.act(Action::EnterInput);
         } else if self.conversation_area(pane).contains(at) {
             let point = self.conversation_point(pane, at);

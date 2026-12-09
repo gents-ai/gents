@@ -4,6 +4,7 @@ use super::markdown::{Look, Marks};
 use super::App;
 use crate::draw::logo::MARK;
 use crate::draw::status;
+use crate::layout::{HEADER_FULL_W, NARROW_W, SHORT_H};
 use crate::sample::Tone;
 use crate::source::{Agent, Readiness};
 
@@ -13,11 +14,6 @@ const TRY: [&str; 2] = [
     "add a --verbose flag to the CLI",
 ];
 const SWITCH: &str = "Messages go to the agent picked above. ";
-/// The widths below which the welcome drops each agent's role, then its account and sign-in hint.
-const ROLE_W: u16 = 100;
-const ACCOUNT_W: u16 = 60;
-/// The height below which the welcome drops its things to try.
-const TRY_H: u16 = 20;
 
 type Parts = Vec<(String, Tone)>;
 type Row = ((String, Tone), Marks);
@@ -83,7 +79,7 @@ impl App {
         if !tab.welcome {
             return Vec::new();
         }
-        let (wide, rich) = (self.size.0 >= ROLE_W, self.size.0 >= ACCOUNT_W);
+        let (wide, rich) = (self.size.0 >= HEADER_FULL_W, self.size.0 >= NARROW_W);
         let mark = |at: usize| part(MARK[at], Tone::Heading);
         let mut top = vec![
             mark(0),
@@ -129,7 +125,7 @@ impl App {
         }
         rows.push(blank());
         if self.sessions.is_empty() {
-            if self.size.1 >= TRY_H {
+            if self.size.1 >= SHORT_H {
                 rows.push(row(vec![part("TRY", Tone::Label)]));
                 rows.extend(TRY.map(|line| row(vec![part(&format!("  {line}"), Tone::Plain)])));
                 let other = self

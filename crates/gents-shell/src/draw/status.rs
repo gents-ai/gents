@@ -9,6 +9,7 @@ use crate::app::prompt::{choices, several};
 use crate::app::{App, Mode, Pane};
 use crate::jump::Group;
 use crate::keys::{in_key_set, KeyCtx, KeySet};
+use crate::layout::NARROW_W;
 use crate::sample::{Tone, View};
 use crate::source::Connection;
 
@@ -258,6 +259,26 @@ fn whole_hints(mut hints: Vec<(String, &'static str)>, room: usize) -> Vec<(Stri
     hints
 }
 
+/// A narrow window's hints: the first two, then the keys overlay's, kept as the others drop.
+fn narrow_hints(
+    mut hints: Vec<(String, &'static str)>,
+    room: usize,
+) -> Vec<(String, &'static str)> {
+    let help = hints
+        .iter()
+        .skip(2)
+        .find(|(_, action)| *action == "keys")
+        .cloned();
+    hints.truncate(2);
+    let Some(help) = help else {
+        return whole_hints(hints, room);
+    };
+    let help_width = hints_width(std::slice::from_ref(&help)) + 3;
+    let mut hints = whole_hints(hints, room.saturating_sub(help_width));
+    hints.push(help);
+    hints
+}
+
 struct Bar<'a> {
     /// Vim's mode, which leads the row.
     mode: Option<&'static str>,
@@ -266,7 +287,7 @@ struct Bar<'a> {
     /// What takes the hints' place.
     message: Option<&'a str>,
     hints: Vec<(String, &'static str)>,
-    /// Absent when a message takes the whole row.
+    /// Absent in a narrow window, and when a message takes the whole row.
     right: Option<(u16, String)>,
     node_width: u16,
 }
@@ -305,7 +326,8 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
         _ => None,
     };
     let message = app.keymap.pending().or(app.notice.as_deref()).or(lost);
-    let wide = message.is_some_and(|message| Span::raw(message).width() > room);
+    let narrow = app.size.0 < NARROW_W;
+    let wide = narrow || message.is_some_and(|message| Span::raw(message).width() > room);
     let room = if wide {
         area.right().saturating_sub(hints_x) as usize
     } else {
@@ -314,12 +336,16 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
     let spelled = hints(app)
         .into_iter()
         .map(|(key, action)| (in_key_set(set, key), action));
+    let hints = match narrow {
+        true => narrow_hints(spelled.collect(), room),
+        false => whole_hints(spelled.collect(), room),
+    };
     Bar {
         mode,
         hints_x,
         room,
         message,
-        hints: whole_hints(spelled.collect(), room),
+        hints,
         right: (!wide).then_some((right_x, right)),
         node_width,
     }
@@ -357,7 +383,7 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
         }
     }
     if let Some((x, right)) = &bar.right {
-        buf.set_string(*x, area.y, right, theme::tone(Tone::Accent));
+        buf.set_string(*x, area.y, right, theme::tone(Tone::Label));
     }
 }
 

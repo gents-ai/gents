@@ -1,5 +1,5 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::{Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Clear, Widget};
@@ -16,7 +16,7 @@ use crate::app::selection::Selection;
 use crate::app::transcript::{clip, Tab, Tool, ToolState};
 use crate::app::{App, Pane};
 use crate::keys::{in_key_set, KeyCtx};
-use crate::layout::{running_area, titled_area, PAD_X};
+use crate::layout::{running_area, titled_area, HEADER_FULL_W, NARROW_W, PAD_X};
 use crate::sample::{note, RunState, SidebarRow, Tone};
 use crate::source::Context;
 
@@ -29,7 +29,7 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
 
     let tab = &app.tabs[app.active];
-    let message = message_box_area(area, app.message_rows(area));
+    let message = message_box_area(area, app.message_rows(area), app.box_pad());
     if let Some(since) = tab.opening {
         opening(app, tab, since, app.conversation_rect(area), buf);
     } else {
@@ -37,7 +37,8 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         let (shown, marks, tools) = app.conversation(rows.width);
         chat(&shown, &marks, tab.scroll, rows, buf);
         let first = first_line(shown.len(), rows.height, tab.scroll);
-        let stop = app.esc_stops().then(|| in_key_set(app.keymap.set(), "esc"));
+        let stops = app.esc_stops() && app.size.0 >= NARROW_W;
+        let stop = stops.then(|| in_key_set(app.keymap.set(), "esc"));
         running_tools(app, &tools, stop.as_deref(), first, rows, buf);
         if let Some(selection) = app.selection {
             selected(selection, shown.len(), tab.scroll, rows, buf);
@@ -49,7 +50,9 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine && !typing;
         panel::draw(buf, rect, &shown, focused);
     }
-    message_box(app, message, focused || typing, buf);
+    if !app.panel_takes_box() {
+        message_box(app, message, focused || typing, buf);
+    }
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
     }
@@ -70,14 +73,10 @@ fn opening(app: &App, tab: &Tab, since: Instant, rows: Rect, buf: &mut Buffer) {
     }
 }
 
-/// `rows` of text between its edges, a blank row above the pane's foot.
-pub fn message_box_area(pane: Rect, rows: u16) -> Rect {
-    Rect::new(
-        pane.x,
-        pane.y + pane.height - 3 - rows,
-        pane.width,
-        rows + 2,
-    )
+/// `rows` of text between padding rows `pad` tall, a blank row above the pane's foot.
+pub fn message_box_area(pane: Rect, rows: u16, pad: u16) -> Rect {
+    let height = rows + 2 * pad;
+    Rect::new(pane.x, pane.bottom() - 1 - height, pane.width, height)
 }
 
 fn text_room(message_box: Rect) -> u16 {
@@ -85,56 +84,80 @@ fn text_room(message_box: Rect) -> u16 {
 }
 
 pub fn cursor(app: &App, pane: Rect) -> Position {
-    let rows = app.message_rows(pane);
-    let area = message_box_area(pane, rows);
+    let (rows, pad) = (app.message_rows(pane), app.box_pad());
+    let area = message_box_area(pane, rows, pad);
     let input = &app.tabs[app.active].input;
     let caption = u16::from(app.box_caption());
     let (_, column) = input.current().view(text_room(area));
     let row = input.row() - input.shown_in(usize::from(rows - caption)).start;
-    Position::new(area.x + TEXT_X + column, area.y + 1 + caption + row as u16)
+    Position::new(
+        area.x + TEXT_X + column,
+        area.y + pad + caption + row as u16,
+    )
 }
 
+/// The session's name and agent at the left; at the right, where the sessions list is hidden, the
+/// sessions that need you, then the model and the context. The model gives way to the rest, and
+/// narrower windows drop the agent and the context, then the model, and count the sessions that
+/// need you.
 fn header(app: &App, area: Rect, buf: &mut Buffer) {
     let tab = &app.tabs[app.active];
+    let (full, narrow) = (app.size.0 >= HEADER_FULL_W, app.size.0 < NARROW_W);
     let name = if tab.session.is_some() {
         tab.name.as_str()
     } else {
         "New session"
     };
-    let (mut right, mut style) = (String::new(), Style::new().fg(theme::SUBTLE));
-    if let Some(context) = tab.context.filter(|context| context.window > 0) {
-        let Context {
-            used,
-            window,
-            threshold,
-        } = context;
-        right = format!("{} · {}%", short(used), used * 100 / window);
-        if threshold != 0 && used * 100 >= threshold * 95 {
-            style = Style::new().fg(theme::DEL);
-        } else if threshold != 0 && used * 100 >= threshold * 75 {
-            style = Style::new().fg(theme::WARN);
-        }
-    }
-    let right_w = Span::raw(&right).width();
+    let listed = app.panes().is_some_and(|panes| panes.sessions.is_some());
+    let waiting = app.needing_you();
+    let note = waiting.first().filter(|_| !listed).map(|first| {
+        let who = match narrow {
+            true => waiting.len().to_string(),
+            false => first.clone(),
+        };
+        (format!("! {who} needs you"), Style::new().fg(theme::WARN))
+    });
+    let context = tab.context.filter(|context| full && context.window > 0);
+    let context = context.map(context_label);
     let agent = app.agents.iter().find(|agent| agent.id == tab.agent_id);
-    let model = agent.and_then(|agent| agent.model.as_deref());
-    let fits = |model: &&str| Span::raw(*model).width() + 2 + right_w < usize::from(area.width);
-    let model = model.filter(fits).unwrap_or_default();
-    let gap = if model.is_empty() || right.is_empty() {
-        0
-    } else {
-        2
-    };
-    let used = Span::raw(model).width() + gap + right_w;
-    let room = usize::from(area.width).saturating_sub(used + 1);
+    let model = agent.and_then(|agent| agent.model.clone());
+    let span = |(text, _): &(String, Style)| Span::raw(text).width() + 2;
+    let others: usize = [&note, &context].into_iter().flatten().map(span).sum();
+    let taken = Span::raw(name).width() + others;
+    let fits = |model: &String| Span::raw(model).width() + taken < usize::from(area.width);
+    let model = model.filter(|model| !narrow && fits(model));
+    let model = model.map(|model| (model, Style::new().fg(theme::DEFAULT)));
+    let right: Vec<_> = [note, model, context].into_iter().flatten().collect();
+    let used = right.iter().map(span).sum::<usize>().saturating_sub(2);
+    let mut x = area.right().saturating_sub(used as u16);
+    let room = usize::from(x.saturating_sub(area.x + 1));
     let heading = Style::new().fg(theme::HEADING).add_modifier(Modifier::BOLD);
-    let (x, _) = buf.set_stringn(area.x, area.y, name, room, heading);
-    let room = room.saturating_sub(usize::from(x - area.x));
-    let with = format!("  with {}", tab.agent);
-    buf.set_stringn(x, area.y, with, room, Style::new().fg(theme::SUBTLE));
-    let model_x = area.right() - used as u16;
-    buf.set_string(model_x, area.y, model, Style::new().fg(theme::DEFAULT));
-    buf.set_string(area.right() - right_w as u16, area.y, &right, style);
+    let (end, _) = buf.set_stringn(area.x, area.y, name, room, heading);
+    if full {
+        let room = room.saturating_sub(usize::from(end - area.x));
+        let with = format!("  with {}", tab.agent);
+        buf.set_stringn(end, area.y, with, room, Style::new().fg(theme::SUBTLE));
+    }
+    for (text, style) in &right {
+        x = buf.set_stringn(x, area.y, text, usize::MAX, *style).0 + 2;
+    }
+}
+
+/// The context as tokens and a percent of the window, amber then red near compaction.
+fn context_label(context: Context) -> (String, Style) {
+    let Context {
+        used,
+        window,
+        threshold,
+    } = context;
+    let colour = match threshold {
+        0 => theme::SUBTLE,
+        _ if used * 100 >= threshold * 95 => theme::DEL,
+        _ if used * 100 >= threshold * 75 => theme::WARN,
+        _ => theme::SUBTLE,
+    };
+    let label = format!("{} · {}%", short(used), used * 100 / window);
+    (label, Style::new().fg(colour))
 }
 
 pub fn first_line(total: usize, height: u16, scroll: usize) -> usize {
@@ -284,7 +307,7 @@ fn run_state(app: &App, state: RunState) -> (char, Color, Color) {
 
 /// Each row: its mark, name and task, and its status at the right, with the key that signs in a
 /// signed-out agent. The statuses end on one column, clear of the hint for the key that selects
-/// the rows.
+/// the rows. A narrow window drops the tasks.
 fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     if tab.running.is_empty() {
         return;
@@ -312,7 +335,10 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
         let status_x = edge
             .saturating_sub(width(&running.status) + sign_in)
             .max(named);
-        let room = usize::from(status_x.saturating_sub(named + 1));
+        let room = match app.size.0 < NARROW_W {
+            true => 0,
+            false => usize::from(status_x.saturating_sub(named + 1)),
+        };
         let head = match room {
             0 => head,
             room => format!("{head} {}", clip(&running.job, room)),
@@ -342,7 +368,8 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
 
 fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let tab = &app.tabs[app.active];
-    let inside = block(buf, area, theme::FIELD, focused);
+    block(buf, area, theme::FIELD, focused);
+    let inside = area.inner(Margin::new(PAD_X, app.box_pad()));
     let caption = u16::from(app.box_caption());
     if let Some(answering) = app
         .answering(usize::from(inside.width))
@@ -403,9 +430,10 @@ fn short(tokens: usize) -> String {
     }
 }
 
-pub fn slash_area(pane: Rect, message_rows: u16) -> Rect {
-    let message = message_box_area(pane, message_rows);
-    let top = message.y.saturating_sub(SLASH_H).max(pane.y);
+/// Above the message box, below the header and its blank row.
+pub fn slash_area(pane: Rect, message_rows: u16, pad: u16) -> Rect {
+    let message = message_box_area(pane, message_rows, pad);
+    let top = message.y.saturating_sub(SLASH_H).max(pane.y + 2);
     Rect::new(message.x, top, message.width, message.y.saturating_sub(top))
 }
 
@@ -432,7 +460,7 @@ pub fn slash_items(app: &App) -> Vec<SidebarRow> {
 }
 
 fn slash_list(app: &App, selected: usize, pane: Rect, buf: &mut Buffer) {
-    let rect = slash_area(pane, app.message_rows(pane));
+    let rect = slash_area(pane, app.message_rows(pane), app.box_pad());
     Clear.render(rect, buf);
     buf.set_style(rect, Style::new().fg(theme::DEFAULT));
     titled_block(buf, rect, "Commands and skills", false);
@@ -773,9 +801,9 @@ mod tests {
 
     #[test]
     fn a_long_name_gives_way_to_the_context() {
-        let mut app = App::new(Vim, 45, 21);
+        let mut app = App::new(Vim, crate::layout::HEADER_FULL_W, 21);
         app.tabs[0].session = Some("s1".to_string());
-        app.tabs[0].name = "a very long session name that overflows".to_string();
+        app.tabs[0].name = "a very long session name that overflows ".repeat(3);
         app.tabs[0].context = Some(Context {
             used: 99_900,
             window: 98_304,
@@ -826,13 +854,13 @@ mod tests {
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
         app.tabs[0] = tab_of(&texts);
         let s = screen(&app);
-        assert_eq!(find(&s, "line 19"), Some((9, 4)));
-        assert_eq!(find(&s, "line 13"), Some((3, 4)));
-        assert_eq!(find(&s, "line 12"), None);
+        assert_eq!(find(&s, "line 19"), Some((10, 4)));
+        assert_eq!(find(&s, "line 12"), Some((3, 4)));
+        assert_eq!(find(&s, "line 11"), None);
 
         app.tabs[0].scroll = 2;
         let s = screen(&app);
-        assert_eq!(find(&s, "line 17"), Some((9, 4)));
+        assert_eq!(find(&s, "line 17"), Some((10, 4)));
         assert_eq!(find(&s, "line 18"), None);
 
         app.tabs[0].scroll = 500;
@@ -1122,6 +1150,15 @@ mod tests {
                 let text = format!(" /{:<10}{}", row.name, row.about);
                 assert!(shows_words(&screen(&app), &text), "{w}x{h} {text}");
             }
+        }
+    }
+
+    #[test]
+    fn the_slash_list_never_covers_the_header() {
+        for (w, h) in [(40, 16), (80, 19), (80, crate::layout::SHORT_H)] {
+            let mut app = App::new(Regular, w, h);
+            type_text(&mut app, "/");
+            assert!(screen(&app)[1].contains("New session"), "{w}x{h}");
         }
     }
 

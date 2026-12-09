@@ -8,6 +8,7 @@ use super::{App, Mode, Pane};
 use crate::draw::panel::{self, Panel};
 use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
 use crate::keys::KeySet;
+use crate::layout::NARROW_W;
 use crate::sample::{RunState, Running, Tone};
 use crate::source::{Answer, Connection, Intent, MailboxEntry, Prompt};
 
@@ -117,7 +118,8 @@ impl App {
     }
 
     /// `prompt` as a panel: its summary, then its choices, each option ticked or not where
-    /// several are sent together. A mailbox `entry` says who asked, where and when.
+    /// several are sent together. A mailbox `entry` says who asked, where and when. A narrow
+    /// window drops the choices' descriptions.
     pub(super) fn panel(&self, prompt: &Prompt, entry: Option<&MailboxEntry>) -> Panel {
         let picks = self.picks_of(&prompt.item);
         let summary = prompt.summary.iter().flat_map(|summary| summary.lines());
@@ -136,6 +138,7 @@ impl App {
             }
             Answer::Ack | Answer::Reply => (&[][..], ""),
         };
+        let key = if self.size.0 < NARROW_W { "" } else { key };
         let several = several(prompt);
         if several {
             body.push(("choose any that apply".to_string(), Tone::Secondary));
@@ -165,18 +168,19 @@ impl App {
         }
     }
 
-    /// Who asked `entry`, and in which session where it names one.
+    /// Who asked `entry`, and in which session where it names one. A narrow window names only
+    /// the session.
     fn asked_by(&self, entry: &MailboxEntry) -> String {
-        let asker = self.agent_name(&entry.agent);
-        let Some(opens) = &entry.opens else {
-            return asker.to_string();
-        };
-        let listed = self
-            .sessions
-            .iter()
-            .find(|session| session.id == opens.root);
-        let name = listed.map_or(&opens.root, |session| &session.name);
-        format!("{asker} · {name}")
+        let asker = (self.size.0 >= NARROW_W).then(|| self.agent_name(&entry.agent));
+        let session = entry.opens.as_ref().map(|opens| {
+            let listed = self
+                .sessions
+                .iter()
+                .find(|session| session.id == opens.root);
+            listed.map_or(&opens.root, |session| &session.name).clone()
+        });
+        let named: Vec<String> = [asker, session].into_iter().flatten().collect();
+        named.join(" · ")
     }
 
     /// What joins each of `conversation_rows` to the row before in a copy.

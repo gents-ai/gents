@@ -2351,7 +2351,7 @@ fn every_command_reachable_at_60_by_16() {
     let mut app = App::new(Vim, 60, 16);
     type_text(&mut app, "/");
     let s = screen(&app);
-    assert_eq!(find(&s, " Commands "), Some((2, 3)));
+    assert_eq!(find(&s, " Commands "), Some((4, 3)));
     assert_eq!(find(&s, "/quit"), None);
     for _ in 0..6 {
         press(&mut app, "ctrl-n");
@@ -2361,7 +2361,7 @@ fn every_command_reachable_at_60_by_16() {
     assert_eq!(buffer(&app)[(column, row)].fg, theme::BRAND);
     assert_eq!(
         find(&s, "tab complete · enter run · esc close").map(|(r, _)| r),
-        Some(7)
+        Some(9)
     );
     assert_eq!(buffer(&app)[(1, 3)].bg, theme::BG);
 }

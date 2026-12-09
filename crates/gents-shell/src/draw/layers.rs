@@ -69,8 +69,8 @@ fn draw_menu(app: &App, layer: &Layer, id: MenuId, rect: Rect, focused: bool, bu
     draw_footer(app, area, area.bottom() - 3, footer, buf);
 }
 
-fn draw_prompt(area: Rect, prompt: &str, filter: &LineInput, tone: Tone, buf: &mut Buffer) {
-    buf.set_string(area.x, area.y, prompt, theme::tone(Tone::Accent));
+fn draw_prompt(area: Rect, prompt: &str, filter: &LineInput, buf: &mut Buffer) {
+    buf.set_string(area.x, area.y, prompt, theme::tone(Tone::Label));
     let room = area.width - PROMPT_W;
     let (query, _) = filter.view(room);
     buf.set_stringn(
@@ -78,7 +78,7 @@ fn draw_prompt(area: Rect, prompt: &str, filter: &LineInput, tone: Tone, buf: &m
         area.y,
         query,
         usize::from(room),
-        theme::tone(tone),
+        theme::tone(Tone::Plain),
     );
 }
 
@@ -90,7 +90,7 @@ pub fn cursor(filter: &LineInput, rect: Rect) -> Position {
 
 fn draw_picker(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buffer) {
     let area = titled_block(buf, rect, "New session · pick an agent", focused);
-    draw_prompt(area, " > ", &layer.filter, Tone::Plain, buf);
+    draw_prompt(area, " > ", &layer.filter, buf);
 
     let list = list_area(layer.kind, rect);
     let rows: Vec<SidebarRow> = app
@@ -115,7 +115,7 @@ fn draw_jump(app: &App, layer: &Layer, rect: Rect, focused: bool, buf: &mut Buff
         _ => "Jump to",
     };
     let area = titled_block(buf, rect, title, focused);
-    draw_prompt(area, " : ", &layer.filter, Tone::Accent, buf);
+    draw_prompt(area, " : ", &layer.filter, buf);
     if focused {
         draw_footer(app, area, area.bottom() - 2, JUMP_FOOTER, buf);
     }

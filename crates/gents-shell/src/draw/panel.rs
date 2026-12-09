@@ -94,12 +94,21 @@ fn body_rows(inner: Rect, rows: &Rows) -> Range<u16> {
     inner.y + rows.title.len() as u16 + 1..end
 }
 
-/// How many rows `area` shows of `panel`'s body at once, and how many of them it cannot.
+/// How far a body of `total` rows scrolls in `room` rows: none where it hides whole, as a cut
+/// body keeps a row for its marker and that leaves it no line.
+fn scrolls(room: usize, total: usize) -> usize {
+    match room {
+        0 | 1 => 0,
+        room => total.saturating_sub(room),
+    }
+}
+
+/// How many rows `area` shows of `panel`'s body at once, and how far it scrolls.
 pub(crate) fn body_fit(area: Rect, panel: &Panel) -> (usize, usize) {
     let inner = inside(area);
     let rows = rows(panel, inner.width);
     let room = body_rows(inner, &rows).len();
-    (room, rows.body.len().saturating_sub(room))
+    (room, scrolls(room, rows.body.len()))
 }
 
 /// The choice `panel` draws on row `y` of `area`.
@@ -113,8 +122,10 @@ pub(crate) fn choice_at(area: Rect, panel: &Panel, y: u16) -> Option<usize> {
 
 /// A `FIELD` block, barred while `focused`: the title in heading bold with its meta after it and
 /// `right` at the end, the body, then the choices, `n label`, with their descriptions on one
-/// column. While focused the selected one leads with `›` in brand bold. A short area shows the
-/// body from `scroll`, with a row saying how much more is cut below, then cuts the blank rows.
+/// column. While focused the selected one's first row leads with `›` in brand bold. A short area
+/// shows the body from `scroll`, with a row saying how much more is cut below, then cuts the blank
+/// rows. A body with no room for a line beside that row hides whole, and the row under the title
+/// says so where the body has none.
 pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     Clear.render(area, buf);
     let inner = block(buf, area, theme::FIELD, focused);
@@ -139,22 +150,26 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     buf.set_stringn(right_x, inner.y, &panel.right, room, subtle);
 
     let shown = body_rows(inner, &rows);
-    let body = &rows.body[panel
-        .scroll
-        .min(rows.body.len().saturating_sub(shown.len()))..];
-    let cut = match !shown.is_empty() && body.len() > shown.len() {
-        true => body.len() + 1 - shown.len(),
-        false => 0,
+    let top = choices_top(inner, &rows);
+    let fit = shown.len();
+    let body = &rows.body[panel.scroll.min(scrolls(fit, rows.body.len()))..];
+    let kept = match body.len() > fit {
+        true => fit.saturating_sub(1),
+        false => body.len(),
     };
-    for ((text, tone), y) in body.iter().zip(shown.clone()).take(body.len() - cut) {
+    for ((text, tone), y) in body[..kept].iter().zip(shown.clone()) {
         buf.set_stringn(inner.x, y, text, room, theme::tone(*tone));
     }
-    if cut > 0 {
+    let cut = body.len() - kept;
+    let marker = match fit {
+        0 => shown.start - 1,
+        _ => shown.end - 1,
+    };
+    if cut > 0 && marker < top.min(inner.bottom()) {
         let lines = if cut == 1 { "line" } else { "lines" };
         let more = format!("… {cut} more {lines}");
-        buf.set_stringn(inner.x, shown.end - 1, more, room, subtle);
+        buf.set_stringn(inner.x, marker, more, room, subtle);
     }
-    let top = choices_top(inner, &rows);
     let column = rows
         .choices
         .iter()
@@ -167,9 +182,8 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     for ((at, row), y) in rows.choices.iter().zip(top..inner.bottom()) {
         let first = seen != Some(*at);
         seen = Some(*at);
-        match focused && *at == panel.selected {
-            true if first => buf.set_stringn(inner.x, y, format!("›{}", &row[1..]), room, chosen),
-            true => buf.set_stringn(inner.x, y, row, room, chosen),
+        match focused && first && *at == panel.selected {
+            true => buf.set_stringn(inner.x, y, format!("›{}", &row[1..]), room, chosen),
             false => buf.set_stringn(inner.x, y, row, room, theme::tone(Tone::Secondary)),
         };
         let about = &panel.choices[*at].1;
@@ -182,14 +196,19 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
     use ratatui::style::Modifier;
 
+    use super::Panel;
     use crate::app::{App, Pane};
     use crate::draw::{theme, FOCUS_BAR};
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
+    use crate::sample::Tone;
     use crate::source::{Answer, Intent, MailboxEntry, Prompt, Update};
     use crate::testing::{
-        buffer, connected, entry, find, press, screen, sent, with_mailbox, with_sample_session,
+        buffer, connected, entry, find, press, rows, screen, sent, with_mailbox,
+        with_sample_session,
     };
 
     fn choose(options: &[&str], free_text: bool) -> Answer {
@@ -259,13 +278,58 @@ mod tests {
     }
 
     #[test]
-    fn a_short_column_keeps_the_panel_whole_over_the_running_rows() {
+    fn a_short_column_keeps_the_panel_whole_as_the_running_rows_give_way() {
         let app = with_sample_session(App::new(Regular, 40, 16));
         let s = screen(&app);
         for text in ["Allow Engineer to run", "test -p gents-cli`?", "› 1 allow"] {
             assert!(find(&s, text).is_some(), "{text}: {s:#?}");
         }
-        assert!(find(&s, "Reviewer").is_none(), "a running row it covers");
+        assert!(
+            find(&s, "change unit").is_none(),
+            "a running row that gives way"
+        );
+    }
+
+    #[test]
+    fn a_short_window_shows_every_choice_above_the_running_rows() {
+        let mut app = with_sample_session(App::new(Regular, 40, 16));
+        let options = ["stable", "beta", "nightly", "canary"];
+        app.tabs[0].prompts = vec![question(choose(&options, true))];
+        let s = screen(&app);
+        for (at, option) in options.iter().chain(&["type your own answer"]).enumerate() {
+            let choice = format!("{} {option}", at + 1);
+            assert!(find(&s, &choice).is_some(), "{choice}: {s:#?}");
+        }
+    }
+
+    /// A panel titled `t` whose body is `lines` lines, with one choice.
+    fn summarised(lines: usize) -> Panel {
+        Panel {
+            title: "t".to_string(),
+            meta: String::new(),
+            right: String::new(),
+            body: (1..=lines)
+                .map(|n| (format!("line {n}"), Tone::Plain))
+                .collect(),
+            choices: vec![("allow".to_string(), String::new())],
+            selected: 0,
+            scroll: 0,
+        }
+    }
+
+    /// Inside the padding: the title, a blank, one body row and then none, a blank, the choice.
+    #[test]
+    fn a_body_with_no_room_beside_its_marker_hides_whole_and_says_so() {
+        for (height, marker) in [(7, 3), (6, 2)] {
+            let area = Rect::new(0, 0, 30, height);
+            let mut buf = Buffer::empty(area);
+            super::draw(&mut buf, area, &summarised(5), true);
+            let s = rows(&buf);
+            assert!(!s.iter().any(|row| row.contains("line ")), "{s:#?}");
+            let said = find(&s, "… 5 more lines").map(|(row, _)| row);
+            assert_eq!(said, Some(marker), "{s:#?}");
+            assert!(find(&s, "› 1 allow").is_some(), "{s:#?}");
+        }
     }
 
     #[test]

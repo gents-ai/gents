@@ -1425,7 +1425,7 @@ mod tests {
         assert!(find(&s, "sample data").is_some());
         assert_eq!(find(&s, "esc back one layer"), Some((34, 28)));
         let (row, column) = find(&s, "sample data").expect("status");
-        assert_eq!(buf[(column, row)].fg, theme::BRAND);
+        assert_eq!(buf[(column, row)].fg, theme::SUBTLE);
     }
 
     #[test]

@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::buffer::Buffer;
 
+use super::spinner::SPIN;
 use super::theme::{self, Theme};
 use super::FOCUS_BAR;
 use crate::app::layers::LayerKind;
@@ -10,13 +11,24 @@ use crate::app::App;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::layout::{layout, Screen};
 use crate::sample::{MenuId, Tone};
-use crate::source::{Answer, Prompt, Update};
+use crate::source::{Answer, Context, ItemSession, MailboxEntry, Prompt, Update};
 use crate::testing::{
-    buffer, connected, entry, press, rows, type_text, with_mailbox, with_right_pane,
+    buffer, connected, entry, find, press, rows, screen, type_text, with_mailbox, with_right_pane,
     with_sample_session,
 };
 
-const SIZES: [(u16, u16); 4] = [(132, 36), (80, 24), (60, 16), (40, 16)];
+/// Each side of each breakpoint: the sessions list's, the header's, the narrow drops' and the
+/// short layout's.
+const SIZES: [(u16, u16); 8] = [
+    (132, 36),
+    (109, 36),
+    (99, 24),
+    (80, 24),
+    (80, 19),
+    (60, 16),
+    (59, 24),
+    (40, 16),
+];
 
 pub(super) const MENUS: [MenuId; 27] = {
     use MenuId::*;
@@ -104,11 +116,12 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     let waiting = || vec![entry("a", "gate"), entry("b", "ask")];
     let (mut question, _asked) = connected(Vim, w, h);
     question.tabs[0].session = Some("s1".to_string());
+    let long = "stable, once the nightly soak is green and the notes are reviewed";
     question.apply(Update::Prompts {
         session: "s1".to_string(),
         prompts: vec![Prompt {
             answer: Answer::Choose {
-                options: vec!["stable".to_string(), "beta".to_string()],
+                options: vec![long.to_string(), "beta".to_string()],
                 multi_select: false,
                 free_text: true,
                 skip: false,
@@ -136,6 +149,7 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         ("vim start", App::new(Vim, w, h)),
         ("emacs start", App::new(Emacs, w, h)),
         ("sample session, its gate focused", sample(Regular)),
+        ("a session waiting on you", waiting_on(sample(Regular))),
         ("gate waiting behind a draft", drafted),
         ("reply table and code block", table),
         ("running tool", running),
@@ -273,4 +287,244 @@ fn no_screen_shows_a_mode_chip() {
             }
         }
     }
+}
+
+/// Rule 3: a cell drawn in brand is the focus bar, an open session's `•`, a `›` and the label after
+/// it on its row, a spinner, Thinking, or a focused list's label. The first that is not, if any.
+fn brand_misused(buf: &Buffer) -> Option<(u16, u16)> {
+    let area = buf.area;
+    let brand = |x: u16, y: u16| buf[(x, y)].fg == theme::BRAND;
+    let symbol = |x: u16, y: u16| buf[(x, y)].symbol();
+    let run = |x: u16, y: u16| {
+        let start = (area.left()..=x).rev().take_while(|&x| brand(x, y)).last();
+        let end = (x..area.right()).take_while(|&x| brand(x, y)).last();
+        let cells = start.unwrap_or(x)..=end.unwrap_or(x);
+        (
+            cells.clone().map(|x| symbol(x, y)).collect::<String>(),
+            cells,
+        )
+    };
+    let allowed = |x: u16, y: u16| {
+        let (text, cells) = run(x, y);
+        let after_chevron = (*cells.start()..x).any(|x| symbol(x, y) == "›");
+        let label = text.trim();
+        let listed =
+            label.chars().any(char::is_uppercase) && !label.chars().any(char::is_lowercase);
+        let spins = symbol(x, y).chars().all(|c| SPIN.contains(&c));
+        let thinking = text.contains("Thinking");
+        [FOCUS_BAR, "•", "›"].contains(&symbol(x, y))
+            || spins
+            || after_chevron
+            || listed
+            || thinking
+    };
+    (area.top()..area.bottom())
+        .flat_map(|y| (area.left()..area.right()).map(move |x| (x, y)))
+        .find(|&(x, y)| brand(x, y) && symbol(x, y) != " " && !allowed(x, y))
+}
+
+#[test]
+fn brand_only_marks_interaction() {
+    for size in SIZES {
+        for (name, app) in screens(size) {
+            let buf = buffer(&app);
+            let misused =
+                brand_misused(&buf).map(|(x, y)| (x, y, rows(&buf)[usize::from(y)].clone()));
+            assert_eq!(misused, None, "{name} {size:?}");
+        }
+    }
+}
+
+/// `app` with a mailbox item from the sample's `pack registry login` session.
+fn waiting_on(mut app: App) -> App {
+    app.mailbox.push(MailboxEntry {
+        opens: Some(ItemSession {
+            root: "pack registry login".to_string(),
+            agent: "Engineer".to_string(),
+            child: None,
+        }),
+        ..entry("w", "ask")
+    });
+    app
+}
+
+/// The screen called `name` at `size`.
+fn named(name: &str, size: (u16, u16)) -> App {
+    let shown = screens(size).into_iter().find(|(shown, _)| shown == name);
+    shown.expect(name).1
+}
+
+#[test]
+fn a_waiting_session_joins_the_header_without_the_list() {
+    let app = waiting_on(with_sample_session(App::new(Regular, 109, 36)));
+    let (s, buf) = (screen(&app), buffer(&app));
+    let note = "! pack registry login needs you";
+    let (row, column) = find(&s, note).expect(note);
+    assert_eq!(row, 1, "in the header");
+    for x in column..column + note.chars().count() as u16 {
+        assert_eq!(buf[(x, row)].fg, theme::WARN, "column {x}");
+    }
+    let docked = waiting_on(with_sample_session(App::new(Regular, 110, 36)));
+    assert!(
+        !screen(&docked)[1].contains("needs you"),
+        "the list shows it"
+    );
+}
+
+#[test]
+fn below_100_the_header_drops_agent_and_context() {
+    let header = |width| {
+        let mut app = with_sample_session(App::new(Regular, width, 24));
+        app.tabs[0].context = Some(Context {
+            used: 24_000,
+            window: 200_000,
+            threshold: 150_000,
+        });
+        screen(&app)[1].clone()
+    };
+    let full = header(100);
+    assert!(
+        full.contains("with Engineer") && full.contains("12%"),
+        "{full}"
+    );
+    let short = header(99);
+    assert!(
+        !short.contains("with Engineer") && !short.contains('%'),
+        "{short}"
+    );
+    assert!(
+        short.contains("cli ux") && short.contains("sonnet 5.5"),
+        "{short}"
+    );
+}
+
+#[test]
+fn below_60_the_header_drops_the_model_and_shortens_waiting() {
+    let header = |width| {
+        let app = waiting_on(with_sample_session(App::new(Regular, width, 24)));
+        screen(&app)[1].clone()
+    };
+    let full = header(60);
+    assert!(
+        full.contains("sonnet") && full.contains("! pack registry login needs you"),
+        "{full}"
+    );
+    let narrow = header(59);
+    assert!(!narrow.contains("sonnet"), "{narrow}");
+    assert!(
+        narrow.contains("cli ux") && narrow.contains("! 1 needs you"),
+        "{narrow}"
+    );
+}
+
+#[test]
+fn below_60_rows_and_panels_drop_details() {
+    let key = MailboxEntry {
+        prompt: Prompt {
+            answer: Answer::Document {
+                collection: "Plan".to_string(),
+                key: "bae-0042".to_string(),
+            },
+            ..entry("i1", "ask").prompt
+        },
+        ..entry("i1", "ask")
+    };
+    let opened = |width| {
+        let mut app = with_mailbox(Regular, (width, 24), vec![key.clone()]).0;
+        press(&mut app, "ctrl-y enter");
+        screen(&app)
+    };
+    let full = opened(60);
+    assert!(
+        find(&full, "i1 title  Engineer · flaky").is_some(),
+        "{full:#?}"
+    );
+    assert!(find(&full, "bae-0042").is_some(), "{full:#?}");
+    let narrow = opened(59);
+    assert!(
+        find(&narrow, "i1 title  flaky recovery test").is_some(),
+        "{narrow:#?}"
+    );
+    assert!(find(&narrow, "1 copy the key").is_some(), "{narrow:#?}");
+    assert!(find(&narrow, "bae-0042").is_none(), "{narrow:#?}");
+
+    let mut agents = with_sample_session(App::new(Regular, 59, 24));
+    agents.tabs[0].prompts.clear();
+    let s = screen(&agents);
+    let (row, _) = find(&s, "⣾ Reviewer").expect("an agent row");
+    assert!(!s[usize::from(row)].contains("auth grouping"), "{s:#?}");
+
+    let tools = |size| screen(&named("running tool", size));
+    assert!(tools((60, 24))
+        .iter()
+        .any(|row| row.contains("12s  esc stop")));
+    for (size, end) in [((59, 24), "--all-targets   12s"), ((40, 16), "…  12s")] {
+        let s = tools(size);
+        let (row, _) = find(&s, "12s").expect("the timed tool");
+        let shown = s[usize::from(row)].trim_end();
+        assert!(shown.ends_with(end), "{size:?}: {shown}");
+    }
+}
+
+#[test]
+fn below_60_the_status_row_keeps_two_keys_and_help() {
+    let status = |app: &App| screen(app)[usize::from(app.size.1 - 2)].trim().to_string();
+    let full = status(&App::new(Regular, 60, 24));
+    assert!(
+        full.starts_with("enter send   tab agent   ctrl-p jump") && full.ends_with("sample data"),
+        "{full}"
+    );
+    assert_eq!(
+        status(&App::new(Regular, 59, 24)),
+        "enter send   tab agent   ? keys"
+    );
+    let mut vim = App::new(Vim, 40, 16);
+    press(&mut vim, "esc");
+    assert_eq!(status(&vim), "NORMAL   i type   ? keys");
+    assert_eq!(
+        status(&App::new(Emacs, 59, 24)),
+        "tab agent   ctrl-x o next pane   ctrl-x ? keys"
+    );
+}
+
+#[test]
+fn below_20_rows_a_panel_takes_the_box_place() {
+    let mut app = with_sample_session(App::new(Regular, 80, 19));
+    let (s, buf) = (screen(&app), buffer(&app));
+    assert_eq!(find(&s, "> Message"), None, "{s:#?}");
+    let (choice, column) = find(&s, "› 1 allow").expect("the gate's choice");
+    assert_eq!(
+        choice, 14,
+        "the panel ends a blank row above the status row"
+    );
+    assert_eq!(buf[(column - 2, 15)].symbol(), FOCUS_BAR);
+    assert_eq!(buf[(column - 2, 16)].symbol(), " ");
+    assert!(
+        find(&s, "Reviewer").is_some_and(|(row, _)| row < choice),
+        "{s:#?}"
+    );
+
+    press(&mut app, "esc");
+    let (s, buf) = (screen(&app), buffer(&app));
+    assert_eq!(
+        find(&s, "> Message Engineer").map(|(row, _)| row),
+        Some(15),
+        "{s:#?}"
+    );
+    for y in [14, 16] {
+        assert_ne!(buf[(4, y)].bg, theme::FIELD, "no padding row at {y}");
+    }
+}
+
+#[test]
+fn never_dropped_at_40_by_16() {
+    let app = waiting_on(with_sample_session(App::new(Regular, 40, 16)));
+    let (s, buf) = (screen(&app), buffer(&app));
+    let header = &s[1];
+    assert!(
+        header.contains("cli ux") && header.contains("! 1 needs you"),
+        "{header}"
+    );
+    assert_eq!(focus_bars(&buf), 1);
+    assert!(find(&s, "› 1 allow").is_some(), "{s:#?}");
 }

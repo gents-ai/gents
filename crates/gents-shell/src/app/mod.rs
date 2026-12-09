@@ -31,7 +31,7 @@ use crate::filter::subsequence;
 use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
 use crate::layout::{
     conversation_area, layout, running_area, sessions_can_dock, sidebar_can_dock,
-    sidebar_rows_area, Panes, Right, Screen, Wanted,
+    sidebar_rows_area, Panes, Right, Screen, Wanted, PAD_Y, SHORT_H,
 };
 use crate::sample::{
     answer, note, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
@@ -760,6 +760,13 @@ impl App {
         session_rows(&self.sessions, open, &waiting)
     }
 
+    /// The names of the sessions the sessions list marks `!`, in its order.
+    pub(crate) fn needing_you(&self) -> Vec<String> {
+        let rows = self.session_rows().into_iter();
+        let marked = rows.filter(|row| row.text.starts_with(" !"));
+        marked.map(|row| row.name.into_owned()).collect()
+    }
+
     pub fn wanted(&self) -> Wanted {
         Wanted {
             sessions: self.sessions_wanted
@@ -935,7 +942,8 @@ impl App {
     /// Above the running rows, and the shown panel with a blank row each side of it.
     pub fn conversation_rect(&self, pane: Rect) -> Rect {
         let rows = self.tabs[self.active].running.len() as u16;
-        let panel = self.panel_area(pane).map_or(0, |(_, area)| area.height + 2);
+        let above = self.panel_area(pane).filter(|_| !self.panel_takes_box());
+        let panel = above.map_or(0, |(_, area)| area.height + 2);
         let pane = self.above_message(pane);
         conversation_area(Rect {
             height: pane.height.saturating_sub(rows + panel),
@@ -945,12 +953,18 @@ impl App {
 
     /// The shown panel, and where it sits: across the column, a blank row above the running rows
     /// and the message box, as tall as it needs below the header and its blank row. Where that is
-    /// too short it covers the running rows, as it asks for an answer and they wait.
+    /// too short it covers the running rows, as it asks for an answer and they wait. In the message
+    /// box's place, it sits above the blank row over the status row.
     pub(crate) fn panel_area(&self, pane: Rect) -> Option<(Panel, Rect)> {
         let panel = self.shown_panel()?;
+        let (highest, height) = (pane.y + 2, panel::height(&panel, pane.width));
+        if self.panel_takes_box() {
+            let bottom = pane.bottom() - 1;
+            let top = bottom.saturating_sub(height).max(highest);
+            return Some((panel, Rect::new(pane.x, top, pane.width, bottom - top)));
+        }
         let above = self.above_message(pane);
         let rows = self.tabs[self.active].running.len() as u16;
-        let (highest, height) = (pane.y + 2, panel::height(&panel, pane.width));
         let lowest = running_area(above, 0).y.saturating_sub(1);
         let bottom = running_area(above, rows).y.saturating_sub(1);
         let bottom = bottom.max(highest.saturating_add(height).min(lowest));
@@ -968,7 +982,11 @@ impl App {
         let caption = u16::from(self.box_caption());
         let lines = tab.input.shown().len() as u16 + caption;
         let mut rows = lines.min(room.max(1 + caption));
-        while self.slash.is_some() && rows > 1 && slash_rows(slash_area(pane, rows)).height == 0 {
+        let pad = self.box_pad();
+        while self.slash.is_some()
+            && rows > 1
+            && slash_rows(slash_area(pane, rows, pad)).height == 0
+        {
             rows -= 1;
         }
         rows
@@ -980,12 +998,32 @@ impl App {
         tab.answering.is_some() && !tab.input.is_empty()
     }
 
-    /// The pane less the rows the message box grew by, as the rows above the box see it.
+    /// The pane less the rows the message box grew by, as the rows above the box see it. A box
+    /// without padding rows, or a panel in its place, keeps a blank row above it.
     pub fn above_message(&self, pane: Rect) -> Rect {
+        let in_box = self.panel_takes_box().then(|| self.panel_area(pane));
+        let (rows, pad) = match in_box.flatten() {
+            Some((_, area)) => (area.height, 0),
+            None => (self.message_rows(pane), self.box_pad()),
+        };
         Rect {
-            height: pane.height + 1 - self.message_rows(pane),
+            height: (pane.height + 2).saturating_sub(rows + pad),
             ..pane
         }
+    }
+
+    /// The message box's padding rows, which a short window drops.
+    pub(crate) fn box_pad(&self) -> u16 {
+        match self.size.1 < SHORT_H {
+            true => 0,
+            false => PAD_Y,
+        }
+    }
+
+    /// Whether the focused panel takes the message box's place, as it does in a short window until
+    /// it is answered.
+    pub(crate) fn panel_takes_box(&self) -> bool {
+        self.size.1 < SHORT_H && self.focus == Pane::Panel && self.panel_has_keys()
     }
 
     fn handle_key(&mut self, key: KeyEvent) {
@@ -1648,7 +1686,7 @@ impl App {
         self.notice = Some(NOT_WIRED.to_string());
     }
 
-    fn panes(&self) -> Option<Panes> {
+    pub(crate) fn panes(&self) -> Option<Panes> {
         match layout(self.size.0, self.size.1, self.wanted()) {
             Screen::Shell(panes) => Some(panes),
             Screen::TooSmall => None,

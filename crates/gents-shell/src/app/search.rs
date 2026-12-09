@@ -613,9 +613,9 @@ mod tests {
         press(&mut app, "esc /");
         type_text(&mut app, &"日本語".repeat(40));
         let s = screen(&app);
-        assert_eq!(find(&s, "search: ").map(|(row, _)| row), Some(9));
+        assert_eq!(find(&s, "search: ").map(|(row, _)| row), Some(10));
         for x in 56..60 {
-            assert_eq!(buffer(&app)[(x, 9)].symbol(), " ", "column {x}");
+            assert_eq!(buffer(&app)[(x, 10)].symbol(), " ", "column {x}");
         }
         press(&mut app, "enter n");
     }
@@ -710,12 +710,12 @@ mod tests {
         press(&mut app, "esc /");
         type_text(&mut app, "message 39");
         let s = screen(&app);
-        assert_eq!(find(&s, "message 39 ").map(|(row, _)| row), Some(8));
-        assert_eq!(find(&s, "search: message 39").map(|(row, _)| row), Some(9));
+        assert_eq!(find(&s, "message 39 ").map(|(row, _)| row), Some(9));
+        assert_eq!(find(&s, "search: message 39").map(|(row, _)| row), Some(10));
         assert_eq!(cell_bg(&app, "message 39 ", 0), theme::MARKER);
 
         press(&mut app, "esc");
-        assert_eq!(find(&screen(&app), "message 39 ").map(|(r, _)| r), Some(9));
+        assert_eq!(find(&screen(&app), "message 39 ").map(|(r, _)| r), Some(10));
     }
 
     #[test]

@@ -637,9 +637,9 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             rows: Ok(menu_rows(*id)),
         }],
         Intent::ReadProfiles { agent } => {
-            let profile = |text: &str, tone, profile: &str, label: &str| MenuRow {
+            let profile = |text: &str, profile: &str, label: &str| MenuRow {
                 text: text.to_string(),
-                tone,
+                tone: Tone::Plain,
                 enter: Some(MenuAct::SetAgentProfile {
                     agent: agent.clone(),
                     name: agent.clone(),
@@ -650,13 +650,8 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 more: Vec::new(),
             };
             let rows = vec![
-                profile(
-                    " ● Claude Sonnet 4.5",
-                    Tone::Accent,
-                    "sonnet",
-                    "Claude Sonnet 4.5",
-                ),
-                profile("   Claude Opus 4.1", Tone::Plain, "opus", "Claude Opus 4.1"),
+                profile(" ● Claude Sonnet 4.5", "sonnet", "Claude Sonnet 4.5"),
+                profile("   Claude Opus 4.1", "opus", "Claude Opus 4.1"),
             ];
             vec![Update::Menu {
                 menu: MenuId::Profiles,
@@ -977,7 +972,7 @@ fn section_rows(doc: Doc, new: &str, id: &str, title: &str) -> Vec<MenuRow> {
     vec![
         MenuRow {
             text: new.to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: Some(MenuAct::Open(FormRef::New(doc))),
             d: None,
             more: Vec::new(),
@@ -1014,7 +1009,7 @@ fn menu_rows(id: MenuId) -> Vec<MenuRow> {
             };
             let add = Some(MenuAct::Open(FormRef::AddFolder));
             vec![
-                row(" + Add a folder", Tone::Accent, add),
+                row(" + Add a folder", Tone::Plain, add),
                 MenuRow {
                     d: Some(read),
                     more: vec![("Remove".to_string(), MenuAct::RemoveFolder(path))],
@@ -1116,7 +1111,7 @@ fn sample_nodes() -> Vec<MenuRow> {
     vec![
         MenuRow {
             text: " ● studio           On this device                   Studio0001".to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: use_node(&studio),
             d: None,
             more: Vec::new(),
@@ -1137,7 +1132,7 @@ fn sample_nodes() -> Vec<MenuRow> {
         },
         MenuRow {
             text: " + Add node".to_string(),
-            tone: Tone::Accent,
+            tone: Tone::Plain,
             enter: Some(MenuAct::Open(FormRef::AddNode)),
             d: None,
             more: Vec::new(),
@@ -1199,7 +1194,7 @@ pub const TOOLS_PACK: (&str, &str) = ("Tools > code review pack", "3 tools");
 const ADD_PROVIDER: &str = " + Add a provider";
 
 const ACCOUNTS: &[SidebarRow] = &[
-    item(ADD_PROVIDER, Tone::Accent),
+    item(ADD_PROVIDER, Tone::Plain),
     item(" ● Claude    subscription    signed in", Tone::Plain),
     item(" ● Codex     subscription    signed in", Tone::Plain),
     item(" ○ Grok      not signed in", Tone::Label),
@@ -1241,7 +1236,7 @@ const AGENTS_MENU: &[SidebarRow] = &[
     item(" Reviewer", Tone::Plain),
     item(" Researcher", Tone::Plain),
     BLANK,
-    item(" + New agent", Tone::Accent),
+    item(" + New agent", Tone::Plain),
 ];
 
 const TOOLS: &[SidebarRow] = &[
