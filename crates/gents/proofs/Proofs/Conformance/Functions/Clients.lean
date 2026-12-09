@@ -57,9 +57,10 @@ end ClientSnapshotObservation
 
 namespace ObserverResync
 
-deriving instance Lean.ToJson for Change, Delivery, AppEvent
+deriving instance Lean.ToJson for Change, Delivery, AppEvent, CollectionSettlement, Requeue,
+  Settlement, Retry
 
-attribute [conformance_function] deliver asksRetryNow
+attribute [conformance_function] deliver asksRetryNow requeue retry
 
 end ObserverResync
 

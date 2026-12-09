@@ -393,14 +393,10 @@ async fn another_sessions_request_event_does_not_reject_the_selected_patch() -> 
     )
     .await?;
     let store = core.stores().ensure(node_did);
-    let scope = |session: &str| {
-        std::collections::BTreeSet::from([gents_protocol::session::SessionScope {
-            node_did: node_did.to_owned(),
-            session_id: session.to_owned(),
-            requester_did: Some(node_did.to_owned()),
-        }])
-    };
-    let (other, own) = (scope("session-other"), scope("session-selected"));
+    let (other, own) = (
+        ["session-other".to_owned()],
+        ["session-selected".to_owned()],
+    );
     let other_event = Arc::new(AtomicBool::new(false));
     let own_event = Arc::new(AtomicBool::new(false));
     let (served_other, served_own, served_store) = (

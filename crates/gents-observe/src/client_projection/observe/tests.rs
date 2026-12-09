@@ -1162,8 +1162,9 @@ async fn session_and_request_change_events_name_their_session_scope() {
     let fixture = ObservedRuntime::start().await;
     let mut sessions = fixture
         .access
-        .subscribe(&remote::subscription(
+        .subscribe(&change_subscription(
             gents_protocol::schemas::AGENT_SESSION_NAME,
+            None,
         ))
         .await
         .unwrap();
@@ -1207,8 +1208,9 @@ async fn session_and_request_change_events_name_their_session_scope() {
     drop(sessions);
     let mut stream = fixture
         .access
-        .subscribe(&remote::subscription(
+        .subscribe(&change_subscription(
             gents_protocol::schemas::AGENT_REQUEST_NAME,
+            None,
         ))
         .await
         .unwrap();
@@ -1250,6 +1252,122 @@ async fn session_and_request_change_events_name_their_session_scope() {
         );
     }
     drop(stream);
+    fixture.stop().await;
+}
+
+/// Premise of the shell's chat feed: on a change subscription filtered to its
+/// node, a session's and a request's change event names its session scope, so
+/// `reread` reads that scope alone, and a session's or a request's deletion
+/// is delivered marked deleted, so it reads the node.
+#[tokio::test]
+async fn a_node_filtered_change_subscription_names_the_session_scope() {
+    use gents_protocol::schemas::{AGENT_REQUEST_NAME, AGENT_SESSION_NAME};
+    use gents_protocol::session::SessionScope;
+    use gents_store::config_client::GraphqlSubscription;
+    use gents_store::test_support::STALL_CEILING;
+
+    async fn next(stream: &mut GraphqlSubscription) -> serde_json::Value {
+        tokio::time::timeout(STALL_CEILING, stream.recv())
+            .await
+            .expect("the change is delivered")
+            .unwrap()
+            .expect("the subscription stays open")
+    }
+
+    let fixture = ObservedRuntime::start().await;
+    let node = fixture.runtime_did.clone();
+    let mut sessions = fixture
+        .access
+        .subscribe(&change_subscription(AGENT_SESSION_NAME, Some(&node)))
+        .await
+        .unwrap();
+    let mut requests = fixture
+        .access
+        .subscribe(&change_subscription(AGENT_REQUEST_NAME, Some(&node)))
+        .await
+        .unwrap();
+    let write = |mutation: String| {
+        let access = fixture.access.clone();
+        async move {
+            access
+                .write("test.observer.scope", &mutation)
+                .await
+                .unwrap()
+        }
+    };
+    let session = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "session_id": "session", "node_did": node,
+        "requester_did": "did:test:requester", "agent_did": "default",
+        "created_at": "2026-11-01T00:00:00Z",
+    }))
+    .unwrap();
+    let created = write(format!(
+        "mutation {{ create_AgentSession(input: {session}) {{ _docID }} }}"
+    ))
+    .await;
+    let session_doc = gents_store::graphql::created_doc_id(&created, "AgentSession").unwrap();
+    let escaped = gents_store::graphql::escape_graphql_string(&node);
+    let created = write(format!(
+        "mutation {{ create_AgentRequest(input: {{request_id: \"request\", purpose: \"normal\", node_did: \"{escaped}\", requester_did: \"did:test:requester\", session_id: \"session\", lifecycle_state: \"pending\"}}) {{ _docID }} }}"
+    ))
+    .await;
+    let request_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
+    write(format!(
+        "mutation {{ update_AgentRequest(docID: \"{request_doc}\", input: {{lifecycle_state: \"processing\"}}) {{ _docID }} }}"
+    ))
+    .await;
+    write(format!(
+        "mutation {{ delete_AgentSession(docID: \"{session_doc}\") {{ _docID }} }}"
+    ))
+    .await;
+    write(format!(
+        "mutation {{ delete_AgentRequest(docID: \"{request_doc}\") {{ _docID }} }}"
+    ))
+    .await;
+
+    let scope = Reread::Partial(PartialRead {
+        scopes: BTreeSet::from([SessionScope {
+            node_did: node.clone(),
+            session_id: "session".to_string(),
+            requester_did: Some("did:test:requester".to_string()),
+        }]),
+        ..Default::default()
+    });
+    let created = next(&mut sessions).await;
+    assert_eq!(
+        reread(&node, AGENT_SESSION_NAME, &created).unwrap(),
+        scope,
+        "{created}"
+    );
+    let deleted = next(&mut sessions).await;
+    assert_eq!(
+        reread(&node, AGENT_SESSION_NAME, &deleted).unwrap(),
+        Reread::Node,
+        "{deleted}"
+    );
+    assert_eq!(
+        deleted["data"][AGENT_SESSION_NAME][0]["_deleted"], true,
+        "{deleted}"
+    );
+    for _ in 0..2 {
+        let changed = next(&mut requests).await;
+        assert_eq!(
+            reread(&node, AGENT_REQUEST_NAME, &changed).unwrap(),
+            scope,
+            "{changed}"
+        );
+    }
+    let deleted = next(&mut requests).await;
+    assert_eq!(
+        reread(&node, AGENT_REQUEST_NAME, &deleted).unwrap(),
+        Reread::Node,
+        "{deleted}"
+    );
+    assert_eq!(
+        deleted["data"][AGENT_REQUEST_NAME][0]["_deleted"], true,
+        "{deleted}"
+    );
+    drop((sessions, requests));
     fixture.stop().await;
 }
 
@@ -2113,13 +2231,8 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
                             "refused" => Err(SnapshotReadError::NodeUnavailable),
                             _ => Err(SnapshotReadError::from(anyhow::anyhow!("unreachable"))),
                         };
-                        let settlement = settle_collection_reload(
-                            &store,
-                            &captured,
-                            read.clone(),
-                            rows,
-                            &metrics,
-                        );
+                        let settlement =
+                            settle_collection_reload(&store, &captured, read.clone(), rows);
                         queue.settle_collections(&node_did, settlement, read);
                         let name = match settlement {
                             CollectionSettlement::Published => "published",

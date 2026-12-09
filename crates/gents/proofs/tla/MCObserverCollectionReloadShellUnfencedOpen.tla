@@ -1,0 +1,4 @@
+---- MODULE MCObserverCollectionReloadShellUnfencedOpen ----
+EXTENDS ObserverCollectionReload
+
+====

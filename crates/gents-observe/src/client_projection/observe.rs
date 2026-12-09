@@ -17,19 +17,23 @@ use gents_store::client_journal::runtime_directory::RuntimeDirectory;
 mod delivery;
 mod projection_store;
 mod remote;
+pub use delivery::{reread, Reread};
 pub use projection_store::{
     ObservedStore, ObservedStores, ObserverMetrics, ObserverMetricsSnapshot,
     RuntimeConnectionStatus, StoreProjectionRevision, StoreUpdateNotice,
 };
 use projection_store::{PartialPublication, RuntimeConnectionEvent};
+pub use remote::change_subscription;
 
-fn snapshot_retry_delay(failures: u32) -> Duration {
+/// The back-off before the next full load after `failures` failed in a row.
+pub fn snapshot_retry_delay(failures: u32) -> Duration {
     remote::reconnect_delay(failures)
 }
 
 /// `ObserverResync.Settlement` of a finished snapshot load.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Settlement {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Settlement {
     Published,
     /// A publication into the node's store since the capture rejected the
     /// reload; the store already shows newer rows, so the next load needs no
@@ -52,14 +56,51 @@ impl Settlement {
     }
 }
 
+/// `ObserverResync.Retry`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Retry {
+    Nothing,
+    Now,
+    Backoff,
+}
+
+/// `ObserverResync.retry`.
+pub fn retry(settlement: Settlement) -> Retry {
+    match settlement {
+        Settlement::Published | Settlement::Refused => Retry::Nothing,
+        Settlement::Superseded => Retry::Now,
+        Settlement::TransportFailed => Retry::Backoff,
+    }
+}
+
 /// `ObserverResync.CollectionSettlement` of a finished partial read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CollectionSettlement {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionSettlement {
     Published,
     Superseded,
     Failed,
     /// A session scope it read does not derive alone; the full load reads it.
     Deferred,
+}
+
+/// `ObserverResync.Requeue`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Requeue {
+    Nothing,
+    Parts,
+    Node,
+}
+
+/// `ObserverResync.requeue`.
+pub fn requeue(settlement: CollectionSettlement) -> Requeue {
+    match settlement {
+        CollectionSettlement::Published => Requeue::Nothing,
+        CollectionSettlement::Superseded => Requeue::Parts,
+        CollectionSettlement::Failed | CollectionSettlement::Deferred => Requeue::Node,
+    }
 }
 
 /// The loop's per-node `ObserverResync.Slot` fields other than `loading` and
@@ -231,44 +272,40 @@ impl Queue {
         settlement: CollectionSettlement,
         read: PartialRead,
     ) {
-        match settlement {
-            CollectionSettlement::Published => {}
-            CollectionSettlement::Superseded => {
+        match requeue(settlement) {
+            Requeue::Nothing => {}
+            Requeue::Parts => {
                 self.collections
                     .entry(node.to_owned())
                     .or_default()
                     .extend(read);
             }
-            CollectionSettlement::Failed | CollectionSettlement::Deferred => {
+            Requeue::Node => {
                 self.pending.insert(node.to_owned());
             }
         }
     }
 
     fn settle(&mut self, node: &str, settlement: Settlement, now: Instant) {
-        match settlement {
-            Settlement::Published => {
-                self.failures.remove(node);
-            }
-            Settlement::Superseded => {
-                self.failures.remove(node);
+        let failures = self.failures.remove(node).unwrap_or_default();
+        match retry(settlement) {
+            Retry::Nothing => {}
+            Retry::Now => {
                 self.pending.insert(node.to_owned());
             }
-            Settlement::TransportFailed => {
-                let failures = self.failures.get(node).copied().unwrap_or_default();
+            Retry::Backoff => {
                 self.pending.insert(node.to_owned());
                 self.retry_at
                     .insert(node.to_owned(), now + snapshot_retry_delay(failures));
                 self.failures
                     .insert(node.to_owned(), failures.saturating_add(1));
             }
-            Settlement::Refused => {
-                self.failures.remove(node);
-                self.pending.remove(node);
-                self.collections.remove(node);
-                self.retry_at.remove(node);
-                self.armed.remove(node);
-            }
+        }
+        if settlement == Settlement::Refused {
+            self.pending.remove(node);
+            self.collections.remove(node);
+            self.retry_at.remove(node);
+            self.armed.remove(node);
         }
     }
 
@@ -527,31 +564,43 @@ impl Loads {
     }
 }
 
+/// Publishes a finished full load of `store`'s node through the fence
+/// captured before it (`ObserverResync.settlement`).
+pub fn settle_node_reload(
+    store: &ObservedStore,
+    captured: &projection_store::StoreReadFence,
+    result: Result<ClientStore, SnapshotReadError>,
+) -> Settlement {
+    match result {
+        Ok(snapshot) => match store.replace_reloaded_snapshot_at_read(captured, snapshot) {
+            true => Settlement::Published,
+            false => Settlement::Superseded,
+        },
+        Err(error) => {
+            tracing::warn!(node_did = %store.node_did(), error = %error, "runtime snapshot failed");
+            match remote::snapshot_event(remote::snapshot_outcome(&error)) {
+                RuntimeConnectionEvent::Refused => Settlement::Refused,
+                _ => Settlement::TransportFailed,
+            }
+        }
+    }
+}
+
 /// Publishes a finished partial read (`ObserverResync.collectionSettlement`).
-fn settle_collection_reload(
+pub fn settle_collection_reload(
     store: &ObservedStore,
     captured: &projection_store::StoreReadFence,
     read: PartialRead,
     result: Result<ClientStore, SnapshotReadError>,
-    metrics: &ObserverMetrics,
 ) -> CollectionSettlement {
     match result {
-        Ok(rows) => {
-            let fetched = rows.row_count();
-            match store.publish_partial_at_read(captured, read, rows) {
-                PartialPublication::Published => {
-                    metrics
-                        .docs_fetched
-                        .fetch_add(fetched as u64, Ordering::Relaxed);
-                    CollectionSettlement::Published
-                }
-                PartialPublication::Superseded => CollectionSettlement::Superseded,
-                PartialPublication::Deferred => CollectionSettlement::Deferred,
-            }
-        }
+        Ok(rows) => match store.publish_partial_at_read(captured, read, rows) {
+            PartialPublication::Published => CollectionSettlement::Published,
+            PartialPublication::Superseded => CollectionSettlement::Superseded,
+            PartialPublication::Deferred => CollectionSettlement::Deferred,
+        },
         Err(error) => {
             tracing::warn!(node_did = %store.node_did(), error = %error, "runtime collection reload failed");
-            metrics.fetch_failures.fetch_add(1, Ordering::Relaxed);
             CollectionSettlement::Failed
         }
     }
@@ -684,34 +733,37 @@ pub fn spawn_observer(
                     let result = match fetched {
                         Fetched::Node(result) => result,
                         Fetched::Partial(read, result) => {
-                            let settlement = settle_collection_reload(&store, &captured, read.clone(), result, &metrics_for_task);
+                            let rows = result.as_ref().map_or(0, ClientStore::row_count) as u64;
+                            let settlement = settle_collection_reload(&store, &captured, read.clone(), result);
+                            match settlement {
+                                CollectionSettlement::Published => {
+                                    metrics_for_task.docs_fetched.fetch_add(rows, Ordering::Relaxed);
+                                }
+                                CollectionSettlement::Failed => {
+                                    metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed);
+                                }
+                                CollectionSettlement::Superseded | CollectionSettlement::Deferred => {}
+                            }
                             queue.settle_collections(&node, settlement, read);
                             break 'settled;
                         }
                     };
-                    let settlement = match result {
-                        Ok(snapshot) => {
-                            let rows = snapshot.row_count();
-                            if store.replace_reloaded_snapshot_at_read(&captured, snapshot) {
-                                metrics_for_task.scope_reloads.fetch_add(1, Ordering::Relaxed);
-                                metrics_for_task.docs_fetched.fetch_add(rows as u64, Ordering::Relaxed);
-                                Settlement::Published
-                            } else {
-                                Settlement::Superseded
-                            }
+                    let rows = result.as_ref().map_or(0, ClientStore::row_count) as u64;
+                    let settlement = settle_node_reload(&store, &captured, result);
+                    match settlement {
+                        Settlement::Published => {
+                            metrics_for_task.scope_reloads.fetch_add(1, Ordering::Relaxed);
+                            metrics_for_task.docs_fetched.fetch_add(rows, Ordering::Relaxed);
                         }
-                        Err(error) => {
-                            tracing::warn!(node_did = %node, error = %error, "runtime snapshot failed");
+                        Settlement::Superseded => {}
+                        Settlement::TransportFailed => {
                             metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed);
-                            let event = remote::snapshot_event(remote::snapshot_outcome(&error));
-                            if matches!(event, RuntimeConnectionEvent::Refused) {
-                                clear_node(&stores, &node);
-                                Settlement::Refused
-                            } else {
-                                Settlement::TransportFailed
-                            }
                         }
-                    };
+                        Settlement::Refused => {
+                            metrics_for_task.fetch_failures.fetch_add(1, Ordering::Relaxed);
+                            clear_node(&stores, &node);
+                        }
+                    }
                     apply_settlement(&mut queue, &mut sources, &stores, &node, settlement,
                         Instant::now(), &metrics_for_task);
                     if settlement.connection_event().is_some_and(settles_retry) {
@@ -788,6 +840,21 @@ pub fn spawn_observer(
         task,
         metrics,
         retries,
+    }
+}
+
+#[cfg(test)]
+mod conformance {
+    #[test]
+    fn requeue_matches_lean() {
+        gents_lean_vocab::families::observer_resync_requeue::replay(|i| {
+            super::requeue(i.settlement)
+        });
+    }
+
+    #[test]
+    fn retry_matches_lean() {
+        gents_lean_vocab::families::observer_resync_retry::replay(|i| super::retry(i.settlement));
     }
 }
 
