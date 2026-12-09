@@ -243,13 +243,6 @@ opt-level = 0
 [profile.ci-native.package."*"]
 opt-level = 1
 
-[patch.crates-io]
-# Preserve vLLM reasoning and optional reqwest for sealed guests (sourcenetwork/rig#3).
-# This pin also preserves prompt_cache_key through the typed Responses serializer.
-# Cargo patches the dependency's original crates.io source, not a git source
-# introduced by another patch entry.
-rig-core = { git = "https://github.com/jackzampolin/rig", rev = "b12a51c9c544e1b0f5b3961e0293cf8868868730" }
-
 [patch."https://github.com/sourcenetwork/vera.rs"]
 # The node crates come from vera.rs by revision and depend on the published
 # crates from that checkout. Build them on the crates.io releases so one copy
