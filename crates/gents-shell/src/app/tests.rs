@@ -2750,6 +2750,25 @@ fn a_refused_send_leaves_your_line_marked_not_sent() {
     assert_eq!(app.tabs[0].lines, [unsent("hi", &request), blank()]);
 }
 
+/// A failure and its reason are in del: the row that says your message was not sent, not your
+/// message above it.
+#[test]
+fn the_not_sent_row_is_in_del_and_your_text_is_not() {
+    let (refused, _intents, _request) = refused_hi();
+    let (mut ended, _intents, request) = sent_hi();
+    ended.apply(ended_unclaimed(&request, Ending::Interrupted));
+    for (app, status) in [(refused, UNSENT), (ended, "not sent   interrupted")] {
+        let buf = buffer(&app);
+        let (y, x) = find(&screen(&app), status).expect("the not-sent row");
+        let ink = |x: u16, y: u16| buf[(x, y)].fg;
+        let written = status.char_indices().filter(|(_, ch)| *ch != ' ');
+        for (at, _) in written {
+            assert_eq!(ink(x + at as u16, y), theme::DEL, "{status} at {at}");
+        }
+        assert_eq!([ink(x, y - 1), ink(x + 1, y - 1)], [theme::DEFAULT; 2]);
+    }
+}
+
 #[test]
 fn a_send_with_no_reply_by_the_deadline_is_marked_not_sent() {
     let (mut app, _intents, request) = sent_hi();

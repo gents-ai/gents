@@ -16,8 +16,8 @@ use crate::source::{
     Answer, Context, Doc, FormRef, ItemSession, JobEnd, MailboxEntry, Prompt, Update,
 };
 use crate::testing::{
-    buffer, connected, entry, find, press, rows, screen, type_text, with_mailbox, with_right_pane,
-    with_sample_session,
+    buffer, connected, entry, find, press, request_of, rows, screen, sent, type_text, with_mailbox,
+    with_right_pane, with_sample_session,
 };
 
 /// Each side of each breakpoint: the sessions list's, the header's, the narrow drops' and the
@@ -140,6 +140,15 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         app.jobs[1].ended = Some(JobEnd::Done);
         app
     };
+    let (mut unsent, sends) = connected(Regular, w, h);
+    unsent.agents = crate::sample::agents();
+    type_text(&mut unsent, "hi");
+    press(&mut unsent, "enter");
+    unsent.apply(Update::StartFailed {
+        tab: unsent.tabs[0].id,
+        message: "refused".to_string(),
+        request: Some(request_of(&sent(&sends))),
+    });
     let mut pasted = sample(Regular);
     pasted.handle(Event::Paste("a\nb\nc\nd\ne\nf".to_string()));
     let mut form = sample(Regular);
@@ -194,6 +203,7 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         ("a file's diff by turn", beside(View::Diff, Some(0))),
         ("schedule form", form),
         ("pasted text in the box", pasted),
+        ("unsent message", unsent),
     ]
     .into_iter()
     .map(|(name, app)| (name.to_string(), app))

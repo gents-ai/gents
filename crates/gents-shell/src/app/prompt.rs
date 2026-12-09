@@ -718,7 +718,7 @@ mod tests {
         let mut app = running_hello();
         app.compose(0, "more".to_string());
         app.tick(std::time::Instant::now() + crate::app::sent::SEND_DEADLINE);
-        assert!(app.tick_every().is_some(), "the first turn still runs");
+        assert!(app.thinking(), "the first turn still runs");
     }
 
     #[test]

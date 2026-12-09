@@ -10,6 +10,7 @@ use ratatui::text::Span;
 
 use super::input::Lines;
 use super::markdown::{self, Look, Marks};
+use super::sent::NOT_SENT_ROW;
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
 use crate::source::{Agent, Change, Context, Prompt};
@@ -49,6 +50,14 @@ fn is_own(line: &ChatLine) -> bool {
     line.item
         .as_deref()
         .is_some_and(|item| item.starts_with(OWN))
+}
+
+/// Whether the last line of your message says it was not sent, a failure and its reason: on an
+/// own line, or on the line its request's end left with no item (`App::ended`).
+fn says_not_sent(line: &ChatLine) -> bool {
+    let last = line.text.rsplit_once('\n').map(|(_, last)| last);
+    let own = is_own(line) || line.item.is_none();
+    line.tone == Tone::You && own && last.is_some_and(|last| last.starts_with(NOT_SENT_ROW))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -566,7 +575,8 @@ impl Tab {
 }
 
 /// The rows `line` shows in `width` columns. A tool's line is one row, and a line that others open
-/// under ends in its open or closed `mark`: closed, it keeps to its first line, cut to fit.
+/// under ends in its open or closed `mark`: closed, it keeps to its first line, cut to fit. The
+/// row that says your message was not sent is del.
 pub(super) fn line_rows(line: &ChatLine, mark: Option<&str>, width: usize) -> Vec<Row> {
     if let Some(tool) = &line.tool {
         let (row, marks) = tool.row(mark, width);
@@ -582,9 +592,19 @@ pub(super) fn line_rows(line: &ChatLine, mark: Option<&str>, width: usize) -> Ve
         Tone::You => bubble(&text, width),
         _ => joined_rows(&text, width),
     };
-    rows.into_iter()
-        .map(|(row, join)| (row, line.tone, Marks::new(), join))
-        .collect()
+    let failed = says_not_sent(line).then(|| rows.iter().rposition(|(_, join)| *join == "\n"));
+    let failed = failed.flatten().unwrap_or(rows.len());
+    let rows = rows.into_iter().enumerate();
+    rows.map(|(at, (row, join))| {
+        let mut marks = Marks::new();
+        if at >= failed {
+            let indent = row.len() - row.trim_start().len();
+            let cells = indent..Span::raw(row.as_str()).width();
+            marks.push((cells, Look::toned(Tone::Del)));
+        }
+        (row, line.tone, marks, join)
+    })
+    .collect()
 }
 
 /// A closed line: its first line, `…` where more follow, cut to fit `room` with its `mark`.
