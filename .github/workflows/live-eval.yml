@@ -113,7 +113,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: gents-ai/engineer
-          ref: adefc2868084eb098c10c719394aa0c5e1c93424
+          ref: 14c54723a2b162c77ccaca9398efc5115c65b340
           persist-credentials: false
           path: live-eval-suites
 

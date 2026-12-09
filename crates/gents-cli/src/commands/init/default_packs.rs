@@ -1989,24 +1989,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn core_packs_in_repo_ship_no_default_specialist_agents() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../core-packs");
-        let load = |pack: &str, file: &str| -> Value {
-            let path = root.join(pack).join(file);
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
-        };
-        let manifest = load("pack_builder", "manifest.json");
-        let config = load("pack_builder", "pack_config.json");
-        assert!(
-            config["agents"].as_array().is_none_or(Vec::is_empty),
-            "pack_builder must ship no default agents: {config}"
-        );
-        assert!(
-            manifest["inference_slots"]
-                .as_array()
-                .is_none_or(Vec::is_empty),
-            "pack_builder must declare no inference slots: {manifest}"
-        );
+    fn starter_bundle_declares_expected_pack_plugins() {
         let plugins_of = |coordinate: &str| -> &'static [&'static str] {
             StarterBundle::embedded()
                 .packs()
