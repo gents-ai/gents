@@ -55,6 +55,7 @@ pub(crate) const RESTRICTED_FIELDS: &[(&str, &str)] = &[
     ("OAuthCredential", "access_token"),
     ("OAuthCredential", "refresh_token"),
     ("OAuthCredential", "id_token"),
+    ("OAuthCredential", "dpop_key"),
 ];
 
 pub fn is_restricted_field(collection: &str, field: &str) -> bool {

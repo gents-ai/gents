@@ -32,6 +32,7 @@ const authLabel = (method: InferenceAuthMethod) =>
     api_key: "API key",
     claude_oauth: "Claude sign-in",
     grok_oauth: "Grok sign-in",
+    google_ai_ultra_oauth: "Sign in with Google (AI Ultra)",
     optional_api_key: "Endpoint + optional key",
   })[method];
 
@@ -204,6 +205,24 @@ export function ConnectionFields({
                     </Button>
                   </span>
                 </div>
+                {oauthProvider === "google" ? (
+                  <p className="text-xs text-muted-foreground">
+                    Google AI Ultra usage via third-party apps is governed by
+                    Google&apos;s{" "}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() =>
+                        void openExternalUrl(
+                          "https://ai.google.dev/gemini-api/terms#unpaid-services",
+                        )
+                      }
+                    >
+                      Gemini API Unpaid Services Terms
+                    </button>
+                    .
+                  </p>
+                ) : null}
               </>
             )}
             {signInHint ? <p className="text-muted-foreground">{signInHint}</p> : null}

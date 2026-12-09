@@ -57,6 +57,7 @@ gents-loop = { workspace = true }
 gents-service = { path = "../gents-service", default-features = false }
 gents-chatgpt-login.workspace = true
 gents-claude-login.workspace = true
+gents-google-login.workspace = true
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
 hostname.workspace = true

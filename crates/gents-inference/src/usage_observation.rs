@@ -172,7 +172,7 @@ pub fn usage_view(
     let read_ok = stored.read_at.is_some() && stored.read_error.is_none();
     let note = match kind {
         _ if !windows.is_empty() => None,
-        Kind::OpenAiCompatible | Kind::Vllm | Kind::AnthropicCompatible
+        Kind::OpenAiCompatible | Kind::Vllm | Kind::AnthropicCompatible | Kind::GoogleAiUltra
             if stored.report.is_empty() && stored.read_at.is_none() =>
         {
             Some("not reported")
@@ -473,6 +473,25 @@ impl UsageReporter {
         })
         .detach();
     }
+
+    /// Records a structured usage window observed off a provider refusal body
+    /// (such as Google AI Ultra's monthly allowance 429) without blocking the
+    /// response path.
+    pub(crate) fn record_window(self: &Arc<Self>, window: account_usage::UsageWindow) {
+        let report = UsageReport {
+            windows: vec![window],
+            ..UsageReport::default()
+        };
+        let reporter = self.clone();
+        nuclei::spawn(async move {
+            if let Err(error) =
+                record_usage(&reporter.cache, &reporter.node, &reporter.account, report).await
+            {
+                tracing::warn!(error = %error, "recording provider usage window failed");
+            }
+        })
+        .detach();
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -685,6 +704,7 @@ async fn read_account_usage_as(
                 Kind::OpenAiCompatible
                 | Kind::Vllm
                 | Kind::OpenRouter
+                | Kind::GoogleAiUltra
                 | Kind::AnthropicApiKey
                 | Kind::AnthropicCompatible
                 | Kind::ClaudeBedrock

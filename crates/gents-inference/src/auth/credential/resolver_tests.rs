@@ -28,6 +28,8 @@ fn row(
         connected_at: connected_at.map(|secs| DateTime::<Utc>::from_timestamp(secs, 0).unwrap()),
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 

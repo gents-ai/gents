@@ -351,6 +351,7 @@ impl ClaudeRoute {
             | BackendProviderKind::OpenRouter
             | BackendProviderKind::ChatGptCodex
             | BackendProviderKind::XaiGrokOAuth
+            | BackendProviderKind::GoogleAiUltra
             | BackendProviderKind::ClaudeCliSubscription
             | BackendProviderKind::AnthropicApiKey
             | BackendProviderKind::AnthropicCompatible => {

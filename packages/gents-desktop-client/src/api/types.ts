@@ -74,6 +74,7 @@ import type {
   CodexLoginResult,
   ClaudeLoginResult,
   GrokLoginResult,
+  GoogleLoginResult,
   DesktopClientSnapshot,
   ClientAccessRequestView,
   RuntimeAccessDecisionRequest,
@@ -432,6 +433,12 @@ export type DesktopApiAdapter = {
     label?: string | null,
   ) => Promise<GrokLoginResult>;
   cancelGrokLogin: () => Promise<void>;
+  googleLogin: (
+    nodeDid: string,
+    provider?: string | null,
+    label?: string | null,
+  ) => Promise<GoogleLoginResult>;
+  cancelGoogleLogin: () => Promise<void>;
   claudeLogin: (
     nodeDid: string,
     provider?: string | null,

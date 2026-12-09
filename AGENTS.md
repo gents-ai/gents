@@ -24,7 +24,7 @@ owns everything it uses.
 | Tool calls, Automation | `gents-toolcalls`, `gents-automation` | Tool-call lifecycle, background jobs; triggers, tasks, callbacks, Goals |
 | Root | `gents` | The runtime and its composition |
 | Host, clients | `gents-host`, `gents-service`, `gents-client-ops`, `gents-cli`, `gents-shell`, `gents-eval`, `gents-desktop*`, `gents-client-host`, `gents-media-host`, `apps/`, `packages/` | Serving, service supervision, adapters, presentation |
-| Unlayered leaves | `gents-chatgpt-login`, `gents-claude-login`, `gents-login-ui`, `gents-fs-runner`, `gents-core-packs`, `gents-lean-contract`, `gents-workspace-hack` | Login flows, the filesystem runner, core pack archives, the Lean contract loader, hakari feature unification |
+| Unlayered leaves | `gents-chatgpt-login`, `gents-claude-login`, `gents-google-login`, `gents-login-ui`, `gents-fs-runner`, `gents-core-packs`, `gents-lean-contract`, `gents-workspace-hack` | Login flows, the filesystem runner, core pack archives, the Lean contract loader, hakari feature unification |
 
 | Embedding leaf | `gents-memory-embed` | The bundled in-process multilingual embedder and its weights |
 

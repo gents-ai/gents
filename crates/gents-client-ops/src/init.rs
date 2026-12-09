@@ -606,6 +606,22 @@ pub async fn init_home_with_core_packs(
         let logins = hooks
             .run_inline_logins(&access, initialized_identity.identity.did(), &summary)
             .await;
+        let google_logged_in = if summary.provider_kind
+            == gents_inference::backends::provider::BackendProviderKind::GoogleAiUltra
+        {
+            gents_inference::auth::credential::resolve_oauth_credential(
+                &access,
+                initialized_identity.identity.did(),
+                gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER,
+                gents_inference::auth::credential::AccountPick::Reference(None),
+            )
+            .await
+            .ok()
+            .flatten()
+            .is_some()
+        } else {
+            false
+        };
         let summary = match args.picked_connection.as_ref() {
             Some(connection) => {
                 let node_did = initialized_identity.identity.did();
@@ -662,6 +678,7 @@ pub async fn init_home_with_core_packs(
                 logins.codex_authenticated,
                 logins.grok_authenticated,
                 logins.claude_authenticated,
+                google_logged_in,
             ),
             "init": summary,
         });
@@ -2195,6 +2212,7 @@ fn init_next_steps(
     codex_logged_in: bool,
     grok_logged_in: bool,
     claude_logged_in: bool,
+    google_logged_in: bool,
 ) -> Vec<String> {
     let mut steps = Vec::new();
     if summary.provider_kind
@@ -2214,6 +2232,12 @@ fn init_next_steps(
         && !claude_logged_in
     {
         steps.push("gents accounts login claude".to_string());
+    }
+    if summary.provider_kind
+        == gents_inference::backends::provider::BackendProviderKind::GoogleAiUltra
+        && !google_logged_in
+    {
+        steps.push("gents accounts login google".to_string());
     }
     let home = shell_word(home);
     if summary.model_name.is_empty() {

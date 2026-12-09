@@ -1,9 +1,14 @@
 import { ChooseStep } from "./ChooseStep.js";
 import { InferenceDoneState } from "./InferenceDoneState.js";
-import { CODEX_DEFAULT_MODEL, GROK_DEFAULT_MODEL } from "./constants.js";
+import {
+  CODEX_DEFAULT_MODEL,
+  GOOGLE_AI_ULTRA_DEFAULT_MODEL,
+  GROK_DEFAULT_MODEL,
+} from "./constants.js";
 import {
   CodexStep,
   CustomStep,
+  GoogleStep,
   GrokStep,
   LocalStep,
   OpenAiStep,
@@ -29,7 +34,11 @@ export function InferenceWizardContent({
         {setup.done ? (
           <InferenceDoneState setup={setup} />
         ) : setup.step === "choose" ? (
-          <ChooseStep detection={setup.detection} onPick={setup.setStep} />
+          <ChooseStep
+            detection={setup.detection}
+            showGoogle={setup.googleAvailable}
+            onPick={setup.setStep}
+          />
         ) : (
           <button
             className="inference-wizard-back"
@@ -125,6 +134,21 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
           onCancel={setup.cancelAndClose}
           onProfileNameChange={setup.setProfileName}
           onSubmit={() => void setup.signInWithGrok()}
+        />
+      );
+    case "google":
+      return (
+        <GoogleStep
+          authUrl={setup.googleAuthUrl}
+          profileName={setup.profileNameFor(
+            GOOGLE_AI_ULTRA_DEFAULT_MODEL,
+            "Google AI Ultra",
+          )}
+          signingIn={setup.signingIn}
+          submitting={setup.submitting}
+          onCancel={setup.cancelAndClose}
+          onProfileNameChange={setup.setProfileName}
+          onSubmit={() => void setup.signInWithGoogle()}
         />
       );
     case "codex":

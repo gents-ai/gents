@@ -15,6 +15,7 @@ pub enum ProviderStreamProtocol {
     ChatCompletions,
     Responses,
     Anthropic,
+    GoogleInteractions,
 }
 
 impl ProviderStreamProtocol {
@@ -25,6 +26,10 @@ impl ProviderStreamProtocol {
             Some(Self::Responses)
         } else if path.ends_with("/messages") {
             Some(Self::Anthropic)
+        } else if path.ends_with("/interactions")
+            || path.ends_with("/interactions:createPerUserQuota")
+        {
+            Some(Self::GoogleInteractions)
         } else {
             None
         }
@@ -167,6 +172,9 @@ impl TerminalEvidence {
             self.ended = true;
             return Ok(None);
         }
+        if matches!(self.protocol, ProviderStreamProtocol::GoogleInteractions) && data == "[DONE]" {
+            return Ok(None);
+        }
         let value: Value = serde_json::from_str(data)?;
         let kind = value.get("type").and_then(Value::as_str);
         match self.protocol {
@@ -231,6 +239,14 @@ impl TerminalEvidence {
                 }
                 self.ended |= kind == Some("message_stop");
                 self.terminal |= self.ended;
+            }
+            ProviderStreamProtocol::GoogleInteractions => {
+                let event_type = value.get("event_type").and_then(Value::as_str);
+                if event_type == Some("interaction.completed") {
+                    self.token_limit_reached |= value["interaction"]["status"] == "incomplete";
+                    self.ended = true;
+                    self.terminal = true;
+                }
             }
         }
         Ok(Some(value))

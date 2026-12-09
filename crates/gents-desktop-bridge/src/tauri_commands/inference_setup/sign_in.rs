@@ -15,6 +15,7 @@ fn slot(
         InferenceAuthMethod::ChatGptOauth => Some(&mut bridge.codex_login_cancel),
         InferenceAuthMethod::ClaudeOauth => Some(&mut bridge.claude_login_cancel),
         InferenceAuthMethod::GrokOauth => Some(&mut bridge.grok_login_cancel),
+        InferenceAuthMethod::GoogleAiUltraOauth => Some(&mut bridge.google_login_cancel),
         _ => None,
     }
 }
@@ -127,6 +128,15 @@ where
                         window,
                         crate::contract::GROK_LOGIN_URL_EVENT,
                         super::GrokLoginUrl {
+                            url: url.to_owned(),
+                        },
+                    );
+                }
+                InferenceAuthMethod::GoogleAiUltraOauth => {
+                    let _ = app.emit_to(
+                        window,
+                        crate::contract::GOOGLE_LOGIN_URL_EVENT,
+                        super::GoogleLoginUrl {
                             url: url.to_owned(),
                         },
                     );

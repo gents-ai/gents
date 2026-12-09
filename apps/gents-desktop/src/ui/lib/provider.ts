@@ -7,6 +7,8 @@ export function providerLogo(
       return "/logos/codex.svg";
     case "XaiGrokOAuth":
       return "/logos/grok.svg";
+    case "GoogleAiUltra":
+      return "/logos/gemini.svg";
     case "OpenRouter":
       return "/logos/openrouter.svg";
     case "ClaudeCliSubscription":

@@ -44,6 +44,12 @@ export function InferenceDoneState({
           Signed in with Grok · credential {setup.grokResult.credentialId}
         </p>
       ) : null}
+      {setup.googleResult ? (
+        <p className="muted">
+          Signed in with Google AI Ultra · credential{" "}
+          {setup.googleResult.credentialId}
+        </p>
+      ) : null}
     </div>
   );
 }

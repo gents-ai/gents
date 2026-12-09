@@ -66,6 +66,7 @@ pub(crate) async fn refresh_xai_token(
         is_fedramp: false,
         plan_type: None,
         access_token_expires_at,
+        dpop_nonce: None,
     })
 }
 

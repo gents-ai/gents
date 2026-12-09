@@ -30,6 +30,8 @@ def reasoning (input : ReasoningInput) : Option String :=
       some (Json.mkObj [("reasoning_effort", toJson effort)]).compress
     else if ["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex"].contains input.provider then
       some (Json.mkObj [("reasoning", Json.mkObj [("effort", toJson effort)])]).compress
+    else if input.provider == "GoogleAiUltra" then
+      some (Json.mkObj [("generation_config", Json.mkObj [("thinking_level", toJson effort)])]).compress
     else some (Json.mkObj [("output_config", Json.mkObj [("effort", toJson effort)])]).compress
 
 structure CacheInput where

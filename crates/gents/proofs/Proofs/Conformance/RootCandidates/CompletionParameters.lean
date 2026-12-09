@@ -6,7 +6,7 @@ open Lean Conformance
 
 @[conformance_family]
 def reasoningProfileParams : Family ReasoningInput (Option String) :=
-  ⟨["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "XaiGrokOAuth",
+  ⟨["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "XaiGrokOAuth", "GoogleAiUltra",
     "ClaudeCliSubscription", "AnthropicApiKey", "AnthropicCompatible", "ClaudeBedrock", "ClaudeVertex",
     "ClaudeFoundry", "ClaudeAnthropicAws", "ClaudeMantle", "ClaudeGoogleCloud", "ClaudeGateway"].flatMap
     (fun provider => [false, true].flatMap fun responses =>
@@ -21,13 +21,13 @@ structure HeaderInput where
 
 @[conformance_family]
 def inferenceRoutingHeaderCases : Family HeaderInput InferenceRoutingHeader :=
-  ⟨["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "XaiGrokOAuth",
+  ⟨["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "XaiGrokOAuth", "GoogleAiUltra",
     "ClaudeCliSubscription", "AnthropicApiKey", "AnthropicCompatible", "ClaudeBedrock", "ClaudeVertex",
     "ClaudeFoundry", "ClaudeAnthropicAws", "ClaudeMantle", "ClaudeGoogleCloud", "ClaudeGateway"].map
     fun provider => ⟨provider⟩, fun i => inferenceRoutingHeader i.provider⟩
 
 private def cacheInputs : List CacheInput :=
-  ["OpenAiCompatible", "Vllm", "ChatGptCodex", "ClaudeCliSubscription", "OpenRouter", "AnthropicApiKey", "AnthropicCompatible", "XaiGrokOAuth"].flatMap
+  ["OpenAiCompatible", "Vllm", "ChatGptCodex", "ClaudeCliSubscription", "OpenRouter", "AnthropicApiKey", "AnthropicCompatible", "XaiGrokOAuth", "GoogleAiUltra"].flatMap
     fun provider => [false, true].flatMap fun responses =>
       ["", "  ", " session-456 "].flatMap fun session =>
         ["", "request-123", "next-request"].map fun request => ⟨provider, responses, session, request⟩

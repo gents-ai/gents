@@ -52,7 +52,8 @@ impl OpenAiWireApi {
             BackendProviderKind::OpenRouter => Self::ChatCompletions,
             BackendProviderKind::ChatGptCodex => Self::Responses,
             BackendProviderKind::XaiGrokOAuth => configured.unwrap_or(Self::Responses),
-            BackendProviderKind::ClaudeCliSubscription
+            BackendProviderKind::GoogleAiUltra
+            | BackendProviderKind::ClaudeCliSubscription
             | BackendProviderKind::AnthropicApiKey
             | BackendProviderKind::AnthropicCompatible
             | BackendProviderKind::ClaudeBedrock
@@ -74,6 +75,7 @@ impl OpenAiWireApi {
             return;
         };
         if provider_kind.uses_messages_wire()
+            || provider_kind.uses_google_interactions_wire()
             || matches!(
                 provider_kind,
                 BackendProviderKind::OpenRouter | BackendProviderKind::ChatGptCodex

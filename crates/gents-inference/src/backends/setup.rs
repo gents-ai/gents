@@ -16,6 +16,7 @@ pub const GROK_ENDPOINT: &str = "https://cli-chat-proxy.grok.com/v1";
 pub const CLAUDE_ENDPOINT: &str = "claude-cli://subscription";
 pub const CODEX_ENDPOINT: &str = "https://chatgpt.com/backend-api/codex";
 pub const XAI_API_ENDPOINT: &str = "https://api.x.ai/v1";
+pub const GOOGLE_AI_ULTRA_ENDPOINT: &str = gents_protocol::google_ai_ultra_oauth::BASE_URL;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -25,6 +26,7 @@ pub enum InferenceProviderId {
     OpenAi,
     Anthropic,
     Grok,
+    Google,
     Local,
     #[serde(rename = "openrouter")]
     OpenRouter,
@@ -38,6 +40,7 @@ pub enum InferenceAuthMethod {
     ApiKey,
     ClaudeOauth,
     GrokOauth,
+    GoogleAiUltraOauth,
     OptionalApiKey,
 }
 
@@ -156,10 +159,14 @@ pub struct InferenceModelOption {
 }
 
 pub fn inference_setup_catalog() -> InferenceSetupCatalog {
+    inference_setup_catalog_with_google(gents_protocol::google_ai_ultra_oauth::is_configured())
+}
+
+pub fn inference_setup_catalog_with_google(include_google: bool) -> InferenceSetupCatalog {
     use InferenceAuthMethod::*;
     use InferenceProviderId::*;
 
-    InferenceSetupCatalog {
+    let mut catalog = InferenceSetupCatalog {
         contract_version: INFERENCE_SETUP_CONTRACT_VERSION,
         defaults_version: INFERENCE_DEFAULTS_VERSION.to_string(),
         execution_defaults: [
@@ -295,7 +302,26 @@ pub fn inference_setup_catalog() -> InferenceSetupCatalog {
                 default_endpoint: OPENROUTER_ENDPOINT.into(),
             },
         ],
+    };
+    if include_google {
+        catalog.providers.insert(
+            3,
+            InferenceProviderOption {
+                id: Google,
+                display_name: "Google AI Ultra".into(),
+                description: "Use Gemini 4 models on your personal Google AI Ultra plan.".into(),
+                auth_methods: vec![GoogleAiUltraOauth],
+                auth_options: vec![InferenceAuthOption {
+                    method: GoogleAiUltraOauth,
+                    display_name: "Sign in with Google (AI Ultra)".into(),
+                    default_endpoint: GOOGLE_AI_ULTRA_ENDPOINT.into(),
+                }],
+                default_auth_method: GoogleAiUltraOauth,
+                default_endpoint: GOOGLE_AI_ULTRA_ENDPOINT.into(),
+            },
+        );
     }
+    catalog
 }
 
 pub fn connection_spec(
@@ -388,6 +414,19 @@ pub fn connection_spec(
             oauth_provider: None,
             api_key_required: true,
         },
+        (Google, GoogleAiUltraOauth) => InferenceConnectionSpec {
+            backend_name: "Google AI Ultra".into(),
+            provider_kind: BackendProviderKind::GoogleAiUltra,
+            openai_wire_api: None,
+            endpoint: if requested.is_empty() {
+                GOOGLE_AI_ULTRA_ENDPOINT
+            } else {
+                requested
+            }
+            .into(),
+            oauth_provider: Some(crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER),
+            api_key_required: false,
+        },
         (Local, OptionalApiKey) => {
             let effective = if requested.is_empty() {
                 LOCAL_DEFAULT_ENDPOINT
@@ -434,6 +473,10 @@ pub fn provider_selection_for_backend(
         BackendProviderKind::XaiGrokOAuth => {
             (InferenceProviderId::Grok, InferenceAuthMethod::GrokOauth)
         }
+        BackendProviderKind::GoogleAiUltra => (
+            InferenceProviderId::Google,
+            InferenceAuthMethod::GoogleAiUltraOauth,
+        ),
         BackendProviderKind::ClaudeCliSubscription => (
             InferenceProviderId::Anthropic,
             InferenceAuthMethod::ClaudeOauth,
@@ -575,6 +618,7 @@ pub fn recommendation_for_model(
     let is_reasoning = reasoning_model(&advertised.model_name);
     let is_claude = spec.provider_kind.uses_messages_wire();
     let is_codex = spec.provider_kind == BackendProviderKind::ChatGptCodex;
+    let is_google = spec.provider_kind.uses_google_interactions_wire();
     let is_grok = provider == InferenceProviderId::Grok;
     let claude_defaults = is_claude
         .then(|| claude_model_defaults(&advertised.model_name))
@@ -614,7 +658,7 @@ pub fn recommendation_for_model(
                 choices,
             })
         })
-    } else if is_codex || is_reasoning {
+    } else if is_codex || is_google || is_reasoning {
         let choices = advertised.reasoning_efforts.clone().unwrap_or_else(|| {
             vec![
                 ReasoningEffort::Low,
@@ -645,7 +689,7 @@ pub fn recommendation_for_model(
             })
     };
 
-    let supports_sampling = !is_claude && !is_codex && !is_reasoning;
+    let supports_sampling = !is_claude && !is_codex && !is_google && !is_reasoning;
     let temperature = supports_sampling.then_some(RecommendedNumberControl {
         recommended: 0.7,
         min: 0.0,
@@ -758,7 +802,7 @@ mod tests {
 
     #[test]
     fn provider_catalog_is_versioned_and_owns_connection_defaults() {
-        let catalog = inference_setup_catalog();
+        let catalog = inference_setup_catalog_with_google(false);
         assert_eq!(catalog.contract_version, 1);
         assert_eq!(catalog.defaults_version, INFERENCE_DEFAULTS_VERSION);
         assert_eq!(catalog.providers.len(), 5);
@@ -777,7 +821,7 @@ mod tests {
     #[test]
     fn recommended_concurrency_follows_the_lean_model() {
         use gents_lean_vocab::families::inference_setup_recommended_max_concurrent as family;
-        let catalog = inference_setup_catalog();
+        let catalog = inference_setup_catalog_with_google(true);
         family::replay(|input: &family::Input<InferenceProviderId>| {
             let provider = catalog
                 .providers
@@ -794,6 +838,48 @@ mod tests {
             .recommended;
             u64::try_from(recommended).expect("a recommendation is positive")
         });
+    }
+
+    #[test]
+    fn google_ai_ultra_catalog_entry_is_gated_on_client_configuration() {
+        let without_google = inference_setup_catalog_with_google(false);
+        assert!(without_google
+            .providers
+            .iter()
+            .all(|provider| provider.id != InferenceProviderId::Google));
+
+        let with_google = inference_setup_catalog_with_google(true);
+        let google = with_google
+            .providers
+            .iter()
+            .find(|provider| provider.id == InferenceProviderId::Google)
+            .expect("Google AI Ultra provider option");
+        assert_eq!(
+            google.default_auth_method,
+            InferenceAuthMethod::GoogleAiUltraOauth
+        );
+        assert_eq!(google.default_endpoint, GOOGLE_AI_ULTRA_ENDPOINT);
+
+        let models = crate::backends::provider::google_ai_ultra_advertised_models();
+        assert_eq!(models.len(), 4);
+        let rec = recommendation_for_model(
+            InferenceProviderId::Google,
+            InferenceAuthMethod::GoogleAiUltraOauth,
+            &models[0],
+        )
+        .expect("Google model recommendation");
+        assert!(rec.temperature.is_none());
+        assert!(rec.top_p.is_none());
+        assert_eq!(rec.max_concurrent.recommended, 8);
+        assert_eq!(
+            rec.reasoning_effort.expect("reasoning choices").choices,
+            vec![
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::XHigh,
+            ]
+        );
     }
 
     #[test]

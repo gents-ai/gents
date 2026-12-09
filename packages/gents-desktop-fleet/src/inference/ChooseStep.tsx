@@ -2,9 +2,11 @@ import type { Detection, WizardStep } from "./constants.js";
 
 export function ChooseStep({
   detection,
+  showGoogle = false,
   onPick,
 }: {
   detection: Detection;
+  showGoogle?: boolean;
   onPick: (step: WizardStep) => void;
 }) {
   const localMeta =
@@ -48,6 +50,14 @@ export function ChooseStep({
         meta="Sign in with your Grok / xAI account"
         onPick={() => onPick("grok")}
       />
+      {showGoogle ? (
+        <OptionCard
+          testid="inference-option-google"
+          title="Google AI Ultra subscription"
+          meta="Sign in with your personal Google AI Ultra plan"
+          onPick={() => onPick("google")}
+        />
+      ) : null}
     </ul>
   );
 }

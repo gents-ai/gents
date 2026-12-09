@@ -31,7 +31,7 @@ the collection scope. -/
 def restrictedFields : List (String × String) :=
   [ ("InferenceBackend", "auth"), ("BackendCredential", "secret")
   , ("OAuthCredential", "access_token"), ("OAuthCredential", "refresh_token")
-  , ("OAuthCredential", "id_token") ]
+  , ("OAuthCredential", "id_token"), ("OAuthCredential", "dpop_key") ]
 
 def restricted (collection field : String) : Bool :=
   restrictedFields.contains (collection, field)

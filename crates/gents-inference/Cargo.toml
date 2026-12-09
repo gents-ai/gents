@@ -49,6 +49,7 @@ base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 gents-claude.workspace = true
+gents-google-login.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
 defra-node = { workspace = true, optional = true }

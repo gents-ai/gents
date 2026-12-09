@@ -244,6 +244,8 @@ async fn runtime_uses_follow_document_acp_as_the_lean_model_says() -> anyhow::Re
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
     let credential_doc =
         crate::auth::credential::upsert_oauth_credential_on(&user_access, &credential).await?;

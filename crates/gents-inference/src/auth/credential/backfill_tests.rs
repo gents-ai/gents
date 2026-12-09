@@ -56,6 +56,8 @@ async fn seed_expired_grok(access: &ConfigAccess, did: &str, key: Option<&str>) 
         connected_at: None,
         provider_account_key: key.map(str::to_owned),
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
     upsert_oauth_credential_on(access, &credential)
         .await

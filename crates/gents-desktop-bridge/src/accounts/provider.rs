@@ -15,6 +15,7 @@ pub(crate) fn provider_label(provider: &str) -> &'static str {
         gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER => "ChatGPT",
         gents_inference::auth::claude::CLAUDE_OAUTH_PROVIDER => "Claude",
         gents_inference::clients::xai_grok::XAI_OAUTH_PROVIDER => "Grok",
+        gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER => "Google AI Ultra",
         _ => "provider",
     }
 }

@@ -4,6 +4,7 @@ import {
   defaultBackendNameForEndpoint,
   defaultInferenceProfileName,
   type CodexLoginResult,
+  type GoogleLoginResult,
   type GrokLoginResult,
 } from "@source-inc/gents-desktop-client";
 import * as C from "./constants.js";
@@ -29,6 +30,9 @@ export function useInferenceSetup({
   onGrokLogin,
   onCancelGrokLogin,
   onGrokLoginUrl,
+  onGoogleLogin,
+  onCancelGoogleLogin,
+  onGoogleLoginUrl,
   onOpenProfile,
 }: InferenceSetupOptions) {
   const targets = resolveTargets(deployment);
@@ -62,14 +66,25 @@ export function useInferenceSetup({
 
   const [grokAuthUrl, setGrokAuthUrl] = useState<string | null>(null);
   const [grokResult, setGrokResult] = useState<GrokLoginResult | null>(null);
+  const [googleAuthUrl, setGoogleAuthUrl] = useState<string | null>(null);
+  const [googleResult, setGoogleResult] = useState<GoogleLoginResult | null>(
+    null,
+  );
 
   const cancelAndClose = useCallback(() => {
     if (signingIn) {
       void Promise.resolve(onCancelCodexLogin?.()).catch(() => {});
       void Promise.resolve(onCancelGrokLogin?.()).catch(() => {});
+      void Promise.resolve(onCancelGoogleLogin?.()).catch(() => {});
     }
     onClose();
-  }, [signingIn, onCancelCodexLogin, onCancelGrokLogin, onClose]);
+  }, [
+    signingIn,
+    onCancelCodexLogin,
+    onCancelGrokLogin,
+    onCancelGoogleLogin,
+    onClose,
+  ]);
 
   useEffect(() => {
     const handler = (event: globalThis.KeyboardEvent) => {
@@ -254,6 +269,33 @@ export function useInferenceSetup({
     );
   }
 
+  async function signInWithGoogle() {
+    if (!onGoogleLogin) {
+      setError("Google AI Ultra login is not available in this build");
+      return;
+    }
+    const profileName = profileNameFor(
+      C.GOOGLE_AI_ULTRA_DEFAULT_MODEL,
+      "Google AI Ultra",
+    );
+    await runOAuthSignIn(
+      profileName,
+      onGoogleLogin,
+      onGoogleLoginUrl,
+      setGoogleAuthUrl,
+      setGoogleResult,
+      {
+        name: backendName("Google AI Ultra"),
+        providerKind: C.PROVIDER_GOOGLE_AI_ULTRA,
+        endpoint: C.GOOGLE_AI_ULTRA_ENDPOINT,
+        profileName,
+        modelName: C.GOOGLE_AI_ULTRA_DEFAULT_MODEL,
+        auth: { kind: "node_oauth" },
+      },
+      `Google AI Ultra · ${C.GOOGLE_AI_ULTRA_DEFAULT_MODEL}`,
+    );
+  }
+
   function backToOptions() {
     setError(null);
     setBackendNameOverride(null);
@@ -272,6 +314,9 @@ export function useInferenceSetup({
     detection,
     done,
     error,
+    googleAuthUrl,
+    googleAvailable: Boolean(onGoogleLogin),
+    googleResult,
     grokAuthUrl,
     grokResult,
     localModel,
@@ -298,6 +343,7 @@ export function useInferenceSetup({
     setProfileName: setProfileNameOverride,
     setStep,
     signInWithChatGpt,
+    signInWithGoogle,
     signInWithGrok,
     submitCustom,
     submitLocal,

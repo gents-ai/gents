@@ -25,6 +25,8 @@ pub enum BackendProviderKind {
     ChatGptCodex,
     #[serde(rename = "XaiGrokOAuth")]
     XaiGrokOAuth,
+    #[serde(rename = "GoogleAiUltra")]
+    GoogleAiUltra,
     #[serde(rename = "ClaudeCliSubscription")]
     ClaudeCliSubscription,
     #[serde(rename = "AnthropicApiKey")]
@@ -54,6 +56,7 @@ impl BackendProviderKind {
         Self::OpenRouter,
         Self::ChatGptCodex,
         Self::XaiGrokOAuth,
+        Self::GoogleAiUltra,
         Self::ClaudeCliSubscription,
         Self::AnthropicApiKey,
         Self::AnthropicCompatible,
@@ -74,6 +77,7 @@ impl BackendProviderKind {
             Some("OpenRouter") => Ok(Self::OpenRouter),
             Some("ChatGptCodex") => Ok(Self::ChatGptCodex),
             Some("XaiGrokOAuth") => Ok(Self::XaiGrokOAuth),
+            Some("GoogleAiUltra") => Ok(Self::GoogleAiUltra),
             Some("ClaudeCliSubscription") => Ok(Self::ClaudeCliSubscription),
             Some("AnthropicApiKey") => Ok(Self::AnthropicApiKey),
             Some("AnthropicCompatible") => Ok(Self::AnthropicCompatible),
@@ -97,6 +101,7 @@ impl BackendProviderKind {
             Self::OpenRouter => "OpenRouter",
             Self::ChatGptCodex => "ChatGptCodex",
             Self::XaiGrokOAuth => "XaiGrokOAuth",
+            Self::GoogleAiUltra => "GoogleAiUltra",
             Self::ClaudeCliSubscription => "ClaudeCliSubscription",
             Self::AnthropicApiKey => "AnthropicApiKey",
             Self::AnthropicCompatible => "AnthropicCompatible",
@@ -114,8 +119,15 @@ impl BackendProviderKind {
     pub fn is_node_scoped_oauth(self) -> bool {
         matches!(
             self,
-            Self::ChatGptCodex | Self::XaiGrokOAuth | Self::ClaudeCliSubscription
+            Self::ChatGptCodex
+                | Self::XaiGrokOAuth
+                | Self::GoogleAiUltra
+                | Self::ClaudeCliSubscription
         )
+    }
+
+    pub fn uses_google_interactions_wire(self) -> bool {
+        self == Self::GoogleAiUltra
     }
 
     /// Whether a backend of this kind may sign in with the node's OAuth

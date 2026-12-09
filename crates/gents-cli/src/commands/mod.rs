@@ -18,6 +18,7 @@ pub(crate) mod export;
 mod export_tests;
 pub(crate) mod fleet;
 pub(crate) mod goal;
+pub(crate) mod google_login;
 pub(crate) mod grok_auth_probe;
 pub(crate) mod grok_login;
 pub(crate) mod import;

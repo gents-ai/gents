@@ -8,6 +8,7 @@ inductive Provider where
   | openai
   | anthropic
   | grok
+  | google
   | «local»
   | openrouter
   deriving DecidableEq, Repr
@@ -21,7 +22,7 @@ server with fewer parallel slots queues the rest itself. A hosted account gets
 eight; a rate limit it reaches is met by the completion retry's backoff. -/
 def recommendedMaxConcurrent : Provider → Nat
   | .«local» => Configuration.defaultBackendControls.maxConcurrent
-  | .openai | .anthropic | .grok | .openrouter => 8
+  | .openai | .anthropic | .grok | .google | .openrouter => 8
 
 theorem local_recommendation_is_the_unset_default :
     recommendedMaxConcurrent .«local» = Configuration.defaultBackendControls.maxConcurrent :=

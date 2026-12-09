@@ -669,6 +669,7 @@ structure ReplayIssuer where
 inductive ReplayWire where
   | claudeMessages
   | responses
+  | googleInteractions
   deriving DecidableEq, Repr
 
 abbrev ReplayFlatItem := ReplayFrontier.FlatItem (List UInt8) (List UInt8)
@@ -789,6 +790,11 @@ def replayableReasoning (wire : ReplayWire)
         parts.all (fun part => match part with
           | .encrypted bytes => !bytes.isEmpty
           | .summary _ => true
+          | _ => false)
+    | .googleInteractions =>
+        parts.any (fun part => match part with
+          | .text _ (some sig) => !sig.isEmpty
+          | .encrypted bytes => !bytes.isEmpty
           | _ => false)
 
 def validReasoningCandidate (issuer : ReplayIssuer) (wire : ReplayWire)
@@ -1222,10 +1228,12 @@ theorem turnGroups_candidates (rows : List TaggedReplayRow) :
 def wireReasoningCount : ReplayWire → ReasoningCandidate → Nat
   | .claudeMessages, candidate => candidate.parts.length
   | .responses, _ => 1
+  | .googleInteractions, _ => 1
 
 def turnHeaderOffset : ReplayWire → Nat
   | .claudeMessages => 1
   | .responses => 0
+  | .googleInteractions => 0
 
 def turnBase (issuer : ReplayIssuer) (wire : ReplayWire)
     (resolve : ReplayTag → List ResolvedReplayEvidence)
@@ -1234,7 +1242,7 @@ def turnBase (issuer : ReplayIssuer) (wire : ReplayWire)
     match resolve tag with
     | [evidence] => evidence.origin == .recoveredProvider && !evidence.complete
     | _ => false
-  !group.candidates.isEmpty && (wire == .responses || group.ordinary) &&
+  !group.candidates.isEmpty && (wire != .claudeMessages || group.ordinary) &&
     (!recovered || group.sourcePrefix) &&
     group.candidates.all (validForReplayProjection issuer wire resolve candidates)
 
@@ -1336,6 +1344,7 @@ ignores reasoning whose prefix changed. -/
 def prefixBound : ReplayWire → Bool
   | .claudeMessages => true
   | .responses => false
+  | .googleInteractions => false
 
 def replayedTurnGroups (rows : List TaggedReplayRow) (issuer : ReplayIssuer)
     (wire : ReplayWire) (resolve : ReplayTag → List ResolvedReplayEvidence)

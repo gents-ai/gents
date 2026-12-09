@@ -24,6 +24,8 @@ fn sample_credential() -> OAuthCredential {
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 
@@ -39,6 +41,7 @@ fn debug_redacts_every_token() {
         is_fedramp: false,
         plan_type: None,
         access_token_expires_at: credential.access_token_expires_at,
+        dpop_nonce: None,
     };
     let debug = format!("{credential:?} {credential:#?} {refreshed:?} {refreshed:#?}");
     for token in ["access-tok", "refresh-tok", "id-tok", "pak-sentinel"] {
@@ -155,6 +158,7 @@ fn apply_refreshed_tokens_preserves_omitted_optionals_and_ors_fedramp() {
             is_fedramp: false,
             plan_type: None,
             access_token_expires_at: DateTime::<Utc>::from_timestamp(2_000_000_000, 0).unwrap(),
+            dpop_nonce: None,
         },
     );
 

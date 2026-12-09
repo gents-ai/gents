@@ -445,4 +445,6 @@ export const oauthProviderFor = (
       ? "anthropic"
       : method === "grok_oauth"
         ? "grok"
-        : null;
+        : method === "google_ai_ultra_oauth"
+          ? "google"
+          : null;

@@ -34,8 +34,12 @@ pub(crate) struct AccountsTargetArgs {
     pub(crate) provider: Option<String>,
 }
 
-pub(super) const ACCOUNT_PROVIDERS: [&str; 3] =
-    ["chatgpt-codex", "claude-subscription", "xai-oauth"];
+pub(super) const ACCOUNT_PROVIDERS: [&str; 4] = [
+    "chatgpt-codex",
+    "claude-subscription",
+    "xai-oauth",
+    "google-ai-ultra",
+];
 pub(super) const ACCOUNT_HELP: &str = "The account: its label, credential_id or account_ref";
 
 #[derive(Subcommand)]
@@ -137,6 +141,32 @@ pub(crate) struct GrokLoginArgs {
     pub(crate) provider: String,
     #[arg(long, help = LOGIN_LABEL_HELP)]
     pub(crate) label: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct GoogleLoginArgs {
+    #[arg(long, help = "Node home directory. Defaults to ~/.gents")]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long, help = "GraphQL endpoint for the target gents node")]
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Node DID that owns the OAuthCredential document")]
+    pub(crate) node_did: Option<String>,
+    #[arg(long, default_value = "google-ai-ultra", value_parser = ["google-ai-ultra"], help = "OAuth provider key (only google-ai-ultra)")]
+    pub(crate) provider: String,
+    #[arg(long, help = LOGIN_LABEL_HELP)]
+    pub(crate) label: Option<String>,
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Paste the final loopback callback URL instead of waiting for a local browser callback"
+    )]
+    pub(crate) manual: bool,
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Print the authorization URL without opening a browser"
+    )]
+    pub(crate) no_browser: bool,
 }
 
 #[derive(clap::Args)]

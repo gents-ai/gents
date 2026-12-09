@@ -16,7 +16,7 @@ open AccountStore
 
 /-- The secret fields of an `OAuthCredential` document, the ones no datastore
 tool reads (`ToolPolicy.FieldRead.restrictedFields`). -/
-def tokenFields : List String := ["access_token", "refresh_token", "id_token"]
+def tokenFields : List String := ["access_token", "refresh_token", "id_token", "dpop_key"]
 
 /-- What a listing selects. -/
 def summaryFields : List String :=

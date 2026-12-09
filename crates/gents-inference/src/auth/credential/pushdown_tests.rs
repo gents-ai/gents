@@ -93,6 +93,8 @@ async fn oauth_account_scope_matches_lean() {
             connected_at: None,
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         let writer = if owner == "alice" {
             &access

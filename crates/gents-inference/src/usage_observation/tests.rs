@@ -46,6 +46,8 @@ fn credential(node_did: &str, account_ref: Option<&str>, key: Option<&str>) -> O
         connected_at: None,
         provider_account_key: key.map(str::to_string),
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 

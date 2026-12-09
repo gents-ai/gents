@@ -17,6 +17,7 @@ pub const APP_QUIT_FAILED_EVENT: &str = "desktop://app-quit-failed";
 pub const MANAGED_SERVER_TRAY_START_EVENT: &str = "desktop://managed-server-tray-start";
 pub const MANAGED_SERVER_TRAY_STOP_EVENT: &str = "desktop://managed-server-tray-stop";
 pub const GROK_LOGIN_URL_EVENT: &str = "desktop://grok-login-url";
+pub const GOOGLE_LOGIN_URL_EVENT: &str = "desktop://google-login-url";
 pub const CLAUDE_LOGIN_URL_EVENT: &str = "desktop://claude-login-url";
 pub const PLUGIN_APPROVALS_CHANGED_EVENT: &str = "desktop://plugin-approvals-changed";
 
@@ -167,6 +168,8 @@ pub fn command_inventory() -> Vec<CommandContract> {
         ("desktop_codex_login_cancel", "config-write"),
         ("desktop_grok_login", "config-write"),
         ("desktop_grok_login_cancel", "config-write"),
+        ("desktop_google_login", "config-write"),
+        ("desktop_google_login_cancel", "config-write"),
         ("desktop_claude_login", "config-write"),
         ("desktop_claude_login_cancel", "config-write"),
         ("desktop_provider_accounts_list", "provider-accounts-read"),
@@ -609,6 +612,8 @@ mod tests {
             ("desktop_codex_login_cancel", "mutate"),
             ("desktop_grok_login", "mutate"),
             ("desktop_grok_login_cancel", "mutate"),
+            ("desktop_google_login", "mutate"),
+            ("desktop_google_login_cancel", "mutate"),
             ("desktop_claude_login", "mutate"),
             ("desktop_claude_login_cancel", "mutate"),
             ("desktop_provider_accounts_list", "read"),
@@ -690,6 +695,7 @@ mod tests {
             CLIENT_UPDATED_EVENT,
             CODEX_LOGIN_URL_EVENT,
             GROK_LOGIN_URL_EVENT,
+            GOOGLE_LOGIN_URL_EVENT,
             CLAUDE_LOGIN_URL_EVENT,
             MANAGED_SERVER_UPDATED_EVENT,
             APP_QUIT_FAILED_EVENT,
