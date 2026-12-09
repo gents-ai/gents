@@ -189,12 +189,8 @@ describe("SessionScreen transcript render boundary", () => {
 
     expect(markdownRender).toHaveBeenCalledTimes(1);
 
-    view.rerender(
-      <TranscriptPanel
-        {...props}
-        session={{ ...original, previewText: "projection-only update" }}
-      />,
-    );
+    const updated = { ...original, previewText: "projection-only update" };
+    view.rerender(<TranscriptPanel {...props} session={updated} />);
     expect(markdownRender).toHaveBeenCalledTimes(1);
 
     view.rerender(<TranscriptPanel {...props} session={session("changed markdown")} />);

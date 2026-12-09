@@ -1214,6 +1214,7 @@ async fn fuel_is_spent_across_rounds() {
         tools: None,
         data: None,
         jobs: None,
+        actors: None,
     };
     let outcome = drive(calls, json!({}), budget, round).await.unwrap();
     assert_eq!(outcome.verdict, PluginVerdict::OutOfFuel);

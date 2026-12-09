@@ -2,7 +2,7 @@
 # Run native evals with every trial in its own container.
 #
 #   scripts/evals/run-container.sh image [COMMIT] [--tag TAG]
-#   scripts/evals/run-container.sh start --name RUN --image TAG --target FILE...
+#   scripts/evals/run-container.sh start --name RUN --image TAG --target FILE... --suites-dir DIR
 #       [--suite SUITE|all]... [--case CASE]... [--splits "train validation"] [--trials N]
 #       [--per-replica N] [--max-running N] [--seed-base N] [--command-execution off|unrestricted]
 #       [--agent-memory default|off]
@@ -16,9 +16,8 @@
 # Linux CLI with its core packs embedded, the archives, and the parts of
 # COMMIT's tree run-ladder.sh reads, without any suite's fixtures.
 # start stages a run under $GENTS_EVAL_CONTAINER_ROOT/RUN on the docker host
-# (with the image commit's suite fixtures, read from this repository; --image
-# accepts either a locally built tag or a pulled release eval image such as
-# ghcr.io/gents-ai/gents-eval:<tag>) and
+# (--image accepts either a locally built tag or a pulled release eval image
+# such as ghcr.io/gents-ai/gents-eval:<tag>) and
 # starts its orchestrator there, detached: one slot per case and trial, each
 # attempt a `--network none` container (non-root, read-only image, no
 # capabilities, CPU/memory/pid limits, a --disk tmpfs, default 2g, for its
@@ -26,6 +25,13 @@
 # sees only its own suite's fixtures, reaches its replica's model through a
 # relay socket opened for it alone, and runs the image's
 # scripts/evals/run-ladder.sh for that one case.
+# --suites-dir (default $GENTS_EVAL_SUITES_DIR) is the directory on the docker
+# host that holds the suites, one checkout every run reads and none writes or
+# copies whole; the run records its path and commit, and each container mounts
+# its own suite from it read-only, filtered to the run's splits and without
+# its grader vectors. Its
+# matrix.json is the list `all` runs, or else the image commit's
+# scripts/evals/matrix.json.
 # Each --target is a target file whose endpoint is http://127.0.0.1:<port> on
 # the docker host; slots run --per-replica (default 2) at a time on each and
 # --max-running (default no cap beyond that) in all.
@@ -56,13 +62,15 @@
 # GENTS_EVAL_ALLOW_HOST_BASH=1 inside the containers, so they hold there; such
 # a run's summary is marked unauthenticated, since the trial shares a uid with
 # its grader. resume restarts the orchestrator: finished slots stay, the others
-# run again from a fresh eval home using the original local image ID. status
+# run again from a fresh eval home using the original local image ID, and it is
+# refused when the suites directory changed since the run planned its slots. status
 # prints the slot table and totals (also in RUN/summary.txt and RUN/summary.json).
 # stop ends the orchestrator, which kills the run's containers.
 #
 # GENTS_EVAL_CONTAINER_HOST: docker host, reached over ssh (default `local`, this
 #   machine).
 # GENTS_EVAL_CONTAINER_ROOT: run root on that host (default /var/tmp/gents-evals).
+# GENTS_EVAL_SUITES_DIR: the suites directory on that host when --suites-dir is not given.
 set -euo pipefail
 
 usage() { sed -n "2,$(( $(grep -n '^set -euo pipefail' "$0" | cut -d: -f1) - 1 ))p" "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
@@ -76,18 +84,21 @@ on_host() {
   if [ "$HOST" = local ]; then bash -c "$1"; else ssh -o BatchMode=yes "$HOST" "$1"; fi
 }
 quoted() { printf '%q ' "$@"; }
-# The checkout's commit, marked when the named paths differ from it.
+# The checkout's commit, marked when the named paths differ from it, untracked files included, as
+# suites.py's revision reads it: a git status that fails is refused, never read as clean.
 revision() {
-  local head
-  head=$(git -C "$ROOT" rev-parse HEAD)
-  if [ -n "$(git -C "$ROOT" status --porcelain -- "$@")" ]; then echo "$head-dirty"; else echo "$head"; fi
+  local head changes
+  head=$(git -C "$ROOT" rev-parse HEAD) || return 1
+  changes=$(git -C "$ROOT" status --porcelain --untracked-files=all -- "$@") ||
+    { echo "git status failed in $ROOT, so whether it differs from its commit is unknown" >&2; return 1; }
+  if [ -n "$changes" ]; then echo "$head-dirty"; else echo "$head"; fi
 }
 SCRATCH=$(mktemp -d)
 trap 'rm -rf "$SCRATCH"' EXIT
 
 [ $# -gt 0 ] || usage
 COMMAND=$1; shift
-NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION=''
+NAME='' IMAGE='' TAG='' COMMIT='' SUBJECT='' DEFINITION='' SUITES_DIR=${GENTS_EVAL_SUITES_DIR:-}
 TARGETS=() SUITES=() CASES=()
 SPLITS="train validation" TRIALS=1 PER_REPLICA=2 MAX_RUNNING=0 SEED_BASE=1000 COMMAND_EXECUTION=off AGENT_MEMORY=default
 CPUS=4 MEMORY=8g PIDS=4096 DISK=2g TRIAL_SECS=3600 PER_TRIAL=1 CPUSET_POOL=auto ORDER=lpt EXPORT_JSONL=0
@@ -108,6 +119,7 @@ while [ $# -gt 0 ]; do
     --agent-memory) AGENT_MEMORY=$2; shift 2 ;;
     --subject) SUBJECT=$2; shift 2 ;;
     --definition) DEFINITION=$2; shift 2 ;;
+    --suites-dir) SUITES_DIR=$2; shift 2 ;;
     --trial-timeout) TRIAL_SECS=$2; shift 2 ;;
     --disk) DISK=$2; shift 2 ;;
     --cpus) CPUS=$2; shift 2 ;;
@@ -124,8 +136,9 @@ while [ $# -gt 0 ]; do
 done
 
 image() {
-  local commit tag context=$SCRATCH
+  local commit tag dockerfile_commit context=$SCRATCH
   commit=$(git -C "$ROOT" rev-parse --verify "${COMMIT:-HEAD}^{commit}")
+  dockerfile_commit=$(revision scripts/evals/container/Dockerfile)
   tag=${TAG:-gents-eval:${commit:0:12}}
   git -C "$ROOT" archive --format=tar -o "$context/context.tar" "$commit"
   mkdir -p "$context/extra/.gents-eval-image"
@@ -133,7 +146,7 @@ image() {
   tar -rf "$context/context.tar" -C "$context/extra" .gents-eval-image/Dockerfile
   echo "building $tag on $HOST from $commit ..." >&2
   on_host "docker build --progress=plain $(quoted --build-arg "GENTS_COMMIT=$commit" \
-    --label "gents.eval.dockerfile-commit=$(revision scripts/evals/container/Dockerfile)" \
+    --label "gents.eval.dockerfile-commit=$dockerfile_commit" \
     -f .gents-eval-image/Dockerfile -t "$tag") -" <"$context/context.tar"
   echo "$tag"
 }
@@ -145,7 +158,6 @@ require_name() {
 
 launch() {
   on_host "cd $(quoted "$RUN_DIR") || exit 1
-    test -d source || { echo 'this run predates the staged suite fixtures; start a new one' >&2; exit 2; }
     setsid nohup python3 -B launcher/orchestrate.py run $(quoted "$RUN_DIR") >>orchestrator.log 2>&1 </dev/null &
     bg=\$!
     sleep 3
@@ -198,7 +210,18 @@ start() {
       [[ "$case_id" =~ $ID ]] || { echo "--case $case_id is not a case id" >&2; exit 2; }
     done
   fi
-  local inspection image_id commit stage=$SCRATCH/stage
+  [ -n "$SUITES_DIR" ] ||
+    { echo "the eval suites live outside this repository: pass --suites-dir DIR or set GENTS_EVAL_SUITES_DIR to the directory on $HOST that holds them" >&2; exit 2; }
+  local inspection image_id commit suites_dir suites_commit launcher_commit stage=$SCRATCH/stage
+  suites_dir=$(on_host "cd -- $(quoted "$SUITES_DIR") 2>/dev/null && pwd -P") ||
+    { echo "no suites directory $SUITES_DIR on $HOST" >&2; exit 2; }
+  suites_commit=$(on_host "cd -- $(quoted "$suites_dir") || exit 1
+    head=\$(git rev-parse HEAD 2>/dev/null) || exit 0
+    changes=\$(git status --porcelain --untracked-files=all -- .) || exit 1
+    [ -z \"\$changes\" ] || head=\$head-dirty
+    echo \"\$head\"") ||
+    { echo "git status failed in $suites_dir on $HOST, so whether the suites differ from their commit is unknown" >&2; exit 2; }
+  launcher_commit=$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)
   inspection=$(on_host "docker image inspect --format $(quoted '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' -- "$IMAGE")") ||
     { echo "no image $IMAGE on $HOST; pull it with docker pull $IMAGE or build it with $0 image" >&2; exit 2; }
   read -r image_id commit <<< "$inspection"
@@ -209,8 +232,7 @@ start() {
   mkdir -p "$stage/launcher" "$stage/targets" "$stage/overrides" "$stage/logs" "$stage/slots" "$stage/relay" "$stage/source"
   cp "$HERE/container/orchestrate.py" "$HERE/container/relay.py" "$HERE/container/entrypoint.sh" "$HERE/suites.py" \
     "$stage/launcher/"
-  git -C "$ROOT" archive --format=tar "$commit" -- scripts/evals/matrix.json crates/gents/tests/fixtures/configurator_evals |
-    tar -x -C "$stage/source"
+  git -C "$ROOT" archive --format=tar "$commit" -- scripts/evals/matrix.json | tar -x -C "$stage/source"
   local names=() target name
   for target in "${TARGETS[@]}"; do
     name=$(basename "$target" .json)
@@ -221,11 +243,11 @@ start() {
   done
   [ -z "$SUBJECT" ] || cp -R "$SUBJECT" "$stage/overrides/subject"
   [ -z "$DEFINITION" ] || cp -R "$DEFINITION" "$stage/overrides/definition"
-  python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$(revision scripts/evals/container scripts/evals/run-container.sh scripts/evals/suites.py)" \
+  python3 - "$stage" "$NAME" "$IMAGE" "$image_id" "$commit" "$suites_dir" "$suites_commit" "$launcher_commit" \
     "$SPLITS" "$TRIALS" "$PER_REPLICA" "$MAX_RUNNING" "$SEED_BASE" "$COMMAND_EXECUTION" "$AGENT_MEMORY" "$CPUS" "$MEMORY" "$PIDS" "$DISK" \
     "$TRIAL_SECS" "$PER_TRIAL" "$CPUSET_POOL" "$ORDER" "$EXPORT_JSONL" "${#SUITES[@]}" "${#CASES[@]}" "${SUITES[@]}" ${CASES[@]+"${CASES[@]}"} "${names[@]}" <<'PY'
 import hashlib, json, pathlib, sys
-(stage, name, image, image_id, commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, agent_memory, cpus, memory,
+(stage, name, image, image_id, commit, suites_dir, suites_commit, launcher, splits, trials, per_replica, max_running, seed_base, command_execution, agent_memory, cpus, memory,
  pids, disk, trial_secs, per_trial, cpuset_pool, order, export_jsonl, suite_count, case_count, *rest) = sys.argv[1:]
 stage = pathlib.Path(stage)
 suite_end = int(suite_count)
@@ -237,7 +259,7 @@ if not splits.split() or set(splits.split()) - valid:
 launcher_files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in sorted((stage / "launcher").iterdir())}
 json.dump({"name": name, "image": image, "image_id": image_id, "image_commit": commit, "launcher_commit": launcher,
-           "launcher_sha256": launcher_files,
+           "launcher_sha256": launcher_files, "suites_dir": suites_dir, "suites_commit": suites_commit or None,
            "suites": suites, "cases": cases, "splits": splits.split(), "trials": int(trials), "per_replica": int(per_replica),
            "per_trial": int(per_trial), "cpuset_pool": cpuset_pool, "order": order,
            "export_jsonl": export_jsonl == "1",

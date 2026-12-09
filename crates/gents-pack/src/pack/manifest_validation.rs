@@ -110,6 +110,23 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
             );
         }
     }
+    for plugin in &manifest.metadata.plugins {
+        for target in &plugin.actor_calls {
+            let sibling = manifest
+                .metadata
+                .plugins
+                .iter()
+                .find(|candidate| candidate.name == *target);
+            anyhow::ensure!(
+                sibling.is_some_and(|candidate| {
+                    candidate.actor.as_ref().is_some_and(|actor| actor.accept_calls)
+                }),
+                "plugin {:?} actor_calls names {:?}, which must be a sibling actor plugin in the same pack with `actor.accept_calls: true`",
+                plugin.name,
+                target
+            );
+        }
+    }
 
     let mut slot_names = BTreeSet::new();
     let mut slot_agents = BTreeSet::new();

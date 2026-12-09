@@ -5,7 +5,7 @@ use gents_loop::test_support::scripted_provider::ScriptedProvider;
 use gents_loop::tool::ToolDyn;
 
 use gents_inference::llm::message::Message;
-use rig::streaming::{RawStreamingChoice, RawStreamingToolCall};
+use gents_loop::provider::streaming::{RawStreamingChoice, RawStreamingToolCall};
 
 use gents_loop::loop_stream::*;
 
@@ -60,12 +60,12 @@ async fn config_container_repairs_preserve_native_validation_and_the_invalid_bud
             "options": serde_json::json!({"agent": &agent_did}).to_string()
         }),
     )));
-    calls.push(RawStreamingChoice::FinalResponse(()));
+    calls.push(RawStreamingChoice::FinalResponse(Default::default()));
     let model = scripted(vec![
         calls,
         vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let collected = collect_owned_scripted_stream(
@@ -278,11 +278,11 @@ fn echo_turn_model() -> ScriptedProvider {
                 "echo".to_string(),
                 serde_json::json!({}),
             )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("done".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ])
 }
@@ -367,11 +367,11 @@ async fn refused_tool_arguments_reach_the_model_and_the_row_as_the_lean_model_re
                     "post_status".to_string(),
                     arguments,
                 )),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
             vec![
                 RawStreamingChoice::Message("ok".to_string()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
         ]);
         let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(StrictArgsTool)];
@@ -646,11 +646,11 @@ async fn parallel_native_reads_publish_distinct_bound_unchanged_receipts() {
                 "read".into(),
                 serde_json::json!({"path":"b.txt"}),
             )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let stream = run_loop_stream(

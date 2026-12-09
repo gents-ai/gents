@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::provider::error::CompletionError;
+use crate::provider::streaming::{RawStreamingChoice, RawStreamingToolCall};
 use futures::StreamExt;
 use gents_lean_vocab::families::completion_loop_stream as family;
 use gents_protocol::message::{AssistantContent, Message, ToolResultContent};
-use rig::completion::CompletionError;
-use rig::streaming::{RawStreamingChoice, RawStreamingToolCall};
 
 use super::*;
 use crate::backend_provider::BackendProviderKind;
@@ -64,14 +64,15 @@ fn reply(index: usize, call: &family::Call) -> Reply {
         }
         None => {
             steps.push(match &call.usage {
-                Some(usage) => Step::usage_end(rig::completion::Usage {
+                Some(usage) => Step::usage_end(crate::provider::completion::Usage {
                     input_tokens: usage.input,
                     output_tokens: usage.output,
                     total_tokens: usage.total,
                     cached_input_tokens: 0,
                     cache_creation_input_tokens: 0,
+                    reasoning_tokens: 0,
                 }),
-                None => Step::End(crate::rig_compat::model::StreamEnd::default()),
+                None => Step::Chunk(RawStreamingChoice::FinalResponse(Default::default())),
             });
             Reply::Stream(steps)
         }
@@ -80,12 +81,10 @@ fn reply(index: usize, call: &family::Call) -> Reply {
 
 /// Whether a request's history carries a control-character tool argument,
 /// its request context, the echo tool and the rebound tool.
-fn observation(request: &rig::completion::CompletionRequest) -> (bool, bool, bool, bool) {
-    let messages = request
-        .chat_history
-        .iter()
-        .map(crate::rig_compat::from_rig_message)
-        .collect::<Vec<_>>();
+fn observation(
+    request: &crate::provider::completion::CompletionRequest,
+) -> (bool, bool, bool, bool) {
+    let messages = request.chat_history.to_vec();
     let dirty = messages.iter().any(|message| match message {
         Message::Assistant { content, .. } => content.iter().any(|content| match content {
             AssistantContent::ToolCall(call) => has_control(&call.function.arguments),

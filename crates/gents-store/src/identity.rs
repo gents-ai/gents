@@ -344,6 +344,7 @@ pub fn commit_signer_did(identity: &str, signature_type: &str) -> Result<String>
         defra_core::SignatureType::ES256K => crypto::KeyType::Secp256k1,
         defra_core::SignatureType::ES256 => crypto::KeyType::Secp256r1,
         defra_core::SignatureType::BLSAugV1 => crypto::KeyType::Bls12381,
+        defra_core::SignatureType::MlDsa65 => crypto::KeyType::MlDsa65,
     };
     crypto::public_key_from_string(key_type, identity)
         .and_then(|key| key.did())

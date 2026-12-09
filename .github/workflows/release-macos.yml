@@ -54,7 +54,7 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
   RUSTC_WRAPPER: sccache
   RUST_BACKTRACE: "1"
-  SCCACHE_CACHE_SIZE: ${{ vars.SCCACHE_CACHE_SIZE || '120G' }}
+  SCCACHE_CACHE_SIZE: ${{ vars.SCCACHE_CACHE_SIZE || '500G' }}
   SCCACHE_BASEDIRS: ${{ vars.SCCACHE_BASEDIRS }}
   SCCACHE_DIR: ${{ vars.SCCACHE_DIR || '/Users/admin/.cache/sccache' }}
   # Compile locally instead of failing the job if the host server drops a request.
@@ -340,7 +340,7 @@ jobs:
             exit 1
           fi
           build_started_at="$(date +%s)"
-          cargo build -p gents-cli --release --locked
+          cargo build -p gents-cli --release --locked --features vera
           echo "GENTS_RELEASE_BUILD_SECONDS=$(($(date +%s) - build_started_at))" >> "${GITHUB_ENV}"
           file "${CARGO_TARGET_DIR}/release/gents"
 

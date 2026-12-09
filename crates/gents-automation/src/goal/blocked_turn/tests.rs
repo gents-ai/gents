@@ -67,7 +67,7 @@ fn agent_ids(names: &[&str]) -> Vec<String> {
 
 const A: &str = "claude";
 const B: &str = "claude-subscription-acct-b";
-const RIG_429: &str = "HttpError: Invalid status code 429 Too Many Requests with message: ";
+const PROVIDER_429: &str = "HttpError: Invalid status code 429 Too Many Requests with message: ";
 
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 9, 25, 16, 0, 0).unwrap()
@@ -283,7 +283,7 @@ fn rejected_headers_limit() {
 #[test]
 fn body_only_limit() {
     let body = r#"{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_at":1790362800}}"#;
-    let turn = limit_on(B, recorded(&format!("{RIG_429}{body}"))).expect("blocked");
+    let turn = limit_on(B, recorded(&format!("{PROVIDER_429}{body}"))).expect("blocked");
     assert_eq!(turn.reason, BlockedReason::UsageLimit);
     assert_eq!(turn.resets_at, Utc.timestamp_opt(1_790_362_800, 0).single());
     assert_eq!(turn.account, label_b());
@@ -293,7 +293,7 @@ fn body_only_limit() {
 fn limit_without_reset() {
     let body =
         r#"{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}"#;
-    let turn = limit_on(B, recorded(&format!("{RIG_429}{body}"))).expect("blocked");
+    let turn = limit_on(B, recorded(&format!("{PROVIDER_429}{body}"))).expect("blocked");
     assert_eq!(turn.reason, BlockedReason::UsageLimit);
     assert_eq!(turn.resets_at, None);
     assert_eq!(turn.profile.as_deref(), Some("main"));

@@ -32,9 +32,9 @@ pub(crate) fn build_admitted_model<C>(
     agent_config: &ResolvedAgent,
 ) -> AdmittedCompletionModel<C::CompletionModel>
 where
-    C: gents_inference::llm::rig_compat::ProviderClient,
+    C: gents_loop::provider::ProviderClient,
 {
-    gents_inference::llm::rig_compat::admitted_model(
+    gents_inference::llm::admitted::admitted_model(
         client,
         admission,
         agent_connection_fingerprint(agent_config),
@@ -61,6 +61,9 @@ pub(crate) fn loop_config(
             agent_config.model_name.clone(),
         )
         .with_service_tier(agent_config.service_tier)
+        .with_chat_destination(gents_loop::openai_chat_wire::ChatDestination::for_base_url(
+            &agent_config.backend_endpoint,
+        ))
         .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
         .with_message_time_mode(agent_config.message_time_mode),
     );
@@ -766,6 +769,9 @@ pub(crate) async fn build_compaction_engine(
             agent_config.openai_wire_api,
             agent_config.model_name.clone(),
         )
+        .with_chat_destination(gents_loop::openai_chat_wire::ChatDestination::for_base_url(
+            &agent_config.backend_endpoint,
+        ))
         .with_plaintext_reasoning_replay(agent_config.replay_plaintext_reasoning)
         .with_message_time_mode(agent_config.message_time_mode),
     );

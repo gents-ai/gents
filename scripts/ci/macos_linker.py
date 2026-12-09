@@ -22,7 +22,16 @@ def require_owned(path, kind, forbidden_mode):
         raise OSError(f"unsafe macOS linker cache entry at {path}")
 
 
-def linker_path(root):
+def cache_root(root):
+    override = os.environ.get("GENTS_LINKER_CACHE_DIR")
+    if override:
+        cache = Path(override).expanduser()
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        return cache.resolve()
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        cache_parent = Path.home() / ".cache"
+        cache_parent.mkdir(parents=True, exist_ok=True)
+        return (cache_parent / "gents-linker-cache").resolve()
     git = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
         cwd=root, capture_output=True, text=True,
@@ -31,10 +40,16 @@ def linker_path(root):
         return None
     common = Path(git.stdout.rstrip("\n")).resolve()
     require_owned(common, stat.S_ISDIR, 0o022)
+    return common / "gents-linker-cache"
+
+
+def linker_path(root):
+    cache = cache_root(root)
+    if cache is None:
+        return None
     source = root / "scripts/macos-clang-lld.sh"
     wrapper = source.read_bytes()
     digest = hashlib.sha256(wrapper).hexdigest()
-    cache = common / "gents-linker-cache"
     directory = cache / digest
     for path in (cache, directory):
         path.mkdir(mode=0o700, exist_ok=True)

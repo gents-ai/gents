@@ -3,17 +3,27 @@
 
   suites.py list TRIALS                 split, stage and check counts per suite
   suites.py select SELECTION SHARD      suite ids SELECTION names (`all` is the default list)
-  suites.py field SUITE KEY             one field of a suite (path, definition_id)
+  suites.py field SUITE KEY             one field of a suite (path, directory, definition_id)
+  suites.py cases --json [--split SPLIT]  every case: suite, case_id, split, stages, checks, path
   suites.py prepare-subject SUITE DEST  the subject a suite's trials run, at DEST
+  suites.py stage-definition SRC DEST   SRC as a trial may read it, at DEST: without its grader vectors or .git
   suites.py command-execution           the mode GENTS_EVAL_COMMAND_EXECUTION requests
   suites.py agent-memory                the mode GENTS_EVAL_AGENT_MEMORY requests
   suites.py launcher-divergences OUT    what only the launcher sees sets this launch apart from a production node
   suites.py banner FILE...              the block that says how a launch differs, from those lists and subject receipts
 
+The suites are a directory outside this repository: `--suites-dir DIR`, given
+before or after the command, or else GENTS_EVAL_SUITES_DIR.
+
 A suite is a `suite.json` beside its definition's `pack_config.json` under
-the configurator eval fixtures: its `id`, `title`, `coverage` and the
-`subject_fixtures` it layers on the subject. `scripts/evals/matrix.json`
-keeps only the `default` list `all` runs.
+the suites directory: its `id`, `title`, `coverage`, the `subject_fixtures`
+it layers on the subject and the `unvectored_cases` its `vectors/` do not yet
+cover. A directory that holds a `suite.json` is one suite and nothing beneath
+it is another; no suite is looked for under a directory whose name starts
+with a dot. The grader vectors in a suite's `vectors/` hold the expected
+answers, so no trial is given them. The directory's `matrix.json`, or else
+`scripts/evals/matrix.json`, keeps only the `default` list `all` runs: every
+id in it names a suite, which a launch of one named suite does not check.
 
 Every suite runs the Engineer `gents init --engineer` makes on a fresh home
 at the commit under test: `$GENTS_BIN utils eval subject` writes it from
@@ -54,35 +64,65 @@ launcher sees. Each is `narrows` (removes, narrows or replaces what ships) or
 `adds` (a fixture a user's node could plausibly hold).
 """
 import collections
-from contextlib import ExitStack
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
-FIXTURES = pathlib.PurePosixPath("crates/gents/tests/fixtures/configurator_evals")
+SUITES_DIR = "GENTS_EVAL_SUITES_DIR"
 MATRIX = pathlib.PurePosixPath("scripts/evals/matrix.json")
-SUITE_KEYS = {"id", "title", "coverage", "subject_fixtures", "blocked_reason"}
+SPLITS = ("train", "validation", "held_out")
+SUITE_KEYS = {"id", "title", "coverage", "subject_fixtures", "blocked_reason", "unvectored_cases"}
+SUITE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+VECTORS = "vectors"
+WITHHELD = (VECTORS, ".git")
 FIXTURE_KEYS = {"name", "why", "documents", "engineer", "slot_agents", "assets"}
 COMMAND_EXECUTION = ("off", "unrestricted")
 AGENT_MEMORY = ("default", "off")
 
 
-def suites(root):
-    """Every suite under ROOT's fixtures, ordered by path, with its definition id."""
-    fixtures = pathlib.Path(root) / FIXTURES
+def located(explicit=None):
+    """The suites directory: EXPLICIT, else GENTS_EVAL_SUITES_DIR."""
+    named = explicit or os.environ.get(SUITES_DIR)
+    if not named:
+        raise SystemExit(f"the eval suites live outside this repository: pass --suites-dir DIR or set {SUITES_DIR} "
+                         "to the directory that holds them")
+    directory = pathlib.Path(named)
+    if not directory.is_dir():
+        raise SystemExit(f"the suites directory {named} is not a directory")
+    return directory.resolve()
+
+
+def registered(directory):
+    """DIRECTORY when it holds a suite.json, else the suites under its children whose names start with no dot."""
+    if (directory / "suite.json").is_file():
+        return [directory]
+    return [found for child in sorted(directory.iterdir()) if child.is_dir() and not child.name.startswith(".")
+            for found in registered(child)]
+
+
+def suites(fixtures):
+    """Every suite under FIXTURES, ordered by path, with its directory and definition id."""
+    fixtures = pathlib.Path(fixtures)
     found, ids, definitions = [], set(), set()
-    for path in sorted(fixtures.rglob("suite.json")):
+    for directory in registered(fixtures):
+        path = directory / "suite.json"
         suite = json.loads(path.read_text())
         relative = path.parent.relative_to(fixtures).as_posix()
         unknown = set(suite) - SUITE_KEYS
         missing = {"id", "title", "coverage"} - set(suite)
         if unknown or missing:
             raise SystemExit(f"{relative}/suite.json: unknown keys {sorted(unknown)}, missing {sorted(missing)}")
+        if not isinstance(suite["id"], str) or not SUITE_ID.fullmatch(suite["id"]):
+            raise SystemExit(f"{relative}/suite.json: id {suite['id']!r} must match {SUITE_ID.pattern}")
+        unvectored = suite.get("unvectored_cases", 0)
+        if type(unvectored) is not int or unvectored < 0:
+            raise SystemExit(f"{relative}/suite.json: unvectored_cases {unvectored!r} must be a non-negative integer")
         names = set()
         for fixture in suite.get("subject_fixtures", []):
             name = fixture.get("name")
@@ -91,7 +131,7 @@ def suites(root):
                                  f"and takes only {sorted(FIXTURE_KEYS)}: {fixture}")
             names.add(name)
         definition = json.loads((path.parent / "pack_config.json").read_text())["eval_definitions"][0]
-        suite = dict(suite, path=relative, definition_id=definition["definition_id"])
+        suite = dict(suite, path=relative, directory=str(path.parent), definition_id=definition["definition_id"])
         if suite["id"] in ids or suite["definition_id"] in definitions:
             raise SystemExit(f"{relative}/suite.json: suite {suite['id']} or definition {suite['definition_id']} is registered twice")
         ids.add(suite["id"])
@@ -100,24 +140,25 @@ def suites(root):
     return found
 
 
-def matrix(root):
-    """The default list and every suite; a default id must name a suite."""
-    default = json.loads((pathlib.Path(root) / MATRIX).read_text())["default"]
-    found = suites(root)
+def matrix(root, fixtures):
+    """The default list, FIXTURES' own or else ROOT's, and every suite; a default id must name a suite."""
+    own = pathlib.Path(fixtures) / "matrix.json"
+    default = json.loads((own if own.is_file() else pathlib.Path(root) / MATRIX).read_text())["default"]
+    found = suites(fixtures)
     known = {suite["id"] for suite in found}
     if unknown := [suite for suite in default if suite not in known]:
         raise SystemExit(f"matrix.json default names no suite.json: {unknown}")
     return {"default": default, "suites": found}
 
 
-def suite(root, suite_id):
-    matches = [found for found in suites(root) if found["id"] == suite_id]
+def suite(fixtures, suite_id):
+    matches = [found for found in suites(fixtures) if found["id"] == suite_id]
     if len(matches) != 1:
         raise SystemExit(f"no suite {suite_id}")
     return matches[0]
 
 
-def select(root, selection, shard):
+def select(root, fixtures, selection, shard):
     """A named suite needs only the registry: a container's fixtures hold the running suite alone."""
     try:
         index, total = map(int, shard.split("/"))
@@ -126,9 +167,9 @@ def select(root, selection, shard):
     except ValueError:
         raise SystemExit("GENTS_EVAL_SHARD must be INDEX/COUNT with 1 <= INDEX <= COUNT")
     if selection == "all":
-        matches = matrix(root)["default"]
+        matches = matrix(root, fixtures)["default"]
     else:
-        matches = [s["id"] for s in suites(root) if selection in [s["id"], s["id"].split("-")[0]]]
+        matches = [s["id"] for s in suites(fixtures) if selection in [s["id"], s["id"].split("-")[0]]]
         if len(matches) != 1:
             raise SystemExit("unknown or ambiguous suite: " + selection)
     selected = matches[index - 1::total]
@@ -137,16 +178,33 @@ def select(root, selection, shard):
     return selected
 
 
-def listing(root, trials):
-    fixtures = pathlib.Path(root) / FIXTURES
-    lines = [f"{'Suite':<20} {'Train':>5} {'Valid':>5} {'Held':>5} {'Stages':>6} {'Checks':>6}  Coverage"]
-    for found in matrix(root)["suites"]:
-        directory = fixtures / found["path"]
+def cases(fixtures, split=None):
+    """Every case in suite then definition order, or only SPLIT's, with its path under FIXTURES."""
+    if split is not None and split not in SPLITS:
+        raise SystemExit(f"--split must be one of {', '.join(SPLITS)}, not {split!r}")
+    found = []
+    for registered in suites(fixtures):
+        directory = pathlib.Path(registered["directory"])
         definition = json.loads((directory / "pack_config.json").read_text())["eval_definitions"][0]
-        cases = [json.loads((directory / p).read_text()) for p in definition["cases"]]
-        splits = collections.Counter(c["split"] for c in cases)
-        stages = [s for c in cases for s in c["stages"]]
-        lines.append(f"{found['id']:<20} {splits['train']:>5} {splits['validation']:>5} {splits['held_out']:>5} {len(stages):>6} {sum(len(s.get('checks', [])) for s in stages):>6}  {', '.join(found['coverage'])}")
+        for relative in definition["cases"]:
+            case = json.loads((directory / relative).read_text())
+            if split in (None, case["split"]):
+                stages = case["stages"]
+                found.append({"suite": registered["id"], "case_id": case["case_id"], "split": case["split"],
+                              "stages": len(stages), "checks": sum(len(stage.get("checks", [])) for stage in stages),
+                              "path": posixpath.normpath(posixpath.join(registered["path"], relative))})
+    return found
+
+
+def listing(root, fixtures, trials):
+    by_suite = collections.defaultdict(list)
+    for case in cases(fixtures):
+        by_suite[case["suite"]].append(case)
+    lines = [f"{'Suite':<20} {'Train':>5} {'Valid':>5} {'Held':>5} {'Stages':>6} {'Checks':>6}  Coverage"]
+    for found in matrix(root, fixtures)["suites"]:
+        own = by_suite[found["id"]]
+        splits = collections.Counter(case["split"] for case in own)
+        lines.append(f"{found['id']:<20} {splits['train']:>5} {splits['validation']:>5} {splits['held_out']:>5} {sum(case['stages'] for case in own):>6} {sum(case['checks'] for case in own):>6}  {', '.join(found['coverage'])}")
         if "blocked_reason" in found:
             lines.append("  " + found["blocked_reason"])
     lines.append(f"Stage/check totals include held-out cases; each selected case runs {trials} trials.")
@@ -167,8 +225,43 @@ def agent_memory():
     return mode
 
 
-def memory_off_suite(source, destination):
-    shutil.copytree(source, destination)
+def stage_definition(source, destination):
+    """SOURCE's contents in a fresh DESTINATION, without the WITHHELD entries at its top or any link to them.
+    Neither directory may be, hold or lie in the other, and a DESTINATION that is a link is replaced, never
+    followed, so replacing DESTINATION never removes SOURCE."""
+    if not pathlib.Path(source).is_dir():
+        raise SystemExit(f"the definition source {source} is not a directory")
+    source, destination = pathlib.Path(source).resolve(), pathlib.Path(os.path.abspath(destination))
+    destination = destination.parent.resolve() / destination.name
+    if source == destination or source in destination.parents or destination in source.parents:
+        raise SystemExit(f"the definition source {source} and its copy {destination} overlap")
+    withheld = [source / name for name in WITHHELD]
+
+    def ignored(directory, names):
+        found = [name for name in names if pathlib.Path(directory) / name in withheld]
+        for name in names:
+            entry = pathlib.Path(directory) / name
+            if entry.is_symlink():
+                target = entry.resolve()
+                if any(target == path or path in target.parents for path in withheld):
+                    found.append(name)
+        return found
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = pathlib.Path(tempfile.mkdtemp(dir=destination.parent, prefix=".staging-"))
+    try:
+        shutil.copytree(source, staging / "copy", symlinks=True, ignore=ignored)
+        if destination.is_symlink() or destination.is_file():
+            destination.unlink()
+        elif destination.exists():
+            shutil.rmtree(destination)
+        os.replace(staging / "copy", destination)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return destination
+
+
+def memory_off_suite(destination):
     suite_file = destination / "suite.json"
     definition = json.loads(suite_file.read_text())
     definition.setdefault("subject_fixtures", []).append({
@@ -187,23 +280,22 @@ def gents_binary():
     return binary
 
 
-def prepare_subject(root, suite_id, destination):
+def prepare_subject(fixtures, suite_id, destination):
     """The subject SUITE_ID's trials run, at DESTINATION: the Engineer the gents binary's init makes
-    (or GENTS_EVAL_SUBJECT) in the requested command execution mode, with the suite's fixtures."""
-    root = pathlib.Path(root)
-    found = suite(root, suite_id)
+    (or GENTS_EVAL_SUBJECT) in the requested command execution mode, with the suite's fixtures.
+    The subject is layered from a staged copy of the suite, so it can carry nothing a trial may not read."""
     destination = pathlib.Path(destination)
-    source = root / FIXTURES / found["path"]
+    source = pathlib.Path(suite(fixtures, suite_id)["directory"])
     mode = agent_memory()
     override = os.environ.get("GENTS_EVAL_SUBJECT")
     if mode == "off" and override:
         raise SystemExit("GENTS_EVAL_AGENT_MEMORY=off requires the shipped Engineer subject")
     if destination.exists():
         shutil.rmtree(destination)
-    with ExitStack() as cleanup:
+    with tempfile.TemporaryDirectory() as scratch:
+        source = stage_definition(source, pathlib.Path(scratch) / source.name)
         if mode == "off":
-            scratch = pathlib.Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
-            source = memory_off_suite(source, scratch / source.name)
+            memory_off_suite(source)
         command = [gents_binary(), "utils", "eval", "subject", "--out", str(destination),
                    "--command-execution", command_execution(), "--suite", str(source)]
         if override:
@@ -227,7 +319,26 @@ def git(root, *arguments):
     return found.stdout.strip() if found.returncode == 0 else None
 
 
-def launcher_divergences(root, built_here):
+def changed(directory, *paths):
+    """Whether PATHS under DIRECTORY differ from its checkout's commit, untracked files included whatever
+    `status.showUntrackedFiles` says; None outside a checkout. A `git status` that fails is refused, never clean."""
+    if not git(directory, "rev-parse", "HEAD"):
+        return None
+    status = git(directory, "status", "--porcelain", "--untracked-files=all", "--", *paths)
+    if status is None:
+        raise SystemExit(f"git status failed in {directory}, so whether it differs from its commit is unknown")
+    return bool(status)
+
+
+def revision(directory):
+    """The commit DIRECTORY's checkout is at, `-dirty` when anything under DIRECTORY differs from it; None outside a checkout."""
+    head = git(directory, "rev-parse", "HEAD")
+    if not head:
+        return None
+    return f"{head}-dirty" if changed(directory, ".") else head
+
+
+def launcher_divergences(root, fixtures, built_here):
     """What only the launcher sees sets this launch apart from a production node."""
     root = pathlib.Path(root)
     found = []
@@ -237,7 +348,7 @@ def launcher_divergences(root, built_here):
 
     if os.environ.get("GENTS_EVAL_DEFINITION_SOURCE"):
         narrows("definition_override", f"the definitions come from GENTS_EVAL_DEFINITION_SOURCE="
-                f"{os.environ['GENTS_EVAL_DEFINITION_SOURCE']}, not this checkout's suites")
+                f"{os.environ['GENTS_EVAL_DEFINITION_SOURCE']}, not the suites directory")
     if agent_memory() == "off":
         narrows("agent_memory_off", "the Engineer's built-in memory is disabled for this run")
     version = subprocess.run([gents_binary(), "runtime", "version"], capture_output=True, text=True).stdout
@@ -247,11 +358,14 @@ def launcher_divergences(root, built_here):
     checkout = git(root, "rev-parse", "HEAD") or image
     same = binary and checkout and (binary.startswith(checkout) or checkout.startswith(binary))
     if not binary or not checkout:
-        narrows("binary_unchecked", f"the commit of the gents binary ({binary or 'unknown'}) or of the suites "
-                f"({checkout or 'unknown'}) is unknown, so the binary is not checked against the suites it runs")
+        narrows("binary_unchecked", f"the commit of the gents binary ({binary or 'unknown'}) or of the launcher "
+                f"checkout ({checkout or 'unknown'}) is unknown, so the binary is not checked against its launcher")
     elif not same:
-        narrows("binary_not_checkout", f"gents was built from {binary}, the suites come from {checkout}")
-    if git(root, "status", "--porcelain", "--", str(FIXTURES), "scripts/evals"):
+        narrows("binary_not_checkout", f"gents was built from {binary}, the launcher checkout is at {checkout}")
+    if not image and not git(fixtures, "rev-parse", "HEAD"):
+        narrows("suites_unversioned", f"the suites directory {fixtures} is in no git checkout, so these results "
+                "cannot be tied to a suites revision")
+    if changed(root, "scripts/evals") or changed(fixtures, "."):
         narrows("checkout_dirty", "the suites or the launcher have uncommitted changes")
     if image and binary and (image.startswith(binary) or binary.startswith(image)):
         pass
@@ -303,23 +417,47 @@ def banner(divergences, color=False):
     return f"\033[1;31m{text}\033[0m" if color else text
 
 
+def taken(arguments, flag):
+    """ARGUMENTS without FLAG and its value, and that value, wherever it stands."""
+    rest, value, pending = [], None, iter(arguments)
+    for argument in pending:
+        if argument == flag:
+            value = next(pending, None)
+            if value is None:
+                raise SystemExit(f"{flag} needs a value")
+        elif argument.startswith(flag + "="):
+            value = argument.split("=", 1)[1]
+        else:
+            rest.append(argument)
+    return rest, value
+
+
 def main(argv):
     root = pathlib.Path(__file__).resolve().parents[2]
+    argv, explicit = taken(argv, "--suites-dir")
     command, *arguments = argv or ["help"]
+
+    def fixtures():
+        return located(explicit)
+
     if command == "list" and len(arguments) == 1:
-        print(listing(root, int(arguments[0])))
+        print(listing(root, fixtures(), int(arguments[0])))
     elif command == "select" and len(arguments) == 2:
-        print("\n".join(select(root, *arguments)))
+        print("\n".join(select(root, fixtures(), *arguments)))
     elif command == "field" and len(arguments) == 2:
-        print(suite(root, arguments[0])[arguments[1]])
+        print(suite(fixtures(), arguments[0])[arguments[1]])
+    elif command == "cases" and taken(arguments, "--split")[0] == ["--json"]:
+        print(json.dumps(cases(fixtures(), taken(arguments, "--split")[1]), indent=2))
     elif command == "prepare-subject" and len(arguments) == 2:
-        print(prepare_subject(root, *arguments))
+        print(prepare_subject(fixtures(), *arguments))
+    elif command == "stage-definition" and len(arguments) == 2:
+        print(stage_definition(*arguments))
     elif command == "command-execution" and not arguments:
         print(command_execution())
     elif command == "agent-memory" and not arguments:
         print(agent_memory())
     elif command == "launcher-divergences" and len(arguments) == 1:
-        found = launcher_divergences(root, os.environ.get("GENTS_EVAL_BUILT") == "1")
+        found = launcher_divergences(root, fixtures(), os.environ.get("GENTS_EVAL_BUILT") == "1")
         pathlib.Path(arguments[0]).write_text(json.dumps(found, indent=2) + "\n")
     elif command == "banner" and arguments:
         print(banner(read_divergences(arguments), color=sys.stderr.isatty()))

@@ -32,7 +32,7 @@ impl RemoteSigner for BlockingSigner {
         &self,
         data: &[u8],
         _authorization: Option<&SigningAuthorization>,
-    ) -> Result<Vec<u8>, String> {
+    ) -> defra_core::Result<Vec<u8>> {
         if self.armed.swap(false, Ordering::AcqRel) {
             self.entered.notify_one();
             let mut released = self.released.lock().unwrap();
@@ -41,8 +41,9 @@ impl RemoteSigner for BlockingSigner {
             }
         }
         let key = crypto::Secp256k1PrivateKey::from_bytes(&self.private_key)
-            .map_err(|error| error.to_string())?;
-        key.sign(data).map_err(|error| error.to_string())
+            .map_err(|error| defra_core::signing::SignFailure::refused(error.to_string()))?;
+        key.sign(data)
+            .map_err(|error| defra_core::signing::SignFailure::refused(error.to_string()).into())
     }
 }
 

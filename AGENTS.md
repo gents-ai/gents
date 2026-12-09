@@ -136,7 +136,7 @@ an exception names its file, its exact count and its reason.
 | Request context (identity, signing, transaction, requester, trace) is an explicit argument, never thread- or task-local. | `ambient_request_context_is_banned` |
 | One Tokio runtime per process, built at its entry point; handles come from the caller (`DropCleanup::current` in drop guards). Never block a runtime thread: `.await`, `spawn_blocking`, `drive_unsendable`. | `disallowed-methods` in `clippy.toml` |
 | Maps and sets are `rapidhash`; trait bounds live in `where` clauses. | `hash_maps_use_rapidhash`, `trait_bounds_live_in_where_clauses` |
-| Rig types stay behind `gents_loop::rig_compat` and `provider_input`. | `rig_types_stay_behind_their_owners` |
+| No crate depends on `rig-core` or names `rig::`; provider types, wires and clients are native (`gents_loop::provider`, the `*_wire` codecs, `gents-inference` clients). | `no_crate_depends_on_rig`, `no_source_names_rig` |
 | OAuth credentials are picked through the resolver. | `oauth_credential_picks_go_through_the_resolver` |
 | Test fixtures never reach a production build. | `test_fixtures_stay_dev_only` |
 | Standard fixtures have one definition; `src/` never includes a `tests/` file; test-only implementations of production traits live only in a crate's `src/test_support` module. | `each_fixture_has_one_definition`, `src_includes_no_tests_file`, `production_traits_have_test_implementations_only_in_test_support` |

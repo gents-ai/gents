@@ -724,6 +724,24 @@ function shapeOf(entry: TranscriptEntry, changedFiles = 0): RowShape {
   }
 }
 
+/** What the transcript draws: a session, or rows drawn apart from one, which
+    carry none of its turn state (`turnState` is absent). */
+export type TranscriptSource = Pick<
+  DesktopSessionSnapshot,
+  "sessionId" | "nodeDid" | "timelineItems"
+> &
+  Partial<
+    Pick<
+      DesktopSessionSnapshot,
+      | "timelinePage"
+      | "latestRequestOutcome"
+      | "inferenceActivity"
+      | "turnState"
+      | "latestRequestId"
+      | "retryEligibility"
+    >
+  >;
+
 export const TranscriptPanel = memo(function TranscriptPanel({
   inFlight,
   stopping = false,
@@ -739,7 +757,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   inFlight: boolean;
   stopping?: boolean;
   scroller: HTMLElement | null;
-  session: DesktopSessionSnapshot | null;
+  session: TranscriptSource | null;
   workers: Workers;
   parentWork: ParentWork;
   workerActions: WorkerActions;
@@ -929,8 +947,12 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     () => new Map(turns.map((item) => [item.itemKey, sequenceOf(item)])),
     [turns],
   );
+  /* rows drawn apart from a session tell neither which reply ends a turn nor
+     where the session begins */
+  const turnsKnown = session?.turnState !== undefined;
   const finalKeys = useMemo(() => {
     const keys = new Set<string>();
+    if (!turnsKnown) return keys;
     let last: string | null = null;
     for (const e of entries) {
       if (e.kind === "group") {
@@ -945,12 +967,12 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     }
     if (last && !inFlight) keys.add(last);
     return keys;
-  }, [entries, inFlight]);
+  }, [entries, inFlight, turnsKnown]);
   const nodeDid = session?.nodeDid ?? null;
   /* A finished turn's changes keep their identity while later turns stream,
      so its memoised row is not drawn again on every update. */
   const keptChanges = useRef(new Map<string, ItemChanges>());
-  const startLoaded = rows.olderBefore === null;
+  const startLoaded = turnsKnown && rows.olderBefore === null;
   const changes = useMemo(() => {
     const was = keptChanges.current;
     const next = new Map<string, ItemChanges>();

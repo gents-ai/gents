@@ -1332,11 +1332,12 @@ async fn model_backed_compaction_is_captured_like_every_other_provider_call() {
         escape_graphql_string(&fork.session_id)
     );
     for access in [&owned.sibling_access, &owned.outsider_access] {
-        assert!(
-            access.execute(&query).await.unwrap()["data"]["CompactionEntry"]
+        match access.execute(&query).await {
+            Ok(response) => assert!(response["data"]["CompactionEntry"]
                 .as_array()
-                .is_none_or(Vec::is_empty)
-        );
+                .is_none_or(Vec::is_empty)),
+            Err(error) => assert!(error.is_permission_denied(), "{error:#}"),
+        }
     }
 
     owned.runtime.shutdown().await;
@@ -1427,7 +1428,11 @@ async fn run_serialized_threshold_probe(name: &str, threshold: f64) -> Threshold
         "seed must not compact"
     );
     let seed_history = agent_history(&actors, session_id).await;
-    assert_eq!(seed_history.len(), 2, "one user and one provider assistant");
+    assert_eq!(
+        seed_history.len(),
+        3,
+        "one per-request context, one user, and one provider assistant"
+    );
 
     let follow_up_request_id = "request-threshold-follow-up";
     let follow_up_doc = submit_request(
@@ -1448,15 +1453,38 @@ async fn run_serialized_threshold_probe(name: &str, threshold: f64) -> Threshold
     .await;
     let compaction_entries = compaction_entry_count(&actors.agent_access, session_id).await;
     agent.shutdown().await;
-    // Each probe runs its own freshly created Agent, whose DID the provider
-    // input names; every DID has one length, so a same-length stand-in keeps
-    // the serialized size each threshold is measured against.
+    // Each probe runs its own freshly created Agent and wall-clock second, so
+    // same-length stand-ins for the DID and per-request UTC timestamp keep the
+    // serialized size each threshold is measured against.
     let agent_did = actors.agent_did();
     let stand_in = format!("did:key:{}", "x".repeat(agent_did.len() - "did:key:".len()));
-    let anonymize = |value: Value| -> Value {
-        serde_json::from_str(&value.to_string().replace(agent_did, &stand_in))
-            .expect("anonymized provider input")
+    let anonymize_text = |text: String| -> String {
+        let mut out = text.replace(agent_did, &stand_in);
+        const PREFIX: &str = "Current time: ";
+        const STAND_IN_TIME: &str = "2026-01-01T00:00:00Z";
+        let mut search_from = 0;
+        while let Some(rel) = out[search_from..].find(PREFIX) {
+            let start = search_from + rel + PREFIX.len();
+            let end = start + STAND_IN_TIME.len();
+            if end <= out.len() && out.as_bytes()[end - 1] == b'Z' {
+                out.replace_range(start..end, STAND_IN_TIME);
+                search_from = end;
+            } else {
+                search_from = start;
+            }
+        }
+        out
     };
+    let anonymize = |value: Value| -> Value {
+        serde_json::from_str(&anonymize_text(value.to_string())).expect("anonymized provider input")
+    };
+    let seed_history = seed_history
+        .into_iter()
+        .map(|msg| {
+            let value = serde_json::to_value(&msg).expect("serialize seed message");
+            serde_json::from_value(anonymize(value)).expect("deserialize anonymized seed message")
+        })
+        .collect();
     ThresholdProbe {
         seed_history,
         follow_up_bodies: follow_up_bodies.into_iter().map(anonymize).collect(),
@@ -2313,13 +2341,12 @@ impl OwnedCaptureFixture {
         .unwrap();
         let sibling_identity =
             gents_store::identity::resolve_agent_identity(root.as_ref(), &sibling).unwrap();
-        admin
-            .grant_node_permission(
-                &outsider.did().parse().unwrap(),
-                NodePermission::DocumentRead,
-            )
-            .await
-            .unwrap();
+        for permission in [NodePermission::CollectionGet, NodePermission::DocumentRead] {
+            admin
+                .grant_node_permission(&outsider.did().parse().unwrap(), permission)
+                .await
+                .unwrap();
+        }
         let mut docs = vec![
             (
                 gents_store::collection::Collection::Node,
@@ -2675,7 +2702,11 @@ impl OwnedCaptureFixture {
         // collection is either empty or withheld outright (a disabled sibling
         // holds no baseline).
         for access in [&self.sibling_access, &self.outsider_access] {
-            let response = access.execute(&query).await.unwrap();
+            let response = match access.execute(&query).await {
+                Ok(response) => response,
+                Err(error) if error.is_permission_denied() => continue,
+                Err(error) => panic!("{error:#}"),
+            };
             for collection in [
                 "RenderedRequest",
                 "RenderedRequestBlock",
@@ -2764,9 +2795,12 @@ impl OwnedCaptureFixture {
             }
         }
         for access in [&self.sibling_access, &self.outsider_access] {
-            assert!(access.execute(&query).await.unwrap()["data"][collection]
-                .as_array()
-                .is_none_or(Vec::is_empty));
+            match access.execute(&query).await {
+                Ok(response) => assert!(response["data"][collection]
+                    .as_array()
+                    .is_none_or(Vec::is_empty)),
+                Err(error) => assert!(error.is_permission_denied(), "{error:#}"),
+            }
         }
         let outsider = self._outsider.did().parse().unwrap();
         self.access
