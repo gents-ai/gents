@@ -5,8 +5,8 @@ use std::path::Path;
 use defra_node::keyring::{self, Keyring as _};
 use sha2::{Digest as _, Sha256};
 use vera_embedded::{
-    DeviceTransportEnrollment, DeviceTransportEnrollmentContext, DeviceTransportEvidence,
-    FinalityTrust, HostTransport, TransportSeed,
+    DeviceTransportAnchor, DeviceTransportEnrollment, DeviceTransportEnrollmentContext,
+    DeviceTransportEvidence, FinalityTrust, HostTransport, TransportSeed,
 };
 use zeroize::Zeroizing;
 
@@ -99,6 +99,12 @@ impl DeviceTransportKeys {
         Ok(HostTransport {
             device: Some(seed),
             proof_rpc: Some(proof_rpc),
+            device_anchor: Some(DeviceTransportAnchor {
+                genesis_id: context.genesis_id,
+                device: context.device,
+                admission: context.admission,
+                minimum_height: minimum.max(evidence.height()),
+            }),
             ..HostTransport::default()
         })
     }
