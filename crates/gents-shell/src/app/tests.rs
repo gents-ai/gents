@@ -955,12 +955,12 @@ fn picking_an_open_session_again_rereads_it_unless_it_follows_its_own_turn() {
 
     type_text(&mut app, "hi");
     press(&mut app, "enter");
-    assert!(matches!(intents.try_recv(), Ok(Intent::Send { .. })));
-    app.apply(turn("t2"));
+    let request = request_of(&sent(&intents));
+    app.apply(turn(&request));
     app.open_session(row);
     assert!(intents.try_recv().is_err(), "its own turn is left alone");
     assert_eq!((app.tabs.len(), app.active), (1, 0));
-    app.apply(ended("t2"));
+    app.apply(ended(&request));
     app.open_session(row);
     assert_eq!(intents.try_recv(), Ok(open), "once it ends");
 
@@ -2874,6 +2874,20 @@ fn a_reply_after_its_row_landed_shows_its_turn_working() {
     assert!(app.sent.is_empty(), "the row took the line's place");
     app.apply(turn(&request));
     assert!(app.tabs[0].following, "its turn runs");
+}
+
+#[test]
+fn a_pending_send_keeps_the_tab_working_when_the_earlier_turn_ends() {
+    let (mut app, _intents, request) = sent_hi();
+    app.apply(turn(&request));
+    type_text(&mut app, "more");
+    press(&mut app, "enter");
+    app.apply(Update::TurnEnded {
+        session: "s1".to_string(),
+        turn: request,
+    });
+    assert_eq!(app.tabs[0].turn, None);
+    assert!(app.tabs[0].following, "the later send is pending");
 }
 
 #[test]

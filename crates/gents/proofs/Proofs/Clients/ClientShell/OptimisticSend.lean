@@ -821,8 +821,9 @@ same identity, and a second send with no session would start a second session (T
 `ShellOptimisticLine`, `OneSession`, RED `RetryUnbound`). The reply to each send (one entry of
 `State.wire`) shows the tab working whenever it comes, also after the deadline stopped it or the
 session's row took the line's place; another client's turn answers no send and is not the tab's.
-A refusal stops it only when no other reason remains (`RunningTurnIsWorking`, REDs
-`LateReplyIdle` and `ClearOnRefusal`). -/
+A refusal or the end of a turn stops it only when no other reason remains
+(`RunningTurnIsWorking`, `PendingIsWorking`, REDs `LateReplyIdle`, `ClearOnRefusal` and
+`ClearAtTurnEnd`). -/
 def working (turn : Bool) (statuses : List Status) : Bool :=
   turn || statuses.any (fun status => decide (status = .pending))
 

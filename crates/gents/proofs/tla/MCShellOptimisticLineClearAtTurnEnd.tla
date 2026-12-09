@@ -1,0 +1,4 @@
+---- MODULE MCShellOptimisticLineClearAtTurnEnd ----
+EXTENDS ShellOptimisticLine
+
+====

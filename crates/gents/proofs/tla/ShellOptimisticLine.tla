@@ -54,6 +54,7 @@
 (*  `KeepWorking` (the deadline leaves the tab working),                   *)
 (*  `LateReplyIdle` (a reply after the deadline leaves the tab idle),      *)
 (*  `ClearOnRefusal` (a refusal stops the tab working under a turn),       *)
+(*  `ClearAtTurnEnd` (a turn's end stops the tab working, sends pending),  *)
 (*  `KeepEnded` (the line of a request ended unclaimed still looks sent),  *)
 (*  `ForgetOnSwitch` (the new source never reads the tab's sent requests). *)
 (***************************************************************************)
@@ -73,6 +74,7 @@ CONSTANTS
   KeepWorking,   \* the deadline leaves the tab working
   FollowTurn,    \* the reply to each send shows the tab working
   KeepOnRefusal, \* a refusal leaves the tab working while another reason remains
+  ClearAtTurnEnd, \* a turn's end stops the tab working whatever else remains
   MarkEnded,     \* the app marks a line whose request ended unclaimed
   WatchOnSwitch  \* the tab tells the new source the requests of its own lines
 
@@ -317,8 +319,10 @@ Apply ==
                /\ following' = (KeepOnRefusal /\ following /\ Working(turn, refused))
                /\ UNCHANGED <<lines, bound, turn>>
           [] u.kind = "turnEnded" ->
-               /\ turn' = IF turn = u.id THEN NoTurn ELSE turn
-               /\ following' = (following /\ turn # u.id)
+               LET after == IF turn = u.id THEN NoTurn ELSE turn IN
+               /\ turn' = after
+               /\ following' = (following /\ ~(ClearAtTurnEnd /\ turn = u.id)
+                                          /\ Working(after, status))
                /\ UNCHANGED <<status, lines, bound, starting>>
           [] u.kind = "row" ->
                /\ status' = [status EXCEPT ![u.id[1]] = Observed(@)]
@@ -443,6 +447,11 @@ WorkingIsJustified == following => Working(turn, status)
 
 \* The running turn of a message the tab sent shows the agent working, whenever its reply came.
 RunningTurnIsWorking == turn # NoTurn => following
+
+\* A pending message shows the agent working, whatever turn ends meanwhile. A switch back comes
+\* back idle (`App::switch_to`), so this holds until the first switch.
+PendingIsWorking ==
+  switched = 0 /\ (\E m \in Msgs : status[m] = "pending") => following
 
 \* A line whose request ended unclaimed stays an own line that looks sent only while the end is
 \* yet to reach the tab: the source still reads it or the end is on its way. Then it shows the

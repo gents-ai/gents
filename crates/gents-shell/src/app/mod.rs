@@ -470,11 +470,13 @@ impl App {
                 }
             }
             Update::TurnEnded { session, turn } => {
-                if let Some(tab) = self.showing(&session) {
-                    if tab.turn.as_ref() == Some(&turn) {
-                        tab.turn = None;
-                        tab.following = false;
-                    }
+                let ended = self
+                    .showing(&session)
+                    .filter(|tab| tab.turn.as_ref() == Some(&turn));
+                if let Some(tab) = ended {
+                    tab.turn = None;
+                    let id = tab.id;
+                    self.stop_working(id);
                 }
                 // Any turn can change the folder. A hidden pane reads it as it is shown again.
                 if self.right_pane_shown() {

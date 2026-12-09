@@ -570,7 +570,8 @@ mod tests {
 
     #[test]
     fn a_sent_turn_shows_working_until_it_ends() {
-        let (mut app, _intended) = sent_hello();
+        let (mut app, intended) = sent_hello();
+        let turn = crate::testing::request_of(&crate::testing::sent(&intended));
         assert_eq!(
             last_row(&app),
             working(),
@@ -584,13 +585,13 @@ mod tests {
         });
         app.apply(Update::Turn {
             session: "s1".to_string(),
-            turn: "t1".to_string(),
+            turn: turn.clone(),
         });
         assert_eq!(last_row(&app), working());
 
         app.apply(Update::TurnEnded {
             session: "s1".to_string(),
-            turn: "t1".to_string(),
+            turn,
         });
         assert_eq!(last_row(&app), lines_end(&app));
     }
