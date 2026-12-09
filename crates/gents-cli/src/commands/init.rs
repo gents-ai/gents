@@ -445,6 +445,7 @@ pub(crate) async fn init_home_with_core_packs(
     .await?;
     if let Some(fresh_backend) = fresh_backend {
         fresh_backend
+            .with_shared_sealed_bulletin(args.shared && args.vera_sealed_bulletin)
             .initialize_with_connection(
                 &store_key,
                 &initialized_identity.identity,
@@ -736,10 +737,9 @@ fn validate_vera_init_args_preflight(
         anyhow::ensure!(
             !requested_acp.is_local()
                 && !args.identity_only
-                && !args.shared
                 && args.vera_rpc_urls.is_empty()
                 && args.vera_anchor.is_none(),
-            "--vera-sealed-bulletin requires initializing an embedded Vera home on this device alone"
+            "--vera-sealed-bulletin requires initializing a fresh embedded Vera home"
         );
     }
     if args.shared {
@@ -3780,7 +3780,7 @@ mod tests {
         ));
 
         args.shared = true;
-        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_ok());
         args.shared = false;
         args.vera_anchor = Some("follower.json".into());
         assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());

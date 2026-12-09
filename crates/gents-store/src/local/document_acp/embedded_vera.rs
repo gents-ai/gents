@@ -516,6 +516,18 @@ pub(super) fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
         .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))
 }
 
+pub(super) fn sealed_bulletin(record: &[u8]) -> Result<bool> {
+    #[derive(serde::Deserialize)]
+    struct Genesis {
+        #[serde(default)]
+        sealed_bulletin: bool,
+    }
+
+    serde_json::from_slice::<Genesis>(record)
+        .map(|genesis| genesis.sealed_bulletin)
+        .map_err(|_| DocumentAcpError::PairingDamaged)
+}
+
 /// `devices` is the home's device list: the node of a device that validates
 /// the home admits every other listed device as a backup, and a backup
 /// follows the listed active device under its own device key. A shared home

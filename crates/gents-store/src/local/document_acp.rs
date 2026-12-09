@@ -1613,7 +1613,7 @@ pub(crate) async fn configure_preflight(
 }
 
 enum Open<'a> {
-    Fresh(&'a VeraConnection),
+    Fresh(&'a VeraConnection, bool),
     /// A paired device's new home, from the record the pairing gives it and
     /// the device key it carries, which the home keeps once its node runs.
     #[cfg(feature = "vera")]
@@ -1630,7 +1630,31 @@ pub(crate) async fn configure_fresh(
     node: &Arc<dyn NodeIdentity>,
     connection: &VeraConnection,
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
-    apply(builder, data, key, Open::Fresh(connection), requested, node).await
+    configure_fresh_with_bulletin(builder, data, key, requested, node, connection, false).await
+}
+
+pub(crate) async fn configure_fresh_with_bulletin(
+    builder: defra_node::NodeBuilder,
+    data: &Path,
+    key: &StoreKey,
+    requested: DocumentAcp,
+    node: &Arc<dyn NodeIdentity>,
+    connection: &VeraConnection,
+    shared_sealed_bulletin: bool,
+) -> Result<(defra_node::NodeBuilder, NewDevice)> {
+    if shared_sealed_bulletin
+        && !matches!(
+            connection,
+            VeraConnection::Shared {
+                device: SharedDevice::Active,
+                ..
+            }
+        )
+    {
+        return Err(DocumentAcpError::SealedBulletinRequiresVera);
+    }
+    let open = Open::Fresh(connection, shared_sealed_bulletin);
+    apply(builder, data, key, open, requested, node).await
 }
 
 /// The builder of a paired device's new home at `data`, whose record will
@@ -1666,7 +1690,7 @@ async fn apply(
 ) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     let available = cfg!(feature = "vera");
     let fresh = match open {
-        Open::Fresh(_) => true,
+        Open::Fresh(..) => true,
         #[cfg(feature = "vera")]
         Open::Paired(..) => true,
         Open::Preflight | Open::Serve => false,
@@ -1675,14 +1699,17 @@ async fn apply(
         DocumentAcp::Local
             if matches!(
                 open,
-                Open::Fresh(VeraConnection::Solo {
-                    sealed_bulletin: true
-                })
+                Open::Fresh(
+                    VeraConnection::Solo {
+                        sealed_bulletin: true
+                    },
+                    _
+                ) | Open::Fresh(_, true)
             ) =>
         {
             Err(DocumentAcpError::SealedBulletinRequiresVera)
         }
-        DocumentAcp::Local if matches!(open, Open::Fresh(connection) if !matches!(connection, VeraConnection::Solo { .. })) => {
+        DocumentAcp::Local if matches!(open, Open::Fresh(connection, _) if !matches!(connection, VeraConnection::Solo { .. })) => {
             Err(DocumentAcpError::ShareRequiresVera)
         }
         DocumentAcp::Local => Ok((
@@ -1714,7 +1741,7 @@ async fn apply(
 #[cfg(feature = "vera")]
 fn external_connection(data: &Path, open: &Open<'_>) -> Result<Option<VeraConnection>> {
     let connection = match open {
-        Open::Fresh(connection) => (*connection).clone(),
+        Open::Fresh(connection, _) => (*connection).clone(),
         Open::Paired(..) => return Ok(None),
         Open::Preflight | Open::Serve => {
             recorded_deployment(data)?
@@ -1808,8 +1835,9 @@ fn vera_config(
     let recorded;
     let starting;
     let mut given = None;
+    let shared_sealed_bulletin = matches!(open, Open::Fresh(_, true));
     let (connection, held, kept, devices) = match open {
-        Open::Fresh(connection) => (connection, None, None, Vec::new()),
+        Open::Fresh(connection, _) => (connection, None, None, Vec::new()),
         Open::Paired(deployment, device) => {
             given = Some(device);
             (
@@ -1895,12 +1923,13 @@ fn vera_config(
         ensure_present(data)?;
     }
     let account = connection.shared_account();
-    let sealed_bulletin = matches!(
-        connection,
-        VeraConnection::Solo {
-            sealed_bulletin: true
-        }
-    );
+    let sealed_bulletin = match connection {
+        VeraConnection::Solo { sealed_bulletin } => *sealed_bulletin,
+        VeraConnection::Shared { .. } => match kept.and_then(|kept| kept.membership.as_ref()) {
+            Some(membership) => embedded_vera::sealed_bulletin(membership.record.as_bytes())?,
+            None => shared_sealed_bulletin,
+        },
+    };
     let config = embedded_vera::config(
         &embedded_vera::Place {
             node_dir: &node_dir(data),

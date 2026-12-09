@@ -440,6 +440,7 @@ pub struct FreshBackendStore<'a> {
     data: PathBuf,
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
+    shared_sealed_bulletin: bool,
 }
 
 impl<'a> FreshBackendStore<'a> {
@@ -457,12 +458,20 @@ impl<'a> FreshBackendStore<'a> {
             data,
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
+            shared_sealed_bulletin: false,
         })
     }
 
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    /// Enable encrypted bulletin in a newly created shared Vera home's genesis.
+    #[must_use]
+    pub fn with_shared_sealed_bulletin(mut self, enabled: bool) -> Self {
+        self.shared_sealed_bulletin = enabled;
         self
     }
 
@@ -537,9 +546,16 @@ impl<'a> FreshBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
-        let (builder, new_device) =
-            document_acp::configure_fresh(builder, &self.data, key, document_acp, node, connection)
-                .await?;
+        let (builder, new_device) = document_acp::configure_fresh_with_bulletin(
+            builder,
+            &self.data,
+            key,
+            document_acp,
+            node,
+            connection,
+            self.shared_sealed_bulletin,
+        )
+        .await?;
         let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
             account,
             device:

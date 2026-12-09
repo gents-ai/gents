@@ -20,7 +20,7 @@ pub(crate) enum BulletinCommand {
         #[arg(long, value_parser = parse_hex::<32>)]
         device: [u8; 32],
     },
-    /// Certify this solo home's device-local hybrid signing key.
+    /// Certify this active home's device-local hybrid signing key.
     EnrollSigningKey,
     /// Stage this home's hybrid signing key for Vera operator approval.
     StageSigningKey {
@@ -36,9 +36,9 @@ pub(crate) enum BulletinCommand {
     /// acceptance, for the namespace owner.
     StageReader {
         namespace: String,
-        /// File holding the admitted device's Ed25519 key seed in hexadecimal.
+        /// Optional external device seed file. Defaults to this home's protected device key.
         #[arg(long)]
-        device_key: PathBuf,
+        device_key: Option<PathBuf>,
         /// Local key version to stage.
         #[arg(long)]
         version: NonZeroU64,

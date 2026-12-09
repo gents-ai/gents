@@ -25,6 +25,7 @@ use super::{
     embedded_vera::WorkerKeyring, prepare_node_hybrid_enrollment, recorded_connection,
     VeraConnection,
 };
+use crate::config_client::ConfigAccess;
 use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
 
@@ -46,33 +47,47 @@ pub enum BulletinKeyError {
     Refused { submission: String, reason: String },
 }
 
-/// Operator setup for encrypted bulletin posts on an opted-in solo home.
-pub enum SoloBulletinSetup {
+/// Operator setup for encrypted bulletin posts on an opted-in embedded home.
+pub enum BulletinSetup {
     AdmitDevice([u8; 32]),
     EnrollSigningKey,
 }
 
-impl SoloBulletinSetup {
-    /// Apply this change through the solo home's operator policy.
+impl BulletinSetup {
+    /// Apply this change through the embedded home's operator policy.
     pub async fn apply(
         self,
         node: &defra_node::Node,
         data: &Path,
         operator: &dyn NodeIdentity,
+        owner: Option<&ConfigAccess>,
     ) -> anyhow::Result<()> {
-        ensure!(
-            matches!(
-                recorded_connection(data)?,
-                Some(VeraConnection::Solo {
-                    sealed_bulletin: true,
-                    ..
-                })
-            ),
-            "encrypted bulletin setup requires a solo Vera home with sealed bulletin enabled"
-        );
         let hosted = node
             .embedded_vera()
             .context("this home does not host Vera")?;
+        let connection = recorded_connection(data)?.context("this home has no Vera deployment")?;
+        ensure!(
+            super::embedded_vera::sealed_bulletin(hosted.record())?,
+            "this Vera deployment has encrypted bulletin disabled"
+        );
+        let account = match connection {
+            VeraConnection::Solo { .. } => None,
+            VeraConnection::Shared {
+                account,
+                device: super::SharedDevice::Active,
+            } => Some(account),
+            VeraConnection::Shared { .. } => {
+                anyhow::bail!("encrypted bulletin setup requires the active device")
+            }
+        };
+        ensure!(
+            hosted.is_active().await,
+            "encrypted bulletin setup requires the active device"
+        );
+        ensure!(
+            account.is_none() || matches!(&self, Self::EnrollSigningKey),
+            "admit shared-home devices through pairing"
+        );
         let expires_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 300;
         let request = match self {
             Self::AdmitDevice(bytes) => {
@@ -84,7 +99,16 @@ impl SoloBulletinSetup {
             }
             Self::EnrollSigningKey => prepare_node_hybrid_enrollment(node, expires_at).await?,
         };
-        let signature = operator.sign(&request.signing_digest()?).await?;
+        let digest = request.signing_digest()?;
+        let signature = match account {
+            Some(account) => {
+                owner
+                    .context("the account signer is unavailable")?
+                    .sign_as_account(&account, &digest)
+                    .await?
+            }
+            None => operator.sign(&digest).await?,
+        };
         hosted
             .administer(&SignedAdministrativeRequest {
                 request,
@@ -130,6 +154,23 @@ impl<'a> SealedBulletinKeys<'a> {
             publisher: audience.worker,
             keyring: WorkerKeyring::for_home(&super::vera_dir(data), store_key),
         })
+    }
+
+    /// Stage a reader using the paired device's protected transport identity.
+    pub async fn stage_home_reader(
+        &self,
+        data: &Path,
+        store_key: &StoreKey,
+        namespace: &str,
+        version: NonZeroU64,
+    ) -> anyhow::Result<ReaderPossession> {
+        let device = super::embedded_vera::held(data, store_key)?;
+        let seed = device.encode();
+        let seed: &[u8; 32] = seed
+            .as_slice()
+            .try_into()
+            .context("invalid local transport seed")?;
+        Ok(self.stage_reader(namespace, seed, version).await?)
     }
 
     /// Stage a key for the namespace owner to register for the device whose
