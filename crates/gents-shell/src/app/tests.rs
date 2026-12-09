@@ -2849,7 +2849,7 @@ fn retry_on_a_tab_still_starting_waits_again_and_sends_nothing() {
         sent(&intents).is_empty(),
         "the first send is still the source's"
     );
-    assert_eq!(app.notice, None);
+    assert_eq!(app.notice.as_deref(), Some(STARTING));
     assert_eq!(app.tabs[0].lines, [own("hi", &request), blank()]);
     assert!(app.waiting());
 }

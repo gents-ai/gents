@@ -268,6 +268,7 @@ impl App {
         tab.following = true;
         tab.since = Some(now);
         if tab.starting {
+            self.notice = Some(super::STARTING.to_string());
             self.settle();
             return;
         }
