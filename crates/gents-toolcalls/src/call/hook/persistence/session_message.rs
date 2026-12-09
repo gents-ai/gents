@@ -730,8 +730,6 @@ impl DefraSessionHook {
                         error.to_string(),
                     ));
                 }
-                // A request id alone resolves to its one owning session; the
-                // read then runs on that exact session like a named one.
                 use gents_session::session::message::ReadSession;
                 match gents_session::session::message::read_session(
                     &self.node, &caller, &tools, &parsed,
