@@ -114,7 +114,7 @@ pub fn run_connected(
 
 fn folder() -> Option<String> {
     let folder = std::env::current_dir().ok()?;
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = std::env::home_dir();
     let shown =
         match home.and_then(|home| folder.strip_prefix(home).ok().map(|rest| rest.to_owned())) {
             Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
