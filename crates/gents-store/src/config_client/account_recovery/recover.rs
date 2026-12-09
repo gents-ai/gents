@@ -70,23 +70,7 @@ impl GraphqlEndpoint {
         .await?;
         verify_proposal(&proposal, status_genesis, held_genesis.as_deref(), expected)?;
 
-        let vote = RecordedRecoveryVote {
-            account: account.to_string(),
-            genesis: proposal.genesis_hex(),
-            term: proposal.term(),
-            holder: proposal.holder_key(),
-            cut_height: proposal.cut_height(),
-            cut_block: proposal.cut_block_hex(),
-        };
-        let votes = paths.account_recovery_votes_path();
-        let lock = paths.account_recovery_votes_lock_path();
-        let recorded = vote.clone();
-        tokio::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
-            .await
-            .map_err(|error| AccountRecoveryError::Journal {
-                path: paths.account_recovery_votes_path().display().to_string(),
-                source: std::io::Error::other(error),
-            })??;
+        let vote = journal_recovery_proposal(paths, &account, &proposal).await?;
 
         let approval = proposal
             .approve((&owner, &account))
@@ -108,6 +92,31 @@ impl GraphqlEndpoint {
         }
         Ok(receipt)
     }
+}
+
+pub(super) async fn journal_recovery_proposal(
+    paths: &DesktopPaths,
+    account: &identity::Did,
+    proposal: &AccountRecoveryProposal,
+) -> Result<RecordedRecoveryVote, AccountRecoveryError> {
+    let vote = RecordedRecoveryVote {
+        account: account.to_string(),
+        genesis: proposal.genesis_hex(),
+        term: proposal.term(),
+        holder: proposal.holder_key(),
+        cut_height: proposal.cut_height(),
+        cut_block: proposal.cut_block_hex(),
+    };
+    let votes = paths.account_recovery_votes_path();
+    let lock = paths.account_recovery_votes_lock_path();
+    let recorded = vote.clone();
+    tokio::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
+        .await
+        .map_err(|error| AccountRecoveryError::Journal {
+            path: paths.account_recovery_votes_path().display().to_string(),
+            source: std::io::Error::other(error),
+        })??;
+    Ok(vote)
 }
 
 async fn answer<T>(response: reqwest::Response) -> Result<T, AccountRecoveryError>
