@@ -34,7 +34,6 @@ pub enum Tone {
 pub enum RowAction {
     OpenMenu(MenuId),
     None,
-    NewSession,
     /// A position in `App.sessions`.
     OpenSession(usize),
     /// A position in `App.mailbox`.
@@ -213,7 +212,7 @@ pub fn sessions() -> Vec<Session> {
     ]
 }
 
-pub const START_SESSION: usize = 3;
+pub const START_SESSION: usize = 1;
 
 /// The session whose row is `START_SESSION`. Each work view lists only the shown session's work,
 /// so all of the sample's is here.

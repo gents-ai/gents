@@ -8,7 +8,9 @@ use crate::app::App;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::layout::{layout, Screen};
 use crate::sample::{MenuId, Tone};
-use crate::testing::{buffer, press, rows, type_text, with_right_pane, with_sample_session};
+use crate::testing::{
+    buffer, entry, press, rows, type_text, with_mailbox, with_right_pane, with_sample_session,
+};
 
 const SIZES: [(u16, u16); 4] = [(132, 36), (80, 24), (60, 16), (40, 16)];
 
@@ -78,7 +80,12 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     type_text(&mut search, "probes");
     let mut drafted = sample(Regular);
     type_text(&mut drafted, "hel");
+    let waiting = vec![entry("a", "gate"), entry("b", "ask")];
     let mut screens = vec![
+        (
+            "mailbox list",
+            pressed(with_mailbox(Vim, (w, h), waiting).0, "esc g m"),
+        ),
         ("regular start", App::new(Regular, w, h)),
         ("vim start", App::new(Vim, w, h)),
         ("emacs start", App::new(Emacs, w, h)),

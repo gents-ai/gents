@@ -7,9 +7,8 @@ use super::prompt::{asked_rows, item_key_row, prompt_rows, typed, wrapped};
 use super::transcript::clip;
 use super::work::item;
 use super::{scrolled, stepped, App, By, Pane};
-use crate::draw::sessions::mailbox_lines;
 use crate::layout::{inside, left_boxes, sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
-use crate::sample::{note, RowAction, SidebarRow, Tone, View};
+use crate::sample::{RowAction, SidebarRow, Tone, View};
 use crate::source::{Answer, MailboxEntry};
 
 /// Where `item` is in `entries`.
@@ -20,30 +19,24 @@ fn position(entries: &[MailboxEntry], item: Option<&String>) -> Option<usize> {
 }
 
 impl App {
-    /// The rows of the sessions list and of the mailbox under it, a row for each line the
-    /// mailbox's rows wrap to inside the list's padding.
+    /// The rows of the sessions list and of the mailbox under it, a row for each item.
     pub fn left_boxes(&self, pane: Rect) -> (Rect, Rect) {
-        let pane = inside(pane);
-        let lines = mailbox_lines(&self.mailbox_rows(), pane.width);
-        left_boxes(pane, lines.len())
+        left_boxes(inside(pane), self.mailbox.len())
     }
 
-    /// The Mailbox box's rows: each item's mark and title, and its day.
+    /// The Mailbox box's rows: each item's mark and title. `!` is a gate or an item answered by
+    /// choosing or typing, `·` the rest.
     pub fn mailbox_rows(&self) -> Vec<SidebarRow> {
-        if self.mailbox.is_empty() {
-            return vec![note(" nothing waiting", Tone::Label)];
-        }
         let row = |(index, entry): (usize, &MailboxEntry)| {
             let prompt = &entry.prompt;
-            let (mark, tone) = match prompt.kind.as_str() {
-                "ask" | "gate" => ('!', Tone::Warn),
-                _ => ('·', Tone::Plain),
+            let asks = matches!(prompt.answer, Answer::Reply | Answer::Choose { .. });
+            let mark = if prompt.kind == "gate" || asks {
+                '!'
+            } else {
+                '·'
             };
             let text = format!(" {mark} {}", prompt.title);
-            SidebarRow {
-                date: entry.day.label(),
-                ..item(text, tone, RowAction::ShowItem(index))
-            }
+            item(text, Tone::Plain, RowAction::ShowItem(index))
         };
         self.mailbox.iter().enumerate().map(row).collect()
     }
@@ -355,30 +348,30 @@ mod tests {
         let long = MailboxEntry {
             prompt: Prompt {
                 title: "a question long enough to run past the pane".to_string(),
-                ..entry("i1", "ask").prompt
+                ..entry("i1", "gate").prompt
             },
-            ..entry("i1", "ask")
+            ..entry("i1", "gate")
         };
         let yesterday = MailboxEntry {
             day: Day::Yesterday,
+            when: "yest".to_string(),
             ..entry("i2", "finished")
         };
         let (app, _) = with_mailbox(Vim, (132, 36), vec![long, yesterday]);
         let s = screen(&app);
-        assert_eq!(find(&s, "Mailbox (2)"), Some((29, 3)));
-        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(30));
+        assert_eq!(find(&s, "MAILBOX 2"), Some((32, 3)));
+        assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(33));
         assert_eq!(
-            find(&s, "today"),
-            Some((30, 19)),
-            "the day stays whole at the right edge"
+            find(&s, "10:42"),
+            Some((33, 19)),
+            "the time stays whole at the right edge"
         );
-        assert!(!s[30].contains("past the pane"));
+        assert!(!s[33].contains("past the pane") && s[33].contains('…'));
         assert_eq!(find(&s, "· i2 title").map(|(row, _)| row), Some(34));
-        assert_eq!(find(&s, "yesterday"), Some((34, 15)));
+        assert_eq!(find(&s, "yest"), Some((34, 20)));
 
         let s = screen(&with_mailbox(Vim, (132, 36), Vec::new()).0);
-        assert_eq!(find(&s, " Mailbox "), Some((33, 2)));
-        assert_eq!(find(&s, "nothing waiting").map(|(row, _)| row), Some(34));
+        assert_eq!(find(&s, "MAILBOX"), None);
     }
 
     #[test]
@@ -449,8 +442,8 @@ mod tests {
         press(&mut app, &"j ".repeat(19));
         assert_eq!(app.mailbox_sel, Some(19));
         let s = screen(&app);
-        assert_eq!(find(&s, "! i20 title").map(|(row, _)| row), Some(34));
-        assert_eq!(find(&s, "! i1 title"), None);
+        assert_eq!(find(&s, "· i20 title").map(|(row, _)| row), Some(34));
+        assert_eq!(find(&s, "· i1 title"), None);
     }
 
     #[test]
@@ -459,8 +452,7 @@ mod tests {
         let (mut app, _) = with_mailbox(Vim, (132, 20), many);
         app.sessions_sel = session_row("pack review notes");
         let s = screen(&app);
-        assert_eq!(find(&s, "pack review notes").map(|(row, _)| row), Some(11));
-        assert_eq!(find(&s, "+ New session"), None);
+        assert_eq!(find(&s, "pack review notes").map(|(row, _)| row), Some(10));
         click_text(&mut app, "pack review notes");
         assert_eq!(
             app.tabs[app.active].session.as_deref(),
@@ -474,7 +466,7 @@ mod tests {
             "G goes to the pane's last row, the mailbox's"
         );
         press(&mut app, "g g");
-        assert_eq!((app.mailbox_sel, app.sessions_sel), (None, 0));
+        assert_eq!((app.mailbox_sel, app.sessions_sel), (None, 1));
         app.mailbox_sel = Some(0);
         press(&mut app, "/");
         type_text(&mut app, "weekly");
@@ -688,7 +680,7 @@ mod tests {
         let (mut app, _) = with_mailbox(Vim, (132, 36), many);
         jump_to_mailbox(&mut app);
         press(&mut app, &"j ".repeat(19));
-        click_text(&mut app, "! i12 title");
+        click_text(&mut app, "· i12 title");
         assert_eq!(
             (app.mailbox_sel, app.shown_item.as_deref()),
             (Some(11), Some("i12"))

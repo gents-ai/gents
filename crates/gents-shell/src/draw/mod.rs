@@ -431,14 +431,14 @@ mod tests {
     #[test]
     fn panes_at_each_width() {
         let s = screen(&with_right_pane(App::new(Vim, 168, 48)));
-        assert_eq!(find(&s, "TODAY"), Some((3, 3)));
+        assert_eq!(find(&s, "TODAY"), Some((1, 3)));
         assert_eq!(find(&s, "Diff"), Some((1, 126)));
         assert_eq!(find(&s, "sample data"), Some((46, 110)));
         let s = screen(&with_right_pane(App::new(Vim, 132, 36)));
         assert_eq!(find(&s, "Diff"), Some((1, 100)));
         assert_eq!(find(&s, "session   working tree"), Some((3, 100)));
         assert_eq!(find(&s, "no changes in this session"), Some((5, 101)));
-        assert_eq!(find(&s, "cli ux redesign"), Some((4, 5)));
+        assert_eq!(find(&s, "cli ux redesign"), Some((2, 5)));
         assert_eq!(find(&s, "INSERT"), Some((34, 28)));
         assert_eq!(find(&s, "sample data"), Some((34, 84)));
         let s = screen(&with_right_pane(with_sample_session(App::new(
@@ -602,11 +602,11 @@ mod tests {
             Vim, 132, 36,
         ))));
         for x in 2..24 {
-            assert_eq!(buf[(x, 4)].bg, theme::FIELD, "sessions col {x}");
+            assert_eq!(buf[(x, 2)].bg, theme::FIELD, "sessions col {x}");
         }
-        assert_eq!(buf[(5, 4)].fg, theme::HEADING);
-        assert_eq!(buf[(1, 4)].bg, theme::PANEL);
-        assert_eq!(buf[(2, 5)].bg, theme::PANEL);
+        assert_eq!(buf[(5, 2)].fg, theme::HEADING);
+        assert_eq!(buf[(1, 2)].bg, theme::PANEL);
+        assert_eq!(buf[(2, 3)].bg, theme::PANEL);
         for x in 100..130 {
             assert_eq!(buf[(x, 7)].bg, theme::FIELD, "diff col {x}");
         }

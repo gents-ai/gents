@@ -32,11 +32,11 @@ use crate::layout::{
     Right, Screen, Wanted,
 };
 use crate::sample::{
-    answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
+    answer, note, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
-    Prefs, Readiness, Session, SessionState, Skill, Update,
+    Prefs, Readiness, Session, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -89,9 +89,10 @@ enum Sending {
     Goal,
 }
 
-/// `+ New session`, then each day's sessions under its header, in list order.
-pub fn session_rows(sessions: &[Session]) -> Vec<SidebarRow> {
-    let mut rows = vec![row(" + New session", Tone::Accent, RowAction::NewSession)];
+/// Each day's sessions under its header, in list order, marked `•` for the `open` session, `!`
+/// for one in `waiting`, and `◦` for the rest.
+pub fn session_rows(sessions: &[Session], open: Option<&str>, waiting: &[&str]) -> Vec<SidebarRow> {
+    let mut rows = Vec::new();
     for day in [Day::Today, Day::Yesterday, Day::Older] {
         let mut listed = sessions
             .iter()
@@ -101,19 +102,25 @@ pub fn session_rows(sessions: &[Session]) -> Vec<SidebarRow> {
         if listed.peek().is_none() {
             continue;
         }
+        if !rows.is_empty() {
+            rows.push(note("", Tone::Plain));
+        }
         let header = format!(" {}", day.label().to_uppercase());
-        rows.extend([
-            note("", Tone::Plain),
-            SidebarRow {
-                text: header.into(),
-                ..note("", Tone::Label)
-            },
-        ]);
+        rows.push(SidebarRow {
+            text: header.into(),
+            ..note("", Tone::Label)
+        });
+        let tone = if day == Day::Older {
+            Tone::Secondary
+        } else {
+            Tone::Plain
+        };
         rows.extend(listed.map(|(index, session)| {
-            let (mark, tone) = match session.state {
-                SessionState::Active => ('●', Tone::Plain),
-                SessionState::Idle => ('○', Tone::Plain),
-                SessionState::Error => ('!', Tone::Warn),
+            let id = session.id.as_str();
+            let mark = match () {
+                _ if open == Some(id) => '•',
+                _ if waiting.contains(&id) => '!',
+                _ => '◦',
             };
             SidebarRow {
                 text: format!(" {mark} {}", session.name).into(),
@@ -751,7 +758,11 @@ impl App {
     }
 
     pub fn session_rows(&self) -> Vec<SidebarRow> {
-        session_rows(&self.sessions)
+        let open = self.tabs[self.active].session.as_deref();
+        let waiting: Vec<&str> = (self.mailbox.iter())
+            .filter_map(|entry| entry.opens.as_ref().map(|opens| opens.root.as_str()))
+            .collect();
+        session_rows(&self.sessions, open, &waiting)
     }
 
     pub fn wanted(&self) -> Wanted {
@@ -2037,10 +2048,12 @@ impl App {
         if let Some(index) = self.mailbox_sel {
             return self.show_item(index);
         }
-        match self.session_rows()[self.sessions_sel].action {
-            RowAction::NewSession => self.push_layer(LayerKind::Picker),
-            RowAction::OpenSession(_) => self.open_session(self.sessions_sel),
-            _ => {}
+        if let Some(RowAction::OpenSession(_)) = self
+            .session_rows()
+            .get(self.sessions_sel)
+            .map(|row| row.action)
+        {
+            self.open_session(self.sessions_sel);
         }
     }
 

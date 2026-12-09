@@ -11,7 +11,7 @@ const MENU: &str = "back one layer";
 /// The jump bar's status row.
 const JUMP: &str = "type to filter";
 /// The sessions list's first row, shown only while the list is.
-const LIST: &str = "+ New session";
+const LIST: &str = "TODAY";
 
 /// The focus bar off the message box and on the list's selected row, which is tinted across.
 fn wait_sessions_focused(s: &Shell) {
@@ -328,7 +328,7 @@ fn vim_editing_chords_and_esc_sequences() {
     s.send("hello there");
     s.wait_for_all(&["> hello there"]);
     s.send("\x17q");
-    s.wait_for_all(&["> hello q", "New session"]);
+    s.wait_for_all(&["> hello q", LIST]);
 
     s.send("\x1b:");
     s.wait_for_all(&["Jump to", JUMP]);
