@@ -525,6 +525,8 @@ impl<'a> WaitWake<'a> {
                 return;
             }
         }
+        // A failed re-arm must not leave the old document's stream armed.
+        self.stream = None;
         self.arm_remote(request_doc_id).await;
     }
 
@@ -1046,6 +1048,104 @@ mod tests {
             waiter_doc_id,
             "only the waiter's own document may wake it; a {BACKLOG}-request backlog re-ran its query"
         );
+
+        signed_home.store.node.shutdown().await.unwrap();
+    }
+
+    /// A replaced wait follows the replacement document to its terminal state.
+    #[tokio::test]
+    async fn a_remote_wait_follows_a_replaced_request_to_its_successor() {
+        use gents_protocol::output::TerminalOutput;
+        use gents_store::config_client::GraphqlEndpoint;
+
+        let signed_home = gents_documents::test_support::SignedHome::start(
+            "wait-remote-successor",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let original = crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+            .ids("req-wait-original", "sess-wait-successor")
+            .drive(crate::test_support::Stage::Submitted)
+            .await;
+        let original_doc_id = original.doc_id.clone();
+        let mut successor =
+            crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+                .ids("req-wait-successor", "sess-wait-successor")
+                .drive(crate::test_support::Stage::Executing)
+                .await;
+        let successor_doc_id = successor.doc_id.clone();
+        assert_ne!(original_doc_id, successor_doc_id);
+
+        let replacement = crate::request::lifecycle::queue::supersede_pending_mutation(
+            &original_doc_id,
+            signed_home.node_did(),
+            successor.lifecycle.request().request_id.as_str(),
+            &successor_doc_id,
+            crate::request::lifecycle::queue::REPLACED_REASON,
+        )
+        .expect("a pending request can be replaced");
+        let superseded = original
+            .agent_access
+            .write("test.wait.replaced", &replacement)
+            .await
+            .expect("the original request is replaced by its successor");
+        assert_eq!(
+            gents_store::graphql::mutation_documents(&superseded, "update_AgentRequest")
+                .expect("the supersede mutation reports no errors")
+                .expect("the supersede mutation returns its documents")
+                .len(),
+            1,
+            "the original request must actually be superseded"
+        );
+
+        assert_eq!(
+            successor
+                .lifecycle
+                .terminalize_owned(
+                    crate::request::lifecycle::RequestTerminalOutcome::Completed,
+                    TerminalOutput::NoMessage,
+                    None,
+                )
+                .await
+                .unwrap(),
+            crate::request::lifecycle::TerminalizeResult::Won,
+        );
+
+        let remote_access = ConfigAccess::Graphql(
+            GraphqlEndpoint::as_principal(
+                signed_home.store.graphql_endpoint(),
+                signed_home.user.did(),
+            )
+            .with_client_signing_capability(signed_home.user.client_signing_capability().unwrap())
+            .unwrap()
+            .with_client_signed_agent_creates(),
+        );
+        let waited = tokio::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            wait(
+                &remote_access,
+                RequestWaitInput {
+                    request: RequestRef {
+                        node_did: signed_home.node_did().to_owned(),
+                        request_id: "req-wait-original".to_owned(),
+                        requester_did: Some(signed_home.user.did().to_owned()),
+                    },
+                    timeout_secs: gents_store::test_support::STALL_CEILING.as_secs(),
+                    poll_secs: 1,
+                },
+                || async { Ok(false) },
+            ),
+        )
+        .await
+        .expect("the wait must settle through the successor")
+        .expect("the successor reaches a terminal state");
+        assert_eq!(
+            waited.0.doc_id.as_deref(),
+            Some(successor_doc_id.as_str()),
+            "the wait must end on the successor document, not the replaced one"
+        );
+        assert_eq!(waited.1, CanonicalRequestOutput::TerminalNoMessage);
 
         signed_home.store.node.shutdown().await.unwrap();
     }
