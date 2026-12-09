@@ -681,7 +681,6 @@ mod tests {
         }
     }
 
-    /// With the one focus bar while it has the keys.
     #[test]
     fn the_line_sits_where_each_pane_keeps_it() {
         for (keys, at, bar) in [

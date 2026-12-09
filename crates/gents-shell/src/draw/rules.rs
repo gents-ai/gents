@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::layout::{layout, Screen};
 use crate::sample::{MenuId, Tone};
-use crate::testing::{buffer, press, type_text, with_right_pane, with_sample_session};
+use crate::testing::{buffer, press, rows, type_text, with_right_pane, with_sample_session};
 
 const SIZES: [(u16, u16); 4] = [(132, 36), (80, 24), (60, 16), (40, 16)];
 
@@ -45,7 +45,6 @@ pub(super) const MENUS: [MenuId; 27] = {
     ]
 };
 
-/// Each screen a person can reach, named, at `size`.
 fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     use MenuId::*;
     // Exhaustive, so a new menu stops compiling until it joins `MENUS`.
@@ -104,7 +103,6 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     screens
 }
 
-/// The vertical runs of brand focus bars.
 fn focus_bars(buf: &Buffer) -> usize {
     let area = buf.area;
     let bar = |x, y| buf[(x, y)].symbol() == FOCUS_BAR && buf[(x, y)].fg == theme::BRAND;
@@ -185,20 +183,22 @@ fn blocks_start_on_column_28_beside_the_sessions_list() {
     }
 }
 
-/// The General and Themes menus show the theme setting, so they alone may change with it.
+/// The General and Themes menus show the theme setting: only the rows whose text names it may
+/// change with it.
 #[test]
 fn drawing_does_not_read_the_theme() {
     for (name, mut app) in screens((132, 36)) {
         let top = app.layers.last().map(|top| top.kind);
-        if matches!(top, Some(LayerKind::Menu(MenuId::General | MenuId::Themes))) {
-            continue;
-        }
+        let setting = matches!(top, Some(LayerKind::Menu(MenuId::General | MenuId::Themes)));
         app.theme = Theme::Dark;
         let dark = buffer(&app);
         app.theme = Theme::Light;
         let light = buffer(&app);
-        let mut cells = dark.content().iter().zip(light.content());
-        let differs = cells.position(|(dark, light)| dark != light);
-        assert_eq!(differs.map(|at| dark.pos_of(at)), None, "{name}");
+        let (dark_rows, light_rows) = (rows(&dark), rows(&light));
+        let names_it = |y: u16| setting && dark_rows[usize::from(y)] != light_rows[usize::from(y)];
+        let differs = (0..dark.content().len())
+            .map(|at| dark.pos_of(at))
+            .find(|&(x, y)| dark[(x, y)] != light[(x, y)] && !names_it(y));
+        assert_eq!(differs, None, "{name}");
     }
 }
