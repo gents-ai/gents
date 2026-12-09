@@ -137,6 +137,7 @@ mod tests {
     use super::*;
     use crate::local::document_acp::embedded_vera;
     use crate::local::document_acp::pairing::tests::{Paired, POLICY};
+    use crate::local::document_acp::sealed_bulletin::{BulletinSetup, SealedBulletinKeys};
     use crate::test_support::found_on_node;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -191,6 +192,14 @@ mod tests {
             Err(DocumentAcpError::NotBackup)
         ));
 
+        BulletinSetup::EnrollSigningKey
+            .apply(
+                &paired.backup,
+                &paired.backup_home.data,
+                paired.backup_home.identity.as_ref(),
+                Some(&paired.owner),
+            )
+            .await?;
         drop(backup);
         let paired = paired.restart(true).await?;
         let successor = paired.backup.vera_acp().expect("successor ACP");
@@ -227,6 +236,70 @@ mod tests {
             assert_eq!(installed.change, approved_term);
         }
 
+        verify_encrypted_publication(&paired).await?;
         paired.stop().await
+    }
+
+    async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Result<()> {
+        let publisher = SealedBulletinKeys::for_home(
+            &paired.backup,
+            &paired.backup_home.data,
+            &paired.backup_home.key,
+        )?;
+        let reader = SealedBulletinKeys::for_home(
+            &paired.active,
+            &paired.active_home.data,
+            &paired.active_home.key,
+        )?;
+        let device: [u8; 32] = hex::decode(paired.key_of(&paired.active_home)?)?
+            .try_into()
+            .expect("32-byte transport public key");
+        let namespace = "recovered-bulletin";
+        let version = std::num::NonZeroU64::MIN;
+        let plaintext = b"bulletin payload after recovery";
+        publisher.register_namespace(namespace).await?;
+        publisher.enable_namespace(namespace).await?;
+        let possession = found_on_node(
+            &paired.active,
+            "the former holder can stage a reader for the new namespace",
+            async || {
+                reader
+                    .stage_home_reader(
+                        &paired.active_home.data,
+                        &paired.active_home.key,
+                        namespace,
+                        version,
+                    )
+                    .await
+                    .ok()
+            },
+        )
+        .await;
+        let fence = publisher
+            .set_reader_with_fence(namespace, device, Some(&possession))
+            .await?;
+        let post = publisher
+            .prepare_post_after(namespace, &[device], plaintext, &fence)
+            .await?;
+        assert!(!post
+            .encode()?
+            .windows(plaintext.len())
+            .any(|chunk| chunk == plaintext));
+        let published = publisher.publish_with_revision(&post).await?;
+        assert_eq!(publisher.publish_post(&post).await?, published.id);
+        let opened = found_on_node(
+            &paired.active,
+            "the former holder opens the certified post",
+            async || {
+                reader
+                    .open_post_after(namespace, &published.id, &device, version, &published.fence)
+                    .await
+                    .ok()
+                    .flatten()
+            },
+        )
+        .await;
+        assert_eq!(opened, plaintext);
+        Ok(())
     }
 }
