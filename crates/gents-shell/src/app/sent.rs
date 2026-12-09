@@ -216,7 +216,8 @@ impl App {
     }
 
     /// The runtime ended `request` before claiming it: its send is released and its own line
-    /// shows how it ended, as Lean `ownLine` says, with nothing to act on.
+    /// shows how it ended, as Lean `ownLine` says, with nothing to act on, and is an own line
+    /// no more (Lean `endOwn`).
     pub(super) fn ended(&mut self, session: &str, request: &str, ending: Ending) {
         let at = self.sent.iter().position(|sent| sent.request == request);
         let sent = at.map(|at| self.sent.remove(at));
@@ -230,12 +231,10 @@ impl App {
         };
         match own_line(status, false, Some(ending)) {
             Some(Drawn::Ended(ending)) => {
-                let mark = format!("not sent   {}", ending.name());
                 let shown = &mut tab.lines[at];
-                if !shown.text.ends_with(&mark) {
-                    let text = sent.map_or_else(|| shown.text.clone(), |sent| sent.text);
-                    shown.text = format!("{text}\n{mark}");
-                }
+                let text = sent.map_or_else(|| shown.text.clone(), |sent| sent.text);
+                shown.text = format!("{text}\nnot sent   {}", ending.name());
+                shown.item = None;
             }
             _ => {
                 tab.lines.drain(at..(at + 2).min(tab.lines.len()));

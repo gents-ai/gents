@@ -1,7 +1,7 @@
 ---- MODULE ShellOptimisticLine ----
 \* lean: none
 \* crates: gents-shell, gents-cli
-\* models: ClientOptimisticSend.onReply, ClientOptimisticSend.onObserve, ClientOptimisticSend.ownLine, ClientOptimisticSend.working, ClientOptimisticSend.land, ClientOptimisticSend.reopen
+\* models: ClientOptimisticSend.onReply, ClientOptimisticSend.onObserve, ClientOptimisticSend.ownLine, ClientOptimisticSend.working, ClientOptimisticSend.land, ClientOptimisticSend.reopen, ClientOptimisticSend.endOwn
 (***************************************************************************)
 (* The terminal shell's own line for a message it sends, from the key to  *)
 (* the session's row that takes its place.                                *)
@@ -22,7 +22,8 @@
 (*    published row lands by identity (`land`), and `Opened` replaces the  *)
 (*    lines (`reopen`); a failed message whose row it sees is confirmed    *)
 (*    (`observe`). `Ended` marks the line of a request ended unclaimed     *)
-(*    (Lean `ownLine`), which no reply or Retry changes again.             *)
+(*    (Lean `ownLine`) and makes it no own line (`endOwn`): no reply or    *)
+(*    Retry changes it, later lines land after it, a reopen drops it.      *)
 (*  - Source (`gents-cli`): takes one intent at a time, starting a new     *)
 (*    session told as `Started` for an intent with none. The runtime's     *)
 (*    create is idempotent on the identity: it commits and replies, or     *)
@@ -120,6 +121,8 @@ Sessions(e) == IF e.session = 0 THEN sessions + 1 ELSE sessions
 
 Own(id) == [kind |-> "own", id |-> id]
 Row(id) == [kind |-> "row", id |-> id]
+\* Lean `endOwn`: no longer an own line, so later lines land after it and a reopen drops it.
+Ended(id) == [kind |-> "ended", id |-> id]
 
 \* The line takes the place of `shown`: the same identity, or with `MatchText`
 \* any own line, every text being equal.
@@ -326,7 +329,11 @@ Apply ==
                                 IF MarkEnded /\ @ # "discarded" THEN "ended" ELSE @]
                IN /\ status' = marked
                   /\ following' = (following /\ Working(turn, marked))
-                  /\ UNCHANGED <<lines, bound, starting, turn>>
+                  /\ lines' = IF MarkEnded
+                               THEN [i \in 1..Len(lines) |->
+                                       IF lines[i] = Own(u.id) THEN Ended(u.id) ELSE lines[i]]
+                               ELSE lines
+                  /\ UNCHANGED <<bound, starting, turn>>
           [] u.kind = "opened" ->
                /\ status' = [m \in Msgs |->
                                IF \E id \in Range(u.rows) : id[1] = m
@@ -402,7 +409,7 @@ TypeOK ==
   /\ switched \in 0..Switches
   /\ bound \in Nat /\ sessions \in Nat
   /\ starting \in BOOLEAN /\ following \in BOOLEAN
-  /\ \A i \in 1..Len(lines) : lines[i].kind \in {"own", "row"}
+  /\ \A i \in 1..Len(lines) : lines[i].kind \in {"own", "row", "ended"}
 
 LinesOf(m) == {i \in 1..Len(lines) : lines[i].id[1] = m}
 
@@ -422,7 +429,7 @@ OwnLinesAreHeld ==
   \A i \in 1..Len(lines) :
     LET m == lines[i].id[1] IN
     lines[i].kind = "own" =>
-      /\ status[m] \in {"pending", "confirmed", "failed", "ended"}
+      /\ status[m] \in {"pending", "confirmed", "failed"}
       /\ status[m] \in {"pending", "failed"} => m \in records
 
 \* The tab never starts a second session: every send of its messages goes to one.
@@ -435,13 +442,13 @@ WorkingIsJustified == following => Working(turn, status)
 \* The running turn of a message the tab sent shows the agent working, whenever its reply came.
 RunningTurnIsWorking == turn # NoTurn => following
 
-\* A line whose request ended unclaimed never looks sent for longer than the end takes to reach
-\* the tab: the source still reads it, the end is on its way, or the line shows it.
+\* A line whose request ended unclaimed stays an own line that looks sent only while the end is
+\* yet to reach the tab: the source still reads it or the end is on its way. Then it shows the
+\* end until a reopen drops it.
 EndIsShown ==
   \A i \in 1..Len(lines) :
     LET id == lines[i].id IN
     lines[i].kind = "own" /\ id \in ended =>
-      \/ status[id[1]] \in {"ended", "discarded"}
       \/ id \in unended
       \/ [kind |-> "ended", id |-> id] \in Range(updates)
 ====

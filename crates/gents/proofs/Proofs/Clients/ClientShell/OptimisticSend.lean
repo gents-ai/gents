@@ -755,7 +755,8 @@ request it ended before claiming never publishes its message, and a resend under
 returns the ended request (`send_client_request`), which never runs. That line shows the
 message not sent with how it ended and offers neither Retry nor Discard
 (`ended_line_is_never_sent`), as the desktop draws the request's own input not sent with its
-state; a replaced one draws nothing, as the desktop hides it. -/
+state, and stops being an own line (`endOwn`); a replaced one draws nothing, as the desktop
+hides it. -/
 def ownLine (status : Status) (published : Bool) (ended : Option Ending) : Option Drawn :=
   match published, status, ended with
   | true, _, _ => none
@@ -879,6 +880,28 @@ def land (lines : List Line) (line : Line) : List Line :=
       fun shown => if shown.key = landsOn lines line then line else shown
   else
     lines.take (waitingFrom lines) ++ line :: lines.drop (waitingFrom lines)
+
+/-- `Ended` (`App::ended`): the own line for request `id` stops being an own line and becomes a
+line under `item`, an item no session line uses (the shell's line has no item), keeping its
+place and its text, which now shows how the request ended.
+
+Decision (review, the terminal shell): the ended line offers nothing and never moves. Lines that
+land later go after it, since only own lines stay last (`land`), and a read of the session
+again drops it like any line the session does not hold (`reopen`). -/
+def endOwn (lines : List Line) (id item : Nat) : List Line :=
+  lines.map fun shown =>
+    match shown with
+    | .own own text => if own = id then .told item none text else shown
+    | _ => shown
+
+theorem endOwn_leaves_no_own_line (lines : List Line) (id item : Nat) :
+    ∀ shown ∈ endOwn lines id item, shown.key ≠ .inl id := by
+  intro shown mem
+  unfold endOwn at mem
+  obtain ⟨before, _, rfl⟩ := List.mem_map.mp mem
+  cases before with
+  | own own text => by_cases same : own = id <;> simp [same, Line.key]
+  | told => simp [Line.key]
 
 /-- The client reads the session again (`Opened`, `Tab::reopen`): its rows replace the
 transcript, and each own line the rows do not hold stays after them, in order, so a sent line

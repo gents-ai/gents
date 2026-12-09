@@ -2914,10 +2914,11 @@ fn ended_unclaimed(request: &str, ending: Ending) -> Update {
     }
 }
 
-/// The tab's own line for `request`, marked as its request ended.
+/// What was the tab's own line for `request`, marked as its request ended.
 fn ended_line(text: &str, request: &str, mark: &str) -> ChatLine {
     ChatLine {
         text: format!("{text}\n{mark}"),
+        item: None,
         ..own(text, request)
     }
 }
@@ -2950,6 +2951,24 @@ fn an_unsent_line_whose_request_ended_offers_no_retry() {
         sent(&intents).is_empty(),
         "a resend returns the ended request"
     );
+}
+
+#[test]
+fn an_ended_line_keeps_its_place_and_a_reopen_drops_it() {
+    let (mut app, _intents, request) = sent_hi();
+    app.apply(ended_unclaimed(&request, Ending::Failed));
+    let later = said("later", Tone::You, "m2");
+    app.apply(Update::Item {
+        session: "s1".to_string(),
+        line: later.clone(),
+    });
+    let ended = ended_line("hi", &request, "not sent   failed");
+    assert_eq!(app.tabs[0].lines, [ended, blank(), later.clone(), blank()]);
+    app.apply(Update::Opened {
+        session: "s1".to_string(),
+        lines: vec![later.clone()],
+    });
+    assert_eq!(app.tabs[0].lines, [later]);
 }
 
 #[test]
