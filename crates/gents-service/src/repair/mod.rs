@@ -4,7 +4,7 @@ use gents_protocol::operations::install_repair::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
@@ -14,6 +14,7 @@ use gents_store::local::storage_backend::incompatible_store_kind;
 use nuclei::time::Instant;
 
 use crate::home_state::{default_home, read_runtime_state};
+use crate::keychain_wait;
 use crate::native_service::{
     NativeServiceConfig, NativeServiceManager, NativeServicePlatform, ServiceExit, ServiceHolder,
     ServiceRefusal,
@@ -855,6 +856,18 @@ async fn wait_for_node(
         }
         let now = Instant::now();
         if now >= deadline {
+            // A record can lag the Keychain by one retry, so it is read only after
+            // the node has had the whole wait to answer.
+            let now_unix = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs());
+            if let Some(blocker) = keychain_wait::current_blocker(
+                &keychain_wait::wait_file(&config.user_home),
+                now_unix,
+                keychain_wait::process_exists,
+            ) {
+                return Ok(RepairOutcome::Blocked(blocker));
+            }
             return Ok(RepairOutcome::Blocked(Blocker::NoAnswer {
                 seconds: ENDPOINT_WAIT.as_secs(),
                 last_error: last_error(config).await,
