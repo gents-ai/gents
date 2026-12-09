@@ -144,6 +144,7 @@ mod tests {
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
     ) -> anyhow::Result<()> {
         let paired = Paired::start_with_bulletin(true).await?;
+        assert_no_legacy_validator_secrets(&paired.backup_home.data);
         let account = paired.account()?;
         let backup = HomeDesk::open(&paired.backup_home.data, &paired.backup_home.key)?
             .expect("paired backup has a home desk");
@@ -202,6 +203,7 @@ mod tests {
             .await?;
         drop(backup);
         let paired = paired.restart(true).await?;
+        assert_no_legacy_validator_secrets(&paired.backup_home.data);
         let successor = paired.backup.vera_acp().expect("successor ACP");
         let actor = successor.self_did().expect("successor actor");
         let policy = successor
@@ -238,6 +240,17 @@ mod tests {
 
         verify_encrypted_publication(&paired).await?;
         paired.stop().await
+    }
+
+    fn assert_no_legacy_validator_secrets(data: &std::path::Path) {
+        let runtime = crate::local::document_acp::node_dir(data);
+        for name in ["validator.key", "secrets.json"] {
+            let error = runtime
+                .join(name)
+                .symlink_metadata()
+                .expect_err("replacement has no historical validator secret");
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        }
     }
 
     async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Result<()> {
