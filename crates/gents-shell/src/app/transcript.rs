@@ -473,6 +473,22 @@ pub fn clip(text: &str, room: usize) -> String {
     kept
 }
 
+/// `path` within `room` columns, cut in the middle: its first segment, `…`, and as many of its
+/// last segments as fit; else `…/` and its last segment; else cut at the end.
+pub fn shorten_path(path: &str, room: usize) -> String {
+    let segments: Vec<&str> = path.split('/').collect();
+    let (first, count) = (segments[0], segments.len());
+    let middle = (1..count.saturating_sub(1))
+        .rev()
+        .map(|kept| format!("{first}/…/{}", segments[count - kept..].join("/")));
+    let last = (count > 1).then(|| format!("…/{}", segments[count - 1]));
+    std::iter::once(path.to_string())
+        .chain(middle)
+        .chain(last)
+        .find(|shown| Span::raw(shown.as_str()).width() <= room)
+        .unwrap_or_else(|| clip(path, room))
+}
+
 /// Breaks at the last space that fits, dropping the spaces there, and inside a word only when the row holds no
 /// space past its indent. Breaks fall between grapheme clusters, the units `Buffer` draws.
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
@@ -544,5 +560,20 @@ pub fn elapsed(spent: Duration) -> String {
         (0, 0, s) => format!("{s}s"),
         (0, m, s) => format!("{m}m {s}s"),
         (h, m, _) => format!("{h}h {m}m"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten_path;
+
+    #[test]
+    fn paths_shorten_in_the_middle() {
+        let path = "crates/gents-cli/src/cli/args.rs";
+        assert_eq!(shorten_path(path, 40), path);
+        assert_eq!(shorten_path(path, 22), "crates/…/cli/args.rs");
+        assert_eq!(shorten_path(path, 12), "…/args.rs");
+        assert_eq!(shorten_path("docs/設計/メモ/args.rs", 16), "docs/…/args.rs");
+        assert_eq!(shorten_path("args.rs", 4), "arg…");
     }
 }

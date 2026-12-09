@@ -8,7 +8,7 @@ use super::transcript::clip;
 use super::work::item;
 use super::{scrolled, stepped, App, By, Pane};
 use crate::draw::sessions::mailbox_lines;
-use crate::layout::{left_boxes, sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
+use crate::layout::{inside, left_boxes, sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
 use crate::sample::{note, RowAction, SidebarRow, Tone, View};
 use crate::source::{Answer, MailboxEntry};
 
@@ -20,10 +20,11 @@ fn position(entries: &[MailboxEntry], item: Option<&String>) -> Option<usize> {
 }
 
 impl App {
-    /// The left pane's Sessions box and the Mailbox box under it, a row for each line its rows
-    /// wrap to inside its borders.
+    /// The rows of the sessions list and of the mailbox under it, a row for each line the
+    /// mailbox's rows wrap to inside the list's padding.
     pub fn left_boxes(&self, pane: Rect) -> (Rect, Rect) {
-        let lines = mailbox_lines(&self.mailbox_rows(), pane.width.saturating_sub(2));
+        let pane = inside(pane);
+        let lines = mailbox_lines(&self.mailbox_rows(), pane.width);
         left_boxes(pane, lines.len())
     }
 
@@ -358,16 +359,16 @@ mod tests {
         assert_eq!(find(&s, "! a question").map(|(row, _)| row), Some(30));
         assert_eq!(
             find(&s, "today"),
-            Some((30, 22)),
+            Some((30, 19)),
             "the day stays whole at the right edge"
         );
         assert!(!s[30].contains("past the pane"));
-        assert_eq!(find(&s, "· i2 title").map(|(row, _)| row), Some(33));
-        assert_eq!(find(&s, "yesterday"), Some((33, 18)));
+        assert_eq!(find(&s, "· i2 title").map(|(row, _)| row), Some(34));
+        assert_eq!(find(&s, "yesterday"), Some((34, 15)));
 
         let s = screen(&with_mailbox(Vim, (132, 36), Vec::new()).0);
-        assert_eq!(find(&s, " Mailbox "), Some((32, 2)));
-        assert_eq!(find(&s, "nothing waiting").map(|(row, _)| row), Some(33));
+        assert_eq!(find(&s, " Mailbox "), Some((33, 2)));
+        assert_eq!(find(&s, "nothing waiting").map(|(row, _)| row), Some(34));
     }
 
     #[test]
@@ -438,7 +439,7 @@ mod tests {
         press(&mut app, &"j ".repeat(19));
         assert_eq!(app.mailbox_sel, Some(19));
         let s = screen(&app);
-        assert_eq!(find(&s, "! i20 title").map(|(row, _)| row), Some(33));
+        assert_eq!(find(&s, "! i20 title").map(|(row, _)| row), Some(34));
         assert_eq!(find(&s, "! i1 title"), None);
     }
 
@@ -448,7 +449,7 @@ mod tests {
         let (mut app, _) = with_mailbox(Vim, (132, 20), many);
         app.sessions_sel = session_row("pack review notes");
         let s = screen(&app);
-        assert_eq!(find(&s, "pack review notes").map(|(row, _)| row), Some(10));
+        assert_eq!(find(&s, "pack review notes").map(|(row, _)| row), Some(11));
         assert_eq!(find(&s, "+ New session"), None);
         click_text(&mut app, "pack review notes");
         assert_eq!(
@@ -1117,7 +1118,7 @@ mod tests {
     fn a_layer_answers_with_the_keys_its_row_draws() {
         for (set, down) in [(Regular, "down"), (Vim, "j"), (Emacs, "ctrl-n")] {
             let (mut app, intended) =
-                with_mailbox(set, (104, 30), vec![entry("a1", "finished"), asking("q1")]);
+                with_mailbox(set, (110, 30), vec![entry("a1", "finished"), asking("q1")]);
             app.focus_mailbox();
             press(&mut app, "enter");
             assert_eq!(

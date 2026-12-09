@@ -188,8 +188,8 @@ mod tests {
     #[test]
     fn the_status_bar_shows_the_connection() {
         for (width, height) in [(132, 36), (60, 16)] {
-            let last = height - 1;
-            let at = |text: &str| Some((last, width - text.len() as u16 - 1));
+            let last = height - 2;
+            let at = |text: &str| Some((last, width - text.len() as u16 - 3));
             assert_eq!(
                 find(&screen(&App::new(Vim, width, height)), "sample data"),
                 at("sample data")
@@ -226,7 +226,7 @@ mod tests {
         let s = screen(&ready(132, 36));
         assert_eq!(
             find(&s, text),
-            Some((35, 132 - text.chars().count() as u16 - 1))
+            Some((34, 132 - text.chars().count() as u16 - 3))
         );
         let s = screen(&ready(79, 24));
         assert!(find(&s, "runtime ready").is_some());
@@ -260,7 +260,7 @@ mod tests {
         let text = "studio · runtime ready · main";
         assert_eq!(
             find(&screen(&app), text),
-            Some((35, 132 - text.chars().count() as u16 - 1))
+            Some((34, 132 - text.chars().count() as u16 - 3))
         );
         app.apply(Update::Connection(Connection::Lost("gone".to_string())));
         assert!(find(&screen(&app), "studio · runtime lost").is_some());
@@ -268,7 +268,7 @@ mod tests {
         let (mut narrow, _receiver) = on_studio(80, 24);
         narrow.node.as_mut().unwrap().name = "界".repeat(81);
         narrow.apply(Update::Connection(Connection::Ready));
-        let last = &screen(&narrow)[23];
+        let last = &screen(&narrow)[22];
         assert!(last.contains("… · runtime ready"), "{last}");
         assert!(last.contains(narrow.chip()), "{last}");
 

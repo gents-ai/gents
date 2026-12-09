@@ -456,7 +456,7 @@ mod tests {
             assert!(find(&s, shown).is_some(), "{shown}");
         }
         assert_eq!(find(&s, "enter jump"), None);
-        assert!(s[35].contains("MENU"));
+        assert!(s[34].contains("MENU"));
     }
 
     #[test]
@@ -630,8 +630,8 @@ mod tests {
                 assert!(find(&s, "○ cli ux redesign").is_some(), "{set:?} {width}");
                 assert!(find(&s, " Switch session ").is_some(), "{set:?} {width}");
                 assert_eq!(find(&s, "Jump to"), None, "{set:?} {width}");
-                let status = &s[usize::from(height - 1)];
-                assert!(status.starts_with(" SESSIONS "), "{set:?} {width}");
+                let status = &s[usize::from(height - 2)];
+                assert!(status.contains(" SESSIONS "), "{set:?} {width}");
                 if width == 132 {
                     assert!(status.contains("type to filter sessions"), "{set:?}");
                 }

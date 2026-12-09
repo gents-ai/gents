@@ -15,7 +15,7 @@ use crate::filter::subsequence;
 use crate::jump::{self, Group, Target};
 use crate::keys::{Action, Dir, KeyCtx, KeySet};
 pub use crate::layout::LayerKind;
-use crate::layout::{keys_rows_area, layer_rect, sessions_can_dock, sidebar_can_dock};
+use crate::layout::{inside, keys_rows_area, layer_rect, sessions_can_dock, sidebar_can_dock};
 use crate::sample::{empty, menu, note, MenuId, RowAction, SidebarRow, Tone};
 use crate::source::{Agent, Connection, FormRef, Intent, MenuAct, MenuRow, NodeAct, NodeRef};
 
@@ -263,7 +263,7 @@ impl App {
         self.layers.retain(|layer| layer.kind != ask);
         self.push_layer(ask);
         let inner = self.top_layer_rect();
-        let inner = inner.map_or(usize::MAX, |rect| usize::from(rect.width.saturating_sub(2)));
+        let inner = inner.map_or(usize::MAX, |rect| usize::from(inside(rect).width));
         let rows = rows.into_iter().flat_map(|row| {
             let indent = row.text.len() - row.text.trim_start().len();
             let lines = wrap(&row.text[indent..], inner.saturating_sub(indent));
@@ -347,17 +347,16 @@ impl App {
     }
 
     pub fn top_layer_rect(&self) -> Option<Rect> {
-        let area = self.panes()?.above_status();
+        let area = self.panes()?.above_status(self.size.0);
         let top = self.layers.last()?;
         let depth = (self.layers.len() - 1) as u16;
         let widest = self.layer_widest(top);
         Some(layer_rect(top.kind, area, depth, true, widest))
     }
 
-    /// The widest row, in cells, that `layer` lists, a key row with the two cells
-    /// `keys_rows_area` indents it by: every agent for the picker, every item for the jump bar
-    /// and every model for setup, so their boxes keep their size while the filter narrows the
-    /// list.
+    /// The widest row, in cells, that `layer` lists: every agent for the picker, every item for
+    /// the jump bar and every model for setup, so their boxes keep their size while the filter
+    /// narrows the list.
     pub(crate) fn layer_widest(&self, layer: &Layer) -> u16 {
         let cells = |text: &str| Span::raw(text).width();
         let widest = |rows: Vec<SidebarRow>| rows.iter().map(|row| cells(&row.text)).max();
@@ -378,7 +377,7 @@ impl App {
             }
             LayerKind::Keys => {
                 let rows = key_texts(self.keymap.set());
-                rows.iter().map(|row| cells(row) + 2).max()
+                rows.iter().map(|row| cells(row)).max()
             }
             LayerKind::Setup => self
                 .setup
@@ -892,7 +891,7 @@ mod tests {
         assert_eq!(drain(&intended), [], "More reads nothing");
         let rect = app.top_layer_rect().expect("More");
         let s = screen(&app);
-        assert!(s[usize::from(rect.y)].contains(" Code review "));
+        assert!(s[usize::from(rect.y + 1)].contains(" Code review "));
         assert!(find(&s, " Duplicate").is_some());
         assert!(find(&s, " enter choose · esc back").is_some());
 
@@ -1133,8 +1132,8 @@ mod tests {
         assert_eq!(top(&app), LayerKind::Sessions);
         assert!(app.wanted().sessions);
         let s = screen(&app);
-        assert!(find(&s, "Sessions").is_some());
-        assert_eq!(find(&s, "MENU"), Some((23, 1)));
+        assert!(find(&s, "+ New session").is_some());
+        assert_eq!(find(&s, "MENU"), Some((22, 3)));
         press(&mut app, "esc");
         assert!(app.layers.is_empty());
 
@@ -1183,7 +1182,7 @@ mod tests {
         assert!(app.layers.is_empty());
         assert_eq!(app.focus, Pane::Agent);
 
-        let mut app = with_right_pane(App::new(Vim, 104, 30));
+        let mut app = with_right_pane(App::new(Vim, 110, 30));
         press(&mut app, "esc ctrl-w [");
         press(&mut app, "ctrl-w h");
         assert!(app.layers.is_empty());
@@ -1195,7 +1194,7 @@ mod tests {
         press(&mut app, "esc ctrl-w [");
         app.handle(Event::Resize(132, 36));
         assert!(app.layers.is_empty());
-        assert_eq!(find(&screen(&app), "Sessions"), Some((0, 3)));
+        assert_eq!(find(&screen(&app), "+ New session"), Some((1, 3)));
 
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc ctrl-w [");
@@ -1204,7 +1203,7 @@ mod tests {
         assert_eq!(top(&app), LayerKind::Sessions);
         app.handle(Event::Resize(132, 36));
         assert!(app.layers.is_empty());
-        assert_eq!(find(&screen(&app), "Sessions"), None);
+        assert_eq!(find(&screen(&app), "+ New session"), None);
 
         let mut app = App::new(Vim, 70, 24);
         press(&mut app, "esc ctrl-w [");
@@ -1392,7 +1391,7 @@ mod tests {
             let mut app = App::new(Vim, 60, 16);
             app.push_layer(LayerKind::Menu(id));
             let s = screen(&app);
-            let above_status = &s[..s.len() - 1];
+            let above_status = &s[..s.len() - 2];
             assert!(find(&s, id.name()).is_some(), "{id:?}");
             assert!(find(&s, text).is_some(), "{id:?}");
             assert!(find(above_status, footer).is_some(), "{id:?}");
@@ -1418,29 +1417,30 @@ mod tests {
         app.push_layer(ACCOUNTS);
         let buf = buffer(&app);
         let s = screen(&app);
-        let (row, column) = find(&s, "cli ux redesign").expect("sessions row");
+        let (row, column) = find(&s, "flaky recovery test").expect("sessions row");
         assert_eq!(buf[(column, row)].fg, theme::FAINT);
-        assert_eq!(buf[(column, row)].bg, theme::BG);
+        assert_eq!(buf[(column, row)].bg, theme::PANEL);
         let (row, column) = find(&s, "Accounts").expect("layer title");
         assert_ne!(buf[(column, row)].fg, theme::FAINT);
         assert!(find(&s, "sample data").is_some());
-        assert_eq!(find(&s, "MENU"), Some((35, 1)));
+        assert_eq!(find(&s, "MENU"), Some((34, 29)));
         let (row, column) = find(&s, "sample data").expect("status");
         assert_eq!(buf[(column, row)].fg, theme::BRAND);
     }
 
     #[test]
-    fn only_the_top_layer_has_a_focused_border() {
+    fn only_the_top_layer_has_a_focus_bar() {
         let mut app = App::new(Vim, 132, 36);
         app.push_layer(ACCOUNTS);
         app.push_layer(TOOLS);
         let buf = buffer(&app);
         let s = screen(&app);
         let (row, column) = find(&s, "Tools").expect("top title");
-        assert_eq!(buf[(column, row)].bg, theme::BRAND);
+        assert_eq!(buf[(column - 2, row)].symbol(), crate::draw::FOCUS_BAR);
+        assert_eq!(buf[(column - 2, row)].fg, theme::BRAND);
         let (row, column) = find(&s, "Accounts").expect("lower title");
-        assert_eq!(buf[(column, row)].fg, theme::SUBTLE);
-        assert_ne!(buf[(column, row)].bg, theme::BRAND);
+        assert_eq!(buf[(column - 2, row)].symbol(), " ");
+        assert_eq!(buf[(column - 2, row)].bg, theme::FIELD);
     }
 
     #[test]
@@ -1467,9 +1467,9 @@ mod tests {
     #[test]
     fn a_filter_layer_draws_its_cursor_at_the_display_column() {
         for (depth, kind, x, y) in [
-            (0, LayerKind::Jump, 34, 6),
-            (1, LayerKind::Jump, 38, 8),
-            (0, LayerKind::Picker, 36, 8),
+            (0, LayerKind::Jump, 34, 8),
+            (1, LayerKind::Jump, 38, 10),
+            (0, LayerKind::Picker, 37, 10),
         ] {
             let mut app = App::new(Emacs, 132, 36);
             if depth == 1 {
@@ -1507,7 +1507,7 @@ mod tests {
         terminal
             .draw(|frame| crate::draw::draw(&app, frame))
             .unwrap();
-        terminal.backend_mut().assert_cursor_position((100, 6));
+        terminal.backend_mut().assert_cursor_position((100, 8));
     }
 
     #[test]
@@ -1560,8 +1560,8 @@ mod tests {
             let mut app = App::new(set, 132, 36);
             app.push_layer(kind);
             let s = screen(&app);
-            assert_eq!(find(&s, chip), Some((35, 1)), "{kind:?}");
-            assert_eq!(find(&s, hint).map(|(row, _)| row), Some(35), "{kind:?}");
+            assert_eq!(find(&s, chip), Some((34, 29)), "{kind:?}");
+            assert_eq!(find(&s, hint).map(|(row, _)| row), Some(34), "{kind:?}");
         }
     }
 
@@ -1604,7 +1604,7 @@ mod tests {
         assert!(find(&s, "Engineer     default").is_some());
         assert!(find(&s, "Triage       signed out").is_some());
         assert!(find(&s, "enter open · esc back").is_some());
-        assert_eq!(find(&s, " > "), Some((8, 33)));
+        assert_eq!(find(&s, " > "), Some((10, 34)));
 
         type_text(&mut app, "rev");
         let s = screen(&app);
@@ -1673,7 +1673,7 @@ mod tests {
                 assert_eq!(find(&s, others), None, "{set:?} shows {other:?}'s keys");
             }
             assert!(find(&s, "Sample bindings to react to. Switch sets").is_some());
-            assert_eq!(find(&s, "HELP"), Some((35, 1)));
+            assert_eq!(find(&s, "HELP"), Some((34, 29)));
             assert!(find(&s, "clears, then stops the turn").is_some());
         }
 
@@ -1691,7 +1691,7 @@ mod tests {
         assert!(find(&s, "Quit").is_some());
         assert!(find(&s, "clears, then stops the turn").is_some());
         assert_eq!(find(&s, "ctrl-w h/j/k/l"), None);
-        press(&mut app, "k");
+        press(&mut app, "k k");
         assert!(find(&screen(&app), "Open or close the last run").is_some());
 
         let mut app = App::new(Emacs, 60, 16);
@@ -1724,7 +1724,7 @@ mod tests {
             (Emacs, "ctrl-x ?", "ctrl-n"),
         ];
         for (set, open, down) in sets {
-            let height = sample::key_rows(set).len() as u16 + 7;
+            let height = sample::key_rows(set).len() as u16 + 8;
             let mut app = App::new(set, KEYS_FULL_W, height);
             press(&mut app, open);
             let last = "clears, then stops the turn";
@@ -1847,7 +1847,7 @@ mod tests {
     fn sessions_layer_opens_a_session() {
         let mut app = App::new(Vim, 70, 24);
         press(&mut app, "esc ctrl-w [");
-        assert!(find(&screen(&app), "Sessions").is_some());
+        assert!(find(&screen(&app), "+ New session").is_some());
         let start = app.sessions_sel;
         for (index, row) in app.session_rows().into_iter().enumerate() {
             app.sessions_sel = index;
@@ -1893,7 +1893,7 @@ mod tests {
         press(&mut app, "esc ctrl-w ]");
         press(&mut app, "j j enter");
         assert_eq!(find(&screen(&app), "esc back to files"), None);
-        press(&mut app, "j j j");
+        press(&mut app, "j j j j j");
         assert!(find(&screen(&app), "esc back to files").is_some());
     }
 
@@ -2270,7 +2270,7 @@ mod tests {
         assert_eq!(drain(&intended), [], "an Ask reads nothing");
         let rect = app.top_layer_rect().expect("the Ask");
         let s = screen(&app);
-        assert!(s[usize::from(rect.y)].contains(" Install acme/git "));
+        assert!(s[usize::from(rect.y + 1)].contains(" Install acme/git "));
         assert!(find(&s, " enter choose · esc cancel").is_some());
         let rows = shown(&app, MenuId::Ask);
         let warn = |text: &str| (text.to_string(), Tone::Warn);
@@ -2305,7 +2305,7 @@ mod tests {
         assert_eq!(kinds(&app), [PACKS, ASK]);
         assert_eq!(app.layers[1].selected, 0);
         let rect = app.top_layer_rect().expect("the Ask");
-        assert!(screen(&app)[usize::from(rect.y)].contains(" Install acme/ocr "));
+        assert!(screen(&app)[usize::from(rect.y + 1)].contains(" Install acme/ocr "));
         press(&mut app, "enter");
         assert_eq!(
             drain(&intended),

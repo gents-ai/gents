@@ -14,6 +14,9 @@ use crate::source::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Plain,
+    /// Bold and brightest: titles and headings.
+    Heading,
+    Secondary,
     Accent,
     Label,
     Warn,
@@ -21,7 +24,7 @@ pub enum Tone {
     Del,
     /// The asker's message: right-aligned on a tinted block.
     You,
-    /// An agent's prose: a highlighted row, like a selected one.
+    /// An agent's prose.
     Reply,
     /// A changed file in the conversation, which opens that file's diff.
     File(usize),

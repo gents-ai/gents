@@ -5,24 +5,30 @@ use tui_test::{CellColor, Operation};
 use super::assert_restored;
 use super::pty::{cursor_at, cursor_hidden, text_on_background, Shell};
 
-const FOCUS: &str = "#cdffcb";
+const FIELD: &str = "#2d2d2d";
 // `MENU` alone would match the jump bar's `MENUS` header.
 const MENU: &str = " MENU ";
+/// The sessions list's first row, shown only while the list is.
+const LIST: &str = "+ New session";
 
+/// The focus bar on the list's selected row, which is tinted across.
 fn wait_sessions_focused(s: &Shell) {
-    s.wait_until("Sessions focused", text_on_background("Sessions", FOCUS));
-    assert_eq!(s.bg(0, 3), CellColor::Rgb(0xcd, 0xff, 0xcb));
+    s.wait_until("Sessions focused", text_on_background("▎", FIELD));
+    let text = s.text();
+    let row = text.lines().position(|line| line.starts_with("  ▎"));
+    let row = u16::try_from(row.expect("the bar in the list")).unwrap();
+    assert_eq!(s.bg(row, 20), CellColor::Rgb(0x2d, 0x2d, 0x2d));
 }
 
 fn resize_through_too_small(s: &Shell) {
     s.resize(20, 70);
-    s.wait_gone("Sessions");
+    s.wait_gone(LIST);
     s.wait_for_all(&["sample data"]);
     s.resize(15, 40);
     s.wait_for_all(&["Window too small: need at least 40 by 16"]);
     s.wait_gone("sample data");
     s.resize(36, 132);
-    s.wait_for_all(&["Sessions", "sample data"]);
+    s.wait_for_all(&[LIST, "sample data"]);
 }
 
 /// Real SGR presses, past crossterm's parser and into the app.
@@ -33,10 +39,10 @@ fn clicks_reach_the_app() {
         s.send(&format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m"));
     };
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "Sessions"]);
+    s.wait_for_all(&["sample data", LIST]);
     click(&s, 6, 5);
     s.wait_for_all(&["Reviewer · auth", "Triage · inbox", "NORMAL"]);
-    click(&s, 29, 40);
+    click(&s, 28, 40);
     s.wait_for_all(&[
         "Subagent: Triage",
         "Done: 4 for the CLI",
@@ -131,7 +137,7 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     s.send("alpha\x1b[13;2ubravo\x1b\rcharlie\ndelta");
     s.wait_for_all(&BOX_LINES);
     s.send("\r");
-    let bubble = [" alpha ", " bravo ", " charlie ", " delta "];
+    let bubble = [" alpha", " bravo", " charlie", " delta"];
     s.wait_for_all(&[&["sample reply", "Message Engineer"][..], &bubble].concat());
     s.send("\x11");
     let e = s.finish();
@@ -142,11 +148,11 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
 #[test]
 fn vim_flow() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "INPUT", "Message Engineer", "Sessions"]);
+    s.wait_for_all(&["sample data", "INPUT", "Message Engineer", LIST]);
 
     s.send("hello");
     s.wait_for_all(&["hello"]);
-    s.wait_until("cursor after hello", cursor_at(32, 39));
+    s.wait_until("cursor after hello", cursor_at(31, 37));
     s.send("\r");
     s.wait_for_all(&["sample reply"]);
     s.send("\x1b");
@@ -182,7 +188,7 @@ fn vim_flow() {
         "flaky recovery test",
         "JUMP",
     ]);
-    s.wait_until("cursor after rev", cursor_at(6, 37));
+    s.wait_until("cursor after rev", cursor_at(8, 37));
     s.send("\x1b");
     s.wait_gone("Jump to");
     s.wait_for_all(&["NORMAL"]);
@@ -237,14 +243,14 @@ fn vim_flow() {
 #[test]
 fn emacs_flow() {
     let s = Shell::start(&["--keys", "emacs"], 36, 132);
-    s.wait_for_all(&["sample data", "EMACS", "Sessions"]);
+    s.wait_for_all(&["sample data", "EMACS", LIST]);
 
     s.send("hello");
     s.wait_for_all(&["> hello"]);
     s.send("\x01");
-    s.wait_until("cursor at the line's start", cursor_at(32, 34));
+    s.wait_until("cursor at the line's start", cursor_at(31, 32));
     s.send("\x05");
-    s.wait_until("cursor at the line's end", cursor_at(32, 39));
+    s.wait_until("cursor at the line's end", cursor_at(31, 37));
     s.send("\r");
     s.wait_for_all(&["sample reply"]);
     s.send("\x18o");
@@ -466,9 +472,9 @@ fn capture_screens_for_review() {
     shot(&s, "09-changes-files");
 
     s.resize(24, 70);
-    s.wait_gone("Sessions");
+    s.wait_gone(LIST);
     s.wait_for_all(&["sample data"]);
     s.send("\x17[");
-    s.wait_for_all(&["Sessions", MENU]);
+    s.wait_for_all(&[LIST, MENU]);
     shot(&s, "08-narrow-sessions-open");
 }

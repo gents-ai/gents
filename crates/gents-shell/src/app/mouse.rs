@@ -1,5 +1,5 @@
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::{Margin, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::text::Span;
 
 use super::layers::LayerKind;
@@ -9,7 +9,7 @@ use crate::draw::agent::{first_line, message_box_area, slash_area, slash_items, 
 use crate::draw::layers::{jump_rows, list_area};
 use crate::draw::list::{self, row_at};
 use crate::draw::sessions::mailbox_lines;
-use crate::draw::sidebar::{self, first_diff_row, scope_at};
+use crate::draw::sidebar::{self, first_diff_row, scope_at, scope_y};
 use crate::draw::status::node_at;
 use crate::keys::Action;
 use crate::layout::{running_area, sidebar_rows_area, Right};
@@ -124,8 +124,7 @@ impl App {
 
     /// Follows `sessions::draw`: each box's rows scroll with its selection.
     fn click_sessions(&mut self, rect: Rect, at: Position) {
-        let (sessions, mailbox) = self.left_boxes(rect);
-        let rows = mailbox.inner(Margin::new(1, 1));
+        let (sessions, rows) = self.left_boxes(rect);
         if rows.contains(at) {
             let lines = mailbox_lines(&self.mailbox_rows(), rows.width);
             let shown = list::shown(&lines, rows.height, self.mailbox_sel);
@@ -134,7 +133,7 @@ impl App {
             }
             return;
         }
-        let rows = self.visible_rows(Pane::Sessions, sessions.inner(Margin::new(1, 1)));
+        let rows = self.visible_rows(Pane::Sessions, sessions);
         if !rows.contains(at) {
             return;
         }
@@ -148,7 +147,7 @@ impl App {
     }
 
     fn click_sidebar(&mut self, rect: Rect, at: Position) {
-        if self.view == View::Diff && at.y == rect.y + 1 {
+        if self.view == View::Diff && at.y == scope_y(rect) {
             if let Some(scope) = scope_at(rect, at.x) {
                 self.set_scope(scope);
             }
@@ -439,10 +438,10 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         app.show_file(1);
         assert_eq!(app.diff, Some(1));
-        click_text(&mut app, " working tree ");
+        click_text(&mut app, "working tree");
         assert_eq!(app.scope, Scope::Tree);
         assert_eq!(app.diff, None);
-        click(&mut app, 101, 1);
+        click(&mut app, 101, 3);
         assert_eq!(app.scope, Scope::Session);
         assert_eq!(app.view_sel[View::Diff as usize], 2, "the first file row");
     }
@@ -452,13 +451,17 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         let s = screen(&app);
         let right = |y: usize| s[y].chars().skip(98).collect::<String>();
-        assert!(right(5).starts_with("│ A shell/mod.rs  +3"), "{}", right(5));
-        click(&mut app, 110, 5);
+        assert!(
+            right(7).starts_with("   A shell/mod.rs  +3"),
+            "{}",
+            right(7)
+        );
+        click(&mut app, 110, 7);
         assert_eq!(app.view_sel[View::Diff as usize], 2);
         assert_eq!(app.diff, Some(2));
         let s = screen(&app);
-        let shown: String = s[3].chars().skip(98).collect();
-        assert!(shown.starts_with("│ A shell/mod.rs  +3"), "{shown}");
+        let shown: String = s[5].chars().skip(98).collect();
+        assert!(shown.starts_with("   A shell/mod.rs  +3"), "{shown}");
     }
 
     #[test]

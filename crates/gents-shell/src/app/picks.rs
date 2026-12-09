@@ -921,7 +921,7 @@ mod tests {
     #[test]
     fn a_click_on_an_option_cut_off_at_the_bottom_picks_it() {
         let long = "Nightly, for the people who reported the sync stall";
-        for (multi_select, lines) in [(true, 10), (false, 11)] {
+        for (multi_select, lines) in [(true, 9), (false, 10)] {
             let summary = (1..=lines).map(|n| format!("line {n}")).collect::<Vec<_>>();
             let tall = asked("q1", multi_select, &summary.join("\n"), &["Stable", long]);
             let (mut app, intended) = shown_at(Vim, (132, 20), vec![tall]);

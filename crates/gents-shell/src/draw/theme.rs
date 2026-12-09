@@ -1,5 +1,5 @@
 use ratatui::buffer::Buffer;
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 
 use crate::app::markdown::Look;
 use crate::sample::Tone;
@@ -132,18 +132,19 @@ pub fn resolve(buf: &mut Buffer, theme: Theme) {
 }
 
 pub const SELECTED: Style = Style::new().fg(HEADING).bg(FIELD);
-pub const TAB_OFF: Style = Style::new().fg(SUBTLE).bg(PANEL);
 
 pub fn tone(tone: Tone) -> Style {
     let color = match tone {
         Tone::Plain => DEFAULT,
+        Tone::Heading => return Style::new().fg(HEADING).add_modifier(Modifier::BOLD),
+        Tone::Secondary => SECONDARY,
         Tone::Accent => BRAND,
         Tone::Label => SUBTLE,
         Tone::Warn => WARN,
         Tone::Add => ADD,
         Tone::Del => DEL,
         Tone::You => DEFAULT,
-        Tone::Reply => HEADING,
+        Tone::Reply => DEFAULT,
         Tone::File(_) => DEFAULT,
     };
     Style::new().fg(color)
@@ -157,10 +158,6 @@ pub(crate) fn look(look: Look) -> Style {
     } else {
         style
     }
-}
-
-pub fn edge(focused: bool) -> Style {
-    Style::new().fg(if focused { BRAND } else { SUBTLE })
 }
 
 #[cfg(test)]

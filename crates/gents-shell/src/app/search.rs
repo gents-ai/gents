@@ -1,4 +1,4 @@
-use ratatui::layout::{Margin, Rect};
+use ratatui::layout::Rect;
 
 use super::input::LineInput;
 use super::{App, Pane};
@@ -191,7 +191,7 @@ impl App {
             (Pane::Agent, _) => Some(self.conversation_rect(panes.agent)),
             (Pane::Sessions, _) => {
                 let (sessions, _) = self.left_boxes(panes.sessions?);
-                Some(sessions.inner(Margin::new(1, 1)))
+                Some(sessions)
             }
             (Pane::Sidebar, Right::Sidebar(rect)) => Some(sidebar_rows_area(rect, self.view)),
             (Pane::Sidebar, _) => None,
@@ -320,7 +320,7 @@ mod tests {
         type_text(&mut app, "message 3");
         assert!(app.tabs[0].input.is_empty());
         let first = app.tabs[0].scroll;
-        assert_eq!(first, 13);
+        assert_eq!(first, 14);
         press(&mut app, "ctrl-s");
         assert_eq!(app.search.as_ref().unwrap().current, 1);
         let second = app.tabs[0].scroll;
@@ -453,8 +453,8 @@ mod tests {
         press(&mut app, "esc ctrl-w l ctrl-w l j j enter /");
         type_text(&mut app, "back to");
         let s = screen(&app);
-        assert_eq!(find(&s, "esc back to files").map(|(row, _)| row), Some(12));
-        assert_eq!(find(&s, "search: back to").map(|(row, _)| row), Some(13));
+        assert_eq!(find(&s, "esc back to files").map(|(row, _)| row), Some(13));
+        assert_eq!(find(&s, "search: back to").map(|(row, _)| row), Some(14));
         assert_eq!(cell_bg(&app, "esc back to files", 4), theme::MARKER);
 
         let mut app = with_right_pane(with_sample_session(App::new(Emacs, 132, 36)));
@@ -604,15 +604,17 @@ mod tests {
         press(&mut app, "enter n N");
         assert_eq!(
             find(&screen(&app), "search: zzz (no match)"),
-            Some((26, 30))
+            Some((25, 30))
         );
 
         let mut app = App::new(Vim, 60, 16);
         press(&mut app, "esc /");
         type_text(&mut app, &"日本語".repeat(40));
         let s = screen(&app);
-        assert!(find(&s, "search: ").is_some());
-        assert_eq!(buffer(&app)[(59, 10)].symbol(), "│");
+        assert_eq!(find(&s, "search: ").map(|(row, _)| row), Some(9));
+        for x in 56..60 {
+            assert_eq!(buffer(&app)[(x, 9)].symbol(), " ", "column {x}");
+        }
         press(&mut app, "enter n");
     }
 
@@ -636,7 +638,7 @@ mod tests {
         let s = screen(&app);
         assert_eq!(
             find(&s, "pack review notes").map(|(row, _)| row),
-            Some(9),
+            Some(10),
             "{s:#?}"
         );
         assert_eq!(cell_bg(&app, "pack review notes", 5), theme::MARKER);
@@ -661,16 +663,16 @@ mod tests {
         press(&mut app, "esc ctrl-w h /");
         type_text(&mut app, "mobile");
         let s = screen(&app);
-        let (first, _) = find(&s, "Investigate why the login redirect").expect("the first line");
-        let (rest, x) = find(&s, "fails on mobile Safari").expect("the continuation");
-        assert_eq!(rest, first + 1);
+        let (first, _) = find(&s, "Investigate why the").expect("the first line");
+        let (rest, x) = find(&s, "on mobile Safari").expect("the continuation");
+        assert_eq!(rest, first + 2);
         let buf = buffer(&app);
-        for offset in 9..15 {
+        for offset in 3..9 {
             assert_eq!(buf[(x + offset, rest)].bg, theme::MARKER, "column {offset}");
         }
-        assert_ne!(buf[(x + 8, rest)].bg, theme::MARKER);
-        assert_ne!(buf[(x + 15, rest)].bg, theme::MARKER);
-        for column in 1..41 {
+        assert_ne!(buf[(x + 2, rest)].bg, theme::MARKER);
+        assert_ne!(buf[(x + 9, rest)].bg, theme::MARKER);
+        for column in 0..26 {
             assert_ne!(
                 buf[(column, first)].bg,
                 theme::MARKER,
@@ -684,17 +686,17 @@ mod tests {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc /");
         type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((30, 30)));
+        assert_eq!(find(&screen(&app), "search: q"), Some((29, 30)));
 
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc ctrl-w h /");
         type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((30, 1)));
+        assert_eq!(find(&screen(&app), "search: q"), Some((31, 2)));
 
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc ctrl-w l ctrl-w l /");
         type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((33, 99)));
+        assert_eq!(find(&screen(&app), "search: q"), Some((34, 100)));
     }
 
     #[test]
@@ -704,12 +706,12 @@ mod tests {
         press(&mut app, "esc /");
         type_text(&mut app, "message 39");
         let s = screen(&app);
-        assert_eq!(find(&s, "message 39 ").map(|(row, _)| row), Some(9));
-        assert_eq!(find(&s, "search: message 39").map(|(row, _)| row), Some(10));
+        assert_eq!(find(&s, "message 39 ").map(|(row, _)| row), Some(8));
+        assert_eq!(find(&s, "search: message 39").map(|(row, _)| row), Some(9));
         assert_eq!(cell_bg(&app, "message 39 ", 0), theme::MARKER);
 
         press(&mut app, "esc");
-        assert_eq!(find(&screen(&app), "message 39 ").map(|(r, _)| r), Some(10));
+        assert_eq!(find(&screen(&app), "message 39 ").map(|(r, _)| r), Some(9));
     }
 
     #[test]
@@ -735,7 +737,7 @@ mod tests {
 
     #[test]
     fn chip_and_hints_follow_the_search() {
-        let hint = |app: &App, text: &str| find(&screen(app), text).map(|(row, _)| row) == Some(35);
+        let hint = |app: &App, text: &str| find(&screen(app), text).map(|(row, _)| row) == Some(34);
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc /");
         assert_eq!(app.chip(), "SEARCH");
@@ -764,7 +766,7 @@ mod tests {
             .draw(|frame| crate::draw::draw(&app, frame))
             .unwrap();
         assert!(terminal.backend().cursor_visible());
-        terminal.backend_mut().assert_cursor_position((40, 30));
+        terminal.backend_mut().assert_cursor_position((40, 29));
 
         press(&mut app, "enter");
         terminal

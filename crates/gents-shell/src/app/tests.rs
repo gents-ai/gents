@@ -95,7 +95,7 @@ fn enter_sends_and_appends_a_sample_reply() {
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         let s = screen(&app);
-        assert_eq!(find(&s, "hi "), Some((3, 92)));
+        assert_eq!(find(&s, "hi "), Some((3, 90)));
         assert_eq!(find(&s, "Engineer"), Some((1, 48)));
         let reply = "sample reply: nothing is wired to an agent yet.";
         assert_eq!(find(&s, reply), Some((5, 31)));
@@ -401,11 +401,11 @@ fn the_box_grows_to_six_rows_then_scrolls_and_the_conversation_gives_way() {
     assert_eq!(rows(&app), at(3));
     let mut terminal = Terminal::new(TestBackend::new(132, 36)).unwrap();
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
-    terminal.backend_mut().assert_cursor_position((40, top + 5));
+    terminal.backend_mut().assert_cursor_position((38, top + 5));
     press(&mut app, "up up up up up up up");
     assert_eq!(rows(&app), at(1));
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
-    terminal.backend_mut().assert_cursor_position((40, top));
+    terminal.backend_mut().assert_cursor_position((38, top));
 }
 
 #[test]
@@ -422,7 +422,7 @@ fn in_the_smallest_window_the_box_grows_only_while_the_conversation_keeps_a_row(
         let s = screen(&app);
         assert!(find(&s, "message 79").is_some(), "{width}: {s:#?}");
         let shown = (1..=8).filter(|n| find(&s, &format!("line {n}")).is_some());
-        assert_eq!(shown.count(), 8 - rows - 1, "{width}: {s:#?}");
+        assert_eq!(shown.count(), 7 - rows - 1, "{width}: {s:#?}");
     }
 }
 
@@ -474,7 +474,7 @@ fn the_slash_list_keeps_a_row_over_a_grown_box_in_the_smallest_windows() {
     let app = goal_and_lines(132, 36, 5);
     assert_eq!(
         find(&screen(&app), "step 5").map(|(row, _)| row),
-        Some(32),
+        Some(31),
         "where there is room the box keeps its six rows"
     );
 }
@@ -630,7 +630,7 @@ fn scroll_never_runs_past_the_content() {
     let s = screen(&app);
     assert_eq!(find(&s, "message 0 "), Some((3, 30)));
     let top = app.tabs[0].scroll;
-    assert_eq!(top, 40 - 28);
+    assert_eq!(top, 40 - 27);
 
     press(&mut app, "j");
     assert_eq!(app.tabs[0].scroll, top - 1);
@@ -648,7 +648,7 @@ fn gg_and_shift_g_or_alt_angles_go_to_the_top_and_bottom() {
         let mut app = App::new(set, 132, 36);
         app.tabs[0].lines = numbered(40);
         press(&mut app, top);
-        assert_eq!(app.tabs[0].scroll, 40 - 28, "{set:?}");
+        assert_eq!(app.tabs[0].scroll, 40 - 27, "{set:?}");
         assert_eq!(find(&screen(&app), "message 0 "), Some((3, 30)), "{set:?}");
         press(&mut app, bottom);
         assert_eq!(app.tabs[0].scroll, 0, "{set:?}");
@@ -675,7 +675,7 @@ fn scroll_comes_back_at_once_after_the_window_grows() {
     }
     app.handle(Event::Resize(132, 36));
     press(&mut app, "j");
-    assert_eq!(app.tabs[0].scroll, 40 - 28 - 1);
+    assert_eq!(app.tabs[0].scroll, 40 - 27 - 1);
 }
 
 #[test]
@@ -694,8 +694,8 @@ fn cursor_sits_at_the_text_end() {
     type_text(&mut app, "hello");
     let mut terminal = Terminal::new(TestBackend::new(132, 36)).unwrap();
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
-    terminal.backend_mut().assert_cursor_position((39, 32));
-    assert_eq!(find(&screen(&app), "hello"), Some((32, 34)));
+    terminal.backend_mut().assert_cursor_position((37, 31));
+    assert_eq!(find(&screen(&app), "hello"), Some((31, 32)));
 }
 
 #[test]
@@ -718,11 +718,11 @@ fn long_and_wide_text_keeps_the_cursor_in_the_box() {
     let mut terminal = Terminal::new(TestBackend::new(70, 24)).unwrap();
     terminal.draw(|frame| draw::draw(&app, frame)).unwrap();
     let position = terminal.backend().cursor_position();
-    assert_eq!(position.y, 20);
+    assert_eq!(position.y, 19);
     assert!(position.x >= 6 && position.x < 66, "{position:?}");
     let buf = terminal.backend().buffer();
-    assert_eq!(buf[(2, 20)].symbol(), "│");
-    assert_eq!(buf[(67, 20)].symbol(), "│");
+    assert_eq!(buf[(2, 19)].symbol(), "│");
+    assert_eq!(buf[(67, 19)].symbol(), "│");
     press(&mut app, "bs");
     assert_eq!(app.tabs[0].input.text().chars().count(), 99);
 }
@@ -730,10 +730,10 @@ fn long_and_wide_text_keeps_the_cursor_in_the_box() {
 #[test]
 fn hints_give_way_to_text() {
     let mut app = App::new(Vim, 132, 36);
-    assert!(screen(&app)[32].contains("enter send"));
+    assert!(screen(&app)[31].contains("enter send"));
     type_text(&mut app, "hi");
     let s = screen(&app);
-    assert!(!s[32].contains("enter send"));
+    assert!(!s[31].contains("enter send"));
     assert_eq!(find(&s, "Message Engineer"), None);
 }
 
@@ -779,12 +779,12 @@ fn session_app() -> App {
 #[test]
 fn rows_sit_directly_above_the_message_box() {
     let s = screen(&session_app());
-    assert_eq!(find(&s, "◆ Reviewer · auth grouping"), Some((27, 31)));
-    assert_eq!(find(&s, "◆ Researcher · registry login"), Some((28, 31)));
-    assert_eq!(find(&s, "◇ Triage · inbox"), Some((29, 31)));
-    assert_eq!(find(&s, "▸ change unit · cli ux"), Some((30, 31)));
-    assert_eq!(find(&s, "reading crates/gents-cli"), Some((27, 62)));
-    assert_eq!(find(&s, "╭").map(|at| at.0), Some(31));
+    assert_eq!(find(&s, "◆ Reviewer · auth grouping"), Some((26, 31)));
+    assert_eq!(find(&s, "◆ Researcher · registry login"), Some((27, 31)));
+    assert_eq!(find(&s, "◇ Triage · inbox"), Some((28, 31)));
+    assert_eq!(find(&s, "▸ change unit · cli ux"), Some((29, 31)));
+    assert_eq!(find(&s, "reading crates/gents-cli"), Some((26, 62)));
+    assert_eq!(find(&s, "╭").map(|at| at.0), Some(30));
 }
 
 #[test]
@@ -833,7 +833,7 @@ fn the_conversation_gives_up_a_row_for_each() {
     let mut app = session_app();
     app.tabs[0].lines = numbered(100);
     app.tabs[0].prompts.clear();
-    assert_eq!(find(&screen(&app), "message 99").map(|at| at.0), Some(26));
+    assert_eq!(find(&screen(&app), "message 99").map(|at| at.0), Some(25));
 }
 
 #[test]
@@ -1038,7 +1038,7 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
     }
     assert_eq!(find(&pane, "still going"), None);
     let (row, column) = find(&screen(&app), "found it").expect("the reply");
-    assert_eq!(buffer(&app)[(column, row)].bg, theme::FIELD);
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::DEFAULT);
 
     press(&mut app, "i");
     type_text(&mut app, "hi");
@@ -1519,7 +1519,7 @@ fn the_right_pane_starts_closed_at_every_width() {
 fn the_agent_pane_takes_the_room_of_a_closed_right_pane() {
     let app = App::new(Vim, 132, 36);
     let panes = app.panes().expect("panes");
-    assert_eq!((panes.agent.x, panes.agent.width), (28, 104));
+    assert_eq!((panes.agent.x, panes.agent.width), (28, 102));
 }
 
 #[test]
@@ -1562,12 +1562,12 @@ fn slash_diff_opens_the_diff_view_on_the_session() {
     assert_eq!(app.view, View::Diff);
     assert_eq!(app.scope, Scope::Session);
     let s = screen(&app);
-    assert_eq!(find(&s, " Diff "), Some((0, 100)));
-    let scopes: String = s[1].chars().skip(100).collect();
-    assert!(scopes.starts_with(" session   working tree "), "{scopes}");
+    assert_eq!(find(&s, "Diff"), Some((1, 100)));
+    let scopes: String = s[3].chars().skip(100).collect();
+    assert!(scopes.starts_with("session   working tree "), "{scopes}");
     let buf = buffer(&app);
-    assert_eq!(buf[(101, 1)].bg, theme::FIELD);
-    assert_eq!(buf[(111, 1)].bg, theme::PANEL);
+    assert_eq!(buf[(100, 3)].fg, theme::HEADING);
+    assert_eq!(buf[(110, 3)].fg, theme::SECONDARY);
 
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "/changes");
@@ -1760,12 +1760,12 @@ fn page_keys_scroll_the_conversation_past_the_rows() {
         app.tabs[0].lines = numbered(100);
         app.tabs[0].prompts.clear();
         press(&mut app, "pgup");
-        assert_eq!(app.tabs[0].scroll, 24, "{set:?}");
+        assert_eq!(app.tabs[0].scroll, 23, "{set:?}");
         assert_eq!(app.tabs[0].running_sel, None);
         press(&mut app, "pgup pgup pgup pgup pgup");
-        assert_eq!(app.tabs[0].scroll, 76, "stops at the top");
+        assert_eq!(app.tabs[0].scroll, 77, "stops at the top");
         press(&mut app, "pgdn");
-        assert_eq!(app.tabs[0].scroll, 52);
+        assert_eq!(app.tabs[0].scroll, 54);
     }
 }
 
@@ -1886,7 +1886,7 @@ fn the_next_pane_key_cycles_the_same_stops_at_every_width() {
     for (set, start, next) in sets {
         let cycles = [
             ((132, 36), [docked(Pane::Sidebar), docked(Pane::Sessions)]),
-            ((104, 30), [popup(sidebar), docked(Pane::Sessions)]),
+            ((110, 30), [popup(sidebar), docked(Pane::Sessions)]),
             ((45, 21), [popup(sidebar), popup(sessions)]),
         ];
         for ((width, height), [first, second]) in cycles {
@@ -2055,10 +2055,10 @@ fn docked_toggles_flip_wanted() {
     let mut app = with_right_pane(App::new(Emacs, 132, 36));
     press(&mut app, "ctrl-x [");
     assert!(!app.wanted().sessions);
-    assert_eq!(find(&screen(&app), "Sessions"), None);
+    assert_eq!(find(&screen(&app), "+ New session"), None);
     press(&mut app, "ctrl-x [");
     assert!(app.wanted().sessions);
-    assert!(find(&screen(&app), "Sessions").is_some());
+    assert!(find(&screen(&app), "+ New session").is_some());
 }
 
 #[test]
@@ -2172,19 +2172,18 @@ fn slash_opens_only_as_the_first_character() {
     type_text(&mut app, "/");
     assert_eq!(app.slash, Some(0));
     let s = screen(&app);
-    assert_eq!(find(&s, " Commands "), Some((18, 32)));
+    assert_eq!(find(&s, " Commands "), Some((16, 29)));
     assert_eq!(
         find(&s, " /new       pick an agent for a new session"),
-        Some((19, 31))
+        Some((18, 30))
     );
     assert!(find(&s, "/quit").is_some());
-    assert_eq!(find(&s, "╭"), Some((31, 30)));
+    assert_eq!(find(&s, "╭"), Some((30, 28)));
     let buf = buffer(&app);
-    assert_eq!(buf[(31, 19)].bg, theme::FIELD);
-    assert_eq!(buf[(94, 19)].bg, theme::FIELD);
-    assert_ne!(buf[(31, 20)].bg, theme::FIELD);
-    assert_eq!(buf[(32, 19)].fg, theme::HEADING);
-    assert_ne!(buf[(32, 20)].fg, theme::FAINT);
+    assert_eq!(buf[(29, 18)].symbol(), "›");
+    assert_eq!(buf[(31, 18)].fg, theme::BRAND);
+    assert_ne!(buf[(31, 19)].fg, theme::BRAND);
+    assert_ne!(buf[(31, 19)].fg, theme::FAINT);
 
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "a/");
@@ -2349,19 +2348,19 @@ fn every_command_reachable_at_60_by_16() {
     let mut app = App::new(Vim, 60, 16);
     type_text(&mut app, "/");
     let s = screen(&app);
-    assert_eq!(find(&s, " Commands "), Some((3, 4)));
+    assert_eq!(find(&s, " Commands "), Some((2, 3)));
     assert_eq!(find(&s, "/quit"), None);
     for _ in 0..6 {
         press(&mut app, "ctrl-n");
     }
     let s = screen(&app);
     let (row, column) = find(&s, "/quit").expect("the last command");
-    assert_eq!(buffer(&app)[(column, row)].bg, theme::FIELD);
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::BRAND);
     assert_eq!(
         find(&s, "tab complete · enter run · esc close").map(|(r, _)| r),
-        Some(8)
+        Some(7)
     );
-    assert_eq!(buffer(&app)[(0, 3)].symbol(), "│");
+    assert_eq!(buffer(&app)[(1, 3)].bg, theme::BG);
 }
 
 #[test]
@@ -2380,17 +2379,17 @@ fn the_list_has_its_own_hints_and_footer_in_each_set() {
     type_text(&mut app, "/");
     let s = screen(&app);
     let hint = "/ at the start of a message opens commands · esc closes the list";
-    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(35));
-    assert_eq!(find(&s, "INPUT"), Some((35, 1)));
+    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(34));
+    assert_eq!(find(&s, "INPUT"), Some((34, 29)));
     assert!(find(&s, "tab complete · enter run · esc close").is_some());
 
     let mut app = App::new(Emacs, 132, 36);
     type_text(&mut app, "/");
     let s = screen(&app);
     let hint = "tab complete · enter run · ctrl-g close";
-    assert_eq!(find(&s[35..], hint).map(|(row, _)| row), Some(0));
-    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(28));
-    assert_eq!(find(&s, "EMACS"), Some((35, 1)));
+    assert_eq!(find(&s[34..], hint).map(|(row, _)| row), Some(0));
+    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(27));
+    assert_eq!(find(&s, "EMACS"), Some((34, 29)));
 }
 
 #[test]
@@ -3520,12 +3519,12 @@ fn a_refused_goal_or_skill_keeps_its_text() {
 fn the_shell_paints_the_board_background() {
     let mut app = App::new(Vim, 132, 36);
     assert_eq!(
-        resolved(&app)[(0, 0)].bg,
+        resolved(&app)[(131, 0)].bg,
         ratatui::style::Color::from_u32(0x1e1e1e)
     );
     app.theme = theme::Theme::Light;
     assert_eq!(
-        resolved(&app)[(0, 0)].bg,
+        resolved(&app)[(131, 0)].bg,
         ratatui::style::Color::from_u32(0xffffff)
     );
 }

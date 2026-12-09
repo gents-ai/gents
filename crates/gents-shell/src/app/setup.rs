@@ -926,7 +926,7 @@ mod tests {
         let s = screen(&app);
         assert!(find(&s, "Add a provider").is_some(), "{s:#?}");
         assert!(find(&s, "Anthropic").is_some(), "{s:#?}");
-        assert_eq!(find(&s, NO_MODEL).map(|(row, _)| row), Some(35), "{s:#?}");
+        assert_eq!(find(&s, NO_MODEL).map(|(row, _)| row), Some(34), "{s:#?}");
         assert!(find(&s, "no agent ready").is_some(), "{s:#?}");
 
         press(&mut app, "down enter");

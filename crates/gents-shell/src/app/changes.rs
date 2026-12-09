@@ -751,7 +751,7 @@ mod tests {
         let s = screen(&app);
         let rail: Vec<String> = (1..5)
             .map(|y| {
-                let row: String = s[y].chars().skip(98).take(5).collect();
+                let row: String = s[y].chars().skip(97).take(5).collect();
                 row.trim_end().to_string()
             })
             .collect();
@@ -767,7 +767,7 @@ mod tests {
         let s = screen(&app);
         let rail: Vec<String> = (1..5)
             .map(|y| {
-                let row: String = s[y].chars().skip(98).take(5).collect();
+                let row: String = s[y].chars().skip(97).take(5).collect();
                 row.trim_end().to_string()
             })
             .collect();

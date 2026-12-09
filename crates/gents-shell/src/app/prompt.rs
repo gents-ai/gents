@@ -422,7 +422,7 @@ mod tests {
     use crate::source::{Answer, Intent, Prompt, Update};
     use crate::testing::{
         click_text, connected, drain, find, kinds, numbered, press, right_pane, screen, sent,
-        type_text,
+        shows_words, type_text,
     };
 
     const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed";
@@ -708,7 +708,7 @@ mod tests {
             app.apply(asked("c1", vec![prompt("q1", Answer::Reply, true)]));
             let pane = right_pane(&app);
             let row = |text| find(&pane, text).map(|(row, _)| row);
-            assert_eq!(row("! q1 title"), Some(1), "{set:?}: {pane:#?}");
+            assert_eq!(row("! q1 title"), Some(3), "{set:?}: {pane:#?}");
             assert!(row("message 39").is_some(), "{set:?}: {pane:#?}");
             let s = screen(&app);
             assert!(
@@ -879,7 +879,7 @@ mod tests {
             app.apply(asked("c1", vec![prompt("q1", Answer::Reply, true)]));
             let pane = right_pane(&app);
             let first = "answer Engineer's prompt first";
-            assert!(find(&pane, first).is_some(), "{set:?}: {pane:#?}");
+            assert!(shows_words(&pane, first), "{set:?}: {pane:#?}");
             assert_eq!(find(&pane, "type a reply"), None, "{set:?}");
             assert!(find(&screen(&app), "Message Engineer").is_some(), "{set:?}");
             assert_eq!(app.focus, Pane::Sidebar, "{set:?}");

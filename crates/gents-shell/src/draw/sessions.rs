@@ -1,36 +1,49 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Margin, Rect};
+use ratatui::layout::Rect;
 
 use super::list::{self, Line};
-use super::{draw_lines, pane_box, theme};
+use super::{block, draw_lines, theme, Pick};
 use crate::app::{App, Pane};
 use crate::sample::{SidebarRow, Tone};
 
-/// The Sessions box, and the Mailbox box pinned under it. Each list scrolls to keep its
-/// selection in view, and only the one holding the selection shows it. A mailbox row's day
-/// stays whole at the right edge of its first line, a blank cell after the text.
+/// The sessions list on its panel, and the mailbox pinned under it. Each list scrolls to keep its
+/// selection in view, and only the one holding the selection shows it, with the focus bar while
+/// the list has focus. A mailbox row's day stays whole at the right edge of its first line, a
+/// blank cell after the text.
 pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
-    let (sessions, mailbox) = app.left_boxes(area);
+    block(buf, area, theme::PANEL, false);
+    let (sessions, rows) = app.left_boxes(area);
     let in_mailbox = app.mailbox_sel.is_some();
+    let pick = |focused| if focused { Pick::Focused } else { Pick::Tinted };
 
-    pane_box(buf, sessions, "Sessions", focused && !in_mailbox);
-    let rows = app.visible_rows(Pane::Sessions, sessions.inner(Margin::new(1, 1)));
+    let sessions = app.visible_rows(Pane::Sessions, sessions);
     let session_rows = app.session_rows();
-    let lines = list::lines(&session_rows, rows.width);
-    let shown = list::shown(&lines, rows.height, Some(app.sessions_sel));
+    let lines = list::lines(&session_rows, sessions.width);
+    let shown = list::shown(&lines, sessions.height, Some(app.sessions_sel));
     let selected = (!in_mailbox).then_some(app.sessions_sel);
-    draw_lines(buf, rows, &session_rows, shown, selected);
+    let picked = pick(focused && !in_mailbox);
+    draw_lines(buf, sessions, &session_rows, shown, selected, picked);
 
     let title = match app.mailbox.len() {
-        0 => "Mailbox".to_string(),
-        count => format!("Mailbox ({count})"),
+        0 => " Mailbox".to_string(),
+        count => format!(" Mailbox ({count})"),
     };
-    pane_box(buf, mailbox, &title, focused && in_mailbox);
-    let rows = mailbox.inner(Margin::new(1, 1));
+    if let Some(y) = rows.y.checked_sub(1).filter(|&y| y >= sessions.bottom()) {
+        let width = usize::from(rows.width);
+        buf.set_stringn(rows.x, y, title, width, theme::tone(Tone::Label));
+    }
     let mailbox_rows = app.mailbox_rows();
     let lines = mailbox_lines(&mailbox_rows, rows.width);
     let top = list::top(&lines, rows.height, app.mailbox_sel);
-    draw_lines(buf, rows, &mailbox_rows, &lines[top..], app.mailbox_sel);
+    let picked = pick(focused && in_mailbox);
+    draw_lines(
+        buf,
+        rows,
+        &mailbox_rows,
+        &lines[top..],
+        app.mailbox_sel,
+        picked,
+    );
     for (at, y) in (top..lines.len()).zip(rows.top()..rows.bottom()) {
         let row = &mailbox_rows[lines[at].row];
         let first = at == 0 || lines[at - 1].row != lines[at].row;
@@ -93,7 +106,7 @@ mod tests {
         let (app, _) = with_mailbox(Regular, (160, 40), entries);
         let s = screen(&app);
         let (first, _) = find(&s, "· Approve").expect("the row's first line");
-        assert_eq!(find(&s, "today│").map(|(row, _)| row), Some(first));
+        assert_eq!(find(&s, "today"), Some((first, 19)));
         assert!(shows_words(&s, title));
     }
 }
