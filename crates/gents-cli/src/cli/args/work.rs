@@ -105,14 +105,6 @@ pub(crate) struct JobPromoteArgs {
     pub(crate) agent: Option<String>,
     #[arg(long, help = "Pack registry base URL. Defaults to the public registry")]
     pub(crate) registry: Option<String>,
-    #[arg(
-        long,
-        hide = true,
-        value_name = "PATH",
-        default_value = "embedded-quickjs",
-        help = "Deprecated: JS plugins now build with Afterburner's embedded QuickJS runtime (no javy required)"
-    )]
-    pub(crate) javy: String,
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub(crate) output: OutputFormat,
 }

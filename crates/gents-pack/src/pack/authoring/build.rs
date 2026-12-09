@@ -302,12 +302,23 @@ pub fn build_plugin(
     let source = Path::new(source);
     let staged = dir.create_dir_all(Path::new("target").join("plugins").join(&plugin.name))?;
     mirror(dir, source, &staged)?;
+    let is_js_or_ts = matches!(
+        plugin.language.trim().to_ascii_lowercase().as_str(),
+        "js" | "javascript" | "ts" | "typescript"
+    );
+    let runtime_target_line = if is_js_or_ts
+        && (plugin.bind_dir.is_some() || !plugin.host_imports.is_empty() || plugin.actor.is_some())
+    {
+        "target = \"wasm32-wasip1\"\n"
+    } else {
+        ""
+    };
     write_if_changed(
         &staged,
         "afb.toml",
         format!(
             "[format]\nversion = \"1.0\"\n\n[package]\nname = {}\nnamespace = {}\nversion = {}\n\
-             language = {}\nentry = {}\n\n[runtime]\nmin = \"0.1.0\"\n",
+             language = {}\nentry = {}\n\n[runtime]\nmin = \"0.1.0\"\n{runtime_target_line}",
             toml_string(&plugin.name),
             toml_string(&manifest.metadata.namespace),
             toml_string(&manifest.version),

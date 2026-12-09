@@ -25,7 +25,7 @@ const PONG_SCRIPT: &str = r#"module.exports = (input) => {
 };"#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "select GENTS_LIVE_TARGET; requires javy and GENTS_DYNAMIC_WORKFLOWS_PACK"]
+#[ignore = "select GENTS_LIVE_TARGET; requires GENTS_DYNAMIC_WORKFLOWS_PACK"]
 async fn a_dynamic_run_is_promoted_and_the_promoted_tool_runs_installed() -> Result<()> {
     let root = std::env::var_os("GENTS_WORKFLOW_PROMOTE_ARTIFACT_DIR")
         .map(PathBuf::from)

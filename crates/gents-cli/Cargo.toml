@@ -120,9 +120,9 @@ wait-timeout = "0.2"
 
 # `gents config pack build` (src/commands/pack/build.rs) compiles a tool's source
 # through Afterburner's own compiler rather than growing a second one:
-# `dispatch_compile` already covers every language Afterburner supports
-# (JS/TS via Javy, Ruby via wasi-vfs, Python to an emscripten-pyodide
-# bundle, Rust/Go/C/C++ via their native toolchains). `cli::compile` sits
+# `dispatch_compile` covers Ruby via wasi-vfs, Python to an emscripten-pyodide
+# bundle, Rust/Go/C/C++ via their native toolchains, and non-sealed JS/TS;
+# sealed JS/TS plugins bundle in-process for Afterburner's embedded QuickJS.
 # behind the `bin` feature. Pinned to the same rev as the afterburner-*
 # crates in crates/gents/Cargo.toml so all of them agree on the
 # `.afb`/`Manifold` wire shapes.

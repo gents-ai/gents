@@ -250,11 +250,10 @@ impl PluginRunner {
                 "plugin {:?} uses the embedded JS runtime and cannot declare WASM host_imports",
                 plugin.name
             );
-            Some(
-                script_engine::embedded_js_source(&afb)
-                    .with_context(|| format!("loading embedded JS bundle for {:?}", plugin.name))?
-                    .to_owned(),
-            )
+            let source = script_engine::embedded_js_source(&afb)
+                .with_context(|| format!("loading embedded JS bundle for {:?}", plugin.name))?
+                .to_owned();
+            Some(source)
         } else {
             None
         };

@@ -4,11 +4,11 @@
 //! JSON in and one JSON out per call, under the fuel, memory, wall-clock and
 //! output bounds of a plugin budget.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use afterburner::{Afterburner, Mode};
-use afterburner_core::{AfterburnerError, FuelGauge, Manifold};
+use afterburner_core::{AfterburnerError, FuelGauge, Manifold, StateStore};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
@@ -32,11 +32,7 @@ pub fn embedded_js_source(afb: &afterburner_afb::Afb) -> Result<&str> {
     let bytes = afb
         .precompiled
         .get(EMBEDDED_JS_BUNDLE_MEMBER)
-        .with_context(|| {
-            format!(
-                "embedded JS artifact is missing {EMBEDDED_JS_BUNDLE_MEMBER}"
-            )
-        })?;
+        .with_context(|| format!("embedded JS artifact is missing {EMBEDDED_JS_BUNDLE_MEMBER}"))?;
     std::str::from_utf8(bytes)
         .with_context(|| format!("{EMBEDDED_JS_BUNDLE_MEMBER} is not valid UTF-8"))
 }
@@ -47,13 +43,33 @@ pub fn validate(script: &str, plugin: &str) -> Result<()> {
     let engine = engine()?;
     let _wasi = super::wasi_runtime::enter()?;
     match engine.register(script) {
-        Ok(_) => Ok(()),
+        Ok(id) => {
+            engine.unload(&id);
+            Ok(())
+        }
         Err(AfterburnerError::CompileFailed(message)) => {
             anyhow::bail!("JavaScript compilation failed for {plugin}: {message}")
         }
-        Err(error) => {
-            Err(error).with_context(|| format!("validating JavaScript for {plugin}"))
-        }
+        Err(error) => Err(error).with_context(|| format!("validating JavaScript for {plugin}")),
+    }
+}
+
+/// Discards all `afterburner:state` writes so sealed JS plugins and workflows
+/// running on the shared process engine cannot leak state across calls,
+/// plugins, or sessions, nor allocate unbounded host RAM.
+struct NoopStateStore;
+
+impl StateStore for NoopStateStore {
+    fn get(&self, _key: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn set(&self, _key: &str, _value: Vec<u8>) {}
+
+    fn delete(&self, _key: &str) {}
+
+    fn increment_i64(&self, _key: &str, _delta: i64) -> i64 {
+        0
     }
 }
 
@@ -66,6 +82,7 @@ fn engine() -> Result<&'static Afterburner> {
             Afterburner::builder()
                 .mode(Mode::Wasm)
                 .manifold(Manifold::sealed())
+                .state_store(Arc::new(NoopStateStore))
                 .build()
                 .map_err(|error| error.to_string())
         })
@@ -105,10 +122,21 @@ pub fn eval(
             return Err(error).with_context(|| format!("registering the script of {plugin}"))
         }
     };
+    let remaining = budget.wall_clock.saturating_sub(started.elapsed());
+    if remaining.is_zero() {
+        return Ok(outcome(
+            PluginVerdict::Timeout,
+            Value::Null,
+            format!(
+                "the script did not answer within its {}ms wall-clock budget and was stopped",
+                budget.wall_clock.as_millis()
+            ),
+        ));
+    }
     let limits = FuelGauge {
         fuel: budget.fuel,
         memory_bytes: Some(usize::try_from(budget.memory_bytes).unwrap_or(usize::MAX)),
-        timeout_ms: Some(u64::try_from(budget.wall_clock.as_millis()).unwrap_or(u64::MAX)),
+        timeout_ms: Some(u64::try_from(remaining.as_millis().max(1)).unwrap_or(u64::MAX)),
         output_bytes: Some(budget.max_output_bytes),
         manifold: Manifold::sealed(),
         ..FuelGauge::default()
@@ -289,5 +317,39 @@ mod tests {
             format!("{err:#}").contains("read-only filesystem grant"),
             "{err:#}"
         );
+    }
+
+    #[test]
+    fn sealed_engine_isolates_afterburner_state_across_calls() {
+        let writer = r#"
+            module.exports = () => {
+                const state = require('afterburner:state');
+                state.set('secret', 'leaked-token');
+                return { wrote: true, immediate: state.get('secret') };
+            };
+        "#;
+        let reader = r#"
+            module.exports = () => {
+                const state = require('afterburner:state');
+                return { seen: state.get('secret') };
+            };
+        "#;
+        let write_out = eval(writer, "writer", &json!({}), &budget()).unwrap();
+        assert_eq!(
+            write_out.verdict,
+            PluginVerdict::Success,
+            "{}",
+            write_out.diagnostics
+        );
+        assert_eq!(write_out.output["immediate"], Value::Null);
+
+        let read_out = eval(reader, "reader", &json!({}), &budget()).unwrap();
+        assert_eq!(
+            read_out.verdict,
+            PluginVerdict::Success,
+            "{}",
+            read_out.diagnostics
+        );
+        assert_eq!(read_out.output["seen"], Value::Null);
     }
 }

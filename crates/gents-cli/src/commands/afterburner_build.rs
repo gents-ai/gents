@@ -73,8 +73,13 @@ pub(crate) fn compile(
         )
     })?;
     if matches!(lang, SourceLang::Js | SourceLang::Ts)
+        && local.manifest.runtime.target.as_deref() != Some("wasm32-wasip1")
+        && local.manifest.dependencies.is_empty()
+        && local.manifest.npm.is_empty()
         && matches!(local.manifold.fs, FsAccess::None)
         && matches!(local.manifold.env, EnvAccess::None)
+        && !local.manifold.crypto
+        && !local.manifold.child_process
     {
         return compile_embedded_js(owner, lang, local, out_path)
             .with_context(|| format!("compiling {owner} from {}", dir.display()));
@@ -120,38 +125,56 @@ fn compile_embedded_js(
     Ok(())
 }
 
-fn transpile_js_or_ts_file(rel_path: &str, bytes: &[u8], is_ts_entry: bool) -> Result<String> {
-    let source = std::str::from_utf8(bytes)
-        .with_context(|| format!("source file {rel_path:?} is not valid UTF-8"))?;
+fn transpile_js_or_ts_bytes(rel_path: &str, bytes: &[u8], is_ts_entry: bool) -> Result<Vec<u8>> {
     let path = Path::new(rel_path);
     let is_ts = is_ts_entry
-        || path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("ts") || ext.eq_ignore_ascii_case("mts") || ext.eq_ignore_ascii_case("cts"));
-    if is_ts {
-        afterburner::ts::transpile_no_source_map(source, path)
-            .map_err(|error| anyhow::anyhow!("transpiling TypeScript {rel_path:?}: {error}"))
-    } else if path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("js") || ext.eq_ignore_ascii_case("mjs") || ext.eq_ignore_ascii_case("cjs"))
-        || rel_path == "source/main.js"
-    {
-        afterburner::ts::lower_esm_js(source, path)
-            .map_err(|error| anyhow::anyhow!("lowering JavaScript {rel_path:?}: {error}"))
-    } else {
-        Ok(source.to_owned())
+        || path.extension().is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("ts")
+                || ext.eq_ignore_ascii_case("mts")
+                || ext.eq_ignore_ascii_case("cts")
+        });
+    let is_js = path.extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("js")
+            || ext.eq_ignore_ascii_case("mjs")
+            || ext.eq_ignore_ascii_case("cjs")
+    });
+    if !is_ts && !is_js {
+        return Ok(bytes.to_vec());
     }
+    let source = std::str::from_utf8(bytes)
+        .with_context(|| format!("source file {rel_path:?} is not valid UTF-8"))?;
+    let source = strip_bom_and_hashbang(source);
+    let lowered = if is_ts {
+        afterburner::ts::transpile_no_source_map(&source, path)
+            .map_err(|error| anyhow::anyhow!("transpiling TypeScript {rel_path:?}: {error}"))?
+    } else {
+        afterburner::ts::lower_esm_js(&source, path)
+            .map_err(|error| anyhow::anyhow!("lowering JavaScript {rel_path:?}: {error}"))?
+    };
+    Ok(lowered.into_bytes())
 }
 
 fn js_virtual_path(rel_path: &str) -> String {
-    if let Some(stem) = rel_path.strip_suffix(".ts") {
-        format!("{stem}.js")
-    } else if let Some(stem) = rel_path.strip_suffix(".mts") {
-        format!("{stem}.js")
-    } else if let Some(stem) = rel_path.strip_suffix(".cts") {
-        format!("{stem}.js")
+    let path = Path::new(rel_path);
+    if path.extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("ts")
+            || ext.eq_ignore_ascii_case("mts")
+            || ext.eq_ignore_ascii_case("cts")
+            || ext.eq_ignore_ascii_case("mjs")
+            || ext.eq_ignore_ascii_case("cjs")
+    }) {
+        path.with_extension("js").to_string_lossy().into_owned()
     } else {
         rel_path.to_owned()
+    }
+}
+
+fn strip_bom_and_hashbang(source: &str) -> String {
+    let stripped = source.strip_prefix('\u{feff}').unwrap_or(source);
+    if let Some(rest) = stripped.strip_prefix("#!") {
+        format!("//{rest}")
+    } else {
+        stripped.to_owned()
     }
 }
 
@@ -163,9 +186,17 @@ fn build_embedded_js_bundle(afb: &Afb, lang: SourceLang) -> Result<String> {
         let mut manifest = afb.manifest.clone();
         manifest.package.entry = js_virtual_path(entry);
         let mut builder = AfbBuilder::new(manifest, afb.manifold.clone());
+        let mut seen = std::collections::BTreeMap::<String, String>::new();
         for (rel_path, bytes) in &afb.source {
-            let rewritten = transpile_js_or_ts_file(rel_path, bytes, is_ts_lang && rel_path == entry)?;
-            builder = builder.source(js_virtual_path(rel_path), rewritten.into_bytes());
+            let rewritten =
+                transpile_js_or_ts_bytes(rel_path, bytes, is_ts_lang && rel_path == entry)?;
+            let virtual_path = js_virtual_path(rel_path);
+            if let Some(existing) = seen.insert(virtual_path.clone(), rel_path.clone()) {
+                anyhow::bail!(
+                    "source files {existing:?} and {rel_path:?} collide at virtual path {virtual_path:?}"
+                );
+            }
+            builder = builder.source(virtual_path, rewritten);
         }
         let (rewritten_bytes, _) = builder.build().context("staging linked JS package")?;
         let rewritten_afb =
@@ -178,23 +209,28 @@ fn build_embedded_js_bundle(afb: &Afb, lang: SourceLang) -> Result<String> {
             .source
             .get(entry)
             .with_context(|| format!("missing entry source {entry:?}"))?;
-        transpile_js_or_ts_file(entry, raw, is_ts_lang)?
+        let bytes = transpile_js_or_ts_bytes(entry, raw, is_ts_lang)?;
+        String::from_utf8(bytes).with_context(|| format!("entry {entry:?} is not valid UTF-8"))?
     };
+    let inner = strip_bom_and_hashbang(&inner);
 
-    // Normalize both CommonJS (`module.exports = fn`) and lowered ESM
-    // (`exports.default = fn` / `exports.main = ...`) against Afterburner's
-    // QuickJS envelope where `module.exports` starts as `undefined`.
     Ok(format!(
         "const __gents_mod = {{ exports: {{}} }};\n\
          (function(module, exports, require) {{\n\
          {inner}\n\
          }})(__gents_mod, __gents_mod.exports, require);\n\
          const __gents_exp = __gents_mod.exports;\n\
-         module.exports = (typeof __gents_exp === \"function\")\n\
+         const __gents_fn = (typeof __gents_exp === \"function\")\n\
            ? __gents_exp\n\
            : (__gents_exp && typeof __gents_exp.default === \"function\")\n\
              ? __gents_exp.default\n\
-             : __gents_exp;\n"
+             : (__gents_exp && typeof __gents_exp.main === \"function\")\n\
+               ? __gents_exp.main\n\
+               : null;\n\
+         if (typeof __gents_fn !== \"function\") {{\n\
+           throw new TypeError(\"plugin entry must export a function (module.exports, export default, or export function main)\");\n\
+         }}\n\
+         module.exports = __gents_fn;\n"
     ))
 }
 
@@ -778,6 +814,160 @@ mod tests {
         assert!(
             msg.contains("lowering JavaScript") || msg.contains("JavaScript compilation failed"),
             "{msg}"
+        );
+    }
+
+    #[test]
+    fn async_and_hashbang_and_named_main_js_plugins_run_without_javy() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let async_root = dir.path().join("async_pkg");
+        write_package(
+            &async_root,
+            "js",
+            "source/main.js",
+            b"#!/usr/bin/env node\nexport default async (input) => ({ ok: input.v + 1 });\n",
+        );
+        let bytes = assert_compiles_to_embedded_js(&async_root, "js");
+        let plugin: gents_pack::pack::PackPlugin = serde_json::from_value(serde_json::json!({
+            "name": "async_sample",
+            "description": "async js plugin",
+            "artifact": "plugins/js.afb",
+            "language": "js",
+            "input_schema": {"type": "object"},
+        }))
+        .unwrap();
+        let result = gents_pack::plugin::PluginRunner::compile(&bytes, &plugin)
+            .unwrap()
+            .call(
+                &serde_json::json!({"v": 41}),
+                &gents_pack::plugin::PluginBudget::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            (result.verdict, result.output),
+            (
+                gents_pack::plugin::PluginVerdict::Success,
+                serde_json::json!({"ok": 42})
+            ),
+            "{}",
+            result.diagnostics
+        );
+
+        let main_root = dir.path().join("named_main_pkg");
+        write_package(
+            &main_root,
+            "ts",
+            "source/main.ts",
+            b"export function main(input: { x: number }): { y: number } { return { y: input.x * 3 }; }\n",
+        );
+        let bytes = assert_compiles_to_embedded_js(&main_root, "ts");
+        let result = gents_pack::plugin::PluginRunner::compile(&bytes, &plugin)
+            .unwrap()
+            .call(
+                &serde_json::json!({"x": 14}),
+                &gents_pack::plugin::PluginBudget::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            (result.verdict, result.output),
+            (
+                gents_pack::plugin::PluginVerdict::Success,
+                serde_json::json!({"y": 42})
+            ),
+            "{}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn multifile_ts_with_binary_asset_links_and_collisions_fail() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ts_multi");
+        write_package(
+            &root,
+            "ts",
+            "source/main.ts",
+            b"import { mul } from './helper';\nexport function main(input: { a: number; b: number }) { return { p: mul(input.a, input.b) }; }\n",
+        );
+        write(
+            &root.join("source/helper.ts"),
+            b"export function mul(a: number, b: number): number { return a * b; }\n",
+        );
+        write(&root.join("source/blob.bin"), &[0xff, 0x00, 0xfe, 0x01]);
+        let bytes = assert_compiles_to_embedded_js(&root, "ts");
+        let plugin: gents_pack::pack::PackPlugin = serde_json::from_value(serde_json::json!({
+            "name": "ts_multi",
+            "description": "multi-file ts plugin",
+            "artifact": "plugins/ts.afb",
+            "language": "ts",
+            "input_schema": {"type": "object"},
+        }))
+        .unwrap();
+        let result = gents_pack::plugin::PluginRunner::compile(&bytes, &plugin)
+            .unwrap()
+            .call(
+                &serde_json::json!({"a": 6, "b": 7}),
+                &gents_pack::plugin::PluginBudget::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            (result.verdict, result.output),
+            (
+                gents_pack::plugin::PluginVerdict::Success,
+                serde_json::json!({"p": 42})
+            ),
+            "{}",
+            result.diagnostics
+        );
+
+        let collide = dir.path().join("ts_collide");
+        write_package(
+            &collide,
+            "ts",
+            "source/main.ts",
+            b"export default (x: unknown) => x;\n",
+        );
+        write(&collide.join("source/helper.ts"), b"export const a = 1;\n");
+        write(&collide.join("source/helper.js"), b"module.exports = 2;\n");
+        let out = dir.path().join("collide.afb");
+        let local = load_and_validate("collide", &collide).unwrap();
+        let err = compile("collide", &collide, local, &out)
+            .expect_err("helper.ts and helper.js must not silently collide");
+        assert!(format!("{err:#}").contains("collide"), "{err:#}");
+    }
+
+    #[test]
+    fn non_function_export_fails_at_runtime_instead_of_returning_empty_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("non_fn");
+        write_package(
+            &root,
+            "js",
+            "source/main.js",
+            b"exports.only_value = 123;\n",
+        );
+        let bytes = assert_compiles_to_embedded_js(&root, "js");
+        let plugin: gents_pack::pack::PackPlugin = serde_json::from_value(serde_json::json!({
+            "name": "non_fn",
+            "description": "non-function export",
+            "artifact": "plugins/js.afb",
+            "language": "js",
+            "input_schema": {"type": "object"},
+        }))
+        .unwrap();
+        let result = gents_pack::plugin::PluginRunner::compile(&bytes, &plugin)
+            .unwrap()
+            .call(
+                &serde_json::json!({}),
+                &gents_pack::plugin::PluginBudget::default(),
+            )
+            .unwrap();
+        assert_eq!(result.verdict, gents_pack::plugin::PluginVerdict::Failed);
+        assert!(
+            result.diagnostics.contains("must export a function"),
+            "{}",
+            result.diagnostics
         );
     }
 
