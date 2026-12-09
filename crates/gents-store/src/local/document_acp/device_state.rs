@@ -26,7 +26,7 @@ use crate::config_client::ConfigAccess;
 
 /// How long an administrative request the account signs stays valid: the
 /// bound on sending it again.
-const REQUEST_LIFETIME: Duration = Duration::from_secs(600);
+pub(super) const REQUEST_LIFETIME: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
 pub(super) struct MembershipChanges(pub(super) Arc<Mutex<()>>);
@@ -170,7 +170,7 @@ fn now() -> u64 {
 
 /// The account's approval of `signed`'s request, by the account's own
 /// client `owner`: the account is the deployment's only operator.
-async fn approved(
+pub(super) async fn approved(
     owner: &ConfigAccess,
     account: &identity::Did,
     request: vera_embedded::AdministrativeRequest,
@@ -348,12 +348,10 @@ pub async fn change_device(
 /// revocation settles so the account can retry with the same key after an
 /// interruption.
 ///
-/// Trust limit: every paired backup receives the deployment's shared validator
-/// export so it can take over as active. Removing a device revokes its voting
-/// authority in Vera state and its DefraDB transport grants, but cannot erase
-/// a validator export a compromised device already copied; excluding a
-/// compromised former device from signing under the old consensus key requires
-/// rotating to a fresh deployment.
+/// Every device votes under a key its own node created and never sent
+/// elsewhere, so removing a device revokes its voting authority in Vera
+/// state and its DefraDB transport grants; no other device holds a key it
+/// could still sign for the home with.
 pub async fn remove_device(
     data: &Path,
     node: &Arc<defra_node::Node>,

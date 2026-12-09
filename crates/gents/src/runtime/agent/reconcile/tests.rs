@@ -10,11 +10,13 @@ use crate::runtime::agent::retry::RetryPolicy;
 use crate::runtime::agent::worker_capacity::WorkerCapacity;
 use crate::runtime::agent::PendingAgent;
 use crate::runtime::status::{RuntimeStatusHandle, RuntimeStatusOwner};
+use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_inference::admission::BackendAdmissionConfig;
 use gents_inference::resolved::ResolvedAgent;
 use gents_protocol::row::AgentRequest;
 use gents_store::identity::RuntimeNode;
 use gents_store::schema::ensure_runtime_schemas;
+use gents_store::test_support::STALL_CEILING;
 use gents_tools::surface::{AgentToolSurfaceConfig, AgentWithTools, ToolCeiling, ToolSurface};
 
 async fn test_node() -> gents_store::test_support::TestStore {
@@ -75,7 +77,7 @@ async fn resolve_surface(
 }
 
 async fn drain_until_shutdown(
-    request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+    request_rx: Arc<Mutex<RequestReceiver>>,
     mut shutdown: watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
     loop {
@@ -236,7 +238,7 @@ where
         let release = release.clone();
         move |agent_config: AgentWithTools,
               _tool_surface: Arc<ToolSurface>,
-              request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+              request_rx: Arc<Mutex<RequestReceiver>>,
               _capacity: Arc<WorkerCapacity>,
               generation: u64,
               mut shutdown: watch::Receiver<bool>| {
@@ -294,7 +296,6 @@ where
     initial.dispatchers[&agent_did]
         .for_request(&held)
         .send(held)
-        .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(5), held_rx.recv())
         .await
@@ -321,7 +322,6 @@ where
     updated.dispatchers[&agent_did]
         .for_request(&queued)
         .send(queued)
-        .await
         .unwrap();
     let next = tokio::time::timeout(Duration::from_secs(5), done_rx.recv())
         .await
@@ -344,7 +344,7 @@ where
     (updated.generation, next, drained)
 }
 
-type SharedRequestRx = Arc<Mutex<mpsc::Receiver<AgentRequest>>>;
+type SharedRequestRx = Arc<Mutex<RequestReceiver>>;
 type SlotWorkerFuture =
     std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>>;
 
@@ -471,7 +471,7 @@ async fn slot_panic_restarts_agent() {
         let (starts, starts_tx) = (starts.clone(), starts_tx.clone());
         move |_agent: AgentWithTools,
               _tool_surface: Arc<ToolSurface>,
-              request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+              request_rx: Arc<Mutex<RequestReceiver>>,
               _capacity: Arc<WorkerCapacity>,
               _generation: u64,
               shutdown: watch::Receiver<bool>| {
@@ -714,7 +714,7 @@ async fn generation_supervisor_restages_slot_on_api_key_rotation() {
     let (built_tx, mut built_rx) = mpsc::unbounded_channel::<(u64, String)>();
     let runner = move |agent_config: AgentWithTools,
                        _tool_surface: Arc<ToolSurface>,
-                       request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+                       request_rx: Arc<Mutex<RequestReceiver>>,
                        _capacity: Arc<WorkerCapacity>,
                        generation: u64,
                        shutdown: watch::Receiver<bool>| {
@@ -847,6 +847,133 @@ async fn backend_change_restages_the_slot_and_drains_the_call_in_flight() {
         (Some("claude".to_string()), None),
         "the call in flight keeps the old account"
     );
+}
+
+#[tokio::test]
+async fn a_retired_slot_leaves_its_queued_requests_unreceived() {
+    use gents_documents::BackendAuth;
+
+    let mut initial_agent = PendingAgent::new("general")
+        .build_with_identity_for_test(gents_store::test_support::test_identity("retire-general"));
+    Arc::make_mut(&mut initial_agent.agent).backend_id = Some("claude".to_string());
+    Arc::make_mut(&mut initial_agent.agent).backend_auth =
+        BackendAuth::NodeOAuth { account_ref: None };
+    let mut switched_agent = initial_agent.clone();
+    Arc::make_mut(&mut switched_agent.agent).backend_id =
+        Some("claude-subscription-acct-b".to_string());
+
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node
+        .node_identity_did()
+        .expect("fixture node has an identity");
+    let runtime_status = runtime_status_handle(&node, node_did);
+    let agent_did = initial_agent.agent.agent_did.clone();
+    let runtime_node = stub_runtime_node();
+    let initial_snapshot =
+        snapshot_for_agents_with_node(&node, &agent_did, vec![initial_agent], runtime_node.clone())
+            .await;
+    let switched_snapshot =
+        snapshot_for_agents_with_node(&node, &agent_did, vec![switched_agent], runtime_node).await;
+
+    let (received_tx, mut received_rx) = mpsc::unbounded_channel::<(String, u64)>();
+    let (exited_tx, mut exited_rx) = mpsc::unbounded_channel::<u64>();
+    let release = Arc::new(Notify::new());
+    let runner = {
+        let release = release.clone();
+        move |_agent_config: AgentWithTools,
+              _tool_surface: Arc<ToolSurface>,
+              request_rx: Arc<Mutex<RequestReceiver>>,
+              _capacity: Arc<WorkerCapacity>,
+              generation: u64,
+              mut shutdown: watch::Receiver<bool>| {
+            let (received_tx, exited_tx, release) =
+                (received_tx.clone(), exited_tx.clone(), release.clone());
+            async move {
+                loop {
+                    let request = tokio::select! {
+                        _ = shutdown.changed() => break,
+                        message = async {
+                            let mut receiver = request_rx.lock().await;
+                            receiver.recv().await
+                        } => match message {
+                            Some(request) => request,
+                            None => break,
+                        },
+                    };
+                    let held = request.request_id == "held";
+                    let _ = received_tx.send((request.request_id, generation));
+                    if held {
+                        release.notified().await;
+                    }
+                }
+                let _ = exited_tx.send(generation);
+                Ok(())
+            }
+        }
+    };
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let supervisor = GenerationSupervisor::bootstrap(
+        initial_snapshot,
+        gents_inference::admission::AdmissionRegistry::new(node.clone()),
+        fast_retry_policy(),
+        runner,
+        runtime_status,
+        shutdown_rx.clone(),
+        None,
+    )
+    .await
+    .unwrap();
+    let initial = supervisor.current_snapshot();
+    let mut held = background_child_request(0, &agent_did);
+    held.request_id = "held".to_string();
+    initial.dispatchers[&agent_did]
+        .for_request(&held)
+        .send(held)
+        .unwrap();
+    let (held_id, old_generation) = tokio::time::timeout(STALL_CEILING, received_rx.recv())
+        .await
+        .expect("the old slot receives the first request")
+        .unwrap();
+    assert_eq!(held_id, "held");
+    let mut backlog = background_child_request(1, &agent_did);
+    backlog.request_id = "backlog".to_string();
+    initial.dispatchers[&agent_did]
+        .for_request(&backlog)
+        .send(backlog)
+        .unwrap();
+
+    let (active_tx, mut active_rx) = watch::channel(initial.clone());
+    let (proposal_tx, proposal_rx) = mpsc::channel(4);
+    let task = tokio::spawn(supervisor.run(active_tx, proposal_rx, shutdown_rx));
+    proposal_tx.send(switched_snapshot).await.unwrap();
+    tokio::time::timeout(STALL_CEILING, active_rx.changed())
+        .await
+        .expect("a config change publishes a generation")
+        .unwrap();
+
+    release.notify_one();
+    let mut exited = Vec::new();
+    while !exited.contains(&old_generation) {
+        exited.push(
+            tokio::time::timeout(STALL_CEILING, exited_rx.recv())
+                .await
+                .expect("the retired slot's runner stops")
+                .unwrap(),
+        );
+    }
+    assert!(
+        received_rx.try_recv().is_err(),
+        "the retired slot received a queued request"
+    );
+
+    shutdown_tx.send(true).unwrap();
+    tokio::time::timeout(STALL_CEILING, task)
+        .await
+        .expect("the supervisor stops")
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test]
@@ -1122,6 +1249,73 @@ async fn registration_failure_rolls_back_standing_before_any_staged_slot_spawns(
         "supervisor shutdown must retire the active generation standing"
     );
     runtime_status_owner.close().await.unwrap();
+}
+
+#[test]
+fn worker_layout_follows_the_lean_model() {
+    for case in gents_lean_vocab::families::agent_workers_level_workers::cases() {
+        let layout = WorkerLayout::for_agent(
+            case.input
+                .requested
+                .map(|workers| usize::try_from(workers).unwrap()),
+        );
+        case.check(
+            gents_lean_vocab::families::agent_workers_level_workers::LevelWorkersObservation {
+                level_workers: u64::try_from(layout.level_workers).unwrap(),
+                workers: u64::try_from(layout.workers()).unwrap(),
+            },
+        );
+    }
+}
+
+#[tokio::test]
+async fn changing_request_workers_gives_the_rebuilt_slot_the_new_worker_count() {
+    let db = test_node().await;
+    let node = db.node.clone();
+    let runtime_node = stub_runtime_node();
+    let initial = PendingAgent::new("general").build_with_identity_for_test(
+        gents_store::test_support::test_identity("request-workers-change"),
+    );
+    let agent_did = initial.agent.agent_did.clone();
+    let mut replacement = initial.clone();
+    Arc::make_mut(&mut replacement.agent).request_workers = Some(24);
+    assert_ne!(initial.slot_fingerprint(), replacement.slot_fingerprint());
+    let initial_snapshot =
+        snapshot_for_agents_with_node(&node, &agent_did, vec![initial], runtime_node.clone()).await;
+    let replacement_snapshot =
+        snapshot_for_agents_with_node(&node, &agent_did, vec![replacement], runtime_node).await;
+    let (runtime_status_owner, runtime_status) = runtime_status_pair(
+        &node,
+        node.node_identity_did()
+            .expect("fixture node has an identity"),
+    );
+    let runner = |_, _, _, _, _, mut shutdown: watch::Receiver<bool>| async move {
+        shutdown.changed().await?;
+        Ok(())
+    };
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let mut supervisor = GenerationSupervisor::bootstrap(
+        initial_snapshot,
+        gents_inference::admission::AdmissionRegistry::new(node.clone()),
+        fast_retry_policy(),
+        runner,
+        runtime_status,
+        shutdown_rx.clone(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(supervisor.active_slots[&agent_did].executor_capacity, 48);
+    let (active_tx, _active_rx) = watch::channel(supervisor.current_snapshot());
+    supervisor
+        .apply_snapshot(replacement_snapshot, 2, &active_tx, shutdown_rx)
+        .await
+        .unwrap();
+    assert_eq!(supervisor.active_slots[&agent_did].executor_capacity, 72);
+    shutdown_tx.send_replace(true);
+    supervisor.shutdown_slots().await.unwrap();
+    runtime_status_owner.close().await.unwrap();
+    node.shutdown().await.expect("node shutdown");
 }
 
 #[tokio::test]
@@ -1460,7 +1654,7 @@ async fn generation_supervisor_rotates_dispatcher_on_tool_surface_change() {
             (observed_tool_names.clone(), observed_notify.clone());
         move |_agent: AgentWithTools,
               tool_surface: Arc<ToolSurface>,
-              request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+              request_rx: Arc<Mutex<RequestReceiver>>,
               _capacity: Arc<WorkerCapacity>,
               _generation: u64,
               shutdown: watch::Receiver<bool>| {

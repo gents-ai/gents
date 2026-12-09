@@ -8,10 +8,11 @@ use std::path::Path;
 
 use vera_embedded::{DiscardedSubmission, TermCertificate};
 
+use super::host_answer::HostAnswer;
+
 use super::devices::DeviceList;
 use super::role::{self, PendingHandover, PendingSwitch};
-use super::{embedded_vera, DocumentAcpError, Result, SharedDevice};
-use crate::local::store_key::StoreKey;
+use super::{DocumentAcpError, Result, SharedDevice};
 
 /// The transport key a certificate names its holder by, as the home's
 /// device list names it.
@@ -35,8 +36,8 @@ pub(crate) fn address_of(data: &Path, key: &str) -> Result<SocketAddr> {
 /// `error`: a refusal leaves the node in the part it had and drops the
 /// pending switch; a switch that failed after Vera accepted the certificate
 /// leaves the pending switch for the next start to settle.
-fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError {
-    if !node_runs(&error) {
+pub(super) fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError {
+    if !error.node_runs() {
         return DocumentAcpError::NotMoved(Box::new(error));
     }
     if let Err(abandoned) = role::abandon(data) {
@@ -45,13 +46,7 @@ fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError
     DocumentAcpError::MoveRefused(Box::new(error))
 }
 
-/// Whether the node still runs after `error`: a channel or policy failure
-/// is of a node that no longer answers.
-fn node_runs(error: &vera_embedded::Error) -> bool {
-    matches!(error, vera_embedded::Error::Host(host) if host.node_runs())
-}
-
-async fn run_blocking_record<T>(
+pub(super) async fn run_blocking_record<T>(
     data: &Path,
     op: impl FnOnce(&Path) -> Result<T> + Send + 'static,
 ) -> Result<T>
@@ -68,31 +63,21 @@ where
         })?
 }
 
-/// On the backup of the shared home at `data`, whose running node is `node`
-/// and whose store key is `key`: take the home over under `certificate`,
-/// which names this device, with the signing material the home keeps, and
-/// record this device as the active one.
+/// On the backup of the shared home at `data`, whose running node is `node`:
+/// take the home over under `certificate`, which names this device, and
+/// record this device as the active one. The node validates under its own
+/// voter key, which the home's committee lists from the epoch after the one
+/// that enrolled it; before then Vera refuses the take-over.
 pub async fn take_over(
     data: &Path,
     node: &defra_node::Node,
-    key: &StoreKey,
     certificate: TermCertificate,
 ) -> Result<()> {
     let holder = holder_of(&certificate);
-    let key = key.duplicate();
-    let keys = run_blocking_record(data, move |data| {
-        Ok(embedded_vera::held(data, &key)?
-            .1
-            .ok_or(DocumentAcpError::KeysMissing)?
-            .keys()
-            .clone())
-    })
-    .await
-    .map_err(|error| DocumentAcpError::MoveRefused(Box::new(error)))?;
     run_blocking_record(data, |data| role::begin(data, PendingSwitch::Active))
         .await
         .map_err(|error| DocumentAcpError::MoveRefused(Box::new(error)))?;
-    match node.take_over_embedded_vera(keys, certificate).await {
+    match node.take_over_embedded_vera(certificate).await {
         Ok(()) => {
             // Vera already switched this node to active; any local record
             // persistence failure must be surfaced as NotMoved (Unconfirmed),
@@ -104,7 +89,7 @@ pub async fn take_over(
             .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))
         }
         Err(defra_node::Error::EmbeddedVera(error)) => {
-            if !node_runs(&error) {
+            if !error.node_runs() {
                 if let Some(hosted) = node.embedded_vera() {
                     if hosted.complete_switch().await.is_ok() && hosted.is_active().await {
                         let installed_holder = hosted
@@ -278,7 +263,7 @@ pub(crate) async fn follow_begun(
             // `complete_switch()` brings it up as the holder's backup.
             // Never assume the old active role survived without checking the
             // node's actual role and installed certificate.
-            if !node_runs(&error) {
+            if !error.node_runs() {
                 if hosted.complete_switch().await.is_ok() && !hosted.is_active().await {
                     let discarded = match hosted.discarded().await {
                         Ok(discarded) => {

@@ -216,7 +216,8 @@ fn export_all(dir: &Path) -> Result<(), String> {
         gents_protocol::client_media::MediaOperation,
         gents_protocol::client_media::MediaPcmClip,
         gents_protocol::client_media::MediaMessage,
-        gents_protocol::client_media::MediaDevices,
+        gents_protocol::client_media::MediaOpened,
+        gents_protocol::client_media::MediaHushed,
         crate::host::protocol::ClientMessage,
         crate::host::protocol::ClientCommand,
         crate::host::protocol::HostMessage,
@@ -786,15 +787,15 @@ pub fn write_bindings(dir: &Path) -> Result<(), String> {
 fn media_commands_preserve_the_native_tag_in_generated_types() {
     use gents_protocol::client_media::{MediaCall, MediaOperation};
     let call: MediaCall = serde_json::from_value(serde_json::json!({
-        "id":1,"operation":{"command":"hello","version":1},
+        "id":1,"operation":{"command":"hello","version":2},
     }))
     .unwrap();
     assert!(matches!(
         call.operation,
-        MediaOperation::Hello { version: 1 }
+        MediaOperation::Hello { version: 2 }
     ));
     assert!(MediaOperation::decl().contains("\"command\": \"hello\""));
-    assert!(MediaOperation::decl().contains("\"command\": \"capture\""));
+    assert!(MediaOperation::decl().contains("\"command\": \"speak\""));
 }
 
 #[test]

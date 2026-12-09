@@ -387,20 +387,28 @@ impl SchemaTool {
             ["collection", "get" | "materialize" | "empty" | "remove"] | ["version", "list" | "get" | "activate"] => &[],
             _ => bail!("unknown schema command; use RESOURCE VERB [ID] where RESOURCE is collection (list|get|create|update|materialize|empty|remove), version (list|get|activate), view (create), migration (set), or batch. Read [\"help\"] for details, or RESOURCE VERB --help for parameters"),
         };
+        let uses_target = !matches!(
+            words.as_slice(),
+            ["collection", "list" | "create"] | ["view", "create"] | ["migration", "set"]
+        );
         for key in args.options.keys() {
-            ensure!(
-                allowed.contains(&key.as_str()),
-                "unknown option {key:?}; accepted options: {allowed:?}"
-            );
+            if !allowed.contains(&key.as_str()) {
+                if uses_target
+                    && (allowed.is_empty() || matches!(key.as_str(), "name" | "collection"))
+                {
+                    bail!(
+                        "unknown option {key:?}; accepted options: {allowed:?}. Pass the target name positionally in argv (e.g. [\"schema\", {:?}, {:?}, NAME]) or via options.target_id",
+                        words[0],
+                        words[1]
+                    );
+                }
+                bail!("unknown option {key:?}; accepted options: {allowed:?}");
+            }
         }
         let read = matches!(words.as_slice(), ["collection" | "version", "list" | "get"]);
         ensure!(
             !read || (!command.preview && command.digest.is_none()),
             "reads do not use preview or digest"
-        );
-        let uses_target = !matches!(
-            words.as_slice(),
-            ["collection", "list" | "create"] | ["view", "create"] | ["migration", "set"]
         );
         ensure!(
             uses_target || args.target_id.is_none(),
@@ -568,7 +576,10 @@ impl SchemaTool {
             ["migration", "set"] => {
                 let config: defra_node::LensConfig =
                     serde_json::from_value(option("config")?.clone())?;
-                config.validate_for_http()?;
+                ensure!(
+                    config.lenses.iter().all(|lens| lens.path.is_none()),
+                    "config.Lenses must use inline WASM modules, not file paths"
+                );
                 ensure!(
                     !config.lenses.is_empty(),
                     "config.Lenses must contain inline WASM modules"

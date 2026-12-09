@@ -1,10 +1,8 @@
 use gents_protocol::message::{AssistantContent, Message, ReasoningContent, UserContent};
 use gents_session::session::SequencedMessage;
-use sha2::{Digest as _, Sha256};
 
-use crate::external_import::chunking::{PreparedChunk, CHUNK_CHARS};
+use crate::external_import::chunking::{chunk_hash, split_oversized, PreparedChunk, CHUNK_CHARS};
 
-const CHUNK_OVERLAP_CHARS: usize = 300;
 const TOOL_ARG_SUMMARY_CHARS: usize = 160;
 
 #[derive(Debug, Clone)]
@@ -60,7 +58,7 @@ pub(crate) fn build_native_chunks(
                 &mut start_seq,
                 end_seq,
             );
-            for piece in split_chars(&item.entry, CHUNK_CHARS, CHUNK_OVERLAP_CHARS) {
+            for piece in split_oversized(&item.entry) {
                 chunks.push(PreparedChunk {
                     chunk_index: next_index,
                     turn_start: item.sequence,
@@ -222,28 +220,6 @@ fn flush_chunk(
     *start_seq = None;
 }
 
-fn split_chars(text: &str, max_chars: usize, overlap: usize) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars {
-        return vec![text.to_owned()];
-    }
-    let step = max_chars.saturating_sub(overlap).max(1);
-    let mut parts = Vec::new();
-    let mut start = 0;
-    while start < chars.len() {
-        let end = (start + max_chars).min(chars.len());
-        let slice: String = chars[start..end].iter().collect();
-        if !slice.trim().is_empty() {
-            parts.push(slice);
-        }
-        if end == chars.len() {
-            break;
-        }
-        start += step;
-    }
-    parts
-}
-
 fn truncate_chars(input: &str, max_chars: usize) -> String {
     let mut iter = input.chars();
     let collected: String = iter.by_ref().take(max_chars).collect();
@@ -252,18 +228,4 @@ fn truncate_chars(input: &str, max_chars: usize) -> String {
     } else {
         collected
     }
-}
-
-fn chunk_hash(session_id: &str, text: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(session_id.as_bytes());
-    hasher.update(b":");
-    hasher.update(text.as_bytes());
-    let digest = hasher.finalize();
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
 }

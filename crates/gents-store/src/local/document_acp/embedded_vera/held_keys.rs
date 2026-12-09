@@ -1,15 +1,15 @@
-//! What a device of a home holds of its embedded node: its device key, the
-//! transport identity the account's other devices know it by, and on a device
-//! that can validate the home the validator key, consensus share and genesis
-//! record. The home keeps them where it keeps its store key: in the Keychain
-//! beside a Keychain store key, and otherwise sealed under the store key in
-//! the home's encrypted keyring. The node's directory never holds them.
+//! What a device of a home holds of its embedded node beside the node's own
+//! directory: its device key, the transport identity the account's other
+//! devices know it by. The home keeps it where it keeps its store key: in the
+//! Keychain beside a Keychain store key, and otherwise sealed under the store
+//! key in the home's encrypted keyring. No device holds another device's key:
+//! each node votes under the voter key it generated in its own directory.
 
 use std::path::Path;
 
 use defra_node::keyring::{self, FileKeyring, Keyring as _};
 use sha2::Sha256;
-use vera_embedded::{DeviceKey, SoloDeployment, SoloKeys};
+use vera_embedded::DeviceKey;
 use zeroize::Zeroizing;
 
 use super::super::{DocumentAcpError, HeldKeys};
@@ -26,12 +26,9 @@ pub(in super::super) struct Held {
     /// This device's transport key: its name in the home's device list and
     /// in term certificates.
     pub(in super::super) device: DeviceKey,
-    /// The deployment's genesis record and signing material, on a device that
-    /// validates the home or a paired backup that may take it over later.
-    pub(in super::super) deployment: Option<SoloDeployment>,
 }
 
-/// Where a home whose store key is `key` keeps its signing material; `root`
+/// Where a home whose store key is `key` keeps its device key; `root`
 /// is the home's Vera directory.
 pub(super) enum Place {
     Keychain(String),
@@ -90,56 +87,25 @@ fn sealed(key: &StoreKey, root: &Path) -> Result<FileKeyring> {
         .map_err(|source| DocumentAcpError::KeysUnreadable(Box::new(source)))
 }
 
-/// The device key's seed, then on a validating device the validator key and
-/// share, each after its four-byte big-endian length, then the genesis
-/// record. Material without a deployment ends after the device key.
+/// The device key's seed after its four-byte big-endian length. Nothing
+/// follows it.
 fn encode(held: &Held) -> Zeroizing<Vec<u8>> {
-    let device_bytes = held.device.encode();
-    let deployment_parts = held.deployment.as_ref().map(|deployment| {
-        let keys = deployment.keys();
-        (keys.validator_key(), keys.share(), deployment.record())
-    });
-    let capacity = 4
-        + device_bytes.len()
-        + deployment_parts
-            .as_ref()
-            .map_or(0, |(validator_key, share, record)| {
-                4 + validator_key.len() + 4 + share.len() + record.len()
-            });
-    // Pre-size once so secret bytes are never copied and freed via Vec reallocation.
-    let mut encoded = Zeroizing::new(Vec::with_capacity(capacity));
-    put(&mut encoded, &device_bytes);
-    if let Some((validator_key, share, record)) = deployment_parts {
-        put(&mut encoded, &validator_key);
-        put(&mut encoded, &share);
-        encoded.extend_from_slice(record);
-    }
-    debug_assert_eq!(encoded.len(), capacity);
-    encoded
-}
-
-fn put(encoded: &mut Vec<u8>, part: &[u8]) {
-    let length = u32::try_from(part.len()).expect("key material is short");
+    let device = held.device.encode();
+    // Sized once, so no reallocation leaves a copy of the key behind.
+    let mut encoded = Zeroizing::new(Vec::with_capacity(4 + device.len()));
+    let length = u32::try_from(device.len()).expect("key material is short");
     encoded.extend_from_slice(&length.to_be_bytes());
-    encoded.extend_from_slice(part);
+    encoded.extend_from_slice(&device);
+    encoded
 }
 
 fn decode(encoded: &[u8]) -> Result<Held> {
     let (device, rest) = part(encoded)?;
-    let device = DeviceKey::decode(device).map_err(|_| DocumentAcpError::KeysDamaged)?;
-    if rest.is_empty() {
-        return Ok(Held {
-            device,
-            deployment: None,
-        });
+    if !rest.is_empty() {
+        return Err(DocumentAcpError::KeysDamaged);
     }
-    let (validator_key, rest) = part(rest)?;
-    let (share, record) = part(rest)?;
-    let keys = SoloKeys::decode(validator_key, share).map_err(|_| DocumentAcpError::KeysDamaged)?;
-    Ok(Held {
-        device,
-        deployment: Some(SoloDeployment::new(record, keys)),
-    })
+    let device = DeviceKey::decode(device).map_err(|_| DocumentAcpError::KeysDamaged)?;
+    Ok(Held { device })
 }
 
 fn part(encoded: &[u8]) -> Result<(&[u8], &[u8])> {

@@ -1867,7 +1867,7 @@ pub(super) fn record_home_install(
 
 #[cfg(test)]
 #[derive(Clone)]
-pub(super) struct InstallationPause {
+pub(crate) struct InstallationPause {
     pub coordinate: String,
     pub reached: std::sync::Arc<tokio::sync::Notify>,
     pub release: std::sync::Arc<tokio::sync::Notify>,
@@ -1875,8 +1875,31 @@ pub(super) struct InstallationPause {
 }
 
 #[cfg(test)]
-pub(super) static INSTALLATION_PAUSE: std::sync::Mutex<Option<InstallationPause>> =
-    std::sync::Mutex::new(None);
+impl InstallationPause {
+    pub(crate) fn arm(self) {
+        INSTALLATION_PAUSES.lock().unwrap().push(self);
+    }
+
+    /// Takes the armed pause naming one of `coordinates`.
+    pub(crate) fn claim(mut coordinates: impl Iterator<Item = String>) -> Option<Self> {
+        let mut armed = INSTALLATION_PAUSES.lock().unwrap();
+        let claimed = coordinates.find_map(|coordinate| {
+            armed
+                .iter()
+                .position(|pause| pause.coordinate == coordinate)
+        })?;
+        Some(armed.swap_remove(claimed))
+    }
+
+    pub(crate) async fn hold(&self) {
+        self.reached.notify_one();
+        self.release.notified().await;
+    }
+}
+
+#[cfg(test)]
+static INSTALLATION_PAUSES: std::sync::Mutex<Vec<InstallationPause>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Collects every schema SDL across `prepared`'s dependencies and `root` and
 /// validates and publishes them through the single collection ownership owner.
@@ -2427,26 +2450,15 @@ pub(super) async fn install_document_graph_with_finality(
             .await
             .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
         #[cfg(test)]
-        let pause = {
-            let mut slot = INSTALLATION_PAUSE.lock().unwrap();
-            if slot.as_ref().is_some_and(|pause| {
-                stages.iter().any(|stage| {
-                    pause.coordinate
-                        == format!(
-                            "{}/{}",
-                            stage.manifest.metadata.namespace, stage.manifest.name
-                        )
-                })
-            }) {
-                slot.take()
-            } else {
-                None
-            }
-        };
+        let pause = InstallationPause::claim(stages.iter().map(|stage| {
+            format!(
+                "{}/{}",
+                stage.manifest.metadata.namespace, stage.manifest.name
+            )
+        }));
         #[cfg(test)]
         if let Some(pause) = &pause {
-            pause.reached.notify_one();
-            pause.release.notified().await;
+            pause.hold().await;
         }
         let plugins = plugin_stage
             .as_ref()
@@ -2614,19 +2626,7 @@ pub(super) async fn install_document_graph_with_finality(
         }
         result
             .map(|reports| (reports, plugins))
-            .map_err(|failure| {
-                let error = match failure.error {
-                    PackChangeError::Other(error) => {
-                        PackChangeError::Other(error.context(if rejected {
-                            "pack document transaction was rejected; local plugin records were restored"
-                        } else {
-                            "pack document outcome was not confirmed; local plugins remain published"
-                        }))
-                    }
-                    refusal => refusal,
-                };
-                (Box::new(error), rejected)
-            })
+            .map_err(|failure| (Box::new(failure.error.after_plugin_stage(rejected)), rejected))
     })
     .await
     .map_err(|error| {

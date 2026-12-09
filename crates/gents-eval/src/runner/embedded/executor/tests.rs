@@ -34,7 +34,9 @@ pub(super) async fn configured_trial(
     };
     let mut home = EmbeddedHome::create_temp(name).await.unwrap();
     bind_test_evaluator(&mut spec, &mut home);
-    let agent = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let agent = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
     (home, spec, agent)
 }
 
@@ -159,9 +161,15 @@ async fn a_declared_slot_the_binding_cannot_fill_is_infrastructure() {
         evaluator.clone(),
         evaluator.client_signing_capability().unwrap(),
     );
-    let error = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap_err();
+    let error = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap_err();
     let reason = format!("{error:#}");
     assert!(
         reason.contains("inference slots") && reason.contains("profile_id"),
@@ -355,7 +363,9 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
         .await
         .unwrap();
     let evaluator = bind_test_evaluator(&mut spec, &mut home);
-    let agent_did = install(&spec, &home, &workspace, &[]).await.unwrap();
+    let agent_did = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
     let locator = TrialLocator {
         trial_node_did: home.did().to_owned(),
         session_id: "s-1".into(),
@@ -847,9 +857,15 @@ async fn a_core_pack_the_build_does_not_carry_fails_the_trial_as_infrastructure(
         .await
         .unwrap();
     let evaluator = bind_test_evaluator(&mut spec, &mut home);
-    let error = install(&spec, &home, &dir.path().join("workspace"), &[])
-        .await
-        .unwrap_err();
+    let error = install(
+        &spec,
+        &home,
+        &dir.path().join("workspace"),
+        &[],
+        Isolation::Embedded,
+    )
+    .await
+    .unwrap_err();
     let reason = format!("{error:#}");
     assert!(
         reason.contains("gents/pack_builder") && reason.contains("carries no"),

@@ -4,20 +4,27 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Local microphone capture and speech playback for Gents clients"
+description = "Local voice conversation audio for Gents clients: microphone, speaker and echo cancellation"
 
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
-cpal = "0.18.2"
 gents-protocol = { path = "../gents-protocol", default-features = false }
+rtrb = "0.3.5"
+rubato = { version = "5.1", default-features = false }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cpal = "0.18.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2 = "0.6.4"
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-audio-types", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioMixerNode", "AVAudioNode", "AVAudioSinkNode", "AVAudioSourceNode", "AVAudioTypes"] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CoreAudioBaseTypes"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSString"] }

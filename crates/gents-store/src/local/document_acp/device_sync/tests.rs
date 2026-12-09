@@ -34,7 +34,7 @@ fn the_delay_before_a_repeat_matches_the_lean_model() {
 }
 
 fn hosted(error: HostError) -> defra_node::Error {
-    defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(error))
+    defra_node::Error::EmbeddedVera(error.into())
 }
 
 #[test]
@@ -102,8 +102,6 @@ async fn admits(
     let record = node
         .embedded_vera()
         .expect("the home runs its node")
-        .export()
-        .await?
         .record()
         .to_vec();
     let active_key = recorded_devices(&home.data)?

@@ -109,6 +109,9 @@ pub(crate) struct RecoverDeviceArgs {
     /// Connect to the surviving backup's GraphQL endpoint.
     #[arg(long)]
     pub(crate) graphql: Option<String>,
+    /// Recover a stopped backup on this machine without starting the app.
+    #[arg(long, conflicts_with = "graphql")]
+    pub(crate) offline: bool,
     /// Expected deployment genesis digest (hex, optional 0x prefix) to verify before signing.
     #[arg(long)]
     pub(crate) expected_genesis: Option<String>,

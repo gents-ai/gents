@@ -58,6 +58,9 @@ tracing-subscriber.workspace = true
 # workspace checks do not require a prebuilt frontendDist directory.
 default = []
 custom-protocol = ["tauri/custom-protocol"]
+# Homes shared between devices run embedded Vera. Release builds enable it,
+# together with the sidecar CLI's `vera` feature.
+vera = ["gents-desktop-bridge/vera"]
 # Forwards to the bridge; E2E launchers pass --features native-e2e.
 native-e2e = ["gents-desktop-bridge/native-e2e"]
 
@@ -88,8 +91,10 @@ workers.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android has no system OpenSSL for native-tls (reached through vera's
-# light client), so it builds its own.
+# light client), so it builds its own; keep reqwest on that native-tls backend
+# because this app does not package rustls-platform-verifier's Android JNI layer.
 openssl = { version = "0.10", features = ["vendored"] }
+reqwest = { workspace = true, features = ["native-tls-no-alpn"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }

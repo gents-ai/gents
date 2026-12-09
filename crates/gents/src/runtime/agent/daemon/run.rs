@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::Mutex;
 use tracing::Instrument;
 
 use super::{auxiliary_task_join_result, AgentDaemon};
 use crate::runtime::agent::worker_capacity::{RequestGuard, WorkerCapacity};
+use gents_automation::triggers::request_queue::RequestReceiver;
 use gents_inference::llm::rig_compat::ProviderModel;
 use gents_observe::observe::runtime_trace::RequestTraceAttrs;
 use gents_protocol::row::AgentRequest;
@@ -16,7 +17,7 @@ where
 {
     pub(in crate::runtime::agent) async fn run(
         &mut self,
-        request_rx: Arc<Mutex<mpsc::Receiver<AgentRequest>>>,
+        request_rx: Arc<Mutex<RequestReceiver>>,
         capacity: Arc<WorkerCapacity>,
         mut shutdown: tokio::sync::watch::Receiver<bool>,
     ) -> Result<()> {

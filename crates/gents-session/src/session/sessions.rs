@@ -1238,6 +1238,7 @@ mod relationship_publication_tests {
         let creator_did = identity::Did::new(creator.did()).unwrap();
         let collaborator_did = identity::Did::new(collaborator.did()).unwrap();
         for permission in [
+            NodePermission::CollectionGet,
             NodePermission::DocumentRead,
             NodePermission::DocumentUpdate,
             NodePermission::DacRelationAdd,
@@ -1247,10 +1248,12 @@ mod relationship_publication_tests {
                 .await
                 .unwrap();
         }
-        admin
-            .grant_node_permission(&collaborator_did, NodePermission::DocumentRead)
-            .await
-            .unwrap();
+        for permission in [NodePermission::CollectionGet, NodePermission::DocumentRead] {
+            admin
+                .grant_node_permission(&collaborator_did, permission)
+                .await
+                .unwrap();
+        }
         let owner =
             ConfigAccess::local_managed_agent(node.clone(), creator_did.clone(), creator.as_ref())
                 .unwrap();

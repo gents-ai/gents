@@ -38,6 +38,23 @@ class ReleaseProvenanceTests(unittest.TestCase):
              mock.patch.object(suites.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, version)):
             self.assertEqual(suites.launcher_divergences(SOURCE, False), [])
 
+    def test_unpinned_core_packs_are_never_reported_as_this_checkouts(self):
+        revision = "abcde12345" * 4
+        matching = "0" * 64 + "+" + "1" * 40
+        for stamp, current in [(f"{matching}-unpinned", f"{matching}-unpinned"), (f"{matching}-dirty-unpinned", matching),
+                               (matching, f"{matching}-unpinned")]:
+            def run(command, **_):
+                version = command[1:] == ["runtime", "version"]
+                return subprocess.CompletedProcess(command, 0, f"gents 1.0.0 ({revision})\n" if version else f"{current}\n")
+
+            with self.subTest(stamp=stamp, current=current), tempfile.TemporaryDirectory() as packs, \
+                 mock.patch.dict(os.environ, {"GENTS_BIN": "gents", "GENTS_CORE_PACKS_DIR": packs}, clear=True), \
+                 mock.patch.object(suites, "git", side_effect=lambda _, *args: revision if args[0] == "rev-parse" else ""), \
+                 mock.patch.object(suites.subprocess, "run", side_effect=run):
+                (pathlib.Path(packs) / "SOURCE").write_text(f"{stamp}\n")
+                self.assertEqual([found["kind"] for found in suites.launcher_divergences(SOURCE, True)],
+                                 ["core_packs_unpinned"])
+
 
 class RegistryTests(unittest.TestCase):
     def test_every_suite_is_registered_once_and_the_default_names_suites(self):

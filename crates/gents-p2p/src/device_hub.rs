@@ -22,7 +22,7 @@ pub enum DeviceHubError {
     #[error("this device could not start relaying for the account's other devices")]
     Runtime(#[source] edge::EdgeError),
     #[error("this device could not start relaying for the account's other devices")]
-    Start(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Start(#[source] defra_node::defra_pinc::Error),
 }
 
 /// A hub this device runs. It stops when [`stop`](Self::stop) is called or
@@ -83,12 +83,12 @@ pub async fn run_device_hub(
         .spawn(async move { load_or_generate_seed(Some(&key_file)).await })
         .await
         .map_err(DeviceHubError::Runtime)?
-        .map_err(|source| DeviceHubError::Start(Box::new(source)))?;
+        .map_err(DeviceHubError::Start)?;
     let mut config = PincHubConfig::new(seed, bind);
     config.relay = true;
     let (ticket, task) = spawn_pinc_hub(config, edge)
         .await
-        .map_err(|source| DeviceHubError::Start(Box::new(source)))?;
+        .map_err(DeviceHubError::Start)?;
     Ok(DeviceHub {
         ticket,
         scope,

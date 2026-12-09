@@ -3,7 +3,6 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 
 use serde::Deserialize;
-use tokio::sync::mpsc;
 
 use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
 
@@ -100,8 +99,11 @@ async fn runtime_status_publication_preserves_native_ownership_and_revocation() 
     };
     let user_access = access(&user)?;
     let runtime_access = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did())?);
+    // Every actor reads as an authenticated node reader, so only document
+    // ACP decides what each sees.
     for actor in [&user, &agent, &sibling, &outsider] {
         for permission in [
+            NodePermission::CollectionGet,
             NodePermission::DocumentRead,
             NodePermission::DocumentUpdate,
             NodePermission::DacRelationAdd,
@@ -111,14 +113,6 @@ async fn runtime_status_publication_preserves_native_ownership_and_revocation() 
                 .await?;
         }
     }
-    // Public relationship routes require `get-collection`, which production
-    // Users hold (`GrantSets.operatorUser`).
-    runtime_access
-        .grant_node_permission(
-            &identity::Did::new(user.did())?,
-            NodePermission::CollectionGet,
-        )
-        .await?;
     let parent = user_access
         .write(
             "test.status.node",
@@ -403,7 +397,7 @@ async fn restart_publishes_fail_closed_readiness_before_other_runtime_work() {
 
 fn status_test_snapshot(
     generation: u64,
-    dispatcher: mpsc::Sender<gents_protocol::row::AgentRequest>,
+    dispatcher: gents_automation::triggers::request_queue::RequestQueue,
 ) -> ActiveRuntimeSnapshot {
     ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
@@ -427,7 +421,6 @@ fn status_test_snapshot(
             gents_automation::triggers::runtime_snapshot::AgentDispatcher::single(dispatcher),
         )]),
         agent_executor_capacities: RapidHashMap::from_iter([("general".to_string(), 1)]),
-        agent_executor_queue_capacities: RapidHashMap::from_iter([("general".to_string(), 1)]),
     }
 }
 
@@ -454,7 +447,7 @@ async fn replay_startup_claim_case(
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
     let case = &claim.input;
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
 
     let (killed_owner, killed) = RuntimeStatusHandle::start(
         node.clone(),
@@ -533,9 +526,9 @@ async fn runtime_status_persists_agent_executor_capacity_and_queue_depth() {
     let db = test_node().await;
     let node = db.node.clone();
 
-    let (tx, _rx) = mpsc::channel(4);
-    tx.try_send(status_test_request("queued-1")).unwrap();
-    tx.try_send(status_test_request("queued-2")).unwrap();
+    let (tx, _rx) = gents_automation::triggers::request_queue::request_queue();
+    tx.send(status_test_request("queued-1")).unwrap();
+    tx.send(status_test_request("queued-2")).unwrap();
 
     let status = RuntimeStatusHandle::new(node.clone(), node.node_identity_did().unwrap());
     status
@@ -561,7 +554,6 @@ async fn runtime_status_persists_agent_executor_capacity_and_queue_depth() {
                 gents_automation::triggers::runtime_snapshot::AgentDispatcher::single(tx),
             )]),
             agent_executor_capacities: RapidHashMap::from_iter([("general".to_string(), 3)]),
-            agent_executor_queue_capacities: RapidHashMap::from_iter([("general".to_string(), 4)]),
         })
         .await
         .unwrap();
@@ -577,8 +569,7 @@ async fn runtime_status_persists_agent_executor_capacity_and_queue_depth() {
         serde_json::json!({
             "general": {
                 "worker_capacity": 3,
-                "queue_depth": 2,
-                "queue_capacity": 4
+                "queue_depth": 2
             }
         })
     );
@@ -589,7 +580,7 @@ async fn executor_metrics_do_not_republish_unchanged_node_readiness() {
     let db = test_node().await;
     let node = db.node.clone();
 
-    let (tx, _rx) = mpsc::channel(2);
+    let (tx, _rx) = gents_automation::triggers::request_queue::request_queue();
     let snapshot = ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
         placement_bodies: Default::default(),
@@ -612,15 +603,13 @@ async fn executor_metrics_do_not_republish_unchanged_node_readiness() {
             gents_automation::triggers::runtime_snapshot::AgentDispatcher::single(tx.clone()),
         )]),
         agent_executor_capacities: RapidHashMap::from_iter([("general".to_string(), 1)]),
-        agent_executor_queue_capacities: RapidHashMap::from_iter([("general".to_string(), 2)]),
     };
     let node_did = node.node_identity_did().unwrap();
     let status = RuntimeStatusHandle::new(node.clone(), node_did);
     status.publish_startup_snapshot(&snapshot).await.unwrap();
     let before = fetch_node_readiness_row(&node, node_did).await;
 
-    tx.try_send(status_test_request("metric-only-change"))
-        .unwrap();
+    tx.send(status_test_request("metric-only-change")).unwrap();
     status.publish_executor_snapshot(&snapshot).await;
     let after = fetch_node_readiness_row(&node, node_did).await;
 
@@ -656,7 +645,6 @@ async fn runtime_status_serializes_persisted_generation_updates() {
         active_tasks: RapidHashMap::new(),
         dispatchers: RapidHashMap::new(),
         agent_executor_capacities: RapidHashMap::new(),
-        agent_executor_queue_capacities: RapidHashMap::new(),
     };
     let applied = ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
@@ -677,7 +665,6 @@ async fn runtime_status_serializes_persisted_generation_updates() {
         active_tasks: RapidHashMap::new(),
         dispatchers: RapidHashMap::new(),
         agent_executor_capacities: RapidHashMap::new(),
-        agent_executor_queue_capacities: RapidHashMap::new(),
     };
 
     status.publish_startup_snapshot(&startup).await.unwrap();
@@ -728,7 +715,6 @@ fn reconcile_snapshot(generation: u64) -> ActiveRuntimeSnapshot {
         active_tasks: RapidHashMap::new(),
         dispatchers: RapidHashMap::new(),
         agent_executor_capacities: RapidHashMap::new(),
-        agent_executor_queue_capacities: RapidHashMap::new(),
     }
 }
 
@@ -950,7 +936,7 @@ fn router_failed_unknown() -> gents_protocol::node_readiness::ProjectedNodeReadi
 async fn publish_ready_node(
     status: &RuntimeStatusHandle,
     generation: u64,
-    dispatcher: mpsc::Sender<gents_protocol::row::AgentRequest>,
+    dispatcher: gents_automation::triggers::request_queue::RequestQueue,
 ) {
     status.initialize_startup("general").await.unwrap();
     status
@@ -1025,7 +1011,7 @@ async fn router_failure_publishes_a_format_4_not_ready_row() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;
@@ -1077,7 +1063,7 @@ async fn router_failure_survives_every_later_write_this_process_makes() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher.clone()).await;
@@ -1196,7 +1182,7 @@ async fn a_lost_router_failure_write_is_carried_by_every_later_write() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
     let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, usize::MAX);
     publish_ready_node(&status, 2, dispatcher).await;
 
@@ -1240,7 +1226,7 @@ async fn a_lost_router_failure_write_is_retried_until_it_lands() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
     let (writer, owner, status) = status_rejecting_router_failed(&node, &node_did, 3);
     publish_ready_node(&status, 2, dispatcher).await;
 
@@ -1284,7 +1270,7 @@ async fn router_failure_clears_when_a_new_process_claims_the_row() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
 
     let (failed_owner, failed) = RuntimeStatusHandle::start(
         node.clone(),
@@ -1336,7 +1322,7 @@ async fn router_failure_clears_on_restart_after_a_graceful_stop() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
 
     let (failed_owner, failed) = RuntimeStatusHandle::start(
         node.clone(),
@@ -1409,7 +1395,7 @@ async fn the_claim_clears_the_flag_on_a_row_whose_state_it_keeps() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;
@@ -1451,7 +1437,7 @@ async fn a_format_3_row_left_by_an_older_build_is_claimed_as_format_4() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;
@@ -1495,7 +1481,7 @@ async fn the_embedded_ready_wait_refuses_a_node_whose_router_failed() {
     let db = test_node().await;
     let node = db.node.clone();
     let node_did = node.node_identity_did().unwrap().to_owned();
-    let (dispatcher, _requests) = mpsc::channel(1);
+    let (dispatcher, _requests) = gents_automation::triggers::request_queue::request_queue();
     let (owner, status) =
         RuntimeStatusHandle::start_with_unbounded_test_clock(node.clone(), node_did.clone());
     publish_ready_node(&status, 2, dispatcher).await;

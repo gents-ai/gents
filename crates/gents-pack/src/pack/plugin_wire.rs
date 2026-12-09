@@ -45,7 +45,10 @@ pub enum HeldUser {
 }
 
 impl HeldUser {
-    async fn identity(&self, home: &Path) -> Result<Arc<dyn gents_store::identity::NodeIdentity>> {
+    pub(crate) async fn identity(
+        &self,
+        home: &Path,
+    ) -> Result<Arc<dyn gents_store::identity::NodeIdentity>> {
         match self {
             Self::Load(load) => load(home).await,
             Self::Held(identity) => Ok(identity.clone()),
@@ -327,15 +330,7 @@ async fn wire_batch_owned(
             access.actor_did().as_deref() == Some(client.did()),
             "pack wire requires the held User identity selected by the local transaction"
         );
-        let scope = PackApprovalScope {
-            node_did: owner.to_owned(),
-            pack_digests: plan.digests(),
-            nonce: uuid::Uuid::new_v4().to_string(),
-        };
-        let approver = Arc::new(LocalWireApprover {
-            actor: client.client_signing_capability()?,
-            scope: scope.clone(),
-        });
+        let (scope, approver) = held_user_approval(client.as_ref(), owner, plan.digests())?;
         access
             .transact_verified_pack_with_approver("cli.pack.wire", scope, approver, |txn| {
                 let plan = &plan;
@@ -792,15 +787,8 @@ where
             access.actor_did().as_deref() == Some(client.did()),
             "{operation} requires the held User identity selected by the local transaction"
         );
-        let scope = PackApprovalScope {
-            node_did: owner.to_owned(),
-            pack_digests: vec![digest.to_owned()],
-            nonce: uuid::Uuid::new_v4().to_string(),
-        };
-        let approver = Arc::new(LocalWireApprover {
-            actor: client.client_signing_capability()?,
-            scope: scope.clone(),
-        });
+        let (scope, approver) =
+            held_user_approval(client.as_ref(), owner, vec![digest.to_owned()])?;
         access
             .transact_verified_pack_with_approver(operation, scope, approver, |txn| {
                 Box::pin(async move { plan.apply(txn.approved_interpreter()?).await })
@@ -896,6 +884,25 @@ impl OperatorWrite for SkillPlan<'_> {
         .await?;
         Ok(())
     }
+}
+
+/// The approval `client`, a User whose key this process holds, gives the
+/// effects of `pack_digests` in a transaction of `owner`'s own store.
+pub(crate) fn held_user_approval(
+    client: &dyn gents_store::identity::NodeIdentity,
+    owner: &str,
+    pack_digests: Vec<String>,
+) -> Result<(PackApprovalScope, Arc<dyn PackEffectApprover>)> {
+    let scope = PackApprovalScope {
+        node_did: owner.to_owned(),
+        pack_digests,
+        nonce: uuid::Uuid::new_v4().to_string(),
+    };
+    let approver = Arc::new(LocalWireApprover {
+        actor: client.client_signing_capability()?,
+        scope: scope.clone(),
+    });
+    Ok((scope, approver))
 }
 
 struct LocalWireApprover {

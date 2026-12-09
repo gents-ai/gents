@@ -40,6 +40,7 @@ pub struct AgentToolSurfaceConfig {
     enable_context_budget_tool: bool,
     enable_session_history_tool: bool,
     enable_memory_tool: bool,
+    memory_recall: gents_documents::tool_limits::MemoryRecallLimits,
     enable_external_import_tool: bool,
     enable_schema_tool: bool,
     enable_defra_query: bool,
@@ -92,6 +93,7 @@ impl AgentToolSurfaceConfig {
             enable_context_budget_tool: false,
             enable_session_history_tool: true,
             enable_memory_tool: false,
+            memory_recall: gents_documents::tool_limits::MemoryRecallLimits::default(),
             enable_external_import_tool: false,
             enable_schema_tool: false,
             enable_defra_query: false,
@@ -218,6 +220,7 @@ impl AgentToolSurfaceConfig {
             background_limit,
             enable_session_history_tool: _,
             enable_memory_tool,
+            memory_recall,
             enable_external_import_tool,
             enable_schema_tool: _,
             enable_p2p_tool: _,
@@ -374,6 +377,7 @@ impl AgentToolSurfaceConfig {
             enable_context_budget_tool: static_policy.context_budget && enable_context_budget,
             enable_session_history_tool: static_policy.session_history,
             enable_memory_tool: static_policy.memory && enable_memory_tool,
+            memory_recall,
             enable_external_import_tool: static_policy.external_import
                 && enable_external_import_tool,
             enable_schema_tool: static_policy.schema_management,
@@ -446,6 +450,12 @@ impl AgentToolSurfaceConfig {
 
     pub fn memory_tool_requested(&self) -> bool {
         self.enable_memory_tool
+    }
+
+    /// The limits for adding stored memory to a request's context, when the
+    /// Agent has the memory tool and asked for injection.
+    pub fn memory_injection(&self) -> Option<gents_documents::tool_limits::MemoryRecallLimits> {
+        (self.enable_memory_tool && self.memory_recall.inject).then_some(self.memory_recall)
     }
 
     pub(crate) fn defra_query_requested(&self) -> bool {
@@ -795,6 +805,7 @@ impl std::fmt::Debug for AgentToolSurfaceConfig {
                 &self.enable_session_history_tool,
             )
             .field("enable_memory_tool", &self.enable_memory_tool)
+            .field("memory_recall", &self.memory_recall)
             .field(
                 "enable_external_import_tool",
                 &self.enable_external_import_tool,

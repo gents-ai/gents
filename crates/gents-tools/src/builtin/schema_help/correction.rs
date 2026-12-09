@@ -22,6 +22,19 @@ pub(super) fn argument_correction(args: &SchemaParams) -> Option<(String, Schema
         .or_else(|| canonical_command_correction(args))
 }
 
+fn db_argv(argv: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(argv.len() + 1);
+    if argv.first().map(String::as_str) == Some("help") {
+        out.push("help".into());
+        out.push("schema".into());
+        out.extend(argv.iter().skip(1).cloned());
+    } else {
+        out.push("schema".into());
+        out.extend(argv.iter().cloned());
+    }
+    out
+}
+
 fn collection_get_params(name: &str) -> SchemaParams {
     SchemaParams {
         argv: vec!["collection".into(), "get".into(), name.to_owned()],
@@ -142,8 +155,8 @@ fn plural_resource_correction(args: &SchemaParams) -> Option<(String, SchemaPara
             _ => help_params(&[singular]),
         };
         let message = format!(
-            "schema uses singular resource {singular:?}, not {first:?}; use {:?} or read [\"help\", {singular:?}]",
-            next.argv
+            "schema uses singular resource {singular:?}, not {first:?}; use {:?} or read [\"help\", \"schema\", {singular:?}]",
+            db_argv(&next.argv)
         );
         return Some((message, next));
     }
@@ -153,7 +166,7 @@ fn plural_resource_correction(args: &SchemaParams) -> Option<(String, SchemaPara
     {
         return Some((
             format!(
-                "schema uses singular resource \"version\", not \"versions\"; use [\"version\", \"list\", {:?}]",
+                "schema uses singular resource \"version\", not \"versions\"; use [\"schema\", \"version\", \"list\", {:?}]",
                 words[1]
             ),
             SchemaParams {
@@ -188,7 +201,7 @@ fn plural_resource_correction(args: &SchemaParams) -> Option<(String, SchemaPara
         return Some((
             format!(
                 "schema uses singular resource {singular:?}, not {first:?}; use {:?}",
-                rewritten.argv
+                db_argv(&rewritten.argv)
             ),
             rewritten,
         ));
@@ -213,7 +226,7 @@ fn plural_resource_correction(args: &SchemaParams) -> Option<(String, SchemaPara
     }
     Some((
         format!(
-            "schema uses singular resource {singular:?}, not {first:?}; read [\"help\", {singular:?}] for valid verbs"
+            "schema uses singular resource {singular:?}, not {first:?}; read [\"help\", \"schema\", {singular:?}] for valid verbs"
         ),
         help_params(&[singular]),
     ))
@@ -274,7 +287,7 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
     match stripped.as_slice() {
         ["list" | "ls"] | ["list" | "ls", "collection" | "collections"] => Some((
             format!(
-                "start argv with resource \"collection\", not {:?}; use [\"collection\", \"list\"] to list collections",
+                "start schema argv with resource \"collection\", not {:?}; use [\"schema\", \"collection\", \"list\"] to list collections",
                 words[0]
             ),
             collection_list_params(&args.options),
@@ -283,14 +296,14 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
             if let Some(name) = args.target_id.as_deref().filter(|id| !id.is_empty()) {
                 Some((
                     format!(
-                        "start argv with resource \"collection\", not {verb:?}; use [\"collection\", \"get\", {name:?}] to inspect its schema"
+                        "start schema argv with resource \"collection\", not {verb:?}; use [\"schema\", \"collection\", \"get\", {name:?}] to inspect its schema"
                     ),
                     collection_get_params(name),
                 ))
             } else {
                 Some((
                     format!(
-                        "start argv with resource \"collection\", not {verb:?}; use [\"collection\", \"list\"] to discover names, then [\"collection\", \"get\", NAME]"
+                        "start schema argv with resource \"collection\", not {verb:?}; use [\"schema\", \"collection\", \"list\"] to discover names, then [\"schema\", \"collection\", \"get\", NAME]"
                     ),
                     collection_list_params(&Map::new()),
                 ))
@@ -300,7 +313,7 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
             let target = resolve_single_target(Some(name), args.target_id.as_deref())?;
             Some((
                 format!(
-                    "start argv with resource \"collection\", not {verb:?}; use [\"collection\", \"get\", {target:?}] to inspect its schema"
+                    "start schema argv with resource \"collection\", not {verb:?}; use [\"schema\", \"collection\", \"get\", {target:?}] to inspect its schema"
                 ),
                 collection_get_params(target),
             ))
@@ -328,7 +341,7 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
             };
             Some((
                 format!(
-                    "start argv with resource {resource:?}, not \"create\"; use [\"{resource}\", \"preview\", \"create\"] with options.sdl"
+                    "start schema argv with resource {resource:?}, not \"create\"; use [\"schema\", \"{resource}\", \"preview\", \"create\"] with options.sdl"
                 ),
                 next,
             ))
@@ -339,7 +352,7 @@ fn verb_first_correction(args: &SchemaParams) -> Option<(String, SchemaParams)> 
             let next = build_collection_mutation_next(canonical, target, &args.options);
             Some((
                 format!(
-                    "start argv with resource \"collection\", not {verb:?}; use [\"collection\", \"preview\", {canonical:?}, NAME]"
+                    "start schema argv with resource \"collection\", not {verb:?}; use [\"schema\", \"collection\", \"preview\", {canonical:?}, NAME]"
                 ),
                 next,
             ))
@@ -400,14 +413,14 @@ fn collection_verb_alias_correction(args: &SchemaParams) -> Option<(String, Sche
         {
             return Some((
                 format!(
-                    "collection has no {verb:?} verb; use [\"collection\", \"get\", {name:?}] to inspect its schema"
+                    "collection has no {verb:?} verb; use [\"schema\", \"collection\", \"get\", {name:?}] to inspect its schema"
                 ),
                 collection_get_params(name),
             ));
         }
         return Some((
             format!(
-                "collection has no {verb:?} verb; use [\"collection\", \"list\"] to discover names, then [\"collection\", \"get\", NAME]"
+                "collection has no {verb:?} verb; use [\"schema\", \"collection\", \"list\"] to discover names, then [\"schema\", \"collection\", \"get\", NAME]"
             ),
             collection_list_params(&Map::new()),
         ));
@@ -427,7 +440,7 @@ fn collection_verb_alias_correction(args: &SchemaParams) -> Option<(String, Sche
             help_params(&["collection", "create"])
         };
         return Some((
-            "collection has no \"add\" verb; use [\"collection\", \"preview\", \"create\"] with options.sdl".into(),
+            "collection has no \"add\" verb; use [\"schema\", \"collection\", \"preview\", \"create\"] with options.sdl".into(),
             next,
         ));
     }
@@ -440,7 +453,7 @@ fn collection_verb_alias_correction(args: &SchemaParams) -> Option<(String, Sche
         let next = build_collection_mutation_next(canonical, target, &args.options);
         return Some((
             format!(
-                "collection has no {verb:?} verb; use [\"collection\", \"preview\", {canonical:?}, NAME]"
+                "collection has no {verb:?} verb; use [\"schema\", \"collection\", \"preview\", {canonical:?}, NAME]"
             ),
             next,
         ));
@@ -460,7 +473,7 @@ fn collection_first_correction(args: &SchemaParams) -> Option<(String, SchemaPar
         {
             return Some((
                 format!(
-                    "unknown schema resource {first:?}; start argv with resource \"collection\", not a collection name. Use [\"collection\", \"get\", {first:?}] to inspect its schema, or [\"collection\", \"list\"] to list collections"
+                    "unknown schema resource {first:?}; start schema argv with resource \"collection\", not a collection name. Use [\"schema\", \"collection\", \"get\", {first:?}] to inspect its schema, or [\"schema\", \"collection\", \"list\"] to list collections"
                 ),
                 collection_get_params(first),
             ));
@@ -474,13 +487,13 @@ fn collection_first_correction(args: &SchemaParams) -> Option<(String, SchemaPar
     match rest.as_slice() {
         [verb] if *verb == "get" || GET_SYNONYMS.contains(verb) => Some((
             format!(
-                "unknown schema resource {first:?}; start argv with resource \"collection\", not a collection name. Use [\"collection\", \"get\", {first:?}] to inspect its schema"
+                "unknown schema resource {first:?}; start schema argv with resource \"collection\", not a collection name. Use [\"schema\", \"collection\", \"get\", {first:?}] to inspect its schema"
             ),
             collection_get_params(first),
         )),
         ["version" | "versions"] | ["version" | "versions", "list"] => Some((
             format!(
-                "unknown schema resource {first:?}; start argv with resource \"version\", not a collection name. Use [\"version\", \"list\", {first:?}]"
+                "unknown schema resource {first:?}; start schema argv with resource \"version\", not a collection name. Use [\"schema\", \"version\", \"list\", {first:?}]"
             ),
             SchemaParams {
                 argv: vec!["version".into(), "list".into(), first.to_owned()],
@@ -493,7 +506,7 @@ fn collection_first_correction(args: &SchemaParams) -> Option<(String, SchemaPar
             let next = build_collection_mutation_next(canonical, Some(first), &args.options);
             Some((
                 format!(
-                    "unknown schema resource {first:?}; start argv with resource \"collection\", not a collection name. Use [\"collection\", \"preview\", {canonical:?}, {first:?}]"
+                    "unknown schema resource {first:?}; start schema argv with resource \"collection\", not a collection name. Use [\"schema\", \"collection\", \"preview\", {canonical:?}, {first:?}]"
                 ),
                 next,
             ))

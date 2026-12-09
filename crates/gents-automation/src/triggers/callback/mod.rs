@@ -392,7 +392,6 @@ pub(crate) fn test_snapshot(
         active_tasks: Default::default(),
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
-        agent_executor_queue_capacities: Default::default(),
     });
     tokio::sync::watch::channel(snapshot).1
 }
@@ -490,6 +489,7 @@ pub(crate) async fn grant_test_node_administrator(node: &Arc<defra_node::Node>, 
         identity::Did::new(local).unwrap(),
     );
     for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
         gents_store::config_client::NodePermission::DocumentRead,
         gents_store::config_client::NodePermission::DocumentUpdate,
     ] {
@@ -520,11 +520,13 @@ pub(crate) async fn grant_test_node_read(node: &Arc<defra_node::Node>, user: &st
         node.clone(),
         identity::Did::new(local).unwrap(),
     );
-    access
-        .grant_node_permission(
-            &identity::Did::new(user).unwrap(),
-            gents_store::config_client::NodePermission::DocumentRead,
-        )
-        .await
-        .unwrap();
+    for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DocumentRead,
+    ] {
+        access
+            .grant_node_permission(&identity::Did::new(user).unwrap(), permission)
+            .await
+            .unwrap();
+    }
 }

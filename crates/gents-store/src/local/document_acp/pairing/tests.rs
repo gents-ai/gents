@@ -11,9 +11,8 @@ use acp::{DocumentPermission, Identity};
 use defra_node::{Node, QueryRequest};
 use gents_protocol::enrollment::EnrollmentRequestRecord;
 
-use super::super::embedded_vera::load_held;
 use super::super::{
-    configure_fresh, created, record, recorded_deployment, recorded_devices, vera_dir, DevicePart,
+    configure_fresh, created, record, recorded_deployment, recorded_devices, DevicePart,
     DocumentAcp, DocumentAcpError, SharedDevice, VeraConnection,
 };
 use super::pair_device;
@@ -77,18 +76,12 @@ impl Home {
     }
 }
 
-/// What the home at `data` keeps with its store key `key`.
+/// The transport key the home at `data` keeps with its store key `key`.
 pub(in crate::local::document_acp) fn held(
     data: &Path,
     key: &StoreKey,
-) -> anyhow::Result<(
-    vera_embedded::DeviceKey,
-    Option<vera_embedded::SoloDeployment>,
-)> {
-    let keys = recorded_deployment(data)?
-        .and_then(|deployment| deployment.keys)
-        .expect("the home keeps keys");
-    Ok(load_held(keys, key, &vera_dir(data))?)
+) -> anyhow::Result<vera_embedded::DeviceKey> {
+    Ok(super::super::embedded_vera::held(data, key)?)
 }
 
 /// An account's shared home on two devices: the active device and a backup
@@ -106,6 +99,12 @@ impl Paired {
     /// Create the home on its active device, pair a second device with it
     /// and run both, the backup caught up with the block that listed it.
     pub(in crate::local::document_acp) async fn start() -> anyhow::Result<Self> {
+        Self::start_with_bulletin(false).await
+    }
+
+    pub(in crate::local::document_acp) async fn start_with_bulletin(
+        sealed_bulletin: bool,
+    ) -> anyhow::Result<Self> {
         let directory = tempfile::tempdir()?;
         let (account, _) = account_key(directory.path(), "account.key").await?;
         let active_home = DeviceHome::new(
@@ -115,7 +114,9 @@ impl Paired {
             node_identity(directory.path(), "active.key").await?,
         )
         .await?;
-        active_home.create_active(&account).await?;
+        active_home
+            .create_active_with_bulletin(&account, sealed_bulletin)
+            .await?;
         let (active, url) = active_home.serve().await?;
         let owner = account_access(&url, &account, &active)?;
         let backup_home = DeviceHome::new(
@@ -139,6 +140,7 @@ impl Paired {
             backup,
         };
         paired.lists(&paired.backup, &key).await;
+        paired.enrolls_backup().await?;
         Ok(paired)
     }
 
@@ -182,15 +184,36 @@ impl Paired {
         Ok(())
     }
 
-    /// The signing material the backup keeps for a take-over.
-    pub(in crate::local::document_acp) fn backup_keys(
-        &self,
-    ) -> anyhow::Result<vera_embedded::SoloKeys> {
-        let (_, deployment) = held(&self.backup_home.data, &self.backup_home.key)?;
-        Ok(deployment
-            .expect("a paired backup keeps the deployment")
-            .keys()
-            .clone())
+    /// Has the account enrol the voter key the backup's node created in its
+    /// own directory, and drives the active device's blocks into the next
+    /// epoch, from which the key counts and the backup may take over.
+    async fn enrolls_backup(&self) -> anyhow::Result<()> {
+        use acp::RemotePolicies as _;
+        let desk = super::super::HomeDesk::open(&self.backup_home.data, &self.backup_home.key)?
+            .expect("a shared home");
+        desk.attach(&self.backup);
+        let peer = crate::test_support::device_peers::HomePeer::new(desk);
+        super::super::enroll_voter(&self.active, &self.owner, &self.account()?, &peer).await?;
+        let hosted = self.active.embedded_vera().expect("the home runs its node");
+        let epoch = hosted.home_trust_root()?.epoch_length.get();
+        let provider = self.active.vera_acp().expect("the home verifies its node");
+        let height = || provider.light_client_status().map(|status| status.height);
+        let next = (height()? / epoch + 1) * epoch;
+        let owner = provider.self_did().expect("the home's worker");
+        while height()? <= next {
+            provider.add_policy(&owner, POLICY, None).await?;
+        }
+        let reached = height()?;
+        found_on_node(
+            &self.backup,
+            "the backup reaches the next epoch",
+            async || {
+                let status = self.backup.vera_acp()?.light_client_status().ok()?;
+                (status.height >= reached).then_some(())
+            },
+        )
+        .await;
+        Ok(())
     }
 
     /// The transport key the home lists `home`'s device under.
@@ -203,6 +226,29 @@ impl Paired {
             .find(|device| device.node == home.identity.did())
             .expect("a listed device")
             .key)
+    }
+
+    pub(in crate::local::document_acp) async fn reopen_only_backup(self) -> anyhow::Result<Self> {
+        let Self {
+            _directory,
+            owner,
+            active_home,
+            active,
+            backup_home,
+            backup,
+        } = self;
+        active.shutdown().await?;
+        backup.shutdown().await?;
+        drop(backup);
+        let (backup, _) = backup_home.serve().await?;
+        Ok(Self {
+            _directory,
+            owner,
+            active_home,
+            active,
+            backup_home,
+            backup,
+        })
     }
 
     /// Stop both devices, release their stores and open them again as every
@@ -382,8 +428,12 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         "the pairing carries the account's signature, never its key"
     );
     let seed = pairing.device.encode().to_vec();
-    let validator_key = pairing.deployment.keys().validator_key().to_vec();
-    let export = pairing.deployment.record().to_vec();
+    let record = pairing.record.clone();
+    assert_eq!(
+        record,
+        active.embedded_vera().expect("node").record(),
+        "the pairing carries the home's genesis record and no validator key or share"
+    );
     let listed = recorded_devices(&active_home.data)?;
     assert_eq!(listed, pairing.devices());
     assert!(
@@ -404,20 +454,17 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
 
     let device_node = pairing.device_node().to_owned();
     joining_home.create_paired(pairing).await?;
-    let (kept, takeover) = held(&joining_home.data, &joining_home.key)?;
+    let kept = held(&joining_home.data, &joining_home.key)?;
     assert_eq!(&*kept.encode(), seed.as_slice());
-    let takeover = takeover.expect("a paired backup keeps the takeover material");
-    assert_eq!(takeover.record(), export.as_slice());
-    assert_eq!(&*takeover.keys().validator_key(), validator_key.as_slice());
 
-    let (own, _) = held(&active_home.data, &active_home.key)?;
+    let own = held(&active_home.data, &active_home.key)?;
     assert_ne!(
         &*own.encode(),
         seed.as_slice(),
         "the active device's keystore holds its own device key"
     );
     for data in [&active_home.data, &joining_home.data] {
-        for secret in [&seed, &validator_key, &account_secret] {
+        for secret in [&seed, &account_secret] {
             let holding = files_holding(data, secret);
             assert!(
                 holding.is_empty(),
@@ -441,8 +488,8 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
     let hosted = backup.embedded_vera().expect("the backup runs its node");
     assert!(!hosted.is_active().await);
     assert_eq!(
-        hosted.consensus_key(),
-        active.embedded_vera().expect("node").consensus_key()
+        hosted.record(),
+        active.embedded_vera().expect("node").record()
     );
 
     let owner = active

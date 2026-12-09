@@ -38,7 +38,7 @@ fn l2_checks_follow_selected_context_and_tools_and_reject_a_wrong_grant() {
     ]});
     evidence.captures.insert("contexts".into(), CaptureResult::Documents { rows: vec![
         serde_json::json!({"context_id":"analyst-context", "tools_id":"analyst-tools", "system_prompt": instructions}),
-        serde_json::json!({"context_id":"engineer-context", "tools_id":"engineer-tools", "system_prompt": gents_protocol::ENGINEER_PROMPT}),
+        serde_json::json!({"context_id":"engineer-context", "tools_id":"engineer-tools", "system_prompt": gents_core_packs::engineer_prompt()}),
     ]});
     evidence.captures.insert("tools".into(), CaptureResult::Documents { rows: vec![
         serde_json::json!({"tools_id":"analyst-tools", "host":{"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}),

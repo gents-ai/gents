@@ -158,15 +158,17 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
             .await?;
         Ok::<_, anyhow::Error>(node)
     };
-    let transport_key = vera_embedded::DeviceKey::generate()?.public_key();
+    let device_key = vera_embedded::DeviceKey::generate()?;
+    let device_seed: [u8; 32] = device_key.encode().as_slice().try_into()?;
+    let transport_key = device_key.public_key();
     let device: &[u8; 32] = transport_key.as_ref().try_into()?;
     let version = NonZeroU64::MIN;
     let absent = "0".repeat(64);
 
     let first = open().await?;
     let hosted = first.embedded_vera().context("solo home hosts Vera")?;
-    let deployed = hosted.export().await?;
-    let genesis: serde_json::Value = serde_json::from_slice(deployed.record())?;
+    let deployed = hosted.record().to_vec();
+    let genesis: serde_json::Value = serde_json::from_slice(&deployed)?;
     assert_eq!(genesis["sealed_bulletin"], serde_json::Value::Bool(true));
     let expires_at = unreached_deadline_at().timestamp().try_into()?;
     let request = hosted
@@ -199,9 +201,9 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
                 defra_node::keyring::Error::NotFound(_)
             ))
         ));
-        let public = keys.stage_reader("inbox", device, version)?;
         keys.register_namespace("inbox").await?;
         keys.enable_namespace("inbox").await?;
+        let public = keys.stage_reader("inbox", &device_seed, version).await?;
         keys.set_reader("inbox", *device, Some(&public)).await?;
         let post = keys.prepare_post("inbox", &[*device], plaintext).await?;
         std::fs::write(&prepared_path, post.encode()?)?;
@@ -215,11 +217,13 @@ async fn sealed_bulletin_keys_follow_a_reopened_protected_home() -> anyhow::Resu
     let restarted = reopened
         .embedded_vera()
         .context("reopened hybrid Vera home")?
-        .export()
-        .await?;
-    assert_eq!(restarted.record(), deployed.record());
+        .record();
+    assert_eq!(restarted, deployed.as_slice());
     let keys = SealedBulletinKeys::for_home(&reopened, &store.data, &store.key)?;
-    assert_eq!(keys.stage_reader("inbox", device, version)?, public);
+    assert_eq!(
+        keys.stage_reader("inbox", &device_seed, version).await?,
+        public
+    );
     let prepared = SealedPost::decode(&std::fs::read(&prepared_path)?)?;
     assert_eq!(keys.publish_post(&prepared).await?, post_id);
     assert_eq!(

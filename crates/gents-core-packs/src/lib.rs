@@ -2,12 +2,14 @@
 //! `release/starter-bundle.json` lists, in the order init installs them, and
 //! the archive of each as `(coordinate, the .pack bytes)`. A release carries
 //! exactly the builds it was tested with; a build made without
-//! `make core-packs` carries the list and no archives.
+//! `make core-packs` carries the list and no archives. Every build carries
+//! the Engineer persona of `core-packs/engineer`.
 
 use serde::{Deserialize, Serialize};
 
 mod embedded {
     include!(concat!(env!("OUT_DIR"), "/archives.rs"));
+    include!(concat!(env!("OUT_DIR"), "/engineer.rs"));
 }
 
 /// Lean `Pack.CorePacks.StarterProfile`: how init and the explicit enable
@@ -39,12 +41,14 @@ impl StarterProfile {
 }
 
 /// One pack of a release's starter bundle: its coordinate, how it is wired,
-/// what it is for and what the Engineer lacks without it, as the init
-/// notice, `gents config pack starter` and the desktop's card say it.
+/// the plugins its own manifest declares, what it is for and what the
+/// Engineer lacks without it, as the init notice, `gents config pack starter`
+/// and the desktop's card say it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StarterPack {
     pub coordinate: &'static str,
     pub profile: StarterProfile,
+    pub plugins: &'static [&'static str],
     pub purpose: &'static str,
     pub without: &'static str,
 }
@@ -55,4 +59,15 @@ pub const fn archives() -> &'static [(&'static str, &'static [u8])] {
 
 pub const fn manifest() -> &'static [StarterPack] {
     embedded::MANIFEST
+}
+
+/// The Engineer's system prompt: `core-packs/engineer/prompts/engineer.md`.
+pub const fn engineer_prompt() -> &'static str {
+    embedded::PROMPT
+}
+
+/// The Engineer's `self_config` grant, as JSON: the one its Tools hold in
+/// `core-packs/engineer/pack_config.json`.
+pub const fn engineer_self_config_json() -> &'static str {
+    embedded::SELF_CONFIG_JSON
 }

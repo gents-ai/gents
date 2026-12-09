@@ -1,13 +1,21 @@
 import Proofs.Store.Identity.Household
 import Proofs.Store.Identity.ClientDelegation
+import Proofs.Clients.ClientShell.ObservationOrdering
 
 namespace ClientRuntimeAccess
 
 open Identity.Household Identity.ClientDelegation
 
+/-- The node's answer to a retained access request. -/
+inductive AccessRequestState where
+  | pending | approved | rejected | revoked
+  deriving DecidableEq, Repr
+
+/-- `rejected` is a request the node declined before it ever admitted this
+client; `revoked` is access withdrawn after it. Both wait for a new request. -/
 inductive Phase where
-  | disconnected | requesting | connected | unreachable | revoked
-  deriving BEq, DecidableEq, Repr
+  | disconnected | requesting | connected | unreachable | rejected | revoked
+  deriving DecidableEq, Repr
 
 structure Client where
   did : String
@@ -41,14 +49,54 @@ keep their identity and order through denial, revocation and a new request. -/
 def request (client : Client) : Client := { client with phase := .requesting }
 
 /-- An authenticated response is an observation. Every subsequent runtime
-operation still checks current ACP; a connected badge is never authority. -/
+operation still checks current ACP; a connected badge is never authority.
+`answer` is the node's answer to the retained request, when the client has one:
+an unadmitted client the node declined is `rejected`, not still requesting,
+and access withdrawn after it was held stays `revoked`. -/
 def observe (state : Identity.Household.State) (client : Client)
-    (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool) : Client :=
+    (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool)
+    (answer : Option AccessRequestState) : Client :=
   { client with phase :=
       if !reachable then .unreachable
       else if admitted state client delegation now nativeRead then .connected
-      else if client.phase == .connected || client.phase == .revoked then .revoked
+      else if client.phase == .connected || client.phase == .revoked ||
+          answer == some .revoked then .revoked
+      else if answer == some .rejected || (client.phase == .rejected && answer == none) then
+        .rejected
       else .requesting }
+
+open RuntimeConnectionObservation (Status) in
+/-- Whether the client asks the node about its retained request again. It is
+level-triggered: the saved answer is checked against the settled connection,
+not only when the connection changes, since a waiting client is refused before
+and after the node declines it. A recheck is due while the saved answer does
+not account for the settled status: no answer or a pending one, or an approval
+the node now refuses. A declined or revoked request is settled until the client
+asks again; a connection that has not settled says nothing yet. -/
+def recheckDue (hasRequest : Bool) (saved : Option AccessRequestState)
+    (status : Option Status) : Bool :=
+  hasRequest && match status, saved with
+    | some .connected, none | some .connected, some .pending => true
+    | some .refused, none | some .refused, some .pending
+    | some .refused, some .approved => true
+    | _, _ => false
+
+/-- What a client shows for its retained request: `connected` outranks every
+saved answer, as admission outranks it in `observe`; otherwise the saved
+answer speaks, and an approval the node still refuses is `refused`. -/
+inductive Standing where
+  | waiting | approved | connected | declined | revoked | refused
+  deriving DecidableEq, Repr
+
+open RuntimeConnectionObservation (Status) in
+def standing (saved : Option AccessRequestState) (status : Option Status) : Standing :=
+  match status, saved with
+  | some .connected, _ => .connected
+  | _, some .rejected => .declined
+  | _, some .revoked => .revoked
+  | some .refused, some .approved => .refused
+  | _, some .approved => .approved
+  | _, _ => .waiting
 
 theorem request_preserves_client_binding (client : Client) :
     (request client).did = client.did ∧
@@ -56,10 +104,11 @@ theorem request_preserves_client_binding (client : Client) :
     (request client).queued = client.queued := by simp [request]
 
 theorem observation_preserves_client_binding (state : Identity.Household.State)
-    (client : Client) (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool) :
-    (observe state client delegation now nativeRead reachable).did = client.did ∧
-    (observe state client delegation now nativeRead reachable).runtime = client.runtime ∧
-    (observe state client delegation now nativeRead reachable).queued = client.queued := by
+    (client : Client) (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool)
+    (answer : Option AccessRequestState) :
+    (observe state client delegation now nativeRead reachable answer).did = client.did ∧
+    (observe state client delegation now nativeRead reachable answer).runtime = client.runtime ∧
+    (observe state client delegation now nativeRead reachable answer).queued = client.queued := by
   simp [observe]
 
 theorem requesting_does_not_grant (state : Identity.Household.State) (client : Client)
@@ -67,9 +116,10 @@ theorem requesting_does_not_grant (state : Identity.Household.State) (client : C
     admitted state (request client) delegation now nativeRead = admitted state client delegation now nativeRead := rfl
 
 theorem observation_does_not_grant (state : Identity.Household.State) (client : Client)
-    (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool) :
-    admitted state (observe state client delegation now nativeRead reachable) delegation now nativeRead =
-      admitted state client delegation now nativeRead := rfl
+    (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool)
+    (answer : Option AccessRequestState) :
+    admitted state (observe state client delegation now nativeRead reachable answer) delegation
+      now nativeRead = admitted state client delegation now nativeRead := rfl
 
 def initial : Identity.Household.State :=
   { objects := [⟨"nodes", "runtime", "owner"⟩,
@@ -97,22 +147,18 @@ theorem approval_does_not_reach_another_runtime :
 
 theorem revoked_client_can_ask_but_cannot_restore_its_grant :
     let granted := approve initial "owner" desktop
-    let connected := observe granted desktop signed 10 true true
+    let connected := observe granted desktop signed 10 true true (some .approved)
     let withdrawn := revoke granted "owner" desktop
-    let refused := observe withdrawn connected signed 10 true true
+    let refused := observe withdrawn connected signed 10 true true none
     refused.phase = .revoked ∧ refused.queued = desktop.queued ∧
       admitted withdrawn (request refused) signed 10 true = false ∧
       admitted (approve withdrawn "owner" (request refused)) (request refused) signed 10 true = true := by
   native_decide
 
 theorem unreachable_runtime_keeps_queued_intents :
-    let pending := observe initial desktop signed 10 true false
+    let pending := observe initial desktop signed 10 true false (some .pending)
     pending.phase = .unreachable ∧ pending.queued = desktop.queued ∧
       (request pending).queued = desktop.queued := by native_decide
-
-inductive AccessRequestState where
-  | pending | approved | rejected | revoked
-  deriving BEq, DecidableEq, Repr
 
 inductive AccessDecision where
   | approve | reject | revoke
@@ -172,5 +218,115 @@ theorem replay_cannot_restore_revoked_access (decision : AccessDecision)
 theorem failed_effects_never_report_approval (state : AccessRequestState)
     (decision : AccessDecision) (authority : Bool) :
     settleRequest state decision authority false = state := by simp [settleRequest]
+
+open RuntimeConnectionObservation (Status) in
+/-- A client waiting on a node it has never connected to asks again while it
+is refused, and the node's denial moves it out of waiting. -/
+theorem denied_request_leaves_waiting (state : Identity.Household.State)
+    (client : Client) (delegation : Delegation) (now : Nat) (nativeRead : Bool)
+    (waiting : client.phase = .requesting)
+    (refused : admitted state client delegation now nativeRead = false) :
+    recheckDue true (some .pending) (some Status.refused) = true ∧
+    (observe state client delegation now nativeRead true
+      (some (settleRequest .pending .reject true true))).phase = .rejected := by
+  simp [recheckDue, observe, settleRequest, waiting, refused]
+
+/-- A declined client holds no access: an observation that shows it
+declined never found it admitted. -/
+theorem rejected_never_admits (state : Identity.Household.State) (client : Client)
+    (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool)
+    (answer : Option AccessRequestState) :
+    (observe state client delegation now nativeRead reachable answer).phase = .rejected →
+      admitted state client delegation now nativeRead = false := by
+  cases reachable <;> cases h : admitted state client delegation now nativeRead <;>
+    simp [observe, h]
+
+theorem connected_iff_reachable_and_admitted (state : Identity.Household.State)
+    (client : Client) (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool)
+    (answer : Option AccessRequestState) :
+    (observe state client delegation now nativeRead reachable answer).phase = .connected ↔
+      reachable = true ∧ admitted state client delegation now nativeRead = true := by
+  cases reachable <;> cases h : admitted state client delegation now nativeRead <;>
+    simp [observe, h]
+  split_ifs <;> simp
+
+/-- Withdrawn access and a declined request stay apart: a client that held
+access, or was revoked, is never shown declined, and a client that never
+connected is never shown revoked because its request was declined. -/
+theorem rejected_and_revoked_stay_distinct (state : Identity.Household.State)
+    (client : Client) (delegation : Delegation) (now : Nat) (nativeRead reachable : Bool)
+    (answer : Option AccessRequestState) :
+    ((client.phase = .connected ∨ client.phase = .revoked) →
+      (observe state client delegation now nativeRead reachable answer).phase ≠ .rejected) ∧
+    (client.phase ≠ .connected → client.phase ≠ .revoked →
+      (observe state client delegation now nativeRead reachable (some .rejected)).phase ≠
+        .revoked) := by
+  constructor
+  · intro held
+    rcases held with held | held <;> cases reachable <;>
+      cases h : admitted state client delegation now nativeRead <;> simp [observe, held, h]
+  · intro never notRevoked
+    cases reachable <;> cases h : admitted state client delegation now nativeRead <;>
+      simp [observe, never, notRevoked, h]
+
+open RuntimeConnectionObservation (Status) in
+/-- While the node refuses a client, every retained request it has not
+declined or revoked is asked about again: the recheck does not depend on the
+connection changing. -/
+theorem refused_undecided_request_is_due (saved : Option AccessRequestState)
+    (notRejected : saved ≠ some .rejected) (notRevoked : saved ≠ some .revoked) :
+    recheckDue true saved (some Status.refused) = true := by
+  rcases saved with _ | _ | _ | _ | _ <;> simp_all [recheckDue]
+
+open RuntimeConnectionObservation (Status) in
+/-- A connection that has not settled says nothing about the request: no
+status yet, connecting, disconnected or without an endpoint is never due. -/
+theorem unsettled_connection_is_never_due (hasRequest : Bool)
+    (saved : Option AccessRequestState) (status : Option Status)
+    (notConnected : status ≠ some .connected) (notRefused : status ≠ some .refused) :
+    recheckDue hasRequest saved status = false := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> rcases saved with _ | _ | _ | _ | _ <;>
+    cases hasRequest <;> simp_all [recheckDue]
+
+open RuntimeConnectionObservation (Status) in
+/-- A declined or revoked request is not asked about again until the client
+asks again; nor is anything without a retained request. -/
+theorem decided_request_is_not_polled (status : Option Status) (hasRequest : Bool) :
+    recheckDue hasRequest (some .rejected) status = false ∧
+    recheckDue hasRequest (some .revoked) status = false ∧
+    recheckDue false (some .pending) status = false := by
+  cases hasRequest <;> rcases status with _ | ⟨⟩ <;> simp [recheckDue]
+
+/-- Asking again after a denial is local intent: it waits again, grants
+nothing, and a later owner approval admits it. -/
+theorem rejected_client_can_ask_again :
+    let declined := observe initial desktop signed 10 true true
+      (some (settleRequest .pending .reject true true))
+    declined.phase = .rejected ∧
+      (request declined).phase = .requesting ∧
+      admitted initial (request declined) signed 10 true = false ∧
+      admitted (approve initial "owner" (request declined)) (request declined) signed 10 true =
+        true ∧
+      (observe (approve initial "owner" (request declined)) (request declined) signed 10 true true
+        (some .approved)).phase = .connected := by
+  native_decide
+
+open RuntimeConnectionObservation (Status) in
+/-- What the client shows agrees with its phase, for every answer: a reachable,
+unadmitted client that has neither held access nor been declined is shown
+declined exactly when the node declined it, and revoked exactly when the node
+revoked it. -/
+theorem standing_matches_phase (state : Identity.Household.State)
+    (client : Client) (delegation : Delegation) (now : Nat) (nativeRead : Bool)
+    (answer : Option AccessRequestState)
+    (neverHeld : client.phase ≠ .connected) (notRevoked : client.phase ≠ .revoked)
+    (notDeclined : client.phase ≠ .rejected)
+    (refused : admitted state client delegation now nativeRead = false) :
+    ((observe state client delegation now nativeRead true answer).phase = .rejected ↔
+      standing answer (some Status.refused) = .declined) ∧
+    ((observe state client delegation now nativeRead true answer).phase = .revoked ↔
+      standing answer (some Status.refused) = .revoked) := by
+  rcases answer with _ | _ | _ | _ | _ <;>
+    simp [observe, standing, neverHeld, notRevoked, notDeclined, refused]
 
 end ClientRuntimeAccess

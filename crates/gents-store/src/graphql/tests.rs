@@ -289,10 +289,10 @@ async fn node_execute_supports_cid_time_travel_projection_reads() {
         .await;
     assert!(!created.has_errors(), "create failed: {:?}", created.errors);
     let created_data = created.data.expect("create data");
-    let doc_id = first_str(&created_data, "add_RenderedTimeTravelProbe", "_docID");
+    let doc_id = first_str(&created_data, "create_RenderedTimeTravelProbe", "_docID");
     let doc_id = doc_id.to_string();
     let historical_cid =
-        first_composite_version_cid(&created_data, "add_RenderedTimeTravelProbe").to_string();
+        first_composite_version_cid(&created_data, "create_RenderedTimeTravelProbe").to_string();
 
     assert_eq!(
         composite_commit_cid(&node, &doc_id).await,

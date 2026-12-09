@@ -41,8 +41,10 @@ live-e2e = []
 native-e2e = ["gents-service/native-e2e"]
 heap-profiling = ["dep:tikv-jemallocator"]
 # Lets a home decide document access through a Vera node the runtime hosts
-# (`gents init --document-acp vera`). Off by default: it adds the
-# Vera node and its consensus library to the build.
+# (`gents init --document-acp vera`), which homes shared between devices need.
+# Release builds enable it (`make release-cli` and the release workflows);
+# workspace builds and tests leave it off because it adds the Vera node and
+# its consensus library to the build.
 vera = ["gents-host/vera", "dep:hex", "dep:zeroize"]
 
 [dependencies]
@@ -104,7 +106,7 @@ sha2.workspace = true
 serde_yaml.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
+tokio-tungstenite.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 zeroize = { workspace = true, optional = true }

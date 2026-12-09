@@ -20,6 +20,7 @@ export type Draft = {
   compactionId: string;
   skillIds: string[];
   inferenceProfileId: string;
+  requestWorkers: string;
 };
 
 export type SaveIntent = { copy?: boolean };
@@ -43,6 +44,14 @@ export const someNames = (names: string[], shown = 3) =>
   names.length <= shown + 1
     ? names.join(", ")
     : `${names.slice(0, shown).join(", ")} and ${names.length - shown} more`;
+
+const MAX_REQUEST_WORKERS = 256;
+
+function validRequestWorkers(text: string) {
+  return (
+    /^\d{1,9}$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_REQUEST_WORKERS
+  );
+}
 
 export function freshName(deployment: NodeView, base: string) {
   const taken = new Set(deployment.contexts.map((c) => c.display_name));
@@ -69,6 +78,8 @@ export function problems(deployment: NodeView, next: Draft, draft = false) {
     !deployment.inferenceProfiles.some((p) => p.profile_id === next.inferenceProfileId)
   )
     out.inferenceProfileId = "That profile no longer exists. Choose another.";
+  if (next.requestWorkers.trim() && !validRequestWorkers(next.requestWorkers.trim()))
+    out.requestWorkers = "Enter a whole number from 1 to 256.";
   if (next.contextChoice && !out.contextChoice) {
     if (next.toolsId && !deployment.tools.some((t) => t.tools_id === next.toolsId))
       out.toolsId = "That Tools document no longer exists.";
@@ -94,6 +105,7 @@ export const FIELD_ORDER: [keyof Draft, string][] = [
   ["skillIds", "skills"],
   ["compactionId", "compact"],
   ["inferenceProfileId", "profile"],
+  ["requestWorkers", "workers"],
 ];
 
 export function newAgentView(deployment: NodeView): AgentView {
@@ -111,6 +123,7 @@ export function newAgentView(deployment: NodeView): AgentView {
     enabled: false,
     isDefault: false,
     tags: [],
+    requestWorkers: null,
     createdAt: null,
   };
 }

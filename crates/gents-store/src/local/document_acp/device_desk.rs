@@ -13,6 +13,8 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::{watch, Mutex};
 use vera_embedded::{DeviceApproval, DeviceKey, TermCertificate, TermChange};
 
+use super::host_answer::HostAnswer;
+
 use super::device_state::{key_bytes, membership_changes, record_of, StateRecord};
 use super::devices::DeviceList;
 use super::{
@@ -69,11 +71,7 @@ impl ApprovalError {
     /// instead, with another `HostError::Approve` for any other refusal, and
     /// with any other error when the node does not run.
     pub fn of_node(error: vera_embedded::Error) -> Self {
-        let refusal = match &error {
-            vera_embedded::Error::Host(host) => host.term_refusal(),
-            _ => None,
-        };
-        match refusal {
+        match error.term_refusal() {
             Some(vera_embedded::TermRefusal::Approved(approved)) => {
                 Self::ApprovedOther(approved.clone())
             }
@@ -125,7 +123,7 @@ impl HomeDesk {
                 ..
             }
         );
-        let (device, _) = embedded_vera::held(data, key)?;
+        let device = embedded_vera::held(data, key)?;
         let (active, _) = watch::channel(initially_active);
         Ok(Some(Self {
             data: data.to_path_buf(),
@@ -451,6 +449,21 @@ impl HomeDesk {
         Ok(Standing { active, height })
     }
 
+    /// This device's voter key enrolment, valid until `expires_at`, for the
+    /// account key to approve: its running node creates the key in its own
+    /// directory and proves it holds it.
+    pub async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> Result<vera_embedded::AdministrativeRequest> {
+        self.node()?
+            .embedded_vera()
+            .ok_or(DocumentAcpError::Unavailable)?
+            .voter_enrollment_request(expires_at)
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))
+    }
+
     /// This device's approval of `change`, by its running node.
     pub async fn approve_term(
         &self,
@@ -525,7 +538,7 @@ impl HomeDesk {
                 return Ok(());
             }
         }
-        match switch::take_over(&self.data, &node, &self.key, certificate).await {
+        match switch::take_over(&self.data, &node, certificate).await {
             Ok(()) => {
                 self.set_active(true);
                 Ok(())
@@ -749,6 +762,13 @@ pub trait DevicePeer: super::TermApprover {
 
     /// Where the device stands, or why it did not say.
     async fn standing(&self) -> std::result::Result<Standing, ApprovalError>;
+
+    /// The device's voter key enrolment, valid until `expires_at`, for
+    /// the account key to approve.
+    async fn voter_enrollment(
+        &self,
+        expires_at: u64,
+    ) -> std::result::Result<vera_embedded::AdministrativeRequest, ApprovalError>;
 
     /// Have the device take the home over under `certificate`, which names
     /// it.

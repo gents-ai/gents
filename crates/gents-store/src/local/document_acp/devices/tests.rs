@@ -26,6 +26,7 @@ fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::T
         &Deployment {
             consensus_key: "recorded".into(),
             keys: Some(crate::local::document_acp::HeldKeys::Sealed),
+            joined: false,
             connection,
             transport: None,
             listen: devices.first().map(|device| device.address),

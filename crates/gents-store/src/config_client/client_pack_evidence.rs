@@ -267,7 +267,7 @@ async fn snapshot(
     txn: &ConfigApplyTxn<'_>,
     doc_id: &str,
 ) -> Result<ClientUpdateSnapshot, ConfigClientError> {
-    let request = defra_http::client_signed_update::history_request(doc_id);
+    let request = db::stream::signing::update::history_request(doc_id);
     let value = txn
         .execute_with_variables(
             &request.query,
@@ -276,7 +276,7 @@ async fn snapshot(
         .await?;
     let response: query::QueryResponse =
         serde_json::from_value(value).map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-    defra_http::client_signed_update::snapshot_from_response(doc_id, &response)
+    db::stream::signing::update::snapshot_from_response(doc_id, &response)
         .map_err(|source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)))
 }
 
@@ -363,10 +363,9 @@ pub async fn prepare_pack_evidence_from_history(
                 tokio::task::spawn_blocking(move || {
                     let response: query::QueryResponse = serde_json::from_value(history)
                         .map_err(ConfigClientError::ClientSignedSnapshotDecode)?;
-                    defra_http::client_signed_update::snapshot_from_response(&doc_id, &response)
-                        .map_err(|source| {
-                            ConfigClientError::ClientSignedSnapshotHistory(Box::new(source))
-                        })
+                    db::stream::signing::update::snapshot_from_response(&doc_id, &response).map_err(
+                        |source| ConfigClientError::ClientSignedSnapshotHistory(Box::new(source)),
+                    )
                 })
                 .await??,
             )

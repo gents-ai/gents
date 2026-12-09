@@ -340,7 +340,7 @@ where
         let stopped = tokio::task::spawn_blocking(move || {
             default_pool
                 .shutdown_blocking()
-                .map_err(|error| defra_node::Error::WorkerPoolStart(error.into()))
+                .map_err(defra_node::Error::WorkerPoolCall)
         })
         .await
         .map_err(join_error)?;
@@ -440,6 +440,7 @@ pub struct FreshBackendStore<'a> {
     data: PathBuf,
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
+    shared_sealed_bulletin: bool,
 }
 
 impl<'a> FreshBackendStore<'a> {
@@ -457,12 +458,20 @@ impl<'a> FreshBackendStore<'a> {
             data,
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
+            shared_sealed_bulletin: false,
         })
     }
 
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    /// Enable encrypted bulletin in a newly created shared Vera home's genesis.
+    #[must_use]
+    pub fn with_shared_sealed_bulletin(mut self, enabled: bool) -> Self {
+        self.shared_sealed_bulletin = enabled;
         self
     }
 
@@ -537,9 +546,16 @@ impl<'a> FreshBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
-        let (builder, new_device) =
-            document_acp::configure_fresh(builder, &self.data, key, document_acp, node, connection)
-                .await?;
+        let (builder, new_device) = document_acp::configure_fresh_with_bulletin(
+            builder,
+            &self.data,
+            key,
+            document_acp,
+            node,
+            connection,
+            self.shared_sealed_bulletin,
+        )
+        .await?;
         let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
             account,
             device:
@@ -616,7 +632,7 @@ impl<'a> FreshBackendStore<'a> {
                                 .as_mut()
                                 .ok_or(BackendProtectionError::InvalidProvenance)?
                                 .membership =
-                                Some(document_acp::membership_of(&node, registration).await?);
+                                Some(document_acp::membership_of(&node, registration)?);
                         }
                         #[cfg(not(feature = "vera"))]
                         let _ = (account_signer, device);
@@ -844,6 +860,22 @@ impl<'a> ProtectedBackendStore<'a> {
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
         self
+    }
+
+    /// Recover a stopped backup without opening ACP or serving the runtime.
+    #[cfg(feature = "vera")]
+    pub async fn recover_stopped_home(
+        &self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        signer: &crate::config_client::ClientSigningCapability,
+        paths: &crate::client_journal::paths::DesktopPaths,
+        expected: &crate::config_client::account_recovery::RecoveryExpectation,
+    ) -> anyhow::Result<gents_protocol::operations::p2p::AccountRecoveryReceipt> {
+        document_acp::offline_recovery::recover_locked(
+            &self.data, key, node, signer, paths, expected,
+        )
+        .await
     }
 
     /// Check the current binding before opening any network listener.

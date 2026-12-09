@@ -233,7 +233,7 @@ fn map_p2p_error(operation: &'static str, error: P2PError) -> RemoteP2pAdminErro
         P2PError::InvalidInput(message) | P2PError::Unsupported(message) => {
             RemoteP2pAdminError::LocalError(format!("{operation}: {message}"))
         }
-        cause => RemoteP2pAdminError::RpcError(format!("{operation}: {cause}")),
+        error => RemoteP2pAdminError::RpcError(format!("{operation}: {error}")),
     }
 }
 

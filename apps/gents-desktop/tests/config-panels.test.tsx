@@ -1733,6 +1733,7 @@ describe("configuration panels", () => {
       "Description",
       "System prompt",
       "Inference profile",
+      "Request workers",
       "Tags",
     ]);
     const user = await replace("Display name", " ");
@@ -1741,6 +1742,33 @@ describe("configuration panels", () => {
       "Give the agent a name.",
     );
     expect(api.saveAgentConfig).not.toHaveBeenCalled();
+  });
+
+  it("rejects out-of-range request worker counts and saves a valid one", async () => {
+    const { api, app } = harness();
+    renderIn(app, <AgentsPanel deployment={deployment} agentDid="ops" />);
+    expect(screen.getByPlaceholderText("Default (16)")).toBeInTheDocument();
+    const user = await replace("Request workers", "0");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a whole number from 1 to 256.",
+    );
+    await replace("Request workers", "257");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a whole number from 1 to 256.",
+    );
+    expect(api.patchConfigComponents).not.toHaveBeenCalled();
+    expect(api.saveAgentConfig).not.toHaveBeenCalled();
+    await replace("Request workers", "24");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      const calls = [
+        ...api.patchConfigComponents.mock.calls,
+        ...api.saveAgentConfig.mock.calls,
+      ];
+      expect(JSON.stringify(calls)).toContain('"request_workers":24');
+    });
   });
 
   it("opens a new behavior as an unsaved draft and saves it with the Agent document's enabled default", async () => {

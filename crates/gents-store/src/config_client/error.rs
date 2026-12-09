@@ -74,7 +74,7 @@ pub enum ConfigClientError {
     #[error("building the client-signed configuration update graph")]
     ClientConfigurationGraph(#[source] Box<db::Error>),
     #[error("validating the client-signed mutation history response")]
-    ClientSignedSnapshotHistory(#[source] Box<defra_http::HttpError>),
+    ClientSignedSnapshotHistory(#[source] Box<db::Error>),
     #[error("decoding the client-signed mutation history response")]
     ClientSignedSnapshotDecode(#[source] serde_json::Error),
     #[error("building the client-signed configuration delete graph")]
@@ -592,6 +592,9 @@ impl ConfigClientError {
             Self::RelationshipNotManaged(_) | Self::SubscriptionRevoked => true,
             Self::EmbeddedGraphqlErrors { errors } => errors.iter().any(|error| {
                 error.code() == Some(gents_protocol::database_error::PERMISSION_DENIED_CODE)
+                    || gents_protocol::database_error::is_node_access_refusal_message(
+                        &error.message,
+                    )
             }),
             Self::NodePermissionStatus { status, .. }
             | Self::HttpOperationStatus { status, .. }
@@ -623,6 +626,9 @@ impl ConfigClientError {
                     reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
                 )
             })
+            || self
+                .database_failure()
+                .is_some_and(gents_protocol::database_error::GraphqlFailure::is_node_access_refusal)
     }
 
     /// Whether the edge of a Vera home refused this request's identity token

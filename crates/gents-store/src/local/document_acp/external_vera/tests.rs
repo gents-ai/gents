@@ -216,6 +216,7 @@ fn external_deployment(connection: VeraConnection) -> Deployment {
     Deployment {
         consensus_key: VALID_CONSENSUS_KEY.to_owned(),
         keys: None,
+        joined: false,
         connection,
         transport: None,
         listen: None,
