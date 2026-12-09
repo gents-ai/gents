@@ -39,26 +39,46 @@ pub(crate) async fn recover_locked(
         "the account signer does not own this home"
     );
 
-    let (config, _) = super::vera_config(data, key, Open::Serve, false, node)?;
-    let session = match defra_node::EmbeddedVeraRecovery::open(&config).await {
-        Err(defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(error)))
-            if pending
-                && matches!(
-                    error.term_refusal(),
-                    Some(vera_embedded::TermRefusal::NotCertified)
-                ) =>
-        {
-            switch::run_blocking_record(data, role::abandon).await?;
-            let (config, _) = super::vera_config(data, key, Open::Serve, false, node)?;
-            defra_node::EmbeddedVeraRecovery::open(&config).await?
+    let runtime = edge::EdgeRuntime::start(edge::EdgeConfig {
+        threads: std::num::NonZeroUsize::new(2),
+        ..edge::EdgeConfig::default()
+    })?;
+    let recovered = async {
+        let (config, _) = super::vera_config(data, key, Open::Serve, false, node)?;
+        let session = match defra_node::EmbeddedVeraRecovery::open(&config, runtime.edge()).await {
+            Err(defra_node::Error::EmbeddedVera(vera_embedded::Error::Host(error)))
+                if pending
+                    && matches!(
+                        error.term_refusal(),
+                        Some(vera_embedded::TermRefusal::NotCertified)
+                    ) =>
+            {
+                switch::run_blocking_record(data, role::abandon).await?;
+                let (config, _) = super::vera_config(data, key, Open::Serve, false, node)?;
+                defra_node::EmbeddedVeraRecovery::open(&config, runtime.edge()).await?
+            }
+            result => result?,
+        };
+        let result = recover(data, session.host(), signer, account, paths, expected).await;
+        let closed = session.close().await;
+        let receipt = result?;
+        closed?;
+        Ok(receipt)
+    }
+    .await;
+    let drained = runtime.shutdown_async().await;
+    match recovered {
+        Ok(receipt) => {
+            drained?;
+            Ok(receipt)
         }
-        result => result?,
-    };
-    let result = recover(data, session.host(), signer, account, paths, expected).await;
-    let closed = session.close().await;
-    let receipt = result?;
-    closed?;
-    Ok(receipt)
+        Err(error) => {
+            if let Err(shutdown) = drained {
+                tracing::warn!(%shutdown, "failed to drain the offline recovery runtime");
+            }
+            Err(error)
+        }
+    }
 }
 
 async fn recover(

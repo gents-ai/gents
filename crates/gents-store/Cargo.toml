@@ -11,12 +11,13 @@ default = ["defra-node/native", "defra-node/http"]
 typescript = ["gents-loop/typescript", "gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
-vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera-embedded", "dep:vera-modules", "dep:vera-node", "dep:pinc-crypto", "dep:ed25519-dalek"]
+vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera-embedded", "dep:vera-modules", "dep:vera-node", "dep:pinc-crypto", "dep:ed25519-dalek", "dep:edge"]
 live-e2e = []
 test-home-guard = []
 test-fixtures = ["test-home-guard", "axum/ws"]
 
 [dependencies]
+edge = { workspace = true, optional = true }
 ts-rs = { version = "10.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 acp.workspace = true
 vera.workspace = true
