@@ -862,6 +862,22 @@ impl<'a> ProtectedBackendStore<'a> {
         self
     }
 
+    /// Recover a stopped backup without opening ACP or serving the runtime.
+    #[cfg(feature = "vera")]
+    pub async fn recover_stopped_home(
+        &self,
+        key: &StoreKey,
+        node: &Arc<dyn NodeIdentity>,
+        signer: &crate::config_client::ClientSigningCapability,
+        paths: &crate::client_journal::paths::DesktopPaths,
+        expected: &crate::config_client::account_recovery::RecoveryExpectation,
+    ) -> anyhow::Result<gents_protocol::operations::p2p::AccountRecoveryReceipt> {
+        document_acp::offline_recovery::recover_locked(
+            &self.data, key, node, signer, paths, expected,
+        )
+        .await
+    }
+
     /// Check the current binding before opening any network listener.
     pub async fn preflight(
         self,

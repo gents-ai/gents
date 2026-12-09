@@ -15,7 +15,7 @@ use crate::local::file_lock::FileLock;
 /// What the account key signed: one holder and cut per account, genesis and
 /// term.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct RecordedRecoveryVote {
+pub(crate) struct RecordedRecoveryVote {
     account: String,
     genesis: String,
     term: u64,
@@ -94,7 +94,7 @@ impl GraphqlEndpoint {
     }
 }
 
-pub(super) async fn journal_recovery_proposal(
+pub(crate) async fn journal_recovery_proposal(
     paths: &DesktopPaths,
     account: &identity::Did,
     proposal: &AccountRecoveryProposal,
@@ -152,7 +152,7 @@ fn normalize_hex(value: &str) -> String {
 /// Sign only for the genesis the runtime's status names, the one this
 /// client's delegations to the home already named (`held_genesis`), and the
 /// expected one, and for the expected holder.
-pub(super) fn verify_proposal(
+pub(crate) fn verify_proposal(
     proposal: &AccountRecoveryProposal,
     status_genesis: &str,
     held_genesis: Option<&str>,

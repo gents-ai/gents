@@ -27,6 +27,8 @@ mod external_vera;
 mod host_answer;
 mod http_edge;
 #[cfg(feature = "vera")]
+pub(crate) mod offline_recovery;
+#[cfg(feature = "vera")]
 mod pairing;
 mod reach;
 mod role;

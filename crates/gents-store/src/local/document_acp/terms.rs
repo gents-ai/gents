@@ -123,6 +123,13 @@ pub(super) async fn by_account(
         .sign_as_account(account, &change.signing_digest())
         .await
         .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    account_certificate(change, signature)
+}
+
+pub(super) fn account_certificate(
+    change: TermChange,
+    signature: Vec<u8>,
+) -> Result<TermCertificate> {
     let signature: [u8; 64] = signature.try_into().map_err(|_| {
         DocumentAcpError::NotMoved("the account's signature is not 64 bytes".into())
     })?;

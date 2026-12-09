@@ -36,7 +36,7 @@ pub(crate) fn address_of(data: &Path, key: &str) -> Result<SocketAddr> {
 /// `error`: a refusal leaves the node in the part it had and drops the
 /// pending switch; a switch that failed after Vera accepted the certificate
 /// leaves the pending switch for the next start to settle.
-fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError {
+pub(super) fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError {
     if !error.node_runs() {
         return DocumentAcpError::NotMoved(Box::new(error));
     }
@@ -46,7 +46,7 @@ fn failed_takeover(data: &Path, error: vera_embedded::Error) -> DocumentAcpError
     DocumentAcpError::MoveRefused(Box::new(error))
 }
 
-async fn run_blocking_record<T>(
+pub(super) async fn run_blocking_record<T>(
     data: &Path,
     op: impl FnOnce(&Path) -> Result<T> + Send + 'static,
 ) -> Result<T>

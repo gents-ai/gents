@@ -6,7 +6,7 @@ use super::{recorded_deployment, switch, DocumentAcpError, HomeDesk, Result, Sha
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct AccountRecoveryProposal(TermChange);
+pub struct AccountRecoveryProposal(pub(in crate::local::document_acp) TermChange);
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(transparent)]
