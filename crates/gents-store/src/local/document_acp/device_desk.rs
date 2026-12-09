@@ -206,6 +206,35 @@ impl HomeDesk {
         Ok(tokio::task::spawn_blocking(move || keys.stage(&context, retained)).await??)
     }
 
+    /// Keep a locally verified binding for the next host start.
+    pub async fn install_validator_transport(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> anyhow::Result<()> {
+        let _switching = self.switching.lock().await;
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        anyhow::ensure!(
+            !hosted.is_active().await
+                && context.device.as_slice() == self.device.public_key().as_ref(),
+            "only the named backup can install a certified transport binding"
+        );
+        let binding = hosted
+            .verify_device_transport(&context, &evidence, 0)
+            .await?;
+        let key_id = {
+            use sha2::{Digest as _, Sha256};
+            Sha256::digest(binding.public_key).into()
+        };
+        let keys = super::device_transport::DeviceTransportKeys::for_home(&self.data, &self.key);
+        let node_dir = super::node_dir(&self.data);
+        Ok(tokio::task::spawn_blocking(move || {
+            keys.install_verified(&node_dir, &context, &evidence, key_id)
+        })
+        .await??)
+    }
+
     /// Where the device channel persists its active replay-protection nonce
     /// window so accepted nonces survive process restarts.
     pub fn nonces_path(&self) -> PathBuf {

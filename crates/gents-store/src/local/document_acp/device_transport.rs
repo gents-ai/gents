@@ -128,24 +128,20 @@ impl DeviceTransportKeys {
     }
 
     /// Keep verified public evidence for the next open and bind it to the protected seed.
-    pub fn install(
+    pub(super) fn install_verified(
         &self,
         node_dir: &Path,
         context: &DeviceTransportEnrollmentContext,
         evidence: &DeviceTransportEvidence,
-        minimum: u64,
-        trust: &impl FinalityTrust,
+        key_id: [u8; 32],
     ) -> Result<(), DeviceTransportError> {
         let previous = self.certified()?;
-        let minimum = previous
+        if previous
             .as_ref()
-            .map_or(minimum, |saved| minimum.max(saved.height));
-        let binding = evidence
-            .verify(&context.genesis_id, &context.device, minimum, trust)
-            .map_err(|error| DeviceTransportError::Evidence(error.to_string()))?
-            .filter(|binding| binding.admission == context.admission)
-            .ok_or(DeviceTransportError::Admission)?;
-        let key_id = Sha256::digest(binding.public_key).into();
+            .is_some_and(|saved| saved.height > evidence.height())
+        {
+            return Err(DeviceTransportError::Admission);
+        }
         self.load(context, key_id)?;
         let certified = CertifiedTransport {
             context: context.clone(),
