@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gents_protocol::operations::install_repair::Blocker;
+use gents_store::identity::identity_key_unavailable;
+use gents_store::local::store_key::{store_key_unavailable, StoreKeyUnavailable};
 use serde::{Deserialize, Serialize};
 
 use crate::native_service::runtime_error_log;
@@ -19,6 +21,7 @@ pub const UNANSWERED_RETRY_SECS: u64 = 300;
 pub const FRESH_SECS: u64 = 720;
 
 const WAIT_FILE_NAME: &str = "keychain-wait.json";
+const WAIT_RECORD_VERSION: u32 = 1;
 
 /// What the waiting service observed on its last attempt. `since_unix` is the
 /// first failure, `updated_unix` the last one, so a reader can tell a waiting
@@ -126,9 +129,138 @@ pub fn message(record: &KeychainWait) -> String {
     )
 }
 
+/// A failure the wait can outlast, as the owner that classified it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waitable {
+    Refused(i32),
+    Unanswered,
+}
+
+/// What the wait can outlast, asked of the errors' owners rather than decided
+/// here: a refusal carries the Keychain's code, a lookup that ran out of time
+/// behind a dialog carries the deadline instead of a code.
+pub fn waitable(error: &(dyn std::error::Error + 'static)) -> Option<Waitable> {
+    if let Some(unavailable) = store_key_unavailable(error) {
+        return Some(match unavailable {
+            StoreKeyUnavailable::Refused { code, .. } => Waitable::Refused(*code),
+            StoreKeyUnavailable::Unanswered { .. } => Waitable::Unanswered,
+        });
+    }
+    identity_key_unavailable(error).map(|unavailable| Waitable::Refused(unavailable.code))
+}
+
+/// How a wait ended between two attempts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pause {
+    Elapsed,
+    Shutdown,
+}
+
+/// How the wait over a keychain failure ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitEnd {
+    Readable,
+    Shutdown,
+}
+
+/// Retries `read` until it succeeds, recording each waitable failure so a
+/// reader can tell a waiting service from one that stopped. A lookup that ran
+/// out of time behind a dialog already waited; the next attempt after it is
+/// spaced `UNANSWERED_RETRY_SECS` apart instead of doubling from
+/// `RETRY_FIRST_SECS`. The record is cleared when the read succeeds, when the
+/// shutdown signal arrives and when the error will not pass on its own. Time
+/// and pausing come from the caller, so the loop owns no clock and no sleep.
+pub async fn wait_until_readable<R, RFut, P, PFut, N>(
+    record_path: &Path,
+    mut read: R,
+    mut pause: P,
+    mut now: N,
+) -> anyhow::Result<WaitEnd>
+where
+    R: FnMut() -> RFut,
+    RFut: std::future::Future<Output = anyhow::Result<()>>,
+    P: FnMut(Duration) -> PFut,
+    PFut: std::future::Future<Output = Pause>,
+    N: FnMut() -> u64,
+{
+    let mut previous: Option<KeychainWait> = None;
+    loop {
+        let failure = match read().await {
+            Ok(()) => {
+                clear(record_path);
+                return Ok(WaitEnd::Readable);
+            }
+            Err(error) => error,
+        };
+        let Some(kind) = waitable(failure.as_ref()) else {
+            clear(record_path);
+            return Err(failure);
+        };
+        let (record, delay) = record_attempt(record_path, previous.as_ref(), kind, now());
+        match pause(delay).await {
+            Pause::Elapsed => previous = Some(record),
+            Pause::Shutdown => {
+                clear(record_path);
+                return Ok(WaitEnd::Shutdown);
+            }
+        }
+    }
+}
+
+/// Writes the attempt and returns it with the pause that follows, so the next
+/// attempt extends this one instead of starting a new wait.
+fn record_attempt(
+    record_path: &Path,
+    previous: Option<&KeychainWait>,
+    kind: Waitable,
+    now_unix: u64,
+) -> (KeychainWait, Duration) {
+    let attempts = previous.map_or(1, |record| record.attempts.saturating_add(1));
+    let delay = match kind {
+        Waitable::Refused(_) => retry_delay(attempts),
+        Waitable::Unanswered => Duration::from_secs(UNANSWERED_RETRY_SECS),
+    };
+    let record = KeychainWait {
+        version: WAIT_RECORD_VERSION,
+        pid: std::process::id(),
+        code: match kind {
+            Waitable::Refused(code) => Some(code),
+            Waitable::Unanswered => None,
+        },
+        unanswered: kind == Waitable::Unanswered,
+        since_unix: previous.map_or(now_unix, |record| record.since_unix),
+        updated_unix: now_unix,
+        attempts,
+        retry_in_secs: delay.as_secs(),
+    };
+    if let Err(error) = write(record_path, &record) {
+        tracing::debug!(
+            path = %record_path.display(),
+            %error,
+            "could not write the keychain wait record"
+        );
+    }
+    match kind {
+        Waitable::Refused(code) => tracing::warn!(
+            code,
+            attempts,
+            retry_in_secs = delay.as_secs(),
+            "the macOS Keychain has not let Gents read the store key; waiting and retrying"
+        ),
+        Waitable::Unanswered => tracing::warn!(
+            attempts,
+            retry_in_secs = delay.as_secs(),
+            "the macOS Keychain did not answer the store key lookup; waiting and retrying"
+        ),
+    }
+    (record, delay)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gents_store::identity::{IdentityError, IdentityKeyUnavailable};
+    use gents_store::local::store_key::StoreKeyError;
 
     fn record(updated_unix: u64) -> KeychainWait {
         KeychainWait {
@@ -271,5 +403,211 @@ mod tests {
         assert!(text.contains("dialog"));
         assert!(!text.to_lowercase().contains("unlock"));
         assert!(text.contains("5 minutes"));
+    }
+
+    fn refused_failure(code: i32) -> anyhow::Error {
+        anyhow::Error::new(StoreKeyError::from(StoreKeyUnavailable::Refused {
+            data_path: PathBuf::from("/tmp/home/data"),
+            code,
+        }))
+    }
+
+    fn unanswered_failure() -> anyhow::Error {
+        anyhow::Error::new(StoreKeyError::from(StoreKeyUnavailable::Unanswered {
+            data_path: PathBuf::from("/tmp/home/data"),
+            service: "com.source-inc.gents.store-key",
+            keychain_label: "home".to_owned(),
+            waited: Duration::from_secs(60),
+        }))
+    }
+
+    fn scripted(
+        answers: Vec<anyhow::Result<()>>,
+    ) -> impl FnMut() -> std::future::Ready<anyhow::Result<()>> {
+        let mut answers = answers.into_iter();
+        move || {
+            std::future::ready(
+                answers
+                    .next()
+                    .expect("the wait asked more often than scripted"),
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn waitable_classifies_refused_unanswered_and_other_errors() {
+        let refused = refused_failure(-25320);
+        assert_eq!(waitable(refused.as_ref()), Some(Waitable::Refused(-25320)));
+
+        let unanswered = unanswered_failure();
+        assert_eq!(waitable(unanswered.as_ref()), Some(Waitable::Unanswered));
+
+        let identity = anyhow::Error::new(IdentityError::KeychainReadFailed {
+            label: "home".to_owned(),
+            source: IdentityKeyUnavailable {
+                label: "home".to_owned(),
+                code: -25293,
+            },
+        });
+        assert_eq!(waitable(identity.as_ref()), Some(Waitable::Refused(-25293)));
+
+        let unrelated = anyhow::Error::new(std::io::Error::other("disk full"));
+        assert_eq!(waitable(unrelated.as_ref()), None);
+    }
+
+    #[tokio::test]
+    async fn waiting_retries_until_readable_and_records_each_attempt() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = path_in(root.path());
+        let reader = scripted(vec![
+            Err(refused_failure(-25320)),
+            Err(refused_failure(-25320)),
+            Err(refused_failure(-25320)),
+            Ok(()),
+        ]);
+        let mut delays: Vec<u64> = Vec::new();
+        let mut recorded: Vec<u64> = Vec::new();
+        let pauser = |delay: Duration| {
+            delays.push(delay.as_secs());
+            recorded.push(
+                read(&path)
+                    .expect("a record before the pause")
+                    .retry_in_secs,
+            );
+            std::future::ready(Pause::Elapsed)
+        };
+
+        let ended = wait_until_readable(&path, reader, pauser, || 1_700_000_000)
+            .await
+            .expect("the wait ends when the read succeeds");
+
+        assert_eq!(ended, WaitEnd::Readable);
+        assert_eq!(delays, vec![2, 4, 8]);
+        assert_eq!(recorded, delays);
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_attempt_waits_the_long_delay_and_marks_the_record() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = path_in(root.path());
+        let reader = scripted(vec![Err(unanswered_failure()), Ok(())]);
+        let mut delays: Vec<u64> = Vec::new();
+        let mut written: Vec<KeychainWait> = Vec::new();
+        let pauser = |delay: Duration| {
+            delays.push(delay.as_secs());
+            written.push(read(&path).expect("a record before the pause"));
+            std::future::ready(Pause::Elapsed)
+        };
+
+        let ended = wait_until_readable(&path, reader, pauser, || 1_700_000_000)
+            .await
+            .expect("the wait ends when the read succeeds");
+
+        assert_eq!(ended, WaitEnd::Readable);
+        assert_eq!(delays, vec![UNANSWERED_RETRY_SECS]);
+        assert_eq!(written.len(), 1);
+        assert!(written[0].unanswered);
+        assert_eq!(written[0].code, None);
+        assert_eq!(written[0].retry_in_secs, UNANSWERED_RETRY_SECS);
+        assert_eq!(written[0].attempts, 1);
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn since_stays_fixed_while_updated_and_attempts_advance() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = path_in(root.path());
+        let reader = scripted(vec![
+            Err(refused_failure(-25320)),
+            Err(refused_failure(-25320)),
+            Err(refused_failure(-25320)),
+            Ok(()),
+        ]);
+        let mut written: Vec<KeychainWait> = Vec::new();
+        let pauser = |_delay: Duration| {
+            written.push(read(&path).expect("a record before the pause"));
+            std::future::ready(Pause::Elapsed)
+        };
+        let mut ticks = [100u64, 160, 220].into_iter();
+        let mut clock = move || ticks.next().expect("one stamp per attempt");
+
+        let ended = wait_until_readable(&path, reader, pauser, &mut clock)
+            .await
+            .expect("the wait ends when the read succeeds");
+
+        assert_eq!(ended, WaitEnd::Readable);
+        assert_eq!(
+            written
+                .iter()
+                .map(|record| record.since_unix)
+                .collect::<Vec<_>>(),
+            vec![100, 100, 100]
+        );
+        assert_eq!(
+            written
+                .iter()
+                .map(|record| record.updated_unix)
+                .collect::<Vec<_>>(),
+            vec![100, 160, 220]
+        );
+        assert_eq!(
+            written
+                .iter()
+                .map(|record| record.attempts)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert_eq!(
+            written
+                .iter()
+                .map(|record| record.retry_in_secs)
+                .collect::<Vec<_>>(),
+            vec![2, 4, 8]
+        );
+        for record in &written {
+            assert_eq!(record.pid, std::process::id());
+            assert_eq!(record.code, Some(-25320));
+            assert!(!record.unanswered);
+            assert_eq!(record.version, WAIT_RECORD_VERSION);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_shutdown_during_a_pause_clears_the_record_and_stops() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = path_in(root.path());
+        let reader = scripted(vec![Err(refused_failure(-25320))]);
+        let pauses = std::cell::Cell::new(0u32);
+        let pauser = |_delay: Duration| {
+            pauses.set(pauses.get() + 1);
+            assert!(path.exists(), "the record is written before the pause");
+            std::future::ready(Pause::Shutdown)
+        };
+
+        let ended = wait_until_readable(&path, reader, pauser, || 1_700_000_000)
+            .await
+            .expect("a shutdown is not an error");
+
+        assert_eq!(ended, WaitEnd::Shutdown);
+        assert_eq!(pauses.get(), 1);
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn an_error_that_is_not_waitable_is_returned_at_once_and_leaves_no_record() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = path_in(root.path());
+        let reader = scripted(vec![Err(anyhow::Error::msg("opening the home failed"))]);
+        let pauser = |_delay: Duration| -> std::future::Ready<Pause> {
+            panic!("a failure that will not pass is not waited over")
+        };
+
+        let error = wait_until_readable(&path, reader, pauser, || 1_700_000_000)
+            .await
+            .expect_err("the failure is returned");
+
+        assert!(format!("{error:#}").contains("opening the home failed"));
+        assert!(!path.exists());
     }
 }
