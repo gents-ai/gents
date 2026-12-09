@@ -81,9 +81,11 @@ theorem schedule_run_is_unambiguous (schedules enabledTriggers : Matches)
 inductive TitleKind where
   /-- The fire joins a session that already has its title. -/
   | unchanged
-  /-- The Task's label and the time of the fire, as a Trigger's fire titles it. -/
+  /-- A new session, titled with the Task's label as a placeholder, as a
+  Trigger's fire titles it. -/
   | run
-  /-- The Task's label and the invocation key, stable across retries. -/
+  /-- A new goal-backed session, titled with the Task's label as a placeholder,
+  which a retried fire signs again unchanged. -/
   | goal
   deriving DecidableEq, Repr
 
