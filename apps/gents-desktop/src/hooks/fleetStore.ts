@@ -1,11 +1,12 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-import type {
-  DeploymentView,
-  DesktopClientSnapshot,
-  MailboxItemView,
-  SessionSummary,
-  UnkeptChangeView,
+import {
+  parseMailboxQuestion,
+  type DeploymentView,
+  type DesktopClientSnapshot,
+  type MailboxItemView,
+  type SessionSummary,
+  type UnkeptChangeView,
 } from "@source-inc/gents-desktop-client";
 
 export type NodeKey = string;
@@ -61,6 +62,24 @@ export function listedSession(
   if (!nodeDid || !sessionId) return null;
   return fleet.byNodeSessionId[nodeKeyOf({ nodeDid })]?.get(sessionId) ?? null;
 }
+
+/** The open questions the agent in a session asked this client. The one
+    place they are read from, so a change in who files them changes only
+    this. */
+export const sessionQuestions = (
+  fleet: Pick<FleetState, "mailboxOf">,
+  scope: { nodeDid: string; sessionId: string },
+): MailboxItemView[] =>
+  Object.values(fleet.mailboxOf)
+    .flat()
+    .filter(
+      (m) =>
+        m.kind === "ask" &&
+        m.status === "open" &&
+        m.sessionId === scope.sessionId &&
+        m.targetNodeDid === scope.nodeDid &&
+        parseMailboxQuestion(m) !== null,
+    );
 
 const EMPTY: FleetState = {
   nodeKeys: [],

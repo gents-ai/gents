@@ -4,6 +4,7 @@
   "app": {
     "security": {
       "capabilities": [
+        "attention",
         "default",
         "desktop-runtime-admin",
         "native-windows",

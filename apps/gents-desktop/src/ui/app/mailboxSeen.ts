@@ -5,10 +5,10 @@ import type { MailboxItemView } from "@source-inc/gents-desktop-client";
 
 import { browserStorage } from "@/lib/storage";
 
-/** The mailbox items opened on this device, most recent first, and when it
-    started keeping them. An item is new until it is opened here; one that
-    arrived before `since` never counts as new. */
-type MailboxSeen = { opened: string[]; since: string | null };
+/** The mailbox items opened on this device, in the order first opened, the
+    latest first, and when it started keeping them. An item is new until it is
+    opened here; one that arrived before `since` never counts as new. */
+export type MailboxSeen = { opened: string[]; since: string | null };
 
 const KEPT = 500;
 
@@ -32,14 +32,22 @@ export function restoreMailboxSeen(stored: unknown): MailboxSeen {
   };
 }
 
+const KEY = "gents-mailbox-seen";
+
 const store = createStore<MailboxSeen>()(
   persist(initial, {
-    name: "gents-mailbox-seen",
+    name: KEY,
     version: 1,
     storage: createJSONStorage(() => browserStorage),
     merge: (stored) => restoreMailboxSeen(stored),
   }),
 );
+
+/* every window keeps its own copy; an item opened in one is opened in all */
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY) void store.persist.rehydrate();
+  });
 
 export function isNewItem(
   item: Pick<MailboxItemView, "nodeDid" | "itemId" | "createdAt">,
@@ -53,14 +61,16 @@ export const useNewItem = (item: MailboxItemView) =>
   useStore(store, (state) => isNewItem(item, state));
 
 export const mailboxSeen = {
-  open(item: Pick<MailboxItemView, "nodeDid" | "itemId">) {
-    const key = keyOf(item);
+  /** items already opened keep their place; none new writes nothing */
+  open(items: readonly Pick<MailboxItemView, "nodeDid" | "itemId">[]) {
     const { opened } = store.getState();
-    if (opened[0] === key) return;
-    store.setState({
-      opened: [key, ...opened.filter((other) => other !== key)].slice(0, KEPT),
-    });
+    const added = items.map(keyOf).filter((key) => !opened.includes(key));
+    if (!added.length) return;
+    store.setState({ opened: [...new Set(added), ...opened].slice(0, KEPT) });
   },
+  state: () => store.getState(),
+  /** calls `then` each time what was opened, or since when, changes */
+  follow: (then: () => void) => store.subscribe(then),
   /** the first call on a device sets when it started keeping them */
   start(now: string) {
     if (!store.getState().since) store.setState({ since: now });

@@ -89,14 +89,22 @@ export function restoreSessionViews(stored: unknown): SessionViews {
   };
 }
 
+const KEY = "gents-session-views";
+
 const store = createStore<SessionViews>()(
   persist(initial, {
-    name: "gents-session-views",
+    name: KEY,
     version: 1,
     storage: createJSONStorage(() => browserStorage),
     merge: (stored) => restoreSessionViews(stored),
   }),
 );
+
+/* every window keeps its own copy; a session seen in one is seen in all */
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY) void store.persist.rehydrate();
+  });
 
 export const sessionViews = {
   placeOf(session: string | null): ReadingPlace | null {
@@ -164,6 +172,11 @@ export const seenMarks = {
   start(now: string) {
     if (!store.getState().since) store.setState({ since: now });
   },
+  /** calls `then` each time a mark, or since when, changes */
+  follow: (then: () => void) =>
+    store.subscribe((state, prev) => {
+      if (state.seen !== prev.seen || state.since !== prev.since) then();
+    }),
 };
 
 export const resetSessionViews = () => store.setState(initial(), true);

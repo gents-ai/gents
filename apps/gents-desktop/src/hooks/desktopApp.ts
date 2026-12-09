@@ -41,7 +41,7 @@ import { seenMarks } from "../ui/app/sessionViews";
 import { mailboxSeen } from "../ui/app/mailboxSeen";
 import { seenMarkOf } from "../ui/lib/seen";
 import { watchNotifications } from "../ui/lib/notify/watch";
-import { listedSession, sessionKeyOf } from "./fleetStore";
+import { listedSession, sessionKeyOf, sessionQuestions } from "./fleetStore";
 
 export type DesktopBridge = {
   api: DesktopApiAdapter;
@@ -156,7 +156,8 @@ export type DesktopApp = ReturnType<typeof createDesktopApp>;
 
 /* the open session is seen while the window shows it, so work that ends
    in front of the reader never reads as new; a session left selected
-   behind another page (the list, on a narrow window) is not on screen */
+   behind another page (the list, on a narrow window) is not on screen.
+   The questions it asked are on screen with it, so they are opened too */
 function keepSeen(stores: ShellStores, sessionShown: SessionShownStore) {
   seenMarks.start(new Date().toISOString());
   mailboxSeen.start(new Date().toISOString());
@@ -165,8 +166,9 @@ function keepSeen(stores: ShellStores, sessionShown: SessionShownStore) {
       typeof document === "undefined" || document.visibilityState !== "hidden";
     const { nodeDid, sessionId } = stores.selection.getState();
     const session = listedSession(stores.fleet.getState(), nodeDid, sessionId);
-    if (session && keepsSeen(visible, sessionShown.getState().shown, true))
-      seenMarks.set(sessionKeyOf(session), seenMarkOf(session));
+    if (!session || !keepsSeen(visible, sessionShown.getState().shown, true)) return;
+    seenMarks.set(sessionKeyOf(session), seenMarkOf(session));
+    mailboxSeen.open(sessionQuestions(stores.fleet.getState(), session));
   };
   stores.selection.subscribe(stamp);
   stores.fleet.subscribe(stamp);

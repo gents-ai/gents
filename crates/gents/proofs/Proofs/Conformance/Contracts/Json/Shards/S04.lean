@@ -1,4 +1,5 @@
 import Proofs.Conformance.Contracts.Json.Vocabularies
+import Proofs.Conformance.ClientAttention
 import Proofs.Conformance.ClientShell.Contracts.SessionTurn
 import Proofs.Conformance.Contracts.Json.BackgroundWork
 import Proofs.Conformance.Contracts.Json.CatalogRefresh
