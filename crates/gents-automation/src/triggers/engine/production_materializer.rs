@@ -12,9 +12,7 @@ use crate::triggers::engine::{FireMaterialization, MaterializeError, Materialize
 use crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_documents::automation::ResolvedTask;
 use gents_documents::task_delivery::TriggerKind;
-use gents_session::request::lifecycle::{
-    task_goal_session_title, task_session_title, ExecutionOrigin, TriggerLineage, WorkspaceLineage,
-};
+use gents_session::request::lifecycle::{ExecutionOrigin, TriggerLineage, WorkspaceLineage};
 use gents_store::graphql::{escape_graphql_string, rows};
 
 type ResolvedAgent = (
@@ -350,7 +348,7 @@ impl MaterializerHandle for ProductionMaterializer {
                     ));
                 }
                 let fire = &prepared.receipt;
-                let title = task_session_title(&task_label);
+                let title = task_label;
                 // Written under the requester that owns the session
                 // (Lean `Enrollment.runtimeRequesterScope`).
                 let session_scope = if prepared.target_existing
@@ -412,7 +410,7 @@ impl MaterializerHandle for ProductionMaterializer {
             } else if let Some(objective) = rendered_goal_objective.as_deref() {
                 let identity =
                     crate::goal::task_goal_fire_identity(&node_did, &task_id, &durable_fire_key);
-                let conversation_title = task_goal_session_title(&task_label, &identity.retry_key);
+                let conversation_title = task_label;
                 let mut spec =
                     gents_session::request::lifecycle::materialize::pending_agent_request_spec(
                         gents_session::request::lifecycle::materialize::PendingAgentRequest {
@@ -494,7 +492,7 @@ impl MaterializerHandle for ProductionMaterializer {
                     ),
                 };
                 let retry_key = occurrence.as_ref().map(|occurrence| occurrence.fire_key());
-                let conversation_title = task_session_title(&task_label);
+                let conversation_title = task_label;
                 let written =
                     gents_session::request::lifecycle::materialize::write_pending_agent_request_with_identity(
                         &node,
