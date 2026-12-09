@@ -218,8 +218,11 @@ pub struct App {
     stashed: RapidHashMap<String, (Vec<Tab>, usize)>,
     /// The conversation text a left drag covers; kept after the release until the next press.
     pub(crate) selection: Option<selection::Selection>,
-    /// The time the shell last drew at, for the working row's count. Set by the input loop only.
+    /// The time the shell last drew at, for spinners and how long things have run. Set by the
+    /// input loop only.
     pub(crate) now: Option<Instant>,
+    /// When the shell started: the phase of spinners with no start of their own.
+    pub(crate) epoch: Instant,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
     next_tab: u64,
@@ -354,6 +357,7 @@ impl App {
             stashed: RapidHashMap::new(),
             selection: None,
             now: None,
+            epoch: Instant::now(),
             clipboard: None,
             next_tab: 0,
             quit: false,

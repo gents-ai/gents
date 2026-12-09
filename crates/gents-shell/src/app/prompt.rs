@@ -2,11 +2,11 @@ use std::time::{Duration, Instant};
 
 use ratatui::layout::Rect;
 
-use super::markdown::Marks;
+use super::markdown::Look;
 use super::picks::{pick_key_row, pickable};
-use super::transcript::{elapsed, joined_rows, ChatLine, Tab, ToolState};
+use super::transcript::{clip, elapsed, joined_rows, ChatLine, MarkedRows, Tab, ToolState};
 use super::{App, Mode, Pane};
-use crate::draw::spinner::{FILL_EVERY, SPIN_EVERY};
+use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
 use crate::keys::{in_key_set, KeyCtx, KeySet};
 use crate::sample::{RunState, Running, Tone};
 use crate::source::{Answer, Connection, Intent, Prompt};
@@ -166,6 +166,24 @@ pub(super) fn wrapped(rows: Vec<(String, Tone)>, width: u16) -> Vec<(String, Ton
         .collect()
 }
 
+/// Whether `line` is a tool that runs.
+fn runs(line: &ChatLine) -> bool {
+    let tool = line.tool.as_ref();
+    tool.is_some_and(|tool| tool.state == ToolState::Running)
+}
+
+/// The last line of the newest reasoning since your last message: a note of the agent's own, not
+/// a tool's or its output.
+fn reasoning(tab: &Tab) -> Option<&str> {
+    let after = tab.lines.iter().rposition(|line| line.tone == Tone::You);
+    let lines = tab.lines[after.map_or(0, |at| at + 1)..].iter().rev();
+    let notes = lines.filter(|line| line.tone == Tone::Label && line.tool.is_none());
+    let notes = notes.filter(|line| line.under.is_none());
+    notes
+        .flat_map(|line| line.text.lines().rev())
+        .find(|text| !text.trim().is_empty())
+}
+
 /// Whether the box's text answers `prompt`.
 pub(super) fn typed(prompt: &Prompt) -> bool {
     matches!(prompt.answer, Answer::Reply | Answer::Choose { .. })
@@ -208,8 +226,8 @@ impl App {
         })
     }
 
-    /// The active tab's conversation, with its first prompt under it, or `working…` and how long
-    /// since the send while a turn it sent runs.
+    /// The active tab's conversation, with its first prompt under it, or Thinking while a turn it
+    /// sent runs no tool.
     pub fn conversation_rows(&self, width: u16) -> Vec<(String, Tone)> {
         self.conversation(width).0
     }
@@ -222,23 +240,38 @@ impl App {
         rows
     }
 
-    /// `conversation_rows`, and the marks of the conversation's own rows.
-    pub(crate) fn conversation(&self, width: u16) -> (Vec<(String, Tone)>, Vec<Marks>) {
+    /// `conversation_rows`, the marks of the conversation's own rows and Thinking's, and the tool
+    /// each row shows. Thinking is the spinner, how long the turn has run and, under it, the
+    /// newest line of the agent's reasoning.
+    pub(crate) fn conversation(&self, width: u16) -> MarkedRows<'_> {
         let tab = &self.tabs[self.active];
-        let (mut rows, marks) = tab.marked_rows(width);
+        let (mut rows, mut marks, tools) = tab.marked_rows(width);
         if !tab.prompts.is_empty() {
             let shown = self.first_prompt(width).into_iter();
             rows.extend(shown.map(|(row, tone, _)| (row, tone)));
-        } else if self.thinking() {
-            let spent = self.now.zip(tab.since);
-            let spent = spent.map(|(now, since)| elapsed(now.saturating_duration_since(since)));
-            let working = match spent {
-                Some(spent) => format!("working… {spent}"),
-                None => "working…".to_string(),
-            };
-            rows.push((working, Tone::Label));
+        } else if self.thinking() && !tab.lines.iter().any(runs) {
+            let head = format!("{} Thinking", self.spin(tab.since));
+            marks.push(vec![(0..10, Look::toned(Tone::Accent))]);
+            let spent = self.spent(tab.since).map(|spent| format!("  {spent}"));
+            rows.push((head + &spent.unwrap_or_default(), Tone::Label));
+            if let Some(reasoning) = reasoning(tab) {
+                let shown = clip(&format!("  {reasoning}"), usize::from(width));
+                rows.push((shown, Tone::Label));
+            }
         }
-        (rows, marks)
+        (rows, marks, tools)
+    }
+
+    /// A spinner's frame now, for what started `since`, else since the shell started.
+    pub(crate) fn spin(&self, since: Option<Instant>) -> char {
+        let since = since.unwrap_or(self.epoch);
+        spinner::spin(since, self.now.unwrap_or(since), self.motion)
+    }
+
+    /// How long since `since`, once that is `ELAPSED_AFTER` or more.
+    pub(crate) fn spent(&self, since: Option<Instant>) -> Option<String> {
+        let spent = self.now?.saturating_duration_since(since?);
+        (spent >= ELAPSED_AFTER).then(|| elapsed(spent))
     }
 
     /// The sidebar's subagent's first prompt, pinned to the top of `rows`, and the rows below it
@@ -329,11 +362,6 @@ impl App {
     /// spinner while a tool, a turn or a subagent runs; once a second without motion.
     pub fn tick_every(&self) -> Option<Duration> {
         let tab = &self.tabs[self.active];
-        let tool = |line: &ChatLine| {
-            line.tool
-                .as_ref()
-                .is_some_and(|t| t.state == ToolState::Running)
-        };
         let working = |row: &Running| row.state == RunState::Working;
         if tab.opening.is_some() {
             return Some(if self.motion {
@@ -343,7 +371,7 @@ impl App {
             });
         }
         let spins =
-            self.thinking() || tab.lines.iter().any(tool) || tab.running.iter().any(working);
+            self.thinking() || tab.lines.iter().any(runs) || tab.running.iter().any(working);
         spins.then_some(if self.motion {
             SPIN_EVERY
         } else {
@@ -610,8 +638,8 @@ mod tests {
         app.conversation_rows(80).last().cloned()
     }
 
-    fn working() -> Option<(String, Tone)> {
-        Some(("working…".to_string(), Tone::Label))
+    fn thinking() -> Option<(String, Tone)> {
+        Some(("⣾ Thinking".to_string(), Tone::Label))
     }
 
     fn sent_hello() -> (App, Receiver<Intent>) {
@@ -632,12 +660,12 @@ mod tests {
     }
 
     #[test]
-    fn the_working_row_counts_up_from_the_send() {
+    fn the_thinking_row_counts_up_from_the_send() {
         use std::time::Duration;
         let (mut app, _intended) = sent_hello();
         let since = app.tabs[0].since.expect("the send started the clock");
         app.tick(since + Duration::from_secs(83));
-        let counted = Some(("working… 1m 23s".to_string(), Tone::Label));
+        let counted = Some(("⣯ Thinking  1m 23s".to_string(), Tone::Label));
         assert_eq!(last_row(&app), counted);
         assert!(
             app.tick_every().is_some(),
@@ -646,11 +674,11 @@ mod tests {
     }
 
     #[test]
-    fn a_sent_turn_shows_working_until_it_ends() {
+    fn a_sent_turn_shows_thinking_until_it_ends() {
         let (mut app, _intended) = sent_hello();
         assert_eq!(
             last_row(&app),
-            working(),
+            thinking(),
             "from enter, before the runtime answers"
         );
 
@@ -663,7 +691,7 @@ mod tests {
             session: "s1".to_string(),
             turn: "t1".to_string(),
         });
-        assert_eq!(last_row(&app), working());
+        assert_eq!(last_row(&app), thinking());
 
         app.apply(Update::TurnEnded {
             session: "s1".to_string(),
@@ -673,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_send_stops_working() {
+    fn a_refused_send_stops_thinking() {
         let (mut app, _intended) = sent_hello();
         let tab = app.tabs[0].id;
         app.apply(Update::StartFailed {
@@ -684,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_shows_instead_of_working() {
+    fn a_prompt_shows_instead_of_thinking() {
         let (mut app, _intended) = sent_hello();
         let tab = app.tabs[0].id;
         app.apply(Update::Started {
@@ -696,7 +724,7 @@ mod tests {
             prompts: vec![prompt("i1", Answer::Ack, true)],
         });
         let rows = app.conversation_rows(80);
-        assert!(!rows.contains(&working().unwrap()), "{rows:?}");
+        assert!(!rows.contains(&thinking().unwrap()), "{rows:?}");
         assert!(
             app.tick_every().is_none(),
             "nothing on screen counts while a prompt waits"
@@ -764,7 +792,7 @@ mod tests {
             session: "s1".to_string(),
             rows: vec![researcher],
         });
-        click_text(&mut app, "researcher · look");
+        click_text(&mut app, "researcher  look");
         drain(&intended);
         (app, intended)
     }

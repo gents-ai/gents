@@ -148,19 +148,16 @@ pub fn tone(tone: Tone) -> Style {
         Tone::Del => DEL,
         Tone::You => DEFAULT,
         Tone::Reply => DEFAULT,
+        Tone::Code => DEFAULT,
         Tone::File(_) => DEFAULT,
     };
     Style::new().fg(color)
 }
 
-/// A reply's styled span, over the row's own style.
+/// A row's styled span, over the row's own style.
 pub(crate) fn look(look: Look) -> Style {
-    let style = Style::new().add_modifier(look.modifier);
-    let style = if look.heading {
-        style.fg(HEADING)
-    } else {
-        style
-    };
+    let style = look.tone.map_or_else(Style::new, tone);
+    let style = style.add_modifier(look.modifier);
     if look.code {
         style.bg(INLINE_CODE)
     } else {

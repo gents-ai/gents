@@ -283,7 +283,7 @@ mod tests {
         assert_ne!(cell_bg(&app, "src/cli/args", 7), theme::MARKER);
         assert_ne!(cell_bg(&app, "M cli/args.rs", 6), theme::MARKER);
 
-        for (key, current) in [("n", 1), ("n", 2), ("n", 0), ("N", 2), ("N", 1)] {
+        for (key, current) in [("n", 1), ("n", 0), ("N", 1), ("N", 0)] {
             press(&mut app, key);
             assert_eq!(app.search.as_ref().unwrap().current, current, "{key}");
         }
@@ -304,11 +304,11 @@ mod tests {
             let (_, column) = find(&screen(app)[row..], "args").expect("a match");
             buffer(app)[(column, row as u16)].modifier
         };
-        let (first, second) = (modifier(&app, 8), modifier(&app, 9));
+        let (first, second) = (modifier(&app, 10), modifier(&app, 15));
         assert_ne!(first, second);
         press(&mut app, "n");
-        assert_eq!(modifier(&app, 8), second);
-        assert_eq!(modifier(&app, 9), first);
+        assert_eq!(modifier(&app, 10), second);
+        assert_eq!(modifier(&app, 15), first);
     }
 
     #[test]
@@ -427,7 +427,7 @@ mod tests {
         let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
         press(&mut app, "esc ctrl-w l ctrl-w l /");
         type_text(&mut app, "cli/");
-        assert_eq!(cell_bg(&app, "M cli/args.rs", 2), theme::MARKER);
+        assert_eq!(cell_bg(&app, "M cli/mod.rs", 2), theme::MARKER);
         assert_eq!(app.view_sel[View::Diff as usize], 3);
         press(&mut app, "enter n");
         assert_eq!(app.view_sel[View::Diff as usize], 4);

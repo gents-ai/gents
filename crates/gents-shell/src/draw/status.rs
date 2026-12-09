@@ -39,6 +39,15 @@ fn moves(set: KeySet) -> &'static str {
     }
 }
 
+/// The key that opens the jump bar from the conversation.
+pub(crate) fn jump(set: KeySet) -> &'static str {
+    match set {
+        KeySet::Regular => "ctrl-p",
+        KeySet::Vim => ":",
+        KeySet::Emacs => "alt-x",
+    }
+}
+
 fn layer_hints(kind: LayerKind, set: KeySet) -> Vec<Hint> {
     let cycle = match set {
         KeySet::Regular => "F6",
@@ -170,7 +179,7 @@ fn hints(app: &App) -> Vec<Hint> {
     let (mut hints, stop) = match (set, app.mode) {
         (KeySet::Regular, _) => (
             vec![
-                ("ctrl-p", "jump"),
+                (jump(set), "jump"),
                 ("ctrl-o", "sessions"),
                 ("F6", "next pane"),
                 ("?", "keys"),
@@ -193,7 +202,7 @@ fn hints(app: &App) -> Vec<Hint> {
         (KeySet::Emacs, _) => (
             vec![
                 ("ctrl-x o", "next pane"),
-                ("alt-x", "jump"),
+                (jump(set), "jump"),
                 ("ctrl-x ?", "keys"),
             ],
             Some("esc"),

@@ -380,9 +380,9 @@ mod tests {
             (fresh, "ctrl-p", "App settings", |app| {
                 top(app) == Some(LayerKind::Menu(MenuId::AppSettings))
             }),
-            (session, "", "Triage · inbox", |app| {
+            (session, "", "Reviewer    auth", |app| {
                 let shown = app.subagent.as_ref().map(|shown| shown.agent.as_str());
-                (shown, app.tabs[0].agent.as_str()) == (Some("Triage"), "Engineer")
+                (shown, app.tabs[0].agent.as_str()) == (Some("Reviewer"), "Engineer")
                     && (app.view, app.focus, app.ctx())
                         == (View::Subagent, Pane::Sidebar, KeyCtx::Normal)
             }),
@@ -653,7 +653,7 @@ mod tests {
     #[test]
     fn other_buttons_do_nothing() {
         let mut app = session_app(132, 36);
-        let (row, column) = find(&screen(&app), "Triage · inbox").expect("a row");
+        let (row, column) = find(&screen(&app), "Reviewer    auth").expect("a row");
         for kind in [
             MouseEventKind::Down(MouseButton::Right),
             MouseEventKind::Up(MouseButton::Left),
@@ -995,8 +995,8 @@ mod tests {
     fn emacs_takes_the_same_clicks() {
         let mut app = App::new(Emacs, 132, 36);
         click_text(&mut app, "pack registry");
-        click_text(&mut app, "Triage · inbox");
-        assert!(find(&screen(&app), "Subagent: Triage").is_some());
+        click_text(&mut app, "Reviewer    auth");
+        assert!(find(&screen(&app), "Subagent: Reviewer").is_some());
         assert_eq!(app.tabs[0].agent, "Engineer");
     }
 }

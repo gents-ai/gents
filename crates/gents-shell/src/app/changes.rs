@@ -513,7 +513,7 @@ mod tests {
         ] {
             assert!(find(&s, file).is_some(), "{file}");
         }
-        let ran = find(&s, "… run  cargo test -p gents-cli").expect("the turn's last row");
+        let ran = find(&s, "run   cargo test -p gents-cli").expect("the turn's last row");
         assert!(header.0 > ran.0, "{s:#?}");
     }
 

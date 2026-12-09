@@ -1,15 +1,19 @@
+use std::time::{Duration, Instant};
+
 use ratatui::buffer::Buffer;
 
 use super::theme::{self, Theme};
 use super::FOCUS_BAR;
 use crate::app::layers::LayerKind;
-use crate::app::transcript::ChatLine;
+use crate::app::transcript::{sample_chat, ChatLine, Tool, ToolState};
 use crate::app::App;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::layout::{layout, Screen};
 use crate::sample::{MenuId, Tone};
+use crate::source::Update;
 use crate::testing::{
-    buffer, entry, press, rows, type_text, with_mailbox, with_right_pane, with_sample_session,
+    buffer, connected, entry, press, rows, type_text, with_mailbox, with_right_pane,
+    with_sample_session,
 };
 
 const SIZES: [(u16, u16); 4] = [(132, 36), (80, 24), (60, 16), (40, 16)];
@@ -69,7 +73,8 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     };
     let mut table = sample(Regular);
     table.tabs[table.active].lines.push(ChatLine {
-        text: "| file | change |\n|---|---|\n| args.rs | `+3 -3` |".to_string(),
+        text: "| file | change |\n|---|---|\n| args.rs | `+3 -3` |\n\n```rust\nmod auth;\n```"
+            .to_string(),
         tone: Tone::Reply,
         item: None,
         change: None,
@@ -80,6 +85,22 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     type_text(&mut search, "probes");
     let mut drafted = sample(Regular);
     type_text(&mut drafted, "hel");
+    let (mut running, _intents) = connected(Regular, w, h);
+    running.tabs[0].session = Some("s1".to_string());
+    running.apply(Update::Turn {
+        session: "s1".to_string(),
+        turn: "t1".to_string(),
+    });
+    let since = Instant::now();
+    let tool = Tool {
+        verb: "run".to_string(),
+        subject: "cargo test -p gents-cli --all-targets".to_string(),
+        state: ToolState::Running,
+        since: Some(since),
+        reason: None,
+    };
+    running.tabs[0].lines = [sample_chat(), vec![tool.line(None)]].concat();
+    running.tick(since + Duration::from_secs(12));
     let waiting = vec![entry("a", "gate"), entry("b", "ask")];
     let mut screens = vec![
         (
@@ -91,7 +112,8 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         ("emacs start", App::new(Emacs, w, h)),
         ("sample session, its gate focused", sample(Regular)),
         ("gate waiting behind a draft", drafted),
-        ("reply table", table),
+        ("reply table and code block", table),
+        ("running tool", running),
         ("jump bar", layered(LayerKind::Jump)),
         ("picker", layered(LayerKind::Picker)),
         ("keys overlay", layered(LayerKind::Keys)),

@@ -3,13 +3,14 @@ use ratatui::text::Span;
 
 use super::markdown::{Look, Marks};
 use super::transcript::marked_rows;
+use crate::sample::Tone;
 
 const GAP: &str = "  ";
 
 const HEAD: Look = Look {
     modifier: Modifier::BOLD.union(Modifier::UNDERLINED),
     code: false,
-    heading: true,
+    tone: Some(Tone::Heading),
 };
 
 /// A table's rows in `width` columns: `cells` row by row, the head first, each a cell's text and

@@ -137,8 +137,10 @@ fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) {
     for ((text, tone), y) in prompt.iter().zip(area.top()..below.top()) {
         draw_row(buf, area, y, text, *tone, Pick::No);
     }
-    let (rows, marks) = shown.marked_rows(below.width);
+    let (rows, marks, tools) = shown.marked_rows(below.width);
     agent::chat(&rows, &marks, shown.scroll, below, buf);
+    let first = agent::first_line(rows.len(), below.height, shown.scroll);
+    agent::running_tools(app, &tools, None, first, below, buf);
 }
 
 /// Its rows start at its first column: they lead with a space, and seven columns hold a count
