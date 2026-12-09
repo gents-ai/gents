@@ -542,6 +542,7 @@ class SelfHostedRoutingTests(unittest.TestCase):
         context = pull_request_context("gents-ai/gents", labels=())
         routed = {(workflow, job): condition for workflow, job, condition, _ in self.routed(context)}
         self.assertFalse(job_runs(routed[("ci.yml", "plan")], context))
+        self.assertFalse(job_runs(routed[("core-packs.yml", "build")], context))
 
     def test_pull_requests_from_this_repository_run_on_our_runners(self):
         context = pull_request_context("gents-ai/gents")

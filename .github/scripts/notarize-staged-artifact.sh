@@ -32,7 +32,7 @@
 # ticketContents to cover the binary's verified CDHash and outputs the
 # verified binary byte-for-byte unchanged.
 #
-# Credential handling mirrors rc1-notary-auth.sh: a per-step 0700 directory
+# Credential handling uses a per-step 0700 directory
 # under RUNNER_TEMP holding a constant AuthKey.p8 (0600); raw notarytool
 # stderr is captured privately and never printed. Provider-derived values that
 # are printed (ids, names, statuses, dates) are restricted to a safe character
