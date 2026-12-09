@@ -3,6 +3,8 @@ use crate::test_support::StatusSupervisor as Fake;
 
 const RUNNING: &str = "state = running\n\tpid = 4242\n";
 const WAITING: &str = "state = waiting\n";
+const EXITED_69: &str = "state = not running\n\truns = 3\n\tlast exit code = 69\n";
+const RUNNING_WITH_PID: &str = "state = running\n\tpid = 7\n\truns = 3\n\tlast exit code = 69\n";
 
 fn config(root: &Path) -> NativeServiceConfig {
     NativeServiceConfig {
@@ -300,4 +302,40 @@ fn launchd_arguments_accepts_every_ordered_combination_of_the_optional_flags() {
             "this definition must not parse: {arguments:?}"
         );
     }
+}
+
+#[test]
+fn a_launchd_exit_of_69_is_a_key_refusal() {
+    let exit = launchd_exit_failure(EXITED_69).expect("a stopped job reports its last exit");
+    assert_eq!(exit.code, Some(STORE_KEY_UNAVAILABLE_EXIT_CODE));
+    assert_eq!(exit.restarts, 2);
+    assert!(!exit.clean);
+    assert_eq!(exit.reason, "exited with code 69");
+    assert_eq!(exit.refusal(), Some(ServiceRefusal::StoreKeyUnavailable));
+
+    for code in [0, 1] {
+        let print = format!("state = not running\n\truns = 3\n\tlast exit code = {code}\n");
+        let exit = launchd_exit_failure(&print).expect("a stopped job reports its last exit");
+        assert_eq!(exit.code, Some(code));
+        assert_eq!(
+            exit.refusal(),
+            None,
+            "exit code {code} is not a key refusal"
+        );
+    }
+}
+
+#[test]
+fn a_running_job_with_a_pid_is_not_an_exit() {
+    assert!(launchd_is_running(RUNNING_WITH_PID));
+    assert_eq!(launchd_pid(RUNNING_WITH_PID), Some(7));
+    assert!(
+        launchd_exit_failure(RUNNING_WITH_PID).is_none(),
+        "a job that is running has not exited"
+    );
+
+    let without_pid = "state = running\n\truns = 3\n\tlast exit code = 69\n";
+    assert!(!launchd_is_running(without_pid));
+    let exit = launchd_exit_failure(without_pid).expect("a job without a pid is not running");
+    assert_eq!(exit.code, Some(STORE_KEY_UNAVAILABLE_EXIT_CODE));
 }
