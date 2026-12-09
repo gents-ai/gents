@@ -58,6 +58,9 @@ tracing-subscriber.workspace = true
 # workspace checks do not require a prebuilt frontendDist directory.
 default = []
 custom-protocol = ["tauri/custom-protocol"]
+# Homes shared between devices run embedded Vera. Release builds enable it,
+# together with the sidecar CLI's `vera` feature.
+vera = ["gents-desktop-bridge/vera"]
 # Forwards to the bridge; E2E launchers pass --features native-e2e.
 native-e2e = ["gents-desktop-bridge/native-e2e"]
 

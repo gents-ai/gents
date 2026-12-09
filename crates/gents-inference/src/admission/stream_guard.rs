@@ -1,5 +1,5 @@
 use futures::future::BoxFuture;
-use gents_loop::rig_compat::CachedInputTokensObservation;
+use gents_loop::provider::completion::CachedInputTokensObservation;
 use tokio_util::task::AbortOnDropHandle;
 use tracing::Instrument;
 

@@ -13,11 +13,14 @@ inductive Section where
   | instructions
   | workflowReturn
   | delegatedAssignment
+  | currentTime
   deriving DecidableEq, Repr
 
 /-- `creation` is the cause named by the session's verified creation receipt,
 `client` when the session has none (a client opened it). `opening` is whether
 the current request is the verified opening request named by that receipt.
+`currentTime` is whether the current UTC system time is supplied for the
+request.
 
 Decision (maintainer, 2026-11-16, gents#4067 C2): a plugin job collects its
 child's final reply itself, so a child that is not told so spends calls
@@ -34,36 +37,50 @@ later `agent_message` turns, client sessions, or forged/unverified sessions).
 
 Decision (maintainer, 2026-12-07): `<context>` does not inject the profile's
 model name; surfacing model or adapter slugs on every turn biases model
-behavior without helping task completion. -/
-def sections (instructions : Bool) (creation : Cause) (opening : Bool) :
+behavior without helping task completion.
+
+Decision (maintainer, 2026-12-08): the per-request `<context>` holds the
+second-accurate UTC system time rather than the static system prompt. It is
+built once when the request starts, preserved in place across park/resume by
+`keepsStoredContext`, and stripped from history before the next request, so
+supplying current time never invalidates the cached KV prefix. -/
+def sections (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
     List Section :=
   (if instructions then [.instructions] else []) ++
     (if creation = .pluginJob then [.workflowReturn] else []) ++
-    (if creation = .agentNew && opening then [.delegatedAssignment] else [])
+    (if creation = .agentNew && opening then [.delegatedAssignment] else []) ++
+    (if currentTime then [.currentTime] else [])
 
 theorem only_a_plugin_job_child_is_told_where_its_answer_returns
-    (instructions : Bool) (creation : Cause) (opening : Bool) :
-    Section.workflowReturn ∈ sections instructions creation opening ↔
+    (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
+    Section.workflowReturn ∈ sections instructions creation opening currentTime ↔
       creation = .pluginJob := by
-  cases instructions <;> cases creation <;> cases opening <;>
+  cases instructions <;> cases creation <;> cases opening <;> cases currentTime <;>
     simp [sections]
 
 theorem delegated_assignment_requires_verified_agent_new_opening
-    (instructions : Bool) (creation : Cause) (opening : Bool) :
-    Section.delegatedAssignment ∈ sections instructions creation opening ↔
+    (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
+    Section.delegatedAssignment ∈ sections instructions creation opening currentTime ↔
       creation = .agentNew ∧ opening = true := by
-  cases instructions <;> cases creation <;> cases opening <;>
+  cases instructions <;> cases creation <;> cases opening <;> cases currentTime <;>
+    simp [sections]
+
+theorem current_time_only_when_supplied
+    (instructions : Bool) (creation : Cause) (opening : Bool) (currentTime : Bool) :
+    Section.currentTime ∈ sections instructions creation opening currentTime ↔
+      currentTime = true := by
+  cases instructions <;> cases creation <;> cases opening <;> cases currentTime <;>
     simp [sections]
 
 theorem other_sessions_keep_their_instructions_only
     (instructions : Bool) (creation : Cause) (opening : Bool)
     (h : creation ≠ .pluginJob) (hd : ¬(creation = .agentNew ∧ opening = true)) :
-    sections instructions creation opening =
+    sections instructions creation opening false =
       if instructions then [.instructions] else [] := by
   cases creation <;> cases opening <;> simp_all [sections]
 
-theorem instructions_come_first (creation : Cause) (opening : Bool) :
-    (sections true creation opening).head? = some .instructions := by
+theorem instructions_come_first (creation : Cause) (opening : Bool) (currentTime : Bool) :
+    (sections true creation opening currentTime).head? = some .instructions := by
   simp [sections]
 
 /-- What reads a request's stored history. -/

@@ -1,6 +1,6 @@
 use super::controller::{InferenceCallRecord, PendingCallMetadata};
 use super::persistence::{persist_call_started, persist_existing_call_terminal};
-use gents_loop::rig_compat::CachedInputTokensObservation;
+use gents_loop::provider::completion::CachedInputTokensObservation;
 
 /// The refusal xAI returns once a free tier's allowance is spent, as the
 /// provider error reaches the admission permit.

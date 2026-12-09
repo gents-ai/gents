@@ -1,7 +1,7 @@
-use super::*;
+use gents_loop::provider::http::Transport;
+use serde_json::{json, Value};
 
-use rig::http_client::HttpClientExt;
-use rig::wasm_compat::WasmCompatSend;
+use super::*;
 
 #[tokio::test]
 async fn routing_affinity_follows_the_lean_model() {
@@ -31,7 +31,7 @@ async fn routing_affinity_follows_the_lean_model() {
             .header("x-codex-turn-state", "stale-token")
             .body(Bytes::from_static(b"{}"))
             .unwrap();
-        let req = ChatGptCodexPolicy::default().patch_request_body(&call, req);
+        let req = ChatGptCodexPolicy.patch_request_body(&call, req);
         let header = |name: &str| {
             req.headers()
                 .get(name)
@@ -87,81 +87,14 @@ async fn routing_affinity_isolates_concurrent_executions_without_capture() {
 
 use crate::test_support::StaticBearer;
 
-#[derive(Clone, Debug)]
-struct StatusInjectingClient {
-    status: u16,
-}
-
-impl HttpClientExt for StatusInjectingClient {
-    fn send<T, U>(
-        &self,
-        _req: Request<T>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-    where
-        T: Into<Bytes> + WasmCompatSend,
-        U: From<Bytes> + WasmCompatSend + 'static,
-    {
-        let status = self.status;
-        async move {
-            if status >= 400 {
-                return Err(http_client::Error::InvalidStatusCodeWithMessage(
-                    status.to_string().parse().expect("valid status"),
-                    "injected".to_string(),
-                ));
-            }
-            let body: LazyBody<U> = Box::pin(async { Ok(U::from(Bytes::new())) });
-            Response::builder()
-                .header("x-codex-turn-state", "buffered-first")
-                .status(status)
-                .body(body)
-                .map_err(http_client::Error::Protocol)
-        }
-    }
-
-    fn send_multipart<U>(
-        &self,
-        _req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-    where
-        U: From<Bytes> + WasmCompatSend + 'static,
-    {
-        std::future::ready(Err(http_client::Error::InvalidStatusCode(
-            "501".parse().expect("valid status"),
-        )))
-    }
-
-    fn send_streaming<T>(
-        &self,
-        _req: Request<T>,
-    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + WasmCompatSend
-    where
-        T: Into<Bytes>,
-    {
-        let status = self.status;
-        async move {
-            if status >= 400 {
-                return Err(http_client::Error::InvalidStatusCode(
-                    status.to_string().parse().unwrap(),
-                ));
-            }
-            let body: rig::http_client::sse::BoxedStream = Box::pin(futures::stream::empty());
-            Response::builder()
-                .status(status)
-                .header("x-codex-turn-state", "streaming-first")
-                .body(body)
-                .map_err(http_client::Error::Protocol)
-        }
-    }
-}
-
 #[tokio::test]
-async fn the_captured_row_is_the_body_codex_rewrote_not_the_one_rig_serialized() {
+async fn the_captured_row_is_the_body_codex_rewrote_not_the_one_its_client_serialized() {
     use crate::rendered_request::scope::{arm, test_scope, CaptureScopeKind};
-    use crate::rendered_request::transport::CountingInner;
     use crate::rendered_request::{
         AssemblyBuildPath, AssemblyTrace, RenderedCompletionRequest, RenderedRequestCaptureSink,
         RenderedRequestContext,
     };
+    use gents_loop::test_support::counting_transport::CountingInner;
     use std::sync::Mutex;
 
     let terminal = CountingInner::default();
@@ -267,14 +200,16 @@ async fn the_captured_row_is_the_body_codex_rewrote_not_the_one_rig_serialized()
 
 async fn send_through(status: u16) -> Arc<StaticBearer> {
     let bearer = Arc::new(StaticBearer::new("tok"));
-    let client =
-        ChatGptCodexHttpClient::with_inner(bearer.clone(), StatusInjectingClient { status });
+    let client = ChatGptCodexHttpClient::with_inner(
+        bearer.clone(),
+        crate::test_support::doubles::StatusTransport { status },
+    );
     let req = Request::builder()
         .method("POST")
         .uri("https://example.com/v1/models")
         .body(Bytes::from_static(b"{}"))
         .unwrap();
-    let _ = Transport::send(&client, &Default::default(), req).await;
+    let _ = Transport::send_streaming(&client, &Default::default(), req).await;
     bearer
 }
 
@@ -474,24 +409,4 @@ fn login_tokens_without_readable_claims_have_no_key() {
     for (id_claims, access) in [(no_user, "not-a-jwt".to_string()), (no_workspace, member)] {
         assert_eq!(chatgpt_login(id_claims, access).provider_account_key, None);
     }
-}
-
-#[test]
-fn streamed_output_prefers_deltas_over_done_text() {
-    let sse = concat!(
-        "event: response.output_text.delta
-",
-        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"pong\"}
-",
-        "
-",
-        "event: response.output_text.done
-",
-        "data: {\"type\":\"response.output_text.done\",\"text\":\"pong\"}
-",
-        "
-"
-    );
-
-    assert_eq!(streamed_output_text(sse), "pong");
 }

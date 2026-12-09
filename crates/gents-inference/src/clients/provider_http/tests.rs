@@ -1,13 +1,13 @@
 use std::time::Duration;
 
 use futures::StreamExt;
-use rig::client::CompletionClient;
-use rig::completion::CompletionModel;
+use gents_loop::provider::ProviderClient;
+use gents_loop::provider::ProviderModel;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
-use crate::llm::rig_compat::classify_completion_error;
 use gents_loop::error::InferenceError;
+use gents_loop::provider::error::classify_completion_error;
 
 pub(crate) async fn one_shot_server(
     status: &'static str,
@@ -66,8 +66,8 @@ pub(crate) async fn server_for(
 }
 
 fn classify_http(error: http_client::Error) -> InferenceError {
-    classify_completion_error(&rig::agent::StreamingError::Completion(
-        rig::completion::CompletionError::HttpError(error),
+    classify_completion_error(&gents_loop::provider::error::StreamingError::Completion(
+        gents_loop::provider::error::CompletionError::HttpError(error),
     ))
     .error
 }
@@ -78,6 +78,14 @@ fn post(url: &str) -> Request<Bytes> {
         .uri(format!("{url}/v1/responses"))
         .body(Bytes::from_static(b"{}"))
         .expect("request")
+}
+
+async fn body_of(response: http_client::StreamingResponse) -> Bytes {
+    let chunks: Vec<_> = response.into_body().collect().await;
+    chunks
+        .into_iter()
+        .flat_map(|chunk| chunk.expect("body"))
+        .collect()
 }
 
 #[tokio::test]
@@ -91,7 +99,7 @@ async fn credential_client_does_not_follow_redirects() {
         .unwrap();
     let client = ProviderHttpClient::new(ProviderHttpClient::credential_client().unwrap());
     let error = client
-        .send(&Default::default(), request)
+        .send_streaming(&Default::default(), request)
         .await
         .err()
         .expect("redirect rejected");
@@ -135,7 +143,7 @@ async fn streaming_429_keeps_anthropic_unified_reset() {
 }
 
 #[tokio::test]
-async fn buffered_429_honors_short_retry_after() {
+async fn a_429_honors_short_retry_after() {
     let url = one_shot_server(
         "429 Too Many Requests",
         &[("retry-after", "3")],
@@ -143,7 +151,7 @@ async fn buffered_429_honors_short_retry_after() {
     )
     .await;
     let error = ProviderHttpClient::default()
-        .send(&Default::default(), post(&url))
+        .send_streaming(&Default::default(), post(&url))
         .await
         .err()
         .expect("429");
@@ -162,17 +170,17 @@ async fn buffered_429_honors_short_retry_after() {
 async fn success_passes_the_body_through() {
     let url = one_shot_server("200 OK", &[], r#"{"ok":true}"#).await;
     let response = ProviderHttpClient::default()
-        .send(&Default::default(), post(&url))
+        .send_streaming(&Default::default(), post(&url))
         .await
         .expect("200");
     assert_eq!(
-        response.into_body().await.expect("body"),
+        body_of(response).await,
         Bytes::from_static(br#"{"ok":true}"#)
     );
 }
 
 #[tokio::test]
-async fn codex_usage_limit_survives_rig_responses_stream() {
+async fn codex_usage_limit_survives_the_responses_stream() {
     let url = one_shot_server(
         "429 Too Many Requests",
         &[
@@ -182,16 +190,17 @@ async fn codex_usage_limit_survives_rig_responses_stream() {
         r#"{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus","resets_at":1790354400}}"#,
     )
     .await;
-    let client = crate::llm::rig_compat::providers::build_openai_responses_client(
+    let client = crate::clients::openai_responses::OpenAiResponsesClient::new(
         "test-key",
         &format!("{url}/v1"),
         ProviderHttpClient::default(),
         Default::default(),
+        gents_loop::openai_responses_wire::ResponsesDialect::OpenAi,
     )
     .expect("client");
     let model = client.completion_model("gpt-5");
-    let request = model.completion_request("hi").build();
-    let error = match model.stream(request).await {
+    let request = gents_loop::provider::completion::CompletionRequest::prompt("hi");
+    let error = match model.stream(&request, &Default::default()).await {
         Err(error) => error,
         Ok(mut stream) => stream
             .next()
@@ -199,7 +208,11 @@ async fn codex_usage_limit_survives_rig_responses_stream() {
             .expect("stream item")
             .expect_err("usage-limit error"),
     };
-    match classify_completion_error(&rig::agent::StreamingError::Completion(error)).error {
+    match classify_completion_error(&gents_loop::provider::error::StreamingError::Completion(
+        error,
+    ))
+    .error
+    {
         InferenceError::UsageLimited(limit) => {
             assert_eq!(
                 limit.resets_at.map(|at| at.timestamp()),
@@ -236,8 +249,8 @@ async fn overloaded_529_with_overage_rejected_stays_transient() {
     }
 }
 
-async fn openrouter_stream_error(url: &str) -> rig::completion::CompletionError {
-    let client = crate::llm::rig_compat::providers::build_openrouter_client(
+async fn openrouter_stream_error(url: &str) -> gents_loop::provider::error::CompletionError {
+    let client = crate::clients::openai_chat::OpenAiChatClient::openrouter(
         "test-key",
         url,
         crate::rendered_request::RenderedRequestCapturingHttpClient::<ProviderHttpClient>::default(
@@ -245,8 +258,8 @@ async fn openrouter_stream_error(url: &str) -> rig::completion::CompletionError 
     )
     .expect("client");
     let model = client.completion_model("test/model");
-    let request = model.completion_request("hi").build();
-    match model.stream(request).await {
+    let request = gents_loop::provider::completion::CompletionRequest::prompt("hi");
+    match model.stream(&request, &Default::default()).await {
         Err(error) => error,
         Ok(mut stream) => stream
             .next()
@@ -265,7 +278,11 @@ async fn openrouter_credits_402_is_a_usage_limit() {
     )
     .await;
     let error = openrouter_stream_error(&url).await;
-    match classify_completion_error(&rig::agent::StreamingError::Completion(error)).error {
+    match classify_completion_error(&gents_loop::provider::error::StreamingError::Completion(
+        error,
+    ))
+    .error
+    {
         InferenceError::UsageLimited(limit) => assert!(
             limit.to_string().starts_with(
                 "provider usage limit reached (reset time not reported): Insufficient credits"
@@ -285,7 +302,11 @@ async fn openrouter_in_flight_402_waits_for_retry_after() {
     )
     .await;
     let error = openrouter_stream_error(&url).await;
-    match classify_completion_error(&rig::agent::StreamingError::Completion(error)).error {
+    match classify_completion_error(&gents_loop::provider::error::StreamingError::Completion(
+        error,
+    ))
+    .error
+    {
         InferenceError::RateLimited {
             retry_after: Some(wait),
         } => assert!(
@@ -386,7 +407,7 @@ async fn usage_capture_success_send_records_header_windows() {
     let (db, account, client) = usage_client(&cache, "backend-usage-send").await;
     let url = one_shot_server("200 OK", CODEX_USAGE_HEADERS, r#"{"ok":true}"#).await;
     client
-        .send(&Default::default(), post(&url))
+        .send_streaming(&Default::default(), post(&url))
         .await
         .expect("200");
 
@@ -468,11 +489,11 @@ async fn usage_capture_requires_no_persistent_schema() {
     let client = ProviderHttpClient::with_usage(ReqwestClient::new(), reporter);
     let url = one_shot_server("200 OK", CODEX_USAGE_HEADERS, r#"{"ok":true}"#).await;
     let response = client
-        .send(&Default::default(), post(&url))
+        .send_streaming(&Default::default(), post(&url))
         .await
         .expect("the call succeeds");
     assert_eq!(
-        response.into_body().await.expect("body"),
+        body_of(response).await,
         Bytes::from_static(br#"{"ok":true}"#)
     );
     let stored = stored_usage_when_recorded(&cache, &node, &account).await;
@@ -500,8 +521,8 @@ fn provider_rejection_errors_carry_no_request_headers() {
 
 fn scripted_model(
     backend: &crate::test_support::scripted_backend::ScriptedBackend,
-) -> impl CompletionModel {
-    crate::llm::rig_compat::providers::build_openai_chat_completions_client(
+) -> impl ProviderModel {
+    crate::clients::openai_chat::OpenAiChatClient::new(
         "key",
         backend.endpoint(),
         ProviderHttpClient::new(ProviderHttpClient::credential_client().unwrap()),
@@ -510,41 +531,74 @@ fn scripted_model(
     .completion_model("model")
 }
 
-async fn stream_to_end<M>(model: &M) -> Result<(), rig::completion::CompletionError>
+async fn stream_to_end<M>(model: &M) -> Result<(), gents_loop::provider::error::CompletionError>
 where
-    M: CompletionModel,
+    M: ProviderModel,
 {
-    let mut stream = model
-        .completion_request("hello")
-        .max_tokens(16)
-        .stream()
-        .await?;
+    let mut request = gents_loop::provider::completion::CompletionRequest::prompt("hello");
+    request.max_tokens = Some(16);
+    let mut stream = model.stream(&request, &Default::default()).await?;
     while let Some(item) = stream.next().await {
         item?;
     }
     Ok(())
 }
 
-/// A local server closes a connection kept alive past its keep-alive timeout
-/// as the next request arrives on it; the next call after such a pause goes
-/// out on a fresh connection and is answered.
-#[tokio::test]
-async fn a_call_after_a_local_servers_keep_alive_timeout_opens_a_fresh_connection() {
-    let backend = crate::test_support::scripted_backend::ScriptedBackend::builder("model")
-        .replies("ok")
+fn idle_pool() -> (
+    crate::test_support::scripted_backend::ScriptedBackend,
+    ProviderHttpClient,
+) {
+    use crate::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
+    let backend = ScriptedBackend::builder("model")
+        .respond(|_| Some(StreamResponse::Events(String::new())))
         .start()
         .unwrap();
-    let model = scripted_model(&backend);
-    stream_to_end(&model).await.unwrap();
+    let client = ProviderHttpClient::new(ProviderHttpClient::credential_client().unwrap());
+    (backend, client)
+}
 
-    backend.expire_kept_alive_connections();
+/// External premise: hyper hands a connection back to its pool before the
+/// call returns when the response has no body, so the instant it went idle
+/// precedes whatever the caller does next.
+async fn answered_without_a_body(
+    client: &ProviderHttpClient,
+    backend: &crate::test_support::scripted_backend::ScriptedBackend,
+) {
+    let request = Request::builder()
+        .method("POST")
+        .uri(format!("{}/chat/completions", backend.endpoint()))
+        .body(Bytes::from_static(b"{}"))
+        .expect("request");
+    let response = client
+        .send_streaming(&Default::default(), request)
+        .await
+        .unwrap_or_else(|error| panic!("the call failed: {error:?}"));
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_call_right_after_another_reuses_its_connection() {
+    let (backend, client) = idle_pool();
+    answered_without_a_body(&client, &backend).await;
+    answered_without_a_body(&client, &backend).await;
+    assert_eq!(backend.accepted_connections(), 1);
+    assert_eq!(backend.observed_completion_requests(), 2);
+}
+
+/// A local server closes a connection kept alive for 5 s as the next request
+/// arrives on it; a call after such a pause goes out on a fresh connection.
+#[tokio::test]
+async fn a_call_after_a_local_servers_keep_alive_timeout_opens_a_fresh_connection() {
+    let (backend, client) = idle_pool();
+    answered_without_a_body(&client, &backend).await;
+    assert_eq!(backend.accepted_connections(), 1);
+
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(5)).await;
     tokio::time::resume();
 
-    stream_to_end(&model)
-        .await
-        .unwrap_or_else(|error| panic!("the call after the pause failed: {error:?}"));
+    answered_without_a_body(&client, &backend).await;
+    assert_eq!(backend.accepted_connections(), 2);
     assert_eq!(backend.observed_completion_requests(), 2);
 }
 
@@ -574,8 +628,10 @@ async fn a_request_the_server_read_and_dropped_unanswered_is_not_sent_again() {
         .await
         .expect_err("a dropped request fails its call");
     assert_eq!(backend.observed_completion_requests(), 2);
-    let classified =
-        classify_completion_error(&rig::agent::StreamingError::Completion(error)).error;
+    let classified = classify_completion_error(
+        &gents_loop::provider::error::StreamingError::Completion(error),
+    )
+    .error;
     assert!(
         matches!(classified, InferenceError::TransientFailure { .. }),
         "the loop retries a transport failure under its own budget: {classified:?}"

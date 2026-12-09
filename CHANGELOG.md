@@ -76,6 +76,10 @@ source consistency checks, not a separate runtime compatibility version.
   classify every format 4 row, healthy or not, as
   `readiness_version_unsupported`, so a mixed-version fleet or an older
   desktop sees upgraded nodes as unknown until it is upgraded too.
+- The runtime no longer depends on `rig-core`: provider requests, responses,
+  streaming and the OpenAI Responses, Chat Completions and OpenRouter wires are
+  native to `gents-loop` and `gents-inference`. Request bodies and stream
+  handling are unchanged.
 
 ## 1.0.0-rc4 - 2026-12-03
 

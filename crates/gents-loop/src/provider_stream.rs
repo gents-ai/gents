@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
-use crate::rig_compat::http::{self as http_client, StreamingResponse};
 use futures::StreamExt;
+use serde_json::Value;
 
+use crate::provider::http::{self as http_client, StreamingResponse};
+use crate::provider::sse::EventParser;
 use crate::provider_activity::ProviderActivity;
 
-/// Bounds buffering and parsing for one provider event on the streaming path.
-pub const MAX_EVENT_BYTES: usize = 1024 * 1024;
+pub const UNTERMINATED_EOF: &str =
+    "provider stream ended without an explicit protocol terminal event";
 
 #[derive(Clone, Copy, Debug)]
 pub enum ProviderStreamProtocol {
@@ -30,7 +32,9 @@ impl ProviderStreamProtocol {
 }
 
 /// Refuse raw EOF without a terminal event; provider adapters can otherwise
-/// synthesize a successful final response from a truncated stream.
+/// synthesize a successful final response from a truncated stream. The
+/// activity settles only at the event that ends the response, so the idle
+/// watchdog covers every chunk awaited before it.
 pub fn guard_response(
     response: StreamingResponse,
     protocol: Option<ProviderStreamProtocol>,
@@ -41,8 +45,9 @@ pub fn guard_response(
         return response;
     }
     let (parts, body) = response.into_parts();
+    let events = protocol.map(|protocol| (EventParser::default(), TerminalEvidence::new(protocol)));
     let stream = futures::stream::unfold(
-        (body, protocol.map(TerminalEvents::new), activity, false),
+        (body, events, activity, false),
         |(mut body, mut events, activity, ended)| async move {
             if ended {
                 return None;
@@ -57,14 +62,14 @@ pub fn guard_response(
                     if let Some(activity) = &activity {
                         activity.touch();
                     }
-                    if let Some(events) = events.as_mut() {
-                        events.feed(&bytes);
-                        if events.token_limit_reached {
+                    if let Some((parser, evidence)) = events.as_mut() {
+                        evidence.feed(parser, &bytes);
+                        if evidence.token_limit_reached {
                             if let Some(activity) = &activity {
                                 activity.observe_token_limit();
                             }
                         }
-                        if events.terminal {
+                        if evidence.ended {
                             settle(&activity);
                         }
                     }
@@ -75,15 +80,15 @@ pub fn guard_response(
                     Some((Err(error), (body, events, activity, true)))
                 }
                 None => {
-                    if events.as_ref().is_some_and(|events| {
-                        crate::execution_policy::provider_eof_is_failure(events.terminal)
+                    if events.as_ref().is_some_and(|(_, evidence)| {
+                        crate::execution_policy::provider_eof_is_failure(evidence.terminal)
                     }) {
                         if let Some(activity) = &activity {
                             activity.observe_unterminated_eof();
                         }
                         let error = std::io::Error::new(
                             std::io::ErrorKind::UnexpectedEof,
-                            "provider stream ended without an explicit protocol terminal event",
+                            UNTERMINATED_EOF,
                         );
                         Some((
                             Err(http_client::Error::Instance(Box::new(error))),
@@ -100,137 +105,85 @@ pub fn guard_response(
     http_client::Response::from_parts(parts, Box::pin(stream))
 }
 
-pub struct TerminalEvents {
+/// What a protocol's events say about its response's end. The one reader of
+/// that evidence: the transport guard and the wire decoders both ask it.
+pub struct TerminalEvidence {
     protocol: ProviderStreamProtocol,
-    pub line: Vec<u8>,
-    pub data: Vec<u8>,
-    event_bytes: usize,
-    oversized: bool,
-    previous_cr: bool,
+    /// An event showed the response complete: a body ending now is whole.
     pub terminal: bool,
-    token_limit_reached: bool,
+    /// The event that ends the response was read: nothing follows it.
+    pub ended: bool,
+    pub token_limit_reached: bool,
 }
 
-impl TerminalEvents {
+impl TerminalEvidence {
     pub fn new(protocol: ProviderStreamProtocol) -> Self {
         Self {
             protocol,
-            line: Vec::new(),
-            data: Vec::new(),
-            event_bytes: 0,
-            oversized: false,
-            previous_cr: false,
             terminal: false,
+            ended: false,
             token_limit_reached: false,
         }
     }
 
-    pub fn feed(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            if self.terminal {
+    /// The events of `bytes`, up to the one that ends the response. An event
+    /// that cannot be read is no evidence.
+    pub fn feed(&mut self, parser: &mut EventParser, bytes: &[u8]) {
+        if self.ended {
+            return;
+        }
+        for data in parser.push(bytes).into_iter().flatten() {
+            let _ = self.read(&data);
+            if self.ended {
                 return;
             }
-            if self.previous_cr {
-                self.previous_cr = false;
-                if byte == b'\n' {
-                    continue;
-                }
-            }
-            if byte == b'\r' || byte == b'\n' {
-                self.finish_line();
-                self.previous_cr = byte == b'\r';
-            } else {
-                self.event_bytes = self.event_bytes.saturating_add(1);
-                if self.event_bytes <= MAX_EVENT_BYTES {
-                    self.line.push(byte);
-                } else {
-                    self.oversized = true;
-                    if self.line.is_empty() {
-                        self.line.push(0);
-                    }
-                }
-            }
         }
     }
 
-    fn finish_line(&mut self) {
-        if self.line.is_empty() {
-            if !self.oversized {
-                self.finish_event();
-            }
-            self.data.clear();
-            self.event_bytes = 0;
-            self.oversized = false;
-        } else if !self.oversized {
-            if let Some(value) = self.line.strip_prefix(b"data:") {
-                let value = value.strip_prefix(b" ").unwrap_or(value);
-                if !self.data.is_empty() {
-                    self.data.push(b'\n');
-                }
-                self.data.extend_from_slice(value);
-            }
+    /// One event's `data`: its JSON, or `None` for a blank event and for
+    /// Chat Completions' `[DONE]`.
+    pub fn read(&mut self, data: &str) -> Result<Option<Value>, serde_json::Error> {
+        let data = data.trim();
+        if data.is_empty() {
+            return Ok(None);
         }
-        self.line.clear();
-    }
-
-    fn finish_event(&mut self) {
-        if matches!(self.protocol, ProviderStreamProtocol::ChatCompletions)
-            && self.data == b"[DONE]"
-        {
+        if matches!(self.protocol, ProviderStreamProtocol::ChatCompletions) && data == "[DONE]" {
             self.terminal = true;
-            return;
+            self.ended = true;
+            return Ok(None);
         }
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&self.data) else {
-            return;
-        };
-        let responses_token_limit = value.get("type").and_then(serde_json::Value::as_str)
-            == Some("response.incomplete")
-            && value
-                .get("response")
-                .and_then(|response| response.get("incomplete_details"))
-                .and_then(|details| details.get("reason"))
-                .and_then(serde_json::Value::as_str)
-                == Some("max_output_tokens");
-        self.token_limit_reached |= match self.protocol {
+        let value: Value = serde_json::from_str(data)?;
+        let kind = value.get("type").and_then(Value::as_str);
+        match self.protocol {
             ProviderStreamProtocol::ChatCompletions => {
-                value
-                    .get("choices")
-                    .and_then(serde_json::Value::as_array)
-                    .and_then(|choices| choices.first())
-                    .and_then(|choice| choice.get("finish_reason"))
-                    .and_then(serde_json::Value::as_str)
-                    == Some("length")
+                let reason = |choice: &Value| {
+                    choice
+                        .get("finish_reason")
+                        .and_then(Value::as_str)
+                        .filter(|reason| !reason.is_empty())
+                        .map(str::to_owned)
+                };
+                let choices = value.get("choices").and_then(Value::as_array);
+                let mut reasons = choices.into_iter().flatten().map(reason);
+                let first = reasons.next().flatten();
+                self.token_limit_reached |= first.as_deref() == Some("length");
+                self.terminal |= first.is_some() || reasons.any(|reason| reason.is_some());
             }
-            ProviderStreamProtocol::Anthropic => {
-                value.get("type").and_then(serde_json::Value::as_str) == Some("message_delta")
-                    && value
-                        .get("delta")
-                        .and_then(|delta| delta.get("stop_reason"))
-                        .and_then(serde_json::Value::as_str)
-                        == Some("max_tokens")
-            }
-            ProviderStreamProtocol::Responses => responses_token_limit,
-        };
-        self.terminal = match self.protocol {
-            ProviderStreamProtocol::ChatCompletions => value
-                .get("choices")
-                .and_then(serde_json::Value::as_array)
-                .is_some_and(|choices| {
-                    choices.iter().any(|choice| {
-                        choice
-                            .get("finish_reason")
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|reason| !reason.is_empty())
-                    })
-                }),
             ProviderStreamProtocol::Responses => {
-                value.get("type").and_then(serde_json::Value::as_str) == Some("response.completed")
-                    || responses_token_limit
+                let token_limit = kind == Some("response.incomplete")
+                    && value["response"]["incomplete_details"]["reason"] == "max_output_tokens";
+                self.token_limit_reached |= token_limit;
+                self.ended |= token_limit || kind == Some("response.completed");
+                self.terminal |= self.ended;
             }
             ProviderStreamProtocol::Anthropic => {
-                value.get("type").and_then(serde_json::Value::as_str) == Some("message_stop")
+                self.token_limit_reached |=
+                    kind == Some("message_delta") && value["delta"]["stop_reason"] == "max_tokens";
+                self.ended |= kind == Some("message_stop");
+                self.terminal |= self.ended;
             }
-        };
+        }
+        Ok(Some(value))
     }
 }
 
@@ -300,6 +253,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn the_activity_settles_only_at_the_event_that_ends_the_response() {
+        use crate::provider_activity::ActivityPhase;
+        let (sender, receiver) = futures::channel::mpsc::unbounded::<http_client::Result<Bytes>>();
+        let body: http_client::BoxedStream = Box::pin(receiver);
+        let activity = Arc::new(ProviderActivity::default());
+        let response = http_client::Response::builder()
+            .status(200)
+            .body(body)
+            .unwrap();
+        let mut guarded = guard_response(
+            response,
+            Some(ProviderStreamProtocol::ChatCompletions),
+            Some(activity.clone()),
+        )
+        .into_body();
+        let oversized = [
+            b"data: ".as_slice(),
+            &vec![b'x'; crate::provider::sse::MAX_EVENT_BYTES],
+            b"\n\n",
+        ]
+        .concat();
+        let send = |bytes: &[u8]| {
+            sender
+                .unbounded_send(Ok(Bytes::copy_from_slice(bytes)))
+                .unwrap()
+        };
+        send(b"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n");
+        guarded.next().await.unwrap().unwrap();
+        assert!(
+            matches!(activity.phase(), ActivityPhase::Active(_)),
+            "the usage chunk and [DONE] are still awaited under the idle watchdog"
+        );
+        send(&oversized);
+        guarded.next().await.unwrap().unwrap();
+        assert!(matches!(activity.phase(), ActivityPhase::Active(_)));
+        send(b"data: [DONE]\n\n");
+        guarded.next().await.unwrap().unwrap();
+        assert_eq!(activity.phase(), ActivityPhase::Settled);
     }
 
     #[tokio::test]

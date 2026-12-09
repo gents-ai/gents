@@ -208,10 +208,15 @@ resources:
         ] { access.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&schema)).await.unwrap(); }
         let actor: identity::Did = requester.did().parse().unwrap();
         let owner_did: identity::Did = owner.did().parse().unwrap();
-        gents_store::config_client::ConfigAccess::local_as(node.clone(), owner_did.clone())
-            .grant_node_permission(&actor, acp::nac::NodePermission::DocumentRead)
-            .await
-            .unwrap();
+        for permission in [
+            acp::nac::NodePermission::CollectionGet,
+            acp::nac::NodePermission::DocumentRead,
+        ] {
+            gents_store::config_client::ConfigAccess::local_as(node.clone(), owner_did.clone())
+                .grant_node_permission(&actor, permission)
+                .await
+                .unwrap();
+        }
         let key = InferenceKey {
             node: "runtime".into(),
             session: "session".into(),

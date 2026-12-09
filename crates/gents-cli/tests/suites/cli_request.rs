@@ -66,7 +66,7 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
         ),
     )
     .await?;
-    let parent_doc_id = doc_id_from_create(&parent_create, "add_AgentRequest")?;
+    let parent_doc_id = doc_id_from_create(&parent_create, "create_AgentRequest")?;
     let tool_create = graphql_query(
         &graphql,
         &format!(
@@ -91,7 +91,7 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
         ),
     )
     .await?;
-    let tool_call_doc_id = doc_id_from_create(&tool_create, "add_AgentToolCall")?;
+    let tool_call_doc_id = doc_id_from_create(&tool_create, "create_AgentToolCall")?;
     let child_create = graphql_query(
         &graphql,
         &format!(
@@ -119,7 +119,7 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
         ),
     )
     .await?;
-    let child_doc_id = doc_id_from_create(&child_create, "add_AgentRequest")?;
+    let child_doc_id = doc_id_from_create(&child_create, "create_AgentRequest")?;
     create_started_session(
         &graphql,
         &identity_from_init(&init)?,
@@ -328,7 +328,7 @@ async fn create_started_session(
         ),
     )
     .await?;
-    let session_doc_id = doc_id_from_create(&created, "add_AgentSession")?;
+    let session_doc_id = doc_id_from_create(&created, "create_AgentSession")?;
     let mut receipt = SessionCreationReceipt {
         node_did: session.node_did,
         session_id: session.session_id,

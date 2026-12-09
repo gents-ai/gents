@@ -98,7 +98,7 @@ fn terminal_response_has_visible_output(streamed_text: &str, final_text: Option<
 
 /// Harbor (`scripts/harbor/run_gents.sh`) matches the pinned
 /// `agent stream failed: PromptError: MaxTurnError: ` prefix; provenance is
-/// only ever appended after rig's unmodified `Display`.
+/// only ever appended after the error's unmodified `Display`.
 fn stream_failure_reason(
     error_display: &str,
     failure: &LoopFailureCause,
@@ -154,10 +154,12 @@ pub(super) async fn render_request_context_message(
         tool_config.host_tools().read_root(),
         tool_config.max_instruction_chars(),
     );
+    let current_time = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     Ok(gents_session::request::context::request_context_body(
         instructions,
         creation.cause,
         creation.opening,
+        Some(&current_time),
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))
 }
@@ -201,7 +203,7 @@ where
 
 impl<M> AgentDaemon<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     pub(super) async fn run_inference(
         &mut self,
@@ -500,6 +502,7 @@ pub(super) mod tests {
     use gents_inference::resolved::{ResolvedAgent, SamplingConfig};
     use gents_loop::completion_retry::CompletionRetryProfileFields;
     use gents_loop::error::LoopFailureCause;
+    use gents_loop::provider::completion::CompletionRequest;
     use gents_loop::test_support::scripted_provider::{Reply, ScriptedProvider, Step};
     use gents_loop::tool::ToolDyn;
     use gents_protocol::row::AgentRequest;
@@ -507,10 +510,9 @@ pub(super) mod tests {
     use gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry;
     use gents_toolcalls::call::hook::{BackgroundToolRegistry, FailurePolicy};
     use gents_tools::surface::AgentToolSurfaceConfig;
-    use rig::completion::CompletionRequest;
     use std::sync::{atomic::Ordering, Arc};
     use std::time::Duration;
-    /// rig's own turn-exhaustion `Display`. Its `PromptError: MaxTurnError: `
+    /// `PromptError`'s turn-exhaustion `Display`. Its `PromptError: MaxTurnError: `
     /// prefix is pinned by `agent/loop_stream/tests/streaming.rs`; the
     /// parenthesised limit is pinned by
     /// `tests/e2e_background/session_message_turn_limit.rs`.

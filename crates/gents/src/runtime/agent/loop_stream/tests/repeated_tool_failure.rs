@@ -20,13 +20,13 @@ async fn repeated_tool_failures_follow_the_lean_model() {
             .map(|(index, event)| {
                 vec![
                     repeat_call(index, event),
-                    RawStreamingChoice::FinalResponse(()),
+                    RawStreamingChoice::FinalResponse(Default::default()),
                 ]
             })
             .collect::<Vec<_>>();
         turns.push(vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]);
         let model = scripted(turns);
         let dispatched = Arc::new(std::sync::Mutex::new(Vec::new()));

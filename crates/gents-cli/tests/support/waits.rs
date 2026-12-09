@@ -47,6 +47,40 @@ impl RuntimeStateChanges {
     }
 }
 
+/// The value `read` takes once it `matches`, read again whenever a file in
+/// `directory` changes; fails with the last value read once nothing matched
+/// within `timeout`.
+#[cfg(feature = "vera")]
+pub async fn wait_for_file_matching<T>(
+    directory: &Path,
+    timeout: Duration,
+    read: impl Fn() -> Result<T>,
+    matches: impl Fn(&T) -> bool,
+) -> Result<T>
+where
+    T: std::fmt::Debug,
+{
+    let mut changes = RuntimeStateChanges::watch([directory])?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let last = read();
+        if let Ok(value) = &last {
+            if matches(value) {
+                return last;
+            }
+        }
+        if Instant::now() >= deadline {
+            bail!(
+                "timed out waiting on {}; last read {last:?}",
+                directory.display()
+            );
+        }
+        // A file written and renamed away before the watcher reads it is
+        // reported as an error; it is a change all the same.
+        let _ = tokio::time::timeout_at(deadline, changes.changes.recv()).await;
+    }
+}
+
 pub async fn wait_for_runtime_ready(
     graphql: &str,
     node_did: &str,

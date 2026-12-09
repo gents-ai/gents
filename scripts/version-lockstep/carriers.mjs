@@ -191,10 +191,6 @@ export function listCarriers(root) {
     const path = `apps/${entry}/src-tauri/tauri.conf.json`;
     if (existsSync(join(root, path))) add(path, "tauri", true, true);
   }
-  for (const entry of subdirs("core-packs")) {
-    const path = `core-packs/${entry}/manifest.json`;
-    if (existsSync(join(root, path))) add(path, "coreManifest", false, true);
-  }
   return carriers.sort(byPath);
 }
 
@@ -252,7 +248,7 @@ export function collectVersionProblems(root, expected, { includeLegacy }) {
     if (carrier.legacy && !includeLegacy) continue;
     const { path, kind } = carrier;
 
-    if (kind === "package" || kind === "tauri" || kind === "coreManifest") {
+    if (kind === "package" || kind === "tauri") {
       const obj = readJson(root, path, problems);
       if (obj === undefined) continue;
       add(valueProblem(path, "version", obj?.version, expected));
@@ -336,9 +332,6 @@ export function collectVersionProblems(root, expected, { includeLegacy }) {
         }
       }
     }
-  }
-  if (!carriers.some((carrier) => carrier.kind === "coreManifest")) {
-    problems.push("core-packs: no */manifest.json found");
   }
   return problems;
 }

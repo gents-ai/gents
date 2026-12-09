@@ -2,11 +2,15 @@ use rapidhash::RapidHashSet;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::llm::rig_compat::completion::{CompletionError, CompletionRequest, RawStreamingChoice};
-use crate::llm::rig_compat::model::{LiftedClient, Model, ModelStream, StreamEnd};
 use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
 use futures::StreamExt;
+use gents_loop::provider::completion::CompletionRequest;
+use gents_loop::provider::completion::StreamEnd;
+use gents_loop::provider::error::CompletionError;
+use gents_loop::provider::streaming::ModelStream;
+use gents_loop::provider::streaming::RawStreamingChoice;
+use gents_loop::provider::{ProviderClient, ProviderModel};
 use reqwest::StatusCode;
 
 use chrono::DateTime;
@@ -312,7 +316,6 @@ where
     accounts: Arc<[ClaudeAccount<S>]>,
     rotation: Option<Rotation>,
     route: ClaudeRoute,
-    call: ProviderCall,
 }
 
 impl<S> Clone for ClaudeSubscriptionModel<S>
@@ -325,7 +328,6 @@ where
             accounts: self.accounts.clone(),
             rotation: self.rotation.clone(),
             route: self.route.clone(),
-            call: self.call.clone(),
         }
     }
 }
@@ -350,11 +352,15 @@ where
     S: BearerSource + 'static,
 {
     /// Open the response stream: on the one account, or on the pool's pick with its rotation bookkeeping.
-    async fn open(&self, request: &CompletionRequest) -> Result<ModelStream, CompletionError> {
+    async fn open(
+        &self,
+        request: &CompletionRequest,
+        call: &ProviderCall,
+    ) -> Result<ModelStream, CompletionError> {
         let surface = surface_of(request);
         match &self.rotation {
             Some(rotation) => open_rotated(
-                &self.call,
+                call,
                 &self.route,
                 &self.model,
                 request,
@@ -369,7 +375,7 @@ where
                     CompletionError::ProviderError("Claude client has no account".to_string())
                 })?;
                 open_messages_at(
-                    &self.call,
+                    call,
                     &self.route,
                     &self.model,
                     request,
@@ -388,22 +394,15 @@ where
     }
 }
 
-impl<S> ClaudeSubscriptionClient<S>
+impl<S> ProviderClient for ClaudeSubscriptionClient<S>
 where
     S: BearerSource + 'static,
 {
-    pub fn lifted(self) -> LiftedClient<ClaudeSubscriptionModel<S>> {
-        LiftedClient(self)
-    }
-}
+    type CompletionModel = ClaudeSubscriptionModel<S>;
 
-impl<S> Model for ClaudeSubscriptionModel<S>
-where
-    S: BearerSource + 'static,
-{
-    type Client = ClaudeSubscriptionClient<S>;
-
-    fn make(client: &Self::Client, model: String) -> Self {
+    fn completion_model(&self, model: &str) -> Self::CompletionModel {
+        let client = self;
+        let model = model.to_owned();
         let family = gents_claude::rotation::Family::of_model(&model);
         let accounts = match client.rotation {
             None => client.accounts.clone(),
@@ -423,49 +422,25 @@ where
                 })
                 .collect(),
         };
-        Self {
+        ClaudeSubscriptionModel {
             model,
             accounts,
             rotation: client.rotation.clone(),
             route: client.route.clone(),
-            call: ProviderCall::default(),
         }
     }
+}
 
-    fn for_call(&self, call: &ProviderCall) -> Self {
-        Self {
-            call: call.clone(),
-            ..self.clone()
-        }
-    }
-
-    async fn completion(
+impl<S> ProviderModel for ClaudeSubscriptionModel<S>
+where
+    S: BearerSource + 'static,
+{
+    async fn stream(
         &self,
-        request: CompletionRequest,
-    ) -> Result<(String, StreamEnd), CompletionError> {
-        let mut stream = self.open(&request).await?;
-        let mut text = String::new();
-        let mut end = StreamEnd::default();
-        while let Some(item) = stream.next().await {
-            match item? {
-                RawStreamingChoice::Message(chunk) => text.push_str(&chunk),
-                RawStreamingChoice::FinalResponse(raw) => {
-                    end = raw;
-                    break;
-                }
-                _ => {}
-            }
-        }
-        if text.trim().is_empty() {
-            return Err(CompletionError::ProviderError(
-                "Claude Messages returned empty assistant text".to_string(),
-            ));
-        }
-        Ok((text, end))
-    }
-
-    async fn stream(&self, request: CompletionRequest) -> Result<ModelStream, CompletionError> {
-        self.open(&request).await
+        request: &CompletionRequest,
+        call: &ProviderCall,
+    ) -> Result<ModelStream, CompletionError> {
+        self.open(request, call).await
     }
 }
 

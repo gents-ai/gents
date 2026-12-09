@@ -99,8 +99,11 @@ async fn runtime_status_publication_preserves_native_ownership_and_revocation() 
     };
     let user_access = access(&user)?;
     let runtime_access = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did())?);
+    // Every actor reads as an authenticated node reader, so only document
+    // ACP decides what each sees.
     for actor in [&user, &agent, &sibling, &outsider] {
         for permission in [
+            NodePermission::CollectionGet,
             NodePermission::DocumentRead,
             NodePermission::DocumentUpdate,
             NodePermission::DacRelationAdd,
@@ -110,14 +113,6 @@ async fn runtime_status_publication_preserves_native_ownership_and_revocation() 
                 .await?;
         }
     }
-    // Public relationship routes require `get-collection`, which production
-    // Users hold (`GrantSets.operatorUser`).
-    runtime_access
-        .grant_node_permission(
-            &identity::Did::new(user.did())?,
-            NodePermission::CollectionGet,
-        )
-        .await?;
     let parent = user_access
         .write(
             "test.status.node",

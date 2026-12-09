@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use defra_node::Node as EmbeddedNode;
 use futures::future::BoxFuture;
+use gents_loop::provider::completion::CachedInputTokensObservation;
 use gents_loop::provider_limit::ProviderLimit;
-use gents_loop::rig_compat::CachedInputTokensObservation;
 use gents_protocol::provider_limit::RecordedProviderLimit;
 use tokio_util::sync::CancellationToken;
 
@@ -115,16 +115,10 @@ impl AdmissionPermit {
         &mut self,
         usage: Option<ProviderCallUsage>,
     ) -> Result<(), AdmissionError> {
-        self.finish_success_with_cache(usage, CachedInputTokensObservation::NotAvailable)
-            .await
-    }
-
-    pub(crate) async fn finish_success_with_cache(
-        &mut self,
-        usage: Option<ProviderCallUsage>,
-        cached_input_tokens: CachedInputTokensObservation,
-    ) -> Result<(), AdmissionError> {
-        self.terminal = Some(PermitTerminal::completed(usage, cached_input_tokens));
+        self.terminal = Some(PermitTerminal::completed(
+            usage,
+            CachedInputTokensObservation::NotAvailable,
+        ));
         self.finish().await
     }
 

@@ -652,6 +652,7 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
     let other_did = identity::Did::new(other_agent.did()).unwrap();
     let admin = ConfigAccess::local_as(f.node.clone(), identity::Did::new(identity.did()).unwrap());
     for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
         gents_store::config_client::NodePermission::DocumentRead,
         gents_store::config_client::NodePermission::DocumentUpdate,
         gents_store::config_client::NodePermission::DacRelationAdd,

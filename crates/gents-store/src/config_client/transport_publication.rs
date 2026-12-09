@@ -1,8 +1,7 @@
 use acp::Subject;
-use db::DocumentMutationContext;
+use db::{DocumentMutationContext, Error, Result};
 use document::DocID;
 use identity::Did;
-use storage::corekv::{Error, Result};
 use storage::namespace::Namespace;
 
 use gents_protocol::schemas::{
@@ -10,8 +9,8 @@ use gents_protocol::schemas::{
     NODE_NAME, PEER_REGISTRY_NAME,
 };
 
-fn failure(error: impl std::fmt::Display) -> Error {
-    Error::Other(error.to_string())
+fn failure(message: impl Into<String>) -> Error {
+    storage::corekv::Error::Other(message.into()).into()
 }
 
 fn transport_resource(collection: &str) -> Option<&'static str> {
@@ -30,9 +29,7 @@ async fn local_node(
     let view = context.view;
     let system = view.sibling(Namespace::Systemstore);
     let Some(collection) =
-        db::collection::loader::load_collection_from_systemstore(&system, NODE_NAME)
-            .await
-            .map_err(failure)?
+        db::collection::loader::load_collection_from_systemstore(&system, NODE_NAME).await?
     else {
         return Ok(None);
     };
@@ -49,8 +46,7 @@ async fn local_node(
     }
     let docs = collection
         .get_all_with_datastore_validated(view, &system)
-        .await
-        .map_err(failure)?;
+        .await?;
     let matches: Vec<_> = docs
         .iter()
         .filter(|doc| {
@@ -142,9 +138,7 @@ pub async fn project_transport_document(
     }
     let system = view.sibling(Namespace::Systemstore);
     let Some(collection) =
-        db::collection::loader::load_collection_from_systemstore(&system, collection_name)
-            .await
-            .map_err(failure)?
+        db::collection::loader::load_collection_from_systemstore(&system, collection_name).await?
     else {
         return Ok(false);
     };
@@ -158,7 +152,7 @@ pub async fn project_transport_document(
             "transport collection has an incompatible native policy",
         ));
     }
-    let id = DocID::from_string(doc_id).map_err(failure)?;
+    let id = DocID::from_string(doc_id)?;
     let key = publication_key(collection_name, &id, runtime);
     let state = read_state(&system, &key).await?;
     if state == Some(PublicationState::Linked) {
@@ -175,18 +169,15 @@ pub async fn project_transport_document(
     {
         return Ok(false);
     }
-    let Some(document) = collection
-        .get_by_doc_id(view, &system, &id)
-        .await
-        .map_err(failure)?
-    else {
+    let Some(document) = collection.get_by_doc_id(view, &system, &id).await? else {
         return Ok(false);
     };
     let owner = context
         .projected_owner(ids.id(BuiltInPolicy::Household), resource, doc_id)
         .await?
         .ok_or_else(|| failure("transport document has no verified native owner"))?;
-    let actor = Did::new(view.projection_actor().unwrap_or(runtime.as_str())).map_err(failure)?;
+    let actor = Did::new(view.projection_actor().unwrap_or(runtime.as_str()))
+        .map_err(|source| failure(source.to_string()))?;
     if provider.canonical_actor(&owner) != provider.canonical_actor(&actor) {
         return Ok(false);
     }
@@ -307,16 +298,13 @@ pub async fn reconcile_transport_documents(
     let mut changed = Vec::new();
     for name in gents_protocol::schemas::BRANCHABLE_AGENT_COLLECTION_NAMES {
         let Some(collection) =
-            db::collection::loader::load_collection_from_systemstore(&system, name)
-                .await
-                .map_err(failure)?
+            db::collection::loader::load_collection_from_systemstore(&system, name).await?
         else {
             continue;
         };
         let rows = collection
             .get_all_with_datastore_validated(view, &system)
-            .await
-            .map_err(failure)?;
+            .await?;
         for row in rows {
             let doc = row
                 .id()

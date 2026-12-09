@@ -432,10 +432,9 @@ pub const CORRUPT_TOOL_ARGS_589: &str = "{\"raw_schema\": false, \
 /// private row's block is visible only to an actor its policy admits, so an
 /// anonymous node read of it fails closed.
 pub async fn verified_block_signer_as(node: &defra_node::Node, reader: &str, cid: &str) -> String {
-    let reader_did = identity::Did::new(reader).expect("reader DID");
+    use crate::node_scope::ContextCalls as _;
     let (block, signature) = node
-        .with_identity(reader_did)
-        .authorized_signed_block_bytes(cid)
+        .authorized_signed_block_bytes_by(cid, reader)
         .await
         .unwrap_or_else(|error| panic!("read {cid} as {reader}: {error:#}"));
     let block = defra_core::block::Block::from_dag_cbor(&block).expect("decode signed block");
@@ -560,13 +559,19 @@ pub async fn unrelated_document_reader(
     .await
     .unwrap();
     let actor = identity.did().parse().unwrap();
-    crate::config_client::ConfigAccess::local_as(
+    let admin = crate::config_client::ConfigAccess::local_as(
         node.clone(),
         node.node_identity_did().unwrap().parse().unwrap(),
-    )
-    .grant_node_permission(&actor, crate::config_client::NodePermission::DocumentRead)
-    .await
-    .unwrap();
+    );
+    for permission in [
+        crate::config_client::NodePermission::CollectionGet,
+        crate::config_client::NodePermission::DocumentRead,
+    ] {
+        admin
+            .grant_node_permission(&actor, permission)
+            .await
+            .unwrap();
+    }
     crate::config_client::ConfigAccess::local_as(node.clone(), actor)
 }
 

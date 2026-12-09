@@ -1,8 +1,8 @@
 //! Scripted summary models and reduction fixtures shared with the tests of the
 //! layers above that drive a full request.
 use crate::llm::message::{AssistantContent, Message, Text, UserContent};
+use gents_loop::provider::streaming::RawStreamingChoice;
 use gents_loop::test_support::scripted_provider::{Reply, ScriptedProvider};
-use rig::streaming::RawStreamingChoice;
 
 use super::*;
 use gents_loop::provider_input::ProviderInputProfile;
@@ -100,31 +100,35 @@ pub fn scheduled_origin_config() -> gents_loop::loop_stream::LoopConfig {
 /// A summarizer answering its calls with `script`, claiming each call's
 /// armed capture as the capturing transport would; a call past the script
 /// (past the internal retry budget) panics.
-pub fn scripted_summary_model(script: Vec<Vec<RawStreamingChoice<()>>>) -> ScriptedProvider {
+pub fn scripted_summary_model(
+    script: Vec<Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>>>,
+) -> ScriptedProvider {
     ScriptedProvider::turns(script).claiming_capture()
 }
 
-pub fn empty_turn() -> Vec<RawStreamingChoice<()>> {
-    vec![RawStreamingChoice::FinalResponse(())]
+pub fn empty_turn() -> Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> {
+    vec![RawStreamingChoice::FinalResponse(Default::default())]
 }
 
-pub fn summary_turn() -> Vec<RawStreamingChoice<()>> {
+pub fn summary_turn() -> Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> {
     vec![
         RawStreamingChoice::Message(valid_summary_json()),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]
 }
 
-pub fn malformed_summary_turn() -> Vec<RawStreamingChoice<()>> {
+pub fn malformed_summary_turn(
+) -> Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> {
     vec![
         RawStreamingChoice::Message(
             r#"{"goal":"Continue the task.","key_decisions":["unfinished"#.to_string(),
         ),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]
 }
 
-pub fn schema_invalid_summary_turn() -> Vec<RawStreamingChoice<()>> {
+pub fn schema_invalid_summary_turn(
+) -> Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> {
     vec![
         RawStreamingChoice::Message(
             serde_json::json!({
@@ -133,7 +137,7 @@ pub fn schema_invalid_summary_turn() -> Vec<RawStreamingChoice<()>> {
             })
             .to_string(),
         ),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]
 }
 

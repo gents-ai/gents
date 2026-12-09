@@ -9,100 +9,17 @@
 use rapidhash::RapidHashMap;
 use std::future::Future;
 
-use crate::llm::rig_compat::http::{
-    self as http_client, HeaderMap, HeaderValue, LazyBody, MultipartForm, Request, ReqwestClient,
-    Response, StreamingResponse, Transport,
-};
 use bytes::Bytes;
+use gents_loop::provider::http::{
+    self as http_client, HeaderMap, HeaderValue, Request, StreamingResponse, Transport,
+};
 use gents_loop::provider_call::ProviderCall;
 use reqwest::header::HeaderName;
-
-mod chat_reasoning;
-pub use chat_reasoning::ChatReasoningHttpClient;
 
 const SESSION_ID_HEADER: &str = "x-session-id";
 
 #[derive(Clone, Debug, Default)]
-pub struct ResponsesNormalizingHttpClient<H = ReqwestClient> {
-    inner: H,
-    service_tier: Option<crate::resolved::ServiceTier>,
-}
-
-impl<H> ResponsesNormalizingHttpClient<H> {
-    pub fn new(inner: H) -> Self {
-        Self {
-            inner,
-            service_tier: None,
-        }
-    }
-
-    pub fn with_service_tier(mut self, tier: Option<crate::resolved::ServiceTier>) -> Self {
-        self.service_tier = tier;
-        self
-    }
-
-    fn normalize_json_body(&self, req: Request<Bytes>) -> Request<Bytes> {
-        let (parts, mut body) = req.into_parts();
-        if parts.uri.path().ends_with("/responses") {
-            if let Some(normalized) = normalize_responses_body(&body, self.service_tier) {
-                body = normalized;
-            }
-        }
-        Request::from_parts(parts, body)
-    }
-}
-
-fn normalize_responses_body(
-    body: &[u8],
-    tier: Option<crate::resolved::ServiceTier>,
-) -> Option<Bytes> {
-    let mut value = serde_json::from_slice::<serde_json::Value>(body).ok()?;
-    gents_loop::responses_normalize::normalize_responses_assistant_items(&mut value);
-    if let Some(tier) = tier {
-        tier.apply(&mut value).ok()?;
-    }
-    serde_json::to_vec(&value).ok().map(Bytes::from)
-}
-
-impl<H> Transport for ResponsesNormalizingHttpClient<H>
-where
-    H: Clone + Transport + 'static,
-{
-    fn send(
-        &self,
-        call: &ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let call = call.clone();
-        let req = self.normalize_json_body(req);
-        async move { Transport::send(&inner, &call, req).await }
-    }
-
-    fn send_multipart(
-        &self,
-        call: &ProviderCall,
-        req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let call = call.clone();
-        async move { Transport::send_multipart(&inner, &call, req).await }
-    }
-
-    fn send_streaming(
-        &self,
-        call: &ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
-        let inner = self.inner.clone();
-        let call = call.clone();
-        let req = self.normalize_json_body(req);
-        async move { Transport::send_streaming(&inner, &call, req).await }
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct SessionTaggingHttpClient<H = ReqwestClient> {
+pub struct SessionTaggingHttpClient<H = super::provider_http::ProviderHttpClient> {
     inner: H,
 }
 
@@ -126,16 +43,6 @@ impl<H> SessionTaggingHttpClient<H> {
     ) -> Request<Bytes> {
         Self::inject_headers(call, req.headers_mut(), trace_context_headers);
         req
-    }
-
-    fn tag_multipart(call: &ProviderCall, req: Request<MultipartForm>) -> Request<MultipartForm> {
-        let (mut parts, body) = req.into_parts();
-        Self::inject_headers(
-            call,
-            &mut parts.headers,
-            crate::trace_context::current_trace_context_headers(),
-        );
-        Request::from_parts(parts, body)
     }
 
     fn inject_headers(
@@ -171,28 +78,6 @@ impl<H> Transport for SessionTaggingHttpClient<H>
 where
     H: Clone + Transport + 'static,
 {
-    fn send(
-        &self,
-        call: &ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let call = call.clone();
-        let req = Self::tag(&call, req);
-        async move { Transport::send(&inner, &call, req).await }
-    }
-
-    fn send_multipart(
-        &self,
-        call: &ProviderCall,
-        req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let call = call.clone();
-        let req = Self::tag_multipart(&call, req);
-        async move { Transport::send_multipart(&inner, &call, req).await }
-    }
-
     fn send_streaming(
         &self,
         call: &ProviderCall,
@@ -208,88 +93,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::doubles::RecordingTransport;
-
-    #[tokio::test]
-    async fn responses_normalizing_client_normalizes_send_body() {
-        let inner = RecordingTransport::default();
-        let client = ResponsesNormalizingHttpClient::new(inner.clone());
-        let req = Request::builder()
-            .uri("http://example.test/v1/responses")
-            .body(Bytes::from_static(
-                br#"{"input":[{"role":"assistant","content":[{"type":"output_text","text":"hi"}]}]}"#,
-            ))
-            .expect("request");
-
-        let _ = Transport::send(&client, &Default::default(), req)
-            .await
-            .expect("send");
-
-        let bodies = inner.bodies();
-        assert_eq!(bodies.len(), 1);
-        assert_eq!(bodies[0]["input"][0]["type"], "message");
-        assert_eq!(bodies[0]["input"][0]["id"], "msg_gents_0");
-        assert_eq!(bodies[0]["input"][0]["status"], "completed");
-        assert_eq!(
-            bodies[0]["input"][0]["content"][0]["annotations"],
-            serde_json::json!([])
-        );
-    }
-
-    #[tokio::test]
-    async fn responses_normalizing_client_normalizes_streaming_body() {
-        let inner = RecordingTransport::default();
-        let client = ResponsesNormalizingHttpClient::new(inner.clone());
-        let req = Request::builder()
-            .uri("http://example.test/v1/responses")
-            .body(Bytes::from_static(
-                br#"{"input":[{"role":"assistant","content":[{"type":"output_text","text":"hi"}]}]}"#,
-            ))
-            .expect("request");
-
-        let _ = Transport::send_streaming(&client, &Default::default(), req)
-            .await
-            .expect("send streaming");
-
-        let bodies = inner.bodies();
-        assert_eq!(bodies.len(), 1);
-        assert_eq!(bodies[0]["input"][0]["type"], "message");
-        assert_eq!(bodies[0]["input"][0]["id"], "msg_gents_0");
-        assert_eq!(bodies[0]["input"][0]["status"], "completed");
-        assert_eq!(
-            bodies[0]["input"][0]["content"][0]["annotations"],
-            serde_json::json!([])
-        );
-    }
-
-    #[tokio::test]
-    async fn responses_normalizing_client_leaves_other_paths_unchanged() {
-        let inner = RecordingTransport::default();
-        let client = ResponsesNormalizingHttpClient::new(inner.clone());
-        let original = serde_json::json!({
-            "input": [{
-                "role": "assistant",
-                "content": [{"type": "output_text", "text": "hi"}]
-            }]
-        });
-        let req = Request::builder()
-            .uri("http://example.test/v1/chat/completions")
-            .body(Bytes::from(
-                serde_json::to_vec(&original).expect("serialize"),
-            ))
-            .expect("request");
-
-        let _ = Transport::send(&client, &Default::default(), req)
-            .await
-            .expect("send");
-
-        assert_eq!(inner.bodies(), vec![original]);
-    }
 
     #[test]
     fn tag_is_noop_without_session_context() {
         let req = Request::new(Bytes::from_static(b""));
-        let tagged = SessionTaggingHttpClient::<ReqwestClient>::tag(&ProviderCall::default(), req);
+        let tagged =
+            SessionTaggingHttpClient::<crate::clients::provider_http::ProviderHttpClient>::tag(
+                &ProviderCall::default(),
+                req,
+            );
         assert!(
             !tagged.headers().contains_key(SESSION_ID_HEADER),
             "x-session-id must not be set when there is no active session context"
@@ -299,7 +111,7 @@ mod tests {
     #[test]
     fn tag_adds_valid_trace_context_headers() {
         let req = Request::new(Bytes::from_static(b""));
-        let tagged = SessionTaggingHttpClient::<ReqwestClient>::tag_with_trace_context_headers(
+        let tagged = SessionTaggingHttpClient::<crate::clients::provider_http::ProviderHttpClient>::tag_with_trace_context_headers(
             &ProviderCall::default(),
             req,
             RapidHashMap::from_iter([

@@ -189,7 +189,7 @@ pub(super) fn bounded_tool_result_for_model(
             original_bytes = raw_result.len(),
             max_lines = limits.max_lines,
             max_bytes = limits.max_bytes,
-            "bounded hook-managed tool result before returning it to rig"
+            "bounded hook-managed tool result before returning it to the loop"
         );
     }
     bounded

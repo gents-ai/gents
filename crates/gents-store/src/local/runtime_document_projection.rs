@@ -1,4 +1,4 @@
-use storage::corekv::{Error, Result};
+use db::{Error, Result};
 
 use super::tool_permission_projection::ToolPermissionProjection;
 use crate::config_client::transport_publication::{
@@ -9,8 +9,10 @@ pub struct RuntimeDocumentProjector {
     ids: &'static gents_protocol::schemas::HomePolicyIds,
     tools: ToolPermissionProjection,
     startup_plugins: Option<Vec<super::ProjectedPlugin>>,
-    transport_manager: Option<acp::Subject>,
+    transport: Option<crate::config_client::transport_replica::TransportGate>,
     projection_rules: Vec<acp::projection::Rule>,
+    /// The rules once the device group manages the transport's readers.
+    managed_rules: Vec<acp::projection::Rule>,
 }
 
 impl RuntimeDocumentProjector {
@@ -51,25 +53,40 @@ impl RuntimeDocumentProjector {
                 }
             }
         }
+        let managed_rules = projection_rules
+            .iter()
+            .cloned()
+            .map(|mut rule| {
+                if rule.relation == "reader_manager" {
+                    rule.target_kind = acp::projection::TargetKind::EntitySet;
+                }
+                rule
+            })
+            .collect();
         Ok(Self {
             ids,
             tools: ToolPermissionProjection::new(node, policy)?,
             startup_plugins: None,
-            transport_manager: None,
+            transport: None,
             projection_rules,
+            managed_rules,
         })
     }
 
-    pub(super) fn with_transport_manager(mut self, manager: Option<acp::Subject>) -> Self {
-        if manager.is_some() {
-            for rule in &mut self.projection_rules {
-                if rule.relation == "reader_manager" {
-                    rule.target_kind = acp::projection::TargetKind::EntitySet;
-                }
-            }
-        }
-        self.transport_manager = manager;
+    /// Project the device group as the transport's reader manager from the
+    /// moment `transport` opens; a closed gate projects none.
+    pub(super) fn with_transport_gate(
+        mut self,
+        transport: Option<crate::config_client::transport_replica::TransportGate>,
+    ) -> Self {
+        self.transport = transport;
         self
+    }
+
+    fn transport_manager(&self) -> Option<acp::Subject> {
+        self.transport
+            .as_ref()
+            .and_then(|transport| transport.reader_manager())
     }
 
     pub(super) fn with_startup_plugins(mut self, plugins: Vec<super::ProjectedPlugin>) -> Self {
@@ -129,7 +146,7 @@ impl RuntimeDocumentProjector {
             self.ids,
             collection,
             doc_id,
-            self.transport_manager.as_ref(),
+            self.transport_manager().as_ref(),
         )
         .await?
         {
@@ -140,7 +157,7 @@ impl RuntimeDocumentProjector {
 
     async fn reconcile_transport(&self, ctx: &db::DocumentMutationContext<'_>) -> Result<()> {
         for (collection, doc_id) in
-            reconcile_transport_documents(ctx, self.ids, self.transport_manager.as_ref()).await?
+            reconcile_transport_documents(ctx, self.ids, self.transport_manager().as_ref()).await?
         {
             ctx.notify_access_changed(&collection, &doc_id).await?;
         }
@@ -219,7 +236,11 @@ impl db::DocumentMutationProjector for RuntimeDocumentProjector {
     }
 
     fn projection_rules(&self) -> &[acp::projection::Rule] {
-        &self.projection_rules
+        if self.transport_manager().is_some() {
+            &self.managed_rules
+        } else {
+            &self.projection_rules
+        }
     }
     async fn source_changed(&self, ctx: &db::DocumentMutationContext<'_>) -> Result<()> {
         self.require_node(ctx)?;

@@ -1273,6 +1273,18 @@ async fn an_agent_without_a_relation_to_the_target_session_cannot_interrupt_it()
     let binding = gents_store::identity::provision_agent_identity(runtime.as_ref()).unwrap();
     let identity =
         gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding).unwrap();
+    // A live managed Agent holds the projected baseline; only its relation to
+    // the session is missing.
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(
+            &gents_store::config_client::ConfigAccess::local_as(
+                node.clone(),
+                runtime.did().parse().unwrap(),
+            ),
+            &binding.agent_did.parse().unwrap(),
+        )
+        .await
+        .unwrap();
     let foreign = gents_store::config_client::ConfigAccess::local_managed_agent(
         node.clone(),
         binding.agent_did.parse().unwrap(),

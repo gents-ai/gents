@@ -248,7 +248,7 @@ async fn physical_call_updates_preserve_identity_and_state_predicates() {
     use super::super::persistence::{
         persist_call_queued, persist_existing_call_running, persist_existing_call_terminal,
     };
-    use gents_loop::rig_compat::CachedInputTokensObservation;
+    use gents_loop::provider::completion::CachedInputTokensObservation;
 
     let (db, signer, snapshot) = fixture("queued").await;
     let node = db.node.clone();
@@ -437,7 +437,8 @@ async fn recovered_queued_call_cannot_acquire_provider_permit() {
 #[tokio::test]
 async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once() {
     use super::super::controller::BackendAdmissionController;
-    use rig::streaming::{RawStreamingChoice, StreamingCompletionResponse};
+    use gents_loop::provider::completion::StreamEnd;
+    use gents_loop::provider::streaming::{ModelStream, RawStreamingChoice};
 
     let (db, signer) = super::super::tests::test_node().await;
     let node = db.node.clone();
@@ -493,15 +494,17 @@ async fn aborting_terminal_finalizer_returns_real_permit_and_repairs_call_once()
     gate_entered.notified().await;
 
     let (invoked_tx, invoked_rx) = tokio::sync::oneshot::channel();
-    let inner = StreamingCompletionResponse::stream(Box::pin(futures::stream::iter(vec![Ok(
-        RawStreamingChoice::FinalResponse(()),
-    )])));
-    let mut stream = crate::llm::rig_compat::hold_stream_guard(
+    let inner: ModelStream = futures::stream::iter(vec![Ok(RawStreamingChoice::FinalResponse(
+        StreamEnd::default(),
+    ))])
+    .boxed();
+    let mut stream = crate::llm::admitted::hold_stream_guard(
         inner,
         crate::test_support::doubles::SignalledPermitFinalizer {
             permit,
             invoked: invoked_tx,
         },
+        false,
     );
     let mut terminal = Box::pin(stream.next());
     tokio::select! {

@@ -95,6 +95,12 @@ pub(crate) fn observed_identities(openai: &Value, codex: &Value, xai: &Value) ->
         .collect()
 }
 
+fn request(identities: &[Identity]) -> CompletionRequest {
+    let mut history = vec![Message::system("System instructions")];
+    history.extend(messages(identities));
+    CompletionRequest::from_messages(history)
+}
+
 #[test]
 fn production_responses_projection_follows_the_lean_tool_identity_model() {
     use gents_lean_vocab::families::provider_tool_identity_projected::{
@@ -106,20 +112,8 @@ fn production_responses_projection_follows_the_lean_tool_identity_model() {
             .iter()
             .map(|wire| (wire.id.clone(), wire.call_id.clone()))
             .collect::<Vec<_>>();
-        let original = messages(&identities);
-        let request = CompletionRequest {
-            model: None,
-            preamble: Some("System instructions".into()),
-            chat_history: OneOrMany::many(crate::rig_compat::to_rig_messages(&original)).unwrap(),
-            documents: Vec::new(),
-            tools: Vec::new(),
-            temperature: None,
-            max_tokens: None,
-            tool_choice: None,
-            additional_params: None,
-            output_schema: None,
-        };
-        let stored = serde_json::to_value(&request.chat_history).unwrap();
+        let request = request(&identities);
+        let stored = request.clone();
         let bodies = [
             BackendProviderKind::OpenAiCompatible,
             BackendProviderKind::ChatGptCodex,
@@ -130,8 +124,7 @@ fn production_responses_projection_follows_the_lean_tool_identity_model() {
             let body = counter.project_body(&request).unwrap();
             assert_eq!(counter.project_body(&request).unwrap(), body);
             assert!(counter.estimate_request(&request).unwrap() > 0);
-            assert_eq!(serde_json::to_value(&request.chat_history).unwrap(), stored);
-            assert_eq!(original, messages(&identities));
+            assert_eq!(request, stored);
             body
         });
         observed_identities(&bodies[0], &bodies[1], &bodies[2])
@@ -145,30 +138,23 @@ fn production_responses_projection_follows_the_lean_tool_identity_model() {
     });
 }
 
-fn normalized_identities(messages: &[rig::message::Message]) -> Vec<Identity> {
-    let mut calls = Vec::new();
-    let mut results = Vec::new();
-    for message in messages {
-        match message {
-            rig::message::Message::Assistant { content, .. } => {
-                for part in content.iter() {
-                    if let rig::message::AssistantContent::ToolCall(call) = part {
-                        calls.push((call.id.clone(), call.call_id.clone()));
-                    }
-                }
-            }
-            rig::message::Message::User { content } => {
-                for part in content.iter() {
-                    if let rig::message::UserContent::ToolResult(result) = part {
-                        results.push((result.id.clone(), result.call_id.clone()));
-                    }
-                }
-            }
-            _ => {}
-        }
+/// The identities a profile's wire body threads: a Responses body names each
+/// call by its `call_id`; every other wire names it by the stored id alone and
+/// leaves the stored `call_id` as it is.
+fn wire_identities(counter: &ProviderInputCounter, identities: &[Identity]) -> Vec<Identity> {
+    let request = request(identities);
+    let body = counter.project_body(&request).unwrap();
+    assert_eq!(request, self::request(identities));
+    match counter.profile() {
+        ProviderInputProfile::OpenAiResponsesNormalized
+        | ProviderInputProfile::ChatGptCodexResponses
+        | ProviderInputProfile::XaiResponses => identities
+            .iter()
+            .zip(body_identities(&body))
+            .map(|((id, _), (_, call_id))| (id.clone(), serde_json::from_value(call_id).unwrap()))
+            .collect(),
+        _ => identities.to_vec(),
     }
-    assert_eq!(calls, results);
-    calls
 }
 
 #[test]
@@ -182,40 +168,34 @@ fn production_tool_identity_normalization_follows_the_lean_tool_identity_model()
             .iter()
             .map(|wire| (wire.id.clone(), wire.call_id.clone()))
             .collect::<Vec<_>>();
-        let profiles: &[ProviderInputProfile] = if case.responses {
-            &[
-                ProviderInputProfile::OpenAiResponsesNormalized,
-                ProviderInputProfile::ChatGptCodexResponses,
-                ProviderInputProfile::XaiResponses,
+        let counters = if case.responses {
+            [
+                BackendProviderKind::OpenAiCompatible,
+                BackendProviderKind::ChatGptCodex,
+                BackendProviderKind::XaiGrokOAuth,
             ]
+            .map(counter)
         } else {
-            &[
-                ProviderInputProfile::ClaudeMessages,
-                ProviderInputProfile::OpenAiChatCompletions,
-                ProviderInputProfile::OpenRouterChatCompletions,
+            [
+                BackendProviderKind::AnthropicApiKey,
+                BackendProviderKind::OpenAiCompatible,
+                BackendProviderKind::OpenRouter,
             ]
+            .map(|provider| {
+                ProviderInputCounter::new(provider, OpenAiWireApi::ChatCompletions, "test-model")
+            })
         };
-        let observed = profiles
+        let observed = counters
             .iter()
-            .map(|profile| {
-                let mut projected = crate::rig_compat::to_rig_messages(&messages(&identities));
-                for message in &mut projected {
-                    normalize_tool_call_ids(*profile, message);
-                }
-                let normalized = normalized_identities(&projected);
-                let once = serde_json::to_value(&projected).unwrap();
+            .map(|counter| {
+                let normalized = wire_identities(counter, &identities);
                 assert_eq!(
-                    once,
-                    serde_json::to_value(crate::rig_compat::to_rig_messages(&messages(
-                        &normalized
-                    )))
-                    .unwrap(),
-                    "{profile:?}"
+                    counter.project_body(&request(&normalized)).unwrap(),
+                    counter.project_body(&request(&identities)).unwrap(),
+                    "{:?}",
+                    counter.profile()
                 );
-                for message in &mut projected {
-                    normalize_tool_call_ids(*profile, message);
-                }
-                assert_eq!(serde_json::to_value(&projected).unwrap(), once);
+                assert_eq!(wire_identities(counter, &normalized), normalized);
                 normalized
             })
             .collect::<Vec<_>>();
@@ -225,7 +205,7 @@ fn production_tool_identity_normalization_follows_the_lean_tool_identity_model()
             .map(|(id, call_id)| IdentityWire {
                 id: id.clone(),
                 call_id: call_id.clone(),
-                openai_item_id: crate::responses_normalize::openai_function_call_item_id(id)
+                openai_item_id: crate::openai_responses_wire::openai_function_call_item_id(id)
                     .map(str::to_string),
             })
             .collect()

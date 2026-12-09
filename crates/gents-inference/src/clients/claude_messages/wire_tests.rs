@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use gents_claude::request::RequestHead;
 use gents_claude::retry::{DEFAULT_MAX_RETRIES, OAUTH_REFRESH_ATTEMPTS};
+use gents_loop::provider::error::CompletionError;
+use gents_loop::provider::http::Request;
 use gents_loop::provider_call::ProviderCall;
 use rapidhash::{HashSetExt, RapidHashSet};
-use rig::completion::CompletionError;
-use rig::http_client::{MultipartForm, Request};
 
-use crate::llm::rig_compat::http::Transport;
+use gents_loop::provider::http::Transport;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -577,20 +577,4 @@ async fn usage_headers_are_observed_on_success_and_on_error() {
         assert_eq!((window.label.as_str(), window.used_pct), ("5h", 50.0));
         assert_eq!(window.source, source);
     }
-}
-
-#[tokio::test]
-async fn multipart_is_a_typed_error() {
-    let client = ClaudeHttpClient::new(None, Arc::default());
-    let request = Request::builder()
-        .method("POST")
-        .uri("http://127.0.0.1:1/v1/messages")
-        .body(MultipartForm::new())
-        .expect("request");
-    let error = client
-        .send_multipart(&Default::default(), request)
-        .await
-        .err()
-        .expect("multipart");
-    assert!(error.to_string().contains("multipart"), "{error}");
 }

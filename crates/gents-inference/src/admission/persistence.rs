@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
-use gents_loop::rig_compat::CachedInputTokensObservation;
+use gents_loop::provider::completion::CachedInputTokensObservation;
 
 use super::client::AdmissionError;
 use super::controller::InferenceCallRecord;

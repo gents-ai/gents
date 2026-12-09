@@ -235,7 +235,8 @@ class Selection(unittest.TestCase):
             self.assertEqual(len(selection["affected"]), len(MEMBERS))
 
     def test_core_pack_inputs_are_flagged(self):
-        self.assertTrue(select("core-packs/pack_builder/pack_config.json")["core_packs"])
+        self.assertTrue(select("crates/gents-core-packs/engineer/pack_config.json")["core_packs"])
+        self.assertIn("gents-core-packs", select("crates/gents-core-packs/engineer/prompts/engineer.md")["affected"])
         self.assertTrue(select("crates/gents-pack/src/lib.rs")["core_packs"])
         self.assertFalse(select("crates/gents-cli/src/lib.rs")["core_packs"])
 
@@ -275,15 +276,11 @@ class Selection(unittest.TestCase):
             self.assertNotEqual(gate.classify(path, MEMBERS), {"inert"}, path)
 
     def test_version_lockstep_inputs_select_the_frontend_gate(self):
-        manifests = sorted(
-            path.relative_to(gate.ROOT).as_posix() for path in (gate.ROOT / "core-packs").glob("*/manifest.json")
-        )
-        self.assertTrue(manifests)
         # The bump changes Cargo.toml and Cargo.lock too, which select everything.
         paths = [
             "Cargo.toml", "Cargo.lock", "package-lock.json", "apps/review-demo/package.json",
-            "scripts/bump-version.sh", "scripts/version-lockstep/carriers.mjs",
-        ] + manifests
+            "scripts/bump-version.sh", "scripts/version-lockstep/carriers.mjs", gate.STARTER_BUNDLE,
+        ]
         for path in paths:
             self.assertTrue({"ts", "all"} & gate.classify(path, MEMBERS), path)
 

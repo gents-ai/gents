@@ -1,5 +1,5 @@
+use crate::provider::completion::CompletionRequest;
 use gents_protocol::message::Message;
-use rig::completion::CompletionRequest;
 use serde_json::json;
 
 use super::*;
@@ -7,12 +7,7 @@ use gents_lean_vocab::families::compaction_checkpoint_claude_output_config as fa
 
 fn request() -> CompletionRequest {
     CompletionRequest {
-        model: None,
-        preamble: None,
-        chat_history: rig::OneOrMany::one(crate::rig_compat::to_rig_message(&Message::user(
-            "Continue the user's task",
-        ))),
-        documents: Vec::new(),
+        chat_history: vec![Message::user("Continue the user's task")],
         tools: Vec::new(),
         temperature: None,
         max_tokens: Some(512),

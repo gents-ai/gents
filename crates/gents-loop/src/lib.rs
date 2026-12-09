@@ -13,9 +13,13 @@ pub mod execution_origin;
 pub mod execution_policy;
 pub mod live_output;
 pub mod loop_stream;
+pub mod openai_chat_wire;
+pub mod openai_responses_wire;
 pub mod openai_wire;
+pub mod openrouter_wire;
 pub mod output_obligation;
 pub mod prompt;
+pub mod provider;
 pub mod provider_activity;
 pub mod provider_audit;
 pub mod provider_call;
@@ -27,8 +31,6 @@ pub mod provider_usage;
 pub mod receipt_ids;
 pub mod rendered_request;
 pub mod request_lifecycle;
-pub mod responses_normalize;
-pub mod rig_compat;
 pub mod session_hook;
 pub mod stream_processor;
 pub mod stream_writer;
@@ -48,9 +50,7 @@ pub enum ToolChoice {
     Auto,
     None,
     Required,
-    Specific {
-        function_names: Vec<String>,
-    },
+    Specific(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

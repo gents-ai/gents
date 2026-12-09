@@ -25,8 +25,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 
 WORKDIR /src
 COPY rust-toolchain.toml /src/rust-toolchain.toml
-COPY core-packs/rust-toolchain.toml /src/core-packs/rust-toolchain.toml
-# Both toolchain files name one channel; the core packs add the WASI target.
+# Install the workspace toolchain channel plus the WASI target for core-pack plugins.
 RUN channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" \
     && test -n "$channel" \
     && rustup toolchain install "$channel" --profile minimal \

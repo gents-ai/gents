@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use crate::provider::completion::CompletionRequest;
 use gents_protocol::message::Message;
-use rig::completion::CompletionRequest;
 
 use super::dispatch::prepare_dispatch_attempt;
 use crate::backend_provider::BackendProviderKind;
@@ -13,10 +13,7 @@ use crate::provider_input::ProviderInputCounter;
 
 fn request(text: &str, max_tokens: u64) -> CompletionRequest {
     CompletionRequest {
-        model: None,
-        preamble: None,
-        chat_history: rig::OneOrMany::one(crate::rig_compat::to_rig_message(&Message::user(text))),
-        documents: Vec::new(),
+        chat_history: vec![Message::user(text)],
         tools: Vec::new(),
         temperature: None,
         max_tokens: Some(max_tokens),

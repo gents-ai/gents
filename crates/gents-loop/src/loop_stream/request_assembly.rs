@@ -226,20 +226,15 @@ fn split_joined(
     (joined, new_messages)
 }
 
-async fn build_core<M>(
-    model: &M,
+async fn build_core(
     history: &[TaggedMessage],
     new_messages: &[TaggedMessage],
     tools: &[Box<dyn ToolDyn>],
     config: &LoopConfig,
-) -> Result<CompletionRequest, StreamingError>
-where
-    M: CompletionModel,
-{
+) -> Result<CompletionRequest, StreamingError> {
     let mut projected = provider_rows(config, new_messages);
     let prompt = projected.pop().expect("new messages retain a prompt");
     build_request(
-        model,
         prompt,
         &provider_rows(config, history),
         &projected,
@@ -310,17 +305,13 @@ pub fn is_request_context_message(message: &Message) -> bool {
     trimmed.starts_with("<context>") && trimmed.ends_with("</context>")
 }
 
-pub async fn assemble_provider_request<M>(
-    model: &M,
+pub async fn assemble_provider_request(
     history: &mut Vec<TaggedMessage>,
     new_messages: &mut Vec<TaggedMessage>,
     tools: &[Box<dyn ToolDyn>],
     config: &LoopConfig,
     replay: &LoopReplayInput,
-) -> Result<CompletionRequest, StreamingError>
-where
-    M: CompletionModel,
-{
+) -> Result<CompletionRequest, StreamingError> {
     if let Some(guard) = &config.configuration_guard {
         guard().await.map_err(|error| {
             StreamingError::Completion(CompletionError::RequestError(Box::new(error)))
@@ -346,7 +337,7 @@ where
         );
         (*history, *new_messages) = split_joined(joined, history_len);
         drop_empty_assistants_preserving_prompt(history, new_messages)?;
-        return build_core(model, history, new_messages, tools, config).await;
+        return build_core(history, new_messages, tools, config).await;
     }
     let (indices, mut rows) = assistant_rows(&joined);
     let has_reasoning = rows.iter().any(|row| {
@@ -365,7 +356,7 @@ where
             strip_all_reasoning(new_messages);
         }
         drop_empty_assistants_preserving_prompt(history, new_messages)?;
-        return build_core(model, history, new_messages, tools, config).await;
+        return build_core(history, new_messages, tools, config).await;
     };
     let tags = rows
         .iter()
@@ -407,7 +398,7 @@ where
     )?;
     let (mut stage_history, mut stage_new) = split_joined(joined.clone(), history_len);
     drop_empty_assistants_preserving_prompt(&mut stage_history, &mut stage_new)?;
-    let mut core = build_core(model, &stage_history, &stage_new, tools, config).await?;
+    let mut core = build_core(&stage_history, &stage_new, tools, config).await?;
     let body = config
         .provider_input_counter
         .project_body(&core)

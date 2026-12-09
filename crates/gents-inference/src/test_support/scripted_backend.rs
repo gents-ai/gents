@@ -187,6 +187,9 @@ pub enum StreamResponse {
     /// The server reads the request, then closes the connection it arrived
     /// on without a response byte.
     Disconnect,
+    /// Answered with exactly this event-stream body, for what scripted chunks
+    /// cannot say: a finish reason, an incomplete response, an item left open.
+    Events(String),
 }
 
 impl StreamResponse {
@@ -517,11 +520,9 @@ impl ScriptedBackend {
         }
     }
 
-    /// Every connection open now ends unanswered when its next request
-    /// arrives, as when a server's keep-alive timeout closes an idle
-    /// connection while the client's next request is already on its way.
-    pub fn expire_kept_alive_connections(&self) {
-        self.state.connections.close_all();
+    /// How many connections clients have opened to the backend.
+    pub fn accepted_connections(&self) -> usize {
+        self.state.connections.accepted()
     }
 
     /// Holds every completion carrying `marker` before its response starts,
@@ -1291,6 +1292,7 @@ async fn answer(
                 state.connections.close(request.peer);
                 return wire::closed_stream();
             }
+            StreamResponse::Events(body) => return wire::events(body),
         }
     }
 }

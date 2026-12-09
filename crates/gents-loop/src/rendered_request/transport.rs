@@ -1,10 +1,8 @@
 use std::fmt;
 use std::future::Future;
 
+use crate::provider::http::{self as http_client, Request, StreamingResponse, Transport};
 use crate::provider_call::ProviderCall;
-use crate::rig_compat::http::{
-    self as http_client, LazyBody, MultipartForm, Request, Response, StreamingResponse, Transport,
-};
 use bytes::Bytes;
 use gents_protocol::error_chain::ErrorChain;
 use sha2::{Digest, Sha256};
@@ -12,8 +10,8 @@ use sha2::{Digest, Sha256};
 use super::scope::{self, CaptureClaim, PendingCapture, RequestCaptureScope};
 use super::RenderedRequestSource;
 
-/// Why the capturing transport refused a provider send. Rig renders a
-/// transport failure by its `Display` alone, so each message carries its whole
+/// Why the capturing transport refused a provider send. A transport failure
+/// is rendered by its `Display` alone, so each message carries its whole
 /// cause; the source keeps the capture failure typed for chain walkers.
 #[derive(Debug, thiserror::Error)]
 enum TransportError {
@@ -301,46 +299,6 @@ impl<H> Transport for RenderedRequestCapturingHttpClient<H>
 where
     H: Clone + Transport + fmt::Debug + 'static,
 {
-    fn send(
-        &self,
-        call: &ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let call = call.clone();
-        let (parts, body) = req.into_parts();
-        let decision = decide(
-            &call,
-            parts.uri.path(),
-            provider_endpoint_of(
-                parts.uri.scheme_str(),
-                parts.uri.authority().map(|authority| authority.as_str()),
-            ),
-            Some(provider_route_path_sha256(
-                parts.uri.path(),
-                parts.uri.query(),
-            )),
-            Sha256::digest(parts.uri.to_string().as_bytes()).into(),
-        );
-        async move {
-            capture_or_refuse(&call, decision, &body).await?;
-            let req = Request::from_parts(parts, body);
-            Transport::send(&inner, &call, req).await
-        }
-    }
-
-    fn send_multipart(
-        &self,
-        call: &ProviderCall,
-        req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        // No provider in this runtime posts a completion as multipart; do not
-        // consume an armed capture.
-        let inner = self.inner.clone();
-        let call = call.clone();
-        async move { Transport::send_multipart(&inner, &call, req).await }
-    }
-
     fn send_streaming(
         &self,
         call: &ProviderCall,
@@ -392,83 +350,6 @@ where
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct CountingInner {
-    pub sends: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    pub bodies: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
-}
-
-impl CountingInner {
-    pub fn send_count(&self) -> usize {
-        self.sends.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    pub fn bodies(&self) -> Vec<serde_json::Value> {
-        self.bodies.lock().expect("bodies").clone()
-    }
-}
-
-mod counting_inner_impl {
-    use std::sync::atomic::Ordering;
-    use std::sync::Arc;
-
-    use super::*;
-
-    impl Transport for CountingInner {
-        fn send(
-            &self,
-            _call: &ProviderCall,
-            req: Request<Bytes>,
-        ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static
-        {
-            let sends = Arc::clone(&self.sends);
-            let bodies = Arc::clone(&self.bodies);
-            let body = req.into_body();
-            async move {
-                sends.fetch_add(1, Ordering::SeqCst);
-                if let Ok(value) = serde_json::from_slice(&body) {
-                    bodies.lock().expect("bodies").push(value);
-                }
-                let body: LazyBody<Bytes> = Box::pin(async { Ok(Bytes::from_static(b"{}")) });
-                Ok(Response::builder().status(200).body(body)?)
-            }
-        }
-
-        fn send_multipart(
-            &self,
-            _call: &ProviderCall,
-            _req: Request<MultipartForm>,
-        ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static
-        {
-            let sends = Arc::clone(&self.sends);
-            async move {
-                sends.fetch_add(1, Ordering::SeqCst);
-                let body: LazyBody<Bytes> = Box::pin(async { Ok(Bytes::from_static(b"{}")) });
-                Ok(Response::builder().status(200).body(body)?)
-            }
-        }
-
-        fn send_streaming(
-            &self,
-            _call: &ProviderCall,
-            req: Request<Bytes>,
-        ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
-            let sends = Arc::clone(&self.sends);
-            let bodies = Arc::clone(&self.bodies);
-            let body = req.into_body();
-            async move {
-                sends.fetch_add(1, Ordering::SeqCst);
-                if let Ok(value) = serde_json::from_slice(&body) {
-                    bodies.lock().expect("bodies").push(value);
-                }
-                let stream: http_client::BoxedStream =
-                    Box::pin(futures::stream::empty::<http_client::Result<Bytes>>());
-                Ok(Response::builder().status(200).body(stream)?)
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::Ordering;
@@ -482,6 +363,7 @@ mod tests {
         RenderedCompletionRequest, RenderedRequestCaptureSink, RenderedRequestContext,
         RenderedRequestError,
     };
+    use crate::test_support::counting_transport::CountingInner;
     use crate::test_support::doubles::{empty_trace as trace, test_capture_context};
 
     fn context() -> RenderedRequestContext {
@@ -882,7 +764,7 @@ mod tests {
             .uri("https://example.test/v1/models")
             .body(Bytes::from_static(b"{}"))
             .expect("request");
-        let _ = Transport::send(&client, &call, req)
+        let _ = Transport::send_streaming(&client, &call, req)
             .await
             .expect("models listing succeeds");
         assert!(crate::rendered_request::scope::pending_is_armed(
@@ -998,7 +880,9 @@ mod tests {
                 .expect("body"),
             ))
             .expect("request");
-        let _ = Transport::send(&client, &call, req).await.expect("send");
+        let _ = Transport::send_streaming(&client, &call, req)
+            .await
+            .expect("send");
 
         let seen = seen.lock().expect("seen");
         assert_eq!(seen[0].source, RenderedRequestSource::OpenAiChatCompletions);

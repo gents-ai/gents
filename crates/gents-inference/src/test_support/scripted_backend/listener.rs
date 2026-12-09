@@ -1,7 +1,7 @@
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
@@ -12,9 +12,15 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 
 /// The connections the backend holds open, by peer, so a scripted response
-/// can end the one its request arrived on.
+/// can end the one its request arrived on, and how many it has accepted.
 #[derive(Clone, Default)]
-pub(super) struct Connections(Arc<Mutex<RapidHashMap<SocketAddr, Arc<AtomicBool>>>>);
+pub(super) struct Connections(Arc<Tracked>);
+
+#[derive(Default)]
+struct Tracked {
+    open: Mutex<RapidHashMap<SocketAddr, Arc<AtomicBool>>>,
+    accepted: AtomicUsize,
+}
 
 impl Connections {
     /// Every later read or write on the peer's connection fails, so the
@@ -25,15 +31,13 @@ impl Connections {
         }
     }
 
-    /// Every connection open now fails its next read or write.
-    pub(super) fn close_all(&self) {
-        for closed in self.lock().values() {
-            closed.store(true, Ordering::SeqCst);
-        }
+    pub(super) fn accepted(&self) -> usize {
+        self.0.accepted.load(Ordering::SeqCst)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, RapidHashMap<SocketAddr, Arc<AtomicBool>>> {
         self.0
+            .open
             .lock()
             .expect("scripted backend connections mutex poisoned")
     }
@@ -58,6 +62,7 @@ impl Listener for TrackedListener {
         let (stream, peer) = Listener::accept(&mut self.inner).await;
         let closed = Arc::new(AtomicBool::new(false));
         self.connections.lock().insert(peer, closed.clone());
+        self.connections.0.accepted.fetch_add(1, Ordering::SeqCst);
         let stream = TrackedStream {
             inner: stream,
             peer,

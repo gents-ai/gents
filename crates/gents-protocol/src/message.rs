@@ -1,12 +1,10 @@
-//! Native LLM message family mirroring `rig::completion::message`
-//! field-for-field and serde-shape-for-serde-shape, with one deliberate
-//! deviation: every `OneOrMany<T>` position is a plain `Vec<T>` (rig
-//! serializes it as a plain JSON array, so bytes are unchanged).
+//! The LLM message family: what the loop holds, the wire codecs project and
+//! the transcript reconstructs.
 //!
-//! BYTE COMPATIBILITY IS THE PROVIDER CONTRACT: these native types preserve
-//! Rig's message serialization. Canonical transcript headers and output
-//! segments reconstruct this message family; they do not store a serialized
-//! message in an `AgentMessage.content` column.
+//! BYTE COMPATIBILITY IS THE PROVIDER CONTRACT: the serialization of these
+//! types is fixed. Canonical transcript headers and output segments
+//! reconstruct this message family; they do not store a serialized message in
+//! an `AgentMessage.content` column.
 
 use serde::{Deserialize, Serialize};
 
@@ -184,8 +182,7 @@ impl ToolResultContent {
         ToolResultContent::Text(Text { text: text.into() })
     }
 
-    /// Parse a tool output string into tool-result content(s), mirroring
-    /// rig's `ToolResultContent::from_tool_output`.
+    /// Parse a tool output string into tool-result content(s).
     pub fn from_tool_output(output: impl Into<String>) -> Vec<ToolResultContent> {
         let output_str = output.into();
 
@@ -377,7 +374,7 @@ pub enum DocumentSourceKind {
 }
 
 impl DocumentSourceKind {
-    /// rig's URL-vs-base64 sniff used by `from_tool_output`.
+    /// The URL-vs-base64 sniff used by `from_tool_output`.
     fn from_data(data: &str) -> Self {
         if data.starts_with("http://") || data.starts_with("https://") {
             DocumentSourceKind::Url(data.to_string())
@@ -400,7 +397,6 @@ pub enum ImageMediaType {
 }
 
 impl ImageMediaType {
-    /// Mirrors rig's `MimeType::from_mime_type` for images.
     pub fn from_mime_type(mime_type: &str) -> Option<Self> {
         match mime_type {
             "image/jpeg" => Some(Self::Jpeg),
@@ -411,6 +407,18 @@ impl ImageMediaType {
             "image/heif" => Some(Self::Heif),
             "image/svg+xml" => Some(Self::Svg),
             _ => None,
+        }
+    }
+
+    pub fn to_mime_type(&self) -> &'static str {
+        match self {
+            Self::Jpeg => "image/jpeg",
+            Self::Png => "image/png",
+            Self::Gif => "image/gif",
+            Self::Webp => "image/webp",
+            Self::Heic => "image/heic",
+            Self::Heif => "image/heif",
+            Self::Svg => "image/svg+xml",
         }
     }
 }
@@ -428,6 +436,23 @@ pub enum DocumentMediaType {
     Xml,
     Javascript,
     Python,
+}
+
+impl DocumentMediaType {
+    pub fn to_mime_type(&self) -> &'static str {
+        match self {
+            Self::Pdf => "application/pdf",
+            Self::Txt => "text/plain",
+            Self::Rtf => "text/rtf",
+            Self::Html => "text/html",
+            Self::Css => "text/css",
+            Self::Markdown => "text/markdown",
+            Self::Csv => "text/csv",
+            Self::Xml => "text/xml",
+            Self::Javascript => "application/x-javascript",
+            Self::Python => "application/x-python",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -452,6 +477,18 @@ pub enum VideoMediaType {
     Mpeg,
     Mov,
     Webm,
+}
+
+impl VideoMediaType {
+    pub fn to_mime_type(&self) -> &'static str {
+        match self {
+            Self::Avi => "video/avi",
+            Self::Mp4 => "video/mp4",
+            Self::Mpeg => "video/mpeg",
+            Self::Mov => "video/mov",
+            Self::Webm => "video/webm",
+        }
+    }
 }
 
 #[derive(Default, Clone, Debug, Deserialize, Serialize, PartialEq)]

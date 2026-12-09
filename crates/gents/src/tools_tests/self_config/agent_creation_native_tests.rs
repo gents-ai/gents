@@ -185,7 +185,7 @@ async fn user_signed_node(
     let mut url = reqwest::Url::parse(endpoint.url())?;
     anyhow::ensure!(url.set_scheme("ws").is_ok(), "test endpoint must be HTTP");
     url.set_path(&format!("{}/client-sign", url.path()));
-    let request = defra_http::client_signed_create::websocket_request(
+    let request = defra_http::client_signed::websocket_request(
         url.as_str(),
         &endpoint
             .runtime_authorization()
@@ -194,7 +194,7 @@ async fn user_signed_node(
     )?;
     let (socket, _) = tokio_tungstenite::connect_async_with_config(
         request,
-        Some(defra_http::client_signed_create::websocket_config()),
+        Some(defra_http::client_signed::websocket_config()),
         false,
     )
     .await?;
@@ -203,8 +203,7 @@ async fn user_signed_node(
     )
     .with_variables(json!({"input": input}));
     let response =
-        defra_http::client_signed_create::execute_with_socket(socket, query, None, &mut graph)
-            .await?;
+        defra_http::client_signed::execute_with_socket(socket, query, None, &mut graph).await?;
     gents_store::graphql::created_doc_id(&serde_json::to_value(response)?, "Node")
         .map_err(Into::into)
 }

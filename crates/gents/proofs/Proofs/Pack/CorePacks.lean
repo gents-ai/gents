@@ -1,12 +1,12 @@
 /-!
 # Core packs
 
-The Engineer's packs are core packs: their sources live in the runtime's
-repository, they are built and tested with it, and a release carries exactly
-the builds it was tested with (maintainer decision 2026-11-13,
-gents-ai/gents#3744). They are still plugins in packs; the runtime adds only
-the seam they need. `init` installs them from the release itself, with no
-registry and no network.
+The Engineer's packs are core packs: their sources are pinned in
+`release/starter-bundle.json`, they are built and tested with the runtime,
+and a release carries exactly the builds it was tested with (maintainer
+decision 2026-11-13, gents-ai/gents#3744). They are still plugins in packs;
+the runtime adds only the seam they need. `init` installs them from the
+release itself, with no registry and no network.
 
 A pack's plugins are built against the plugin interface: the host imports,
 the call ABI and the manifest fields the runtime reads. The interface's version

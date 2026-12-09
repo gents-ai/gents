@@ -11,7 +11,9 @@ use std::sync::{Arc, OnceLock, Weak};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::{watch, Mutex};
-use vera_embedded::{DeviceApproval, DeviceKey, HostError, TermCertificate, TermChange};
+use vera_embedded::{DeviceApproval, DeviceKey, TermCertificate, TermChange};
+
+use super::host_answer::HostAnswer;
 
 use super::device_state::{key_bytes, membership_changes, record_of, StateRecord};
 use super::devices::DeviceList;
@@ -68,7 +70,7 @@ impl ApprovalError {
     /// `TermRefusal::Approved` carrying the change the device approved
     /// instead, with another `HostError::Approve` for any other refusal, and
     /// with any other error when the node does not run.
-    pub fn of_node(error: HostError) -> Self {
+    pub fn of_node(error: vera_embedded::Error) -> Self {
         match error.term_refusal() {
             Some(vera_embedded::TermRefusal::Approved(approved)) => {
                 Self::ApprovedOther(approved.clone())
@@ -445,6 +447,14 @@ impl HomeDesk {
         let active = hosted.is_active().await;
         self.set_active(active);
         Ok(Standing { active, height })
+    }
+
+    /// Where this device stands once a term switch in progress, such as the
+    /// demotion of a device that started active in a superseded term, has
+    /// finished.
+    pub async fn settled_standing(&self) -> Result<Standing> {
+        let _switching = self.switching.lock().await;
+        self.standing().await
     }
 
     /// This device's approval of `change`, by its running node.

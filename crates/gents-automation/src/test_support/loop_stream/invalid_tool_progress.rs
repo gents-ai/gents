@@ -40,7 +40,10 @@ impl ToolDyn for InvalidProgressProbe {
     }
 }
 
-pub fn invalid_progress_call(index: usize, outcome: &str) -> RawStreamingChoice<()> {
+pub fn invalid_progress_call(
+    index: usize,
+    outcome: &str,
+) -> RawStreamingChoice<gents_loop::provider::completion::StreamEnd> {
     RawStreamingChoice::ToolCall(RawStreamingToolCall::new(
         format!("invalid-progress-{index}"),
         if outcome == "unknownTool" {

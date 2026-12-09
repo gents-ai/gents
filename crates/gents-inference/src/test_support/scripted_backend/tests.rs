@@ -1,13 +1,12 @@
 use futures::StreamExt as _;
-use rig::client::CompletionClient as _;
-use rig::completion::CompletionModel;
-use rig::streaming::StreamedAssistantContent;
+use gents_loop::provider::completion::CompletionRequest;
+use gents_loop::provider::streaming::StreamedAssistantContent;
+use gents_loop::provider::{ProviderClient as _, ProviderModel};
 
 use super::*;
+use crate::clients::openai_chat::OpenAiChatClient;
+use crate::clients::openai_responses::OpenAiResponsesClient;
 use crate::clients::provider_http::ProviderHttpClient;
-use crate::llm::rig_compat::providers::{
-    build_openai_chat_completions_client, build_openai_responses_client,
-};
 
 async fn complete(endpoint: String, marker: &'static str) -> reqwest::Response {
     reqwest::Client::new()
@@ -31,12 +30,9 @@ struct Streamed {
     reasoning: bool,
 }
 
-async fn collect<R>(
-    mut stream: rig::streaming::StreamingCompletionResponse<R>,
-) -> Result<Streamed, String>
-where
-    R: Clone + Unpin + rig::completion::GetTokenUsage,
-{
+async fn collect(
+    mut stream: gents_loop::provider::streaming::CompletionStream,
+) -> Result<Streamed, String> {
     let mut streamed = Streamed::default();
     while let Some(item) = stream.next().await {
         match item.map_err(|error| error.to_string())? {
@@ -55,39 +51,40 @@ where
 /// Streams one completion through `model`, offering one tool when `tool`.
 async fn stream<M>(model: M, tool: bool) -> Result<Streamed, String>
 where
-    M: CompletionModel,
+    M: ProviderModel,
 {
-    let mut request = model
-        .completion_request("hello")
-        .preamble("system preamble".to_owned())
-        .max_tokens(64);
+    let mut request = CompletionRequest::from_messages(vec![
+        gents_loop::message::Message::system("system preamble"),
+        gents_loop::message::Message::user("hello"),
+    ]);
+    request.max_tokens = Some(64);
     if tool {
-        request = request.tool(rig::completion::ToolDefinition {
+        request.tools.push(gents_loop::tool::ToolDefinition {
             name: "lookup".to_owned(),
             description: "Look up a test value".to_owned(),
             parameters: json!({ "type": "object", "properties": {} }),
         });
     }
-    let stream = request.stream().await.map_err(|error| error.to_string())?;
+    let stream = model
+        .completion_stream(&request, &Default::default())
+        .await
+        .map_err(|error| error.to_string())?;
     collect(stream).await
 }
 
 async fn chat(backend: &ScriptedBackend, tool: bool) -> Result<Streamed, String> {
-    let client = build_openai_chat_completions_client(
-        "key",
-        backend.endpoint(),
-        ProviderHttpClient::default(),
-    )
-    .unwrap();
+    let client =
+        OpenAiChatClient::new("key", backend.endpoint(), ProviderHttpClient::default()).unwrap();
     stream(client.completion_model("model"), tool).await
 }
 
 async fn responses(backend: &ScriptedBackend, tool: bool) -> Result<Streamed, String> {
-    let client = build_openai_responses_client(
+    let client = OpenAiResponsesClient::new(
         "key",
         backend.endpoint(),
         ProviderHttpClient::default(),
         Default::default(),
+        gents_loop::openai_responses_wire::ResponsesDialect::OpenAi,
     )
     .unwrap();
     stream(client.completion_model("model"), tool).await

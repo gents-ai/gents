@@ -224,13 +224,16 @@ pub(super) async fn push_documents_to_peer(
 fn map_p2p_error(operation: &'static str, error: P2PError) -> RemoteP2pAdminError {
     match error {
         P2PError::NotFound(message) => RemoteP2pAdminError::RemoteNotFound(message),
-        P2PError::Unauthorized(_) => RemoteP2pAdminError::RemoteUnauthorized,
+        P2PError::Unauthorized(_) | P2PError::ManagementDenied(_) => {
+            RemoteP2pAdminError::RemoteUnauthorized
+        }
         P2PError::Transport(message) | P2PError::Internal(message) => {
             RemoteP2pAdminError::RpcError(format!("{operation}: {message}"))
         }
         P2PError::InvalidInput(message) | P2PError::Unsupported(message) => {
             RemoteP2pAdminError::LocalError(format!("{operation}: {message}"))
         }
+        error => RemoteP2pAdminError::RpcError(format!("{operation}: {error}")),
     }
 }
 

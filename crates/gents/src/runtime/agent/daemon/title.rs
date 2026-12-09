@@ -38,7 +38,7 @@ async fn flush_received_title_partial(
 #[derive(Clone)]
 pub(super) struct AuxiliaryTask<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     node: Arc<EmbeddedNode>,
     agent_config: Arc<gents_inference::resolved::ResolvedAgent>,
@@ -66,7 +66,7 @@ enum AuxiliaryResult {
 
 impl<M> AgentDaemon<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     pub(super) fn auxiliary_task(&self) -> AuxiliaryTask<M> {
         AuxiliaryTask {
@@ -205,7 +205,7 @@ struct TitleGeneration<'a> {
 
 impl<M> AuxiliaryTask<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     async fn run(self, request: AgentRequest, shutdown: watch::Receiver<bool>) -> Result<()> {
         self.run_owned(request, shutdown, None).await.map(|_| ())

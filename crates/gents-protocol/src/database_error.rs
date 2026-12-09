@@ -62,6 +62,20 @@ pub struct GraphqlFailure {
 pub const DOCUMENT_MISSING_OR_DENIED: &str =
     "document not found: document not found or not authorized to access";
 
+/// How DefraDB's message for a node access refusal starts; the permission
+/// the caller lacks follows it.
+pub const NODE_ACCESS_REFUSED: &str = "not authorized to perform operation";
+
+/// Whether one GraphQL error message is the node refusing the whole
+/// operation to its caller on node access control.
+///
+/// External premise: DefraDB answers that refusal, as Go does, with HTTP 200
+/// and a GraphQL error whose message starts with [`NODE_ACCESS_REFUSED`] and
+/// which carries no structured code.
+pub fn is_node_access_refusal_message(message: &str) -> bool {
+    message.starts_with(NODE_ACCESS_REFUSED)
+}
+
 impl GraphqlFailure {
     pub fn new(operation: impl Into<String>, errors: Value) -> Self {
         let codes = || {
@@ -119,7 +133,15 @@ impl GraphqlFailure {
         self.errors.as_array().into_iter().flatten().any(|error| {
             error.pointer("/extensions/code").and_then(Value::as_str)
                 == Some(PERMISSION_DENIED_CODE)
-        })
+        }) || self.is_node_access_refusal()
+    }
+
+    /// Whether the node refused the whole operation to this caller on node
+    /// access control, before reading any document.
+    pub fn is_node_access_refusal(&self) -> bool {
+        self.error_messages()
+            .into_iter()
+            .any(is_node_access_refusal_message)
     }
 
     pub fn error_messages(&self) -> Vec<&str> {
@@ -196,6 +218,23 @@ mod tests {
             serde_json::json!([{"message":"not found or unavailable"}]),
         );
         assert!(!hidden.is_permission_denied());
+    }
+
+    #[test]
+    fn a_node_access_refusal_is_a_permission_denial() {
+        let refused = GraphqlFailure::new(
+            "read",
+            serde_json::json!([{
+                "message": "not authorized to perform operation. Permission: get-collection"
+            }]),
+        );
+        assert!(refused.is_node_access_refusal());
+        assert!(refused.is_permission_denied());
+        let missing = GraphqlFailure::new(
+            "write",
+            serde_json::json!([{"message": DOCUMENT_MISSING_OR_DENIED}]),
+        );
+        assert!(!missing.is_node_access_refusal());
     }
 
     #[test]

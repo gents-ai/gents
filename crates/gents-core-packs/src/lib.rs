@@ -3,7 +3,7 @@
 //! the archive of each as `(coordinate, the .pack bytes)`. A release carries
 //! exactly the builds it was tested with; a build made without
 //! `make core-packs` carries the list and no archives. Every build carries
-//! the Engineer persona of `core-packs/engineer`.
+//! the synced Engineer persona of `crates/gents-core-packs/engineer`.
 
 use serde::{Deserialize, Serialize};
 
@@ -61,13 +61,13 @@ pub const fn manifest() -> &'static [StarterPack] {
     embedded::MANIFEST
 }
 
-/// The Engineer's system prompt: `core-packs/engineer/prompts/engineer.md`.
+/// The Engineer's system prompt: `crates/gents-core-packs/engineer/prompts/engineer.md`.
 pub const fn engineer_prompt() -> &'static str {
     embedded::PROMPT
 }
 
 /// The Engineer's `self_config` grant, as JSON: the one its Tools hold in
-/// `core-packs/engineer/pack_config.json`.
+/// `crates/gents-core-packs/engineer/pack_config.json`.
 pub const fn engineer_self_config_json() -> &'static str {
     embedded::SELF_CONFIG_JSON
 }

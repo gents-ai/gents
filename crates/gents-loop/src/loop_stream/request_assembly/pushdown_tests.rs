@@ -212,7 +212,7 @@ fn repair_preserves_a_tool_pair_split_across_history_and_prompt() {
             joined.clone(),
         ),
         joined,
-        "repair must retain the closed pair across rig's carrier boundary"
+        "repair must retain the closed pair across the request boundary"
     );
 }
 

@@ -138,7 +138,11 @@ async fn reconcile_once(
             continue;
         }
         let home = plugin_home.to_path_buf();
-        let digest = rec.digest.clone();
+        let digest = rec
+            .digest
+            .strip_prefix("sha256:")
+            .unwrap_or(&rec.digest)
+            .to_owned();
         let bytes = match tokio::task::spawn_blocking(move || read_bytes(&home, &digest)).await {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(err)) => {
@@ -1002,6 +1006,94 @@ mod tests {
             after_exit,
             Err(ActorCallError::ActorNotRunning { .. })
         ));
+        store.node.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn reconcile_once_loads_actor_with_sha256_prefixed_digest() {
+        use crate::plugin::store::{content_digest_hex, store_bytes, write_record};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let plugin_home = tempfile::tempdir().expect("plugin_home");
+        let store = TestStore::open_at(dir.path(), None, Extensions::none())
+            .await
+            .expect("open store");
+
+        let put_req =
+            r#"{"op":"kv_batch","ops":[{"op":"put","key_b64":"c3Vw","value_b64":"b2s="}]}"#;
+        let put_len = put_req.len();
+        let wat = format!(
+            r#"(module
+  (import "gents" "host_call" (func $host_call (param i32 i32) (result i32)))
+  (import "gents" "read_result" (func $read_result (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "{put_esc}")
+  (func (export "_start")
+    (drop (call $host_call (i32.const 0) (i32.const {put_len})))
+    (drop (call $read_result (i32.const 1024) (i32.const 1024)))
+  )
+)"#,
+            put_esc = put_req.replace('"', "\\\""),
+        );
+        let afb_bytes = build_plugin_afb(&wat);
+        let digest_hex = content_digest_hex(&afb_bytes);
+        store_bytes(plugin_home.path(), &digest_hex, &afb_bytes).expect("store_bytes");
+
+        let record = InstalledPlugin {
+            namespace: "gents".into(),
+            name: "supervised_actor".into(),
+            version: "0.1.0".into(),
+            digest: format!("sha256:{digest_hex}"),
+            language: "rust".into(),
+            declaration: PackPlugin {
+                name: "supervised_actor".into(),
+                description: "regression test for sha256:-prefixed actor digest".into(),
+                artifact: "plugins/supervised_actor.afb".into(),
+                language: "rust".into(),
+                input_schema: json!({"type": "object"}),
+                host_imports: vec![HostImport::HostCall],
+                actor: Some(PluginActorDeclaration {
+                    local_kv: true,
+                    p2p_protocols: Vec::new(),
+                    watch_collections: Vec::new(),
+                    accept_calls: false,
+                    tick_ms: Some(25),
+                }),
+                ..PackPlugin::default()
+            },
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: Some("gents/supervised_actor".into()),
+            owner_pack_digest: None,
+            model_binding: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+            gents_version: None,
+            install_variables: Default::default(),
+        };
+        write_record(plugin_home.path(), &record).expect("write_record");
+
+        let cancel = CancellationToken::new();
+        let mut running = RapidHashMap::new();
+        reconcile_once(
+            &store.node,
+            None,
+            None,
+            plugin_home.path(),
+            &cancel,
+            &mut running,
+        )
+        .await;
+
+        let actor = running
+            .remove("gents/supervised_actor")
+            .expect("supervisor must spawn actor with sha256:-prefixed digest");
+        actor.handle.await.expect("actor task completed cleanly");
+
+        let kv = PackKvStore::for_pack(&store.node, "gents", "supervised_actor").expect("kv");
+        assert_eq!(kv.get(b"sup").await.expect("get"), Some(b"ok".to_vec()));
+        drop(kv);
         store.node.shutdown().await.expect("shutdown");
     }
 }

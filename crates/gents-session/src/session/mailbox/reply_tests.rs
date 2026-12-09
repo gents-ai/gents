@@ -47,6 +47,7 @@ async fn persisted_request(
         gents_store::test_support::fixture_root().did().to_owned(),
     ));
     for permission in [
+        acp::nac::NodePermission::CollectionGet,
         acp::nac::NodePermission::DocumentRead,
         acp::nac::NodePermission::DocumentUpdate,
     ] {

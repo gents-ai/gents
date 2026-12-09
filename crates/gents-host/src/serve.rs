@@ -886,11 +886,19 @@ async fn serve_foreground(
     });
     let serving = async {
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
+        // A backup that owes requests from before a switch cannot read what
+        // they change, so its schema is checked once it is active again,
+        // before it runs the agent.
+        let mut schema_waits = false;
         if let Err(error) = gents_store::schema::catalog::ensure_runtime_owned(node.clone()).await {
-            return Err(gents_store::local::storage_backend::classify_store_error(
-                error, &data_dir,
-            )
-            .into());
+            if !gents_store::local::postponed_device_group::owes(&node).await {
+                return Err(gents_store::local::storage_backend::classify_store_error(
+                    error, &data_dir,
+                )
+                .into());
+            }
+            tracing::info!("this backup owes requests; its runtime schema check waits for them");
+            schema_waits = true;
         }
         if !matches!(effective_tool_ceiling, ToolCeilingArg::MetaOnly) {
             // A root that does not resolve builds no host tools and is
@@ -910,7 +918,7 @@ async fn serve_foreground(
             gents_store::local::document_acp::HomeDesk,
         >(&node);
         #[cfg(feature = "vera")]
-        let started_as_backup = match &backup_desk {
+        let mut started_as_backup = match &backup_desk {
             Some(desk) => {
                 !desk
                     .standing()
@@ -923,9 +931,18 @@ async fn serve_foreground(
         #[cfg(not(feature = "vera"))]
         let started_as_backup = false;
         if !started_as_backup {
-            gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
-                .await
-                .context("claiming the readiness this home's previous process left behind")?;
+            let claimed =
+                gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
+                    .await
+                    .context("claiming the readiness this home's previous process left behind");
+            match claimed {
+                Ok(()) => {}
+                #[cfg(feature = "vera")]
+                Err(_) if demoted_during_startup(backup_desk.as_deref()).await => {
+                    started_as_backup = true;
+                }
+                Err(error) => return Err(error),
+            }
         }
         client_access_ready.store(true, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "test-fixtures")]
@@ -935,13 +952,29 @@ async fn serve_foreground(
             .await
             .context("reading client route collection versions after migrations")?;
         replicated_schema.set(schema).ok();
-        let enrollment_network = gents_p2p::p2p_reconcile::ensure_enrollment_network(
+        let ensured = gents_p2p::p2p_reconcile::ensure_enrollment_network(
             &node,
             identity.as_ref(),
             &node_name,
         )
-        .await
-        .context("ensuring authenticated enrollment network")?;
+        .await;
+        let enrollment_network = match ensured {
+            Ok(network) => network,
+            #[cfg(feature = "vera")]
+            Err(_)
+                if !started_as_backup && demoted_during_startup(backup_desk.as_deref()).await =>
+            {
+                started_as_backup = true;
+                gents_p2p::p2p_reconcile::ensure_enrollment_network(
+                    &node,
+                    identity.as_ref(),
+                    &node_name,
+                )
+                .await
+                .context("ensuring authenticated enrollment network")?
+            }
+            Err(error) => return Err(error).context("ensuring authenticated enrollment network"),
+        };
         owner_staged.serve(&node, identity.clone());
         *enrollment_decisions.write().await = Some(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
@@ -953,11 +986,8 @@ async fn serve_foreground(
         });
 
         #[cfg(feature = "vera")]
-        if started_as_backup {
-            let Some(desk) = backup_desk.as_ref() else {
-                unreachable!("started_as_backup implies attached HomeDesk");
-            };
-            let promoted = serve_backup_until_active(BackupStandby {
+        if let Some(desk) = backup_desk.as_ref() {
+            let mut standby = BackupStandby {
                 node: &node,
                 desk,
                 home_dir: &home_dir,
@@ -974,33 +1004,20 @@ async fn serve_foreground(
                 startup: &mut startup,
                 client: client.as_ref(),
                 shutdown_rx: runtime.shutdown_tx.subscribe(),
-            })
-            .await?;
-            if !promoted {
+                reported: false,
+            };
+            if !hold_until_agent(&mut standby, started_as_backup).await? {
                 return Ok(());
             }
-            gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
-                .await
-                .context("claiming readiness after shared home promotion")?;
-            if gents_documents::load_node(&node, identity.did())
-                .await
-                .context("checking local Node document after shared home promotion")?
-                .is_none()
+        }
+        if schema_waits {
+            if let Err(error) =
+                gents_store::schema::catalog::ensure_runtime_owned(node.clone()).await
             {
-                tracing::info!(
-                    node_did = %identity.did(),
-                    "promoted shared-home device has no local Node document yet; continuing to serve active Vera validator until shutdown or demotion"
-                );
-                let mut promoted_shutdown = runtime.shutdown_tx.subscribe();
-                let mut active_rx = desk.subscribe_active();
-                tokio::select! {
-                    biased;
-                    _ = promoted_shutdown.wait_for(|stopping| *stopping) => {}
-                    _ = active_rx.wait_for(|active| !*active) => {
-                        tracing::info!("promoted validator-only device was demoted back to backup; exiting cleanly");
-                    }
-                }
-                return Ok(());
+                return Err(gents_store::local::storage_backend::classify_store_error(
+                    error, &data_dir,
+                )
+                .into());
             }
         }
 
@@ -1109,6 +1126,10 @@ async fn serve_foreground(
             let p2p_status =
                 load_local_server_p2p_status(node.as_ref(), args.p2p_transport, p2p_admission)
                     .await?;
+            let enrollment_network = match enrollment_network {
+                Some(network) => Some(network),
+                None => enrollment_network_once_active(&node, identity.as_ref(), &node_name).await?,
+            };
             if let (Some(p2p), Some(network)) =
                 (gents_p2p::node_access::operations(&node), enrollment_network)
             {
@@ -1361,6 +1382,8 @@ async fn serve_foreground(
     };
     let serve_result: Result<()> = tokio::select! {
         result = serving => result,
+        shut_out = postponed_device_group_refusal(&node) => Err(shut_out)
+            .context("checking this device's membership of its account's device group once it owed no requests"),
         // Exits inside this arm's future: a handler would run only after
         // `serving` and everything it holds had been dropped.
         _ = async {
@@ -1685,20 +1708,121 @@ struct BackupStandby<'a> {
     startup: &'a mut Option<crate::prepare_runtime::PreparedStartup>,
     client: &'a dyn ServeClient,
     shutdown_rx: watch::Receiver<bool>,
+    /// Whether this process reported its readiness already: it reports once.
+    reported: bool,
 }
 
-/// Runs a paired Vera backup device in standby — serving HTTP (`/status`,
-/// `/devices/recovery`), PINC `device_channel`, and switch watching without
-/// writing ACP-protected readiness documents while Vera refuses backup
-/// submissions — until shutdown (`Ok(false)`) or promotion to active
-/// (`Ok(true)`).
+/// The refusal of a device group check that was postponed at startup because
+/// this device, a backup, still owed requests from before a switch: until the
+/// check passes the node keeps everything the group gates closed, and a
+/// device the check refuses stops serving as it would have at startup.
+/// Pending forever when no check was postponed or the check passes.
+async fn postponed_device_group_refusal(
+    node: &Arc<gents::defra_node::Node>,
+) -> gents_store::local::backend_protection::BackendProtectionError {
+    use gents_store::local::postponed_device_group::PostponedDeviceGroup;
+    if let Some(postponed) = gents_store::node_extension::attached::<PostponedDeviceGroup>(node) {
+        match postponed.settle(node).await {
+            Ok(()) => tracing::info!("the postponed device group check passed"),
+            Err(error) => return error,
+        }
+    }
+    std::future::pending().await
+}
+
+/// The enrollment network of a device that had none when it started: a
+/// backup that owed requests then publishes nothing, and by now the device
+/// runs the agent, so it is active and a postponed device group check no
+/// longer waits. `None` on a home that serves without one.
+async fn enrollment_network_once_active(
+    node: &Arc<gents::defra_node::Node>,
+    identity: &dyn gents_store::identity::NodeIdentity,
+    node_name: &str,
+) -> Result<Option<gents_protocol::network_token::NetworkRecord>> {
+    use gents_store::local::postponed_device_group::PostponedDeviceGroup;
+    if let Some(postponed) = gents_store::node_extension::attached::<PostponedDeviceGroup>(node) {
+        postponed.settle(node).await.context(
+            "checking this device's membership of its account's device group once it owed no requests",
+        )?;
+    }
+    gents_p2p::p2p_reconcile::ensure_enrollment_network(node, identity, node_name)
+        .await
+        .context("ensuring authenticated enrollment network")
+}
+
+/// Whether this device of a shared home started active and was demoted while
+/// it started: its node learned that another device holds a later term and
+/// stopped to follow it, so a startup write that failed meanwhile is not a
+/// failure of the home, and the device goes on as a backup.
 #[cfg(feature = "vera")]
-async fn serve_backup_until_active(mut standby: BackupStandby<'_>) -> Result<bool> {
-    let mut active_rx = standby.desk.subscribe_active();
+async fn demoted_during_startup(desk: Option<&gents_store::local::document_acp::HomeDesk>) -> bool {
+    let Some(desk) = desk else {
+        return false;
+    };
+    match desk.settled_standing().await {
+        Ok(standing) => !standing.active,
+        Err(error) => {
+            tracing::warn!(%error, "could not read this device's standing after a failed startup write");
+            false
+        }
+    }
+}
+
+/// Until this device of a shared home runs the agent (`Ok(true)`) or shuts
+/// down (`Ok(false)`): a backup waits in standby to be promoted, and a device
+/// holding the home without the agent's documents, as a promoted backup
+/// does, serves its node without an agent until it is a backup again. A
+/// device that starts active in a term another device already superseded is
+/// demoted once its node asks the other devices, and waits as a backup.
+#[cfg(feature = "vera")]
+async fn hold_until_agent(standby: &mut BackupStandby<'_>, mut backup: bool) -> Result<bool> {
+    loop {
+        if backup {
+            if !serve_backup_until_active(standby).await? {
+                return Ok(false);
+            }
+            gents::runtime::startup_readiness::claim_startup_readiness(
+                standby.node,
+                standby.node_did,
+            )
+            .await
+            .context("claiming readiness after shared home promotion")?;
+        }
+        if gents_documents::load_node(standby.node, standby.node_did)
+            .await
+            .context("checking the local Node document of the shared home's active device")?
+            .is_some()
+        {
+            return Ok(true);
+        }
+        tracing::info!(
+            node_did = %standby.node_did,
+            "this device holds the shared home without its agent's documents; serving its node without an agent until shutdown or demotion"
+        );
+        let mut active_rx = standby.desk.subscribe_active();
+        report_standby(standby, "holding").await?;
+        tokio::select! {
+            biased;
+            _ = standby.shutdown_rx.wait_for(|stopping| *stopping) => return Ok(false),
+            changed = active_rx.wait_for(|active| !*active) => {
+                if changed.is_err() {
+                    return Ok(false);
+                }
+                tracing::info!("the device holding the shared home without an agent was demoted to backup");
+            }
+        }
+        backup = true;
+    }
+}
+
+/// Record this device's runtime state and, once per process, report it
+/// serving as `readiness_status`, without the agent loop.
+#[cfg(feature = "vera")]
+async fn report_standby(standby: &mut BackupStandby<'_>, readiness_status: &str) -> Result<()> {
     let p2p_status = load_local_server_p2p_status(
         standby.node.as_ref(),
         standby.p2p_transport,
-        standby.p2p_admission,
+        standby.p2p_admission.clone(),
     )
     .await?;
     write_runtime_state(
@@ -1728,7 +1852,7 @@ async fn serve_backup_until_active(mut standby: BackupStandby<'_>) -> Result<boo
                         .collect()
                 })
                 .unwrap_or_default(),
-            p2p_admission: standby.p2p_admission_state,
+            p2p_admission: standby.p2p_admission_state.clone(),
         },
     )?;
     if let Some((expected, updated)) = standby
@@ -1742,7 +1866,7 @@ async fn serve_backup_until_active(mut standby: BackupStandby<'_>) -> Result<boo
     let output = json!({
         "status": "serving",
         "node_readiness": Value::Null,
-        "readiness_status": "backup",
+        "readiness_status": readiness_status,
         "home": standby.home_dir,
         "node_name": standby.node_name,
         "node_did": standby.node_did,
@@ -1758,6 +1882,9 @@ async fn serve_backup_until_active(mut standby: BackupStandby<'_>) -> Result<boo
         "p2p_admission": p2p_status.get("p2p_admission").cloned().unwrap_or(Value::Null),
         "apply_root": Value::Null,
     });
+    if std::mem::replace(&mut standby.reported, true) {
+        return Ok(());
+    }
     drop(standby.native_reservation.take());
     if let Some(crate::prepare_runtime::PreparedStartup {
         reservation,
@@ -1780,6 +1907,18 @@ async fn serve_backup_until_active(mut standby: BackupStandby<'_>) -> Result<boo
     } else {
         standby.client.report(&output)?;
     }
+    Ok(())
+}
+
+/// Runs a paired Vera backup device in standby — serving HTTP (`/status`,
+/// `/devices/recovery`), PINC `device_channel`, and switch watching without
+/// writing ACP-protected readiness documents while Vera refuses backup
+/// submissions — until shutdown (`Ok(false)`) or promotion to active
+/// (`Ok(true)`).
+#[cfg(feature = "vera")]
+async fn serve_backup_until_active(standby: &mut BackupStandby<'_>) -> Result<bool> {
+    let mut active_rx = standby.desk.subscribe_active();
+    report_standby(standby, "backup").await?;
     tracing::info!("gents server is running in shared-home backup standby");
     if *standby.shutdown_rx.borrow() {
         return Ok(false);

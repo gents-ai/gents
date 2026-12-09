@@ -120,13 +120,46 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
             )
             .await
             .expect("the context renders")
-            .map(|message| format!("{message:?}"))
+            .and_then(|message| match message {
+                gents_inference::llm::message::Message::User { content } => {
+                    match content.as_slice() {
+                        [gents_protocol::message::UserContent::Text(text)] => {
+                            Some(text.text.clone())
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
         }
+    };
+
+    let assert_current_time_line = |rendered: &str| {
+        let body = rendered
+            .strip_prefix("<context>\n")
+            .and_then(|rest| rest.strip_suffix("\n</context>"))
+            .unwrap_or_else(|| panic!("expected <context> wrapper: {rendered}"));
+        let time_line = body
+            .lines()
+            .last()
+            .unwrap_or_else(|| panic!("expected current time line: {rendered}"));
+        let timestamp = time_line
+            .strip_prefix("Current time: ")
+            .and_then(|rest| rest.strip_suffix('.'))
+            .unwrap_or_else(|| panic!("expected `Current time: <ts>.` line: {rendered}"));
+        assert!(
+            timestamp.ends_with('Z') && !timestamp.contains('.'),
+            "expected second-accurate UTC RFC 3339 timestamp: {timestamp}"
+        );
+        chrono::DateTime::parse_from_rfc3339(timestamp)
+            .unwrap_or_else(|err| panic!("invalid RFC 3339 timestamp {timestamp}: {err}"));
+        body.to_owned()
     };
 
     let job_child = render("job-child", "doc-job-child")
         .await
         .expect("workflow child receives context");
+    assert_current_time_line(&job_child);
     assert!(job_child.contains(WORKFLOW_RETURN), "{job_child}");
     assert!(!job_child.contains(DELEGATED_ASSIGNMENT), "{job_child}");
     assert!(!job_child.contains("Your profile's model:"), "{job_child}");
@@ -134,6 +167,7 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
     let agent_new_opening = render("agent-new-child", "opening-request")
         .await
         .expect("agent_new opening receives delegated assignment");
+    assert_current_time_line(&agent_new_opening);
     assert!(
         agent_new_opening.contains(DELEGATED_ASSIGNMENT),
         "{agent_new_opening}"
@@ -143,10 +177,20 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
         "{agent_new_opening}"
     );
 
-    assert_eq!(
-        render("agent-new-child", "later-message-request").await,
-        None
-    );
-    assert_eq!(render("forged-agent-new", "opening-request").await, None);
-    assert_eq!(render("client-opened", "opening-request").await, None);
+    for (session_id, doc_id) in [
+        ("agent-new-child", "later-message-request"),
+        ("forged-agent-new", "opening-request"),
+        ("client-opened", "opening-request"),
+    ] {
+        let rendered = render(session_id, doc_id)
+            .await
+            .expect("every request receives current time in context");
+        let body = assert_current_time_line(&rendered);
+        assert!(
+            body.starts_with("Current time: "),
+            "{session_id}/{doc_id} should receive only current time: {rendered}"
+        );
+        assert!(!body.contains(WORKFLOW_RETURN), "{rendered}");
+        assert!(!body.contains(DELEGATED_ASSIGNMENT), "{rendered}");
+    }
 }

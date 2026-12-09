@@ -14,7 +14,6 @@ use super::{
 use gents_loop::provider_call::admission::{
     set_terminal_failure_reason, terminal_failure_reason_observer, AdmissionCallContext, CallKind,
 };
-use gents_loop::provider_call::ForCall;
 use gents_protocol::row::AgentRequest;
 use gents_store::identity::NodeIdentity as _;
 use gents_store::test_support::STALL_CEILING;
@@ -974,7 +973,7 @@ async fn invalid_provider_usage_still_publishes_the_modeled_terminal_observation
 async fn admission_lifecycle_and_slot_accounting_scenarios() {
     use super::stream_guard::StreamGuardLifecycle as _;
     use futures::FutureExt as _;
-    use gents_loop::rig_compat::CachedInputTokensObservation;
+    use gents_loop::provider::completion::CachedInputTokensObservation;
 
     let (db, signer) = test_node().await;
     let node = db.node.clone();
@@ -1283,12 +1282,9 @@ fn counting_provider() -> gents_loop::test_support::scripted_provider::ScriptedP
     })
 }
 
-fn ping() -> rig::completion::CompletionRequest {
-    rig::completion::CompletionRequest {
-        model: None,
-        preamble: None,
-        chat_history: rig::OneOrMany::one(rig::message::Message::user("ping")),
-        documents: Vec::new(),
+fn ping() -> gents_loop::provider::completion::CompletionRequest {
+    gents_loop::provider::completion::CompletionRequest {
+        chat_history: vec![gents_protocol::message::Message::user("ping")],
         tools: Vec::new(),
         temperature: None,
         max_tokens: None,
@@ -1388,7 +1384,7 @@ async fn park_with_assigned_permit(
 
 #[tokio::test]
 async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
-    use rig::completion::CompletionModel;
+    use gents_loop::test_support::collect_stream::collect_stream;
     use std::future::Future;
 
     let (db, signer) = test_node().await;
@@ -1643,11 +1639,15 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
             gents_loop::provider_limit::LONG_RATE_LIMIT_WAIT,
         );
         old_model.agent_signer = Some(signer.clone());
-        let old_model = old_model.for_call(&gents_loop::provider_call::ProviderCall {
+        let old_context = gents_loop::provider_call::ProviderCall {
             admission: Some(test_context(&registry, "req-connection-old", backend).await),
             ..Default::default()
+        };
+        let old_call = tokio::spawn(async move {
+            collect_stream(&old_model, &ping(), &old_context)
+                .await
+                .map(|_| ())
         });
-        let old_call = tokio::spawn(async move { old_model.completion(ping()).await.map(|_| ()) });
         wait_for_request_call_state(&node, &signer, "req-connection-old", "queued").await;
 
         registry.reconcile_one(2, rewritten_connection(backend, 1, 2));
@@ -1659,11 +1659,15 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
             gents_loop::provider_limit::LONG_RATE_LIMIT_WAIT,
         );
         new_model.agent_signer = Some(signer.clone());
-        let new_model = new_model.for_call(&gents_loop::provider_call::ProviderCall {
+        let new_context = gents_loop::provider_call::ProviderCall {
             admission: Some(test_context(&registry, "req-connection-new", backend).await),
             ..Default::default()
+        };
+        let new_call = tokio::spawn(async move {
+            collect_stream(&new_model, &ping(), &new_context)
+                .await
+                .map(|_| ())
         });
-        let new_call = tokio::spawn(async move { new_model.completion(ping()).await.map(|_| ()) });
         wait_for_request_call_state(&node, &signer, "req-connection-new", "queued").await;
 
         holder.finish_success(None).await.unwrap();

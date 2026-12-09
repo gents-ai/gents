@@ -63,7 +63,7 @@ pub(super) async fn flush_received_preparation_partial(
 
 impl<M> AgentDaemon<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     /// Size the exact first-turn provider request for session-compaction
     /// admission through the owned loop's assembly owner. The loop remains the
@@ -136,7 +136,6 @@ where
         let assembled = {
             let _estimate_seed = replay.arm_estimate_seed();
             gents_loop::loop_stream::assemble_provider_request(
-                self.model.as_ref(),
                 &mut provider_history,
                 &mut new_messages,
                 self.loop_tools.as_ref(),

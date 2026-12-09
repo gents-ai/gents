@@ -4,10 +4,11 @@ use gents_protocol::message::ReasoningContent;
 use serde_json::Value;
 
 use super::{MessagesParseError, ThinkingParseCause};
-use crate::llm::rig_compat::completion::{
-    CompletionError, RawStreamingChoice, RawStreamingToolCall, ToolCallDeltaContent, Usage,
+use gents_loop::provider::completion::{StreamEnd, Usage};
+use gents_loop::provider::error::CompletionError;
+use gents_loop::provider::streaming::{
+    RawStreamingChoice, RawStreamingToolCall, ToolCallDeltaContent,
 };
-use crate::llm::rig_compat::model::StreamEnd;
 use gents_loop::provider_audit::{ClaudeAuditEvent, ClaudeBlockKind};
 
 /// Incremental SSE parser for one Messages response.
@@ -56,6 +57,11 @@ impl MessagesSseState {
         self
     }
 
+    /// Whether the final response was emitted; nothing after it is read.
+    pub(super) fn finished(&self) -> bool {
+        self.finished
+    }
+
     pub fn take_audit_events(&mut self) -> Vec<ClaudeAuditEvent> {
         std::mem::take(&mut self.audit_events)
     }
@@ -69,7 +75,7 @@ impl MessagesSseState {
         self.push_line_typed(line).map_err(Into::into)
     }
 
-    /// The same parser before its Rig-facing error conversion. Conformance
+    /// The same parser before its conversion to `CompletionError`. Conformance
     /// checks the exact fail-closed cause at this owner boundary.
     pub fn push_line_typed(
         &mut self,
@@ -113,6 +119,7 @@ impl MessagesSseState {
                 usage: self.usage.take(),
                 token_usage: messages_token_usage(&self.usage_fields, false)?,
                 request_id: self.request_id.clone(),
+                cached_input_tokens: Default::default(),
             }));
         }
         Ok(events)
@@ -170,6 +177,7 @@ impl MessagesSseState {
                 + usage.output_tokens.unwrap_or_default(),
             cached_input_tokens: usage.cached_input_tokens.unwrap_or_default(),
             cache_creation_input_tokens: usage.cache_creation_input_tokens.unwrap_or_default(),
+            reasoning_tokens: 0,
         });
         Ok(())
     }
@@ -490,12 +498,10 @@ impl MessagesSseState {
                         self.last_reasoning_index = Some(index);
                         events.push(RawStreamingChoice::Reasoning {
                             id: None,
-                            content: crate::llm::rig_compat::to_rig_reasoning_part(
-                                &ReasoningContent::Text {
-                                    text,
-                                    signature: Some(signature),
-                                },
-                            ),
+                            content: ReasoningContent::Text {
+                                text,
+                                signature: Some(signature),
+                            },
                         });
                     }
                     Some(PendingBlock::Redacted { index, data }) => {
@@ -508,9 +514,7 @@ impl MessagesSseState {
                         self.last_reasoning_index = Some(index);
                         events.push(RawStreamingChoice::Reasoning {
                             id: None,
-                            content: crate::llm::rig_compat::to_rig_reasoning_part(
-                                &ReasoningContent::Redacted { data },
-                            ),
+                            content: ReasoningContent::Redacted { data },
                         });
                     }
                     None => {}
@@ -548,6 +552,7 @@ impl MessagesSseState {
                         usage: self.usage,
                         token_usage: messages_token_usage(&self.usage_fields, true)?,
                         request_id: self.request_id.clone(),
+                        cached_input_tokens: Default::default(),
                     }));
                 }
             }
@@ -666,15 +671,9 @@ fn mapped_tool_call(
         serde_json::from_str(&raw).map_err(|error| MessagesParseError::MalformedToolUse {
             message: format!("tool_use {} input is not JSON: {error}", tool.id),
         })?;
-    let mut call = RawStreamingToolCall::new(tool.id, tool.name, input)
-        .with_internal_call_id(tool.internal_call_id);
-    // The loop moves the streamed text onto the native tool call and strips the key.
-    let mut params = serde_json::Map::new();
-    params.insert(
-        gents_loop::rig_compat::RAW_TOOL_ARGUMENTS_PARAM.to_owned(),
-        Value::String(raw),
-    );
-    call.additional_params = Some(Value::Object(params));
+    let call = RawStreamingToolCall::new(tool.id, tool.name, input)
+        .with_internal_call_id(tool.internal_call_id)
+        .with_raw_arguments(Some(raw));
     Ok(RawStreamingChoice::ToolCall(call))
 }
 

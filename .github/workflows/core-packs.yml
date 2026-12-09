@@ -1,7 +1,7 @@
 name: Core packs
 
 # Builds the Engineer's core packs (those of release/starter-bundle.json, from
-# core-packs/ or the repository commit it pins) once, runs each pack's suite
+# the repository commit it pins) once, runs each pack's suite
 # against the CLI of the same commit, and uploads the archives as the
 # `core-packs` artifact. Release core packs calls this once per tag and
 # attaches the archives to the release; every release leg embeds exactly that
@@ -12,7 +12,6 @@ on:
   push:
     branches: [main]
     paths: &core-pack-inputs
-      - "core-packs/**"
       - "release/starter-bundle.json"
       - "scripts/resolve-starter-pack-source.sh"
       - "scripts/starter-bundle-stamp.sh"

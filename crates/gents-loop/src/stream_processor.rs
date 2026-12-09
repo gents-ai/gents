@@ -391,7 +391,7 @@ where
                     .push_provider_reasoning(self.provider_profile, reasoning)?;
                 if self.provider_profile == ProviderInputProfile::ClaudeMessages {
                     // The final block must agree with the received prefix;
-                    // flushing retains fields absent from Rig deltas.
+                    // flushing retains fields absent from the deltas.
                     self.flush_pending().await?;
                 } else if !rendered.is_empty() {
                     let flush_due = self

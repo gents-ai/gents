@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex};
 
-use rig::agent::StreamingError;
-use rig::completion::{CompletionError, CompletionRequest, Usage};
+use crate::provider::completion::{CompletionRequest, Usage};
+use crate::provider::error::CompletionError;
+use crate::provider::error::StreamingError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AggregateTokenCharge {
@@ -156,7 +157,7 @@ impl AggregateTokenLedger {
         let Some(usage) = usage else {
             return AggregateTokenCharge::Missing;
         };
-        let charged = crate::rig_compat::charged_usage_total(usage);
+        let charged = crate::provider::usage::charged_usage_total(usage);
         if charged == 0 {
             return AggregateTokenCharge::Missing;
         }
@@ -188,7 +189,7 @@ pub(super) fn clamp_request_aggregate_token_budget(
         reserved => reserved,
     };
     if !ledger.can_dispatch(input_tokens, configured_max) {
-        return Err(crate::rig_compat::loop_verdict_error(
+        return Err(crate::provider::error::loop_verdict_error(
             crate::error::LoopVerdict::AggregateTokenBudgetExhausted,
             format!(
                 "{AGGREGATE_TOKEN_BUDGET_EXHAUSTED_PREFIX}limit={}, used={}, \
@@ -342,9 +343,10 @@ mod tests {
                     total_tokens: case.reported_total_tokens,
                     cached_input_tokens: 0,
                     cache_creation_input_tokens: 0,
+                    reasoning_tokens: 0,
                 });
                 let charged_tokens = usage
-                    .map(crate::rig_compat::charged_usage_total)
+                    .map(crate::provider::usage::charged_usage_total)
                     .unwrap_or_default();
                 let charge = ledger.charge_reported(usage);
                 LedgerOutput {

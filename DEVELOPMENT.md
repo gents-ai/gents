@@ -51,7 +51,8 @@ without touching your own node.
 
 ## Start a Vera home with device enrollment
 
-Build the CLI with `cargo build -p gents-cli --features vera`. For a new home,
+Build the CLI with `cargo build -p gents-cli --features vera`; release builds
+of the CLI and the desktop app enable that feature. For a new home,
 pass `--document-acp vera --create-transport-group` to `gents init` alongside
 your usual model and identity options. The client signs the creation of its
 device group and the admission of this runtime. The JSON result includes

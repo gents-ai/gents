@@ -5,104 +5,63 @@ use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 
 use crate::backends::provider::BackendProviderKind;
-use crate::llm::rig_compat::http::Uri;
-use crate::llm::rig_compat::model::LiftedClient;
-use crate::llm::rig_compat::providers::{ChatCompletionsClient, OpenRouterClient, ResponsesClient};
+use crate::clients::claude_subscription::{ApiKeyBearer, ClaudeSubscriptionClient};
+use crate::clients::inference_http::SessionTaggingHttpClient;
+use crate::clients::openai_chat::OpenAiChatClient;
+use crate::clients::openai_responses::OpenAiResponsesClient;
+use crate::clients::provider_http::ProviderHttpClient;
+use crate::clients::xai_grok::CapturingXaiGrokOAuthHttpClient;
+use crate::rendered_request::RenderedRequestCapturingHttpClient;
 use crate::resolved::ResolvedAgent;
+use gents_loop::openai_responses_wire::ResponsesDialect;
+use gents_loop::provider::http::Uri;
+use gents_loop::rendered_request::transport::replay_issuer_for_destination;
+
+type Captured = RenderedRequestCapturingHttpClient<ProviderHttpClient>;
 
 pub enum BackendClient {
-    OpenAiChatCompletions(
-        ChatCompletionsClient<
-            crate::clients::inference_http::SessionTaggingHttpClient<
-                crate::clients::inference_http::ChatReasoningHttpClient<
-                    crate::rendered_request::RenderedRequestCapturingHttpClient<
-                        crate::clients::provider_http::ProviderHttpClient,
-                    >,
-                >,
-            >,
-        >,
-    ),
-    OpenAiResponses(
-        ResponsesClient<
-            crate::clients::inference_http::SessionTaggingHttpClient<
-                crate::clients::inference_http::ResponsesNormalizingHttpClient<
-                    crate::rendered_request::RenderedRequestCapturingHttpClient<
-                        crate::clients::provider_http::ProviderHttpClient,
-                    >,
-                >,
-            >,
-        >,
-    ),
-    OpenRouter(
-        OpenRouterClient<
-            crate::rendered_request::RenderedRequestCapturingHttpClient<
-                crate::clients::provider_http::ProviderHttpClient,
-            >,
-        >,
-    ),
+    OpenAiChatCompletions(OpenAiChatClient<SessionTaggingHttpClient<Captured>>),
+    OpenAiResponses(OpenAiResponsesClient<SessionTaggingHttpClient<Captured>>),
+    OpenRouter(OpenAiChatClient<Captured>),
     ChatGptCodex(
-        ResponsesClient<
+        OpenAiResponsesClient<
             crate::clients::chatgpt_codex::ChatGptCodexHttpClient<
                 crate::auth::credential::DbCredentialBearer,
-                crate::rendered_request::RenderedRequestCapturingHttpClient<
-                    crate::clients::provider_http::ProviderHttpClient,
-                >,
+                Captured,
             >,
         >,
     ),
-    XaiGrokChatCompletions(
-        ChatCompletionsClient<crate::clients::xai_grok::CapturingXaiGrokOAuthHttpClient>,
-    ),
-    XaiGrokResponses(ResponsesClient<crate::clients::xai_grok::CapturingXaiGrokOAuthHttpClient>),
-    ClaudeSubscription(
-        LiftedClient<
-            crate::clients::claude_subscription::ClaudeSubscriptionModel<
-                crate::auth::credential::DbCredentialBearer,
-            >,
-        >,
-    ),
+    XaiGrokChatCompletions(OpenAiChatClient<CapturingXaiGrokOAuthHttpClient>),
+    XaiGrokResponses(OpenAiResponsesClient<CapturingXaiGrokOAuthHttpClient>),
+    ClaudeSubscription(ClaudeSubscriptionClient<crate::auth::credential::DbCredentialBearer>),
     /// A Messages client with a static credential: the Anthropic API key, or a
     /// Claude platform backend, whose route names its provider kind.
-    AnthropicApiKey(
-        LiftedClient<
-            crate::clients::claude_subscription::ClaudeSubscriptionModel<
-                crate::clients::claude_subscription::ApiKeyBearer,
-            >,
-        >,
-    ),
+    AnthropicApiKey(ClaudeSubscriptionClient<ApiKeyBearer>),
 }
 
 impl BackendClient {
     pub fn replay_issuer(&self) -> Result<Option<gents_loop::claude_messages_body::ReplayIssuer>> {
-        let request = match self {
-            Self::OpenAiChatCompletions(client) => client.client().post("/chat/completions")?,
-            Self::OpenAiResponses(client) => client.client().post("/responses")?,
-            Self::OpenRouter(client) => client.client().post("/chat/completions")?,
-            Self::ChatGptCodex(client) => client.client().post("/responses")?,
-            Self::XaiGrokChatCompletions(client) => client.client().post("/chat/completions")?,
-            Self::XaiGrokResponses(client) => client.client().post("/responses")?,
+        let destination = match self {
+            Self::OpenAiChatCompletions(client) => client.destination().clone(),
+            Self::OpenAiResponses(client) => client.destination().clone(),
+            Self::OpenRouter(client) => client.destination().clone(),
+            Self::ChatGptCodex(client) => client.destination().clone(),
+            Self::XaiGrokChatCompletions(client) => client.destination().clone(),
+            Self::XaiGrokResponses(client) => client.destination().clone(),
             Self::ClaudeSubscription(_) => return claude_subscription_replay_issuer(),
-            Self::AnthropicApiKey(client) => {
-                return messages_replay_issuer(
-                    self.provider_family(),
-                    client.0.route.issuer_uri()?.parse()?,
-                )
-            }
-        }
-        .body(())?;
-        Ok(
-            gents_loop::rendered_request::transport::replay_issuer_for_destination(
-                self.provider_family(),
-                request.uri(),
-            ),
-        )
+            Self::AnthropicApiKey(client) => client.route.issuer_uri()?.parse()?,
+        };
+        Ok(replay_issuer_for_destination(
+            self.provider_family(),
+            &destination,
+        ))
     }
 
     /// Other accounts a refused request can be reissued on at once: the pool's size, none for a single account.
     pub fn account_hops(&self) -> u32 {
         match self {
-            Self::ClaudeSubscription(client) if client.0.rotation.is_some() => {
-                u32::try_from(client.0.accounts.len()).unwrap_or(u32::MAX)
+            Self::ClaudeSubscription(client) if client.rotation.is_some() => {
+                u32::try_from(client.accounts.len()).unwrap_or(u32::MAX)
             }
             _ => 0,
         }
@@ -120,7 +79,6 @@ impl BackendClient {
             }
             Self::ClaudeSubscription(_) => BackendProviderKind::ClaudeCliSubscription.as_str(),
             Self::AnthropicApiKey(client) => client
-                .0
                 .route
                 .platform_kind
                 .unwrap_or(BackendProviderKind::AnthropicApiKey)
@@ -131,22 +89,10 @@ impl BackendClient {
 
 pub fn claude_subscription_replay_issuer(
 ) -> Result<Option<gents_loop::claude_messages_body::ReplayIssuer>> {
-    messages_replay_issuer(
+    Ok(replay_issuer_for_destination(
         BackendProviderKind::ClaudeCliSubscription.as_str(),
-        Uri::from_static(crate::clients::claude_messages::MESSAGES_URI),
-    )
-}
-
-fn messages_replay_issuer(
-    family: &str,
-    destination: Uri,
-) -> Result<Option<gents_loop::claude_messages_body::ReplayIssuer>> {
-    Ok(
-        gents_loop::rendered_request::transport::replay_issuer_for_destination(
-            family,
-            &destination,
-        ),
-    )
+        &Uri::from_static(crate::clients::claude_messages::MESSAGES_URI),
+    ))
 }
 
 fn api_key_http(
@@ -199,53 +145,43 @@ pub async fn build_backend_client(
     match agent.backend_provider_kind {
         BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm => {
             let build_context = format!(
-                "building OpenAI-compatible completion client for agent {} against {}",
-                agent.agent_did, agent.backend_endpoint
+                "building OpenAI-compatible completion client for agent {}",
+                agent.agent_did
             );
             if agent.openai_wire_api == gents_loop::openai_wire::OpenAiWireApi::ChatCompletions {
-                let client =
-                    crate::llm::rig_compat::providers::build_openai_chat_completions_client(
-                        api_key,
-                        &agent.backend_endpoint,
-                        crate::clients::inference_http::SessionTaggingHttpClient::new(
-                            crate::clients::inference_http::ChatReasoningHttpClient::new(
-                                crate::rendered_request::RenderedRequestCapturingHttpClient::new(
-                                    api_key_http(&cache, &node, agent)?,
-                                ),
-                            ),
-                        ),
-                    )
-                    .with_context(|| build_context.clone())?;
-                Ok(BackendClient::OpenAiChatCompletions(client))
-            } else {
-                let client = crate::llm::rig_compat::providers::build_openai_responses_client(
+                let client = OpenAiChatClient::new(
                     api_key,
                     &agent.backend_endpoint,
-                    crate::clients::inference_http::SessionTaggingHttpClient::new(
-                        crate::clients::inference_http::ResponsesNormalizingHttpClient::new(
-                            crate::rendered_request::RenderedRequestCapturingHttpClient::new(
-                                api_key_http(&cache, &node, agent)?,
-                            ),
-                        )
-                        .with_service_tier(agent.service_tier),
-                    ),
-                    Default::default(),
+                    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
+                        api_key_http(&cache, &node, agent)?,
+                    )),
                 )
                 .with_context(|| build_context.clone())?;
+                Ok(BackendClient::OpenAiChatCompletions(client))
+            } else {
+                let client = OpenAiResponsesClient::new(
+                    api_key,
+                    &agent.backend_endpoint,
+                    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
+                        api_key_http(&cache, &node, agent)?,
+                    )),
+                    Default::default(),
+                    ResponsesDialect::OpenAi,
+                )
+                .with_context(|| build_context.clone())?
+                .with_service_tier(agent.service_tier);
                 Ok(BackendClient::OpenAiResponses(client))
             }
         }
         BackendProviderKind::OpenRouter => {
             let build_context = format!(
-                "building OpenRouter completion client for agent {} against {}",
-                agent.agent_did, agent.backend_endpoint
+                "building OpenRouter completion client for agent {}",
+                agent.agent_did
             );
-            let client = crate::llm::rig_compat::providers::build_openrouter_client(
+            let client = OpenAiChatClient::openrouter(
                 api_key,
                 &agent.backend_endpoint,
-                crate::rendered_request::RenderedRequestCapturingHttpClient::<
-                    crate::clients::provider_http::ProviderHttpClient,
-                >::new(api_key_http(&cache, &node, agent)?),
+                RenderedRequestCapturingHttpClient::new(api_key_http(&cache, &node, agent)?),
             )
             .with_context(|| build_context.clone())?;
             Ok(BackendClient::OpenRouter(client))
@@ -272,16 +208,16 @@ pub async fn build_backend_client(
             .and_then(|result| result)
             .with_context(|| {
                 format!(
-                    "building ChatGPT Codex completion client for agent {} against {}",
-                    agent.agent_did, agent.backend_endpoint
+                    "building ChatGPT Codex completion client for agent {}",
+                    agent.agent_did
                 )
             })?;
             Ok(BackendClient::ChatGptCodex(client))
         }
         BackendProviderKind::XaiGrokOAuth => {
             let build_context = format!(
-                "building Grok OAuth completion client for agent {} against {}",
-                agent.agent_did, agent.backend_endpoint
+                "building Grok OAuth completion client for agent {}",
+                agent.agent_did
             );
             let timeout_error = || {
                 anyhow::anyhow!(
@@ -359,7 +295,7 @@ pub async fn build_backend_client(
                     agent.agent_did
                 )
             })?;
-            Ok(BackendClient::ClaudeSubscription(client.lifted()))
+            Ok(BackendClient::ClaudeSubscription(client))
         }
         BackendProviderKind::AnthropicApiKey => {
             let usage = crate::usage_observation::UsageAccount::for_agent(agent)
@@ -369,8 +305,7 @@ pub async fn build_backend_client(
                     agent.node_did(),
                     api_key.to_owned(),
                     usage,
-                )
-                .lifted(),
+                ),
             ))
         }
         BackendProviderKind::ClaudeGateway
@@ -473,8 +408,7 @@ pub async fn build_backend_client(
                     agent.backend_id.as_deref().unwrap_or(""),
                     bearer,
                     route,
-                )
-                .lifted(),
+                ),
             ))
         }
     }
@@ -619,6 +553,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_endpoint_keeps_its_query_credential_out_of_the_error_chain() {
+        use gents_loop::openai_wire::OpenAiWireApi::{ChatCompletions, Responses};
+        let node = test_node().await;
+        for (kind, wire_api) in [
+            (BackendProviderKind::OpenAiCompatible, ChatCompletions),
+            (BackendProviderKind::OpenAiCompatible, Responses),
+            (BackendProviderKind::OpenRouter, ChatCompletions),
+            (BackendProviderKind::ChatGptCodex, Responses),
+            (BackendProviderKind::XaiGrokOAuth, ChatCompletions),
+            (BackendProviderKind::XaiGrokOAuth, Responses),
+        ] {
+            let mut agent = test_agent(kind, wire_api);
+            agent.backend_endpoint = "api.test/v1?api_key=sk-query-secret/".to_owned();
+            let error = build_backend_client(
+                std::sync::Arc::default(),
+                node.clone(),
+                &agent,
+                "key",
+                Duration::from_secs(1),
+            )
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("{kind:?} {wire_api:?} built a client"));
+            for rendered in [format!("{error:#}"), format!("{error:?}")] {
+                assert!(
+                    !rendered.contains("sk-query-secret") && !rendered.contains("api.test"),
+                    "{kind:?} {wire_api:?}: {rendered}"
+                );
+                assert!(rendered.contains(&agent.agent_did), "{rendered}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn anthropic_api_key_builds_a_key_messages_client_without_io() {
         let node = test_node().await;
         let agent = test_agent(
@@ -689,11 +657,10 @@ mod tests {
             assert_eq!(client.provider_family(), kind.as_str());
             let issuer = client.replay_issuer().expect("built URI").expect("route");
             assert_eq!(issuer.family, kind.as_str());
-            let first_party = messages_replay_issuer(
+            let first_party = replay_issuer_for_destination(
                 "AnthropicApiKey",
-                Uri::from_static(crate::clients::claude_messages::MESSAGES_URI),
+                &Uri::from_static(crate::clients::claude_messages::MESSAGES_URI),
             )
-            .unwrap()
             .unwrap();
             assert_ne!(issuer.endpoint, first_party.endpoint, "{kind}");
         }
@@ -1084,6 +1051,6 @@ mod tests {
         let BackendClient::AnthropicApiKey(client) = &client else {
             panic!("not a Messages client");
         };
-        assert!(client.0.route.gateway_mark_from_token);
+        assert!(client.route.gateway_mark_from_token);
     }
 }

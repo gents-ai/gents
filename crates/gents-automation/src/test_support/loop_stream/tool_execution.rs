@@ -123,7 +123,8 @@ pub fn plugin_image_tool(image_bytes: usize) -> (tempfile::TempDir, Box<dyn Tool
     (home, Box::new(tool))
 }
 
-pub fn plugin_call_then_text_turns() -> Vec<Vec<RawStreamingChoice<()>>> {
+pub fn plugin_call_then_text_turns(
+) -> Vec<Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>>> {
     vec![
         vec![
             RawStreamingChoice::ToolCall(RawStreamingToolCall::new(
@@ -131,11 +132,11 @@ pub fn plugin_call_then_text_turns() -> Vec<Vec<RawStreamingChoice<()>>> {
                 "plugin".to_string(),
                 serde_json::json!({}),
             )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("seen".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]
 }
@@ -202,7 +203,7 @@ pub async fn owned_tool_result_threaded(
         echo_tool_turn(),
         vec![
             RawStreamingChoice::Message("ok".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let profile = counter.profile();
@@ -294,13 +295,13 @@ pub async fn terminalization_with_principal_output(
                     "echo".into(),
                     serde_json::json!({}),
                 )),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ]
         })
         .collect::<Vec<_>>();
     script.push(vec![
         RawStreamingChoice::Message("done".into()),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]);
     let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(FixedTool {
         name: "echo".into(),
@@ -872,11 +873,11 @@ pub async fn assert_overlapping_reads_keep_call_order(fail_first: bool) {
                 "parallel_read_probe".into(),
                 serde_json::json!({"value":"second"}),
             )),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(ParallelReadProbe {

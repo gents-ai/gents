@@ -31,9 +31,9 @@ pub fn continuation_checkpoint_reminder(checkpoints: &str) -> String {
     format!(
         "{CHECKPOINT_REMINDER_HEAD} (oldest to newest):\n\n{checkpoints}\n\n\
 Continue from these checkpoints and the retained conversation. Treat recorded results as \
-evidence, not as a prohibition on verification. Re-check facts when state may have changed, \
-the checkpoint is ambiguous, or correctness depends on them. Avoid repeating completed or \
-expensive work without a concrete reason."
+evidence, not as a prohibition on verification. Trust recorded checkpoint facts unless a later \
+edit or event may have changed them, the checkpoint is ambiguous, or a downstream error \
+contradicts them. Avoid repeating completed or expensive work without a concrete reason."
     )
 }
 

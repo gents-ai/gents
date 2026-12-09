@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use futures::{Stream, StreamExt};
 use gents_inference::llm::message::{AssistantContent, ToolResultContent, UserContent};
+use gents_loop::provider::error::CompletionError;
 use gents_loop::test_support::scripted_provider::{Reply, ScriptedProvider};
 pub use gents_loop::tool::{
     BoxFuture, Tool, ToolCallEnvelope, ToolDefinition, ToolDyn, ToolError, ToolFootprint,
 };
-use rig::completion::CompletionError;
 
 use gents_inference::llm::message::Message;
-use rig::streaming::{RawStreamingChoice, RawStreamingToolCall};
+use gents_loop::provider::streaming::{RawStreamingChoice, RawStreamingToolCall};
 
 use gents_loop::loop_stream::*;
 use gents_store::test_support::first_content;
@@ -264,14 +264,14 @@ pub fn echo_tool() -> Box<dyn ToolDyn> {
     })
 }
 
-pub fn echo_tool_turn() -> Vec<RawStreamingChoice<()>> {
+pub fn echo_tool_turn() -> Vec<RawStreamingChoice<gents_loop::provider::completion::StreamEnd>> {
     vec![
         RawStreamingChoice::ToolCall(RawStreamingToolCall::new(
             "call-1".to_string(),
             "echo".to_string(),
             serde_json::json!({}),
         )),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]
 }
 

@@ -37,7 +37,7 @@ crypto.workspace = true
 cursor.workspace = true
 defra-core.workspace = true
 defra-http.workspace = true
-gents-loop = { workspace = true, features = ["native"] }
+gents-loop.workspace = true
 gents-protocol.workspace = true
 gents-schemas.workspace = true
 defra-node.workspace = true

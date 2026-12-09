@@ -178,7 +178,7 @@ pub async fn drive_generated_turn_input(
     );
     let model = scripted([vec![
         RawStreamingChoice::Message("answered".to_string()),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]]);
     let mut config = owned_config_for(2, &lifecycle);
     config.context_message = case.context.clone().map(Message::user);

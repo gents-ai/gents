@@ -2,8 +2,7 @@
 //! request names (the region-prefix rewrite and the account's inference
 //! profile), the cached, single-flight `ListInferenceProfiles` call that finds
 //! the profile, and the HTTP call that reads them. The event-stream answer becomes Messages
-//! SSE bytes in `sse`. The rules themselves are `gents_claude::bedrock`. This
-//! module names no Rig type: the transport and the SSE adapter own those.
+//! SSE bytes in `sse`. The rules themselves are `gents_claude::bedrock`.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};

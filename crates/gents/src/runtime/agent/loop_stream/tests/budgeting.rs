@@ -18,12 +18,9 @@ fn turn_budgets_follow_the_lean_model() {
             .iter()
             .map(|tokens| {
                 let mut request = CompletionRequest {
-                    model: None,
-                    preamble: None,
-                    chat_history: rig::one_or_many::OneOrMany::one(rig::completion::Message::user(
+                    chat_history: vec![gents_protocol::message::Message::user(
                         "generated Lean budget witness",
-                    )),
-                    documents: Vec::new(),
+                    )],
                     tools: Vec::new(),
                     temperature: None,
                     max_tokens: u64::try_from(max_output_tokens).ok(),
@@ -112,7 +109,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
         let request_doc_id = "request-doc-3283";
         let model = scripted([vec![
             RawStreamingChoice::Message("done".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]]);
         let mut loop_config = config(2);
         loop_config.max_tokens = Some(max_tokens);

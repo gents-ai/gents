@@ -10,7 +10,7 @@ async fn generated_authored_input_is_durable_before_provider_stream_entry() {
         let gate = Arc::new(DispatchGate::default());
         let model = scripted([vec![
             RawStreamingChoice::Message("accepted".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]])
         .gated(gate.clone());
         let stream = run_loop_stream(

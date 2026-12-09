@@ -87,7 +87,7 @@ async fn canonical_segment_create_returns_physical_identity_and_exact_json() {
         response.errors
     );
     let data = response.data.expect("create data");
-    let rows = data["add_AgentOutputSegment"]
+    let rows = data["create_AgentOutputSegment"]
         .as_array()
         .unwrap_or_else(|| panic!("create response shape: {data}"));
     assert_eq!(rows.len(), 1);

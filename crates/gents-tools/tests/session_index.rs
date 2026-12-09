@@ -186,15 +186,21 @@ async fn native_session_index_defer_flush_incremental_search_and_acp() {
         "expected native session in hybrid search results: {search_json}"
     );
 
-    // ACP isolation: an ungranted agent sees zero SessionSearchChunk rows.
+    // ACP isolation: the node refuses an ungranted agent's read of the chunks.
     let stranger_binding = db.home.provision_agent().await;
     let stranger_access = ConfigAccess::local_as(
         db.node.clone(),
         identity::Did::new(&stranger_binding.agent_did).expect("stranger did"),
     );
-    let stranger_chunks = session_chunks(&stranger_access, session_id).await;
+    let stranger_read = stranger_access
+        .execute(&format!(
+            r#"{{ SessionSearchChunk(filter: {{ session_id: {{ _eq: "{session_id}" }} }}) {{ _docID }} }}"#
+        ))
+        .await;
     assert!(
-        stranger_chunks.is_empty(),
-        "ungranted outsider must not read native session chunks: {stranger_chunks:?}"
+        stranger_read
+            .as_ref()
+            .is_err_and(|error| error.is_permission_denied()),
+        "ungranted outsider must not read native session chunks: {stranger_read:?}"
     );
 }

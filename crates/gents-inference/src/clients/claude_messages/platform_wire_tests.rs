@@ -8,8 +8,8 @@ use gents_claude::wire;
 use gents_loop::backend_provider::BackendProviderKind;
 use gents_loop::claude_messages_body::plan_claude_request_for;
 use gents_loop::claude_platform::ClaudePlatform;
+use gents_loop::provider::streaming::RawStreamingChoice;
 use rapidhash::{HashSetExt, RapidHashSet};
-use rig::streaming::RawStreamingChoice;
 
 use super::lock_fixtures_for_test;
 use super::route::{ClaudeRoute, ClaudeRouteError};

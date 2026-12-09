@@ -105,7 +105,7 @@ async fn exercise(reject_guidance: bool) {
         BackendProviderKind::AnthropicApiKey,
     ] {
         let model = claude_checkpoint_model(reject_guidance, canonical.clone(), fallback.clone());
-        let mut config = crate::end_to_end_test::test_loop_config();
+        let mut config = crate::test_support::owned_loop::test_loop_config();
         config.provider_input_counter = Arc::new(ProviderInputCounter::new(
             kind,
             OpenAiWireApi::ChatCompletions,

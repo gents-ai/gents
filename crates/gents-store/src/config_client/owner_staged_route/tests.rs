@@ -1270,6 +1270,15 @@ async fn host_access_stages_only_controlled_cursor_writers() {
         crate::identity::KeyIdentity::load_or_create(f.keys.path().join("forged.key"), None)
             .unwrap(),
     );
+    for permission in [
+        crate::config_client::NodePermission::CollectionGet,
+        crate::config_client::NodePermission::DocumentRead,
+    ] {
+        runtime_access
+            .grant_node_permission(&did(forged.did()), permission)
+            .await
+            .unwrap();
+    }
     agent_row(
         &runtime_access,
         runtime.did(),

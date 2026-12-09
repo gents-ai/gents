@@ -1,3 +1,5 @@
+use crate::provider::completion::CompletionRequest;
+use crate::tool::ToolDefinition;
 use gents_claude::attribution;
 use gents_claude::betas;
 use gents_claude::origin::{Cause, Kind, Origin};
@@ -5,13 +7,11 @@ use gents_claude::profile;
 use gents_protocol::message::{
     AssistantContent, Message, ToolCall, ToolFunction, ToolResultContent, UserContent,
 };
-use rig::completion::{CompletionRequest, ToolDefinition};
 use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::claude_messages_body::{PREVIOUS_REQUEST_ID_PARAM, RAW_TOOL_ARGUMENTS_BY_CALL_PARAM};
 
 struct Keys(Vec<String>);
 
@@ -50,16 +50,7 @@ fn top_keys(bytes: &[u8]) -> Vec<String> {
 
 fn request_of(history: Vec<Message>) -> CompletionRequest {
     CompletionRequest {
-        model: None,
-        preamble: None,
-        chat_history: rig::OneOrMany::many(
-            history
-                .iter()
-                .map(crate::rig_compat::to_rig_message)
-                .collect::<Vec<_>>(),
-        )
-        .unwrap(),
-        documents: Vec::new(),
+        chat_history: history.to_vec(),
         tools: Vec::new(),
         temperature: None,
         max_tokens: Some(512),
@@ -208,7 +199,7 @@ fn a_turn_body_follows_claude_codes_key_order() {
 #[test]
 fn a_title_is_the_main_builder_without_caching_effort_or_diagnostics() {
     let mut request = request_of(vec![Message::user("name this chat")]);
-    request.output_schema = Some(schemars::schema_for!(Vec<String>));
+    request.output_schema = Some(schemars::schema_for!(Vec<String>).to_value());
     let plan = plan_claude_request(
         "claude-haiku-4-5",
         &with_context(
@@ -562,43 +553,68 @@ fn turn_context() -> ClaudeRequestContext {
 }
 
 #[test]
-fn the_previous_request_id_param_becomes_cc_prev_req_on_a_turn_only() {
-    let plan_of = |kind: Kind, previous: Option<&str>| {
-        let mut request = with_context(
-            request_of(vec![Message::user("hi")]),
+fn the_last_history_request_id_becomes_cc_prev_req_on_a_turn_only() {
+    let answer = |request_id: Option<&str>| Message::Assistant {
+        id: None,
+        request_id: request_id.map(str::to_owned),
+        content: vec![AssistantContent::text("ok")],
+    };
+    let plan_of = |kind: Kind, request_ids: &[Option<&str>]| {
+        let mut history = vec![Message::user("hi")];
+        for request_id in request_ids {
+            history.extend([answer(*request_id), Message::user("again")]);
+        }
+        let request = with_context(
+            request_of(history),
             &context(origin(Cause::Client, true, false, kind)),
         );
-        if let Some(previous) = previous {
-            request.additional_params.as_mut().unwrap()[PREVIOUS_REQUEST_ID_PARAM] =
-                json!(previous);
-        }
         plan_claude_request("claude-opus-5-5", &request, &account()).unwrap()
     };
-    assert!(header(&plan_of(Kind::Turn, Some("req_abc"))).contains(" cc_prev_req=req_abc;"));
-    assert!(!header(&plan_of(Kind::Turn, None)).contains("cc_prev_req"));
+    assert!(header(&plan_of(Kind::Turn, &[Some("req_abc")])).contains(" cc_prev_req=req_abc;"));
+    assert!(!header(&plan_of(Kind::Turn, &[None])).contains("cc_prev_req"));
+    // A later assistant row without an id leaves the last known one.
+    let later = plan_of(Kind::Turn, &[Some("req_abc"), Some("req_def"), None]);
+    assert!(header(&later).contains(" cc_prev_req=req_def;"));
     // A title request is not stamped, as in Claude Code.
-    assert!(!header(&plan_of(Kind::Title, Some("req_abc"))).contains("cc_prev_req"));
+    assert!(!header(&plan_of(Kind::Title, &[Some("req_abc")])).contains("cc_prev_req"));
     // An id Claude Code would not stamp is dropped by the attribution owner.
-    assert!(!header(&plan_of(Kind::Turn, Some("not-a-request-id"))).contains("cc_prev_req"));
-    let plan = plan_of(Kind::Turn, Some("req_abc"));
-    assert!(
-        !String::from_utf8(gents_claude::wire::to_bytes(&plan.body).unwrap())
-            .unwrap()
-            .contains(PREVIOUS_REQUEST_ID_PARAM)
-    );
+    assert!(!header(&plan_of(Kind::Turn, &[Some("not-a-request-id")])).contains("cc_prev_req"));
+}
+
+#[test]
+fn cc_prev_req_is_stamped_only_on_a_request_carrying_its_claude_context() {
+    let history = vec![
+        Message::user("hi"),
+        Message::Assistant {
+            id: None,
+            request_id: Some("req_abc".to_owned()),
+            content: vec![AssistantContent::text("ok")],
+        },
+        Message::user("again"),
+    ];
+    let bare = request_of(history);
+    let derived = ClaudeRequestContext::of_request(&bare).unwrap();
+    let carried = with_context(bare.clone(), &derived);
+    let plan = |request: &CompletionRequest| {
+        plan_claude_request("claude-opus-5-5", request, &account()).unwrap()
+    };
+    let (with, without) = (header(&plan(&carried)), header(&plan(&bare)));
+    assert!(with.contains(" cc_prev_req=req_abc;"), "{with}");
+    assert!(!without.contains("cc_prev_req"), "{without}");
+    assert_eq!(with.replace(" cc_prev_req=req_abc;", ""), without);
 }
 
 #[test]
 fn tool_use_input_replays_the_streamed_text_in_insertion_order() {
     let text = r#"{ "z": 1, "a": {"y": 2.50, "b": 1e2}, "z": 3 }"#;
     let arguments: Value = serde_json::from_str(text).unwrap();
-    let history = |raw: bool| {
+    let body_of = |raw: Option<&str>| {
         let mut call = ToolCall::new(
             "toolu_1".into(),
             ToolFunction::new("echo".into(), arguments.clone()),
         );
-        call.raw_arguments = raw.then(|| text.to_owned());
-        vec![
+        call.raw_arguments = raw.map(str::to_owned);
+        let history = vec![
             Message::user("go"),
             Message::Assistant {
                 id: None,
@@ -611,31 +627,24 @@ fn tool_use_input_replays_the_streamed_text_in_insertion_order() {
                     vec![ToolResultContent::text("ok")],
                 )],
             },
-        ]
-    };
-    let body_of = |history: Vec<Message>, raw: Option<Value>| {
-        let mut request = with_context(request_of(history), &turn_context());
-        if let Some(raw) = raw {
-            request.additional_params.as_mut().unwrap()[RAW_TOOL_ARGUMENTS_BY_CALL_PARAM] = raw;
-        }
+        ];
+        let request = with_context(request_of(history), &turn_context());
         let plan = plan_claude_request("claude-opus-5-5", &request, &account()).unwrap();
         String::from_utf8(gents_claude::wire::to_bytes(&plan.body).unwrap()).unwrap()
     };
-    // The Rig round trip drops the text; the request parameter restores it.
-    let with_param = body_of(history(false), Some(json!({"toolu_1": text})));
+    let streamed = body_of(Some(text));
     assert!(
-        with_param.contains(r#""input":{"z":3,"a":{"y":2.5,"b":100}}"#),
-        "{with_param}"
+        streamed.contains(r#""input":{"z":3,"a":{"y":2.5,"b":100}}"#),
+        "{streamed}"
     );
-    // Without the parameter the sorted value is replayed, as before.
-    let without = body_of(history(false), None);
+    // Without the streamed text the sorted value is replayed.
+    let without = body_of(None);
     assert!(
         without.contains(r#""input":{"a":{"b":100.0,"y":2.5},"z":3}"#),
         "{without}"
     );
     // Text that is not these arguments is ignored.
-    let wrong = body_of(history(false), Some(json!({"toolu_1": r#"{"q":1}"#})));
-    assert_eq!(wrong, without);
+    assert_eq!(body_of(Some(r#"{"q":1}"#)), without);
 }
 
 fn platform_account() -> ClaudeAccountContext {
@@ -832,7 +841,7 @@ fn a_platform_never_sends_disabled_thinking_or_first_party_diagnostics() {
 fn bedrock_tools_stream_eagerly_for_flagged_models_on_the_default_endpoint_only() {
     let own = ClaudeTarget::platform(betas::Provider::Bedrock, None);
     let mut with_tool = request_of(vec![Message::user("hello")]);
-    with_tool.tools = vec![rig::completion::ToolDefinition {
+    with_tool.tools = vec![crate::tool::ToolDefinition {
         name: "echo".into(),
         description: "echo".into(),
         parameters: serde_json::json!({"type": "object"}),

@@ -292,7 +292,7 @@
       "fixture_status": "not_exported",
       "native_owner_paths": [
         "crates/gents/src/turn/provider_input.rs",
-        "crates/gents-inference/src/llm/rig_compat.rs",
+        "crates/gents-inference/src/llm/admitted.rs",
         "crates/gents-loop/src/loop_stream/request_assembly.rs",
         "crates/gents/src/runtime/agent/loop_stream.rs",
         "crates/gents-inference/src/compaction.rs"

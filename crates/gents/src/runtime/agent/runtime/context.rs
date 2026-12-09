@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use gents_inference::llm::rig_compat::ProviderClient;
+use gents_loop::provider::ProviderClient;
 use tokio::sync::{watch, Mutex};
 
 use super::slot_tools::{ActiveSnapshots, SlotTools};

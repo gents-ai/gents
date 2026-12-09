@@ -1,112 +1,95 @@
 use bytes::Bytes;
 use serde_json::Value;
 
-pub fn patch_instructions_body(body: &[u8]) -> Option<Bytes> {
-    let mut value = serde_json::from_slice::<Value>(body).ok()?;
-    let mut changed = crate::responses_normalize::normalize_function_call_item_ids(&mut value);
-
-    if value.get("instructions").is_none() {
-        let instructions = first_system_text(value.get("input")?)?;
-        value["instructions"] = Value::String(instructions);
-        if let Some(input) = value.get_mut("input") {
-            strip_system_items(input);
-        }
-        changed = true;
+/// A Responses body as the ChatGPT Codex backend accepts it
+/// (`PromptAssembly.ResponsesStorage.codexRequest`).
+pub fn patch_instructions_value(value: &mut Value) {
+    let Some(request) = value.as_object_mut() else {
+        return;
+    };
+    let mut instructions: Vec<String> = request
+        .get("instructions")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    if let Some(Value::Array(items)) = request.get_mut("input") {
+        items.retain(|item| {
+            let system = item.get("role").and_then(Value::as_str) == Some("system");
+            if system {
+                instructions.extend(system_texts(item));
+            }
+            !system
+        });
     }
-    if value.get("store").is_none() {
-        value["store"] = Value::Bool(false);
-        changed = true;
-    }
-    if value.get("stream").is_none() {
-        value["stream"] = Value::Bool(true);
-        changed = true;
-    }
-    changed |= request_encrypted_reasoning_when_stateless(&mut value);
+    request.insert(
+        "instructions".to_string(),
+        Value::String(instructions.join(INSTRUCTION_SEPARATOR)),
+    );
+    request.insert("store".to_string(), Value::Bool(false));
+    request.insert("stream".to_string(), Value::Bool(true));
     for unsupported in CHATGPT_CODEX_UNSUPPORTED_PARAMS {
-        if let Some(object) = value.as_object_mut() {
-            if object.remove(*unsupported).is_some() {
-                changed = true;
-            }
+        request.remove(unsupported);
+    }
+    if let Some(Value::Array(tools)) = request.get_mut("tools") {
+        for tool in tools.iter_mut().filter_map(Value::as_object_mut) {
+            tool.insert("strict".to_string(), Value::Bool(false));
         }
     }
-    if let Some(tools) = value.get_mut("tools").and_then(Value::as_array_mut) {
-        for tool in tools {
-            if let Some(object) = tool.as_object_mut() {
-                if object.get("strict") != Some(&Value::Bool(false)) {
-                    object.insert("strict".to_string(), Value::Bool(false));
-                    changed = true;
-                }
-            }
-        }
-    }
-    if !changed {
-        return None;
-    }
-    serde_json::to_vec(&value).ok().map(Bytes::from)
+    request_encrypted_reasoning_when_stateless(value);
 }
 
-pub const CHATGPT_CODEX_UNSUPPORTED_PARAMS: &[&str] =
-    &["max_output_tokens", "temperature", "top_p"];
-
-fn first_system_text(input: &Value) -> Option<String> {
-    match input {
-        Value::Array(items) => items.iter().find_map(system_item_text),
-        Value::Object(_) => system_item_text(input),
-        _ => None,
-    }
+/// [`patch_instructions_value`] over an encoded body, for a transport that
+/// holds only its bytes; `None` when the body already has that form.
+pub fn patch_instructions_body(body: &[u8]) -> Option<Bytes> {
+    rewritten(body, |value| {
+        let original = value.clone();
+        patch_instructions_value(value);
+        *value != original
+    })
 }
 
-fn system_item_text(item: &Value) -> Option<String> {
-    if item.get("role").and_then(Value::as_str) != Some("system") {
-        return None;
-    }
-    content_text(item.get("content")?)
-}
-
-fn strip_system_items(input: &mut Value) {
-    match input {
-        Value::Array(items) => {
-            items.retain(|item| item.get("role").and_then(Value::as_str) != Some("system"));
-        }
-        Value::Object(item) if item.get("role").and_then(Value::as_str) == Some("system") => {
-            item.clear();
-        }
-        Value::Object(_) => {}
-        _ => {}
-    }
-}
-
-fn content_text(content: &Value) -> Option<String> {
-    match content {
-        Value::String(text) => Some(text.clone()),
-        Value::Array(parts) => {
-            let text = parts
-                .iter()
-                .filter_map(|part| part.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("\n");
-            (!text.trim().is_empty()).then_some(text)
-        }
-        Value::Object(part) => part
-            .get("text")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned),
-        _ => None,
-    }
-}
-
-pub fn patch_store_false(body: &[u8]) -> Option<Bytes> {
+fn rewritten(body: &[u8], rewrite: fn(&mut Value) -> bool) -> Option<Bytes> {
     let mut value = serde_json::from_slice::<Value>(body).ok()?;
-    let mut changed = false;
-    if value.get("store").is_none() {
-        value["store"] = Value::Bool(false);
-        changed = true;
-    }
-    changed |= request_encrypted_reasoning_when_stateless(&mut value);
-    if !changed {
+    if !rewrite(&mut value) {
         return None;
     }
     serde_json::to_vec(&value).ok().map(Bytes::from)
+}
+
+const INSTRUCTION_SEPARATOR: &str = "\n\n";
+
+const CHATGPT_CODEX_UNSUPPORTED_PARAMS: [&str; 3] = ["max_output_tokens", "temperature", "top_p"];
+
+fn system_texts(item: &Value) -> Vec<String> {
+    match item.get("content") {
+        Some(Value::String(text)) => vec![text.clone()],
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A Responses body kept stateless unless it says otherwise; whether it
+/// changed.
+pub fn patch_store_false_value(value: &mut Value) -> bool {
+    let Some(request) = value.as_object_mut() else {
+        return false;
+    };
+    let unset = !request.contains_key("store");
+    if unset {
+        request.insert("store".to_string(), Value::Bool(false));
+    }
+    request_encrypted_reasoning_when_stateless(value) || unset
+}
+
+/// [`patch_store_false_value`] over an encoded body, for a transport that
+/// holds only its bytes; `None` when the body is unchanged.
+pub fn patch_store_false(body: &[u8]) -> Option<Bytes> {
+    rewritten(body, patch_store_false_value)
 }
 
 pub const ENCRYPTED_REASONING_INCLUDE: &str = "reasoning.encrypted_content";
@@ -128,4 +111,134 @@ pub fn request_encrypted_reasoning_when_stateless(value: &mut Value) -> bool {
         _ => value["include"] = Value::Array(vec![requested]),
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn system_item(text: &str) -> Value {
+        json!({
+            "type": "message",
+            "role": "system",
+            "content": [{"type": "input_text", "text": text}],
+        })
+    }
+
+    fn user_item(text: &str) -> Value {
+        json!({
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": text}],
+        })
+    }
+
+    fn patched(body: Value) -> Value {
+        let bytes = patch_instructions_body(&serde_json::to_vec(&body).unwrap()).unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[test]
+    fn production_codex_patch_follows_the_lean_codex_request() {
+        use gents_lean_vocab::families::contracts_prompt_assembly_codex_request::{
+            replay, CodexRequestInput, CodexRequestOutput,
+        };
+        replay(|case: &CodexRequestInput| {
+            let mut body = serde_json::Map::new();
+            for param in &case.params {
+                body.insert(param.clone(), json!(1));
+            }
+            if let Some(instructions) = &case.instructions {
+                body.insert("instructions".into(), json!(instructions));
+            }
+            let input: Vec<Value> = case
+                .input
+                .iter()
+                .map(|item| item.as_deref().map_or_else(|| user_item("hi"), system_item))
+                .collect();
+            body.insert("input".into(), Value::Array(input));
+            body.insert(
+                "tools".into(),
+                json!([
+                    {"type": "function", "name": "strict", "strict": true},
+                    {"type": "function", "name": "unset"},
+                ]),
+            );
+            let body = patched(Value::Object(body));
+            CodexRequestOutput {
+                instructions: body["instructions"].as_str().unwrap().to_owned(),
+                input: body["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|item| {
+                        (item["role"] == "system")
+                            .then(|| item["content"][0]["text"].as_str().unwrap().to_owned())
+                    })
+                    .collect(),
+                params: case
+                    .params
+                    .iter()
+                    .filter(|param| body.get(param.as_str()).is_some())
+                    .cloned()
+                    .collect(),
+                store: body.get("store").and_then(Value::as_bool),
+                stream: body["stream"] == true,
+                encrypted_include: body["include"]
+                    .as_array()
+                    .is_some_and(|include| include.contains(&json!(ENCRYPTED_REASONING_INCLUDE))),
+                strict_tools: body["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|tool| tool["strict"] != false),
+            }
+        });
+    }
+
+    #[test]
+    fn every_system_item_reaches_instructions_in_order() {
+        let body = patched(json!({
+            "model": "gpt-5.2",
+            "input": [system_item("First."), user_item("hi"), system_item("Second.")],
+        }));
+        assert_eq!(body["instructions"], "First.\n\nSecond.");
+        assert_eq!(body["input"], json!([user_item("hi")]));
+    }
+
+    #[test]
+    fn a_body_without_system_items_still_gets_the_transport_fields() {
+        let body = patched(json!({
+            "model": "gpt-5.2",
+            "input": [user_item("hi")],
+            "store": true,
+            "stream": false,
+            "max_output_tokens": 64,
+            "temperature": 0.2,
+            "top_p": 0.9,
+            "tools": [{"type": "function", "name": "inspect", "strict": true}],
+        }));
+        assert_eq!(
+            body,
+            json!({
+                "model": "gpt-5.2",
+                "input": [user_item("hi")],
+                "instructions": "",
+                "store": false,
+                "stream": true,
+                "include": [ENCRYPTED_REASONING_INCLUDE],
+                "tools": [{"type": "function", "name": "inspect", "strict": false}],
+            })
+        );
+    }
+
+    #[test]
+    fn a_patched_body_is_left_alone() {
+        let body = patched(json!({"input": [system_item("First."), user_item("hi")]}));
+        assert_eq!(
+            patch_instructions_body(&serde_json::to_vec(&body).unwrap()),
+            None
+        );
+    }
 }

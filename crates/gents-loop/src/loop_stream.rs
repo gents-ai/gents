@@ -9,11 +9,15 @@ use crate::completion_retry::{
     CompletionRetryPolicy, CompletionRetryState, MidStreamDirective, PreStreamDirective,
 };
 use crate::error::{InferenceError, LoopStreamError};
+use crate::provider::completion::CompletionRequest;
+use crate::provider::error::{loop_verdict_error, CompletionError, PromptError, StreamingError};
+use crate::provider::streaming::{ingested_tool_call, StreamedAssistantContent};
+use crate::provider::usage::contract_usage_input_tokens;
+use crate::provider::ProviderModel;
 use crate::rendered_request::{
     AssemblyBuildPath, AssemblyTrace, ContextAccounting, ContextCompactionReason,
     CONTEXT_ACCOUNTING_VERSION,
 };
-use crate::rig_compat;
 use crate::{HookAction, ToolCallHookAction};
 use async_stream::try_stream;
 use futures::{Stream, StreamExt};
@@ -22,17 +26,9 @@ use gents_protocol::message::{
     AssistantContent, Message, ToolCall, ToolResult, ToolResultContent, UserContent,
 };
 use gents_protocol::output::OutputSource;
-use rig::agent::StreamingError;
-use rig::completion::message::ToolCall as RigToolCall;
-#[cfg(test)]
-use rig::completion::message::ToolFunction as RigToolFunction;
-use rig::completion::{
-    CompletionError, CompletionModel, CompletionRequest, GetTokenUsage, PromptError,
-};
 
 use crate::tool::ToolDyn;
 use crate::ToolChoice;
-use rig::streaming::StreamedAssistantContent;
 
 use crate::output_obligation::OutputObligationCheck;
 use crate::provider_audit::ClaudeAuditEvent;
@@ -130,7 +126,7 @@ pub fn run_loop_stream<M, H>(
     mut config: LoopConfig,
 ) -> impl Stream<Item = Result<LoopStreamItem, LoopStreamError>>
 where
-    M: rig_compat::ProviderModel,
+    M: ProviderModel,
     H: SessionHook + 'static,
 {
     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -174,7 +170,7 @@ struct AdmissionWork {
 enum OwnedLoopItem {
     Output(LoopStreamItem),
     Admission(AdmissionWork),
-    ProviderWork(rig::wasm_compat::WasmBoxedFuture<'static, ()>),
+    ProviderWork(crate::tool::BoxFuture<'static, ()>),
     ForegroundWork(crate::tool::BoxFuture<'static, ()>),
 }
 
@@ -287,7 +283,7 @@ fn owned_loop_stream<M, H>(
     config: LoopConfig,
 ) -> impl Stream<Item = Result<OwnedLoopItem, LoopStreamError>>
 where
-    M: rig_compat::ProviderModel,
+    M: ProviderModel,
     H: SessionHook + 'static,
 {
     try_stream! {
@@ -345,18 +341,8 @@ where
 
         'turns: loop {
             if current_turn >= config.max_turns {
-                let prompt = new_messages
-                    .last()
-                    .map(|row| row.message.clone())
-                    .expect("new_messages always retains at least the initial prompt");
-                let chat_history = rig_compat::to_rig_messages(&error_chat_history(
-                    &history,
-                    &new_messages[..new_messages.len() - 1],
-                ));
                 Err(StreamingError::Prompt(Box::new(PromptError::MaxTurnsError {
                     max_turns: config.max_turns,
-                    chat_history: Box::new(chat_history),
-                    prompt: Box::new(rig_compat::to_rig_message(&prompt)),
                 })))?;
             }
             current_turn += 1;
@@ -398,7 +384,6 @@ where
             let preparation_started = std::time::Instant::now();
             let (mut request, turn_context_decision) = build_budgeted_request(
                 &TurnInputs {
-                    model: model.as_ref(),
                     tools: tools.as_slice(),
                     config: &config,
                     turn_index,
@@ -449,13 +434,7 @@ where
                             .flatten(),
                     ).await
                 {
-                    Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled {
-                        chat_history: rig_compat::to_rig_messages(&error_chat_history(
-                            &history,
-                            &new_messages,
-                        )),
-                        reason,
-                    })))?;
+                    Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled { reason })))?;
                 }
             }
 
@@ -537,17 +516,18 @@ where
                     let advertised_tools = dispatch_request.tools.clone();
                     let dispatched_input_tokens =
                         prepared_dispatch.projection().estimated_input_tokens;
-                    let dispatch_model = model.for_call(&crate::provider_call::ProviderCall {
+                    let dispatch_model = model.clone();
+                    let dispatch_call = crate::provider_call::ProviderCall {
                         routing_affinity: routing_affinity.clone(),
-                        chat_reasoning: config.provider_input_counter.chat_reasoning_replay(&dispatch_request).map(Arc::new),
+                        chat_reasoning: config.provider_input_counter.chat_reasoning_field(),
                         ..config.provider_call.clone()
-                    });
+                    };
                     let dispatch_activity = activity.clone();
                     let dispatch_idle_timeout = config.provider_idle_timeout;
                     let (reply, result) = tokio::sync::oneshot::channel();
                     yield OwnedLoopItem::ProviderWork(Box::pin(async move {
                         let dispatch = box_provider_call(move || async move {
-                            dispatch_model.stream(dispatch_request).await
+                            dispatch_model.completion_stream(&dispatch_request, &dispatch_call).await
                         });
                         let outcome = within_provider_idle(
                             dispatch,
@@ -626,7 +606,6 @@ where
                                         backoff: std::time::Duration::ZERO,
                                     });
                                     request = repair_and_rebuild_request(
-                                        model.as_ref(),
                                         &mut history,
                                         &mut new_messages,
                                         tools.as_slice(),
@@ -660,7 +639,6 @@ where
                                     }
                                     let (rebuilt, decision) = rebuild_after_provider_overflow(
                                         &TurnInputs {
-                                            model: model.as_ref(),
                                             tools: tools.as_slice(),
                                             config: &config,
                                             turn_index,
@@ -696,7 +674,7 @@ where
                                         backoff: std::time::Duration::ZERO,
                                     });
                                     if backend_unavailable {
-                                        Err(rig_compat::loop_verdict_error(
+                                        Err(loop_verdict_error(
                                             crate::error::LoopVerdict::BackendUnavailable,
                                             terminal_reason,
                                         ))?;
@@ -910,7 +888,6 @@ where
                                         backoff: std::time::Duration::ZERO,
                                     });
                                     request = repair_and_rebuild_request(
-                                        model.as_ref(),
                                         &mut history,
                                         &mut new_messages,
                                         tools.as_slice(),
@@ -945,7 +922,6 @@ where
                                     }
                                     let (rebuilt, decision) = rebuild_after_provider_overflow(
                                         &TurnInputs {
-                                            model: model.as_ref(),
                                             tools: tools.as_slice(),
                                             config: &config,
                                             turn_index,
@@ -985,7 +961,7 @@ where
                                         backoff: std::time::Duration::ZERO,
                                     });
                                     if backend_unavailable {
-                                        Err(rig_compat::loop_verdict_error(
+                                        Err(loop_verdict_error(
                                             crate::error::LoopVerdict::BackendUnavailable,
                                             terminal_reason,
                                         ))?;
@@ -1045,7 +1021,7 @@ where
                                 let terminal_reason =
                                     terminal_pre_stream_retry_reason(&classified, attempt, reason);
                                 if backend_unavailable {
-                                    Err(rig_compat::loop_verdict_error(
+                                    Err(loop_verdict_error(
                                         crate::error::LoopVerdict::BackendUnavailable,
                                         terminal_reason,
                                     ))?;
@@ -1067,7 +1043,6 @@ where
                         yield OwnedLoopItem::Output(LoopStreamItem::Text(text.text));
                     }
                     StreamedAssistantContent::Reasoning(reasoning) => {
-                        let reasoning = rig_compat::from_rig_reasoning(&reasoning);
                         accumulator
                             .push_provider_reasoning(provider_profile, reasoning.clone())
                             .map_err(|error| StreamingError::Completion(
@@ -1103,7 +1078,7 @@ where
                                 );
                             }
                         }
-                        let native_call = rig_compat::from_rig_tool_call(&tool_call);
+                        let native_call = ingested_tool_call(&tool_call);
                         accumulator.push_tool_call(native_call.clone());
                         yield OwnedLoopItem::Output(LoopStreamItem::ToolCall {
                             tool_call: native_call,
@@ -1116,10 +1091,10 @@ where
                     }
                     StreamedAssistantContent::Final(raw) => {
                         saw_final_usage_event = true;
-                        provider_request_id = rig_compat::observed_request_id(&raw);
-                        let usage = raw.token_usage();
+                        provider_request_id = raw.request_id.clone().filter(|id| !id.is_empty());
+                        let usage = raw.usage;
                         if let Some((observed, output)) = usage.as_ref().and_then(|usage| {
-                            rig_compat::contract_usage_input_tokens(usage)
+                            contract_usage_input_tokens(usage)
                                 .map(|input| (input, usage.output_tokens))
                         }) {
                             config
@@ -1242,7 +1217,7 @@ where
                     .as_deref()
                     .map(|error| format!("; terminal output did not satisfy the structured contract: {error}"))
                     .unwrap_or_default();
-                Err(rig_compat::loop_verdict_error(
+                Err(loop_verdict_error(
                     crate::error::LoopVerdict::AggregateTokenBudgetExhausted,
                     format!(
                         "{AGGREGATE_TOKEN_BUDGET_EXHAUSTED_PREFIX}limit={}, used={} after provider call{}",
@@ -1283,12 +1258,12 @@ where
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
-                        Err(rig_compat::loop_verdict_error(
+                        Err(loop_verdict_error(
                             crate::error::LoopVerdict::NoVisibleOutput,
                             format!(
                                 "{NO_VISIBLE_OUTPUT_PREFIX}{reason}; \
                                  raw_output_preview=\"\"; \
-                                 finish_metadata=unavailable_at_rig_streaming_boundary"
+                                 finish_metadata=unavailable_at_streaming_boundary"
                             ),
                         ))?;
                         unreachable!("Err(..)? above ends the stream");
@@ -1345,7 +1320,7 @@ where
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
-                        Err(rig_compat::loop_verdict_error(
+                        Err(loop_verdict_error(
                             crate::error::LoopVerdict::StructuredOutputInvalid,
                             format!("structured-output validation failed: {error}; {reason}"),
                         ))?;
@@ -1451,10 +1426,7 @@ where
                         }
                     };
                     if let Some(reason) = termination {
-                        Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled {
-                            chat_history: rig_compat::to_rig_messages(&error_chat_history(&history, &new_messages)),
-                            reason,
-                        })))?;
+                        Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled { reason })))?;
                     }
                     for result in results {
                         let name = &result.call.function.name;
@@ -1468,7 +1440,7 @@ where
                             repeated_tool_failure.record_dispatched(name, &result.args, &outcome, command_envelope);
                             bounded_tool_result(provider_profile, name, outcome.model_facing_text())
                         };
-                        pending_results.push((rig_compat::from_rig_tool_call(&result.call), result.internal_id, bounded));
+                        pending_results.push((ingested_tool_call(&result.call), result.internal_id, bounded));
                     }
                     let stop_reason = repeated_tool_failure.success_stop_reason().or_else(|| invalid_tool_progress.exhausted().then(|| invalid_tool_progress.exhaustion_reason()));
                     if let Some(reason) = stop_reason {
@@ -1510,13 +1482,7 @@ where
                             )
                             .await;
                         if let HookAction::Terminate { reason } = action {
-                            Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled {
-                                chat_history: rig_compat::to_rig_messages(&error_chat_history(
-                                    &history,
-                                    &new_messages,
-                                )),
-                                reason,
-                            })))?;
+                            Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled { reason })))?;
                         }
                     }
                     invalid_tool_progress.record(&outcome);
@@ -1532,7 +1498,7 @@ where
                     );
                     let bounded = bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text());
                     pending_results.push((
-                        rig_compat::from_rig_tool_call(&tool_call),
+                        ingested_tool_call(&tool_call),
                         internal_call_id,
                         bounded,
                     ));
@@ -1569,13 +1535,7 @@ where
                 };
                 let bounded_result = match call_action {
                     ToolCallHookAction::Terminate { reason } => {
-                        Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled {
-                            chat_history: rig_compat::to_rig_messages(&error_chat_history(
-                                &history,
-                                &new_messages,
-                            )),
-                            reason,
-                        })))?;
+                        Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled { reason })))?;
                         unreachable!("Err(..)? above ends the stream");
                     }
                     ToolCallHookAction::Skip { reason } => {
@@ -1661,12 +1621,7 @@ where
                                 }
                                 crate::ToolResultHookAction::Terminate { reason } => {
                                     Err(StreamingError::Prompt(Box::new(
-                                        PromptError::PromptCancelled {
-                                            chat_history: rig_compat::to_rig_messages(
-                                                &error_chat_history(&history, &new_messages),
-                                            ),
-                                            reason,
-                                        },
+                                        PromptError::PromptCancelled { reason },
                                     )))?;
                                 }
                             }
@@ -1688,7 +1643,7 @@ where
                     }
                 };
                 pending_results.push((
-                    rig_compat::from_rig_tool_call(&tool_call),
+                    ingested_tool_call(&tool_call),
                     internal_call_id,
                     bounded_result,
                 ));
@@ -1887,14 +1842,6 @@ fn terminal_pre_stream_retry_reason(
     }
 }
 
-fn error_chat_history(history: &[TaggedMessage], new_messages: &[TaggedMessage]) -> Vec<Message> {
-    history
-        .iter()
-        .chain(new_messages.iter())
-        .map(|row| row.message.clone())
-        .collect()
-}
-
 fn current_rag_text(prompt: &Message, history: &[Message], prior: &[Message]) -> String {
     if let Some(text) = prompt.rag_text() {
         return text;
@@ -1924,59 +1871,42 @@ fn ensure_rendered_request_was_captured(
     Ok(())
 }
 
-pub async fn build_request<M>(
-    model: &M,
+pub async fn build_request(
     prompt: Message,
     history: &[Message],
     prior: &[Message],
     tools: &[Box<dyn ToolDyn>],
     config: &LoopConfig,
-) -> Result<CompletionRequest, StreamingError>
-where
-    M: CompletionModel,
-{
+) -> Result<CompletionRequest, StreamingError> {
     let rag_text = current_rag_text(&prompt, history, prior);
     let mut tool_defs = Vec::with_capacity(tools.len());
     for tool in tools.iter().filter(|tool| !tool.hidden()) {
-        let native = tool
-            .definition_for(rag_text.clone(), &config.tool_context)
-            .await;
-        tool_defs.push(crate::rig_compat::to_rig_tool_definition(&native));
+        tool_defs.push(
+            tool.definition_for(rag_text.clone(), &config.tool_context)
+                .await,
+        );
     }
 
-    let mut additional_params = config.additional_params.clone();
-    let mut chat_history =
-        assemble_rig_chat_history(config, &prompt, history, prior, &mut additional_params)?;
-    let rig_prompt = chat_history.pop().expect("assembled prompt is last");
-
-    let mut builder = model
-        .completion_request(rig_prompt)
-        .messages(chat_history)
-        .temperature_opt(config.temperature)
-        .max_tokens_opt(config.max_tokens)
-        .additional_params_opt(additional_params)
-        .output_schema_opt(
-            config
-                .structured_output
-                .as_ref()
-                .map(|output| output.schema.clone()),
-        )
-        .tools(tool_defs);
-
-    if let Some(tool_choice) = &config.tool_choice {
-        builder = builder.tool_choice(crate::rig_compat::to_rig_tool_choice(tool_choice));
-    }
-
-    Ok(builder.build())
+    Ok(CompletionRequest {
+        chat_history: assemble_chat_history(config, &prompt, history, prior)?,
+        tools: tool_defs,
+        temperature: config.temperature,
+        max_tokens: config.max_tokens,
+        tool_choice: config.tool_choice.clone(),
+        additional_params: config.additional_params.clone(),
+        output_schema: config
+            .structured_output
+            .as_ref()
+            .map(|output| output.schema.clone().to_value()),
+    })
 }
 
-fn assemble_rig_chat_history(
+fn assemble_chat_history(
     config: &LoopConfig,
     prompt: &Message,
     history: &[Message],
     prior: &[Message],
-    additional_params: &mut Option<serde_json::Value>,
-) -> Result<Vec<rig::completion::Message>, StreamingError> {
+) -> Result<Vec<Message>, StreamingError> {
     let messages = history
         .iter()
         .chain(prior)
@@ -1987,11 +1917,10 @@ fn assemble_rig_chat_history(
         config.provider_input_counter.profile(),
         messages,
     );
-    crate::claude_messages_body::stamp_history_params(additional_params, &ordered);
     let mut projected = config
         .preamble
         .as_ref()
-        .map(|preamble| rig::completion::Message::system(preamble.clone()))
+        .map(|preamble| Message::system(preamble.clone()))
         .into_iter()
         .collect::<Vec<_>>();
     for message in ordered {
@@ -1999,14 +1928,9 @@ fn assemble_rig_chat_history(
             crate::provider_input::captured_context_for_provider(message).map_err(|error| {
                 StreamingError::Completion(CompletionError::RequestError(error.into()))
             })?;
-        let message = crate::provider_input::tool_result_text::for_provider(message);
-        projected.push(rig_compat::to_rig_message(&message));
-    }
-    for message in &mut projected {
-        crate::provider_input::normalize_tool_call_ids(
-            config.provider_input_counter.profile(),
+        projected.push(crate::provider_input::tool_result_text::for_provider(
             message,
-        );
+        ));
     }
     Ok(projected)
 }
@@ -2020,14 +1944,7 @@ fn replace_core_chat_history(
     let mut prior = request_assembly::provider_rows(config, new_messages);
     let prompt = prior.pop().expect("new messages retain a prompt");
     let history = request_assembly::provider_rows(config, history);
-    request.chat_history = rig::one_or_many::OneOrMany::many(assemble_rig_chat_history(
-        config,
-        &prompt,
-        &history,
-        &prior,
-        &mut request.additional_params,
-    )?)
-    .expect("assembled prompt makes chat history nonempty");
+    request.chat_history = assemble_chat_history(config, &prompt, &history, &prior)?;
     Ok(())
 }
 

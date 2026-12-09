@@ -1,25 +1,23 @@
 use std::sync::{Arc, Mutex};
 
+use crate::provider::streaming::{RawStreamingChoice, RawStreamingToolCall};
 use gents_protocol::message::Message;
-use rig::streaming::{RawStreamingChoice, RawStreamingToolCall};
 
-use crate::backend_provider::BackendProviderKind;
 use crate::loop_stream::{run_loop_to_text, LoopConfig, TaggedMessage};
-use crate::openai_wire::OpenAiWireApi;
-use crate::provider_input::ProviderInputCounter;
-use crate::test_support::doubles::{
-    AdmissionGate, EchoTool, GatedModel, PendingTool, ReadEchoTool, RecordedCall, RecordingHook,
-    SettlementGate,
+use crate::test_support::doubles::{GatedModel, PendingTool, ReadEchoTool};
+use crate::test_support::owned_loop::{
+    test_loop_config, AdmissionGate, EchoTool, RecordedCall, RecordingHook, SettlementGate,
 };
 use crate::test_support::scripted_provider::{Reply, ScriptedProvider, Step};
 use crate::tool::ToolDyn;
 
-#[cfg(feature = "native")]
 mod provider_finish_tests;
 
 /// The scripted provider as these tests drive it: each call claims its
 /// armed capture as a real send would.
-fn scripted(turns: Vec<Vec<RawStreamingChoice<()>>>) -> ScriptedProvider {
+fn scripted(
+    turns: Vec<Vec<RawStreamingChoice<crate::provider::completion::StreamEnd>>>,
+) -> ScriptedProvider {
     ScriptedProvider::turns(turns).claiming_capture()
 }
 
@@ -40,7 +38,7 @@ tokio::task_local! {
     static CALLER_SCOPE: &'static str;
 }
 
-fn scripted_tool_call() -> RawStreamingChoice<()> {
+fn scripted_tool_call() -> RawStreamingChoice<crate::provider::completion::StreamEnd> {
     RawStreamingChoice::ToolCall(RawStreamingToolCall {
         id: "call_1".to_string(),
         internal_call_id: "call_1".to_string(),
@@ -49,51 +47,10 @@ fn scripted_tool_call() -> RawStreamingChoice<()> {
         arguments: serde_json::json!({"text": "hi"}),
         signature: None,
         additional_params: None,
+        raw_arguments: None,
     })
 }
 
-pub(crate) fn test_loop_config() -> LoopConfig {
-    LoopConfig {
-        provider_call: Default::default(),
-        replay: crate::loop_stream::LoopReplayInput::default(),
-        provider_input_counter: Arc::new(ProviderInputCounter::new(
-            BackendProviderKind::OpenAiCompatible,
-            OpenAiWireApi::ChatCompletions,
-            "test-model",
-        )),
-        preamble: Some("You are a helpful assistant.".to_string()),
-        context_message: None,
-        temperature: None,
-        max_tokens: None,
-        aggregate_token_budget: None,
-        additional_params: None,
-        structured_output: None,
-        tool_choice: None,
-        configuration_guard: None,
-        tool_rebinding: None,
-        on_rendered_request: None,
-        turn_compactor: None,
-        active_reduction_keys: Vec::new(),
-        reduction_chain_keys: Vec::new(),
-        initial_turn_index: 0,
-        resume_from_history: false,
-        context_window: 128_000,
-        compaction_threshold: 0.75,
-        context_calibration: Default::default(),
-        retry_policy: crate::completion_retry::CompletionRetryPolicy::interactive_default(),
-        provider_idle_timeout: None,
-        deadline: None,
-        max_turns: 8,
-        max_invalid_tool_calls: crate::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
-        repeated_tool_failure_limit: crate::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
-        output_obligation_gate: None,
-        folded_prompts: Vec::new(),
-        authored_input: None,
-        tool_context: crate::tool::ToolCallEnvelope::default(),
-    }
-}
-
-#[cfg(feature = "native")]
 #[tokio::test]
 async fn cancelling_a_pending_provider_stream_drops_it() {
     let model = ScriptedProvider::new([Reply::Stream(vec![Step::Pending])]);
@@ -126,7 +83,6 @@ async fn a_received_provider_chunk_is_yielded_when_the_task_budget_is_spent() {
     use crate::session_hook::NoopSessionHook;
 
     let model = GatedModel {
-        call: Default::default(),
         open: Arc::new(AtomicBool::new(false)),
         emitted: Arc::new(AtomicBool::new(false)),
     };
@@ -167,7 +123,7 @@ async fn cancelling_a_foreground_tool_keeps_its_request_and_drops_execution() {
     let observed = Arc::new(Mutex::new(None));
     let model = scripted(vec![vec![
         scripted_tool_call(),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]]);
     let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(PendingTool {
         name: "echo",
@@ -206,10 +162,13 @@ async fn modeled_dispatch_permissions_gate_real_tool_invocation() {
     for case in gents_lean_vocab::families::dispatch_observation_contracts_loop_election::cases() {
         let input = &case.input;
         let model = scripted(vec![
-            vec![scripted_tool_call(), RawStreamingChoice::FinalResponse(())],
+            vec![
+                scripted_tool_call(),
+                RawStreamingChoice::FinalResponse(Default::default()),
+            ],
             vec![
                 RawStreamingChoice::Message("done".into()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
         ]);
         let calls = Arc::new(Mutex::new(Vec::new()));
@@ -291,7 +250,7 @@ async fn cancelling_pending_settlement_drops_hook_in_the_callers_scope() {
     };
     let model = scripted(vec![vec![
         scripted_tool_call(),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]]);
     let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(EchoTool {
         calls: Arc::default(),
@@ -376,11 +335,11 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
             vec![
                 RawStreamingChoice::Message("first ".into()),
                 RawStreamingChoice::Message("answer".into()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
             vec![
                 RawStreamingChoice::Message("corrected answer".into()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ],
         ]);
         let stream = run_loop_stream(
@@ -470,10 +429,12 @@ fn request_id_model(request_id: Option<&str>) -> ScriptedProvider {
     ScriptedProvider::new([Reply::Stream(vec![
         Step::Chunk(RawStreamingChoice::Message("answer".into())),
         Step::Chunk(RawStreamingChoice::MessageId("msg_1".into())),
-        Step::End(crate::rig_compat::model::StreamEnd {
-            request_id: request_id.map(str::to_owned),
-            ..Default::default()
-        }),
+        Step::Chunk(RawStreamingChoice::FinalResponse(
+            crate::provider::completion::StreamEnd {
+                request_id: request_id.map(str::to_owned),
+                ..Default::default()
+            },
+        )),
     ])])
     .claiming_capture()
 }
@@ -539,7 +500,7 @@ async fn serial_and_parallel_admission_follow_the_accepted_turn_and_stop_without
                 call.arguments = serde_json::json!({"text": format!("input-{index}")});
                 choices.push(RawStreamingChoice::ToolCall(call));
             }
-            choices.push(RawStreamingChoice::FinalResponse(()));
+            choices.push(RawStreamingChoice::FinalResponse(Default::default()));
             let model = scripted(vec![choices]);
             let invoked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let tools: Arc<Vec<Box<dyn ToolDyn>>> =
@@ -601,10 +562,10 @@ async fn serial_and_parallel_admission_follow_the_accepted_turn_and_stop_without
 #[tokio::test]
 async fn empty_output_is_retried_through_the_owned_loop() {
     let model = scripted(vec![
-        vec![RawStreamingChoice::FinalResponse(())],
+        vec![RawStreamingChoice::FinalResponse(Default::default())],
         vec![
             RawStreamingChoice::Message("recovered".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let mut config = test_loop_config();
@@ -660,11 +621,11 @@ async fn foreground_tool_turn_carries_published_assistant_time_into_next_turn() 
         vec![
             RawStreamingChoice::Message("checking".into()),
             scripted_tool_call(),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
             RawStreamingChoice::Message("done".into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ],
     ]);
     let mut config = steering_loop_config();

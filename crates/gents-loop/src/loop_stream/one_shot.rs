@@ -281,8 +281,7 @@ pub async fn run_loop_to_text<M>(
     config: LoopConfig,
 ) -> Result<String, OneShotError>
 where
-    M: crate::rig_compat::ProviderModel,
-    M::StreamingResponse: 'static,
+    M: crate::provider::ProviderModel,
 {
     let capture = config.provider_call.capture.clone();
     finish_one_shot_result(
@@ -300,8 +299,7 @@ async fn run_loop_to_text_inner<M>(
     config: LoopConfig,
 ) -> Result<String, OneShotError>
 where
-    M: crate::rig_compat::ProviderModel,
-    M::StreamingResponse: 'static,
+    M: crate::provider::ProviderModel,
 {
     let provider_profile = config.provider_input_counter.profile();
     let capture = config.provider_call.capture.clone();
@@ -598,8 +596,7 @@ pub async fn run_loop_to_typed<M, T>(
     mut config: LoopConfig,
 ) -> Result<T, OneShotError>
 where
-    M: crate::rig_compat::ProviderModel,
-    M::StreamingResponse: 'static,
+    M: crate::provider::ProviderModel,
     T: DeserializeOwned + schemars::JsonSchema + 'static,
 {
     // The decoded type fixes the schema; the caller's retry cap carries over.
@@ -792,17 +789,20 @@ mod tests {
         let stream_error =
             || StreamingError::Completion(CompletionError::ProviderError("stream failed".into()));
         let provider = stream_failure(
-            crate::rig_compat::loop_stream_error(stream_error()),
+            crate::provider::error::loop_stream_error(stream_error()),
             Some(InferenceError::TransientFailure {
                 reason: "provider failed".into(),
             }),
         );
         assert!(matches!(provider, OneShotError::ProviderFailure(_)));
         assert!(!matches!(
-            stream_failure(crate::rig_compat::loop_stream_error(stream_error()), None),
+            stream_failure(
+                crate::provider::error::loop_stream_error(stream_error()),
+                None
+            ),
             OneShotError::ProviderFailure(_)
         ));
-        let no_visible = crate::rig_compat::loop_verdict_error(
+        let no_visible = crate::provider::error::loop_verdict_error(
             crate::error::LoopVerdict::NoVisibleOutput,
             format!(
                 "{}transport retry budget exhausted after 0 attempt(s)",
@@ -816,7 +816,7 @@ mod tests {
         )));
         assert!(
             !matches!(
-                stream_failure(crate::rig_compat::loop_stream_error(text_only), None),
+                stream_failure(crate::provider::error::loop_stream_error(text_only), None),
                 OneShotError::NoVisibleOutput(_)
             ),
             "provider text that reads like the verdict is not the loop's verdict"
@@ -874,7 +874,7 @@ mod tests {
                 .await
             }
             CleanupCase::NoVisibleOutput => {
-                let no_visible = crate::rig_compat::loop_verdict_error(
+                let no_visible = crate::provider::error::loop_verdict_error(
                     crate::error::LoopVerdict::NoVisibleOutput,
                     format!(
                         "{}transport retry budget exhausted after 0 attempt(s)",

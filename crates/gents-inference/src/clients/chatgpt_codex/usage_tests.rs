@@ -37,8 +37,8 @@ async fn seed_codex_account(
 
 #[tokio::test]
 async fn usage_wiring_codex_client_records_under_its_account_key() {
-    use rig::client::CompletionClient;
-    use rig::completion::CompletionModel;
+    use gents_loop::provider::ProviderClient;
+    use gents_loop::provider::ProviderModel;
     let db = gents_documents::test_support::SignedHome::start(
         "codex-usage",
         gents_store::node_extension::Extensions::none(),
@@ -57,7 +57,13 @@ async fn usage_wiring_codex_client_records_under_its_account_key() {
         .expect("client");
     let model = client.completion_model("gpt-5-codex");
 
-    if let Ok(mut stream) = model.stream(model.completion_request("hi").build()).await {
+    if let Ok(mut stream) = model
+        .stream(
+            &gents_loop::provider::completion::CompletionRequest::prompt("hi"),
+            &Default::default(),
+        )
+        .await
+    {
         let _ = futures::StreamExt::next(&mut stream).await;
     }
 
@@ -72,8 +78,8 @@ async fn usage_wiring_codex_client_records_under_its_account_key() {
 
 #[tokio::test]
 async fn usage_wiring_codex_key_backfill_lands_under_the_key() {
-    use rig::client::CompletionClient;
-    use rig::completion::CompletionModel;
+    use gents_loop::provider::ProviderClient;
+    use gents_loop::provider::ProviderModel;
     let db = gents_documents::test_support::SignedHome::start(
         "codex-usage",
         gents_store::node_extension::Extensions::none(),
@@ -92,14 +98,26 @@ async fn usage_wiring_codex_key_backfill_lands_under_the_key() {
         .expect("client");
     let model = client.completion_model("gpt-5-codex");
 
-    if let Ok(mut stream) = model.stream(model.completion_request("hi").build()).await {
+    if let Ok(mut stream) = model
+        .stream(
+            &gents_loop::provider::completion::CompletionRequest::prompt("hi"),
+            &Default::default(),
+        )
+        .await
+    {
         let _ = futures::StreamExt::next(&mut stream).await;
     }
     row.provider_account_key = Some("acct-key-a".into());
     crate::auth::credential::upsert_oauth_credential(&node, &row)
         .await
         .unwrap();
-    if let Ok(mut stream) = model.stream(model.completion_request("hi").build()).await {
+    if let Ok(mut stream) = model
+        .stream(
+            &gents_loop::provider::completion::CompletionRequest::prompt("hi"),
+            &Default::default(),
+        )
+        .await
+    {
         let _ = futures::StreamExt::next(&mut stream).await;
     }
     let backend: gents_documents::InferenceBackend = serde_json::from_value(serde_json::json!({

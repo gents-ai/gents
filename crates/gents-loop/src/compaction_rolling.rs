@@ -9,8 +9,8 @@ use super::summary::{
     parse_fallback_checkpoint, ContinuationCheckpoint,
 };
 use super::{rolling_step_input, CompactionError, ReductionError, ReductionOptions};
+use crate::provider::ProviderModel;
 use crate::provider_input::budget::{configured_output_ceiling, rolling_summary_input_budget};
-use crate::rig_compat::ProviderModel;
 
 pub(super) struct RollingSummaryWindow<'a> {
     pub(super) summary_config: &'a crate::loop_stream::LoopConfig,
@@ -20,17 +20,13 @@ pub(super) struct RollingSummaryWindow<'a> {
 
 /// The longest pair-safe prefix of `remaining`, at most `max_messages` long,
 /// whose summary request fits the calibrated input budget.
-pub(super) async fn largest_fitting_summary_chunk<M>(
-    model: &M,
+pub(super) async fn largest_fitting_summary_chunk(
     remaining: &[Message],
     max_messages: usize,
     prior_summary: Option<&str>,
     absolute_start: usize,
     window: &RollingSummaryWindow<'_>,
-) -> Result<(usize, usize), CompactionError>
-where
-    M: ProviderModel,
-{
+) -> Result<(usize, usize), CompactionError> {
     let RollingSummaryWindow {
         summary_config,
         options,
@@ -47,8 +43,7 @@ where
     let input_budget = rolling_summary_input_budget(context_window, configured_output);
     let Some(&first_boundary) = boundaries.first() else {
         let estimated_input_tokens =
-            summary_candidate_tokens(model, remaining, prior_summary, summary_config, options)
-                .await?;
+            summary_candidate_tokens(remaining, prior_summary, summary_config, options).await?;
         let absolute_end = absolute_start.checked_add(remaining.len()).ok_or(
             ReductionError::ExactCountOverflow {
                 field: "indivisible_unit_end",
@@ -73,7 +68,6 @@ where
         let middle = low + (high - low) / 2;
         let boundary = boundaries[middle];
         let estimate = summary_candidate_tokens(
-            model,
             &remaining[..boundary],
             prior_summary,
             summary_config,
@@ -99,7 +93,6 @@ where
     }
 
     let estimated_input_tokens = summary_candidate_tokens(
-        model,
         &remaining[..first_boundary],
         prior_summary,
         summary_config,
@@ -137,16 +130,12 @@ pub(super) fn summary_chunk(chunk: &[Message], options: &ReductionOptions) -> Ve
     )
 }
 
-async fn summary_candidate_tokens<M>(
-    model: &M,
+async fn summary_candidate_tokens(
     chunk: &[Message],
     prior_summary: Option<&str>,
     summary_config: &crate::loop_stream::LoopConfig,
     options: &ReductionOptions,
-) -> Result<usize, CompactionError>
-where
-    M: ProviderModel,
-{
+) -> Result<usize, CompactionError> {
     let prepared_chunk = summary_chunk(chunk, options);
     let prior_checkpoint = prior_summary.and_then(|summary| {
         let summaries = [summary.to_string()];
@@ -154,7 +143,6 @@ where
     });
     let history = rolling_step_input(prior_checkpoint, prepared_chunk);
     let request = crate::loop_stream::build_request(
-        model,
         Message::user(compaction_request_prompt()),
         &history,
         &[],
@@ -162,7 +150,7 @@ where
         summary_config,
     )
     .await
-    .map_err(crate::rig_compat::loop_stream_error)?;
+    .map_err(crate::provider::error::loop_stream_error)?;
     summary_config
         .provider_input_counter
         .estimate_request(&request)

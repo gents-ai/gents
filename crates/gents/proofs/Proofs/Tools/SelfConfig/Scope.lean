@@ -70,7 +70,7 @@ def createdGroup : SelfConfigGroup := ⟨false, none⟩
 
 def cloneGroup (_source : SelfConfigGroup) : SelfConfigGroup := createdGroup
 
-/-- The bundled Engineer preset (`core-packs/engineer/pack_config.json`), and the only
+/-- The bundled Engineer preset (`crates/gents-core-packs/engineer/pack_config.json`), and the only
 group that holds every category out of the box.
 
 Decision: the Engineer holds every self-config category, the agent catalog

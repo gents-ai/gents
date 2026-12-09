@@ -1,27 +1,23 @@
 use super::*;
 
-fn classify_completion_error(error: &rig::agent::StreamingError) -> InferenceError {
-    crate::rig_compat::classify_completion_error(error).error
+fn classify_completion_error(error: &crate::provider::error::StreamingError) -> InferenceError {
+    crate::provider::error::classify_completion_error(error).error
 }
 
-fn http_error(status: &str, body: &str) -> rig::agent::StreamingError {
-    rig::agent::StreamingError::Completion(rig::completion::CompletionError::HttpError(
-        rig::http_client::Error::InvalidStatusCodeWithMessage(
-            status.parse().expect("valid status"),
-            body.into(),
+fn http_error(status: &str, body: &str) -> crate::provider::error::StreamingError {
+    crate::provider::error::StreamingError::Completion(
+        crate::provider::error::CompletionError::HttpError(
+            crate::provider::http::Error::InvalidStatusCodeWithMessage(
+                status.parse().expect("valid status"),
+                body.into(),
+            ),
         ),
-    ))
+    )
 }
 
 #[test]
 fn streaming_error_retryability_classification() {
     let permanent = [
-        (
-            "tool not found",
-            rig::agent::StreamingError::Tool(rig::tool::ToolSetError::ToolNotFoundError(
-                "missing_tool".into(),
-            )),
-        ),
         (
             "precise provider 400",
             provider_error("InvalidStatusCodeWithMessage(400, \"duplicate field `max_tokens`\")"),
@@ -62,6 +58,23 @@ fn streaming_error_retryability_classification() {
             ),
         ),
         (
+            "vllm invalid escape typed 400",
+            http_error(
+                "400",
+                "{\"error\":{\"message\":\"Invalid \\\\escape: line 1 column 34 (char 33)\",\
+                 \"type\":\"BadRequestError\"}}",
+            ),
+        ),
+        (
+            "malformed provider json",
+            crate::provider::error::StreamingError::Completion(
+                crate::provider::error::CompletionError::ResponseError(format!(
+                    "provider stream event is not JSON: {}",
+                    serde_json::from_str::<serde_json::Value>("{not json").unwrap_err()
+                )),
+            ),
+        ),
+        (
             "loose 400 bytes text",
             provider_error("upstream worker closed after writing 400 bytes"),
         ),
@@ -97,7 +110,7 @@ fn anthropic_account_rate_limit_is_a_non_retryable_usage_limit() {
 }
 
 fn http_402(body: String) -> crate::error::ClassifiedFailure {
-    crate::rig_compat::classify_completion_error(&http_error("402", &body))
+    crate::provider::error::classify_completion_error(&http_error("402", &body))
 }
 
 #[test]
@@ -146,7 +159,7 @@ fn openrouter_in_flight_402_waits_for_retry_after() {
 
 #[test]
 fn loop_verdicts_classify_from_their_variant_not_their_text() {
-    let verdict = crate::rig_compat::loop_verdict_error(
+    let verdict = crate::provider::error::loop_verdict_error(
         crate::error::LoopVerdict::NoVisibleOutput,
         "completion produced no visible output: maximum context length".into(),
     );
@@ -164,16 +177,16 @@ pub(crate) const CLAUDE_PROMPT_TOO_LONG: &str = r#"Claude Messages HTTP 400 Bad 
 /// Claude's rejection when the input fits but the requested output does not.
 pub(crate) const CLAUDE_INPUT_AND_MAX_TOKENS_EXCEED_LIMIT: &str = r#"Claude Messages HTTP 400 Bad Request (request-id -) body={"type":"error","error":{"type":"invalid_request_error","message":"input length and `max_tokens` exceed context limit: 900000 + 128000 > 1000000, decrease input length or `max_tokens` and try again"},"request_id":"req_011CgVVYfxcw64a1gDiAAhYD"}"#;
 
-fn provider_error(text: &str) -> rig::agent::StreamingError {
-    rig::agent::StreamingError::Completion(rig::completion::CompletionError::ProviderError(
-        text.into(),
-    ))
+fn provider_error(text: &str) -> crate::provider::error::StreamingError {
+    crate::provider::error::StreamingError::Completion(
+        crate::provider::error::CompletionError::ProviderError(text.into()),
+    )
 }
 
 #[test]
 fn claude_prompt_too_long_is_a_context_overflow_with_its_counts() {
     let classified =
-        crate::rig_compat::classify_completion_error(&provider_error(CLAUDE_PROMPT_TOO_LONG));
+        crate::provider::error::classify_completion_error(&provider_error(CLAUDE_PROMPT_TOO_LONG));
     assert_eq!(
         classified.report.context_overflow,
         Some(ContextOverflow {
@@ -230,7 +243,7 @@ fn openai_and_xai_context_overflows_are_classified_with_their_counts() {
             Some(1_000_000),
         ),
     ] {
-        let classified = crate::rig_compat::classify_completion_error(&provider_error(text));
+        let classified = crate::provider::error::classify_completion_error(&provider_error(text));
         match &classified.error {
             InferenceError::ContextLengthExceeded {
                 input_tokens: observed_input,
@@ -266,7 +279,7 @@ fn non_overflow_invalid_and_413_requests_are_not_context_overflows() {
             r#"Claude Messages HTTP 413 Payload Too Large (request-id -) body={"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum allowed number of bytes."}}"#,
         ),
     ] {
-        let classified = crate::rig_compat::classify_completion_error(&error);
+        let classified = crate::provider::error::classify_completion_error(&error);
         assert_eq!(classified.report.context_overflow, None, "{error:?}");
         assert!(
             !matches!(

@@ -138,10 +138,12 @@ impl ChildScopeWorld {
             }
         }
         for observer in [reader.did(), stranger.did()] {
-            root_access
-                .grant_node_permission(&observer.parse().unwrap(), NodePermission::DocumentRead)
-                .await
-                .unwrap();
+            for permission in [NodePermission::CollectionGet, NodePermission::DocumentRead] {
+                root_access
+                    .grant_node_permission(&observer.parse().unwrap(), permission)
+                    .await
+                    .unwrap();
+            }
         }
         let agent_access = ConfigAccess::local_managed_agent(
             node.clone(),

@@ -234,7 +234,7 @@ async fn modeled_cached_schedule_requires_runtime_visibility() -> anyhow::Result
                 Ok::<_, anyhow::Error>(response)
             })
         }).await?;
-        let cid = response["data"]["add_Schedule"][0]["_version"][0]["cid"]
+        let cid = response["data"]["create_Schedule"][0]["_version"][0]["cid"]
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("Schedule genesis CID is missing"))?;
         let (block, signature) = node.authorized_signed_block_bytes_by(cid, user).await?;

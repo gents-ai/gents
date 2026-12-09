@@ -7,11 +7,13 @@ pub mod admission;
 
 /// What one provider call carries into the client that makes it. The owner
 /// of an execution supplies its capture scope and admission; the loop adds
-/// each dispatch's routing affinity. The model built for that call and its
-/// transport stack hold it as a field.
+/// each dispatch's routing affinity. The model and its transport stack
+/// receive it with each call.
 #[derive(Clone, Default)]
 pub struct ProviderCall {
-    pub chat_reasoning: Option<Arc<crate::provider_input::chat_reasoning::ChatReasoningReplay>>,
+    /// The field unsigned reasoning text is replayed in on the Chat
+    /// Completions wire, when the provider reads one.
+    pub chat_reasoning: Option<crate::openai_chat_wire::ChatReasoningField>,
     pub routing_affinity: Option<Arc<RoutingAffinity>>,
     pub capture: Option<Arc<crate::rendered_request::scope::RequestCaptureScope>>,
     pub admission: Option<admission::AdmissionCallContext>,
@@ -25,10 +27,4 @@ impl fmt::Debug for ProviderCall {
             .field("admission", &self.admission.is_some())
             .finish()
     }
-}
-
-/// A provider model rebuilt for one call, so that its client and transport
-/// stack hold that call's [`ProviderCall`].
-pub trait ForCall: Sized {
-    fn for_call(&self, call: &ProviderCall) -> Self;
 }

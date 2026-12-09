@@ -100,6 +100,10 @@ impl Fixture {
         let access = ConfigAccess::local_as(node.clone(), identity::Did::new(&node_did).unwrap());
         let client_did = identity::Did::new(client.did()).unwrap();
         access
+            .grant_node_permission(&client_did, NodePermission::CollectionGet)
+            .await
+            .unwrap();
+        access
             .grant_node_permission(&client_did, NodePermission::DocumentRead)
             .await
             .unwrap();

@@ -293,6 +293,7 @@ async fn http_client_creates_session_and_grants_only_its_selected_agent() {
         other_user.did(),
     ] {
         for permission in [
+            gents_store::config_client::NodePermission::CollectionGet,
             gents_store::config_client::NodePermission::DocumentRead,
             gents_store::config_client::NodePermission::DocumentUpdate,
             gents_store::config_client::NodePermission::DacRelationAdd,

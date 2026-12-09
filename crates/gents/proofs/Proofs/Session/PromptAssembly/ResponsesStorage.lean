@@ -6,12 +6,19 @@ store them (`store: false`) and, because a stateless server keeps no
 reasoning items, ask for encrypted reasoning so it can replay
 (`ClaudeMap.replayableReasoning .responses`).
 
-Premise for `storage`/`cases`: the request is built with reasoning unset and a
-non-empty preamble.
-Outside it the runtime may differ without contradicting this model: rig adds
-the encrypted include on its own whenever reasoning is set, and the Codex
-transport skips `store: false` when no system item exists. The model does not
-claim those cases.
+Premise for `storage`/`cases`: the request is built with reasoning unset.
+Outside it the runtime may differ without contradicting this model: the
+Responses codec adds the encrypted include on its own whenever reasoning is
+set. The model does not claim that case.
+
+The ChatGPT Codex request (`codexRequest`/`codexCases`). External premise: the
+Codex backend refuses a system item in `input`, a request without
+`instructions`, `store` other than `false`, `stream` other than `true`, the
+sampling parameters in `codexUnsupportedParams` and a strict tool. So every
+system item's text moves to `instructions` in input order, after any
+instructions the body already carries, joined by a blank line; a request with
+no system item sends empty instructions. The transport fields do not depend on
+the instructions.
 
 Reasoning effort at the xAI endpoint (`sentEffort`/`effortCases`): xAI's
 `/v1/models` advertises `capabilities.reasoning_effort` exactly for the models
@@ -114,6 +121,92 @@ def cases : List Case :=
       "http://127.0.0.1:11434/v1"
   , case "xai_api_key_chat_completions" .openAiCompatible .chatCompletions
       "https://api.x.ai/v1" ]
+
+inductive Item where
+  | system (text : String)
+  | other
+  deriving DecidableEq, Repr
+
+def instructionSeparator : String := "\n\n"
+
+def systemTexts (input : List Item) : List String :=
+  input.filterMap fun
+    | .system text => some text
+    | .other => none
+
+def codexUnsupportedParams : List String :=
+  ["max_output_tokens", "temperature", "top_p"]
+
+structure CodexRequest where
+  instructions : String
+  input : List Item
+  params : List String
+  storage : Storage
+  stream : Bool
+  strictTools : Bool
+  deriving DecidableEq, Repr
+
+def codexRequest (instructions : Option String) (input : List Item)
+    (params : List String) : CodexRequest :=
+  { instructions :=
+      instructionSeparator.intercalate (instructions.toList ++ systemTexts input)
+    input := input.filter (· == .other)
+    params := params.filter (· ∉ codexUnsupportedParams)
+    storage := storage .chatGptCodex .responses ""
+    stream := true
+    strictTools := false }
+
+theorem codex_transport_fields_ignore_instructions (instructions : Option String)
+    (input : List Item) (params : List String) :
+    let request := codexRequest instructions input params
+    request.storage = { store := some false, includes := [encryptedReasoningInclude] } ∧
+      request.stream = true ∧ request.strictTools = false := by
+  simp [codexRequest, storage, stateless]
+
+theorem codex_input_keeps_no_system_item (instructions : Option String)
+    (input : List Item) (params : List String) (item : Item)
+    (h : item ∈ (codexRequest instructions input params).input) : item = .other := by
+  simp [codexRequest] at h
+  exact h.2
+
+theorem codex_sends_no_unsupported_param (instructions : Option String)
+    (input : List Item) (params : List String) (param : String)
+    (h : param ∈ (codexRequest instructions input params).params) :
+    param ∉ codexUnsupportedParams := by
+  simp [codexRequest] at h
+  simpa using h.2
+
+theorem codex_every_system_item_reaches_instructions :
+    (codexRequest none [.system "a", .other, .system "b"] []).instructions = "a\n\nb" ∧
+      (codexRequest none [.other] []).instructions = "" ∧
+      (codexRequest (some "a") [.other] []).instructions = "a" := by
+  native_decide
+
+structure CodexCase where
+  name : String
+  instructions : Option String
+  input : List Item
+  params : List String
+  expected : CodexRequest
+
+def codexCase (name : String) (instructions : Option String) (input : List Item)
+    (params : List String) : CodexCase :=
+  { name, instructions, input, params,
+    expected := codexRequest instructions input params }
+
+def codexCases : List CodexCase :=
+  [ codexCase "no_system_item" none [.other] ["model", "temperature"]
+  , codexCase "one_system_item" none [.system "Be brief.", .other] ["model"]
+  , codexCase "two_system_items" none
+      [.system "First.", .system "Second.", .other] ["model"]
+  , codexCase "system_item_after_input" none
+      [.system "First.", .other, .system "Later.", .other] ["model"]
+  , codexCase "empty_system_item" none [.system "", .other] ["model"]
+  , codexCase "instructions_already_hoisted" (some "First.") [.other] ["model"]
+  , codexCase "hoisted_instructions_lead" (some "First.")
+      [.other, .system "Later."] ["model"]
+  , codexCase "unsupported_params" none [.system "Be brief.", .other]
+      ["model", "max_output_tokens", "temperature", "top_p", "tool_choice"] ]
 
 def sentEffort (endpoint : String) (advertised : Option (List String))
     (requested : Option String) : Option String :=

@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use crate::llm::message::{
     AssistantContent, Message, Text, ToolCall, ToolResult, ToolResultContent, UserContent,
 };
-use rig::client::CompletionClient;
-use rig::completion::CompletionRequest;
+use gents_loop::provider::completion::CompletionRequest;
+use gents_loop::provider::ProviderClient;
 
 use super::test_fixtures::*;
 use super::*;
@@ -173,7 +173,7 @@ fn summary_schema_contains_only_the_model_authored_contract() {
 
 #[tokio::test]
 #[ignore = "hits a live OpenAI-compatible endpoint; set GENTS_TEST_INFERENCE_URL and GENTS_TEST_MODEL"]
-async fn live_compaction_uses_rig_structured_output_end_to_end() {
+async fn live_compaction_uses_structured_output_end_to_end() {
     let endpoint = std::env::var("GENTS_TEST_INFERENCE_URL")
         .expect("set GENTS_TEST_INFERENCE_URL, including the /v1 suffix");
     let model_name =
@@ -186,15 +186,14 @@ async fn live_compaction_uses_rig_structured_output_end_to_end() {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(150);
-    let client =
-        crate::llm::rig_compat::providers::build_openai_chat_completions_client(
-            "no-key",
-            &endpoint,
-            crate::clients::inference_http::SessionTaggingHttpClient::<
-                rig::http_client::ReqwestClient,
-            >::default(),
-        )
-        .expect("build live OpenAI-compatible client");
+    let client = crate::clients::openai_chat::OpenAiChatClient::new(
+        "no-key",
+        &endpoint,
+        crate::clients::inference_http::SessionTaggingHttpClient::<
+            crate::clients::provider_http::ProviderHttpClient,
+        >::default(),
+    )
+    .expect("build live OpenAI-compatible client");
     let model = client.completion_model(&model_name);
     let mut config = scheduled_origin_config();
     config.temperature = Some(0.2);
@@ -668,8 +667,8 @@ async fn forced_compaction_does_not_recheck_the_history_only_threshold() {
         .expect("compaction summary request");
     assert!(
         matches!(
-            request.chat_history.iter().next(),
-            Some(rig::completion::Message::System { content })
+            request.chat_history.first(),
+            Some(gents_protocol::message::Message::System { content })
                 if content == super::summary::compaction_prompt()
         ),
         "the summarization contract must be the leading system message"
@@ -1094,9 +1093,8 @@ async fn malformed_structured_summary_is_retracted_and_resampled() {
         let schema = request
             .output_schema
             .as_ref()
-            .expect("every typed compaction request must carry Rig's output schema")
-            .clone()
-            .to_value();
+            .expect("every typed compaction request must carry its output schema")
+            .clone();
         let properties = schema
             .get("properties")
             .and_then(serde_json::Value::as_object)
@@ -1779,7 +1777,7 @@ fn format_summary_puts_continuation_state_before_file_lists() {
         blockers: vec!["Waiting on a fixture".to_string()],
         current_work: vec!["Last action: changed the schema".to_string()],
         key_decisions: vec!["Use a typed checkpoint".to_string()],
-        errors_and_fixes: vec!["Old parser failed; use Rig decoding".to_string()],
+        errors_and_fixes: vec!["Old parser failed; use typed decoding".to_string()],
         verification: vec!["PASS: focused test".to_string()],
         uncertainties: vec!["Live endpoint has not been checked".to_string()],
         next_actions: vec!["Run the package suite".to_string()],
@@ -2193,8 +2191,18 @@ fn assert_fallback_keeps_the_system_prefix(
     guided: &CompletionRequest,
     fallback: &CompletionRequest,
 ) {
+    let system_prefix = |request: &CompletionRequest| {
+        let system: Vec<&Message> = request
+            .chat_history
+            .iter()
+            .take_while(|message| matches!(message, Message::System { .. }))
+            .collect();
+        assert!(!system.is_empty());
+        serde_json::to_string(&system).unwrap()
+    };
     assert_eq!(
-        fallback.preamble, guided.preamble,
+        system_prefix(fallback),
+        system_prefix(guided),
         "the fallback's system prefix is byte-identical to the guided attempt's"
     );
     let last_user_text = |request: &CompletionRequest| {

@@ -37,7 +37,7 @@ axum = "0.8"
 async-trait = "0.1"
 chrono.workspace = true
 defra-core.workspace = true
-gents-loop = { workspace = true, features = ["native"] }
+gents-loop.workspace = true
 gents-protocol.workspace = true
 defra-node.workspace = true
 events.workspace = true
@@ -65,7 +65,6 @@ afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", 
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-workspace-hack = { workspace = true }
 base64.workspace = true
-rig-core.workspace = true
 gents-toolcalls = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-documents = { workspace = true, features = ["test-fixtures"] }

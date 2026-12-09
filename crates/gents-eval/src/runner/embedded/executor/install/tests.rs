@@ -562,20 +562,24 @@ async fn installing_a_pack_binds_its_inference_slot_to_the_frozen_profile() {
     );
     let outsider_did = ::identity::Did::new("did:key:eval-outsider").unwrap();
     let outsider = ConfigAccess::local_as(home.node.clone(), outsider_did.clone());
-    let denied = outsider
-        .execute("{ AgentSession { session_id } }")
-        .await
-        .unwrap();
-    assert!(denied["data"].get("AgentSession").is_none(), "{denied}");
+    let denied = outsider.execute("{ AgentSession { session_id } }").await;
+    assert!(
+        denied
+            .as_ref()
+            .is_err_and(|error| error.is_permission_denied()),
+        "{denied:?}"
+    );
     let owner =
         ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
-    owner
-        .grant_node_permission(
-            &outsider_did,
-            gents_store::config_client::NodePermission::DocumentRead,
-        )
-        .await
-        .unwrap();
+    for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DocumentRead,
+    ] {
+        owner
+            .grant_node_permission(&outsider_did, permission)
+            .await
+            .unwrap();
+    }
     let denied_by_document_acp = outsider
         .execute("{ AgentSession { session_id } }")
         .await

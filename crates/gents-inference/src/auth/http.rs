@@ -2,13 +2,12 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::llm::rig_compat::http::{
-    self as http_client, HeaderMap, LazyBody, MultipartForm, Request, ReqwestClient, Response,
-    StreamingResponse, Transport,
-};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use defra_node::Node as EmbeddedNode;
+use gents_loop::provider::http::{
+    self as http_client, HeaderMap, Request, StreamingResponse, Transport,
+};
 use gents_loop::provider_call::ProviderCall;
 
 use crate::auth::credential::{
@@ -29,20 +28,6 @@ pub trait OAuthHttpPolicy: Clone + Default + Send + Sync + 'static {
 
     fn patch_request_body(&self, _call: &ProviderCall, req: Request<Bytes>) -> Request<Bytes> {
         req
-    }
-
-    fn send_via<T>(
-        &self,
-        call: &ProviderCall,
-        inner: &T,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static
-    where
-        T: Clone + Transport + 'static,
-    {
-        let inner = inner.clone();
-        let call = call.clone();
-        async move { Transport::send(&inner, &call, req).await }
     }
 
     fn patch_streaming(
@@ -75,7 +60,7 @@ pub fn ensure_event_stream_content_type(headers: &mut HeaderMap) {
     }
 }
 
-pub struct BearerAuthHttpClient<S, P, T = ReqwestClient>
+pub struct BearerAuthHttpClient<S, P, T = crate::clients::provider_http::ProviderHttpClient>
 where
     S: BearerSource,
     P: OAuthHttpPolicy,
@@ -129,14 +114,14 @@ where
     }
 }
 
-impl<S, P> BearerAuthHttpClient<S, P, ReqwestClient>
+impl<S, P> BearerAuthHttpClient<S, P, crate::clients::provider_http::ProviderHttpClient>
 where
     S: BearerSource,
     P: OAuthHttpPolicy,
 {
     pub fn new(bearer: Arc<S>) -> Self {
         Self {
-            inner: ReqwestClient::default(),
+            inner: crate::clients::provider_http::ProviderHttpClient::default(),
             bearer: Some(bearer),
             policy: P::default(),
         }
@@ -211,46 +196,6 @@ where
     P: OAuthHttpPolicy,
     T: Clone + Transport + fmt::Debug + 'static,
 {
-    fn send(
-        &self,
-        call: &ProviderCall,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let this = self.clone();
-        let call = call.clone();
-        async move {
-            let req = this.prepare(&call, req).await?;
-            let result = this.policy.send_via(&call, &inner, req).await;
-            if let Some(bearer) = this.bearer_to_invalidate(&result) {
-                bearer.invalidate().await;
-            }
-            result
-        }
-    }
-
-    fn send_multipart(
-        &self,
-        call: &ProviderCall,
-        req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<Bytes>>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let this = self.clone();
-        let call = call.clone();
-        async move {
-            let value = this.fresh_auth_header().await?;
-            let (mut parts, body) = req.into_parts();
-            parts.headers.insert("authorization", value);
-            this.policy.merge_identity_headers(&mut parts.headers)?;
-            let req = Request::from_parts(parts, body);
-            let result = Transport::send_multipart(&inner, &call, req).await;
-            if let Some(bearer) = this.bearer_to_invalidate(&result) {
-                bearer.invalidate().await;
-            }
-            result
-        }
-    }
-
     fn send_streaming(
         &self,
         call: &ProviderCall,

@@ -1,25 +1,22 @@
-use bytes::Bytes;
 use futures::StreamExt;
-use rig::client::CompletionClient;
-use rig::completion::{CompletionModel, CompletionRequest};
-use rig::http_client::{
-    self, HttpClientExt, LazyBody, MultipartForm, Request, Response, StreamingResponse,
-};
-use rig::one_or_many::OneOrMany;
-use rig::wasm_compat::WasmCompatSend;
+use gents_loop::openai_responses_wire::ResponsesDialect;
+use gents_loop::provider::completion::CompletionRequest;
+use gents_loop::provider::http::{HeaderMap, Transport};
+use gents_loop::provider::{ProviderClient, ProviderModel};
 use serde_json::Value;
-use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::backends::provider::BackendProviderKind;
+use crate::clients::openai_chat::OpenAiChatClient;
+use crate::clients::openai_responses::OpenAiResponsesClient;
 use crate::llm::message::{AssistantContent, Message, Reasoning};
+use crate::test_support::doubles::RecordingTransport;
 use gents_loop::openai_wire::OpenAiWireApi;
-use gents_loop::provider_input::{
-    set_streaming_fields, ProviderInputCounter, ProviderInputProfile,
-};
+use gents_loop::provider_input::{ProviderInputCounter, ProviderInputProfile};
 
 fn core_request(reasoning: &str) -> CompletionRequest {
     let messages = vec![
+        Message::system("system preamble"),
         Message::Assistant {
             request_id: None,
             id: None,
@@ -30,16 +27,8 @@ fn core_request(reasoning: &str) -> CompletionRequest {
         Message::user("visible prompt"),
     ];
     CompletionRequest {
-        model: None,
-        preamble: Some("system preamble".to_string()),
-        chat_history: OneOrMany::many(crate::llm::rig_compat::to_rig_messages(&messages))
-            .expect("non-empty history"),
-        documents: vec![rig::completion::Document {
-            id: "document-1".to_string(),
-            text: "provider-visible document payload".to_string(),
-            additional_props: [("source".to_string(), "provider-input-test".to_string())].into(),
-        }],
-        tools: vec![rig::completion::ToolDefinition {
+        chat_history: messages,
+        tools: vec![gents_loop::tool::ToolDefinition {
             name: "lookup".to_string(),
             description: "Look up a test value".to_string(),
             parameters: serde_json::json!({
@@ -50,91 +39,60 @@ fn core_request(reasoning: &str) -> CompletionRequest {
         }],
         temperature: Some(0.2),
         max_tokens: Some(128),
-        tool_choice: Some(rig::message::ToolChoice::Auto),
+        tool_choice: Some(gents_loop::ToolChoice::Auto),
         additional_params: Some(serde_json::json!({
             "top_p": 0.9,
             "parallel_tool_calls": false
         })),
-        output_schema: Some(
-            serde_json::from_value(serde_json::json!({
-                "title": "ProviderInputAnswer",
-                "type": "object",
-                "properties": {"answer": {"type": "string"}},
-                "required": ["answer"]
-            }))
-            .expect("output schema"),
-        ),
+        output_schema: Some(serde_json::json!({
+            "title": "ProviderInputAnswer",
+            "type": "object",
+            "properties": {"answer": {"type": "string"}},
+            "required": ["answer"]
+        })),
     }
 }
 
 use crate::test_support::StaticBearer;
 
-#[derive(Clone, Debug, Default)]
-struct WireCapturingClient {
-    bodies: Arc<Mutex<Vec<Value>>>,
+/// The body the terminal transport received for `request` streamed through
+/// `model`.
+async fn sent_body<M>(
+    model: &M,
+    terminal: &RecordingTransport,
+    request: &CompletionRequest,
+) -> Value
+where
+    M: ProviderModel,
+{
+    if let Ok(mut response) = model.stream(request, &Default::default()).await {
+        let _ = response.next().await;
+    }
+    terminal.bodies().pop().expect("captured wire body")
 }
 
-impl HttpClientExt for WireCapturingClient {
-    fn send<T, U>(
-        &self,
-        req: Request<T>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-    where
-        T: Into<Bytes> + WasmCompatSend,
-        U: From<Bytes> + WasmCompatSend + 'static,
-    {
-        let bodies = self.bodies.clone();
-        let body = req.into_body().into();
-        async move {
-            bodies
-                .lock()
-                .unwrap()
-                .push(serde_json::from_slice(&body).expect("captured JSON body"));
-            let body: LazyBody<U> = Box::pin(async { Ok(U::from(Bytes::from_static(b"{}"))) });
-            Ok(Response::builder().status(200).body(body)?)
-        }
-    }
-
-    #[expect(
-        clippy::manual_async_fn,
-        reason = "the trait requires a 'static Send future; async fn would capture &self and the request generics"
-    )]
-    fn send_multipart<U>(
-        &self,
-        _req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + WasmCompatSend + 'static
-    where
-        U: From<Bytes> + WasmCompatSend + 'static,
-    {
-        async move {
-            let body: LazyBody<U> = Box::pin(async { Ok(U::from(Bytes::from_static(b"{}"))) });
-            Ok(Response::builder().status(200).body(body)?)
-        }
-    }
-
-    fn send_streaming<T>(
-        &self,
-        req: Request<T>,
-    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + WasmCompatSend
-    where
-        T: Into<Bytes>,
-    {
-        let bodies = self.bodies.clone();
-        let body = req.into_body().into();
-        async move {
-            bodies
-                .lock()
-                .unwrap()
-                .push(serde_json::from_slice(&body).expect("captured JSON body"));
-            let stream: rig::http_client::sse::BoxedStream =
-                Box::pin(futures::stream::empty::<http_client::Result<Bytes>>());
-            Ok(Response::builder().status(200).body(stream)?)
-        }
-    }
+fn responses_model<T>(
+    transport: T,
+    dialect: ResponsesDialect,
+    tier: Option<crate::resolved::ServiceTier>,
+) -> crate::clients::openai_responses::OpenAiResponsesModel<T>
+where
+    T: Transport + Clone + 'static,
+{
+    OpenAiResponsesClient::new(
+        "test-key",
+        "http://provider.invalid",
+        transport,
+        HeaderMap::default(),
+        dialect,
+    )
+    .expect("Responses client")
+    .with_service_tier(tier)
+    .completion_model("test-model")
 }
 
 #[tokio::test]
-async fn chat_projection_matches_actual_rig_wire_body_and_omits_reasoning() {
+async fn chat_projection_matches_the_wire_body_and_omits_reasoning() {
     let counter = ProviderInputCounter::new(
         BackendProviderKind::OpenAiCompatible,
         OpenAiWireApi::ChatCompletions,
@@ -142,42 +100,15 @@ async fn chat_projection_matches_actual_rig_wire_body_and_omits_reasoning() {
     );
     let request = core_request(&"private-reasoning-sentinel".repeat(128 * 1024));
     let projected_body = counter.project_body(&request).expect("provider body");
-    let mut actual = serde_json::to_value(
-        rig::providers::openai::completion::CompletionRequest::try_from((
-            "test-model".to_string(),
-            request,
-        ))
-        .expect("Rig Chat DTO"),
-    )
-    .expect("serialize Rig Chat DTO");
-    set_streaming_fields(&mut actual, true);
-
-    assert_eq!(projected_body, actual);
     assert!(!projected_body
         .to_string()
         .contains("private-reasoning-sentinel"));
 
-    let transport = WireCapturingClient::default();
-    let bodies = transport.bodies.clone();
-    let client = crate::llm::rig_compat::providers::build_openai_chat_completions_client(
-        "test-key",
-        "http://provider.invalid",
-        transport,
-    )
-    .expect("OpenAI Chat client");
-    let model = client.completion_model("test-model");
-    if let Ok(mut response) = model
-        .stream(core_request(
-            &"private-reasoning-sentinel".repeat(128 * 1024),
-        ))
-        .await
-    {
-        let _ = response.next().await;
-    }
-    assert_eq!(
-        projected_body,
-        bodies.lock().unwrap().pop().expect("captured wire body")
-    );
+    let terminal = RecordingTransport::default();
+    let model = OpenAiChatClient::new("test-key", "http://provider.invalid", terminal.clone())
+        .expect("OpenAI Chat client")
+        .completion_model("test-model");
+    assert_eq!(projected_body, sent_body(&model, &terminal, &request).await);
 }
 
 #[test]
@@ -207,10 +138,6 @@ fn megabytes_of_chat_history_reasoning_do_not_change_provider_accounting() {
         small.estimated_input_tokens,
         "diagnostic components must partition the authoritative total"
     );
-    assert!(
-        small.components.documents > 0,
-        "provider-normalized documents must remain visible in diagnostics"
-    );
     assert!(small.components.tool_schemas > 0);
 }
 
@@ -235,17 +162,8 @@ fn component_partition_stays_exact_across_json_remainders() {
 
 #[tokio::test]
 async fn normalized_responses_projection_matches_the_terminal_wire_body() {
-    let terminal = WireCapturingClient::default();
-    let bodies = terminal.bodies.clone();
-    let transport = crate::clients::inference_http::ResponsesNormalizingHttpClient::new(terminal);
-    let client = crate::llm::rig_compat::providers::build_openai_responses_client(
-        "test-key",
-        "http://provider.invalid",
-        transport,
-        rig::http_client::HeaderMap::default(),
-    )
-    .expect("OpenAI Responses client");
-    let model = client.completion_model("test-model");
+    let terminal = RecordingTransport::default();
+    let model = responses_model(terminal.clone(), ResponsesDialect::OpenAi, None);
     let request = core_request("provider-visible reasoning");
     let counter = ProviderInputCounter::new(
         BackendProviderKind::OpenAiCompatible,
@@ -254,31 +172,17 @@ async fn normalized_responses_projection_matches_the_terminal_wire_body() {
     );
     let projected_body = counter.project_body(&request).expect("provider body");
 
-    if let Ok(mut response) = model.stream(request).await {
-        let _ = response.next().await;
-    }
-    assert_eq!(
-        projected_body,
-        bodies.lock().unwrap().pop().expect("captured wire body")
-    );
+    assert_eq!(projected_body, sent_body(&model, &terminal, &request).await);
 }
 
 #[tokio::test]
 async fn codex_responses_projection_matches_the_terminal_rewritten_body() {
-    let terminal = WireCapturingClient::default();
-    let bodies = terminal.bodies.clone();
+    let terminal = RecordingTransport::default();
     let transport = crate::clients::chatgpt_codex::ChatGptCodexHttpClient::with_inner(
         Arc::new(StaticBearer::new("test-oauth-token")),
-        terminal,
+        terminal.clone(),
     );
-    let client = crate::llm::rig_compat::providers::build_openai_responses_client(
-        "managed-test-key",
-        "http://provider.invalid",
-        transport,
-        rig::http_client::HeaderMap::default(),
-    )
-    .expect("Codex Responses client");
-    let model = client.completion_model("test-model");
+    let model = responses_model(transport, ResponsesDialect::ChatGptCodex, None);
     let request = core_request("codex-visible reasoning");
     let counter = ProviderInputCounter::new(
         BackendProviderKind::ChatGptCodex,
@@ -287,31 +191,23 @@ async fn codex_responses_projection_matches_the_terminal_rewritten_body() {
     );
     let projected_body = counter.project_body(&request).expect("provider body");
 
-    if let Ok(mut response) = model.stream(request).await {
-        let _ = response.next().await;
-    }
-    assert_eq!(
-        projected_body,
-        bodies.lock().unwrap().pop().expect("captured wire body")
-    );
+    assert_eq!(projected_body, sent_body(&model, &terminal, &request).await);
+}
+
+fn xai_model(terminal: &RecordingTransport) -> impl ProviderModel {
+    responses_model(
+        crate::clients::xai_grok::XaiGrokOAuthHttpClient::with_inner(
+            Arc::new(StaticBearer::new("test-oauth-token")),
+            terminal.clone(),
+        ),
+        ResponsesDialect::Xai,
+        None,
+    )
 }
 
 #[tokio::test]
 async fn xai_responses_projection_matches_the_terminal_rewritten_body() {
-    let terminal = WireCapturingClient::default();
-    let bodies = terminal.bodies.clone();
-    let transport = crate::clients::xai_grok::XaiGrokOAuthHttpClient::with_inner(
-        Arc::new(StaticBearer::new("test-oauth-token")),
-        terminal,
-    );
-    let client = crate::llm::rig_compat::providers::build_openai_responses_client(
-        "managed-test-key",
-        "http://provider.invalid",
-        transport,
-        rig::http_client::HeaderMap::default(),
-    )
-    .expect("xAI Responses client");
-    let model = client.completion_model("test-model");
+    let terminal = RecordingTransport::default();
     let request = core_request("xai-visible reasoning");
     let counter = ProviderInputCounter::new(
         BackendProviderKind::XaiGrokOAuth,
@@ -320,26 +216,19 @@ async fn xai_responses_projection_matches_the_terminal_rewritten_body() {
     );
     let projected_body = counter.project_body(&request).expect("provider body");
 
-    if let Ok(mut response) = model.stream(request).await {
-        let _ = response.next().await;
-    }
     assert_eq!(
         projected_body,
-        bodies.lock().unwrap().pop().expect("captured wire body")
+        sent_body(&xai_model(&terminal), &terminal, &request).await
     );
 }
 
 #[tokio::test]
-async fn openrouter_projection_matches_the_actual_rig_wire_body() {
-    let transport = WireCapturingClient::default();
-    let bodies = transport.bodies.clone();
-    let client = rig::providers::openrouter::Client::builder()
-        .api_key("test-key")
-        .base_url("http://provider.invalid")
-        .http_client(transport)
-        .build()
-        .expect("OpenRouter client");
-    let model = client.completion_model("test-model");
+async fn openrouter_projection_matches_the_wire_body() {
+    let terminal = RecordingTransport::default();
+    let model =
+        OpenAiChatClient::openrouter("test-key", "http://provider.invalid", terminal.clone())
+            .expect("OpenRouter client")
+            .completion_model("test-model");
     let request = core_request("openrouter-visible-reasoning");
     let counter = ProviderInputCounter::new(
         BackendProviderKind::OpenRouter,
@@ -348,12 +237,10 @@ async fn openrouter_projection_matches_the_actual_rig_wire_body() {
     );
     let projected_body = counter.project_body(&request).expect("provider body");
 
-    if let Ok(mut response) = model.stream(request).await {
-        let _ = response.next().await;
-    }
-    let actual = bodies.lock().unwrap().pop().expect("captured wire body");
+    let actual = sent_body(&model, &terminal, &request).await;
     assert_eq!(projected_body, actual);
     assert!(actual.to_string().contains("openrouter-visible-reasoning"));
+    assert_eq!(actual["max_tokens"], 128);
 }
 
 fn claude_image_request(images: usize, as_images: bool) -> CompletionRequest {
@@ -395,8 +282,7 @@ fn claude_image_request(images: usize, as_images: bool) -> CompletionRequest {
         },
     ];
     let mut request = core_request("unused");
-    request.chat_history =
-        OneOrMany::many(crate::llm::rig_compat::to_rig_messages(&messages)).unwrap();
+    request.chat_history = messages;
     request
 }
 
@@ -439,7 +325,7 @@ fn claude_images_are_estimated_at_their_token_ceiling() {
 #[test]
 fn claude_messages_projection_is_the_messages_body_regardless_of_wire() {
     let mut request = core_request("claude-visible reasoning");
-    request.chat_history = OneOrMany::many(crate::llm::rig_compat::to_rig_messages(&[
+    request.chat_history = vec![
         Message::Assistant {
             request_id: None,
             id: None,
@@ -452,8 +338,7 @@ fn claude_messages_projection_is_the_messages_body_regardless_of_wire() {
             })],
         },
         Message::user("visible prompt"),
-    ]))
-    .expect("non-empty signed Claude history");
+    ];
     for kind in [
         BackendProviderKind::ClaudeCliSubscription,
         BackendProviderKind::AnthropicApiKey,
@@ -484,29 +369,6 @@ fn claude_messages_projection_is_the_messages_body_regardless_of_wire() {
     assert_eq!(projection.components.documents, 0);
 }
 
-async fn terminal_body<H>(
-    transport: H,
-    bodies: Arc<Mutex<Vec<Value>>>,
-    request: CompletionRequest,
-) -> Value
-where
-    H: Clone + Default + HttpClientExt + std::fmt::Debug + WasmCompatSend + Sync + 'static,
-{
-    let client = crate::llm::rig_compat::providers::build_openai_responses_client(
-        "test-key",
-        "http://provider.invalid",
-        transport,
-        rig::http_client::HeaderMap::default(),
-    )
-    .expect("Responses client");
-    let model = client.completion_model("test-model");
-    if let Ok(mut response) = model.stream(request).await {
-        let _ = response.next().await;
-    }
-    let body = bodies.lock().unwrap().pop().expect("captured wire body");
-    body
-}
-
 fn requests_encrypted_reasoning(body: &Value) -> bool {
     body["include"].as_array().is_some_and(|include| {
         include
@@ -522,18 +384,8 @@ async fn xai_wire_body_without_effort_requests_encrypted_reasoning() {
         .additional_params
         .as_ref()
         .is_some_and(|params| params.get("reasoning").is_none()));
-    let terminal = WireCapturingClient::default();
-    let bodies = terminal.bodies.clone();
-    let transport = crate::clients::xai_grok::XaiGrokOAuthHttpClient::with_inner(
-        Arc::new(StaticBearer::new("test-oauth-token")),
-        terminal,
-    );
-    let body = terminal_body(
-        crate::llm::rig_compat::http::Lifted::new(transport, Default::default()),
-        bodies,
-        request,
-    )
-    .await;
+    let terminal = RecordingTransport::default();
+    let body = sent_body(&xai_model(&terminal), &terminal, &request).await;
 
     assert_eq!(body["store"], false);
     assert!(body.get("reasoning").is_none());
@@ -550,15 +402,9 @@ async fn openai_responses_wire_body_never_adds_encrypted_reasoning_even_when_sta
         "test-model",
     );
     let projected_body = counter.project_body(&request).expect("provider body");
-    let terminal = WireCapturingClient::default();
-    let bodies = terminal.bodies.clone();
-    let transport = crate::clients::inference_http::ResponsesNormalizingHttpClient::new(terminal);
-    let body = terminal_body(
-        crate::llm::rig_compat::http::Lifted::new(transport, Default::default()),
-        bodies,
-        request,
-    )
-    .await;
+    let terminal = RecordingTransport::default();
+    let model = responses_model(terminal.clone(), ResponsesDialect::OpenAi, None);
+    let body = sent_body(&model, &terminal, &request).await;
 
     assert_eq!(projected_body, body);
     assert_eq!(body["store"], false);
@@ -569,15 +415,9 @@ async fn openai_responses_wire_body_never_adds_encrypted_reasoning_even_when_sta
 #[tokio::test]
 async fn openai_responses_wire_body_leaves_include_to_the_server_default_store() {
     let request = core_request("openai-visible reasoning");
-    let terminal = WireCapturingClient::default();
-    let bodies = terminal.bodies.clone();
-    let transport = crate::clients::inference_http::ResponsesNormalizingHttpClient::new(terminal);
-    let body = terminal_body(
-        crate::llm::rig_compat::http::Lifted::new(transport, Default::default()),
-        bodies,
-        request,
-    )
-    .await;
+    let terminal = RecordingTransport::default();
+    let model = responses_model(terminal.clone(), ResponsesDialect::OpenAi, None);
+    let body = sent_body(&model, &terminal, &request).await;
 
     assert!(body.get("store").is_none());
     assert!(!requests_encrypted_reasoning(&body), "{body}");
@@ -602,54 +442,27 @@ async fn service_tier_transport_follows_the_lean_model() {
         let tier: Option<crate::resolved::ServiceTier> =
             serde_json::from_value(serde_json::to_value(&case.input.requested).unwrap()).unwrap();
         let family = BackendProviderKind::parse_optional(Some(&case.input.family)).unwrap();
-        let terminal = WireCapturingClient::default();
-        let bodies = terminal.bodies.clone();
+        let terminal = RecordingTransport::default();
         let request = core_request("service tier selection");
         let counter = ProviderInputCounter::new(family, OpenAiWireApi::Responses, "test-model")
             .with_service_tier(tier);
         let expected = counter.project_body(&request).unwrap();
-        match family {
+        let actual = match family {
             BackendProviderKind::ChatGptCodex => {
                 let transport = crate::clients::chatgpt_codex::ChatGptCodexHttpClient::with_inner(
                     Arc::new(StaticBearer::new("test-oauth-token")),
-                    terminal,
+                    terminal.clone(),
                 )
-                .with_policy(crate::clients::chatgpt_codex::ChatGptCodexPolicy {
-                    service_tier: tier,
-                });
-                let client = crate::llm::rig_compat::providers::build_openai_responses_client(
-                    "managed-test-key",
-                    "http://provider.invalid",
-                    transport,
-                    Default::default(),
-                )
-                .unwrap();
-                if let Ok(mut response) =
-                    client.completion_model("test-model").stream(request).await
-                {
-                    let _ = response.next().await;
-                }
+                .with_policy(crate::clients::chatgpt_codex::ChatGptCodexPolicy);
+                let model = responses_model(transport, ResponsesDialect::ChatGptCodex, tier);
+                sent_body(&model, &terminal, &request).await
             }
             BackendProviderKind::OpenAiCompatible => {
-                let transport =
-                    crate::clients::inference_http::ResponsesNormalizingHttpClient::new(terminal)
-                        .with_service_tier(tier);
-                let client = crate::llm::rig_compat::providers::build_openai_responses_client(
-                    "test-key",
-                    "http://provider.invalid",
-                    transport,
-                    Default::default(),
-                )
-                .unwrap();
-                if let Ok(mut response) =
-                    client.completion_model("test-model").stream(request).await
-                {
-                    let _ = response.next().await;
-                }
+                let model = responses_model(terminal.clone(), ResponsesDialect::OpenAi, tier);
+                sent_body(&model, &terminal, &request).await
             }
             other => panic!("no Responses transport carries a service tier for {other:?}"),
-        }
-        let actual = bodies.lock().unwrap().pop().expect("terminal wire body");
+        };
         assert_eq!(actual, expected, "{:?}", case.input);
         case.check(
             gents_lean_vocab::families::contracts_service_tier_transport::ServiceTierWire {

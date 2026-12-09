@@ -345,7 +345,23 @@ impl Household {
         }
     }
 
-    pub async fn reopen_for_replication(mut self) -> anyhow::Result<Self> {
+    pub async fn reopen_for_replication(self) -> anyhow::Result<Self> {
+        self.reopen_as_receiver(None).await
+    }
+
+    /// Reopen as a receiver whose node is a backup that owes requests for as
+    /// long as `owing` holds.
+    pub async fn reopen_for_replication_owing(
+        self,
+        owing: Arc<std::sync::atomic::AtomicBool>,
+    ) -> anyhow::Result<Self> {
+        self.reopen_as_receiver(Some(owing)).await
+    }
+
+    async fn reopen_as_receiver(
+        mut self,
+        owing: Option<Arc<std::sync::atomic::AtomicBool>>,
+    ) -> anyhow::Result<Self> {
         self.node.shutdown().await?;
         drop(self.node);
         (self.node, self.url) = super::serve_with(
@@ -353,6 +369,7 @@ impl Household {
             self.provider,
             Some(gents_store::config_client::OwnerStagedRoute::new()),
             Some(&self.user_did),
+            owing,
         )
         .await?;
         Ok(self)

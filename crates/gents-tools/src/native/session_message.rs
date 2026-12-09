@@ -150,7 +150,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 "message": "Text message to send (provide exactly one of message/prompt or task).",
                 "prompt": "Alias for message when message is omitted.",
                 "task": "{ task_id: string, input?: object } — configured Task to render.",
-                "delivery": "queue (default) | steer (next tool boundary) | interrupt (interrupt active turn before delivery when authorized)."
+                "delivery": "queue (default) | steer (next tool boundary) | interrupt (interrupt active turn before delivery when authorized; use only for urgent work, otherwise queue)."
             }
         }),
         Some("sessions") => json!({

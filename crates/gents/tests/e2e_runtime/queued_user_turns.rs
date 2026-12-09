@@ -160,7 +160,7 @@ async fn replay_queued_turn_rediscovery_case(
         .join(",");
     let observed = reconnected.execute(&format!(r#"{{
         AgentRequest(filter: {{_docID: {{_in: [{ids}]}}}}) {{_docID request_id lifecycle_state superseded_by_request_doc_id}}
-        AgentMessage(filter: {{request_doc_id: {{_in: [{ids}]}}, role: {{_eq: "user"}}}}, order: {{sequence: ASC}}) {{request_doc_id sequence}}
+        AgentMessage(filter: {{request_doc_id: {{_in: [{ids}]}}, role: {{_eq: "user"}}}}, order: {{sequence: ASC}}) {{request_doc_id sequence message_key}}
     }}"#)).await.unwrap();
     let rows = observed["data"]["AgentRequest"].as_array().unwrap();
     assert_eq!(rows.len(), documents.len());
@@ -190,6 +190,11 @@ async fn replay_queued_turn_rediscovery_case(
     let authored = observed["data"]["AgentMessage"].as_array().unwrap();
     let claims = authored
         .iter()
+        .filter(|message| {
+            !gents_protocol::output::rows::is_runtime_context_key(
+                message["message_key"].as_str().unwrap(),
+            )
+        })
         .map(|message| {
             let doc = message["request_doc_id"].as_str().unwrap();
             let head = documents
@@ -385,6 +390,11 @@ async fn replay_steers_behind_busy_turn_case(
         .as_array()
         .unwrap()
         .iter()
+        .filter(|row| {
+            !gents_protocol::output::rows::is_runtime_context_key(
+                row["message_key"].as_str().unwrap(),
+            )
+        })
         .map(|row| {
             let key = row["message_key"]
                 .as_str()

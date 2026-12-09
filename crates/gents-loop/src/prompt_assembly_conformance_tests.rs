@@ -427,13 +427,9 @@ fn generated_replay_prefix_cases_bind_acceptance_checks() {
     });
 }
 
-fn claude_request(history: &[Message]) -> rig::completion::CompletionRequest {
-    rig::completion::CompletionRequest {
-        model: None,
-        preamble: None,
-        chat_history: rig::OneOrMany::many(crate::rig_compat::to_rig_messages(history))
-            .expect("at least one history row"),
-        documents: Vec::new(),
+fn claude_request(history: &[Message]) -> crate::provider::completion::CompletionRequest {
+    crate::provider::completion::CompletionRequest {
+        chat_history: history.to_vec(),
         tools: Vec::new(),
         temperature: None,
         max_tokens: Some(128),

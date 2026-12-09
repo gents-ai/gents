@@ -1,7 +1,7 @@
 use anyhow::Result;
 
 use super::{AgentDaemon, RequestInterruptionSource};
-use gents_inference::llm::rig_compat::ProviderModel;
+use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::{
     record_current_failure_class, record_current_request_outcome,
 };

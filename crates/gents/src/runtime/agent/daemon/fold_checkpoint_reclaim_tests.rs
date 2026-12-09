@@ -85,6 +85,10 @@ async fn authored_user_entries(
     )).await.unwrap();
     let mut entries = Vec::new();
     for row in response["data"]["AgentMessage"].as_array().unwrap() {
+        let key = row["message_key"].as_str().unwrap();
+        if gents_protocol::output::rows::is_runtime_context_key(key) {
+            continue;
+        }
         let (_, message) = gents_session::session::load_canonical_message(
             access,
             row["_docID"].as_str().unwrap(),
@@ -93,7 +97,7 @@ async fn authored_user_entries(
         )
         .await
         .unwrap();
-        entries.push((row["message_key"].as_str().unwrap().to_owned(), message));
+        entries.push((key.to_owned(), message));
     }
     entries
 }

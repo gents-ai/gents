@@ -1,0 +1,123 @@
+use super::http;
+use crate::error::{
+    classify_loop_failure, ClassifiedFailure, CompletionFailure, LoopFailureCause, LoopStreamError,
+    LoopVerdict,
+};
+
+/// Why one provider call failed.
+#[derive(Debug, thiserror::Error)]
+pub enum CompletionError {
+    #[error("HttpError: {0}")]
+    HttpError(#[from] http::Error),
+    #[error("JsonError: {0}")]
+    JsonError(#[from] serde_json::Error),
+    /// The request could not be built for the provider.
+    #[error("RequestError: {0}")]
+    RequestError(#[from] Box<dyn std::error::Error + Send + Sync + 'static>),
+    /// The provider's response could not be read.
+    #[error("ResponseError: {0}")]
+    ResponseError(String),
+    /// The provider refused or failed the call.
+    #[error("ProviderError: {0}")]
+    ProviderError(String),
+}
+
+/// Why the loop stopped prompting.
+#[derive(Debug, thiserror::Error)]
+pub enum PromptError {
+    #[error("MaxTurnError: (reached max turn limit: {max_turns})")]
+    MaxTurnsError { max_turns: usize },
+    #[error("PromptCancelled: {reason}")]
+    PromptCancelled { reason: String },
+}
+
+/// Why a loop over provider calls failed.
+#[derive(Debug, thiserror::Error)]
+pub enum StreamingError {
+    #[error("CompletionError: {0}")]
+    Completion(#[from] CompletionError),
+    #[error("PromptError: {0}")]
+    Prompt(#[from] Box<PromptError>),
+}
+
+pub fn loop_failure_cause(error: &StreamingError) -> LoopFailureCause {
+    match error {
+        StreamingError::Completion(completion) => LoopFailureCause::Completion {
+            failure: match completion {
+                CompletionError::HttpError(error) => CompletionFailure::Http {
+                    status: error.status().map(|status| status.as_u16()),
+                },
+                CompletionError::ProviderError(message) => {
+                    CompletionFailure::Provider(message.clone())
+                }
+                CompletionError::JsonError(_) | CompletionError::RequestError(_) => {
+                    CompletionFailure::Request
+                }
+                CompletionError::ResponseError(_) => CompletionFailure::Response,
+            },
+            reason: completion.to_string(),
+        },
+        StreamingError::Prompt(prompt) => match **prompt {
+            PromptError::MaxTurnsError { .. } => LoopFailureCause::MaxTurns,
+            PromptError::PromptCancelled { .. } => LoopFailureCause::Prompt,
+        },
+    }
+}
+
+pub fn loop_stream_error(error: StreamingError) -> LoopStreamError {
+    LoopStreamError::new(loop_failure_cause(&error), error)
+}
+
+pub fn classify_completion_error(error: &StreamingError) -> ClassifiedFailure {
+    classify_loop_failure(&loop_failure_cause(error), &error.to_string())
+}
+
+impl From<StreamingError> for LoopStreamError {
+    fn from(error: StreamingError) -> Self {
+        loop_stream_error(error)
+    }
+}
+
+/// The owned loop's verdict, rendered as the provider error text it has always
+/// carried so its display and diagnostics are unchanged.
+pub fn loop_verdict_error(verdict: LoopVerdict, message: String) -> LoopStreamError {
+    let completion = CompletionError::ProviderError(message.clone());
+    LoopStreamError::new(
+        LoopFailureCause::Completion {
+            failure: CompletionFailure::Loop { verdict, message },
+            reason: completion.to_string(),
+        },
+        StreamingError::Completion(completion),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_turns_classification_uses_typed_variant_only() {
+        let max_turns =
+            StreamingError::Prompt(Box::new(PromptError::MaxTurnsError { max_turns: 1_000 }));
+        assert_eq!(loop_failure_cause(&max_turns), LoopFailureCause::MaxTurns);
+        for text in [
+            "boom",
+            "upstream mentioned MaxTurnError: (reached max turn limit: 1000)",
+        ] {
+            let error = StreamingError::Completion(CompletionError::ProviderError(text.into()));
+            assert_ne!(loop_failure_cause(&error), LoopFailureCause::MaxTurns);
+        }
+    }
+
+    #[test]
+    fn loop_stream_error_keeps_the_provider_rendering_and_chain() {
+        let error = || StreamingError::Completion(CompletionError::ProviderError("boom".into()));
+        let expected = gents_protocol::error_chain::ErrorChain(&error()).to_string();
+        let native = loop_stream_error(error());
+        assert_eq!(native.to_string(), "CompletionError: ProviderError: boom");
+        assert_eq!(
+            gents_protocol::error_chain::ErrorChain(&native).to_string(),
+            expected
+        );
+    }
+}

@@ -1,8 +1,8 @@
 use std::future::Future;
 use std::time::Duration;
 
-use rig::agent::StreamingError;
-use rig::completion::CompletionError;
+use crate::provider::error::CompletionError;
+use crate::provider::error::StreamingError;
 
 use crate::error::{ClassifiedFailure, InferenceError, ProviderReport};
 use crate::provider_activity::{ActivityPhase, ProviderActivity};
@@ -35,9 +35,9 @@ pub(super) enum ProviderAttemptFailure {
 impl ProviderAttemptFailure {
     pub(super) fn classify(self) -> ClassifiedFailure {
         match self {
-            Self::Completion(error) => {
-                crate::rig_compat::classify_completion_error(&StreamingError::Completion(error))
-            }
+            Self::Completion(error) => crate::provider::error::classify_completion_error(
+                &StreamingError::Completion(error),
+            ),
             Self::Stalled(stall) => ClassifiedFailure {
                 error: InferenceError::Timeout {
                     timeout: stall.idle,

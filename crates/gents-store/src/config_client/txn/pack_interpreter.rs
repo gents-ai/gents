@@ -64,7 +64,7 @@ impl ConfigApplyTxn<'_> {
             let history = match &mutation {
                 PackMutation::Create { .. } => None,
                 PackMutation::Update { doc_id, .. } | PackMutation::Delete { doc_id, .. } => {
-                    let request = defra_http::client_signed_update::history_request(doc_id);
+                    let request = db::stream::signing::update::history_request(doc_id);
                     Some(
                         self.execute_with_variables(
                             &request.query,

@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use acp::{NodePermission, Subject, ZanzibarStore};
+use db::{Error, Result};
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use storage::corekv::{Error, Result};
 use storage::namespace::Namespace;
 
 use super::tool_projection_index::{
@@ -110,7 +110,9 @@ fn change_object_and_subject(change: &SourceChange<'_>) -> Result<(String, &'sta
             super::plugin_delete_source::object(change.subject),
             relation,
         ),
-        "actor" => Subject::Entity(identity::Did::new(change.subject).map_err(external)?),
+        "actor" => Subject::Entity(
+            identity::Did::new(change.subject).map_err(|error| Error::Other(error.to_string()))?,
+        ),
         _ => return Err(Error::Other("invalid permission source subject".into())),
     };
     Ok((object, relation, subject))
@@ -164,7 +166,7 @@ impl<'a> SubjectCache<'a> {
                     relation,
                 )
                 .await
-                .map_err(external)?
+                .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?
                 .into_iter()
                 .collect::<RapidHashSet<_>>();
             self.subjects.insert(key.clone(), fetched);
@@ -265,7 +267,7 @@ impl<'a> PointSubjectCache<'a> {
                 subject,
             )
             .await
-            .map_err(external)?;
+            .map_err(|error| Error::DocumentAcp(acp::Error::Scope(error)))?;
         self.known.insert(key, present);
         Ok(present)
     }
@@ -1557,18 +1559,13 @@ async fn load_document(
     name: &str,
     doc_id: &str,
 ) -> Result<Option<(String, serde_json::Value)>> {
-    let Some(collection) = db::collection::loader::load_collection_from_systemstore(system, name)
-        .await
-        .map_err(external)?
+    let Some(collection) =
+        db::collection::loader::load_collection_from_systemstore(system, name).await?
     else {
         return Ok(None);
     };
-    let id = document::DocID::from_string(doc_id).map_err(external)?;
-    let Some(doc) = collection
-        .get_by_doc_id(view, system, &id)
-        .await
-        .map_err(external)?
-    else {
+    let id = document::DocID::from_string(doc_id)?;
+    let Some(doc) = collection.get_by_doc_id(view, system, &id).await? else {
         return Ok(None);
     };
     row(doc).map(Some)
@@ -1576,16 +1573,14 @@ async fn load_document(
 
 async fn documents(view: &db::DocumentMutationView, name: &str) -> Result<Vec<document::Document>> {
     let system = view.sibling(Namespace::Systemstore);
-    let Some(collection) = db::collection::loader::load_collection_from_systemstore(&system, name)
-        .await
-        .map_err(external)?
+    let Some(collection) =
+        db::collection::loader::load_collection_from_systemstore(&system, name).await?
     else {
         return Ok(Vec::new());
     };
     collection
         .get_all_with_datastore_validated(view, &system)
         .await
-        .map_err(external)
 }
 
 fn row(doc: document::Document) -> Result<(String, serde_json::Value)> {
@@ -1593,7 +1588,7 @@ fn row(doc: document::Document) -> Result<(String, serde_json::Value)> {
         .id()
         .ok_or_else(|| Error::Other("configuration document has no ID".into()))?
         .to_string();
-    let mut value = serde_json::to_value(doc.to_map().map_err(external)?).map_err(external)?;
+    let mut value = serde_json::to_value(doc.to_map()?).map_err(document::Error::JsonParse)?;
     if let Some(object) = value.as_object_mut() {
         object.remove("_docID");
         object.remove("updated_at");
@@ -1630,10 +1625,6 @@ fn decode_source(object_id: &str) -> Option<String> {
         bytes.push(((high << 4) | low) as u8);
     }
     String::from_utf8(bytes).ok()
-}
-
-fn external(error: impl std::fmt::Display) -> Error {
-    Error::Other(error.to_string())
 }
 
 fn source_prefix(node: &str) -> String {

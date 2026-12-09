@@ -1,11 +1,19 @@
 use gents_protocol::message::{Message, UserContent};
 use gents_protocol::request_input::RequestInput;
 
-fn chat_attachments_supported(input: &RequestInput) -> bool {
-    input
-        .attachments
-        .iter()
-        .all(|a| crate::provider_input::chat_completions_attachment_supported(&a.media_type))
+fn chat_attachments_supported(name: &str, authored: &Message) -> bool {
+    let request =
+        crate::provider::completion::CompletionRequest::from_messages(vec![authored.clone()]);
+    match crate::openai_chat_wire::request_body(
+        "model",
+        &request,
+        None,
+        crate::openai_chat_wire::ChatDestination::Compatible,
+    ) {
+        Ok(_) => true,
+        Err(crate::provider::wire::WireError::ChatCompletionsPdf) => false,
+        Err(error) => panic!("{name}: Chat Completions refused: {error}"),
+    }
 }
 
 fn attachment_part(name: &str, part: UserContent) -> serde_json::Value {
@@ -29,6 +37,7 @@ fn accepted_inputs_cross_the_provider_boundary_as_the_model_formats_them() {
     gents_lean_vocab::families::request_input_contracts_provider::replay(|case| {
         let input: RequestInput = gents_lean_vocab::production_request_input(&case.input);
         let native = input.authored_message(&case.authored_text).unwrap();
+        let chat_attachments_supported = chat_attachments_supported(&case.name, &native);
         let Message::User { content } =
             crate::provider_input::captured_context_for_provider(native)
                 .unwrap_or_else(|error| panic!("{}: provider refused: {error}", case.name))
@@ -46,7 +55,7 @@ fn accepted_inputs_cross_the_provider_boundary_as_the_model_formats_them() {
             })
             .collect();
         gents_lean_vocab::families::request_input_contracts_provider::ProviderParts {
-            chat_attachments_supported: chat_attachments_supported(&input),
+            chat_attachments_supported,
             provider_parts,
             attachment_parts: gents_lean_vocab::family::Json(serde_json::Value::Array(
                 parts
@@ -63,8 +72,55 @@ fn refused_inputs_do_not_cross_the_provider_boundary() {
         let input: RequestInput = gents_lean_vocab::production_request_input(&case.input);
         let native = input.authored_message(&case.authored_text).unwrap();
         gents_lean_vocab::families::request_input_contracts_provider_refusal::ProviderRefused {
-            chat_attachments_supported: chat_attachments_supported(&input),
+            chat_attachments_supported: chat_attachments_supported(&case.name, &native),
             provider_accepted: crate::provider_input::captured_context_for_provider(native).is_ok(),
         }
+    });
+}
+
+#[test]
+fn chat_reasoning_wire_field_follows_the_lean_model() {
+    use crate::openai_wire::OpenAiWireApi;
+    use crate::provider_input::{BackendProviderKind, ProviderInputCounter};
+    use gents_protocol::message::{AssistantContent, Reasoning, ToolCall, ToolFunction};
+    let request = crate::provider::completion::CompletionRequest::from_messages(vec![
+        Message::user("Check the session."),
+        Message::Assistant {
+            id: None,
+            request_id: None,
+            content: vec![
+                AssistantContent::Reasoning(Reasoning::new("tool reasoning")),
+                AssistantContent::ToolCall(ToolCall::new(
+                    "call".into(),
+                    ToolFunction::new("sessions".into(), serde_json::json!({"argv": ["list"]})),
+                )),
+            ],
+        },
+    ]);
+    gents_lean_vocab::families::prompt_assembly_plaintext_replay_field_name::replay(|input| {
+        let provider = BackendProviderKind::parse_optional(Some(&input.provider)).unwrap();
+        let api = OpenAiWireApi::parse_optional(Some(&input.api))
+            .unwrap()
+            .unwrap();
+        let field = ProviderInputCounter::new(provider, api, "test-model")
+            .with_plaintext_reasoning_replay(true)
+            .chat_reasoning_field()?;
+        let body = crate::openai_chat_wire::request_body(
+            "test-model",
+            &request,
+            Some(field),
+            crate::openai_chat_wire::ChatDestination::Compatible,
+        )
+        .unwrap();
+        let assistant = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["role"] == "assistant")
+            .unwrap();
+        ["reasoning", "reasoning_content"]
+            .into_iter()
+            .find(|field| assistant[*field] == "tool reasoning")
+            .map(str::to_owned)
     });
 }

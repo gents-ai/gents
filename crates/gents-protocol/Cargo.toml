@@ -47,14 +47,11 @@ thiserror = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["time"] }
 tracing = { workspace = true }
 
-# rig-core is dev-only: the golden byte-compat tests in src/message.rs compare
-# native serialization against live rig until Layer A removes rig entirely.
 [dev-dependencies]
 axum = "0.8"
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 query.workspace = true
-rig-core.workspace = true
 serde_json = { workspace = true }
 semver = { version = "1", features = ["serde"] }
 tokio = { workspace = true, features = ["net", "rt", "macros"] }

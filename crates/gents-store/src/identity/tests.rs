@@ -59,7 +59,7 @@ async fn key_identity_signs_embedded_node_commits() {
     let doc_id = response
         .data
         .as_ref()
-        .and_then(|data| data.get("add_SignedFact"))
+        .and_then(|data| data.get("create_SignedFact"))
         .and_then(serde_json::Value::as_array)
         .and_then(|rows| rows.first())
         .and_then(|row| row.get("_docID"))
@@ -143,10 +143,12 @@ impl RemoteSigner for TestRemoteSigner {
         &self,
         data: &[u8],
         _authorization: Option<&SigningAuthorization>,
-    ) -> std::result::Result<Vec<u8>, String> {
+    ) -> defra_core::Result<Vec<u8>> {
         let private_key = crypto::Secp256r1PrivateKey::from_bytes(&self.private_key_bytes)
-            .map_err(|error| error.to_string())?;
-        private_key.sign(data).map_err(|error| error.to_string())
+            .map_err(|error| defra_core::signing::SignFailure::refused(error.to_string()))?;
+        private_key
+            .sign(data)
+            .map_err(|error| defra_core::signing::SignFailure::refused(error.to_string()).into())
     }
 }
 

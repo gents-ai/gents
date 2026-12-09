@@ -2,8 +2,7 @@ use super::dispatch::TurnContextDecision;
 use super::*;
 use gents_protocol::error_chain::ErrorChain;
 
-pub(in crate::loop_stream) struct TurnInputs<'a, M> {
-    pub(in crate::loop_stream) model: &'a M,
+pub(in crate::loop_stream) struct TurnInputs<'a> {
     pub(in crate::loop_stream) tools: &'a [Box<dyn ToolDyn>],
     pub(in crate::loop_stream) config: &'a LoopConfig,
     pub(in crate::loop_stream) turn_index: usize,
@@ -28,21 +27,12 @@ struct ReductionPlan {
     pre_compaction_tokens: usize,
 }
 
-pub(in crate::loop_stream) async fn build_budgeted_request<M>(
-    turn: &TurnInputs<'_, M>,
+pub(in crate::loop_stream) async fn build_budgeted_request(
+    turn: &TurnInputs<'_>,
     state: &mut TurnState<'_>,
-) -> Result<(CompletionRequest, TurnContextDecision), crate::error::LoopStreamError>
-where
-    M: CompletionModel,
-{
-    let TurnInputs {
-        model,
-        tools,
-        config,
-        ..
-    } = *turn;
+) -> Result<(CompletionRequest, TurnContextDecision), crate::error::LoopStreamError> {
+    let TurnInputs { tools, config, .. } = *turn;
     let request = assemble_provider_request(
-        model,
         state.history,
         state.new_messages,
         tools,
@@ -98,16 +88,12 @@ where
 /// (`overflow.limit`, else the configured window) less the output reserve, in
 /// this estimator's units at that ratio, so the reduced request is measured
 /// against what the provider will count.
-pub(in crate::loop_stream) async fn rebuild_after_provider_overflow<M>(
-    turn: &TurnInputs<'_, M>,
+pub(in crate::loop_stream) async fn rebuild_after_provider_overflow(
+    turn: &TurnInputs<'_>,
     state: &mut TurnState<'_>,
     rejected: RejectedProviderInput,
-) -> Result<(CompletionRequest, TurnContextDecision), crate::error::LoopStreamError>
-where
-    M: CompletionModel,
-{
+) -> Result<(CompletionRequest, TurnContextDecision), crate::error::LoopStreamError> {
     let TurnInputs {
-        model,
         tools,
         config,
         turn_index,
@@ -142,7 +128,6 @@ where
     );
     let estimator_budget = config.context_calibration.estimator_budget(provider_budget);
     let request = assemble_provider_request(
-        model,
         state.history,
         state.new_messages,
         tools,
@@ -188,16 +173,12 @@ where
 /// The transcript, replay keys and anchor change only when the rebuilt
 /// request fits: a reduction that fails, or cannot fit, leaves the session as
 /// it was.
-async fn reduce_and_rebuild<M>(
-    turn: &TurnInputs<'_, M>,
+async fn reduce_and_rebuild(
+    turn: &TurnInputs<'_>,
     state: &mut TurnState<'_>,
     plan: ReductionPlan,
-) -> Result<(CompletionRequest, TurnContextDecision), crate::error::LoopStreamError>
-where
-    M: CompletionModel,
-{
+) -> Result<(CompletionRequest, TurnContextDecision), crate::error::LoopStreamError> {
     let TurnInputs {
-        model,
         tools,
         config,
         turn_index,
@@ -268,7 +249,6 @@ where
     let mut rebuilt_history = compacted;
     let mut rebuilt_new_messages = vec![compacted_prompt];
     let rebuilt = assemble_provider_request(
-        model,
         &mut rebuilt_history,
         &mut rebuilt_new_messages,
         tools,
@@ -360,7 +340,7 @@ fn turn_compaction_failure(
             .into()
         },
         |reason| {
-            crate::rig_compat::loop_verdict_error(
+            crate::provider::error::loop_verdict_error(
                 crate::error::LoopVerdict::AggregateTokenBudgetExhausted,
                 reason,
             )

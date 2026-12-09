@@ -142,13 +142,8 @@ async fn seeded_lookup_resolves_only_uncovered_tags_once_and_filters_subsets() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
-/// A provider for assembly tests, which never dispatch: any call panics.
-fn assembly_only() -> crate::test_support::scripted_provider::ScriptedProvider {
-    crate::test_support::scripted_provider::ScriptedProvider::new([])
-}
-
 fn replay_assembly_config() -> LoopConfig {
-    let mut config = crate::end_to_end_test::test_loop_config();
+    let mut config = crate::test_support::owned_loop::test_loop_config();
     config.provider_input_counter = Arc::new(crate::provider_input::ProviderInputCounter::new(
         crate::backend_provider::BackendProviderKind::ClaudeCliSubscription,
         crate::openai_wire::OpenAiWireApi::ChatCompletions,
@@ -177,13 +172,34 @@ fn assistant_with(request_id: Option<&str>, call: Option<(&str, &str)>) -> Messa
     }
 }
 
+fn request_ids_and_raw_tool_text(
+    request: &crate::provider::completion::CompletionRequest,
+) -> (Vec<&str>, Vec<(&str, &str)>) {
+    let mut request_ids = Vec::new();
+    let mut raw = Vec::new();
+    for message in &request.chat_history {
+        let Message::Assistant {
+            request_id,
+            content,
+            ..
+        } = message
+        else {
+            continue;
+        };
+        request_ids.extend(request_id.as_deref());
+        raw.extend(content.iter().filter_map(|block| match block {
+            AssistantContent::ToolCall(call) => {
+                Some((call.id.as_str(), call.raw_arguments.as_deref()?))
+            }
+            _ => None,
+        }));
+    }
+    (request_ids, raw)
+}
+
 #[tokio::test]
-async fn claude_requests_carry_the_previous_request_id_and_raw_tool_text() {
-    use crate::claude_messages_body::{
-        CLAUDE_REQUEST_PARAM, PREVIOUS_REQUEST_ID_PARAM, RAW_TOOL_ARGUMENTS_BY_CALL_PARAM,
-    };
-    let mut config = replay_assembly_config();
-    config.additional_params = Some(serde_json::json!({ CLAUDE_REQUEST_PARAM: {} }));
+async fn assembled_history_keeps_the_request_ids_and_raw_tool_text() {
+    let config = replay_assembly_config();
     let history = vec![
         Message::user("one"),
         assistant_with(Some("req_1"), Some(("c1", "{ }"))),
@@ -196,65 +212,28 @@ async fn claude_requests_carry_the_previous_request_id_and_raw_tool_text() {
         assistant_with(Some("req_2"), None),
         Message::user("two"),
     ];
-    let params =
-        |request: &rig::completion::CompletionRequest| request.additional_params.clone().unwrap();
-    let request = super::build_request(
-        &assembly_only(),
-        Message::user("three"),
-        &history,
-        &[],
-        &[],
-        &config,
-    )
-    .await
-    .unwrap();
-    let sent = params(&request);
-    assert_eq!(sent[PREVIOUS_REQUEST_ID_PARAM], "req_2");
+    let request = super::build_request(Message::user("three"), &history, &[], &[], &config)
+        .await
+        .unwrap();
     assert_eq!(
-        sent[RAW_TOOL_ARGUMENTS_BY_CALL_PARAM],
-        serde_json::json!({"c1": "{ }"})
+        request_ids_and_raw_tool_text(&request),
+        (vec!["req_1", "req_2"], vec![("c1", "{ }")])
     );
 
     // A prior in-loop assistant row is the latest in the history being sent.
     let prior = vec![assistant_with(Some("req_3"), None)];
-    let request = super::build_request(
-        &assembly_only(),
-        Message::user("three"),
-        &history,
-        &prior,
-        &[],
-        &config,
-    )
-    .await
-    .unwrap();
-    assert_eq!(params(&request)[PREVIOUS_REQUEST_ID_PARAM], "req_3");
+    let request = super::build_request(Message::user("three"), &history, &prior, &[], &config)
+        .await
+        .unwrap();
+    assert_eq!(
+        request_ids_and_raw_tool_text(&request).0,
+        ["req_1", "req_2", "req_3"]
+    );
 
-    // A compacted history keeps no assistant row: neither key is sent.
-    let request = super::build_request(
-        &assembly_only(),
-        Message::user("three"),
-        &[Message::user("summary")],
-        &[],
-        &[],
-        &config,
-    )
-    .await
-    .unwrap();
-    let sent = params(&request);
-    assert!(sent.get(PREVIOUS_REQUEST_ID_PARAM).is_none());
-    assert!(sent.get(RAW_TOOL_ARGUMENTS_BY_CALL_PARAM).is_none());
-
-    // The rebuilt request after compaction replaces stale values in place.
-    let mut rebuilt = super::build_request(
-        &assembly_only(),
-        Message::user("three"),
-        &history,
-        &[],
-        &[],
-        &config,
-    )
-    .await
-    .unwrap();
+    // The rebuilt request after compaction carries only what the new history holds.
+    let mut rebuilt = super::build_request(Message::user("three"), &history, &[], &[], &config)
+        .await
+        .unwrap();
     super::replace_core_chat_history(
         &mut rebuilt,
         &config,
@@ -262,33 +241,12 @@ async fn claude_requests_carry_the_previous_request_id_and_raw_tool_text() {
         &[TaggedMessage::unassociated(Message::user("three"))],
     )
     .unwrap();
-    assert!(params(&rebuilt).get(PREVIOUS_REQUEST_ID_PARAM).is_none());
+    assert_eq!(
+        request_ids_and_raw_tool_text(&rebuilt),
+        (Vec::new(), Vec::new())
+    );
 }
 
-#[tokio::test]
-async fn other_providers_never_receive_the_reserved_parameters() {
-    let mut config = replay_assembly_config();
-    let history = vec![
-        Message::user("one"),
-        assistant_with(Some("req_1"), Some(("c1", "{ }"))),
-    ];
-    for params in [None, Some(serde_json::json!({"prompt_cache_key": "k"}))] {
-        config.additional_params = params.clone();
-        let request = super::build_request(
-            &assembly_only(),
-            Message::user("two"),
-            &history,
-            &[],
-            &[],
-            &config,
-        )
-        .await
-        .unwrap();
-        assert_eq!(request.additional_params, params);
-    }
-}
-
-#[cfg(feature = "native")]
 #[tokio::test]
 async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
     use crate::backend_provider::BackendProviderKind;
@@ -316,29 +274,23 @@ async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
             let mut config = replay_assembly_config();
             config.provider_input_counter = Arc::new(counter(provider));
             config.preamble = Some("System instructions".into());
-            let mut request =
-                super::build_request(&assembly_only(), prompt.clone(), history, &[], &[], &config)
-                    .await
-                    .unwrap();
-            let dispatch_body = |request: &rig::completion::CompletionRequest| {
-                let dto = rig::providers::openai::responses_api::CompletionRequest::try_from((
-                    "test-model".into(),
-                    request.clone(),
-                ))
+            let mut request = super::build_request(prompt.clone(), history, &[], &[], &config)
+                .await
                 .unwrap();
-                let mut body = serde_json::to_value(dto).unwrap();
-                match provider {
-                    BackendProviderKind::OpenAiCompatible => {
-                        crate::responses_normalize::normalize_responses_assistant_items(&mut body)
+            let dispatch_body = |request: &crate::provider::completion::CompletionRequest| {
+                use crate::openai_responses_wire::{request_body, ResponsesDialect};
+                let dialect = match provider {
+                    BackendProviderKind::OpenAiCompatible => ResponsesDialect::OpenAi,
+                    BackendProviderKind::ChatGptCodex => ResponsesDialect::ChatGptCodex,
+                    _ => ResponsesDialect::Xai,
+                };
+                let mut body = request_body("test-model", request, dialect).unwrap();
+                if provider == BackendProviderKind::ChatGptCodex {
+                    if let Some(patched) = crate::provider_patches::patch_instructions_body(
+                        &serde_json::to_vec(&body).unwrap(),
+                    ) {
+                        body = serde_json::from_slice(&patched).unwrap();
                     }
-                    BackendProviderKind::ChatGptCodex => {
-                        if let Some(patched) = crate::provider_patches::patch_instructions_body(
-                            &serde_json::to_vec(&body).unwrap(),
-                        ) {
-                            body = serde_json::from_slice(&patched).unwrap();
-                        }
-                    }
-                    _ => {}
                 }
                 body
             };
@@ -386,12 +338,11 @@ async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
 }
 
 async fn producing_capture(
-    model: &crate::test_support::scripted_provider::ScriptedProvider,
     config: &LoopConfig,
     content: &[AssistantContent],
 ) -> ResolvedReplayEvidence {
     use crate::claude_messages_body::ReplayWire;
-    let producing = super::build_request(model, Message::user("prompt"), &[], &[], &[], config)
+    let producing = super::build_request(Message::user("prompt"), &[], &[], &[], config)
         .await
         .expect("producing request builds");
     let body = config
@@ -448,7 +399,7 @@ async fn a_seeded_dispatch_assembles_the_same_request_as_a_fresh_resolution() {
         family: "claude".into(),
         endpoint: "https://provider.test".into(),
     };
-    let evidence = producing_capture(&assembly_only(), &config, &replay_assembly_content()).await;
+    let evidence = producing_capture(&config, &replay_assembly_content()).await;
     let rows = vec![ReplayEvidenceRow {
         tag: tag.clone(),
         evidence,
@@ -479,28 +430,16 @@ async fn a_seeded_dispatch_assembles_the_same_request_as_a_fresh_resolution() {
 
     let mut fresh_history = replay_assembly_history(&tag);
     let mut fresh_new = vec![TaggedMessage::unassociated(Message::user("next"))];
-    let fresh_request = assemble_provider_request(
-        &assembly_only(),
-        &mut fresh_history,
-        &mut fresh_new,
-        &[],
-        &config,
-        &fresh,
-    )
-    .await
-    .unwrap();
+    let fresh_request =
+        assemble_provider_request(&mut fresh_history, &mut fresh_new, &[], &config, &fresh)
+            .await
+            .unwrap();
     let mut seeded_history = replay_assembly_history(&tag);
     let mut seeded_new = vec![TaggedMessage::unassociated(Message::user("next"))];
-    let seeded_request = assemble_provider_request(
-        &assembly_only(),
-        &mut seeded_history,
-        &mut seeded_new,
-        &[],
-        &config,
-        &seeded,
-    )
-    .await
-    .unwrap();
+    let seeded_request =
+        assemble_provider_request(&mut seeded_history, &mut seeded_new, &[], &config, &seeded)
+            .await
+            .unwrap();
 
     assert_eq!(
         fresh_calls.load(std::sync::atomic::Ordering::SeqCst),
@@ -542,8 +481,7 @@ async fn reasoning_identity_matches_the_lean_model() {
     {
         let tag = provider_tag(0);
         let config = replay_assembly_config();
-        let mut evidence =
-            producing_capture(&assembly_only(), &config, &replay_assembly_content()).await;
+        let mut evidence = producing_capture(&config, &replay_assembly_content()).await;
         evidence.origin = match case.input.origin.as_str() {
             "accepted_provider" => ReplayOrigin::AcceptedProvider,
             "recovered_provider" => ReplayOrigin::RecoveredProvider,
@@ -583,16 +521,9 @@ async fn reasoning_identity_matches_the_lean_model() {
             history[1].block_indices.clear();
         }
         let mut next = vec![TaggedMessage::unassociated(Message::user("next"))];
-        let request = assemble_provider_request(
-            &assembly_only(),
-            &mut history,
-            &mut next,
-            &[],
-            &config,
-            &replay,
-        )
-        .await
-        .unwrap();
+        let request = assemble_provider_request(&mut history, &mut next, &[], &config, &replay)
+            .await
+            .unwrap();
         let body = config
             .provider_input_counter
             .project_body(&request)
@@ -753,7 +684,6 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
     let mut new_messages = vec![context_row.clone(), prompt_row.clone()];
 
     let request = assemble_provider_request(
-        &assembly_only(),
         &mut history,
         &mut new_messages,
         &[],
@@ -785,8 +715,8 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
     let assistant_messages: Vec<_> = request
         .chat_history
         .iter()
-        .map(crate::rig_compat::from_rig_message)
-        .filter(|msg| matches!(msg, Message::Assistant { .. }))
+        .filter(|&msg| matches!(msg, Message::Assistant { .. }))
+        .cloned()
         .collect();
     assert_eq!(
         assistant_messages.len(),
@@ -794,7 +724,6 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
         "no empty ghost assistant message in chat_history: {assistant_messages:?}"
     );
 
-    #[cfg(feature = "native")]
     {
         let body = config
             .provider_input_counter
@@ -819,7 +748,6 @@ async fn unpaired_tool_call_with_reasoning_leaves_no_ghost_assistant_on_openai_w
     }
 }
 
-#[cfg(feature = "native")]
 #[tokio::test]
 async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
     use crate::backend_provider::BackendProviderKind;
@@ -865,16 +793,9 @@ async fn stripped_reasoning_only_assistant_leaves_no_ghost_on_responses_wire() {
     ];
     let mut new_messages = vec![TaggedMessage::unassociated(Message::user("next"))];
 
-    let request = assemble_provider_request(
-        &assembly_only(),
-        &mut history,
-        &mut new_messages,
-        &[],
-        &config,
-        &replay,
-    )
-    .await
-    .unwrap();
+    let request = assemble_provider_request(&mut history, &mut new_messages, &[], &config, &replay)
+        .await
+        .unwrap();
 
     assert_eq!(
         history,
@@ -943,15 +864,9 @@ async fn repair_and_rebuild_drops_reasoning_only_assistants_and_keeps_prompt() {
     ];
     let mut new_messages = vec![TaggedMessage::unassociated(Message::user("retry"))];
 
-    let request = repair::repair_and_rebuild_request(
-        &assembly_only(),
-        &mut history,
-        &mut new_messages,
-        &[],
-        &config,
-    )
-    .await
-    .unwrap();
+    let request = repair::repair_and_rebuild_request(&mut history, &mut new_messages, &[], &config)
+        .await
+        .unwrap();
 
     assert_eq!(history.len(), 2);
     assert_eq!(
@@ -961,8 +876,8 @@ async fn repair_and_rebuild_drops_reasoning_only_assistants_and_keeps_prompt() {
     let assistant_messages: Vec<_> = request
         .chat_history
         .iter()
-        .map(crate::rig_compat::from_rig_message)
-        .filter(|msg| matches!(msg, Message::Assistant { .. }))
+        .filter(|&msg| matches!(msg, Message::Assistant { .. }))
+        .cloned()
         .collect();
     assert_eq!(assistant_messages.len(), 1);
 
@@ -973,7 +888,6 @@ async fn repair_and_rebuild_drops_reasoning_only_assistants_and_keeps_prompt() {
         content: vec![AssistantContent::Reasoning(Reasoning::new("only"))],
     })];
     let rebuilt = repair::repair_and_rebuild_request(
-        &assembly_only(),
         &mut fallback_history,
         &mut reasoning_only_prompt,
         &[],
@@ -989,7 +903,6 @@ async fn repair_and_rebuild_drops_reasoning_only_assistants_and_keeps_prompt() {
     assert!(rebuilt
         .chat_history
         .iter()
-        .map(crate::rig_compat::from_rig_message)
         .all(|msg| !matches!(msg, Message::Assistant { .. })));
 }
 
@@ -1022,7 +935,6 @@ async fn sized_user_text(config: &LoopConfig, raw: usize, fill: char, prompt: &s
         let mut history = vec![TaggedMessage::unassociated(Message::user(text))];
         let mut new_messages = vec![TaggedMessage::unassociated(Message::user(prompt))];
         let request = assemble_provider_request(
-            &assembly_only(),
             &mut history,
             &mut new_messages,
             &[],
@@ -1092,7 +1004,6 @@ async fn turn_rebuild_matches_the_lean_model() {
             });
         let result = build_budgeted_request(
             &TurnInputs {
-                model: &assembly_only(),
                 tools: &[],
                 config: &config,
                 turn_index: 3,
@@ -1183,26 +1094,12 @@ async fn every_provider_assembly_rechecks_configuration_before_reading_input() {
     let replay = LoopReplayInput::default();
     let mut history = Vec::new();
     let mut new_messages = vec![TaggedMessage::unassociated(Message::user("first"))];
-    assemble_provider_request(
-        &assembly_only(),
-        &mut history,
-        &mut new_messages,
-        &[],
-        &config,
-        &replay,
-    )
-    .await
-    .unwrap();
+    assemble_provider_request(&mut history, &mut new_messages, &[], &config, &replay)
+        .await
+        .unwrap();
     let before = new_messages.clone();
-    let result = assemble_provider_request(
-        &assembly_only(),
-        &mut history,
-        &mut new_messages,
-        &[],
-        &config,
-        &replay,
-    )
-    .await;
+    let result =
+        assemble_provider_request(&mut history, &mut new_messages, &[], &config, &replay).await;
     assert!(result.is_err());
     assert_eq!(
         new_messages, before,
@@ -1250,7 +1147,6 @@ async fn a_reduction_that_drops_a_stubbed_row_drops_its_stub_from_the_dispatch()
 
     let (_, decision) = build_budgeted_request(
         &TurnInputs {
-            model: &assembly_only(),
             tools: &[],
             config: &config,
             turn_index: 1,
@@ -1299,7 +1195,6 @@ async fn hidden_tools_stay_out_of_the_provider_request_through_request_binding()
         },
     );
     let request = super::build_request(
-        &assembly_only(),
         Message::user("prompt"),
         &[],
         &[],
@@ -1317,7 +1212,6 @@ async fn hidden_tools_stay_out_of_the_provider_request_through_request_binding()
     assert!(tools[1].hidden());
 }
 
-#[cfg(feature = "native")]
 #[tokio::test]
 async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_became() {
     use crate::backend_provider::BackendProviderKind;
@@ -1352,58 +1246,52 @@ async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_beca
             ..evidence_row(&tag, "header", Vec::new()).evidence
         },
     }];
-    let body_for =
-        |kind: BackendProviderKind, wire: OpenAiWireApi, replay_issuer: Option<ReplayIssuer>| {
-            let rows = rows.clone();
-            let tag = tag.clone();
-            let content = content.clone();
-            async move {
-                let mut config = replay_assembly_config();
-                config.provider_input_counter = Arc::new(
-                    crate::provider_input::ProviderInputCounter::new(kind, wire, "test-model"),
-                );
-                let replay = LoopReplayInput {
-                    issuer: replay_issuer,
-                    wire: config.provider_input_counter.profile().replay_wire(),
-                    resolve: Some(Arc::new(move |_| {
-                        let rows = rows.clone();
-                        Box::pin(async move { Ok(rows) })
-                    })),
-                    ..LoopReplayInput::default()
-                };
-                let mut history = vec![
-                    TaggedMessage::unassociated(Message::user("prompt")),
-                    TaggedMessage {
-                        message_time: None,
-                        message: Message::Assistant {
-                            request_id: None,
-                            id: Some("msg_1".into()),
-                            content,
-                        },
-                        source: Some(tag),
-                        physical_header: Some("header".into()),
-                        block_indices: vec![0, 1],
-                        stub_receipts: Vec::new(),
-                        current_request_context: false,
+    let body_for = |kind: BackendProviderKind,
+                    wire: OpenAiWireApi,
+                    replay_issuer: Option<ReplayIssuer>| {
+        let rows = rows.clone();
+        let tag = tag.clone();
+        let content = content.clone();
+        async move {
+            let mut config = replay_assembly_config();
+            config.provider_input_counter = Arc::new(
+                crate::provider_input::ProviderInputCounter::new(kind, wire, "test-model"),
+            );
+            let replay = LoopReplayInput {
+                issuer: replay_issuer,
+                wire: config.provider_input_counter.profile().replay_wire(),
+                resolve: Some(Arc::new(move |_| {
+                    let rows = rows.clone();
+                    Box::pin(async move { Ok(rows) })
+                })),
+                ..LoopReplayInput::default()
+            };
+            let mut history = vec![
+                TaggedMessage::unassociated(Message::user("prompt")),
+                TaggedMessage {
+                    message_time: None,
+                    message: Message::Assistant {
+                        request_id: None,
+                        id: Some("msg_1".into()),
+                        content,
                     },
-                ];
-                let mut new = vec![TaggedMessage::unassociated(Message::user("next"))];
-                let request = assemble_provider_request(
-                    &assembly_only(),
-                    &mut history,
-                    &mut new,
-                    &[],
-                    &config,
-                    &replay,
-                )
+                    source: Some(tag),
+                    physical_header: Some("header".into()),
+                    block_indices: vec![0, 1],
+                    stub_receipts: Vec::new(),
+                    current_request_context: false,
+                },
+            ];
+            let mut new = vec![TaggedMessage::unassociated(Message::user("next"))];
+            let request = assemble_provider_request(&mut history, &mut new, &[], &config, &replay)
                 .await
                 .unwrap();
-                config
-                    .provider_input_counter
-                    .project_body(&request)
-                    .unwrap()
-            }
-        };
+            config
+                .provider_input_counter
+                .project_body(&request)
+                .unwrap()
+        }
+    };
 
     let same = body_for(
         BackendProviderKind::OpenAiCompatible,

@@ -357,7 +357,7 @@ pub struct AssistantMessageId {
 pub struct ThreadedToolResult {
     /// Index into `AssemblyTrace::effective_messages`.
     pub message_index: usize,
-    /// `ToolResult.id` — rig's locally minted tool-call id.
+    /// `ToolResult.id` — the locally minted tool-call id.
     pub tool_call_id: String,
     /// `ToolResult.call_id` — the provider-side call id when one exists.
     pub call_id: Option<String>,
@@ -581,7 +581,7 @@ impl ContextAccounting {
 /// summarizer is not reconstruction.
 ///
 /// `threaded_tool_results` is carried on **every** turn, compact path
-/// included, because rig joins multi-part tool-result content with `"\n"` on
+/// included, because multi-part tool-result content is joined with `"\n"` on
 /// the Chat Completions wire — the native split is unrecoverable from
 /// `request_json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

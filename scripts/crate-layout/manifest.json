@@ -63,7 +63,6 @@
   ]
  ],
  "lib_names": {
-  "rig-core": "rig",
   "reqwest-provider": "reqwest_provider",
   "afterburner-afb": "afterburner_afb",
   "afterburner-core": "afterburner_core"

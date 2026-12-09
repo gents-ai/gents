@@ -9,24 +9,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
-use futures::StreamExt;
-use rig::completion::{CompletionError, CompletionRequest};
-use rig::streaming::RawStreamingChoice;
 use tokio::sync::{watch, Notify};
 use tokio_util::sync::CancellationToken;
 
+use crate::provider::completion::{CompletionRequest, StreamEnd};
+use crate::provider::error::CompletionError;
+use crate::provider::streaming::{ModelStream, RawStreamingChoice};
+use crate::provider::ProviderModel;
 use crate::provider_call::ProviderCall;
-use crate::rig_compat::model::{LiftedModel, Model, ModelStream, StreamEnd};
-
-/// The scripted provider as the completion model the loop drives.
-pub type ScriptedProvider = LiftedModel<Script>;
 
 /// One element of a reply's stream, played in order.
 pub enum Step {
-    /// Yields this chunk; `FinalResponse(())` ends with no usage.
-    Chunk(RawStreamingChoice<()>),
-    /// Yields a final response carrying this end.
-    End(StreamEnd),
+    /// Yields this chunk.
+    Chunk(RawStreamingChoice<StreamEnd>),
     /// Yields this error as the next item.
     Error(CompletionError),
     /// Notifies once when playback reaches it.
@@ -38,7 +33,7 @@ pub enum Step {
     /// Yields `chunk` every `every` until `until` is cancelled, which ends
     /// the stream with no terminal response; forever without one.
     Repeat {
-        chunk: RawStreamingChoice<()>,
+        chunk: RawStreamingChoice<StreamEnd>,
         every: Duration,
         until: Option<CancellationToken>,
     },
@@ -49,14 +44,12 @@ pub enum Step {
 impl Step {
     /// A final response reporting `usage` the way a provider's
     /// `{"usage": ...}` payload reads.
-    pub fn usage_end(usage: rig::completion::Usage) -> Self {
-        Self::End(StreamEnd {
+    pub fn usage_end(usage: crate::provider::completion::Usage) -> Self {
+        Self::Chunk(RawStreamingChoice::FinalResponse(StreamEnd {
             usage: Some(usage),
-            token_usage: crate::rig_compat::observed_token_usage(
-                &serde_json::json!({ "usage": usage }),
-            ),
-            request_id: None,
-        })
+            token_usage: crate::provider::usage::observed_token_usage(&serde_json::json!(usage)),
+            ..StreamEnd::default()
+        }))
     }
 }
 
@@ -69,7 +62,7 @@ pub enum Reply {
 }
 
 impl Reply {
-    pub fn turn(chunks: Vec<RawStreamingChoice<()>>) -> Self {
+    pub fn turn(chunks: Vec<RawStreamingChoice<StreamEnd>>) -> Self {
         Self::Stream(chunks.into_iter().map(Step::Chunk).collect())
     }
 
@@ -77,13 +70,15 @@ impl Reply {
     pub fn text(text: impl Into<String>) -> Self {
         Self::turn(vec![
             RawStreamingChoice::Message(text.into()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(StreamEnd::default()),
         ])
     }
 
     /// A final response alone.
     pub fn end() -> Self {
-        Self::turn(vec![RawStreamingChoice::FinalResponse(())])
+        Self::turn(vec![
+            RawStreamingChoice::FinalResponse(StreamEnd::default()),
+        ])
     }
 
     pub fn provider_error(message: impl Into<String>) -> Self {
@@ -91,22 +86,25 @@ impl Reply {
     }
 
     /// `chunks`, then a stream that never yields again.
-    pub fn stalled(chunks: Vec<RawStreamingChoice<()>>) -> Self {
+    pub fn stalled(chunks: Vec<RawStreamingChoice<StreamEnd>>) -> Self {
         let mut steps = chunks.into_iter().map(Step::Chunk).collect::<Vec<_>>();
         steps.push(Step::Pending);
         Self::Stream(steps)
     }
 
     /// `chunks`, then `error` as the stream's next item.
-    pub fn failing_mid_stream(chunks: Vec<RawStreamingChoice<()>>, error: CompletionError) -> Self {
+    pub fn failing_mid_stream(
+        chunks: Vec<RawStreamingChoice<StreamEnd>>,
+        error: CompletionError,
+    ) -> Self {
         let mut steps = chunks.into_iter().map(Step::Chunk).collect::<Vec<_>>();
         steps.push(Step::Error(error));
         Self::Stream(steps)
     }
 }
 
-impl From<Vec<RawStreamingChoice<()>>> for Reply {
-    fn from(chunks: Vec<RawStreamingChoice<()>>) -> Self {
+impl From<Vec<RawStreamingChoice<StreamEnd>>> for Reply {
+    fn from(chunks: Vec<RawStreamingChoice<StreamEnd>>) -> Self {
         Self::turn(chunks)
     }
 }
@@ -158,7 +156,6 @@ enum Capture {
     ClaimPending,
     /// Sends the request's OpenAI wire body for this model through the
     /// capturing transport.
-    #[cfg(feature = "native")]
     OpenAi(String),
 }
 
@@ -172,16 +169,16 @@ struct Shared {
     changed: watch::Sender<()>,
 }
 
-/// The scripted provider's state, shared by every per-call copy.
+/// The scripted provider as the completion model the loop drives. Clones
+/// share one script and one call log.
 #[derive(Clone)]
-pub struct Script {
+pub struct ScriptedProvider {
     shared: Arc<Shared>,
-    call: ProviderCall,
 }
 
-impl fmt::Debug for Script {
+impl fmt::Debug for ScriptedProvider {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Script")
+        f.debug_struct("ScriptedProvider")
             .field("calls", &lock(&self.shared.log).len())
             .finish()
     }
@@ -191,8 +188,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl Script {
-    fn new(replies: VecDeque<Reply>) -> Self {
+impl ScriptedProvider {
+    fn scripted(replies: VecDeque<Reply>) -> Self {
         Self {
             shared: Arc::new(Shared {
                 queue: Mutex::new(replies),
@@ -203,7 +200,6 @@ impl Script {
                 log: Mutex::new(Vec::new()),
                 changed: watch::channel(()).0,
             }),
-            call: ProviderCall::default(),
         }
     }
 
@@ -213,21 +209,20 @@ impl Script {
 
     async fn capture(
         &self,
-        #[cfg_attr(not(feature = "native"), expect(unused_variables))] request: &CompletionRequest,
+        request: &CompletionRequest,
+        call: &ProviderCall,
     ) -> Result<Option<serde_json::Value>, CompletionError> {
         match &self.shared.capture {
             Capture::None => Ok(None),
             Capture::ClaimPending => {
-                let _ = crate::rendered_request::scope::claim_pending(self.call.capture.as_ref());
+                let _ = crate::rendered_request::scope::claim_pending(call.capture.as_ref());
                 Ok(None)
             }
-            #[cfg(feature = "native")]
-            Capture::OpenAi(model) => openai_capture(&self.call, request, model).await.map(Some),
+            Capture::OpenAi(model) => openai_capture(call, request, model).await.map(Some),
         }
     }
 }
 
-#[cfg(feature = "native")]
 async fn openai_capture(
     call: &ProviderCall,
     request: &CompletionRequest,
@@ -235,18 +230,17 @@ async fn openai_capture(
 ) -> Result<serde_json::Value, CompletionError> {
     let provider_error =
         |error: &dyn fmt::Display| CompletionError::ProviderError(error.to_string());
-    let body = rig::providers::openai::completion::CompletionRequest::try_from((
-        model.to_owned(),
-        request.clone(),
-    ))
+    let body = crate::openai_chat_wire::request_body(
+        model,
+        request,
+        None,
+        crate::openai_chat_wire::ChatDestination::Compatible,
+    )
     .map_err(|error| provider_error(&error))?;
-    let mut body = serde_json::to_value(body).map_err(|error| provider_error(&error))?;
-    body["stream"] = serde_json::Value::Bool(true);
-    body["stream_options"] = serde_json::json!({ "include_usage": true });
-    let inner = crate::rendered_request::transport::CountingInner::default();
+    let inner = crate::test_support::counting_transport::CountingInner::default();
     let transport =
         crate::rendered_request::transport::RenderedRequestCapturingHttpClient::new(inner.clone());
-    let outbound = rig::http_client::Request::builder()
+    let outbound = crate::provider::http::Request::builder()
         .method("POST")
         .uri("https://scripted-provider.invalid/v1/chat/completions")
         .header("content-type", "application/json")
@@ -254,7 +248,7 @@ async fn openai_capture(
             serde_json::to_vec(&body).map_err(|error| provider_error(&error))?,
         ))
         .map_err(|error| provider_error(&error))?;
-    crate::rig_compat::http::Transport::send_streaming(&transport, call, outbound)
+    crate::provider::http::Transport::send_streaming(&transport, call, outbound)
         .await
         .map_err(|error| provider_error(&error))?;
     assert_eq!(
@@ -265,52 +259,26 @@ async fn openai_capture(
     Ok(body)
 }
 
-impl Model for Script {
-    type Client = ();
-
-    fn make(_: &(), _: String) -> Self {
-        Self::new(VecDeque::new())
-    }
-
-    fn for_call(&self, call: &ProviderCall) -> Self {
-        Self {
-            shared: self.shared.clone(),
-            call: call.clone(),
-        }
-    }
-
-    async fn completion(
+impl ProviderModel for ScriptedProvider {
+    async fn stream(
         &self,
-        request: CompletionRequest,
-    ) -> Result<(String, StreamEnd), CompletionError> {
-        let mut stream = self.stream(request).await?;
-        let mut text = String::new();
-        let mut end = StreamEnd::default();
-        while let Some(item) = stream.next().await {
-            match item? {
-                RawStreamingChoice::Message(chunk) => text.push_str(&chunk),
-                RawStreamingChoice::FinalResponse(final_end) => end = final_end,
-                _ => {}
-            }
-        }
-        Ok((text, end))
-    }
-
-    async fn stream(&self, request: CompletionRequest) -> Result<ModelStream, CompletionError> {
+        request: &CompletionRequest,
+        call: &ProviderCall,
+    ) -> Result<ModelStream, CompletionError> {
         if let Some(observer) = &self.shared.observer {
-            observer(Observed::Dispatch, &self.call);
+            observer(Observed::Dispatch, call);
         }
         if let Some(gate) = &self.shared.gate {
             gate.entered.notify_one();
             gate.release.notified().await;
         }
-        let body = self.capture(&request).await?;
+        let body = self.capture(request, call).await?;
         let dispatch = {
             let mut log = lock(&self.shared.log);
             let dispatch = Dispatch {
                 index: log.len(),
-                request,
-                call: self.call.clone(),
+                request: request.clone(),
+                call: call.clone(),
                 body,
             };
             log.push(CallRecord {
@@ -337,6 +305,7 @@ impl Model for Script {
         };
         let playback = Playback {
             script: self.clone(),
+            call: call.clone(),
             index,
             steps: steps.into(),
         };
@@ -351,7 +320,8 @@ impl Model for Script {
 }
 
 struct Playback {
-    script: Script,
+    script: ScriptedProvider,
+    call: ProviderCall,
     index: usize,
     steps: VecDeque<Step>,
 }
@@ -360,8 +330,7 @@ impl Playback {
     async fn next(&mut self) -> Option<Result<RawStreamingChoice<StreamEnd>, CompletionError>> {
         let item = loop {
             match self.steps.pop_front()? {
-                Step::Chunk(chunk) => break Ok(ended(chunk)),
-                Step::End(end) => break Ok(RawStreamingChoice::FinalResponse(end)),
+                Step::Chunk(chunk) => break Ok(chunk),
                 Step::Error(error) => break Err(error),
                 Step::Signal(notify) => notify.notify_one(),
                 Step::Wait(notify) => notify.notified().await,
@@ -379,7 +348,7 @@ impl Playback {
                         },
                         None => tokio::time::sleep(every).await,
                     }
-                    let item = ended(chunk.clone());
+                    let item = chunk.clone();
                     self.steps.push_front(Step::Repeat {
                         chunk,
                         every,
@@ -392,7 +361,7 @@ impl Playback {
         lock(&self.script.shared.log)[self.index].yielded += 1;
         self.script.changed();
         if let Some(observer) = &self.script.shared.observer {
-            observer(Observed::Poll, &self.script.call);
+            observer(Observed::Poll, &self.call);
         }
         Some(item)
     }
@@ -405,46 +374,20 @@ impl Drop for Playback {
     }
 }
 
-fn ended(chunk: RawStreamingChoice<()>) -> RawStreamingChoice<StreamEnd> {
-    match chunk {
-        RawStreamingChoice::Message(text) => RawStreamingChoice::Message(text),
-        RawStreamingChoice::ToolCall(call) => RawStreamingChoice::ToolCall(call),
-        RawStreamingChoice::ToolCallDelta {
-            id,
-            internal_call_id,
-            content,
-        } => RawStreamingChoice::ToolCallDelta {
-            id,
-            internal_call_id,
-            content,
-        },
-        RawStreamingChoice::Reasoning { id, content } => {
-            RawStreamingChoice::Reasoning { id, content }
-        }
-        RawStreamingChoice::ReasoningDelta { id, reasoning } => {
-            RawStreamingChoice::ReasoningDelta { id, reasoning }
-        }
-        RawStreamingChoice::FinalResponse(()) => {
-            RawStreamingChoice::FinalResponse(StreamEnd::default())
-        }
-        RawStreamingChoice::MessageId(id) => RawStreamingChoice::MessageId(id),
-    }
-}
-
-impl LiftedModel<Script> {
+impl ScriptedProvider {
     /// Answers its calls with `replies` in order; a call past them panics
     /// unless [`respond`](Self::respond) says otherwise.
     pub fn new(replies: impl IntoIterator<Item = Reply>) -> Self {
-        Self(Script::new(replies.into_iter().collect()))
+        Self::scripted(replies.into_iter().collect())
     }
 
     /// Answers each call with the next of `turns`.
-    pub fn turns(turns: Vec<Vec<RawStreamingChoice<()>>>) -> Self {
+    pub fn turns(turns: Vec<Vec<RawStreamingChoice<StreamEnd>>>) -> Self {
         Self::new(turns.into_iter().map(Reply::turn))
     }
 
     /// Answers its first call with `chunks`.
-    pub fn turn(chunks: Vec<RawStreamingChoice<()>>) -> Self {
+    pub fn turn(chunks: Vec<RawStreamingChoice<StreamEnd>>) -> Self {
         Self::turns(vec![chunks])
     }
 
@@ -458,7 +401,7 @@ impl LiftedModel<Script> {
 
     fn configure(mut self, configure: impl FnOnce(&mut Shared)) -> Self {
         configure(
-            Arc::get_mut(&mut self.0.shared)
+            Arc::get_mut(&mut self.shared)
                 .expect("configure the scripted provider before cloning it"),
         );
         self
@@ -496,7 +439,6 @@ impl LiftedModel<Script> {
 
     /// Sends each call's OpenAI wire body for `model` through the capturing
     /// transport, which makes the call's capture durable.
-    #[cfg(feature = "native")]
     pub fn capturing_openai(self, model: &str) -> Self {
         let model = model.to_owned();
         self.configure(|shared| shared.capture = Capture::OpenAi(model))
@@ -511,15 +453,15 @@ impl LiftedModel<Script> {
     }
 
     pub fn calls(&self) -> usize {
-        lock(&self.0.shared.log).len()
+        lock(&self.shared.log).len()
     }
 
     pub fn records(&self) -> Vec<CallRecord> {
-        lock(&self.0.shared.log).clone()
+        lock(&self.shared.log).clone()
     }
 
     pub fn requests(&self) -> Vec<CompletionRequest> {
-        lock(&self.0.shared.log)
+        lock(&self.shared.log)
             .iter()
             .map(|record| record.dispatch.request.clone())
             .collect()
@@ -527,17 +469,9 @@ impl LiftedModel<Script> {
 
     /// Each call's chat history as native messages.
     pub fn histories(&self) -> Vec<Vec<gents_protocol::message::Message>> {
-        lock(&self.0.shared.log)
+        lock(&self.shared.log)
             .iter()
-            .map(|record| {
-                record
-                    .dispatch
-                    .request
-                    .chat_history
-                    .iter()
-                    .map(crate::rig_compat::from_rig_message)
-                    .collect()
-            })
+            .map(|record| record.dispatch.request.chat_history.clone())
             .collect()
     }
 
@@ -547,9 +481,9 @@ impl LiftedModel<Script> {
     where
         F: Fn(&[CallRecord]) -> bool,
     {
-        let mut changed = self.0.shared.changed.subscribe();
+        let mut changed = self.shared.changed.subscribe();
         loop {
-            let reached = done(&lock(&self.0.shared.log));
+            let reached = done(&lock(&self.shared.log));
             if reached {
                 return;
             }

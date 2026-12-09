@@ -1,14 +1,6 @@
-use super::support::{item_cfg_test, no_sites, owned_by, production_site_counts};
+use super::support::{all_rust_sources, repo_root};
+use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
-
-const RIG_OWNER_MODULES: &[&str] = &[
-    "crates/gents-loop/src/rig_compat",
-    "crates/gents-loop/src/provider_input",
-    "crates/gents-loop/src/loop_stream",
-    "crates/gents-inference/src/llm/rig_compat.rs",
-    "crates/gents/src/turn/provider_input",
-    "crates/gents/src/runtime/agent/loop_stream",
-];
 
 #[derive(Default)]
 struct RigPathVisitor {
@@ -58,12 +50,6 @@ fn macro_names_rig(mut cursor: syn::buffer::Cursor) -> bool {
 }
 
 impl<'ast> Visit<'ast> for RigPathVisitor {
-    fn visit_item(&mut self, item: &'ast syn::Item) {
-        if !item_cfg_test(item) {
-            visit::visit_item(self, item);
-        }
-    }
-
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
         self.sites += rig_use_roots(&item.tree);
         visit::visit_item_use(self, item);
@@ -98,48 +84,89 @@ fn rig_path_sites(syntax: &syn::File) -> usize {
     visitor.sites
 }
 
-/// No file outside the owner modules names `rig`. A layer over the provider
-/// exchange implements `rig_compat::http::Transport`, and a model this
-/// workspace implements itself `rig_compat::model::Model`; `rig_compat` lifts
-/// both into Rig's traits.
-#[test]
-fn rig_types_stay_behind_their_owners() {
-    no_sites(
-        "rig boundary",
-        &production_site_counts(|relative, syntax| {
-            if RIG_OWNER_MODULES
-                .iter()
-                .any(|owner| owned_by(relative, owner))
+fn manifests(directory: &Path, output: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("read {}: {error}", directory.display()))
+        .flatten()
+    {
+        let path = entry.path();
+        if path.is_dir() {
+            if path
+                .file_name()
+                .is_none_or(|name| name != "target" && name != "node_modules")
             {
-                0
-            } else {
-                rig_path_sites(syntax)
+                manifests(&path, output);
             }
-        }),
-        "path(s) naming `rig`",
-        "use a native type and cross at `gents_loop::rig_compat` or `provider_input`",
+        } else if path.file_name().is_some_and(|name| name == "Cargo.toml") {
+            output.push(path);
+        }
+    }
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
+const RIG_PACKAGE_NAMES: [&str; 3] = ["rig-core", "rig_core", "jackzampolin/rig"];
+
+/// Provider types, wires and clients are this workspace's own: no manifest
+/// under `crates/` or `apps/`, nor the workspace manifest, its lockfile or the
+/// hakari configuration, names the `rig-core` package or its fork.
+#[test]
+fn no_crate_depends_on_rig() {
+    let root = repo_root();
+    let mut files = vec![
+        root.join("Cargo.toml"),
+        root.join("Cargo.lock"),
+        root.join(".config/hakari.toml"),
+    ];
+    for directory in ["crates", "apps"] {
+        manifests(&root.join(directory), &mut files);
+    }
+    let naming: Vec<String> = files
+        .iter()
+        .filter(|path| {
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+            RIG_PACKAGE_NAMES.iter().any(|name| text.contains(name))
+        })
+        .map(|path| relative(&root, path))
+        .collect();
+    assert!(
+        naming.is_empty(),
+        "{RIG_PACKAGE_NAMES:?} is named by {naming:?}"
     );
 }
 
+/// No Rust file under `crates/` or `apps/`, tests included, names a `rig::`
+/// path.
 #[test]
-fn rig_owners_match_whole_module_paths() {
-    let owner = "crates/gents-loop/src/provider_input";
-    assert!(owned_by("crates/gents-loop/src/provider_input.rs", owner));
-    assert!(owned_by(
-        "crates/gents-loop/src/provider_input/budget.rs",
-        owner
-    ));
-    assert!(!owned_by(
-        "crates/gents-loop/src/provider_input_budget.rs",
-        owner
-    ));
-    let file = "crates/gents-loop/src/rig_compat.rs";
-    assert!(owned_by(file, file));
-    assert!(!owned_by("crates/gents-loop/src/rig_compat.rs.bak", file));
+fn no_source_names_rig() {
+    let root = repo_root();
+    let mut sources = Vec::new();
+    for directory in ["crates", "apps"] {
+        all_rust_sources(&root.join(directory), &mut sources);
+    }
+    assert!(sources.len() > 1000, "the scan reached the workspace");
+    let naming: Vec<String> = sources
+        .iter()
+        .filter(|path| {
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+            let syntax = syn::parse_file(&text)
+                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
+            rig_path_sites(&syntax) > 0
+        })
+        .map(|path| relative(&root, path))
+        .collect();
+    assert!(naming.is_empty(), "`rig::` is named by {naming:?}");
 }
 
 #[test]
-fn rig_fence_counts_paths_uses_and_macros_outside_tests() {
+fn rig_scan_counts_paths_uses_and_macros_in_tests_too() {
     for (source, sites) in [
         ("use rig::completion::Usage;", 1),
         ("use rig::{client, completion};", 1),
@@ -154,11 +181,10 @@ fn rig_fence_counts_paths_uses_and_macros_outside_tests() {
             1,
         ),
         ("fn f(rig: R) { rig.call(); }", 0),
-        ("#[cfg(test)] mod tests { use rig::completion::Usage; }", 0),
-        ("#[cfg(test)] use rig::completion::Usage;", 0),
+        ("#[cfg(test)] mod tests { use rig::completion::Usage; }", 1),
         (
             "#[cfg(test)] impl rig::completion::CompletionModel for M {}",
-            0,
+            1,
         ),
     ] {
         let syntax = syn::parse_file(source).expect("parse snippet");

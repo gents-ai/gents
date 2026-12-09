@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use acp::{ReplicaGrant, ReplicaGroup, Subject};
 use defra_node::{ReplicaOwnership, ReplicaRegistration};
@@ -28,13 +28,6 @@ impl TransportReplica {
     pub(crate) fn reader_manager(&self) -> Subject {
         Subject::entity_set(&self.0.resource, &self.0.object, &self.0.relation)
     }
-
-    pub(crate) fn registration(self) -> ReplicaRegistration {
-        ReplicaRegistration::new(
-            REPLICATED_PROTOCOL_COLLECTION_NAMES.iter().copied(),
-            Arc::new(self),
-        )
-    }
 }
 
 #[async_trait::async_trait]
@@ -48,7 +41,7 @@ impl ReplicaOwnership for TransportReplica {
         collection: &schema::CollectionVersion,
         creator: &Did,
         provider: &dyn acp::DocumentACP,
-    ) -> acp::Result<bool> {
+    ) -> db::Result<bool> {
         // A gated genesis must be registered by its publisher. Registering it
         // as the receiver would lend the receiver's parent permission to the signer.
         if collection.policy_bindings().next().is_some() {
@@ -66,7 +59,7 @@ impl ReplicaOwnership for TransportReplica {
         let timer = AcpOpTimer::start("replica_group_member");
         let result = provider.replica_group_member(&self.0, creator).await;
         timer.finish_for_provider(provider, &self.0.resource, &self.0.relation, result.is_ok());
-        let member = result?;
+        let member = result.map_err(db::Error::DocumentAcp)?;
         Ok(!member)
     }
 
@@ -75,6 +68,72 @@ impl ReplicaOwnership for TransportReplica {
             ReplicaGrant::new("reader_manager", self.reader_manager()),
             ReplicaGrant::new("writer", Subject::entity(creator.clone())),
         ]
+    }
+}
+
+/// The account's device group as this device's node uses it: closed until the
+/// device's membership has been read at a certified revision, and open from
+/// then on. While it is closed the node publishes nothing as a member,
+/// projects no group manager and registers no replicated document.
+#[derive(Clone, Default)]
+pub(crate) struct TransportGate(Arc<OnceLock<TransportReplica>>);
+
+impl TransportGate {
+    pub(crate) fn open(replica: TransportReplica) -> Self {
+        let gate = Self::default();
+        gate.admit(replica);
+        gate
+    }
+
+    pub(crate) fn admit(&self, replica: TransportReplica) {
+        let _ = self.0.set(replica);
+    }
+
+    pub(crate) fn admitted(&self) -> Option<&TransportReplica> {
+        self.0.get()
+    }
+
+    pub(crate) fn reader_manager(&self) -> Option<Subject> {
+        self.admitted().map(TransportReplica::reader_manager)
+    }
+
+    pub(crate) fn registration(&self) -> ReplicaRegistration {
+        ReplicaRegistration::new(
+            REPLICATED_PROTOCOL_COLLECTION_NAMES.iter().copied(),
+            Arc::new(self.clone()),
+        )
+    }
+}
+
+/// A closed gate answers as a device that registers nothing: every creator
+/// waits for a registration of its own.
+#[async_trait::async_trait]
+impl ReplicaOwnership for TransportGate {
+    fn is_own_actor(&self, collection: &str, actor: &Did) -> bool {
+        self.admitted()
+            .is_some_and(|replica| replica.is_own_actor(collection, actor))
+    }
+
+    async fn allows_foreign_registration(
+        &self,
+        collection: &schema::CollectionVersion,
+        creator: &Did,
+        provider: &dyn acp::DocumentACP,
+    ) -> db::Result<bool> {
+        match self.admitted() {
+            Some(replica) => {
+                replica
+                    .allows_foreign_registration(collection, creator, provider)
+                    .await
+            }
+            None => Ok(false),
+        }
+    }
+
+    fn creator_grants(&self, collection: &str, creator: &Did, doc: &str) -> Vec<ReplicaGrant> {
+        self.admitted()
+            .map(|replica| replica.creator_grants(collection, creator, doc))
+            .unwrap_or_default()
     }
 }
 
@@ -140,5 +199,59 @@ mod tests {
                 "{name} must be registered by its publisher on the shared home"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_closed_gate_registers_nothing_and_names_no_manager() {
+        use gents_protocol::schemas::{HomePolicyIds, ALL};
+
+        let ids = HomePolicyIds::embedded_vera_transport_v2();
+        let collections = query::parse_sdl(&ids.render(&ALL.join("\n"))).unwrap();
+        let account = Did::new(crate::test_support::config_signer().did()).unwrap();
+        let foreign = Did::new(crate::test_support::PIN_FIXED_DID).unwrap();
+        let provider = acp::LocalDocumentACP::new(Arc::new(acp::MemoryAcpStore::new()));
+        let gate = TransportGate::default();
+        let rules = gate.registration();
+
+        let closed =
+            |gate: &TransportGate| gate.admitted().is_none() && gate.reader_manager().is_none();
+        assert!(closed(&gate));
+        for collection in &collections {
+            for actor in [&account, &foreign] {
+                assert!(!rules.ownership().is_own_actor(&collection.name, actor));
+                assert!(!rules
+                    .ownership()
+                    .allows_foreign_registration(collection, actor, &provider)
+                    .await
+                    .unwrap());
+                assert!(rules
+                    .ownership()
+                    .creator_grants(&collection.name, actor, "row")
+                    .is_empty());
+            }
+        }
+
+        gate.admit(TransportReplica(ReplicaGroup {
+            owner: account.clone(),
+            policy: ids.id(BuiltInPolicy::Household).into(),
+            resource: "device_groups".into(),
+            relation: "member".into(),
+            object: "group".into(),
+        }));
+        assert_eq!(
+            gate.reader_manager(),
+            Some(Subject::entity_set("device_groups", "group", "member"))
+        );
+        assert!(rules.ownership().is_own_actor("Network", &account));
+        assert_eq!(
+            rules.ownership().creator_grants("Network", &foreign, "row"),
+            vec![
+                ReplicaGrant::new(
+                    "reader_manager",
+                    Subject::entity_set("device_groups", "group", "member")
+                ),
+                ReplicaGrant::new("writer", Subject::entity(foreign.clone())),
+            ]
+        );
     }
 }

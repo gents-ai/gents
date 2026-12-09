@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_support::scripted_backend::ScriptedBackend;
-use rig::completion::CompletionModel as _;
+use gents_loop::provider::ProviderModel as _;
 
 struct CycleFixture {
     db: gents_store::test_support::TestStore,
@@ -840,12 +840,14 @@ async fn admitted_model(
     registry: &crate::admission::AdmissionRegistry,
     backend: &InferenceBackend,
     request_id: &str,
-) -> impl rig::completion::CompletionModel + Send + Sync + 'static {
-    use gents_loop::provider_call::ForCall;
-    use rig::client::CompletionClient;
+) -> (
+    impl gents_loop::provider::ProviderModel,
+    gents_loop::provider_call::ProviderCall,
+) {
+    use gents_loop::provider::ProviderClient;
     let request =
         crate::admission::tests::seeded_request(&fixture.db.node, signer, request_id).await;
-    let provider = crate::llm::rig_compat::providers::build_openai_chat_completions_client(
+    let provider = crate::clients::openai_chat::OpenAiChatClient::new(
         "key",
         &backend.endpoint,
         crate::clients::provider_http::ProviderHttpClient::new(
@@ -861,7 +863,7 @@ async fn admitted_model(
         gents_loop::provider_limit::LONG_RATE_LIMIT_WAIT,
     );
     model.agent_signer = Some(signer.clone());
-    model.for_call(&gents_loop::provider_call::ProviderCall {
+    let call = gents_loop::provider_call::ProviderCall {
         admission: Some(
             gents_loop::provider_call::admission::AdmissionCallContext::for_request(
                 &request,
@@ -870,15 +872,24 @@ async fn admitted_model(
             ),
         ),
         ..Default::default()
-    })
+    };
+    (model, call)
 }
 
-async fn stream_to_end<M>(model: M, prompt: &str) -> Result<(), rig::completion::CompletionError>
+async fn stream_to_end<M>(
+    (model, call): (M, gents_loop::provider_call::ProviderCall),
+    prompt: &str,
+) -> Result<(), gents_loop::provider::error::CompletionError>
 where
-    M: rig::completion::CompletionModel,
+    M: gents_loop::provider::ProviderModel,
 {
     use futures::StreamExt;
-    let mut stream = model.completion_request(prompt).stream().await?;
+    let mut stream = model
+        .stream(
+            &gents_loop::provider::completion::CompletionRequest::prompt(prompt),
+            &call,
+        )
+        .await?;
     while let Some(item) = stream.next().await {
         item?;
     }
@@ -963,7 +974,14 @@ async fn a_busy_backend_whose_models_probes_time_out_stays_routable() {
         .await;
 
     let busy = admitted_model(&fixture, &signer, &registry, &backend, "req-busy").await;
-    let mut stream = busy.completion_request("busy-call").stream().await.unwrap();
+    let mut stream = busy
+        .0
+        .stream(
+            &gents_loop::provider::completion::CompletionRequest::prompt("busy-call"),
+            &busy.1,
+        )
+        .await
+        .unwrap();
     let queued_model = admitted_model(&fixture, &signer, &registry, &backend, "req-queued").await;
     let queued = tokio::spawn(stream_to_end(queued_model, "queued call"));
     crate::admission::tests::wait_for_request_call_state(&node, &signer, "req-queued", "queued")
@@ -1085,8 +1103,11 @@ async fn a_call_in_flight_across_an_outage_finishes_after_its_backend_is_demoted
 
     let stalled = admitted_model(&fixture, &signer, &registry, &backend, "req-stalled").await;
     let mut stream = stalled
-        .completion_request("stalled-call")
-        .stream()
+        .0
+        .stream(
+            &gents_loop::provider::completion::CompletionRequest::prompt("stalled-call"),
+            &stalled.1,
+        )
         .await
         .unwrap();
     let queued_model = admitted_model(&fixture, &signer, &registry, &backend, "req-behind").await;
@@ -1120,8 +1141,8 @@ async fn a_call_in_flight_across_an_outage_finishes_after_its_backend_is_demoted
     scripted.release("stalled-call");
     let mut text = String::new();
     while let Some(item) = stream.next().await {
-        if let rig::streaming::StreamedAssistantContent::Text(chunk) = item.unwrap() {
-            text.push_str(&chunk.text);
+        if let gents_loop::provider::streaming::RawStreamingChoice::Message(chunk) = item.unwrap() {
+            text.push_str(&chunk);
         }
     }
     assert_eq!(text, "late answer");
