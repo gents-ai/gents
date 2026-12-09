@@ -135,7 +135,8 @@ impl HomeDesk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local::document_acp::pairing::tests::Paired;
+    use crate::local::document_acp::pairing::tests::{Paired, POLICY};
+    use crate::test_support::found_on_node;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
@@ -177,16 +178,53 @@ mod tests {
 
         let wire = serde_json::to_vec(&approval)?;
         approval = serde_json::from_slice(&wire)?;
-        backup
+        let approved_term = approval.0.change;
+        let receipt = backup
             .recover_with_account_approval(&account, approval)
             .await?;
+        assert!(receipt.active);
+        assert_eq!(receipt.term, approved_term.term);
         assert!(backup.standing().await?.active);
         assert!(matches!(
             backup.account_recovery_proposal(&account).await,
             Err(DocumentAcpError::NotBackup)
         ));
 
-        paired.backup.shutdown().await?;
-        Ok(())
+        drop(backup);
+        let paired = paired.restart(true).await?;
+        let successor = paired.backup.vera_acp().expect("successor ACP");
+        let actor = successor.self_did().expect("successor actor");
+        let policy = successor
+            .add_policy(
+                &actor,
+                &POLICY.replacen("name: paired", "name: recovered", 1),
+                None,
+            )
+            .await?;
+        let follower = paired.active.vera_acp().expect("former holder ACP");
+        found_on_node(
+            &paired.active,
+            "the former holder verifies the new policy",
+            async || {
+                follower
+                    .get_policy(&policy)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|_| ())
+            },
+        )
+        .await;
+        for (node, active) in [(&paired.active, false), (&paired.backup, true)] {
+            let hosted = node.embedded_vera().expect("shared home runs Vera");
+            assert_eq!(hosted.is_active().await, active);
+            let installed = hosted
+                .term_certificate()
+                .await?
+                .expect("certified recovery");
+            assert_eq!(installed.change, approved_term);
+        }
+
+        paired.stop().await
     }
 }
