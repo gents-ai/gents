@@ -39,12 +39,12 @@ fn moves(set: KeySet) -> &'static str {
     }
 }
 
-/// The key that opens the jump bar from the conversation.
-pub(crate) fn jump(set: KeySet) -> &'static str {
-    match set {
-        KeySet::Regular => "ctrl-p",
-        KeySet::Vim => ":",
-        KeySet::Emacs => "alt-x",
+/// The key that opens the jump bar from the conversation in `mode`.
+pub(crate) fn jump(set: KeySet, mode: Mode) -> &'static str {
+    match (set, mode) {
+        (KeySet::Vim, Mode::Normal) => ":",
+        (KeySet::Emacs, _) => "alt-x",
+        _ => "ctrl-p",
     }
 }
 
@@ -179,7 +179,7 @@ fn hints(app: &App) -> Vec<Hint> {
     let (mut hints, stop) = match (set, app.mode) {
         (KeySet::Regular, _) => (
             vec![
-                (jump(set), "jump"),
+                (jump(set, app.mode), "jump"),
                 ("ctrl-o", "sessions"),
                 ("F6", "next pane"),
                 ("?", "keys"),
@@ -196,13 +196,17 @@ fn hints(app: &App) -> Vec<Hint> {
             Some("s"),
         ),
         (KeySet::Vim, Mode::Input) => (
-            vec![("esc", "normal"), ("enter", "send"), ("ctrl-p", "jump")],
+            vec![
+                ("esc", "normal"),
+                ("enter", "send"),
+                (jump(set, app.mode), "jump"),
+            ],
             None,
         ),
         (KeySet::Emacs, _) => (
             vec![
                 ("ctrl-x o", "next pane"),
-                (jump(set), "jump"),
+                (jump(set, app.mode), "jump"),
                 ("ctrl-x ?", "keys"),
             ],
             Some("esc"),

@@ -204,12 +204,12 @@ pub(crate) fn chat(
     }
 }
 
-/// Over `chat`'s rows from `first`: each running tool's spinner, and at its right how long it has
-/// run and `stop`, the key that stops it, where it does. Whatever of the subject they cover ends
-/// in `…`.
+/// Over `chat`'s rows from `first`: each running tool's spinner, and at its right, before what its
+/// row ends in, how long it has run and `stop`, the key that stops it, where it does. Whatever of
+/// the subject they cover ends in `…`.
 pub(crate) fn running_tools(
     app: &App,
-    tools: &[Option<&Tool>],
+    tools: &[Option<(&Tool, usize)>],
     stop: Option<&str>,
     first: usize,
     area: Rect,
@@ -217,7 +217,7 @@ pub(crate) fn running_tools(
 ) {
     let shown = tools.iter().skip(first).zip(area.top()..area.bottom());
     for (tool, y) in shown {
-        let Some(tool) = tool.filter(|tool| tool.state == ToolState::Running) else {
+        let Some((tool, kept)) = tool.filter(|(tool, _)| tool.state == ToolState::Running) else {
             continue;
         };
         let spin = app.spin(tool.since).to_string();
@@ -229,12 +229,12 @@ pub(crate) fn running_tools(
         if right.is_empty() {
             continue;
         }
-        let x = area
-            .right()
-            .saturating_sub(Span::raw(&right).width() as u16);
+        let kept = if kept > 0 { kept as u16 + 2 } else { 0 };
+        let end = area.right().saturating_sub(kept).max(area.x + 2);
+        let x = end.saturating_sub(Span::raw(&right).width() as u16);
         let gap = x.saturating_sub(2).max(area.x + 2);
-        let covered = (gap..area.right()).any(|x| buf[(x, y)].symbol() != " ");
-        let blank = " ".repeat(usize::from(area.right() - gap));
+        let covered = (gap..end).any(|x| buf[(x, y)].symbol() != " ");
+        let blank = " ".repeat(usize::from(end - gap));
         buf.set_string(gap, y, blank, Style::new());
         if covered {
             buf.set_string(gap - 1, y, "…", Style::new().fg(theme::DEFAULT));
@@ -330,28 +330,31 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     };
     let hint = hint.filter(|_| tab.running_sel.is_none() && area.width >= RUNNING_HINT_MIN_W);
     let edge = area.right() - hint.map_or(0, |hint| width(hint) + 2);
-    let jump = status::jump(app.keymap.set());
+    let jump = status::jump(app.keymap.set(), app.mode);
     let rows = tab.running.iter().zip(area.top()..area.bottom());
     for (index, (running, y)) in rows.enumerate() {
         let selected = tab.running_sel == Some(index);
         let (mark, marked, said) = run_state(app, running.state);
         let signs_in = running.state == RunState::SignedOut;
         let sign_in = if signs_in { width(jump) + 10 } else { 0 };
-        let named = area.x + 4 + width(&running.name);
+        let head = format!("{mark} {:<11}", running.name);
+        let named = area.x + width(&head) + 2;
         let status_x = edge
             .saturating_sub(width(&running.status) + sign_in)
             .max(named);
-        let room = usize::from(status_x.saturating_sub(area.x + 2));
-        let head = format!("{mark} {:<11} {}", running.name, running.job);
-        let head = clip(&head, room);
+        let room = usize::from(status_x.saturating_sub(named + 1));
+        let head = match room {
+            0 => head,
+            room => format!("{head} {}", clip(&running.job, room)),
+        };
         let said = if selected {
             draw_row(buf, area, y, &head, Tone::Plain, Pick::Tinted);
             theme::SELECTED
         } else {
-            buf.set_stringn(area.x, y, &head, room, Style::new().fg(theme::SECONDARY));
+            let secondary = Style::new().fg(theme::SECONDARY);
+            buf.set_stringn(area.x, y, &head, usize::from(area.width), secondary);
             let name = Rect::new(area.x + 2, y, width(&running.name), 1);
-            let name = name.intersection(Rect::new(area.x, y, room as u16, 1));
-            buf.set_style(name, Style::new().fg(theme::DEFAULT));
+            buf.set_style(name.intersection(area), Style::new().fg(theme::DEFAULT));
             buf.set_style(Rect::new(area.x, y, 1, 1), Style::new().fg(marked));
             Style::new().fg(said)
         };
@@ -1321,6 +1324,39 @@ mod tests {
     }
 
     #[test]
+    fn a_running_opener_keeps_its_mark_right_of_its_time() {
+        let t = Instant::now();
+        let running = Tool {
+            since: Some(t),
+            ..*tool("run", "cargo test", ToolState::Running).tool.unwrap()
+        };
+        let output = ChatLine {
+            under: Some("r1".to_string()),
+            ..line("ok", Tone::Label)
+        };
+        let mut app = turn_of(Regular, vec![running.line(Some("r1".to_string())), output]);
+        app.tick(t + Duration::from_secs(12));
+        let s = screen(&app);
+        let (row, _) = find(&s, "run   cargo test").expect("the row");
+        let shown = s[usize::from(row)].trim_end();
+        let opener = "12s  esc stop  ▸\u{a0}1\u{a0}line";
+        assert!(shown.ends_with(opener), "{shown:?}");
+        assert_eq!(shown.chars().count(), usize::from(right_edges(&app).0));
+        let between = &shown[shown.find("cargo test").unwrap()..shown.find("12s").unwrap()];
+        assert!(!between.contains('…'), "{shown:?}");
+    }
+
+    #[test]
+    fn narrow_agent_rows_keep_their_names_whole() {
+        let app = with_sample_session(App::new(Regular, 40, 16));
+        let s = screen(&app);
+        for running in &app.tabs[0].running {
+            let name = format!("{:<11} ", running.name);
+            assert!(find(&s, &name).is_some(), "{name:?}: {s:#?}");
+        }
+    }
+
+    #[test]
     fn finished_reads_fold_into_one_row() {
         let blank = || line("", Tone::Plain);
         let read = |path| tool("read", path, ToolState::Done);
@@ -1389,8 +1425,15 @@ mod tests {
             state,
             opens: Opens::Agent(format!("child:{name}")),
         };
-        for (set, jump) in [(Regular, "ctrl-p"), (Vim, ":"), (Emacs, "alt-x")] {
+        let sets = [
+            (Regular, Mode::Normal, "ctrl-p"),
+            (Vim, Mode::Normal, ":"),
+            (Vim, Mode::Input, "ctrl-p"),
+            (Emacs, Mode::Input, "alt-x"),
+        ];
+        for (set, mode, jump) in sets {
             let mut app = turn_of(set, Vec::new());
+            app.mode = mode;
             app.tabs[0].running = vec![
                 row("Reviewer", "reading crates", RunState::Working),
                 row("Scout", "waiting for you", RunState::Waiting),

@@ -75,8 +75,7 @@ impl Tool {
         };
         let cells = |text: &str| Span::raw(text).width();
         let head = format!("{mark} {:<5} ", self.verb);
-        let right = [self.reason.as_deref(), opener].into_iter().flatten();
-        let right = right.collect::<Vec<_>>().join("  ");
+        let right = self.right(opener);
         let gap = if right.is_empty() { 0 } else { 2 };
         let room = width.saturating_sub(cells(&head) + gap + cells(&right));
         let subject = clip(&self.subject, room);
@@ -96,6 +95,12 @@ impl Tool {
             marks.push((at..at + cells(reason), Look::toned(Tone::Del)));
         }
         (format!("{left}{:pad$}{right}", ""), marks)
+    }
+
+    /// What its row ends in: its reason and `opener`.
+    fn right(&self, opener: Option<&str>) -> String {
+        let right = [self.reason.as_deref(), opener].into_iter().flatten();
+        right.collect::<Vec<_>>().join("  ")
     }
 }
 
@@ -180,8 +185,12 @@ type WrappedLine = (ChatLine, Option<String>, Vec<Row>);
 /// in a copy.
 type Row = (String, Tone, Marks, &'static str);
 
-/// Rows, how each styles its text, and the tool each shows.
-pub(crate) type MarkedRows<'a> = (Vec<(String, Tone)>, Vec<Marks>, Vec<Option<&'a Tool>>);
+/// Rows, how each styles its text, and the tool each shows with the columns its row's end takes.
+pub(crate) type MarkedRows<'a> = (
+    Vec<(String, Tone)>,
+    Vec<Marks>,
+    Vec<Option<(&'a Tool, usize)>>,
+);
 
 /// A copy starts empty, and two tabs never differ by what they have cached.
 impl Clone for Wrapped {
@@ -240,15 +249,20 @@ impl Tab {
     }
 
     /// `wrapped_rows`, how each styles its text, as display columns of the row, and the tool
-    /// each shows.
+    /// each shows with the columns its reason and open or closed mark take at the row's end.
     pub(crate) fn marked_rows(&self, width: u16) -> MarkedRows<'_> {
+        let openers = self.openers();
+        let tool = |at: usize| {
+            let line = &self.lines[at];
+            let tool = line.tool.as_deref()?;
+            let right = tool.right(self.opener_mark(line, &openers).as_deref());
+            Some((tool, Span::raw(right).width()))
+        };
         let mut shown = MarkedRows::default();
         for (row, tone, at, marks, _) in self.rows_of_lines(width) {
             shown.0.push((row, tone));
             shown.1.push(marks);
-            shown
-                .2
-                .push(at.and_then(|at| self.lines[at].tool.as_deref()));
+            shown.2.push(at.and_then(tool));
         }
         shown
     }
