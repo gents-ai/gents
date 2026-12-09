@@ -39,6 +39,30 @@ describe("reduce motion", () => {
     expect(document.documentElement.dataset.reduceMotion).toBe("");
   });
 
+  it("follows the system as it changes while the setting matches it", async () => {
+    const system = { reduce: false, changed: [] as (() => void)[] };
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return query === "(prefers-reduced-motion: reduce)" && system.reduce;
+      },
+      media: query,
+      addEventListener: (_: string, listener: () => void) => {
+        if (query === "(prefers-reduced-motion: reduce)") system.changed.push(listener);
+      },
+      removeEventListener: () => {},
+    }));
+    vi.resetModules();
+    const { applyChosenAppearance } = await import("@/preferences");
+    applyChosenAppearance();
+    expect(document.documentElement.dataset.reduceMotion).toBeUndefined();
+    system.reduce = true;
+    for (const listener of system.changed) listener();
+    expect(document.documentElement.dataset.reduceMotion).toBe("");
+    system.reduce = false;
+    for (const listener of system.changed) listener();
+    expect(document.documentElement.dataset.reduceMotion).toBeUndefined();
+  });
+
   it("shows a streamed reply whole at once when chosen while the system does not ask", () => {
     systemReduces(false);
     applyReducedMotion("always");

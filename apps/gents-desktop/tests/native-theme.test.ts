@@ -43,9 +43,9 @@ it("leaves other platforms' native appearance unchanged", () => {
 
 function systemAppearance(dark: boolean) {
   const state = { dark, listeners: [] as (() => void)[] };
-  vi.stubGlobal("matchMedia", () => ({
+  vi.stubGlobal("matchMedia", (query: string) => ({
     get matches() {
-      return state.dark;
+      return query === "(prefers-color-scheme: dark)" && state.dark;
     },
     addEventListener: (_: string, listener: () => void) =>
       state.listeners.push(listener),
