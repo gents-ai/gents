@@ -1762,12 +1762,12 @@ fn page_keys_scroll_the_conversation_past_the_rows() {
         app.tabs[0].lines = numbered(100);
         app.tabs[0].prompts.clear();
         press(&mut app, "pgup");
-        assert_eq!(app.tabs[0].scroll, 23, "{set:?}");
+        assert_eq!(app.tabs[0].scroll, 22, "{set:?}");
         assert_eq!(app.tabs[0].running_sel, None);
         press(&mut app, "pgup pgup pgup pgup pgup");
         assert_eq!(app.tabs[0].scroll, 77, "stops at the top");
         press(&mut app, "pgdn");
-        assert_eq!(app.tabs[0].scroll, 54);
+        assert_eq!(app.tabs[0].scroll, 55);
     }
 }
 

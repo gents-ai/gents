@@ -46,6 +46,7 @@ use fields::Field;
 use form::FormState;
 use layers::{Layer, LayerKind};
 use picks::Picks;
+use pin::PIN_MIN_ROWS;
 use search::Search;
 use setup::Setup;
 use transcript::{ChatLine, Tab};
@@ -276,14 +277,14 @@ pub(super) enum By {
     End,
 }
 
-/// `scroll`, counted up from the bottom of `total` rows, moved `by` within `height`, and kept
-/// where the top row still fills the screen.
-fn scrolled(scroll: usize, up: bool, by: By, total: usize, height: u16) -> usize {
+/// `scroll`, counted up from the bottom of `total` rows, moved `by` within `height`, a page
+/// being `page` rows, and kept where the top row still fills the screen.
+fn scrolled(scroll: usize, up: bool, by: By, total: usize, height: u16, page: u16) -> usize {
     let height = usize::from(height);
     let max = total.saturating_sub(height);
     let by = match by {
         By::Row => 1,
-        By::Page => height,
+        By::Page => usize::from(page),
         By::End => max,
     };
     let scroll = scroll.min(max);
@@ -2177,7 +2178,8 @@ impl App {
         let area = self.visible_rows(Pane::Agent, self.conversation_rect(panes.agent));
         let lines = self.conversation_rows(area.width).len();
         let tab = &mut self.tabs[self.active];
-        tab.scroll = scrolled(tab.scroll, up, by, lines, area.height);
+        let page = area.height - u16::from(area.height >= PIN_MIN_ROWS);
+        tab.scroll = scrolled(tab.scroll, up, by, lines, area.height, page);
     }
 
     /// The panel's body a page, less the row that says how much more is cut; a body that fits
@@ -2216,7 +2218,7 @@ impl App {
             return;
         };
         let lines = shown.wrapped_rows(area.width).len();
-        shown.scroll = scrolled(shown.scroll, up, by, lines, area.height);
+        shown.scroll = scrolled(shown.scroll, up, by, lines, area.height, area.height);
     }
 
     fn activate_session_row(&mut self) {

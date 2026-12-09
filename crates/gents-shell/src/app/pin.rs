@@ -209,4 +209,42 @@ mod tests {
         assert_eq!(Span::raw(cut.as_str()).width(), 32);
         assert!(Span::raw(pin_text("界".repeat(40).as_str(), 31).as_str()).width() <= 31);
     }
+
+    #[test]
+    fn paging_draws_every_row() {
+        use crate::app::transcript::ChatLine;
+        use crate::keys::KeySet::Vim;
+        use crate::testing::{press, screen};
+        let line = |text: String, tone| ChatLine {
+            text,
+            tone,
+            item: None,
+            change: None,
+            under: None,
+            tool: None,
+            request: None,
+        };
+        let mut app = App::new(Vim, 45, 21);
+        let mut lines = vec![line("Ship it.".to_string(), Tone::You)];
+        lines.push(line(String::new(), Tone::Plain));
+        lines.extend((0..60).map(|n| line(format!("reply {n}"), Tone::Reply)));
+        app.tabs[0].lines = lines;
+        for key in ["pgup", "pgdn"] {
+            let mut seen = [false; 60];
+            loop {
+                for row in screen(&app) {
+                    let numbers = row.split("reply ").skip(1);
+                    let numbers = numbers.filter_map(|rest| rest.split(' ').next()?.parse().ok());
+                    numbers.for_each(|n: usize| seen[n] = true);
+                }
+                let before = app.tabs[0].scroll;
+                press(&mut app, key);
+                if app.tabs[0].scroll == before {
+                    break;
+                }
+            }
+            let missed: Vec<usize> = (0..60).filter(|&n| !seen[n]).collect();
+            assert!(missed.is_empty(), "{key}: {missed:?}");
+        }
+    }
 }
