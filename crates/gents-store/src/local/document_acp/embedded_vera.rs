@@ -588,11 +588,25 @@ pub(super) fn config(
             },
         ),
     };
+    let switching = match &device {
+        EmbeddedVeraDevice::Active { switching, .. }
+        | EmbeddedVeraDevice::Backup { switching, .. } => switching.as_ref(),
+        EmbeddedVeraDevice::Alone => None,
+    };
+    let transport = if let Some(switching) = switching {
+        super::device_transport::DeviceTransportKeys::for_root(root, key)
+            .installed(switching.device_key.public_key().as_ref())
+            .map_err(|error| super::DocumentAcpError::KeysUnreadable(Box::new(error)))?
+            .map(defra_node::EmbeddedVeraTransport::Provided)
+            .unwrap_or_default()
+    } else {
+        defra_node::EmbeddedVeraTransport::default()
+    };
     Ok(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
         deployment: identity,
         device,
-        transport: defra_node::EmbeddedVeraTransport::default(),
+        transport,
         listen,
         dialable: place.dialable,
         start_deadline: START_DEADLINE,

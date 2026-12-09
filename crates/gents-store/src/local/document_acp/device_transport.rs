@@ -1,6 +1,6 @@
 //! Key custody for pairing a device to a hybrid Vera deployment.
 
-use std::path::Path;
+use std::{io::Write as _, path::Path};
 
 use defra_node::keyring::{self, Keyring as _};
 use sha2::{Digest as _, Sha256};
@@ -27,6 +27,10 @@ pub enum DeviceTransportError {
     Admission,
     #[error(transparent)]
     Keyring(#[from] keyring::Error),
+    #[error("persisting the device transport proof")]
+    Io(#[from] std::io::Error),
+    #[error("the saved transport admission is malformed")]
+    Record(#[from] serde_json::Error),
 }
 
 /// Public enrollment material and a local handle for retrying the same staged key.
@@ -38,9 +42,23 @@ pub struct StagedDeviceTransport {
 /// The home keyring's device transport namespace.
 pub struct DeviceTransportKeys(WorkerKeyring);
 
+const CERTIFIED_KEY: &str = "vera-certified-device-transport";
+const PROOF_FILE: &str = "device-transport-proof.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CertifiedTransport {
+    context: DeviceTransportEnrollmentContext,
+    key_id: [u8; 32],
+    height: u64,
+}
+
 impl DeviceTransportKeys {
     pub fn for_home(data: &Path, store_key: &StoreKey) -> Self {
-        Self(WorkerKeyring::for_home(&super::vera_dir(data), store_key))
+        Self::for_root(&super::vera_dir(data), store_key)
+    }
+
+    pub(super) fn for_root(root: &Path, store_key: &StoreKey) -> Self {
+        Self(WorkerKeyring::for_home(root, store_key))
     }
 
     /// Stage a new key or sign a refreshed challenge with a previously staged key.
@@ -107,6 +125,96 @@ impl DeviceTransportKeys {
             }),
             ..HostTransport::default()
         })
+    }
+
+    /// Keep verified public evidence for the next open and bind it to the protected seed.
+    pub fn install(
+        &self,
+        node_dir: &Path,
+        context: &DeviceTransportEnrollmentContext,
+        evidence: &DeviceTransportEvidence,
+        minimum: u64,
+        trust: &impl FinalityTrust,
+    ) -> Result<(), DeviceTransportError> {
+        let previous = self.certified()?;
+        let minimum = previous
+            .as_ref()
+            .map_or(minimum, |saved| minimum.max(saved.height));
+        let binding = evidence
+            .verify(&context.genesis_id, &context.device, minimum, trust)
+            .map_err(|error| DeviceTransportError::Evidence(error.to_string()))?
+            .filter(|binding| binding.admission == context.admission)
+            .ok_or(DeviceTransportError::Admission)?;
+        let key_id = Sha256::digest(binding.public_key).into();
+        self.load(context, key_id)?;
+        let certified = CertifiedTransport {
+            context: context.clone(),
+            key_id,
+            height: evidence.height(),
+        };
+        if let Some(previous) = previous {
+            if previous.context.genesis_id != context.genesis_id
+                || previous.context.device != context.device
+                || previous.context.admission > context.admission
+            {
+                return Err(DeviceTransportError::Admission);
+            }
+        }
+        let path = node_dir.join(PROOF_FILE);
+        let encoded = serde_json::to_vec(evidence)?;
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let current: DeviceTransportEvidence = serde_json::from_slice(&bytes)?;
+                if current.height() > evidence.height()
+                    || (current.height() == evidence.height()
+                        && serde_json::to_vec(&current)? != encoded)
+                {
+                    return Err(DeviceTransportError::Admission);
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        let mut staged = tempfile::NamedTempFile::new_in(node_dir)?;
+        staged.write_all(&encoded)?;
+        staged.as_file().sync_all()?;
+        staged.persist(path).map_err(|error| error.error)?;
+        #[cfg(unix)]
+        std::fs::File::open(node_dir)?.sync_all()?;
+        self.0
+            .set(CERTIFIED_KEY, &serde_json::to_vec(&certified)?)?;
+        Ok(())
+    }
+
+    pub(super) fn installed(
+        &self,
+        device: &[u8],
+    ) -> Result<Option<HostTransport>, DeviceTransportError> {
+        let Some(certified) = self.certified()? else {
+            return Ok(None);
+        };
+        if certified.context.device.as_slice() != device {
+            return Err(DeviceTransportError::Admission);
+        }
+        let seed = self.load(&certified.context, certified.key_id)?;
+        Ok(Some(HostTransport {
+            device: Some(seed),
+            device_anchor: Some(DeviceTransportAnchor {
+                genesis_id: certified.context.genesis_id,
+                device: certified.context.device,
+                admission: certified.context.admission,
+                minimum_height: certified.height,
+            }),
+            ..HostTransport::default()
+        }))
+    }
+
+    fn certified(&self) -> Result<Option<CertifiedTransport>, DeviceTransportError> {
+        match self.0.get(CERTIFIED_KEY) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(keyring::Error::NotFound(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     fn load(
