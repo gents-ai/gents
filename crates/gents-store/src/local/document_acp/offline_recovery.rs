@@ -213,6 +213,7 @@ mod tests {
         assert!(receipt.active);
         assert_eq!(receipt.genesis, hex::encode(genesis));
         assert_eq!(Some(&receipt.holder), expected.holder.as_ref());
+        assert_no_legacy_validator_secrets(&home.data);
 
         let paired = stopped
             .open(true)
