@@ -208,3 +208,71 @@ async fn a_handover_that_issued_no_certificate_is_undone_at_start() -> anyhow::R
     assert_eq!(recorded(&paired.active_home)?, (Part::Active, false));
     paired.stop().await
 }
+
+#[nuclei::test(threads = 4)]
+async fn a_served_start_settles_when_a_later_term_arrives_after_preflight() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let account = paired.account()?;
+    let Paired {
+        _directory,
+        owner,
+        active_home,
+        active,
+        backup_home,
+        backup,
+    } = paired;
+    let backup_desk = super::super::HomeDesk::open(&backup_home.data, &backup_home.key)?
+        .expect("paired backup has a home desk");
+    backup_desk.attach(&backup);
+
+    active.shutdown().await?;
+    drop(active);
+
+    // Open #1 (`start_preflight`) succeeds while this device still holds term 1.
+    let preflight = crate::local::backend_protection::ProtectedBackendStore::open(
+        &active_home.data,
+        &active_home.key,
+        &active_home.lock,
+    )
+    .await?
+    .preflight(
+        &active_home.key,
+        &active_home.identity,
+        super::super::DocumentAcp::Vera,
+    )
+    .await?;
+    assert_eq!(recorded(&active_home)?, (Part::Active, false));
+
+    // Between preflight and the served open, the account recovers the home to
+    // the backup in a later term and this device's node stores that term.
+    let proposal = backup_desk.account_recovery_proposal(&account).await?;
+    let approval = proposal.approve((&owner, &account)).await?;
+    backup_desk
+        .recover_with_account_approval(&account, approval)
+        .await?;
+    std::fs::copy(
+        backup_home.data.join("vera/node/term.json"),
+        active_home.data.join("vera/node/term.json"),
+    )?;
+
+    // Open #2 (`start_node_with_projection`) must settle the refusal and start
+    // as the recovered device's backup instead of failing with `another device
+    // holds term 2`.
+    let (served, _admission) = preflight
+        .start_node_with_projection(
+            &active_home.key,
+            active_home.identity.clone(),
+            std::convert::identity,
+            std::sync::Arc::new(crate::test_support::NoToolSources),
+            Vec::new(),
+            &crate::node_extension::Extensions::none(),
+        )
+        .await?;
+    assert!(is_active(&backup).await && !is_active(&served).await);
+    assert_eq!(recorded(&active_home)?, (Part::Backup, false));
+
+    served.shutdown().await?;
+    backup.shutdown().await?;
+    drop((served, backup, _directory));
+    Ok(())
+}

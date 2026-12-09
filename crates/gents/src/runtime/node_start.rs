@@ -14,6 +14,8 @@ use gents_tools::surface::ToolCeiling;
 
 type Result<T> = std::result::Result<T, BackendProtectionError>;
 
+pub type HttpConfigFactory = Box<dyn Fn() -> defra_node::HttpConfig + Send>;
+
 /// Starts the served node with the host's tool ceiling. The installed plugins
 /// it projects are read under the plugin store's shared lock, which is held
 /// until the node has started.
@@ -21,7 +23,7 @@ pub async fn start_node(
     preflight: PreflightProtectedBackendStore<'_>,
     key: &StoreKey,
     runtime: Arc<dyn NodeIdentity>,
-    http: Option<defra_node::HttpConfig>,
+    http: Option<HttpConfigFactory>,
     p2p: Option<defra_node::PincConfig>,
     ceiling: ToolCeiling,
     plugin_home: &Path,
@@ -58,7 +60,7 @@ pub async fn start_node_under_plugin_store(
     preflight: PreflightProtectedBackendStore<'_>,
     key: &StoreKey,
     runtime: Arc<dyn NodeIdentity>,
-    http: Option<defra_node::HttpConfig>,
+    http: Option<HttpConfigFactory>,
     p2p: Option<defra_node::PincConfig>,
     ceiling: ToolCeiling,
     guard: &StoreGuard,
@@ -87,7 +89,7 @@ async fn start_with_plugins(
     preflight: PreflightProtectedBackendStore<'_>,
     key: &StoreKey,
     runtime: Arc<dyn NodeIdentity>,
-    http: Option<defra_node::HttpConfig>,
+    http: Option<HttpConfigFactory>,
     p2p: Option<defra_node::PincConfig>,
     ceiling: ToolCeiling,
     plugins: Vec<gents_store::local::ProjectedPlugin>,
@@ -119,17 +121,17 @@ async fn start_with_plugins(
             key,
             runtime,
             move |mut builder| {
-                if let Some(http) = http {
-                    builder = builder.with_http(http);
+                if let Some(make_http) = &http {
+                    builder = builder.with_http(make_http());
                 }
-                if let Some(p2p) = p2p {
+                if let Some(p2p) = p2p.clone() {
                     builder = builder.with_pinc(p2p);
                 }
-                if let Some(router) = pack_router {
-                    builder = router.register_on(builder);
+                if let Some(router) = &pack_router {
+                    builder = router.clone().register_on(builder);
                 }
                 #[cfg(feature = "vera")]
-                if let Some(handler) = handler {
+                if let Some(handler) = handler.clone() {
                     builder =
                         builder.with_stream_protocol(gents_p2p::device_channel::PROTOCOL, handler);
                 }

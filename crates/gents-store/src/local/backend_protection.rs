@@ -1094,15 +1094,18 @@ impl PreflightProtectedBackendStore<'_> {
     /// store's lease, and keeps the lease until this returns. The node is
     /// returned already carrying `composition`, so no caller can serve
     /// requests from a node its lifecycle points cannot find.
-    pub async fn start_node_with_projection(
+    pub async fn start_node_with_projection<F>(
         self,
         key: &StoreKey,
         runtime: Arc<dyn crate::identity::NodeIdentity>,
-        configure: impl FnOnce(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+        configure: F,
         policy: Arc<dyn super::ToolSourcePolicy>,
         plugins: Vec<super::ProjectedPlugin>,
         composition: &crate::node_extension::Extensions,
-    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
+    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)>
+    where
+        F: FnMut(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+    {
         if runtime.did() != self.node_did {
             return Err(BackendProtectionError::WrongNode);
         }
@@ -1127,51 +1130,92 @@ impl PreflightProtectedBackendStore<'_> {
         Ok(started)
     }
 
-    async fn start_node_with_plugins(
+    #[cfg_attr(
+        not(feature = "vera"),
+        expect(
+            clippy::never_loop,
+            reason = "only a Vera home starts again in a settled part"
+        )
+    )]
+    async fn start_node_with_plugins<F>(
         self,
         key: &StoreKey,
         runtime: Arc<dyn crate::identity::NodeIdentity>,
-        configure: impl FnOnce(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+        mut configure: F,
         policy: Arc<dyn super::ToolSourcePolicy>,
         plugins: Vec<super::ProjectedPlugin>,
-    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)> {
-        let projection = super::document_projector_with_installed_plugins(
-            runtime.clone(),
-            policy,
-            plugins,
-            self.transport.clone(),
-            document_acp::recorded_policy_ids(&self.store.data)?,
-        )
-        .map_err(|error| BackendProtectionError::Schema(error.into()))?;
-        let builder = super::store_key::persistent_builder(&self.store.data, key, self.memory)
-            .map_err(|error| BackendProtectionError::Schema(error.into()))?
-            .with_storage_durability(self.store.durability)
-            .with_document_projector(projection)
-            .with_node_identity_did(self.node_did)
-            .with_node_acp_enabled();
-        let builder = match self.edge {
-            Some(edge) => builder.with_edge(edge),
-            None => builder,
-        };
+    ) -> Result<(Arc<defra_node::Node>, BackendAdmission)>
+    where
+        F: FnMut(defra_node::NodeBuilder) -> defra_node::NodeBuilder + Send,
+    {
         #[cfg(feature = "vera")]
-        document_acp::await_port(&self.store.data, runtime.did()).await?;
-        let builder =
-            document_acp::configure(builder, &self.store.data, key, self.document_acp, &runtime)
-                .await?;
-        let builder = configure(builder);
-        let builder = match &self.transport {
-            Some(gate) => builder.with_replica_registration(gate.registration()),
-            None => builder,
-        };
-        let node = build_configured(builder, &self.store.data, self.document_acp).await?;
-        if let Err(error) = validate_binding(&node).await {
-            let _ = close_temporary_node(node, &self.store.data).await;
-            return Err(error);
+        let mut settled = false;
+        loop {
+            let projection = super::document_projector_with_installed_plugins(
+                runtime.clone(),
+                policy.clone(),
+                plugins.clone(),
+                self.transport.clone(),
+                document_acp::recorded_policy_ids(&self.store.data)?,
+            )
+            .map_err(|error| BackendProtectionError::Schema(error.into()))?;
+            let builder = super::store_key::persistent_builder(&self.store.data, key, self.memory)
+                .map_err(|error| BackendProtectionError::Schema(error.into()))?
+                .with_storage_durability(self.store.durability)
+                .with_document_projector(projection)
+                .with_node_identity_did(self.node_did.clone())
+                .with_node_acp_enabled();
+            let builder = match self.edge.clone() {
+                Some(edge) => builder.with_edge(edge),
+                None => builder,
+            };
+            #[cfg(feature = "vera")]
+            document_acp::await_port(&self.store.data, runtime.did()).await?;
+            let builder = document_acp::configure(
+                builder,
+                &self.store.data,
+                key,
+                self.document_acp,
+                &runtime,
+            )
+            .await?;
+            let builder = configure(builder);
+            let builder = match &self.transport {
+                Some(gate) => builder.with_replica_registration(gate.registration()),
+                None => builder,
+            };
+            match build_configured(builder, &self.store.data, self.document_acp).await {
+                #[cfg(feature = "vera")]
+                Err(BackendProtectionError::Node(error))
+                    if !settled
+                        && document_acp::settle_refused(
+                            &self.store.data,
+                            key,
+                            &runtime,
+                            &error,
+                        )
+                        .await? =>
+                {
+                    settled = true;
+                }
+                Ok(node) => {
+                    #[cfg(feature = "vera")]
+                    if let Err(error) = document_acp::settle_started(&self.store.data) {
+                        let _ = close_temporary_node(node, &self.store.data).await;
+                        return Err(error.into());
+                    }
+                    if let Err(error) = validate_binding(&node).await {
+                        let _ = close_temporary_node(node, &self.store.data).await;
+                        return Err(error);
+                    }
+                    let admission = BackendAdmission {
+                        node: Arc::downgrade(&node),
+                    };
+                    return Ok((node, admission));
+                }
+                Err(error) => return Err(error),
+            }
         }
-        let admission = BackendAdmission {
-            node: Arc::downgrade(&node),
-        };
-        Ok((node, admission))
     }
 }
 

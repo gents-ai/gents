@@ -631,12 +631,19 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let temp_url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
     let route = OwnerStagedRoute::new();
+    let auth_router = route.router();
     let fence_route = route.clone();
-    let http = defra_node::HttpConfig::with_listener(listener)?
-        .with_authenticated_routes(route.router())
-        .with_router_transform(Arc::new(move |router| {
-            fence_route.wrap_relationship_fence(router)
-        }));
+    let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+        Arc::new(move |router| fence_route.wrap_relationship_fence(router));
+    let http: gents::runtime::node_start::HttpConfigFactory = Box::new(move || {
+        let cloned = listener
+            .try_clone()
+            .expect("cloning bound loopback listener");
+        defra_node::HttpConfig::with_listener(cloned)
+            .expect("building HTTP config from bound listener")
+            .with_authenticated_routes(auth_router.clone())
+            .with_router_transform(router_transform.clone())
+    });
     let active_cfg = gents_service::home_state::read_init_config(active_home)?
         .context("active home init config")?;
     let active_ceiling = gents_host::tool_ceiling::host_tool_ceiling(

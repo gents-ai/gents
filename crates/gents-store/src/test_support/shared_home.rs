@@ -76,11 +76,9 @@ impl DeviceHome {
         let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
         let route = crate::config_client::OwnerStagedRoute::new();
         let fence_route = route.clone();
-        let http = defra_node::HttpConfig::with_listener(listener)?
-            .with_authenticated_routes(route.router())
-            .with_router_transform(Arc::new(move |router| {
-                fence_route.wrap_relationship_fence(router)
-            }));
+        let router = route.router();
+        let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+            Arc::new(move |router| fence_route.wrap_relationship_fence(router));
         let (node, _admission) = ProtectedBackendStore::open(&self.data, &self.key, &self.lock)
             .await?
             .preflight(&self.key, &self.identity, DocumentAcp::Vera)
@@ -88,7 +86,16 @@ impl DeviceHome {
             .start_node_with_projection(
                 &self.key,
                 self.identity.clone(),
-                move |builder| builder.with_edge(super::test_edge()).with_http(http),
+                move |builder| {
+                    let cloned = listener
+                        .try_clone()
+                        .expect("cloning bound loopback listener");
+                    let http = defra_node::HttpConfig::with_listener(cloned)
+                        .expect("building HTTP config from bound listener")
+                        .with_authenticated_routes(router.clone())
+                        .with_router_transform(router_transform.clone());
+                    builder.with_edge(super::test_edge()).with_http(http)
+                },
                 Arc::new(super::NoToolSources),
                 Vec::new(),
                 &crate::node_extension::Extensions::default(),
