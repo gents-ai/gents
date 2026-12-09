@@ -3,36 +3,57 @@
 //! call names the owning session. The same call without the session, as a
 //! provider stub shows it, reads the reader's own session instead.
 
-use gents_loop::tool::Tool;
+use gents_loop::tool::{Tool, ToolCallEnvelope};
+use gents_loop::tool_call_lifecycle::runtime::{ToolRequestIdentity, ToolScopeEntry};
 use gents_protocol::tool_call::AwaitMode;
 use gents_toolcalls::call::lifecycle::admission_fixture::{
-    publish_accepted_on_claimed_request, started, AcceptedFixtureCall,
+    publish_accepted_on_claimed_request, published_session_message_with_owner, AcceptedFixtureCall,
+    PublishedAdmissionOptions,
 };
 use gents_tools::native::session_history::SessionHistoryTool;
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 const WORKER_SESSION: &str = "transcript-recovery-worker";
 const WORKER_CALL: &str = "call-worker-large";
-/// The provider call id the fixture records for the worker's first turn; the
-/// transcript and the recovery call name the call by it.
-const PROVIDER_CALL: &str = "fixture-provider-call-0";
+const CALLER_CALL: &str = "call-caller-own";
+const CALLER_OUTPUT: &str = "the caller's own read";
+/// The provider call id the fixture records for a request's second turn, so
+/// the worker's and the caller's second-turn calls share it.
+const PROVIDER_CALL: &str = "fixture-provider-call-1";
 
-async fn call(tool: &SessionHistoryTool, params: Value) -> Result<Value, String> {
-    let text = Tool::call(
-        tool,
-        serde_json::from_value(params).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .map_err(|error| error.to_string())?;
+fn in_session(node_did: &str, session_id: &str) -> ToolCallEnvelope {
+    let mut entry = ToolScopeEntry::new(None, CancellationToken::new());
+    entry.identity = Some(ToolRequestIdentity::new(
+        None,
+        Some(node_did.to_owned()),
+        None,
+        None,
+    ));
+    entry.session_id = Some(session_id.to_owned());
+    entry.call()
+}
+
+async fn call(
+    tool: &SessionHistoryTool,
+    envelope: &ToolCallEnvelope,
+    params: Value,
+) -> Result<Value, String> {
+    let text = Tool::call(tool, serde_json::from_value(params).unwrap(), envelope)
+        .await
+        .map_err(|error| error.to_string())?;
     Ok(serde_json::from_str(&text).unwrap())
 }
 
 /// Runs an `output` call and its `next_call` pages; returns the whole text.
-async fn read_output(tool: &SessionHistoryTool, mut params: Value) -> Result<String, String> {
+async fn read_output(
+    tool: &SessionHistoryTool,
+    envelope: &ToolCallEnvelope,
+    mut params: Value,
+) -> Result<String, String> {
     let mut text = String::new();
     loop {
-        let page = call(tool, params).await?;
+        let page = call(tool, envelope, params).await?;
         text.push_str(page["text"].as_str().unwrap());
         if page["complete"] == true {
             return Ok(text);
@@ -43,11 +64,15 @@ async fn read_output(tool: &SessionHistoryTool, mut params: Value) -> Result<Str
 
 #[tokio::test]
 async fn transcript_stub_recovery_reads_the_owning_session() {
-    let (message, _, _) = started(
-        "transcript-stub-recovery",
-        gents_session::test_support::no_lifecycle_plugins(),
-    )
-    .await;
+    let (message, mut caller) = published_session_message_with_owner(PublishedAdmissionOptions {
+        name: "transcript-stub-recovery".to_owned(),
+        real_identity: true,
+        await_mode: AwaitMode::Background,
+        composition: gents_session::test_support::no_lifecycle_plugins(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
     let node = message.admission.node.clone();
     let node_did = message.admission.node_did.clone();
     let caller_access = message.admission.tool.access().unwrap();
@@ -116,12 +141,28 @@ async fn transcript_stub_recovery_reads_the_owning_session() {
         worker.claim().await.unwrap(),
         gents_session::request::lifecycle::ClaimOutcome::Claimed
     );
-    let mut worker_call = publish_accepted_on_claimed_request(
+    let mut worker_first = publish_accepted_on_claimed_request(
         node.clone(),
         &mut worker,
         &node_did,
         AcceptedFixtureCall {
             turn: 0,
+            tool_name: "read",
+            tool_call_id: "call-worker-first",
+            arguments: json!({"path": "index.json"}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    worker_first.complete("{}").await.unwrap();
+    let mut worker_call = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut worker,
+        &node_did,
+        AcceptedFixtureCall {
+            turn: 1,
             tool_name: "read",
             tool_call_id: WORKER_CALL,
             arguments: json!({"path": "rules.json"}),
@@ -134,12 +175,30 @@ async fn transcript_stub_recovery_reads_the_owning_session() {
     let large_output = format!("WORKER_HEADER\n{}", "worker-payload-line\n".repeat(160));
     worker_call.complete(&large_output).await.unwrap();
 
+    let mut caller_call = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut caller,
+        &node_did,
+        AcceptedFixtureCall {
+            turn: 1,
+            tool_name: "read",
+            tool_call_id: CALLER_CALL,
+            arguments: json!({"path": "notes.txt"}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    caller_call.complete(CALLER_OUTPUT).await.unwrap();
+
     // The caller reads the worker's transcript.
     let tool = SessionHistoryTool::new(
         node.clone(),
         node_did.clone(),
         message.admission.tool.actor().clone(),
     );
+    let envelope = in_session(&node_did, &caller.request().session_id);
     let mut messages = Vec::new();
     let mut cursor: Option<String> = None;
     loop {
@@ -149,6 +208,7 @@ async fn transcript_stub_recovery_reads_the_owning_session() {
         }
         let page = call(
             &tool,
+            &envelope,
             json!({"argv": ["transcript", WORKER_SESSION], "options": options}),
         )
         .await
@@ -188,20 +248,23 @@ async fn transcript_stub_recovery_reads_the_owning_session() {
         recovery,
         json!({"argv": ["output"], "options": {"session_id": WORKER_SESSION, "call_id": PROVIDER_CALL}})
     );
-    assert_eq!(read_output(&tool, recovery).await.unwrap(), large_output);
+    assert_eq!(
+        read_output(&tool, &envelope, recovery).await.unwrap(),
+        large_output
+    );
 
     // The same call without the owning session reads the caller's own
-    // session, where this call does not exist.
-    let own_session = read_output(
-        &tool,
-        json!({"argv": ["output"], "options": {"call_id": PROVIDER_CALL}}),
-    )
-    .await;
-    assert!(
-        own_session
-            .as_ref()
-            .map_or(true, |text| !text.contains("WORKER_HEADER")),
-        "a call without the owning session must not return the worker's output: {own_session:?}"
+    // session, whose call of the same provider id has its own output.
+    assert_eq!(
+        read_output(
+            &tool,
+            &envelope,
+            json!({"argv": ["output"], "options": {"call_id": PROVIDER_CALL}}),
+        )
+        .await
+        .unwrap(),
+        CALLER_OUTPUT
     );
+    drop(caller);
     node.shutdown().await.expect("shut down test node");
 }
