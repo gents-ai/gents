@@ -614,7 +614,7 @@ async fn unended_requests(
 
 /// How the runtime ended a request it never claimed, which therefore never published its
 /// message: none while it may still run, or once it was claimed.
-fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
+pub(super) fn ended_unclaimed(row: &AgentRequestRow) -> Option<Ending> {
     if row.claimed_at.is_some() {
         return None;
     }

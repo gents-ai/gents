@@ -2,10 +2,12 @@ import Proofs.Clients.AuthoredOutbox
 import Proofs.Clients.RuntimeAccess
 import Proofs.Clients.ClientShell.ChatReadiness
 import Proofs.Clients.ClientShell.ObservationOrdering
+import Proofs.Clients.ClientShell.OptimisticSend
 import Proofs.Clients.ClientShell.Settings
 import Proofs.Clients.ClientShell.SyncHealth
 import Proofs.Clients.ServiceLifecycle
 import Proofs.Conformance.Family
+import Proofs.Conformance.Functions.Session
 import Proofs.Conformance.Functions.Store
 
 namespace ClientChatReadiness
@@ -19,6 +21,14 @@ namespace ClientShell.Settings
 attribute [conformance_function] adoptSavedProjection
 
 end ClientShell.Settings
+
+namespace ClientOptimisticSend
+
+deriving instance Lean.ToJson for Ending
+
+attribute [conformance_function] endedUnclaimed
+
+end ClientOptimisticSend
 
 namespace ClientSyncHealth
 

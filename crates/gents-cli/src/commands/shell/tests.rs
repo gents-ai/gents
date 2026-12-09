@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use gents_pack::pack::PackChangeError;
 use gents_pack::plugin::authority::GrantError;
 use gents_protocol::output::MessageRole;
+use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::app::App;
@@ -2069,6 +2070,25 @@ async fn a_send_is_held_once_under_the_identity_it_carries() {
     assert_eq!(shell.until(is_turn).await.last(), Some(&held));
 
     assert_eq!(sent_in(&node, "s1").await.request_id, request);
+}
+
+#[test]
+fn a_sent_request_ends_unclaimed_as_the_lean_optimistic_send_owner_decides() {
+    use gents_lean_vocab::families::client_optimistic_send_ended_unclaimed as ended;
+    let cases = ended::cases::<String, String>();
+    assert_eq!(cases.len(), 22);
+    for case in cases {
+        let state = RequestLifecycleState::parse(&case.input.state).unwrap();
+        let row = AgentRequestRow {
+            lifecycle_state: Some(state),
+            claimed_at: case
+                .input
+                .claimed
+                .then(|| "2026-12-08T00:00:00Z".to_string()),
+            ..Default::default()
+        };
+        case.check(source::ended_unclaimed(&row).map(|ending| ending.name().into()));
+    }
 }
 
 #[tokio::test]

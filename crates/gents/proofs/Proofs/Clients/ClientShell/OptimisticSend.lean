@@ -1,4 +1,5 @@
 import Lean
+import Proofs.Session.Request.State
 
 /-!
 Desktop and terminal shell chat submission: a standard optimistic send.
@@ -784,6 +785,23 @@ theorem own_line_is_kept_row_until_confirmed (status : Status) (published : Bool
 theorem ended_line_is_never_sent (status : Status) (published : Bool) (ending : Ending)
     (token : ViewToken) : ownLine status published (some ending) ≠ some (.view token) := by
   cases status <;> cases published <;> cases ending <;> simp [ownLine]
+
+/-- How a client reads the end of its message's request from the request's `state` and whether
+it was ever `claimed`: an ending only for a terminal request the runtime never claimed, since a
+claimed request publishes its message first (`publish_authored_message` needs the claim). -/
+def endedUnclaimed (state : RequestState) (claimed : Bool) : Option Ending :=
+  if claimed then none
+  else
+    match state with
+    | .interrupted => some .interrupted
+    | .failed => some .failed
+    | .dead => some .expired
+    | .superseded => some .replaced
+    | _ => none
+
+theorem claimed_request_never_ended_unclaimed (state : RequestState) :
+    endedUnclaimed state true = none := by
+  simp [endedUnclaimed]
 
 /-- Whether the shell's tab shows its agent working: while a message it sent is `pending`, or
 while it follows the turn a reply named (`turn`, until the session's read ends it).
