@@ -886,11 +886,19 @@ async fn serve_foreground(
     });
     let serving = async {
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
+        // A backup that owes requests from before a switch cannot read what
+        // they change, so its schema is checked once it is active again,
+        // before it runs the agent.
+        let mut schema_waits = false;
         if let Err(error) = gents_store::schema::catalog::ensure_runtime_owned(node.clone()).await {
-            return Err(gents_store::local::storage_backend::classify_store_error(
-                error, &data_dir,
-            )
-            .into());
+            if !gents_store::local::postponed_device_group::owes(&node).await {
+                return Err(gents_store::local::storage_backend::classify_store_error(
+                    error, &data_dir,
+                )
+                .into());
+            }
+            tracing::info!("this backup owes requests; its runtime schema check waits for them");
+            schema_waits = true;
         }
         if !matches!(effective_tool_ceiling, ToolCeilingArg::MetaOnly) {
             // A root that does not resolve builds no host tools and is
@@ -1002,6 +1010,16 @@ async fn serve_foreground(
                 return Ok(());
             }
         }
+        if schema_waits {
+            if let Err(error) =
+                gents_store::schema::catalog::ensure_runtime_owned(node.clone()).await
+            {
+                return Err(gents_store::local::storage_backend::classify_store_error(
+                    error, &data_dir,
+                )
+                .into());
+            }
+        }
 
         let (ready_tx, mut ready_rx) = watch::channel(ProcessLifecycleState::Uninitialized);
         let (configuration_tx, mut configuration_rx) =
@@ -1108,6 +1126,10 @@ async fn serve_foreground(
             let p2p_status =
                 load_local_server_p2p_status(node.as_ref(), args.p2p_transport, p2p_admission)
                     .await?;
+            let enrollment_network = match enrollment_network {
+                Some(network) => Some(network),
+                None => enrollment_network_once_active(&node, identity.as_ref(), &node_name).await?,
+            };
             if let (Some(p2p), Some(network)) =
                 (gents_p2p::node_access::operations(&node), enrollment_network)
             {
@@ -1360,6 +1382,8 @@ async fn serve_foreground(
     };
     let serve_result: Result<()> = tokio::select! {
         result = serving => result,
+        shut_out = postponed_device_group_refusal(&node) => Err(shut_out)
+            .context("checking this device's membership of its account's device group once it owed no requests"),
         // Exits inside this arm's future: a handler would run only after
         // `serving` and everything it holds had been dropped.
         _ = async {
@@ -1686,6 +1710,44 @@ struct BackupStandby<'a> {
     shutdown_rx: watch::Receiver<bool>,
     /// Whether this process reported its readiness already: it reports once.
     reported: bool,
+}
+
+/// The refusal of a device group check that was postponed at startup because
+/// this device, a backup, still owed requests from before a switch: until the
+/// check passes the node keeps everything the group gates closed, and a
+/// device the check refuses stops serving as it would have at startup.
+/// Pending forever when no check was postponed or the check passes.
+async fn postponed_device_group_refusal(
+    node: &Arc<gents::defra_node::Node>,
+) -> gents_store::local::backend_protection::BackendProtectionError {
+    use gents_store::local::postponed_device_group::PostponedDeviceGroup;
+    if let Some(postponed) = gents_store::node_extension::attached::<PostponedDeviceGroup>(node) {
+        match postponed.settle(node).await {
+            Ok(()) => tracing::info!("the postponed device group check passed"),
+            Err(error) => return error,
+        }
+    }
+    std::future::pending().await
+}
+
+/// The enrollment network of a device that had none when it started: a
+/// backup that owed requests then publishes nothing, and by now the device
+/// runs the agent, so it is active and a postponed device group check no
+/// longer waits. `None` on a home that serves without one.
+async fn enrollment_network_once_active(
+    node: &Arc<gents::defra_node::Node>,
+    identity: &dyn gents_store::identity::NodeIdentity,
+    node_name: &str,
+) -> Result<Option<gents_protocol::network_token::NetworkRecord>> {
+    use gents_store::local::postponed_device_group::PostponedDeviceGroup;
+    if let Some(postponed) = gents_store::node_extension::attached::<PostponedDeviceGroup>(node) {
+        postponed.settle(node).await.context(
+            "checking this device's membership of its account's device group once it owed no requests",
+        )?;
+    }
+    gents_p2p::p2p_reconcile::ensure_enrollment_network(node, identity, node_name)
+        .await
+        .context("ensuring authenticated enrollment network")
 }
 
 /// Whether this device of a shared home started active and was demoted while
