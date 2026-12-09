@@ -105,21 +105,43 @@ runs:
 
     # Lean 4.18's LLVM 15 linker emits a native cache executable that macOS 26
     # rejects; the interpreter runs the same checked-in entry point.
-    # MATHLIB_CACHE_DIR is this runner's own (setup-lean-build-cache.sh); `clean` keeps only the pinned Mathlib's files.
+    # MATHLIB_CACHE_DIR is this runner's own (setup-lean-build-cache.sh); `clean`
+    # keeps only the pinned Mathlib's files. Once downloaded for the pinned
+    # (lean-toolchain, lake-manifest.json) into this runner's persistent .lake,
+    # skip Cache.Main on subsequent jobs.
     - name: Download precompiled Mathlib artifacts
       if: inputs.lean == 'true'
       shell: bash
       working-directory: crates/gents/proofs
       run: |
+        set -euo pipefail
+        stamp_file=".lake/.gents-mathlib-cache.stamp"
+        expected_hash="$(python3 ../../../scripts/ci/gate.py mathlib-cache-hash)"
+        if [[ -f "${stamp_file}" && "$(cat "${stamp_file}")" == "${expected_hash}" \
+              && -f .lake/packages/mathlib/Cache/Main.lean \
+              && -d .lake/packages/mathlib/.lake/build/lib/lean/Mathlib ]]; then
+          echo "Mathlib cache is fresh for pinned manifest (${expected_hash:0:12}); skipping Cache.Main"
+          exit 0
+        fi
         lake --verbose build Cache.Main
         lake env lean --run .lake/packages/mathlib/Cache/Main.lean get
         lake env lean --run .lake/packages/mathlib/Cache/Main.lean clean
+        staged="${stamp_file}.staged.$$"
+        printf '%s\n' "${expected_hash}" > "${staged}"
+        mv "${staged}" "${stamp_file}"
 
     # Lean-backed tests build this target on first use under a shared lock with
     # their output captured; on a cold runner cache that build outlasts the
-    # gate's 600 s silence guard. Build it here, visibly; warm, it is a no-op.
+    # gate's 600 s silence guard. Build it here, visibly; when the persistent
+    # SHA-256 contract cache is already fresh, skip lake completely.
     - name: Build the Lean conformance contract
       if: inputs.lean == 'true' && inputs.lean-contract != 'deferred'
       shell: bash
       working-directory: crates/gents/proofs
-      run: lake build Proofs.Conformance.Contracts:olean
+      run: |
+        set -euo pipefail
+        if python3 ../../../scripts/ci/gate.py contract-fresh; then
+          echo "Lean contract snapshot cache is fresh; skipping lake build"
+          exit 0
+        fi
+        lake build Proofs.Conformance.Contracts:olean

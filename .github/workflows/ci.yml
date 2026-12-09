@@ -404,6 +404,7 @@ jobs:
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
       CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.linux_lint || vars.CARGO_BUILD_JOBS || '12' }}
+      PROFILE: ci-native
     steps:
       # actions/checkout runs `git submodule` about ten times per job (status,
       # then foreach to set and remove credentials, again in its post step). On
@@ -574,6 +575,7 @@ jobs:
       - uses: ./.github/actions/rust-runner
         with:
           lean: "true"
+          lean-contract: deferred
           role: portable
 
       - uses: actions/setup-node@v7
@@ -625,7 +627,7 @@ jobs:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
       CARGO_BUILD_JOBS: ${{ matrix.build_jobs || vars.CARGO_BUILD_JOBS || '12' }}
       RUST_TEST_THREADS: ${{ matrix.test_threads || vars.RUST_TEST_THREADS || vars.CARGO_BUILD_JOBS || '12' }}
-      PROFILE: ${{ (matrix.job == 'test:native' || matrix.job == 'test:macos-only') && 'ci-native' || '' }}
+      PROFILE: ci-native
     steps:
       - *checkout-self-hosted-macos
       - *checkout-elsewhere
