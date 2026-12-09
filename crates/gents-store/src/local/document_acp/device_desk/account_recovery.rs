@@ -137,8 +137,11 @@ mod tests {
     use super::*;
     use crate::local::document_acp::embedded_vera;
     use crate::local::document_acp::pairing::tests::{Paired, POLICY};
-    use crate::local::document_acp::sealed_bulletin::{BulletinSetup, SealedBulletinKeys};
+    use crate::local::document_acp::sealed_bulletin::{
+        BulletinKeyError, BulletinSetup, SealedBulletinKeys,
+    };
     use crate::test_support::found_on_node;
+    use vera::vera_rs::SealedBulletinError;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
@@ -313,6 +316,18 @@ mod tests {
         )
         .await;
         assert_eq!(opened, plaintext);
+
+        let withdrawal = publisher
+            .set_reader_with_fence(namespace, device, None)
+            .await?;
+        assert!(matches!(
+            publisher
+                .prepare_post_after(namespace, &[device], plaintext, &withdrawal)
+                .await,
+            Err(BulletinKeyError::Bulletin(
+                SealedBulletinError::InvalidRecipients
+            ))
+        ));
         Ok(())
     }
 }
