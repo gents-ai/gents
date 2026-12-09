@@ -117,8 +117,6 @@ fn stub_ids_after_call_id_conforms_to_lean() {
         assert_eq!(parsed.byte_count, 5);
         assert!(!parsed.truncated);
 
-        // Stripping any stub-shaped text once and twice is idempotent and never
-        // reports a stub as a fresh stripping receipt.
         let (once, _, first_receipts) = strip_tool_results(one_call(&i.call_id, "x", &stub));
         let (twice, _, second_receipts) = strip_tool_results(once.clone());
         assert_eq!(texts(&once), texts(&twice));
@@ -132,10 +130,6 @@ fn stub_ids_after_call_id_conforms_to_lean() {
     });
 }
 
-// Measured production receipts and strict floor: with a 30-byte call id and
-// 36-byte IDs the stub is 266 bytes, `agent new` is 268 bytes (+2), and
-// `agent message` is 287 bytes (+21). A wording change that moves either
-// receipt across the floor fails here.
 #[test]
 fn measured_receipts_strict_floor_and_provider_view_stability() {
     let new_receipt = agent_new_receipt(CALL_NEW, SID, RID);
@@ -187,13 +181,11 @@ fn measured_receipts_strict_floor_and_provider_view_stability() {
 
 #[test]
 fn non_receipts_parallel_calls_unknown_names_and_old_stubs_keep_their_wire_text() {
-    // Plain tool result keeps its exact stub text.
     assert_eq!(
         stripped_texts(one_call("call-1", "bash", &"o".repeat(5000)))[0],
         r#"[tool: bash, call_id: call-1, 5000 bytes — full output: sessions {"argv":["output"],"options":{"call_id":"call-1"}}]"#
     );
 
-    // Parallel calls keep their own IDs; unknown tool name still keeps its IDs.
     let parallel = vec![
         assistant(vec![call(CALL_NEW, "agent"), call(CALL_OTHER, "agent")]),
         results(vec![
@@ -218,7 +210,6 @@ fn non_receipts_parallel_calls_unknown_names_and_old_stubs_keep_their_wire_text(
         id_stub(CALL_NEW, SID, RID, 900).replacen("[tool: agent,", "[tool: unknown,", 1)
     );
 
-    // Old-format stub stays byte-identical and unreported next to a new receipt.
     let old = format!(
         r#"[tool: agent, call_id: {CALL_NEW}, 268 bytes — full output: sessions {{"argv":["output"],"options":{{"call_id":"{CALL_NEW}"}}}}]"#
     );
