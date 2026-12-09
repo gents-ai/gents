@@ -1,15 +1,15 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::theme;
 use crate::app::layers::LayerKind;
-use crate::app::{App, Mode};
+use crate::app::{App, Mode, Pane};
 use crate::jump::Group;
-use crate::keys::KeySet;
+use crate::keys::{in_key_set, KeyCtx, KeySet};
 use crate::sample::{Tone, View};
-use crate::source::Connection;
+use crate::source::{Answer, Connection};
 
 fn right(connection: &Connection, branch: Option<&str>, width: u16) -> String {
     match (connection, branch) {
@@ -24,100 +24,220 @@ fn right(connection: &Connection, branch: Option<&str>, width: u16) -> String {
     }
 }
 
-fn layer_hints(kind: LayerKind, set: KeySet) -> &'static str {
-    match (kind, set) {
-        (LayerKind::Jump, _) => "type to filter sessions, agents, menus and commands",
-        (LayerKind::Picker, _) => "each session keeps its own agent, side by side",
-        (LayerKind::Setup, _) => "a provider, its connection and a model make one backend",
-        (LayerKind::Form, _) => "shift-tab back a field · enter on an action runs it",
-        (LayerKind::Menu(_), KeySet::Regular) => "esc back one layer · alt-o cycles layers",
-        (LayerKind::Menu(_), KeySet::Vim) => "esc back one layer · ctrl-w h/j/k/l cycles layers",
-        (LayerKind::Menu(_), KeySet::Emacs) => "ctrl-g back one layer · ctrl-x o cycles layers",
-        (LayerKind::Keys, KeySet::Regular) => "up/down scroll · esc close",
-        (LayerKind::Keys, KeySet::Vim) => "j/k scroll · esc close",
-        (LayerKind::Keys, KeySet::Emacs) => "ctrl-n/ctrl-p scroll · ctrl-g close",
-        (LayerKind::Sessions | LayerKind::Sidebar, KeySet::Regular) => {
-            "esc close · up/down move · enter open"
-        }
-        (LayerKind::Sessions | LayerKind::Sidebar, KeySet::Vim) => {
-            "esc close · j/k move · enter open"
-        }
-        (LayerKind::Sessions | LayerKind::Sidebar, KeySet::Emacs) => {
-            "ctrl-g close · ctrl-n/ctrl-p move · enter open"
+/// A key, spelled as `in_key_set` spells it, and what it does; a key left empty leaves the
+/// words alone.
+type Hint = (&'static str, &'static str);
+
+/// Keys that choose among `n` options, from one to nine.
+const CHOICES: [&str; 9] = ["1", "1-2", "1-3", "1-4", "1-5", "1-6", "1-7", "1-8", "1-9"];
+
+fn moves(set: KeySet) -> &'static str {
+    match set {
+        KeySet::Regular => "up/down",
+        KeySet::Vim => "j/k",
+        KeySet::Emacs => "ctrl-n/ctrl-p",
+    }
+}
+
+fn layer_hints(kind: LayerKind, set: KeySet) -> Vec<Hint> {
+    let cycle = match set {
+        KeySet::Regular => "F6",
+        KeySet::Vim => "ctrl-w h/j/k/l",
+        KeySet::Emacs => "ctrl-x o",
+    };
+    match kind {
+        LayerKind::Jump => vec![("", "type to filter sessions, agents, menus and commands")],
+        LayerKind::Picker => vec![("", "each session keeps its own agent, side by side")],
+        LayerKind::Setup => vec![(
+            "",
+            "a provider, its connection and a model make one backend",
+        )],
+        LayerKind::Form => vec![
+            ("shift-tab", "back a field"),
+            ("enter", "on an action runs it"),
+        ],
+        LayerKind::Menu(_) => vec![("esc", "back one layer"), (cycle, "cycles layers")],
+        LayerKind::Keys => vec![(moves(set), "scroll"), ("esc", "close")],
+        LayerKind::Sessions | LayerKind::Sidebar => {
+            vec![("esc", "close"), (moves(set), "move"), ("enter", "open")]
         }
     }
 }
 
-fn hints(app: &App) -> &'static str {
+/// The keys of the panel that has them: its choice, then the shown item's own keys, then what
+/// esc does.
+fn panel_hints(app: &App) -> Vec<Hint> {
+    let Some(prompt) = app.answered() else {
+        return Vec::new();
+    };
+    let mut hints = vec![match &prompt.answer {
+        Answer::Ack if prompt.kind == "gate" => ("1", "allow"),
+        Answer::Ack => ("1", "ok"),
+        Answer::Document { .. } => ("1", "copy the key"),
+        Answer::Choose { options, .. } if !options.is_empty() => {
+            (CHOICES[options.len().min(CHOICES.len()) - 1], "choose")
+        }
+        Answer::Reply | Answer::Choose { .. } => ("enter", "answer"),
+    }];
+    if app.focus == Pane::Panel {
+        hints.push((
+            "esc",
+            if prompt.dismissable {
+                "dismiss"
+            } else {
+                "close"
+            },
+        ));
+        return hints;
+    }
+    match app.shown_entry() {
+        Some(entry) => {
+            if entry.opens.is_some() {
+                hints.push(("o", "open session"));
+            }
+            if app.mailbox.len() > 1 {
+                hints.push(("] [", "next, previous"));
+            }
+        }
+        None if prompt.dismissable => hints.push(("d", "dismiss")),
+        None => {}
+    }
+    hints.push(("esc", "close"));
+    hints
+}
+
+fn hints(app: &App) -> Vec<Hint> {
+    let set = app.keymap.set();
     match app.layers.last() {
         Some(top)
             if top.kind == LayerKind::Sidebar
                 && matches!(app.view, View::Subagent | View::Mailbox) =>
         {
-            return match app.keymap.set() {
-                KeySet::Regular => "esc close · up/down scroll · pgup/pgdn page",
-                KeySet::Vim => "esc close · j/k scroll · pgup/pgdn page",
-                KeySet::Emacs => "ctrl-g close · ctrl-n/ctrl-p scroll · pgup/pgdn page",
-            };
+            return vec![
+                ("esc", "close"),
+                (moves(set), "scroll"),
+                ("pgup/pgdn", "page"),
+            ];
         }
-        Some(top) if top.only == Some(Group::Sessions) => return "type to filter sessions",
-        Some(top) => return layer_hints(top.kind, app.keymap.set()),
+        Some(top) if top.only == Some(Group::Sessions) => {
+            return vec![("", "type to filter sessions")];
+        }
+        Some(top) => return layer_hints(top.kind, set),
         None => {}
     }
     if let Some(search) = &app.search {
-        return match (app.keymap.set(), search.committed) {
-            (KeySet::Regular, _) => "down next · up previous · enter keep · esc cancel",
-            (KeySet::Vim, false) => "enter keep · esc cancel",
-            (KeySet::Vim, true) => "n next · N previous · esc clear",
-            (KeySet::Emacs, _) => "ctrl-s next · ctrl-r previous · enter end · ctrl-g cancel",
+        return match (set, search.committed) {
+            (KeySet::Regular, _) => {
+                vec![
+                    ("enter", "next"),
+                    ("shift-enter", "previous"),
+                    ("esc", "close"),
+                ]
+            }
+            (KeySet::Vim, false) => vec![("enter", "keep"), ("esc", "close")],
+            (KeySet::Vim, true) => vec![("n N", "next, previous"), ("esc", "close")],
+            (KeySet::Emacs, _) => {
+                vec![
+                    ("enter", "keep"),
+                    ("ctrl-s / ctrl-r", "next, previous"),
+                    ("esc", "close"),
+                ]
+            }
         };
     }
     if app.in_running() {
-        return match app.keymap.set() {
-            KeySet::Regular => "enter open · up/down move · esc back",
-            KeySet::Vim => "enter open · j/k move · esc back",
-            KeySet::Emacs => "enter open · ctrl-n/ctrl-p move · ctrl-g back",
-        };
+        return vec![("enter", "open"), (moves(set), "move"), ("esc", "back")];
     }
     if app.slash.is_some() {
-        return match app.keymap.set() {
-            KeySet::Regular => "tab complete · enter run · esc close",
-            KeySet::Vim => "/ at the start of a message opens commands · esc closes the list",
-            KeySet::Emacs => "tab complete · enter run · ctrl-g close",
+        return vec![("tab", "complete"), ("enter", "run"), ("esc", "close")];
+    }
+    if app.ctx() == KeyCtx::Panel {
+        return panel_hints(app);
+    }
+    if app.focus == Pane::Sessions && app.mailbox_sel.is_some() {
+        let moves = match set {
+            KeySet::Regular => "up/down",
+            KeySet::Vim => "j k",
+            KeySet::Emacs => "ctrl-n/p",
         };
+        return vec![(moves, "move"), ("enter", "answer")];
     }
-    match (app.keymap.set(), app.mode) {
-        (KeySet::Regular, _) => "ctrl-o sessions · ctrl-p jump · ? keys",
-        (KeySet::Vim, Mode::Input) => "esc normal mode · / commands · enter send",
-        (KeySet::Vim, Mode::Normal) => "h/l move · [ ] sidebars · : jump · ? keys",
-        (KeySet::Emacs, _) => "ctrl-x o next pane · ctrl-x x jump · ctrl-x ? keys",
+    let (mut hints, stop) = match (set, app.mode) {
+        (KeySet::Regular, _) => (
+            vec![
+                ("ctrl-p", "jump"),
+                ("ctrl-o", "sessions"),
+                ("F6", "next pane"),
+                ("?", "keys"),
+            ],
+            Some("esc"),
+        ),
+        (KeySet::Vim, Mode::Normal) => (
+            vec![
+                ("i", "type"),
+                ("j k", "scroll"),
+                ("/", "search"),
+                ("?", "keys"),
+            ],
+            Some("s"),
+        ),
+        (KeySet::Vim, Mode::Input) => (
+            vec![("esc", "normal"), ("enter", "send"), ("ctrl-p", "jump")],
+            None,
+        ),
+        (KeySet::Emacs, _) => (
+            vec![
+                ("ctrl-x o", "next pane"),
+                ("alt-x", "jump"),
+                ("ctrl-x ?", "keys"),
+            ],
+            Some("esc"),
+        ),
+    };
+    if let Some(stop) = stop.filter(|_| app.turn_runs()) {
+        hints.insert(0, (stop, "stop"));
     }
+    hints
+}
+
+/// How wide `hints` draw, three spaces apart.
+fn hints_width(hints: &[(String, &str)]) -> usize {
+    let widths = hints.iter().map(|(key, action)| match key.is_empty() {
+        true => Span::raw(*action).width(),
+        false => Span::raw(key.as_str()).width() + 1 + Span::raw(*action).width(),
+    });
+    widths.sum::<usize>() + 3 * hints.len().saturating_sub(1)
 }
 
 /// Drops whole hints from the end, because a key cut in half reads as another key.
-fn whole_hints(mut text: &str, room: usize) -> &str {
-    while Span::raw(text).width() > room {
-        let Some((kept, _)) = text.rsplit_once(" · ") else {
-            break;
-        };
-        text = kept;
+fn whole_hints(mut hints: Vec<(String, &'static str)>, room: usize) -> Vec<(String, &'static str)> {
+    while hints.len() > 1 && hints_width(&hints) > room {
+        hints.pop();
     }
-    text
+    hints
 }
 
 struct Bar<'a> {
-    chip: String,
+    /// Vim's mode, which leads the row.
+    mode: Option<&'static str>,
     hints_x: u16,
     room: usize,
-    text: &'a str,
+    /// What takes the hints' place.
+    message: Option<&'a str>,
+    hints: Vec<(String, &'static str)>,
     /// Absent when a message takes the whole row.
     right: Option<(u16, String)>,
     node_width: u16,
 }
 
 fn bar(app: &App, area: Rect) -> Bar<'_> {
-    let chip = format!(" {} ", app.chip());
-    let hints_x = area.x + chip.len() as u16 + 1;
+    let set = app.keymap.set();
+    let mode = match (set, app.ctx()) {
+        (KeySet::Vim, KeyCtx::Normal) => Some("NORMAL"),
+        (KeySet::Vim, KeyCtx::Input) => Some("INSERT"),
+        _ => None,
+    };
+    let hints_x = area.x + mode.map_or(0, |mode| mode.len() as u16 + 3);
     let available = usize::from(area.right().saturating_sub(hints_x));
     let status = right(&app.connection, app.branch.as_deref(), area.width);
     let status_width = Span::raw(&status).width();
@@ -150,11 +270,15 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
     } else {
         room
     };
+    let spelled = hints(app)
+        .into_iter()
+        .map(|(key, action)| (in_key_set(set, key), action));
     Bar {
-        text: message.unwrap_or_else(|| whole_hints(hints(app), room)),
-        chip,
+        mode,
         hints_x,
         room,
+        message,
+        hints: whole_hints(spelled.collect(), room),
         right: (!wide).then_some((right_x, right)),
         node_width,
     }
@@ -162,10 +286,35 @@ fn bar(app: &App, area: Rect) -> Bar<'_> {
 
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     let bar = bar(app, area);
-    let chip_style = Style::new().fg(theme::BG).bg(theme::BRAND);
-    buf.set_string(area.x, area.y, &bar.chip, chip_style);
-    let label = theme::tone(Tone::Label);
-    buf.set_stringn(bar.hints_x, area.y, bar.text, bar.room, label);
+    if let Some(mode) = bar.mode {
+        let bold = Style::new().fg(theme::DEFAULT).add_modifier(Modifier::BOLD);
+        buf.set_string(area.x, area.y, mode, bold);
+    }
+    let (key, words) = (
+        Style::new().fg(theme::DEFAULT),
+        Style::new().fg(theme::SUBTLE),
+    );
+    let end = bar.hints_x.saturating_add(bar.room as u16);
+    let mut x = bar.hints_x;
+    let mut write = |text: &str, style| {
+        let room = usize::from(end.saturating_sub(x));
+        x = buf.set_stringn(x, area.y, text, room, style).0;
+    };
+    match bar.message {
+        Some(message) => write(message, words),
+        None => {
+            for (at, (k, action)) in bar.hints.iter().enumerate() {
+                if at > 0 {
+                    write("   ", words);
+                }
+                if !k.is_empty() {
+                    write(k, key);
+                    write(" ", words);
+                }
+                write(action, words);
+            }
+        }
+    }
     if let Some((x, right)) = &bar.right {
         buf.set_string(*x, area.y, right, theme::tone(Tone::Accent));
     }
@@ -200,14 +349,14 @@ mod tests {
             app.apply(Update::Connection(Connection::Ready));
             let s = screen(&app);
             assert_eq!(find(&s, "runtime ready"), at("runtime ready"));
-            assert!(s[usize::from(last)].contains("esc normal mode"), "{width}");
+            assert!(s[usize::from(last)].contains("esc normal"), "{width}");
 
             let lost = "check gents status";
             app.apply(Update::Connection(Connection::Lost(lost.to_string())));
             let s = screen(&app);
             assert_eq!(find(&s, "runtime lost"), at("runtime lost"));
             assert_eq!(find(&s, lost).map(|(row, _)| row), Some(last), "{width}");
-            assert!(!s[usize::from(last)].contains("esc normal mode"), "{width}");
+            assert!(!s[usize::from(last)].contains("esc normal"), "{width}");
 
             app.apply(Update::Notice("a notice".to_string()));
             assert!(find(&screen(&app), "a notice").is_some(), "{width}");
@@ -270,7 +419,7 @@ mod tests {
         narrow.apply(Update::Connection(Connection::Ready));
         let last = &screen(&narrow)[22];
         assert!(last.contains("… · runtime ready"), "{last}");
-        assert!(last.contains(narrow.chip()), "{last}");
+        assert!(last.contains("INSERT"), "{last}");
 
         let (mut app, _receiver) = on_studio(79, 24);
         app.apply(Update::Connection(Connection::Ready));

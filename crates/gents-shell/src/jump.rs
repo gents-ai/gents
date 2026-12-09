@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn the_bar_leaves_conversation_commands_to_slash() {
         let app = with_tabs(Vim, 132, 36);
-        for query in ["/goal", "/clear", "/jobs", "/dismiss"] {
+        for query in ["/goal", "/clear", "/jobs"] {
             assert!(
                 items(&app, None, query)
                     .iter()
@@ -425,7 +425,6 @@ mod tests {
             " MENUS",
             "3 tools",
             " enter jump · ctrl-n/ctrl-p move · esc back",
-            "JUMP",
             "type to filter sessions, agents, menus and commands",
         ] {
             assert!(find(&s, shown).is_some(), "{shown}");
@@ -456,7 +455,7 @@ mod tests {
             assert!(find(&s, shown).is_some(), "{shown}");
         }
         assert_eq!(find(&s, "enter jump"), None);
-        assert!(s[34].contains("MENU"));
+        assert!(s[34].contains("esc back one layer"));
     }
 
     #[test]
@@ -543,7 +542,6 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc : a c c enter :");
         assert_eq!(kinds(&app), stack);
-        assert_eq!(app.chip(), "JUMP");
         assert!(app.layers[2].filter.is_empty());
 
         let mut app = App::new(Emacs, 132, 36);
@@ -630,9 +628,8 @@ mod tests {
                 assert!(find(&s, "○ cli ux redesign").is_some(), "{set:?} {width}");
                 assert!(find(&s, " Switch session ").is_some(), "{set:?} {width}");
                 assert_eq!(find(&s, "Jump to"), None, "{set:?} {width}");
-                let status = &s[usize::from(height - 2)];
-                assert!(status.contains(" SESSIONS "), "{set:?} {width}");
                 if width == 132 {
+                    let status = &s[usize::from(height - 2)];
                     assert!(status.contains("type to filter sessions"), "{set:?}");
                 }
                 for other in others {
@@ -698,7 +695,6 @@ mod tests {
         type_text(&mut app, "switch key");
         press(&mut app, "enter down down enter");
         assert_eq!(app.keymap.set(), Emacs);
-        assert_eq!(app.chip(), "EMACS");
         assert!(app.layers.is_empty());
         press(&mut app, "alt-x");
         assert_eq!(kinds(&app), [LayerKind::Jump]);
@@ -710,17 +706,13 @@ mod tests {
         press(&mut app, "enter down enter");
         assert_eq!(app.keymap.set(), Vim);
         assert_eq!(app.mode, Mode::Normal);
-        assert_eq!(app.chip(), "NORMAL");
 
         let mut app = App::new(Regular, 132, 36);
-        press(&mut app, "esc");
-        assert_eq!(app.mode, Mode::Normal);
         press(&mut app, "ctrl-p");
         type_text(&mut app, "switch key");
         press(&mut app, "enter down enter");
         assert_eq!(app.keymap.set(), Vim);
         assert_eq!(app.mode, Mode::Input);
-        assert_eq!(app.chip(), "INPUT");
     }
 
     #[test]

@@ -40,6 +40,14 @@ pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &m
         let rows = app.visible_rows(Pane::Agent, app.conversation_rect(area));
         let (shown, marks) = app.conversation(rows.width);
         chat(&shown, &marks, tab.scroll, rows, buf);
+        if app.focus == Pane::Panel {
+            let first = first_line(shown.len(), rows.height, tab.scroll);
+            let asked = marks.len().max(first)..shown.len();
+            let bar = Style::new().fg(theme::BRAND);
+            for y in (rows.top() + (asked.start - first) as u16..rows.bottom()).take(asked.len()) {
+                buf.set_string(area.x, y, super::FOCUS_BAR, bar);
+            }
+        }
         if let Some(selection) = app.selection {
             selected(selection, shown.len(), tab.scroll, rows, buf);
         }

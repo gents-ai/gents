@@ -6,7 +6,7 @@ use super::markdown::Marks;
 use super::picks::{pick_key_row, pickable};
 use super::transcript::{elapsed, joined_rows, Tab};
 use super::{App, Mode, Pane};
-use crate::keys::{KeyCtx, KeySet};
+use crate::keys::{in_key_set, KeyCtx, KeySet};
 use crate::sample::Tone;
 use crate::source::{Answer, Connection, Intent, Prompt};
 
@@ -15,16 +15,22 @@ const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed
 const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.";
 
 /// How `prompt` is answered with `set`'s keys, or in a Sidebar layer, which takes enter and `d`
-/// and no typed text. Where `i_first`, as in vim's Mailbox view, letters stay commands and only
-/// option numbers type until `i`.
-pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool, i_first: bool) -> String {
+/// and no typed text, and dismissed by `dismiss`, a key or none. Where `i_first`, as in vim's
+/// Mailbox view, letters stay commands and only option numbers type until `i`.
+pub(super) fn key_row(
+    prompt: &Prompt,
+    set: KeySet,
+    layer: bool,
+    i_first: bool,
+    dismiss: &str,
+) -> String {
     if layer && typed(prompt) {
         return "  too narrow to answer here".to_string();
     }
-    let vim = set == KeySet::Vim && !layer;
     let mut row = match &prompt.answer {
-        Answer::Ack if vim => "  y ok".to_string(),
-        Answer::Ack => "  enter ok".to_string(),
+        Answer::Ack if layer => "  enter ok".to_string(),
+        Answer::Ack if prompt.kind == "gate" => "  1 allow".to_string(),
+        Answer::Ack => "  1 ok".to_string(),
         Answer::Reply if i_first => "  i to type a reply, enter sends".to_string(),
         Answer::Reply => "  type a reply, enter sends".to_string(),
         Answer::Choose {
@@ -63,35 +69,30 @@ pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool, i_first: bool) 
             row + ", enter sends"
         }
         Answer::Document { collection, .. } => {
-            let copy = if vim {
-                "y copy its key"
-            } else {
-                "enter copies its key"
-            };
             let document = match collection.as_str() {
                 "" => "a document".to_string(),
                 collection => format!("a {collection} document"),
             };
-            format!("  answer with {document}   {copy}")
+            format!("  answer with {document}   enter copies its key")
         }
     };
-    if prompt.dismissable {
-        row.push_str(dismiss_keys(layer, vim));
+    if prompt.dismissable && !dismiss.is_empty() {
+        row.push_str(&in_key_set(set, &format!("   {dismiss} dismiss")));
     }
     row
 }
 
-/// How a key row says the item is dismissed, in a layer or with vim's keys.
-pub(super) fn dismiss_keys(layer: bool, vim: bool) -> &'static str {
-    match (layer, vim) {
-        (true, _) => "   d dismiss",
-        (false, true) => "   n dismiss",
-        (false, false) => "   /dismiss",
+/// The key that dismisses a subagent's question: `d` where its view takes bare keys, as a layer,
+/// a panel and vim's normal mode do; regular and emacs type a typed answer's letters.
+fn subagent_dismiss(prompt: &Prompt, set: KeySet, layer: bool) -> &'static str {
+    match layer || !typed(prompt) || set == KeySet::Vim {
+        true => "d",
+        false => "",
     }
 }
 
 /// `key_row`, then the Mailbox view's own keys: opening the item's session where it `opens`, and
-/// in vim's docked view stepping to the next or previous item where there are `more`.
+/// in the docked view stepping to the next or previous item where there are `more`.
 pub(super) fn item_key_row(
     prompt: &Prompt,
     set: KeySet,
@@ -99,20 +100,15 @@ pub(super) fn item_key_row(
     opens: bool,
     more: bool,
 ) -> String {
-    let vim = set == KeySet::Vim && !layer;
     let mut row = match pickable(prompt) {
         true => pick_key_row(prompt, set, layer),
-        false => key_row(prompt, set, layer, vim),
+        false => key_row(prompt, set, layer, set == KeySet::Vim && !layer, "d"),
     };
     if opens {
-        row.push_str(if vim || layer {
-            "   o open session"
-        } else {
-            "   /open"
-        });
+        row.push_str("   o open session");
     }
-    if more && vim {
-        row.push_str("   ]/[ next/previous");
+    if more && !layer {
+        row.push_str("   ] [ next, previous");
     }
     row
 }
@@ -172,6 +168,11 @@ pub(super) fn typed(prompt: &Prompt) -> bool {
 }
 
 impl App {
+    /// Whether the active tab shows a prompt, the panel `Pane::Panel` focuses.
+    pub(crate) fn panel_shown(&self) -> bool {
+        !self.tabs[self.active].prompts.is_empty()
+    }
+
     /// What joins each of `conversation_rows` to the row before in a copy.
     pub fn conversation_joins(&self, width: u16) -> Vec<&'static str> {
         let mut joins = self.tabs[self.active].row_joins(width);
@@ -183,7 +184,9 @@ impl App {
     fn first_prompt(&self, width: u16) -> Vec<(String, Tone, &'static str)> {
         let set = self.keymap.set();
         let tab = &self.tabs[self.active];
-        wrapped_prompt(tab, width, |prompt| key_row(prompt, set, false, false))
+        wrapped_prompt(tab, width, |prompt| {
+            key_row(prompt, set, false, false, "esc")
+        })
     }
 
     /// The active tab's conversation, with its first prompt under it, or `working…` and how long
@@ -224,9 +227,15 @@ impl App {
     /// meanwhile it draws no keys.
     pub fn subagent_rows(&self, rows: Rect) -> (Vec<(String, Tone)>, Rect) {
         let tab = &self.tabs[self.active];
-        let layer = self.sidebar_layer_open();
+        let (layer, set) = (self.sidebar_layer_open(), self.keymap.set());
         let keys = |prompt: &Prompt| match tab.prompts.is_empty() {
-            true => key_row(prompt, self.keymap.set(), layer, false),
+            true => key_row(
+                prompt,
+                set,
+                layer,
+                false,
+                subagent_dismiss(prompt, set, layer),
+            ),
             false => format!("  answer {}'s prompt first", tab.agent),
         };
         let prompt = self
@@ -312,7 +321,7 @@ impl App {
         }
         let keys = match self.subagent_has_keys() {
             true => self.tabs[self.active].prompts.is_empty(),
-            false => self.box_has_keys(),
+            false => self.box_has_keys() || (self.layers.is_empty() && self.focus == Pane::Panel),
         };
         let first = self.prompted()?.prompts.first();
         first.filter(|_| keys && !self.box_is_held())
@@ -325,24 +334,76 @@ impl App {
         picks || self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
-    /// `enter` accepts in vim's normal mode, and elsewhere from an empty box.
+    /// `enter` accepts on a panel, in vim's normal mode, and elsewhere from an empty box.
     pub(super) fn enter_accepts(&self) -> bool {
         self.shown_prompt().is_some()
-            && match self.keymap.set() {
-                KeySet::Vim => self.ctx() == KeyCtx::Normal,
-                KeySet::Regular | KeySet::Emacs => {
-                    self.item_has_keys()
-                        || (self.ctx() == KeyCtx::Input && self.tabs[self.active].input.is_empty())
-                }
+            && match (self.keymap.set(), self.ctx()) {
+                (_, KeyCtx::Panel) => true,
+                (KeySet::Vim, ctx) => ctx == KeyCtx::Normal,
+                (_, ctx) => ctx == KeyCtx::Input && self.tabs[self.active].input.is_empty(),
             }
+    }
+
+    /// Whether a panel has the keys: the focused prompt in the conversation, the right pane's
+    /// shown item, or its subagent's question that takes no typed text, which typing would
+    /// otherwise answer.
+    pub(crate) fn panel_has_keys(&self) -> bool {
+        let untyped = self.subagent_has_keys() && self.shown_prompt().is_some_and(|p| !typed(p));
+        self.layers.is_empty() && (self.focus == Pane::Panel || self.item_has_keys() || untyped)
     }
 
     /// The prompt an answer goes to: the mailbox item the keys answer, else the first prompt
     /// unless the box holds text for an item.
-    pub(super) fn answered(&self) -> Option<&Prompt> {
+    pub(crate) fn answered(&self) -> Option<&Prompt> {
         let item = self.keyed_entry().map(|entry| &entry.prompt);
         let first = || self.prompted()?.prompts.first();
         item.or_else(|| first().filter(|_| !self.box_is_held()))
+    }
+
+    /// Focus moves to a panel that appears while the agent pane has the keys with nothing typed,
+    /// searched or selected, so a half-typed message never sends stray keys to it; it goes back
+    /// once the panel is gone.
+    pub(super) fn follow_panel(&mut self, had: bool) {
+        let shown = self.panel_shown();
+        let tab = &self.tabs[self.active];
+        let idle = tab.input.is_empty() && tab.running_sel.is_none() && self.search.is_none();
+        if shown && !had && self.focus == Pane::Agent && idle {
+            self.focus_pane(Pane::Panel);
+        } else if !shown && self.focus == Pane::Panel {
+            self.focus_pane(Pane::Agent);
+        }
+    }
+
+    /// The message box takes the keys back, dismissing the prompt where it may be.
+    pub(super) fn leave_panel(&mut self) {
+        if self.answered().is_some_and(|prompt| prompt.dismissable) {
+            self.dismiss();
+        }
+        self.focus_pane(Pane::Agent);
+    }
+
+    /// Choice `n`, counted from 1: an acknowledgement's or a document's only one, or a question's
+    /// option, picked on the shown item's list as enter picks it there.
+    pub(super) fn choose(&mut self, n: usize) {
+        let Some(prompt) = self.answered() else {
+            return;
+        };
+        match &prompt.answer {
+            Answer::Ack | Answer::Document { .. } if n == 1 => self.accept(),
+            Answer::Choose { options, .. } if (1..=options.len()).contains(&n) => {
+                if self.item_has_keys() {
+                    self.item_cursor = n - 1;
+                    return self.pick();
+                }
+                let item = prompt.item.clone();
+                if !self.says_lost() {
+                    let picks = vec![n - 1];
+                    let text = String::new();
+                    self.emit(Intent::Reply { item, text, picks });
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The prompt's main answer. There is no "always".
@@ -362,15 +423,15 @@ impl App {
             }
             Answer::Choose { .. } if self.item_has_keys() && self.picks_shown() => self.pick(),
             Answer::Reply | Answer::Choose { .. } if self.item_has_keys() => self.start_answer(),
-            Answer::Reply | Answer::Choose { .. } => match self.keymap.set() {
-                KeySet::Vim => {
-                    self.focus_pane(Pane::Agent);
-                    self.mode = Mode::Input;
+            Answer::Reply | Answer::Choose { .. } => {
+                self.focus_pane(Pane::Agent);
+                match self.keymap.set() {
+                    KeySet::Vim => self.mode = Mode::Input,
+                    KeySet::Regular | KeySet::Emacs => {
+                        self.notice = Some("type your reply".to_string());
+                    }
                 }
-                KeySet::Regular | KeySet::Emacs => {
-                    self.notice = Some("type your reply".to_string());
-                }
-            },
+            }
         }
     }
 
@@ -424,8 +485,6 @@ mod tests {
         click_text, connected, drain, find, kinds, numbered, press, right_pane, screen, sent,
         shows_words, type_text,
     };
-
-    const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed";
 
     fn prompt(item: &str, answer: Answer, dismissable: bool) -> Prompt {
         Prompt {
@@ -591,8 +650,8 @@ mod tests {
     }
 
     #[test]
-    fn an_ack_prompt_is_dismissed_by_y_or_enter() {
-        for keys in ["y", "enter"] {
+    fn an_ack_prompt_is_acknowledged_by_1_or_enter() {
+        for keys in ["1", "enter"] {
             let (mut app, intended) = showing(Vim, vec![prompt("i1", Answer::Ack, true)]);
             press(&mut app, keys);
             assert_eq!(sent(&intended), [dismissed("i1")], "{keys}");
@@ -606,26 +665,6 @@ mod tests {
         type_text(&mut app, "hi");
         press(&mut app, "enter");
         assert!(sent(&intended).is_empty(), "only an empty box accepts");
-    }
-
-    #[test]
-    fn a_question_that_needs_an_answer_cannot_be_dismissed() {
-        let question = prompt("q1", choose(&["yes", "no"], false, false), false);
-        let (mut app, intended) = showing(Vim, vec![question]);
-        press(&mut app, "n");
-        assert_eq!(app.notice.as_deref(), Some(MUST_ANSWER));
-        press(&mut app, "i");
-        type_text(&mut app, "/dismiss");
-        press(&mut app, "enter");
-        assert_eq!(app.notice.as_deref(), Some(MUST_ANSWER));
-        assert!(sent(&intended).is_empty());
-        assert_eq!(app.tabs[0].prompts.len(), 1);
-
-        let (mut app, intended) = showing(Vim, vec![prompt("r1", Answer::Reply, true)]);
-        press(&mut app, "n i");
-        type_text(&mut app, "/dismiss");
-        press(&mut app, "enter");
-        assert_eq!(sent(&intended), [dismissed("r1"), dismissed("r1")]);
     }
 
     #[test]
@@ -697,7 +736,7 @@ mod tests {
     fn the_box_answers_the_shown_subagents_question() {
         for (set, typing, ack) in [
             (Regular, "", "enter"),
-            (Vim, "i", "esc y"),
+            (Vim, "i", "esc enter"),
             (Emacs, "", "enter"),
         ] {
             let (mut app, intended) = beside(set, Vec::new());
@@ -730,7 +769,7 @@ mod tests {
     /// The sidebar that shows the question takes its keys too.
     #[test]
     fn the_sidebar_takes_the_keys_of_its_subagents_question() {
-        for (set, keys) in [(Regular, "enter"), (Vim, "y"), (Emacs, "enter")] {
+        for (set, keys) in [(Regular, "enter"), (Vim, "1"), (Emacs, "1")] {
             let (mut app, intended) = beside(set, Vec::new());
             app.apply(asked("c1", vec![prompt("a1", Answer::Ack, true)]));
             assert_eq!(app.focus, Pane::Sidebar, "{set:?}");
@@ -785,8 +824,8 @@ mod tests {
         for (set, hide, show, ok) in [
             (Regular, "ctrl-r", "ctrl-r", "enter"),
             (Emacs, "ctrl-x ]", "ctrl-x ]", "enter"),
-            (Vim, "]", "esc ]", "y"),
-            (Vim, "ctrl-w q", "esc ]", "y"),
+            (Vim, "]", "esc ]", "enter"),
+            (Vim, "ctrl-w q", "esc ]", "enter"),
         ] {
             let (mut app, intended) = beside(set, Vec::new());
             app.agents = crate::sample::agents();
@@ -857,14 +896,14 @@ mod tests {
             assert!(find(&s, "too narrow to answer here").is_some(), "{set:?}");
             assert_eq!(find(&s, "type a reply"), None, "{set:?}");
             assert_eq!(find(&s, "dismiss"), None, "{set:?}");
-            press(&mut app, "enter d y");
+            press(&mut app, "enter d 1");
             assert!(sent(&intended).is_empty(), "{set:?}");
 
             press(&mut app, if set == Emacs { "ctrl-g" } else { "esc" });
             assert!(app.layers.is_empty(), "{set:?}");
             assert!(find(&screen(&app), "Message Engineer").is_some(), "{set:?}");
             app.apply(asked("c1", vec![prompt("g2", Answer::Ack, true)]));
-            press(&mut app, if set == Vim { "y" } else { "enter" });
+            press(&mut app, "1 enter");
             assert!(sent(&intended).is_empty(), "{set:?}: not answered blind");
         }
     }
@@ -873,7 +912,7 @@ mod tests {
     /// typed text messages the tab as its box says.
     #[test]
     fn the_tabs_own_prompt_silences_the_subagents_keys() {
-        for (set, keys) in [(Regular, "enter"), (Vim, "y enter n"), (Emacs, "enter")] {
+        for (set, keys) in [(Regular, "enter"), (Vim, "1 enter d"), (Emacs, "enter")] {
             let (mut app, intended) = beside(set, vec![prompt("p0", Answer::Ack, true)]);
             app.agents = crate::sample::agents();
             app.apply(asked("c1", vec![prompt("q1", Answer::Reply, true)]));
@@ -915,7 +954,7 @@ mod tests {
 
     #[test]
     fn a_documents_key_is_copied() {
-        for (set, keys) in [(Vim, "y"), (Vim, "enter"), (Emacs, "enter")] {
+        for (set, keys) in [(Vim, "1"), (Vim, "enter"), (Emacs, "enter")] {
             let (mut app, intended) = showing(set, vec![prompt("d1", document(), true)]);
             press(&mut app, keys);
             assert_eq!(app.take_clipboard().as_deref(), Some("key:1"), "{keys}");
@@ -957,34 +996,34 @@ mod tests {
 
         let pick = choose(&["a", "b", "c"], false, false);
         let table = [
-            (Vim, Answer::Ack, "  y ok   n dismiss"),
-            (Emacs, Answer::Ack, "  enter ok   /dismiss"),
+            (Vim, Answer::Ack, "  1 ok   esc dismiss"),
+            (Emacs, Answer::Ack, "  1 ok   ctrl-g dismiss"),
             (
                 Vim,
                 Answer::Reply,
-                "  type a reply, enter sends   n dismiss",
+                "  type a reply, enter sends   esc dismiss",
             ),
             (
                 Emacs,
                 Answer::Reply,
-                "  type a reply, enter sends   /dismiss",
+                "  type a reply, enter sends   ctrl-g dismiss",
             ),
-            (Vim, pick.clone(), "  type 1-3, enter sends   n dismiss"),
-            (Emacs, pick, "  type 1-3, enter sends   /dismiss"),
+            (Vim, pick.clone(), "  type 1-3, enter sends   esc dismiss"),
+            (Emacs, pick, "  type 1-3, enter sends   ctrl-g dismiss"),
             (
                 Vim,
                 choose(&[], true, false),
-                "  type your answer, enter sends   n dismiss",
+                "  type your answer, enter sends   esc dismiss",
             ),
             (
                 Vim,
                 document(),
-                "  answer with a Review document   y copy its key   n dismiss",
+                "  answer with a Review document   enter copies its key   esc dismiss",
             ),
             (
                 Emacs,
                 document(),
-                "  answer with a Review document   enter copies its key   /dismiss",
+                "  answer with a Review document   enter copies its key   ctrl-g dismiss",
             ),
         ];
         for (set, answer, want) in table {
@@ -1002,7 +1041,7 @@ mod tests {
         };
         let (app, _) = showing(Vim, vec![prompt("d1", unnamed, true)]);
         let rows = prompt_rows(&app);
-        let keys = "  answer with a document   y copy its key   n dismiss";
+        let keys = "  answer with a document   enter copies its key   esc dismiss";
         assert_eq!(rows.last().map(|row| row.0.as_str()), Some(keys));
     }
 

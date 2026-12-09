@@ -107,7 +107,7 @@ fn search_line(pane: Pane, rows: Rect) -> (Rect, u16) {
         ..rows
     };
     match pane {
-        Pane::Agent => (line.outer(Margin::new(PAD_X, 0)), rows.x),
+        Pane::Agent | Pane::Panel => (line.outer(Margin::new(PAD_X, 0)), rows.x),
         Pane::Sessions | Pane::Sidebar => (line, rows.x + 1),
     }
 }
@@ -199,7 +199,7 @@ fn search_view(
         (drawn, top, visible)
     };
     match (pane, app.diff) {
-        (Pane::Agent, _) => {
+        (Pane::Agent | Pane::Panel, _) => {
             let scroll = app.tabs[app.active].scroll;
             unwrapped(agent::first_line(lines.len(), visible.height, scroll))
         }
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(find(&s, "session   working tree"), Some((3, 100)));
         assert_eq!(find(&s, "no changes in this session"), Some((5, 101)));
         assert_eq!(find(&s, "cli ux redesign"), Some((4, 5)));
-        assert_eq!(find(&s, "INPUT"), Some((34, 29)));
+        assert_eq!(find(&s, "INSERT"), Some((34, 28)));
         assert_eq!(find(&s, "sample data"), Some((34, 84)));
         let s = screen(&with_right_pane(with_sample_session(App::new(
             Vim, 104, 30,
@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn a_focused_list_bars_its_selected_row() {
         let mut app = with_sample_session(App::new(Vim, 132, 36));
-        assert_eq!(app.focus, Pane::Agent);
+        assert_eq!(app.focus, Pane::Panel);
         let (y, _) = find(&screen(&app), "cli ux redesign").expect("the selected session");
         assert_eq!(buffer(&app)[(2, y)].symbol(), " ");
         app.focus = Pane::Sessions;
@@ -626,37 +626,28 @@ mod tests {
     #[test]
     fn status_row_follows_the_mode() {
         let mut app = App::new(Vim, 132, 36);
-        let hints = "esc normal mode · / commands · enter send";
-        assert_eq!(find(&screen(&app), hints), Some((34, 36)));
+        assert_eq!(find(&screen(&app), "INSERT   esc normal"), Some((34, 28)));
 
         app.mode = Mode::Normal;
-        let s = screen(&app);
-        assert_eq!(find(&s, "NORMAL"), Some((34, 29)));
-        assert!(find(&s, "h/l move · [ ] sidebars · : jump · ? keys").is_some());
-
-        let s = screen(&App::new(Emacs, 132, 36));
-        assert_eq!(find(&s, "EMACS"), Some((34, 29)));
-        let hints = "ctrl-x o next pane · ctrl-x x jump · ctrl-x ? keys";
-        assert!(find(&s, hints).is_some());
-        assert!(!s[34].contains("alt-x"));
+        assert_eq!(find(&screen(&app), "NORMAL   i type"), Some((34, 28)));
 
         app.notice = Some("not wired yet".to_string());
         let s = screen(&app);
-        assert!(find(&s, "not wired yet").is_some());
-        assert_eq!(find(&s, "ctrl-w h/j/k/l"), None);
+        assert_eq!(find(&s, "NORMAL   not wired yet"), Some((34, 28)));
+        assert_eq!(find(&s, "i type"), None);
     }
 
     #[test]
     fn hints_clip_before_sample_data() {
         let s = screen(&App::new(Emacs, 60, 16));
         assert_eq!(find(&s, "sample data"), Some((14, 46)));
-        assert!(find(&s, "ctrl-x o next pane · ctrl-x x jump").is_some());
+        assert!(find(&s, "ctrl-x o next pane   alt-x jump").is_some());
         assert!(!s[14].contains("ctrl-x ?"));
         assert_eq!(s[14].chars().nth(45), Some(' '));
 
         let s = screen(&App::new(Vim, 60, 16));
-        assert!(find(&s, "esc normal mode · / commands").is_some());
-        assert!(!s[14].contains("enter"));
+        assert!(find(&s, "esc normal   enter send").is_some());
+        assert!(!s[14].contains("ctrl-p"));
     }
 
     #[test]
@@ -719,10 +710,13 @@ mod tests {
     }
 
     #[test]
-    fn status_chip_and_right_side_use_their_colours() {
+    fn status_mode_and_right_side_use_their_colours() {
         let buf = buffer(&App::new(Vim, 132, 36));
-        assert_eq!(buf[(28, 34)].bg, theme::BRAND);
-        assert_eq!(buf[(28, 34)].fg, theme::BG);
+        assert_eq!(buf[(28, 34)].symbol(), "I");
+        assert_eq!(
+            (buf[(28, 34)].fg, buf[(28, 34)].bg),
+            (theme::DEFAULT, theme::BG)
+        );
         assert_eq!(buf[(118, 34)].symbol(), "s");
         assert_eq!(buf[(118, 34)].fg, theme::BRAND);
     }

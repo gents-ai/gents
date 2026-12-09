@@ -61,8 +61,12 @@ fn select_at_or_after(rows: &[SidebarRow], row: usize, selected: &mut usize) {
 }
 
 impl App {
+    /// A panel sits in the conversation, which is searched from it.
     pub(super) fn open_search(&mut self) {
         self.slash = None;
+        if self.focus == Pane::Panel {
+            self.focus = Pane::Agent;
+        }
         let pane = self.focus;
         self.search = Some(Search {
             pane,
@@ -99,9 +103,11 @@ impl App {
         }
     }
 
+    /// Regular's search closes on its match; the others' put back where they were until kept.
     pub(super) fn back_from_search(&mut self) {
+        let regular = self.keymap.set() == KeySet::Regular;
         if let Some(search) = self.search.take() {
-            if !search.committed {
+            if !search.committed && !regular {
                 *self.position_mut(search.pane) = search.saved;
             }
         }
@@ -141,7 +147,7 @@ impl App {
             .map_or(0, |rows| usize::from(self.visible_rows(pane, rows).height));
         let max = lines.len().saturating_sub(height);
         match (pane, self.diff) {
-            (Pane::Agent, _) => {
+            (Pane::Agent | Pane::Panel, _) => {
                 self.tabs[self.active].scroll = (lines.len() - 1 - found.row).min(max);
             }
             (Pane::Sessions, _) => {
@@ -159,7 +165,7 @@ impl App {
 
     fn position_mut(&mut self, pane: Pane) -> &mut usize {
         match (pane, self.diff) {
-            (Pane::Agent, _) => &mut self.tabs[self.active].scroll,
+            (Pane::Agent | Pane::Panel, _) => &mut self.tabs[self.active].scroll,
             (Pane::Sessions, _) => &mut self.sessions_sel,
             (Pane::Sidebar, Some(_)) => &mut self.diff_scroll,
             (Pane::Sidebar, None) => &mut self.view_sel[self.view as usize],
@@ -179,7 +185,7 @@ impl App {
                 .into_iter()
                 .map(|row| row.text.into_owned())
                 .collect(),
-            (Pane::Agent, _) => self
+            (Pane::Agent | Pane::Panel, _) => self
                 .pane_rows(pane)
                 .map_or(Vec::new(), |rows| self.conversation_text(rows.width)),
         }
@@ -188,7 +194,7 @@ impl App {
     pub fn pane_rows(&self, pane: Pane) -> Option<Rect> {
         let panes = self.panes()?;
         match (pane, panes.right) {
-            (Pane::Agent, _) => Some(self.conversation_rect(panes.agent)),
+            (Pane::Agent | Pane::Panel, _) => Some(self.conversation_rect(panes.agent)),
             (Pane::Sessions, _) => {
                 let (sessions, _) = self.left_boxes(panes.sessions?);
                 Some(sessions)
@@ -267,7 +273,6 @@ mod tests {
         assert_eq!(app.mode, Mode::Normal);
         press(&mut app, "/");
         assert_eq!(app.ctx(), KeyCtx::SearchLine);
-        assert_eq!(app.chip(), "SEARCH");
         type_text(&mut app, "args");
         press(&mut app, "enter");
         let search = app.search.as_ref().expect("a search");
@@ -286,11 +291,6 @@ mod tests {
         press(&mut app, "esc");
         assert_eq!(app.search, None);
         assert_ne!(cell_bg(&app, "src/cli/args", 8), theme::MARKER);
-        press(&mut app, "n");
-        assert!(
-            app.tabs[0].prompts.is_empty(),
-            "n dismisses the prompt again"
-        );
     }
 
     #[test]
@@ -738,24 +738,23 @@ mod tests {
     }
 
     #[test]
-    fn chip_and_hints_follow_the_search() {
+    fn hints_follow_the_search() {
         let hint = |app: &App, text: &str| find(&screen(app), text).map(|(row, _)| row) == Some(34);
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc /");
-        assert_eq!(app.chip(), "SEARCH");
-        assert!(hint(&app, "enter keep · esc cancel"));
+        assert!(hint(&app, "enter keep   esc close"));
         type_text(&mut app, "x");
         press(&mut app, "enter");
-        assert_eq!(app.chip(), "SEARCH");
-        assert!(hint(&app, "n next · N previous · esc clear"));
+        assert!(hint(&app, "n N next, previous   esc close"));
 
         let mut app = App::new(Emacs, 132, 36);
         press(&mut app, "ctrl-s");
-        assert_eq!(app.chip(), "SEARCH");
-        assert!(hint(
-            &app,
-            "ctrl-s next · ctrl-r previous · enter end · ctrl-g cancel"
-        ));
+        let emacs = "enter keep   ctrl-s / ctrl-r next, previous   ctrl-g close";
+        assert!(hint(&app, emacs));
+
+        let mut app = App::new(crate::keys::KeySet::Regular, 132, 36);
+        press(&mut app, "ctrl-f");
+        assert!(hint(&app, "enter next   shift-enter previous   esc close"));
     }
 
     #[test]
@@ -799,8 +798,6 @@ mod tests {
         session_tab(&mut app);
         press(&mut app, "/ enter");
         assert_eq!(app.search, None);
-        press(&mut app, "n");
-        assert!(app.tabs[0].prompts.is_empty(), "n dismisses the prompt");
     }
 
     #[test]

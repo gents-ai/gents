@@ -44,7 +44,11 @@ fn key(token: &str) -> KeyEvent {
         "end" => Some(KeyCode::End),
         "pgup" => Some(KeyCode::PageUp),
         "pgdn" => Some(KeyCode::PageDown),
-        _ => None,
+        _ => text
+            .strip_prefix('f')
+            .and_then(|n| n.parse().ok())
+            .filter(|n| (1..=12).contains(n))
+            .map(KeyCode::F),
     };
     if let Some(code) = named {
         return KeyEvent::new(code, modifiers);

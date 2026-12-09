@@ -1301,18 +1301,21 @@ pub fn key_rows(set: KeySet) -> &'static [(&'static str, &'static str)] {
 }
 
 const REGULAR_KEYS: &[(&str, &str)] = &[
-    ("Send, or stop the turn", "enter · ctrl-c"),
+    ("Send, or stop the turn", "enter · esc · ctrl-c"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (
         "Text editing",
         "opt/ctrl-arrows word · cmd-arrows line · opt-bs word",
     ),
     ("Back one layer", "esc"),
-    ("Quick-jump bar", "ctrl-p"),
+    ("Quick-jump bar", "ctrl-p · F1"),
     ("Slash commands", "/"),
     ("Keys overlay", "? on an empty box · /help"),
-    ("Search the focused pane", "ctrl-f, up/down for matches"),
-    ("Move between panes", "alt-o"),
+    (
+        "Search the focused pane",
+        "ctrl-f, enter / shift-enter for matches",
+    ),
+    ("Move between panes", "F6 / shift-F6"),
     ("Switch session", "ctrl-o"),
     ("Mailbox", "ctrl-y"),
     ("New session", "ctrl-t"),
@@ -1328,7 +1331,10 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
 
 const VIM_KEYS: &[(&str, &str)] = &[
     ("Normal and input modes", "i / esc"),
-    ("Move between panes", "h / l, ctrl-w h/j/k/l · ctrl-w w"),
+    (
+        "Move between panes",
+        "h / l, ctrl-w h/j/k/l · ctrl-w w · F6 / shift-F6",
+    ),
     ("Switch session", "g s"),
     ("Mailbox", "g m"),
     ("Next or previous session", "gt / gT"),
@@ -1337,14 +1343,14 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ("Switch node", ": then Nodes"),
     ("Toggle the sessions sidebar", "[ or ctrl-w ["),
     ("Toggle the right sidebar", "] or ctrl-w ]"),
-    ("Quick-jump bar", ": / ctrl-p"),
+    ("Quick-jump bar", ": / ctrl-p · F1"),
     ("Slash commands", "/ while writing"),
     ("Search the focused pane", "/ in normal mode"),
     ("Back one layer", "esc"),
     ("Keys overlay", "?"),
     ("Scroll the focused pane", "j/k · pgup/pgdn · gg / G"),
     ("Open or close the last run", "ctrl-l, or click a run line"),
-    ("Send, or stop the turn", "enter · s"),
+    ("Send, or stop the turn", "enter · s · esc"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (
         "Text editing",
@@ -1355,7 +1361,7 @@ const VIM_KEYS: &[(&str, &str)] = &[
 ];
 
 const EMACS_KEYS: &[(&str, &str)] = &[
-    ("Move between panes", "ctrl-x o"),
+    ("Move between panes", "ctrl-x o · F6 / shift-F6"),
     ("Switch session", "ctrl-x b"),
     ("Mailbox", "ctrl-x m"),
     ("Next or previous session", "ctrl-x n / ctrl-x p"),
@@ -1364,7 +1370,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ("Switch node", "alt-x, then Nodes"),
     ("Toggle the sessions sidebar", "ctrl-x ["),
     ("Toggle the right sidebar", "ctrl-x ]"),
-    ("Quick-jump bar", "alt-x / ctrl-x x"),
+    ("Quick-jump bar", "alt-x / ctrl-x x · F1"),
     ("Slash commands", "/"),
     ("Search the focused pane", "ctrl-s"),
     ("Back one layer", "ctrl-g"),
@@ -1374,7 +1380,7 @@ const EMACS_KEYS: &[(&str, &str)] = &[
         "ctrl-n/p · pgup/pgdn · alt-< / alt->",
     ),
     ("Open or close the last run", "ctrl-l, or click a run line"),
-    ("Send, or stop the turn", "enter · ctrl-c"),
+    ("Send, or stop the turn", "enter · ctrl-g · ctrl-c"),
     ("New line", "shift-enter · alt-enter · ctrl-j"),
     (
         "Text editing",

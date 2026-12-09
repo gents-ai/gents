@@ -81,11 +81,9 @@ fn empty_tab_starts_in_input_and_esc_i_round_trips() {
     assert_eq!(app.ctx(), KeyCtx::Input);
 
     let mut app = App::new(Emacs, 132, 36);
-    assert_eq!(app.chip(), "EMACS");
     assert_eq!(app.ctx(), KeyCtx::Input);
     press(&mut app, "esc");
     assert_eq!(app.ctx(), KeyCtx::Input);
-    assert_eq!(app.chip(), "EMACS");
 }
 
 #[test]
@@ -844,9 +842,8 @@ fn the_running_rows_are_entered_and_left_at_their_edges() {
     let mut app = session_app();
     press(&mut app, "i up");
     assert_eq!(app.tabs[0].running_sel, Some(3));
-    assert_eq!(app.chip(), "AGENTS");
     let s = screen(&app);
-    assert!(find(&s, "enter open · j/k move · esc back").is_some());
+    assert!(find(&s, "enter open   j/k move   esc back").is_some());
     press(&mut app, "down");
     assert_eq!(app.tabs[0].running_sel, None);
     assert_eq!(app.ctx(), KeyCtx::Input);
@@ -911,7 +908,7 @@ fn enter_on_a_subagent_shows_it_in_the_sidebar() {
 
     let mut narrow = App::new(Vim, 70, 24);
     narrow.open_session(session_row("pack registry"));
-    press(&mut narrow, "j enter");
+    press(&mut narrow, "shift-f6 j enter");
     assert_eq!(kinds(&narrow), [LayerKind::Sidebar]);
     assert!(find(&screen(&narrow), "Subagent: Reviewer").is_some());
     press(&mut narrow, "esc");
@@ -1186,7 +1183,7 @@ fn the_sidebar_scrolls_its_subagent() {
     assert_eq!(scroll(&app), Some(1));
     press(&mut app, "pgup");
     assert!(scroll(&app) > Some(1));
-    assert!(find(&screen(&app), "esc close · j/k scroll").is_some());
+    assert!(find(&screen(&app), "esc close   j/k scroll").is_some());
 }
 
 /// A subagent shows only beside the tab it was opened from, while its parent is that tab's.
@@ -1199,7 +1196,7 @@ fn leaving_or_clearing_the_tab_drops_its_subagent() {
     assert_eq!((app.active, app.subagent.as_ref()), (1, None));
     assert_eq!(app.view, View::Diff);
 
-    press(&mut app, "g T j enter");
+    press(&mut app, "g T shift-f6 j enter");
     assert_eq!(app.view, View::Subagent);
     press(&mut app, "i");
     type_text(&mut app, "/clear");
@@ -1275,7 +1272,7 @@ fn enter_on_a_workflow_row_opens_workflows_on_that_row() {
 
     let mut narrow = App::new(Vim, 70, 24);
     narrow.open_session(session_row("pack registry"));
-    press(&mut narrow, "j j j j enter");
+    press(&mut narrow, "shift-f6 j j j j enter");
     assert_eq!(
         narrow.layers.last().map(|top| top.kind),
         Some(LayerKind::Sidebar)
@@ -1459,7 +1456,6 @@ fn ctrl_p_opens_the_bar_from_normal_and_input() {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, keys);
         assert_eq!(app.layers.last().map(|top| top.kind), Some(LayerKind::Jump));
-        assert_eq!(app.chip(), "JUMP");
     }
 }
 
@@ -1623,7 +1619,7 @@ fn the_bar_finds_the_diff_view_by_changes() {
 fn emacs_up_in_a_list_moves_the_list_not_the_rows() {
     let mut app = App::new(Emacs, 132, 36);
     enter_on_session(&mut app, "pack registry");
-    press(&mut app, "ctrl-x o");
+    press(&mut app, "ctrl-x o ctrl-x o");
     assert_eq!(app.focus, Pane::Sessions);
     let before = app.sessions_sel;
     press(&mut app, "up");
@@ -1632,7 +1628,7 @@ fn emacs_up_in_a_list_moves_the_list_not_the_rows() {
 
     let mut app = App::new(Emacs, 132, 36);
     enter_on_session(&mut app, "pack registry");
-    press(&mut app, "ctrl-x ] ctrl-x o");
+    press(&mut app, "ctrl-x ] ctrl-x o ctrl-x o");
     assert_eq!(app.focus, Pane::Sidebar);
     let before = app.view_sel[View::Diff as usize];
     press(&mut app, "ctrl-n ctrl-p");
@@ -1791,10 +1787,15 @@ fn i_on_a_row_starts_typing_in_vim() {
     assert_eq!(app.ctx(), KeyCtx::Input);
 }
 
+/// Opens the session on the row that says `text`. A sample session opens on its gate, which
+/// the message box then leaves waiting.
 fn enter_on_session(app: &mut App, text: &str) {
     app.focus = Pane::Sessions;
     app.sessions_sel = session_row(text);
     press(app, "enter");
+    if app.focus == Pane::Panel {
+        press(app, "shift-f6");
+    }
 }
 
 #[test]
@@ -1882,7 +1883,7 @@ fn the_next_pane_key_cycles_the_same_stops_at_every_width() {
     let popup = |kind| (Pane::Agent, vec![kind]);
     let (sidebar, sessions) = (LayerKind::Sidebar, LayerKind::Sessions);
     let sets = [
-        (Regular, "", "alt-o"),
+        (Regular, "", "f6"),
         (Vim, "esc", "ctrl-w w"),
         (Emacs, "", "ctrl-x o"),
     ];
@@ -2023,7 +2024,7 @@ fn tab_keys_step_through_sessions_in_sidebar_order() {
 fn stepping_sessions_from_a_sidebar_moves_focus_to_the_agent_pane() {
     let mut app = App::new(Vim, 132, 36);
     press(&mut app, "esc ctrl-w h g t");
-    assert_eq!(app.focus, Pane::Agent);
+    assert_eq!(app.focus, Pane::Panel, "the session opens on its gate");
 }
 
 #[test]
@@ -2228,7 +2229,7 @@ fn next_and_prev_choose_what_runs() {
     for _ in 0..20 {
         press(&mut app, "ctrl-n");
     }
-    assert_eq!(app.slash, Some(10));
+    assert_eq!(app.slash, Some(8));
     type_text(&mut app, "c");
     assert_eq!(app.slash, Some(0));
     press(&mut app, "enter");
@@ -2370,7 +2371,7 @@ fn every_command_reachable_at_60_by_16() {
 fn switch_key_set_is_not_a_slash_command() {
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     type_text(&mut app, "/");
-    assert_eq!(app.slash_matches().len(), 11);
+    assert_eq!(app.slash_matches().len(), 9);
     type_text(&mut app, "switch");
     assert!(app.slash_matches().is_empty());
     assert!(find(&screen(&app), "no matches").is_some());
@@ -2381,18 +2382,17 @@ fn the_list_has_its_own_hints_and_footer_in_each_set() {
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "/");
     let s = screen(&app);
-    let hint = "/ at the start of a message opens commands · esc closes the list";
-    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(34));
-    assert_eq!(find(&s, "INPUT"), Some((34, 29)));
+    let hint = "INSERT   tab complete   enter run   esc close";
+    assert_eq!(find(&s, hint), Some((34, 28)));
     assert!(find(&s, "tab complete · enter run · esc close").is_some());
 
     let mut app = App::new(Emacs, 132, 36);
     type_text(&mut app, "/");
     let s = screen(&app);
-    let hint = "tab complete · enter run · ctrl-g close";
-    assert_eq!(find(&s[34..], hint).map(|(row, _)| row), Some(0));
-    assert_eq!(find(&s, hint).map(|(row, _)| row), Some(27));
-    assert_eq!(find(&s, "EMACS"), Some((34, 29)));
+    let hint = "tab complete   enter run   ctrl-g close";
+    assert_eq!(find(&s, hint), Some((34, 28)));
+    let footer = "tab complete · enter run · ctrl-g close";
+    assert_eq!(find(&s, footer).map(|(row, _)| row), Some(27));
 }
 
 #[test]
@@ -3249,9 +3249,15 @@ fn a_lost_source_keeps_the_draft_and_says_why() {
 
 #[test]
 fn the_sample_prompt_takes_its_keys() {
-    for (key, notice) in [("y", Some("acknowledged")), ("n", None)] {
+    for (key, notice) in [
+        ("1", Some("acknowledged")),
+        ("enter", Some("acknowledged")),
+        ("esc", None),
+    ] {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         enter_on_session(&mut app, "flaky");
+        press(&mut app, "f6");
+        assert_eq!(app.focus, Pane::Panel);
         assert!(find(&screen(&app), "! Allow Reviewer").is_some());
         press(&mut app, key);
         assert_eq!(app.notice.as_deref(), notice, "{key}");
@@ -3259,7 +3265,7 @@ fn the_sample_prompt_takes_its_keys() {
     }
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     enter_on_session(&mut app, "flaky");
-    press(&mut app, "a");
+    press(&mut app, "f6 a y n");
     assert_eq!(app.notice, None);
     assert!(
         find(&screen(&app), "! Allow Reviewer").is_some(),
@@ -3268,7 +3274,7 @@ fn the_sample_prompt_takes_its_keys() {
 
     let mut app = with_right_pane(App::new(Vim, 132, 36));
     press(&mut app, "esc");
-    for key in ["y", "n", "a"] {
+    for key in ["1", "y", "n", "a"] {
         press(&mut app, key);
         assert_eq!(app.notice, None, "{key}");
     }
@@ -3332,7 +3338,7 @@ fn skills_for_another_agent_are_not_listed() {
     type_text(&mut app, "/");
     app.apply(commit_skill("other"));
     let rows = app.slash_matches();
-    assert_eq!(rows.len(), 11);
+    assert_eq!(rows.len(), 9);
     assert!(rows.iter().all(|row| row.name != "commit"));
 }
 
@@ -3530,4 +3536,307 @@ fn the_shell_paints_the_board_background() {
         resolved(&app)[(131, 0)].bg,
         ratatui::style::Color::from_u32(0xffffff)
     );
+}
+
+/// A connected app on session `s1`, whose turn `t1` runs.
+fn running_turn(set: KeySet) -> (App, std::sync::mpsc::Receiver<Intent>) {
+    let (mut app, intended) = crate::testing::connected(set, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    app.apply(Update::Turn {
+        session: "s1".to_string(),
+        turn: "t1".to_string(),
+    });
+    (app, intended)
+}
+
+fn interrupted(app: &App) -> Intent {
+    Intent::Interrupt {
+        session: "s1".to_string(),
+        agent: app.tabs[0].agent_id.clone(),
+        turn: "t1".to_string(),
+    }
+}
+
+#[test]
+fn esc_stops_a_running_turn_once_nothing_is_open() {
+    for (set, stop) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
+        let (mut app, intended) = running_turn(set);
+        app.mode = Mode::Normal;
+        app.push_layer(LayerKind::Jump);
+        crate::testing::drain(&intended);
+        press(&mut app, stop);
+        assert!(app.layers.is_empty(), "{set:?}");
+        assert!(sent(&intended).is_empty(), "{set:?}: the bar closes first");
+        press(&mut app, stop);
+        assert_eq!(sent(&intended), [interrupted(&app)], "{set:?}");
+    }
+}
+
+#[test]
+fn vim_esc_in_insert_goes_to_normal_before_stopping() {
+    let (mut app, intended) = running_turn(Vim);
+    assert_eq!(app.mode, Mode::Input);
+    press(&mut app, "esc");
+    assert_eq!(app.mode, Mode::Normal);
+    assert!(sent(&intended).is_empty());
+    press(&mut app, "esc");
+    assert_eq!(sent(&intended), [interrupted(&app)]);
+}
+
+/// A connected app on session `s1` showing `prompt`.
+fn prompted(app: &mut App, prompt: crate::source::Prompt) {
+    app.apply(Update::Prompts {
+        session: "s1".to_string(),
+        prompts: vec![prompt],
+    });
+}
+
+fn gate() -> crate::source::Prompt {
+    crate::testing::entry("g1", "gate").prompt
+}
+
+#[test]
+fn a_panel_that_arrives_while_typing_waits_for_f6() {
+    let (mut app, intended) = crate::testing::connected(Regular, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    type_text(&mut app, "hel");
+    prompted(&mut app, gate());
+    press(&mut app, "1");
+    assert_eq!(app.tabs[0].input.text(), "hel1");
+    assert!(sent(&intended).is_empty());
+    press(&mut app, "f6");
+    assert_eq!(app.ctx(), KeyCtx::Panel);
+    press(&mut app, "1");
+    let dismissed = Intent::Dismiss {
+        item: "g1".to_string(),
+    };
+    assert_eq!(sent(&intended), [dismissed]);
+    assert_eq!(app.tabs[0].input.text(), "hel1");
+}
+
+#[test]
+fn a_panel_that_arrives_on_an_empty_box_takes_the_keys() {
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, _intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        prompted(&mut app, gate());
+        assert_eq!(
+            (app.focus, app.ctx()),
+            (Pane::Panel, KeyCtx::Panel),
+            "{set:?}"
+        );
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: Vec::new(),
+        });
+        assert_eq!(app.focus, Pane::Agent, "{set:?}: the panel went away");
+    }
+}
+
+#[test]
+fn esc_leaves_the_panel_dismissing_what_may_be_dismissed() {
+    for (set, back) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
+        let (mut app, intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        prompted(&mut app, gate());
+        press(&mut app, back);
+        let dismissed = Intent::Dismiss {
+            item: "g1".to_string(),
+        };
+        assert_eq!(sent(&intended), [dismissed], "{set:?}");
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
+
+        let must = crate::source::Prompt {
+            dismissable: false,
+            ..gate()
+        };
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: Vec::new(),
+        });
+        prompted(&mut app, must);
+        press(&mut app, back);
+        assert!(sent(&intended).is_empty(), "{set:?}");
+        assert_eq!((app.focus, app.notice.as_deref()), (Pane::Agent, None));
+    }
+}
+
+#[test]
+fn a_digit_picks_that_option() {
+    let options = crate::source::Answer::Choose {
+        options: vec!["stable".to_string(), "beta".to_string()],
+        multi_select: false,
+        free_text: false,
+        skip: false,
+    };
+    let question = crate::source::Prompt {
+        answer: options,
+        ..gate()
+    };
+    let picked = |picks| Intent::Reply {
+        item: "g1".to_string(),
+        text: String::new(),
+        picks,
+    };
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, intended) = crate::testing::connected(set, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        prompted(&mut app, question.clone());
+        press(&mut app, "3 2");
+        assert_eq!(sent(&intended), [picked(vec![1])], "{set:?}");
+
+        let entry = crate::source::MailboxEntry {
+            prompt: question.clone(),
+            ..crate::testing::entry("g1", "ask")
+        };
+        let (mut app, intended) = crate::testing::with_mailbox(set, (132, 36), vec![entry]);
+        app.show_item(0);
+        crate::testing::drain(&intended);
+        press(&mut app, "1");
+        assert_eq!(sent(&intended), [picked(vec![0])], "{set:?}: the item");
+    }
+}
+
+#[test]
+fn regular_search_steps_with_enter_and_shift_enter() {
+    let mut app = App::new(Regular, 132, 36);
+    app.tabs[0].lines = numbered(40);
+    press(&mut app, "ctrl-f");
+    type_text(&mut app, "message 3");
+    let current = |app: &App| app.search.as_ref().map(|search| search.current);
+    assert_eq!(current(&app), Some(0));
+    press(&mut app, "enter");
+    assert_eq!(current(&app), Some(1));
+    press(&mut app, "shift-enter");
+    assert_eq!(current(&app), Some(0));
+    let kept = app.tabs[0].scroll;
+    press(&mut app, "shift-enter esc");
+    assert_eq!(app.search, None);
+    assert_ne!(app.tabs[0].scroll, kept, "esc closes on the match");
+}
+
+#[test]
+fn f1_opens_the_jump_bar_in_every_set() {
+    for set in [Regular, Vim, Emacs] {
+        let mut app = App::new(set, 132, 36);
+        press(&mut app, "f1");
+        assert_eq!(kinds(&app), [LayerKind::Jump], "{set:?}");
+    }
+}
+
+#[test]
+fn f6_and_shift_f6_walk_the_panes_both_ways() {
+    let (mut app, _intended) = crate::testing::connected(Regular, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    app.tabs[0].sidebar = true;
+    type_text(&mut app, "draft");
+    prompted(&mut app, gate());
+    let mut walked = Vec::new();
+    for _ in 0..4 {
+        press(&mut app, "f6");
+        walked.push(app.focus);
+    }
+    use Pane::{Agent, Panel, Sessions, Sidebar};
+    assert_eq!(walked, [Panel, Sidebar, Sessions, Agent]);
+    walked.clear();
+    for _ in 0..4 {
+        press(&mut app, "shift-f6");
+        walked.push(app.focus);
+    }
+    assert_eq!(walked, [Sessions, Sidebar, Panel, Agent]);
+}
+
+/// The status row's text, from its first column.
+fn status_row(app: &App) -> String {
+    let panes = app.panes().expect("a shell");
+    let row = &screen(app)[usize::from(panes.status.y)];
+    row.chars().skip(usize::from(panes.status.x)).collect()
+}
+
+#[test]
+fn the_status_row_spells_keys_per_set() {
+    let app = App::new(Regular, 132, 36);
+    assert!(
+        status_row(&app).starts_with("ctrl-p jump   ctrl-o sessions   F6 next pane   ? keys"),
+        "{}",
+        status_row(&app)
+    );
+    let mut app = App::new(Vim, 132, 36);
+    press(&mut app, "esc");
+    let normal = "NORMAL   i type   j k scroll   / search   ? keys";
+    assert!(status_row(&app).starts_with(normal), "{}", status_row(&app));
+    let (row, column) = find(&screen(&app), normal).expect("the row");
+    let mode = buffer(&app)[(column, row)].clone();
+    assert_eq!(mode.fg, theme::DEFAULT);
+    assert!(mode.modifier.contains(ratatui::style::Modifier::BOLD));
+    let (row, column) = find(&screen(&app), "i type").expect("a hint");
+    let buf = buffer(&app);
+    assert_eq!(buf[(column, row)].fg, theme::DEFAULT, "the key");
+    assert_eq!(buf[(column + 2, row)].fg, theme::SUBTLE, "the action");
+    press(&mut app, "i");
+    assert!(status_row(&app).starts_with("INSERT   esc normal   enter send   ctrl-p jump"));
+    let app = App::new(Emacs, 132, 36);
+    let emacs = "ctrl-x o next pane   alt-x jump   ctrl-x ? keys";
+    assert!(status_row(&app).starts_with(emacs), "{}", status_row(&app));
+}
+
+#[test]
+fn the_status_row_adds_stop_while_a_turn_runs() {
+    for (set, row) in [
+        (Regular, "esc stop   ctrl-p jump"),
+        (Vim, "NORMAL   s stop   i type"),
+        (Emacs, "ctrl-g stop   ctrl-x o next pane"),
+    ] {
+        let (mut app, _intended) = running_turn(set);
+        app.mode = Mode::Normal;
+        assert!(status_row(&app).starts_with(row), "{}", status_row(&app));
+    }
+}
+
+#[test]
+fn the_status_row_names_a_panels_keys() {
+    let (mut app, _intended) = crate::testing::connected(Emacs, 132, 36);
+    app.tabs[0].session = Some("s1".to_string());
+    prompted(&mut app, gate());
+    assert!(status_row(&app).starts_with("1 allow   ctrl-g dismiss"));
+    let ask = crate::testing::entry("a1", "ask").prompt;
+    prompted(&mut app, ask);
+    assert!(status_row(&app).starts_with("1 ok   ctrl-g dismiss"));
+
+    let entries = vec![
+        crate::testing::entry("i1", "ask"),
+        crate::testing::entry("i2", "ask"),
+    ];
+    let (mut app, _intended) = crate::testing::with_mailbox(Regular, (132, 36), entries);
+    app.show_item(0);
+    let item = "1 ok   o open session   ] [ next, previous   esc close";
+    assert!(status_row(&app).starts_with(item), "{}", status_row(&app));
+}
+
+#[test]
+fn a_focused_panel_carries_the_bar() {
+    let app = with_sample_session(App::new(Regular, 132, 36));
+    assert_eq!(app.focus, Pane::Panel);
+    let s = screen(&app);
+    let (row, column) = find(&s, "Allow Engineer to run").expect("the gate");
+    let buf = buffer(&app);
+    assert_eq!(buf[(column - 4, row)].symbol(), draw::FOCUS_BAR);
+    let (row, _) = find(&s, "> ").expect("the message box");
+    assert_ne!(buf[(column - 4, row)].symbol(), draw::FOCUS_BAR);
+}
+
+#[test]
+fn mailbox_item_brackets_work_in_every_set() {
+    for set in [Regular, Vim, Emacs] {
+        let entries = vec![
+            crate::testing::entry("i1", "ask"),
+            crate::testing::entry("i2", "ask"),
+        ];
+        let (mut app, _intended) = crate::testing::with_mailbox(set, (132, 36), entries);
+        app.show_item(0);
+        press(&mut app, "]");
+        assert_eq!(app.shown_item.as_deref(), Some("i2"), "{set:?}");
+        press(&mut app, "[");
+        assert_eq!(app.shown_item.as_deref(), Some("i1"), "{set:?}");
+    }
 }

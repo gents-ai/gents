@@ -26,7 +26,6 @@ use crate::commands::{Effect, COMMANDS};
 use crate::draw::agent::{slash_area, slash_rows};
 use crate::draw::theme::Theme;
 use crate::filter::subsequence;
-use crate::jump::Group;
 use crate::keys::{in_line, Action, Dir, KeyCtx, KeySet, Keymap};
 use crate::layout::{
     conversation_area, layout, sessions_can_dock, sidebar_can_dock, sidebar_rows_area, Panes,
@@ -57,6 +56,8 @@ const STARTING: &str = "starting the session, try again in a moment";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
     Sessions,
+    /// The prompt the conversation shows above the message box.
+    Panel,
     Agent,
     Sidebar,
 }
@@ -406,6 +407,12 @@ impl App {
     }
 
     pub fn apply(&mut self, update: Update) {
+        let had_panel = self.panel_shown();
+        self.apply_update(update);
+        self.follow_panel(had_panel);
+    }
+
+    fn apply_update(&mut self, update: Update) {
         match update {
             Update::DraftReturned { tab, draft } => {
                 self.start_failed(tab, "Submission was not sent.".into());
@@ -727,23 +734,6 @@ impl App {
         }
     }
 
-    pub fn chip(&self) -> &'static str {
-        match self.layers.last().map(|top| (top.kind, top.only)) {
-            Some((LayerKind::Jump, Some(Group::Sessions))) => "SESSIONS",
-            Some((LayerKind::Jump, _)) => "JUMP",
-            Some((LayerKind::Keys, _)) => "HELP",
-            Some(_) => "MENU",
-            None if self.search.is_some() => "SEARCH",
-            None if self.in_running() => "AGENTS",
-            None => match (self.keymap.set(), self.mode) {
-                (KeySet::Regular, _) => "INPUT",
-                (KeySet::Emacs, _) => "EMACS",
-                (KeySet::Vim, Mode::Input) => "INPUT",
-                (KeySet::Vim, Mode::Normal) => "NORMAL",
-            },
-        }
-    }
-
     pub fn should_quit(&self) -> bool {
         self.quit
     }
@@ -766,6 +756,7 @@ impl App {
             None if self.search.as_ref().is_some_and(|search| !search.committed) => {
                 KeyCtx::SearchLine
             }
+            None if self.panel_has_keys() => KeyCtx::Panel,
             None if self.in_running() && self.keymap.set() == KeySet::Vim => KeyCtx::Menu,
             None if self.keymap.set() == KeySet::Vim && self.mode == Mode::Normal => KeyCtx::Normal,
             None => KeyCtx::Input,
@@ -989,7 +980,7 @@ impl App {
                 }
             }
             KeyCtx::Menu if !self.layers.is_empty() => {}
-            KeyCtx::Menu | KeyCtx::Normal | KeyCtx::Input => {
+            KeyCtx::Menu | KeyCtx::Normal | KeyCtx::Input | KeyCtx::Panel => {
                 if self.ctx() != KeyCtx::Input || self.item_takes_text() {
                     self.act(Action::EnterInput);
                 }
@@ -1045,13 +1036,9 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
-            Action::Insert(c) if self.item_takes_text() || (c == '/' && self.item_has_keys()) => {
+            Action::Insert(_) if self.item_takes_text() => {
                 self.start_answer();
                 self.edit(action);
-            }
-            Action::Typed(c) if c.is_ascii_digit() && self.item_takes_text() => {
-                self.start_answer();
-                self.edit(Action::Insert(c));
             }
             Action::Insert(_)
             | Action::Backspace
@@ -1098,7 +1085,8 @@ impl App {
             Action::EnterInput if self.item_takes_text() => self.start_answer(),
             Action::EnterInput => self.enter_input(),
             Action::MoveFocus(dir) => self.move_focus(dir),
-            Action::NextPane => self.next_pane(),
+            Action::NextPane => self.step_pane(true),
+            Action::PrevPane => self.step_pane(false),
             Action::NewSession => self.push_layer(LayerKind::Picker),
             Action::OpenKeys => self.push_layer(LayerKind::Keys),
             Action::OpenBar if self.ctx() != KeyCtx::SearchLine => {
@@ -1111,18 +1099,25 @@ impl App {
             Action::OpenSearch => self.open_search(),
             Action::SearchNext if self.search.is_some() => self.step_match(true),
             Action::SearchPrev if self.search.is_some() => self.step_match(false),
-            Action::SearchNext if self.shown_prompt().is_some() => self.dismiss(),
-            Action::Accept if self.shown_prompt().is_some() => self.accept(),
-            Action::SecondAct if self.item_has_keys() => self.dismiss(),
+            Action::Choose(n) => self.choose(usize::from(n)),
+            Action::SecondAct if self.focus == Pane::Sidebar && self.shown_prompt().is_some() => {
+                self.dismiss();
+            }
             Action::OpenSession if self.item_has_keys() => self.open_item_session(),
             Action::NextSession => self.cycle_session(true),
             Action::PrevSession => self.cycle_session(false),
             Action::ClosePane => self.close_pane(),
             Action::Bracket(forward) if self.item_has_keys() => self.step_item(forward),
+            Action::Bracket(_) if self.focus == Pane::Panel && self.keymap.set() != KeySet::Vim => {
+            }
             Action::ToggleSessions | Action::Bracket(false) => self.toggle_sessions(),
             Action::ToggleSidebar | Action::Bracket(true) => self.toggle_sidebar(),
-            Action::PageUp if self.focus == Pane::Agent => self.scroll_agent(true, By::Page),
-            Action::PageDown if self.focus == Pane::Agent => self.scroll_agent(false, By::Page),
+            Action::PageUp if matches!(self.focus, Pane::Agent | Pane::Panel) => {
+                self.scroll_agent(true, By::Page);
+            }
+            Action::PageDown if matches!(self.focus, Pane::Agent | Pane::Panel) => {
+                self.scroll_agent(false, By::Page);
+            }
             Action::PageUp if self.focus == Pane::Sidebar => self.scroll_sidebar(true, By::Page),
             Action::PageDown if self.focus == Pane::Sidebar => {
                 self.scroll_sidebar(false, By::Page);
@@ -1301,8 +1296,6 @@ impl App {
                 self.tabs[self.active].input.set("/goal ");
                 self.slash = Some(0);
             }
-            Effect::DismissPrompt => self.dismiss(),
-            Effect::OpenItemSession => self.open_item_session(),
             Effect::Quit => self.quit = true,
         }
     }
@@ -1336,7 +1329,7 @@ impl App {
     fn submit(&mut self) {
         match self.focus {
             Pane::Agent if self.ctx() == KeyCtx::Input => self.send(),
-            Pane::Agent => {}
+            Pane::Agent | Pane::Panel => {}
             Pane::Sessions => self.activate_session_row(),
             Pane::Sidebar => self.activate_view_row(),
         }
@@ -1351,6 +1344,8 @@ impl App {
             }
         } else if self.slash.take().is_some() || self.tabs[self.active].running_sel.take().is_some()
         {
+        } else if self.focus == Pane::Panel {
+            self.leave_panel();
         } else if self.search.is_some() {
             self.back_from_search();
         } else if self.diff.is_some() && self.focus == Pane::Sidebar {
@@ -1361,11 +1356,14 @@ impl App {
             self.back_to_mailbox();
         } else if self.focus == Pane::Agent && self.note_held() {
             self.focus_pane(Pane::Sidebar);
-        } else {
+        } else if self.keymap.set() == KeySet::Vim && self.mode == Mode::Input {
             self.mode = Mode::Normal;
             if self.focus == Pane::Agent {
                 self.tabs[self.active].answering = None;
             }
+        } else if self.focus == Pane::Agent && self.tabs[self.active].answering.take().is_some() {
+        } else {
+            self.stop();
         }
     }
 
@@ -1495,18 +1493,26 @@ impl App {
         }
     }
 
-    /// Stops the running turn of the subagent the sidebar shows while it has the keys, else the
-    /// active tab's.
-    fn stop(&mut self) -> bool {
+    /// What stops the running turn of the subagent the sidebar shows while it has the keys, else
+    /// the active tab's.
+    fn interrupt_intent(&self) -> Option<Intent> {
         let shown = self.subagent.as_ref().filter(|_| self.subagent_has_keys());
         let tab = shown.unwrap_or(&self.tabs[self.active]);
-        let (Some(session), Some(turn)) = (&tab.session, &tab.turn) else {
-            return false;
-        };
-        let intent = Intent::Interrupt {
-            session: session.clone(),
+        Some(Intent::Interrupt {
+            session: tab.session.clone()?,
             agent: tab.agent_id.clone(),
-            turn: turn.clone(),
+            turn: tab.turn.clone()?,
+        })
+    }
+
+    /// Whether a turn runs that `stop` would stop.
+    pub(crate) fn turn_runs(&self) -> bool {
+        self.interrupt_intent().is_some()
+    }
+
+    fn stop(&mut self) -> bool {
+        let Some(intent) = self.interrupt_intent() else {
+            return false;
         };
         if !self.says_lost() {
             self.emit(intent);
@@ -1546,6 +1552,7 @@ impl App {
         };
         let visible = match self.focus {
             Pane::Sessions => panes.sessions.is_some(),
+            Pane::Panel => self.panel_shown(),
             Pane::Agent => true,
             Pane::Sidebar => matches!(panes.right, Right::Sidebar(_)),
         };
@@ -1563,16 +1570,16 @@ impl App {
                 self.tabs[self.active].running_sel = Some(0);
             }
             (Pane::Agent, Dir::Up) => self.tabs[self.active].running_sel = None,
-            (Pane::Agent, Dir::Left) if panes.sessions.is_some() => {
+            (Pane::Agent | Pane::Panel, Dir::Left) if panes.sessions.is_some() => {
                 self.focus_pane(Pane::Sessions);
             }
-            (Pane::Agent, Dir::Right) if matches!(panes.right, Right::Sidebar(_)) => {
+            (Pane::Agent | Pane::Panel, Dir::Right) if matches!(panes.right, Right::Sidebar(_)) => {
                 self.focus_pane(Pane::Sidebar);
             }
-            (Pane::Agent, Dir::Left) if !sessions_can_dock(self.size.0) => {
+            (Pane::Agent | Pane::Panel, Dir::Left) if !sessions_can_dock(self.size.0) => {
                 self.push_layer(LayerKind::Sessions);
             }
-            (Pane::Agent, Dir::Right) if !sidebar_can_dock(self.size.0) => {
+            (Pane::Agent | Pane::Panel, Dir::Right) if !sidebar_can_dock(self.size.0) => {
                 self.showing_right_pane(|app| app.push_layer(LayerKind::Sidebar));
             }
             (Pane::Sessions, Dir::Right) | (Pane::Sidebar, Dir::Left) => {
@@ -1582,10 +1589,11 @@ impl App {
         }
     }
 
-    /// The conversation, the sidebar and Sessions in turn, each while it is wanted at any width.
-    /// One that cannot dock opens as its popup, as `move_focus` opens it, and the key goes on
-    /// from that popup.
-    fn next_pane(&mut self) {
+    /// The sessions list, the conversation, its panel and the sidebar in turn, forward or back,
+    /// each while it is wanted at any width. One that cannot dock opens as its popup, as
+    /// `move_focus` opens it, and the key goes on from that popup.
+    pub(super) fn step_pane(&mut self, forward: bool) {
+        const PANES: [Pane; 4] = [Pane::Sessions, Pane::Agent, Pane::Panel, Pane::Sidebar];
         if self.panes().is_none() {
             return;
         }
@@ -1597,11 +1605,19 @@ impl App {
             _ => self.focus,
         };
         let wanted = self.wanted();
-        let next = match from {
-            Pane::Agent if wanted.sidebar => Pane::Sidebar,
-            Pane::Agent | Pane::Sidebar if wanted.sessions => Pane::Sessions,
-            _ => Pane::Agent,
+        let stops = |pane: &Pane| match pane {
+            Pane::Sessions => wanted.sessions,
+            Pane::Agent => true,
+            Pane::Panel => self.panel_shown(),
+            Pane::Sidebar => wanted.sidebar,
         };
+        let at = PANES.iter().position(|&pane| pane == from).unwrap_or(1);
+        let len = PANES.len();
+        let after = |step| match forward {
+            true => PANES[(at + step) % len],
+            false => PANES[(at + len - step) % len],
+        };
+        let next = (1..len).map(after).find(stops).unwrap_or(from);
         let width = self.size.0;
         match next {
             Pane::Sessions if !sessions_can_dock(width) => self.push_layer(LayerKind::Sessions),
@@ -1670,7 +1686,7 @@ impl App {
 
     fn close_pane(&mut self) {
         match self.focus {
-            Pane::Agent => {}
+            Pane::Agent | Pane::Panel => {}
             Pane::Sessions => self.sessions_wanted = false,
             Pane::Sidebar => self.tabs[self.active].sidebar = false,
         }
@@ -1842,7 +1858,7 @@ impl App {
 
     fn step(&mut self, forward: bool) {
         match self.focus {
-            Pane::Agent => self.scroll_agent(!forward, By::Row),
+            Pane::Agent | Pane::Panel => self.scroll_agent(!forward, By::Row),
             Pane::Sessions => self.step_session(forward),
             Pane::Sidebar => self.step_sidebar(forward),
         }
@@ -1906,7 +1922,7 @@ impl App {
             false => rows.iter().rposition(SidebarRow::selectable),
         };
         match self.focus {
-            Pane::Agent => self.scroll_agent(top, By::End),
+            Pane::Agent | Pane::Panel => self.scroll_agent(top, By::End),
             Pane::Sessions => match self.mailbox.len().checked_sub(1) {
                 Some(last) if !top => self.mailbox_sel = Some(last),
                 _ => {

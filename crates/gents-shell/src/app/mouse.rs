@@ -355,9 +355,11 @@ mod tests {
         mouse(app, MouseEventKind::Down(MouseButton::Left), column, row);
     }
 
+    /// The sample session, its gate left for the message box.
     fn session_app(width: u16, height: u16) -> App {
         let mut app = App::new(Vim, width, height);
         app.open_session(session_row("pack registry"));
+        press(&mut app, "shift-f6");
         app
     }
 
@@ -373,7 +375,7 @@ mod tests {
         type Target = (fn() -> App, &'static str, &'static str, fn(&App) -> bool);
         let targets: [Target; 10] = [
             (fresh, "", "pack registry", |app| {
-                (app.tabs[0].name.as_str(), app.focus) == ("packs", Pane::Agent)
+                (app.tabs[0].name.as_str(), app.focus) == ("packs", Pane::Panel)
             }),
             (fresh, "", "+ New session", |app| {
                 top(app) == Some(LayerKind::Picker)

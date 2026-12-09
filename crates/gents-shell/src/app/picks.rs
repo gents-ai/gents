@@ -1,6 +1,6 @@
 use ratatui::layout::{Position, Rect};
 
-use super::prompt::{dismiss_keys, wrapped};
+use super::prompt::wrapped;
 use super::{stepped, App, By, Pane};
 use crate::draw::sidebar::first_diff_row;
 use crate::keys::KeySet;
@@ -110,7 +110,7 @@ pub(super) fn pick_key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String 
         row.push_str(&format!("   {start} {typed}"));
     }
     if prompt.dismissable {
-        row.push_str(dismiss_keys(layer, vim && !layer));
+        row.push_str("   d dismiss");
     }
     row
 }
@@ -560,7 +560,7 @@ mod tests {
         };
         assert_eq!(
             pick_key_row(&plain, Vim, false),
-            "  j/k move · enter sends   n dismiss"
+            "  j/k move · enter sends   d dismiss"
         );
     }
 
@@ -821,10 +821,10 @@ mod tests {
             ..one()
         };
         let (mut app, _) = shown(Regular, vec![picked]);
-        type_text(&mut app, "2");
+        type_text(&mut app, "x");
         press(&mut app, "esc");
         assert_eq!((bound(&app), app.focus), (None, Pane::Agent));
-        assert_eq!(app.tabs[0].input.text(), "2");
+        assert_eq!(app.tabs[0].input.text(), "x");
     }
 
     #[test]

@@ -6,8 +6,10 @@ use super::assert_restored;
 use super::pty::{cursor_at, cursor_hidden, text_on_background, Shell};
 
 const FIELD: &str = "#2d2d2d";
-// `MENU` alone would match the jump bar's `MENUS` header.
-const MENU: &str = " MENU ";
+/// A menu's status row.
+const MENU: &str = "back one layer";
+/// The jump bar's status row.
+const JUMP: &str = "type to filter";
 /// The sessions list's first row, shown only while the list is.
 const LIST: &str = "+ New session";
 
@@ -42,7 +44,7 @@ fn clicks_reach_the_app() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
     s.wait_for_all(&["sample data", LIST]);
     click(&s, 6, 5);
-    s.wait_for_all(&["Reviewer · auth", "Triage · inbox", "NORMAL"]);
+    s.wait_for_all(&["Reviewer · auth", "Triage · inbox", "1 allow   esc dismiss"]);
     click(&s, 28, 40);
     s.wait_for_all(&[
         "Subagent: Triage",
@@ -61,7 +63,7 @@ fn clicks_reach_the_app() {
 #[test]
 fn a_bracketed_paste_is_one_message() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "INPUT", "Message Engineer"]);
+    s.wait_for_all(&["sample data", "INSERT", "Message Engineer"]);
     s.send("\x1b[200~first line\n\n    second line\x1b[201~");
     s.wait_for_all(&["> first line", "    second line"]);
     s.send("\x1b[200~p1\np2\np3\np4\np5\np6\x1b[201~");
@@ -108,12 +110,16 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
     let s = Shell::start(&[], 36, 132);
     s.wait_for_all(&[
         "sample data",
-        "INPUT",
+        "F6 next pane",
         "ctrl-o sessions",
         "Message Engineer",
     ]);
     s.send("?");
-    s.wait_for_all(&["HELP", "regular", "ctrl-pgdn / ctrl-pgup"]);
+    s.wait_for_all(&[
+        "up/down scroll   esc close",
+        "regular",
+        "ctrl-pgdn / ctrl-pgup",
+    ]);
     s.send("\x1b");
     s.wait_gone("ctrl-pgdn / ctrl-pgup");
 
@@ -149,7 +155,7 @@ fn regular_mode_keys_edit_break_lines_and_quit_with_ctrl_q() {
 #[test]
 fn vim_flow() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["sample data", "INPUT", "Message Engineer", LIST]);
+    s.wait_for_all(&["sample data", "INSERT", "Message Engineer", LIST]);
 
     s.send("hello");
     s.wait_for_all(&["hello"]);
@@ -172,7 +178,7 @@ fn vim_flow() {
     s.send(":tabnew\r");
     s.wait_for_all(&["New session · pick an agent", "Researcher"]);
     s.send("\r");
-    s.wait_for_all(&["New session  with Engineer", "INPUT", "g e n t s"]);
+    s.wait_for_all(&["New session  with Engineer", "INSERT", "g e n t s"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
     s.send("\x17h");
@@ -182,13 +188,7 @@ fn vim_flow() {
     s.wait_for_all(&["Group the sign-in commands", "NORMAL"]);
 
     s.send(":rev");
-    s.wait_for_all(&[
-        "Jump to",
-        ": rev",
-        "SESSIONS",
-        "flaky recovery test",
-        "JUMP",
-    ]);
+    s.wait_for_all(&["Jump to", ": rev", "SESSIONS", "flaky recovery test", JUMP]);
     s.wait_until("cursor after rev", cursor_at(8, 37));
     s.send("\x1b");
     s.wait_gone("Jump to");
@@ -197,17 +197,17 @@ fn vim_flow() {
     s.send(":acc\r");
     s.wait_for_all(&["signed in", "Jump to", MENU]);
     s.send(":");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x1b");
     s.wait_for_all(&[MENU]);
     s.send("\x1b");
     s.wait_gone("signed in");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
     s.send("?");
-    s.wait_for_all(&["HELP", "Move between panes"]);
+    s.wait_for_all(&["j/k scroll   esc close", "Move between panes"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
@@ -244,7 +244,7 @@ fn vim_flow() {
 #[test]
 fn emacs_flow() {
     let s = Shell::start(&["--keys", "emacs"], 36, 132);
-    s.wait_for_all(&["sample data", "EMACS", LIST]);
+    s.wait_for_all(&["sample data", "ctrl-x o next pane", LIST]);
 
     s.send("hello");
     s.wait_for_all(&["> hello"]);
@@ -275,27 +275,27 @@ fn emacs_flow() {
     s.send("\x1bx");
     s.wait_for_all(&["Jump to"]);
     s.send("rev");
-    s.wait_for_all(&["Jump to", ": rev", "SESSIONS", "JUMP"]);
+    s.wait_for_all(&["Jump to", ": rev", "SESSIONS", JUMP]);
     s.send("\x07");
     s.wait_gone("Jump to");
 
     s.send("\x18xacc\r");
     s.wait_for_all(&["signed in", "Jump to", MENU]);
     s.send("\x1bx");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x07");
     s.wait_for_all(&[MENU]);
     s.send("\x07");
     s.wait_gone("signed in");
-    s.wait_for_all(&["JUMP"]);
+    s.wait_for_all(&[JUMP]);
     s.send("\x07");
-    s.wait_for_all(&["EMACS"]);
+    s.wait_gone(JUMP);
 
     // ctrl-s reaching the app proves raw mode turned flow control off.
     s.send("\x13");
-    s.wait_for_all(&["SEARCH"]);
+    s.wait_for_all(&["ctrl-s / ctrl-r next, previous"]);
     s.send("sign");
-    s.wait_for_all(&["SEARCH", "search: sign"]);
+    s.wait_for_all(&["ctrl-s / ctrl-r next, previous", "search: sign"]);
     s.send("\x07");
     s.wait_gone("search: sign");
 
@@ -317,9 +317,9 @@ fn emacs_flow() {
 #[test]
 fn vim_editing_chords_and_esc_sequences() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["INPUT", "Message Engineer"]);
+    s.wait_for_all(&["INSERT", "Message Engineer"]);
     s.send("alpha\x1b\rbravo");
-    s.wait_for_all(&[BOX_LINES[0], BOX_LINES[1], "INPUT"]);
+    s.wait_for_all(&[BOX_LINES[0], BOX_LINES[1], "INSERT"]);
     s.send("\r");
     s.wait_for_all(&["Message Engineer"]);
 
@@ -329,7 +329,7 @@ fn vim_editing_chords_and_esc_sequences() {
     s.wait_for_all(&["> hello q", "New session"]);
 
     s.send("\x1b:");
-    s.wait_for_all(&["Jump to", "JUMP"]);
+    s.wait_for_all(&["Jump to", JUMP]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
@@ -368,12 +368,12 @@ fn capture_screens_for_review() {
         ("07-narrow", 24, 70),
     ] {
         let s = Shell::start(&["--keys", "vim"], rows, cols);
-        s.wait_for_all(&["sample data", "INPUT"]);
+        s.wait_for_all(&["sample data", "INSERT"]);
         shot(&s, name);
     }
 
     let s = Shell::start(&["--keys", "vim"], 36, 138);
-    s.wait_for_all(&["INPUT"]);
+    s.wait_for_all(&["INSERT"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
     s.send("]");
@@ -387,7 +387,7 @@ fn capture_screens_for_review() {
     shot(&s, "15-sidebar-agents");
 
     let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["INPUT"]);
+    s.wait_for_all(&["INSERT"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
     s.send("\x17h");
@@ -407,7 +407,7 @@ fn capture_screens_for_review() {
     shot(&s, "02-working");
 
     s.send("j");
-    s.wait_for_all(&["AGENTS"]);
+    s.wait_for_all(&["enter open   j/k move"]);
     shot(&s, "16-running-selected");
     s.send("\r");
     s.wait_for_all(&["Subagent: Reviewer", "Checking the new", "NORMAL"]);
@@ -444,13 +444,13 @@ fn capture_screens_for_review() {
     s.wait_for_all(&["NORMAL"]);
 
     s.send("?");
-    s.wait_for_all(&["HELP", "Move between panes"]);
+    s.wait_for_all(&["j/k scroll   esc close", "Move between panes"]);
     shot(&s, "10-keys");
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 
     s.send(":rev");
-    s.wait_for_all(&[": rev", "JUMP"]);
+    s.wait_for_all(&[": rev", JUMP]);
     shot(&s, "13-jump");
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);

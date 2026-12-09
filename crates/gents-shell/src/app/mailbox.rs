@@ -375,7 +375,7 @@ mod tests {
     fn the_session_keys_walk_on_into_the_mailbox_and_back() {
         for (set, focus, down, up) in [
             (Vim, "esc ctrl-w h", "j", "k"),
-            (Regular, "alt-o", "down", "up"),
+            (Regular, "f6", "down", "up"),
             (Emacs, "ctrl-x o", "ctrl-n", "ctrl-p"),
         ] {
             let entries = vec![entry("i1", "ask"), entry("i2", "ask")];
@@ -530,7 +530,7 @@ mod tests {
                 row("  ✎ Something else", Tone::Plain),
                 row("", Tone::Plain),
                 row(
-                    "  j/k move · enter sends   i to type your own words or skip   o open session   ]/[ next/previous",
+                    "  j/k move · enter sends   i to type your own words or skip   o open session   ] [ next, previous",
                     Tone::Label
                 ),
             ]
@@ -566,22 +566,16 @@ mod tests {
     #[test]
     fn the_key_row_says_which_keys_apply() {
         let ack = entry("a1", "finished").prompt;
-        assert_eq!(
-            item_key_row(&ack, Vim, false, true, true),
-            "  y ok   n dismiss   o open session   ]/[ next/previous"
-        );
-        assert_eq!(
-            item_key_row(&ack, Vim, false, false, false),
-            "  y ok   n dismiss"
-        );
-        assert_eq!(
-            item_key_row(&ack, Regular, false, true, true),
-            "  enter ok   /dismiss   /open"
-        );
-        assert_eq!(
-            item_key_row(&ack, Emacs, false, false, true),
-            "  enter ok   /dismiss"
-        );
+        for set in [Regular, Vim, Emacs] {
+            assert_eq!(
+                item_key_row(&ack, set, false, true, true),
+                "  1 ok   d dismiss   o open session   ] [ next, previous"
+            );
+            assert_eq!(
+                item_key_row(&ack, set, false, false, false),
+                "  1 ok   d dismiss"
+            );
+        }
         assert_eq!(
             item_key_row(&ack, Vim, true, true, true),
             "  enter ok   d dismiss   o open session"
@@ -596,7 +590,7 @@ mod tests {
         );
         assert_eq!(
             item_key_row(&reply, Vim, false, true, false),
-            "  i to type a reply, enter sends   n dismiss   o open session"
+            "  i to type a reply, enter sends   d dismiss   o open session"
         );
     }
 
@@ -771,23 +765,12 @@ mod tests {
                 item: "a1".to_string(),
             }]
         };
-        for (set, keys) in [
-            (Vim, "y"),
-            (Vim, "enter"),
-            (Vim, "n"),
-            (Vim, "d"),
-            (Regular, "enter"),
-            (Emacs, "enter"),
-        ] {
-            let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
-            press(&mut app, keys);
-            assert_eq!(sent(&intended), dismissed(), "{set:?} {keys}");
-        }
-        for set in [Regular, Emacs] {
-            let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
-            type_text(&mut app, "/dismiss");
-            press(&mut app, "enter");
-            assert_eq!(sent(&intended), dismissed(), "{set:?}");
+        for set in [Regular, Vim, Emacs] {
+            for keys in ["1", "enter", "d"] {
+                let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
+                press(&mut app, keys);
+                assert_eq!(sent(&intended), dismissed(), "{set:?} {keys}");
+            }
         }
         let asked = entry("d1", "ask");
         let document = MailboxEntry {
@@ -800,7 +783,7 @@ mod tests {
             },
             ..asked
         };
-        for (set, keys) in [(Vim, "y"), (Regular, "enter")] {
+        for (set, keys) in [(Vim, "1"), (Regular, "enter")] {
             let (mut app, intended) = shown(set, vec![document.clone()]);
             press(&mut app, keys);
             assert_eq!(app.take_clipboard().as_deref(), Some("key:1"), "{set:?}");
@@ -816,7 +799,7 @@ mod tests {
     }
 
     #[test]
-    fn o_and_open_open_the_items_session() {
+    fn o_opens_the_items_session() {
         let (mut app, intended) = shown(Vim, vec![entry("i1", "ask")]);
         press(&mut app, "o");
         assert_eq!(
@@ -826,8 +809,7 @@ mod tests {
         assert_eq!(sent(&intended), [open("flaky recovery test", "Reviewer")]);
 
         let (mut app, intended) = shown(Regular, vec![entry("i1", "ask")]);
-        type_text(&mut app, "/open");
-        press(&mut app, "enter");
+        press(&mut app, "o");
         assert_eq!(sent(&intended), [open("flaky recovery test", "Reviewer")]);
 
         let unlisted = ItemSession {
@@ -977,13 +959,7 @@ mod tests {
             text: text.to_string(),
             picks: Vec::new(),
         };
-        for (set, start) in [
-            (Vim, "i"),
-            (Vim, "enter"),
-            (Vim, "y"),
-            (Regular, "enter"),
-            (Emacs, ""),
-        ] {
+        for (set, start) in [(Vim, "i"), (Vim, "enter"), (Regular, "enter"), (Emacs, "")] {
             let (mut app, intended) = shown(set, vec![asking("q1")]);
             press(&mut app, start);
             type_text(&mut app, "ship it");
@@ -995,15 +971,6 @@ mod tests {
             assert_eq!(sent(&intended), [reply("ship it")], "{set:?} {start}");
             assert_eq!(app.tabs[0].answering, None, "{set:?}: sending ends it");
         }
-        let (mut app, intended) = shown(Vim, vec![choice()]);
-        press(&mut app, "2");
-        assert!(find(&screen(&app), "answering \"q1 title\"").is_some());
-        press(&mut app, "enter");
-        assert_eq!(
-            sent(&intended),
-            [reply("2")],
-            "a typed character starts the answer"
-        );
     }
 
     #[test]
@@ -1015,6 +982,7 @@ mod tests {
             text: text.to_string(),
         };
         let (mut app, intended) = shown(Regular, vec![asking("q1")]);
+        press(&mut app, "enter");
         type_text(&mut app, "draft");
         press(&mut app, "esc");
         assert_eq!(
@@ -1167,7 +1135,7 @@ mod tests {
         app.focus_mailbox();
         press(&mut app, "enter");
         assert_eq!(kinds(&app), [LayerKind::Sessions, LayerKind::Sidebar]);
-        assert!(find(&screen(&app), "esc close · j/k scroll").is_some());
+        assert!(find(&screen(&app), "esc close   j/k scroll").is_some());
         press(&mut app, "esc");
         assert_eq!(kinds(&app), [LayerKind::Sessions]);
         assert_eq!(app.mailbox_sel, Some(0));
@@ -1177,6 +1145,7 @@ mod tests {
     fn a_resize_keeps_the_binding_and_opens_no_layer() {
         let (mut app, intended) = with_mailbox(Regular, (132, 36), vec![asking("q1")]);
         app.show_item(0);
+        press(&mut app, "enter");
         type_text(&mut app, "draft");
         app.handle(Event::Resize(104, 30));
         assert!(app.layers.is_empty());
@@ -1194,7 +1163,7 @@ mod tests {
 
     #[test]
     fn the_keys_on_a_subagent_answer_its_prompt_while_the_box_is_bound() {
-        for (set, bind, answer) in [(Regular, "enter", "enter"), (Vim, "i", "y")] {
+        for (set, bind, answer) in [(Regular, "enter", "enter"), (Vim, "i", "1")] {
             let (mut app, intended) = shown(set, vec![asking("q1")]);
             app.tabs[0].session = Some("s1".to_string());
             let researcher = Running {
@@ -1290,7 +1259,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_command_from_the_item_view_addresses_the_item() {
+    fn d_from_the_item_view_dismisses_the_item_not_the_gate() {
         for set in [Regular, Emacs] {
             let (mut app, intended) = with_mailbox(set, (132, 36), vec![entry("a1", "finished")]);
             app.tabs[0].session = Some("s1".to_string());
@@ -1301,8 +1270,7 @@ mod tests {
             app.focus_mailbox();
             press(&mut app, "enter");
             assert_eq!(app.shown_item.as_deref(), Some("a1"), "{set:?}");
-            type_text(&mut app, "/dismiss");
-            press(&mut app, "enter");
+            press(&mut app, "d");
             assert_eq!(
                 sent(&intended),
                 [Intent::Dismiss {
@@ -1314,7 +1282,7 @@ mod tests {
     }
 
     #[test]
-    fn vim_letters_stay_commands_on_the_item_and_digits_answer() {
+    fn vim_letters_stay_commands_on_the_item() {
         let (mut app, _intended) = shown(Vim, vec![asking("q1")]);
         assert!(
             find(&right_pane(&app), "i to type a reply").is_some(),
@@ -1328,8 +1296,5 @@ mod tests {
             "a letter bound to nothing"
         );
         assert!(app.tabs[0].input.is_empty());
-        press(&mut app, "2");
-        assert_eq!(bound(&app), Some("q1"));
-        assert_eq!(app.tabs[0].input.text(), "2");
     }
 }

@@ -75,11 +75,14 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     });
     let mut search = pressed(sample(Vim), "esc /");
     type_text(&mut search, "probes");
+    let mut drafted = sample(Regular);
+    type_text(&mut drafted, "hel");
     let mut screens = vec![
         ("regular start", App::new(Regular, w, h)),
         ("vim start", App::new(Vim, w, h)),
         ("emacs start", App::new(Emacs, w, h)),
-        ("sample session", sample(Regular)),
+        ("sample session, its gate focused", sample(Regular)),
+        ("gate waiting behind a draft", drafted),
         ("reply table", table),
         ("jump bar", layered(LayerKind::Jump)),
         ("picker", layered(LayerKind::Picker)),

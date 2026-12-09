@@ -421,10 +421,12 @@ impl App {
                 }
                 self.interrupt();
             }
-            Action::MoveFocus(Dir::Left | Dir::Up) => self.layers.rotate_left(1),
-            Action::NextPane if matches!(top.kind, LayerKind::Sessions | LayerKind::Sidebar) => {
-                self.next_pane();
+            Action::NextPane | Action::PrevPane
+                if matches!(top.kind, LayerKind::Sessions | LayerKind::Sidebar) =>
+            {
+                self.step_pane(action == Action::NextPane);
             }
+            Action::MoveFocus(Dir::Left | Dir::Up) | Action::PrevPane => self.layers.rotate_left(1),
             Action::MoveFocus(_) | Action::NextPane => self.layers.rotate_right(1),
             Action::Next => self.step_layer(true),
             Action::Prev => self.step_layer(false),
@@ -1133,7 +1135,7 @@ mod tests {
         assert!(app.wanted().sessions);
         let s = screen(&app);
         assert!(find(&s, "+ New session").is_some());
-        assert_eq!(find(&s, "MENU"), Some((22, 3)));
+        assert_eq!(find(&s, "esc close   j/k move"), Some((22, 2)));
         press(&mut app, "esc");
         assert!(app.layers.is_empty());
 
@@ -1423,7 +1425,7 @@ mod tests {
         let (row, column) = find(&s, "Accounts").expect("layer title");
         assert_ne!(buf[(column, row)].fg, theme::FAINT);
         assert!(find(&s, "sample data").is_some());
-        assert_eq!(find(&s, "MENU"), Some((34, 29)));
+        assert_eq!(find(&s, "esc back one layer"), Some((34, 28)));
         let (row, column) = find(&s, "sample data").expect("status");
         assert_eq!(buf[(column, row)].fg, theme::BRAND);
     }
@@ -1519,57 +1521,49 @@ mod tests {
     }
 
     #[test]
-    fn chips_and_hints_follow_the_layer_and_key_set() {
-        for (set, kind, chip, hint) in [
+    fn hints_follow_the_layer_and_key_set() {
+        for (set, kind, hint) in [
+            (Regular, ACCOUNTS, "esc back one layer   F6 cycles layers"),
             (
                 Vim,
                 ACCOUNTS,
-                "MENU",
-                "esc back one layer · ctrl-w h/j/k/l cycles layers",
+                "esc back one layer   ctrl-w h/j/k/l cycles layers",
             ),
             (
                 Emacs,
                 ACCOUNTS,
-                "MENU",
-                "ctrl-g back one layer · ctrl-x o cycles layers",
+                "ctrl-g back one layer   ctrl-x o cycles layers",
             ),
             (
                 Vim,
                 LayerKind::Picker,
-                "MENU",
                 "each session keeps its own agent, side by side",
             ),
             (
                 Emacs,
                 LayerKind::Picker,
-                "MENU",
                 "each session keeps its own agent, side by side",
             ),
-            (Vim, LayerKind::Keys, "HELP", "j/k scroll · esc close"),
+            (Vim, LayerKind::Keys, "j/k scroll   esc close"),
             (
                 Emacs,
                 LayerKind::Keys,
-                "HELP",
-                "ctrl-n/ctrl-p scroll · ctrl-g close",
+                "ctrl-n/ctrl-p scroll   ctrl-g close",
             ),
             (
                 Vim,
                 LayerKind::Sessions,
-                "MENU",
-                "esc close · j/k move · enter open",
+                "esc close   j/k move   enter open",
             ),
             (
                 Emacs,
                 LayerKind::Sidebar,
-                "MENU",
-                "ctrl-g close · ctrl-n/ctrl-p move · enter open",
+                "ctrl-g close   ctrl-n/ctrl-p move   enter open",
             ),
         ] {
             let mut app = App::new(set, 132, 36);
             app.push_layer(kind);
-            let s = screen(&app);
-            assert_eq!(find(&s, chip), Some((34, 29)), "{kind:?}");
-            assert_eq!(find(&s, hint).map(|(row, _)| row), Some(34), "{kind:?}");
+            assert_eq!(find(&screen(&app), hint), Some((34, 28)), "{kind:?}");
         }
     }
 
@@ -1649,7 +1643,7 @@ mod tests {
     #[test]
     fn keys_overlay_at_each_width() {
         let sets = [
-            (Regular, "?", "alt-o"),
+            (Regular, "?", "ctrl-f, enter / shift-enter"),
             (Vim, "esc ?", "ctrl-w h/j/k/l"),
             (Emacs, "ctrl-x ?", "ctrl-x o"),
         ];
@@ -1681,7 +1675,6 @@ mod tests {
                 assert_eq!(find(&s, others), None, "{set:?} shows {other:?}'s keys");
             }
             assert!(find(&s, "Sample bindings to react to. Switch sets").is_some());
-            assert_eq!(find(&s, "HELP"), Some((34, 29)));
             assert!(find(&s, "clears, then stops the turn").is_some());
         }
 
