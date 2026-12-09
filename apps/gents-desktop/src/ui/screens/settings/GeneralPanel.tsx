@@ -89,17 +89,6 @@ export function GeneralPanel() {
           <ThemeChoice value={theme} />
         </Row>
         <ChoiceRow
-          id="settings-reduce-motion"
-          label="Reduce motion"
-          description="Cut animations and smooth scrolling. Match system follows your device's accessibility setting."
-          value={reduceMotion}
-          onChange={(v) => preferences.setReduceMotion(v as ReduceMotionPreference)}
-          items={[
-            { value: "system", label: "Match system" },
-            { value: "always", label: "Always reduce" },
-          ]}
-        />
-        <ChoiceRow
           id="settings-nav"
           label="Sidebar"
           description="How the sidebar shows on a wide window."
@@ -115,6 +104,17 @@ export function GeneralPanel() {
             Customize…
           </Button>
         </Row>
+        <ChoiceRow
+          id="settings-reduce-motion"
+          label="Reduce motion"
+          description="Cut animations and smooth scrolling, always or when the system asks."
+          value={reduceMotion}
+          onChange={(v) => preferences.setReduceMotion(v as ReduceMotionPreference)}
+          items={[
+            { value: "system", label: "Match system" },
+            { value: "always", label: "Always reduce" },
+          ]}
+        />
       </Group>
       <NodesGroup />
       <Group title="Privacy">
