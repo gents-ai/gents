@@ -28,6 +28,16 @@ Keep the encrypted envelope until publication is confirmed so a retry
 can submit the same bytes. Use `publish --details` to obtain a certified
 branch fence and pass it to the reader's `open --after`.
 
+## Recovering a stopped Vera backup
+
+When the active device is lost and the surviving backup is stopped, run
+`gents p2p recover-device --offline --home <backup-home> --confirm-data-loss`
+from the client that holds the account key. Check the expected genesis and
+transport public key before signing. The command journals the account's
+approval and applies the certified cut while the store stays locked. It
+does not serve ACP or start agents. Start the home normally after it reports
+the new term. Writes the backup never received may be lost.
+
 ## Contributing
 
 Building from source is covered in [DEVELOPMENT.md](DEVELOPMENT.md); the rules
