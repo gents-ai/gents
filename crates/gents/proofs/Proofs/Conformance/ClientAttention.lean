@@ -46,6 +46,8 @@ private def fleets : List Fleet :=
   , { name := "a_failure_and_its_notice_are_one", threads := [⟨failed, [asking]⟩], loose := [] }
   , { name := "a_session_with_several_waiting_notices_is_one"
     , threads := [⟨quiet .finished, [asking, asking, asking (notice := true)]⟩], loose := [] }
+  , { name := "a_failure_and_an_item_its_session_does_not_show_are_two"
+    , threads := [alone failed], loose := [asking] }
   , { name := "a_seen_failure_with_its_notice_opened_is_quiet"
     , threads := [⟨failed (unseen := false), [asking (opened := true)]⟩], loose := [] }
   , { name := "one_new_loose_item", threads := [], loose := [asking] }

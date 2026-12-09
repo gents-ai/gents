@@ -199,6 +199,22 @@ describe("the menu bar mark", () => {
     expect(sent()).toEqual([told(1), told(0), told(1)]);
   });
 
+  it("counts a failed session and its gate as two, since showing it opens no gate", () => {
+    const { sent } = watched({
+      sessions: [session("s1", "failed")],
+      mailboxItems: [note("i1", "gate", "s1")],
+    });
+    expect(sent()).toEqual([told(2)]);
+  });
+
+  it("counts a question a session asked as one with its session", () => {
+    const { sent } = watched({
+      sessions: [session("s1", "completed")],
+      mailboxItems: [question("q1", "s1"), question("q2", "s1")],
+    });
+    expect(sent()).toEqual([told(1)]);
+  });
+
   it("hears nothing from another window's write that changed no mark or item", () => {
     const failed = session("s1", "failed");
     watched({ sessions: [failed], mailboxItems: [note("i1")] });

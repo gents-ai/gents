@@ -25,6 +25,8 @@ export type Route =
   | { name: "automations"; item?: string }
   /* setting up a node on this machine, from the nodes page */
   | { name: "localNodeSetup" }
+  /* the configuration of the node on this machine, as its row opens it */
+  | { name: "localNodeSettings" }
   /* the active node's packs; `item` opens one pack, or `local:<id>` a plugin
      loaded from the home folder; `review` a pack previewed from a file or a
      link, by its preview key; `doc` one document it would add, as
@@ -40,6 +42,7 @@ export function pathFor(route: Route): string {
   }
   if (route.name === "sessionsArchived") return "/sessions/archived";
   if (route.name === "localNodeSetup") return "/local-node/setup";
+  if (route.name === "localNodeSettings") return "/local-node/settings";
   if (route.name === "automations") {
     return route.item
       ? `/automations/${encodeURIComponent(route.item)}`
@@ -73,6 +76,8 @@ export function parseRoute(path: string): Route {
   }
   if (parts[0] === "local-node" && parts[1] === "setup")
     return { name: "localNodeSetup" };
+  if (parts[0] === "local-node" && parts[1] === "settings")
+    return { name: "localNodeSettings" };
   if (parts[0] === "automations") {
     return parts[1]
       ? { name: "automations", item: decodeURIComponent(parts[1]) }

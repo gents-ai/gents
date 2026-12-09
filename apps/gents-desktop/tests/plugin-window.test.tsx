@@ -392,13 +392,20 @@ describe("a place a windowed page asks to go to", () => {
     const go = vi.fn();
     renderHook(() => useMainNavigation(go));
     await act(async () => {});
-    for (const path of ["/settings", "/mailbox", "/sessions/new", "/local-node/setup"])
+    for (const path of [
+      "/settings",
+      "/mailbox",
+      "/sessions/new",
+      "/local-node/setup",
+      "/local-node/settings",
+    ])
       act(() => shell.tell("desktop://main-navigate", { path }));
     expect(go.mock.calls).toEqual([
       [{ name: "settings" }],
       [{ name: "mailbox" }],
       [{ name: "session", sessionId: null }],
       [{ name: "localNodeSetup" }],
+      [{ name: "localNodeSettings" }],
     ]);
   });
 });
