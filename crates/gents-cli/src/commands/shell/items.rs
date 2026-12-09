@@ -571,9 +571,7 @@ fn tool_lines(
         tool.line(Some(id.to_string()))
     };
     if is_session_message_call(name, arguments) {
-        let first = first_prompt_line(name, arguments);
-        let line = shown_line(format!("  ◆ {first}"), Tone::Label, id.to_string());
-        return vec![line];
+        return vec![row("spawn", first_prompt_line(name, arguments))];
     }
     if is_process_spawn_call(name, arguments) {
         if let Some(spawned) = subject(name, tool, arguments) {
@@ -1083,7 +1081,7 @@ mod tests {
             agent_did: "did:key:z:researcher".to_string(),
             caused_by_scope: scope("s1"),
             depth: 1,
-            first: request("r1", "c1", "completed", "look into it", ""),
+            first: request("r1", "c1", "completed", "look into it\nthen report", ""),
             latest,
         }
     }
@@ -1114,21 +1112,7 @@ mod tests {
 
     #[test]
     fn a_caused_session_becomes_a_subagent_row() {
-        use gents_protocol::session::SessionScope;
-        use gents_session::session::caused::CausedSession;
-        let scope = |session: &str| SessionScope {
-            node_did: "n".to_string(),
-            session_id: session.to_string(),
-            requester_did: Some("u".to_string()),
-        };
-        let child = |state: &str| CausedSession {
-            scope: scope("c1"),
-            agent_did: "did:key:z:researcher".to_string(),
-            caused_by_scope: scope("s1"),
-            depth: 1,
-            first: request("r1", "c1", "completed", "look into it\nthen report", ""),
-            latest: request("r2", "c1", state, "more", ""),
-        };
+        let child = |state: &str| caused(request("r2", "c1", state, "more", ""));
         let row = |status: &str, state| Running {
             name: "Researcher".to_string(),
             job: "look into it".to_string(),
@@ -1542,11 +1526,8 @@ mod tests {
 
         let tool = read.lines[0].tool.as_ref().expect("a tool row");
         let since = tool.since.expect("when it started");
-        assert!(
-            (11..=13).contains(&since.elapsed().as_secs()),
-            "{:?}",
-            since.elapsed()
-        );
+        let carried = since.elapsed() >= std::time::Duration::from_secs(12);
+        assert!(carried, "{:?}", since.elapsed());
     }
 
     fn compacted(key: &str, through: i64) -> CompactionEntryRow {
@@ -1589,7 +1570,7 @@ mod tests {
             tool("gents search", "", ToolState::Running, "t2"),
             line("  ✓ compacted the conversation", Label, "k1"),
             tool("run", "false", ToolState::Failed, "t3"),
-            line("  ◆ review it", Label, "t4"),
+            tool("spawn", "review it", ToolState::Done, "t4"),
             line("  ✓ compacted the conversation", Label, "k2"),
         ];
         assert_eq!(read.lines, expected);

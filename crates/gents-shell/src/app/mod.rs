@@ -234,6 +234,15 @@ fn default_agent(agents: &[Agent]) -> Option<&Agent> {
     agents.iter().find(|agent| agent.ready == Readiness::Ready)
 }
 
+/// Why `agent` cannot run, in a notice's words; none when it can.
+fn cannot_run(agent: &Agent) -> Option<String> {
+    match &agent.ready {
+        Readiness::Ready => None,
+        Readiness::SignedOut => Some(format!("{} is signed out", agent.name)),
+        Readiness::Unavailable(why) => Some(format!("{} cannot run: {why}", agent.name)),
+    }
+}
+
 /// One step within `0..=max`. A value left past `max` by a resize comes back to `max` first,
 /// so the step moves at once.
 fn stepped(value: usize, increase: bool, max: usize) -> usize {
@@ -580,24 +589,27 @@ impl App {
     }
 
     /// A starter tab the user has already sent from, opened a session in or picked an agent
-    /// for keeps what they did.
+    /// for keeps what they did. An agent that is not listed, or cannot run, leaves it on the
+    /// default agent, saying why.
     fn begin(&mut self, agent: Option<String>, prompt: Option<String>) {
         let first = &self.tabs[0];
         if first.session.is_some() || first.starting || first.agent_picked {
             return;
         }
         if let Some(id) = agent {
-            match self.agents.iter().find(|known| known.id == id) {
+            let known = self.agents.iter().find(|known| known.id == id);
+            match known.filter(|known| known.ready == Readiness::Ready) {
                 Some(known) => {
                     let first = &mut self.tabs[0];
                     first.set_agent(known);
                     first.agent_picked = true;
                 }
                 None => {
+                    let why = known.and_then(cannot_run);
+                    let why =
+                        why.unwrap_or_else(|| format!("agent {id} is not open in this shell"));
                     let default = &self.tabs[0].agent;
-                    self.notice = Some(format!(
-                        "agent {id} is not open in this shell; using {default}"
-                    ));
+                    self.notice = Some(format!("{why}; using {default}"));
                 }
             }
         }
@@ -1706,11 +1718,17 @@ impl App {
         }
     }
 
-    /// A signed-out agent cannot run, so picking one opens where it signs in.
+    /// An agent that cannot run opens no session: a signed-out one opens where it signs in,
+    /// any other says why.
     pub fn open_tab_with_agent(&mut self, agent: usize) {
         self.layers.clear();
-        if self.agents[agent].ready == Readiness::SignedOut {
+        let picked = &self.agents[agent];
+        if picked.ready == Readiness::SignedOut {
             return self.push_layer(LayerKind::Menu(MenuId::Accounts));
+        }
+        if let Some(why) = cannot_run(picked) {
+            self.notice = Some(why);
+            return;
         }
         let mut tab = Tab::new_session();
         tab.set_agent(&self.agents[agent]);

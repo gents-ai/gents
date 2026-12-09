@@ -4021,3 +4021,41 @@ fn picking_a_signed_out_agent_opens_accounts() {
     assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::Accounts)]);
     assert_eq!(app.tabs.len(), 1, "no session opens");
 }
+
+#[test]
+fn picking_an_unavailable_agent_says_why_and_opens_nothing() {
+    let mut app = App::new(Vim, 132, 36);
+    let why = "inference backend is not configured".to_string();
+    app.agents[1].ready = crate::source::Readiness::Unavailable(why);
+    app.push_layer(LayerKind::Picker);
+    type_text(&mut app, "reviewer");
+    press(&mut app, "enter");
+    assert!(app.layers.is_empty());
+    assert_eq!(app.tabs.len(), 1, "no session opens");
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Reviewer cannot run: inference backend is not configured")
+    );
+}
+
+#[test]
+fn a_signed_out_agent_given_at_start_falls_back_to_the_default() {
+    let (mut app, intents) = crate::testing::connected(Vim, 132, 36);
+    app.apply(Update::Agents(crate::sample::agents()));
+
+    app.apply(Update::Begin {
+        agent: Some("Researcher".to_string()),
+        prompt: Some("hello".to_string()),
+    });
+
+    assert_eq!(agent_of(&app.tabs[0]), ("Engineer", "Engineer"));
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Researcher is signed out; using Engineer")
+    );
+    let sent = sent(&intents);
+    assert!(
+        matches!(&sent[..], [Intent::Send { agent, .. }] if agent == "Engineer"),
+        "{sent:?}"
+    );
+}

@@ -33,7 +33,7 @@ pub struct ChatLine {
 pub struct Tool {
     /// `run`, `edit`, `spawn`, or a service's tool as `gents search`.
     pub verb: String,
-    /// The command or path it acts on, as the row shows it.
+    /// The command, path or prompt line it acts on, as the row shows it.
     pub subject: String,
     pub state: ToolState,
     /// When it started, while it runs.
