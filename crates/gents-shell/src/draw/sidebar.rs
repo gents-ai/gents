@@ -42,6 +42,7 @@ fn draw_scopes(buf: &mut Buffer, area: Rect, shown: Scope) {
     }
 }
 
+/// While focused, the focus bar is on its selected row, or down the panel when it shows none.
 pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let title = match app.view {
         View::Diff => "Diff".to_string(),
@@ -56,7 +57,12 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
         }
         View::Mailbox => "Mailbox".to_string(),
     };
-    let inner = block(buf, area, theme::PANEL, false);
+    let list = match (app.view, &app.subagent, app.diff) {
+        (View::Subagent, Some(_), _) | (View::Mailbox, ..) | (.., Some(_)) => None,
+        _ => Some(app.view_rows(app.view)),
+    };
+    let picked = list.as_ref().and_then(|shown| selected(app, shown));
+    let inner = block(buf, area, theme::PANEL, focused && picked.is_none());
     let heading = theme::tone(Tone::Heading);
     buf.set_stringn(inner.x, inner.y, title, usize::from(inner.width), heading);
     if app.view == View::Diff {
@@ -64,16 +70,15 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
 
     let rows = sidebar_rows_area(area, app.view);
-    if let (View::Subagent, Some(shown)) = (app.view, &app.subagent) {
+    if let Some(shown) = list {
+        let pick = if focused { Pick::Focused } else { Pick::Tinted };
+        draw_rows(buf, rows, &shown, picked, pick);
+    } else if let (View::Subagent, Some(shown)) = (app.view, &app.subagent) {
         draw_subagent(app, shown, app.visible_rows(Pane::Sidebar, rows), buf);
     } else if app.view == View::Mailbox {
         draw_item(app, app.visible_rows(Pane::Sidebar, rows), buf);
     } else if let Some(file) = app.diff {
         draw_diff(app, app.visible_rows(Pane::Sidebar, rows), file, buf);
-    } else {
-        let shown = app.view_rows(app.view);
-        let pick = if focused { Pick::Focused } else { Pick::Tinted };
-        draw_rows(buf, rows, &shown, selected(app, &shown), pick);
     }
 }
 

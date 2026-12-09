@@ -1429,18 +1429,26 @@ mod tests {
     }
 
     #[test]
-    fn only_the_top_layer_has_a_focus_bar() {
+    fn only_the_top_layer_is_lit_and_has_a_focus_bar() {
         let mut app = App::new(Vim, 132, 36);
         app.push_layer(ACCOUNTS);
         app.push_layer(TOOLS);
         let buf = buffer(&app);
         let s = screen(&app);
+        let chevron = |row: u16, column: u16| {
+            let y = (row..36).find(|&y| buf[(column - 1, y)].symbol() == "›");
+            &buf[(column - 1, y.expect("the chosen row"))]
+        };
         let (row, column) = find(&s, "Tools").expect("top title");
         assert_eq!(buf[(column - 2, row)].symbol(), crate::draw::FOCUS_BAR);
         assert_eq!(buf[(column - 2, row)].fg, theme::BRAND);
+        assert_eq!(buf[(column, row)].fg, theme::HEADING);
+        assert_eq!(chevron(row, column).fg, theme::BRAND);
         let (row, column) = find(&s, "Accounts").expect("lower title");
         assert_eq!(buf[(column - 2, row)].symbol(), " ");
         assert_eq!(buf[(column - 2, row)].bg, theme::FIELD);
+        assert_eq!(buf[(column, row)].fg, theme::FAINT);
+        assert_eq!(chevron(row, column).fg, theme::FAINT);
     }
 
     #[test]

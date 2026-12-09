@@ -460,8 +460,8 @@ mod tests {
         assert_eq!(app.view_sel[View::Diff as usize], 2);
         assert_eq!(app.diff, Some(2));
         let s = screen(&app);
-        let shown: String = s[5].chars().skip(98).collect();
-        assert!(shown.starts_with("   A shell/mod.rs  +3"), "{shown}");
+        let shown: String = s[5].chars().skip(100).collect();
+        assert!(shown.starts_with(" A shell/mod.rs  +3"), "{shown}");
     }
 
     #[test]

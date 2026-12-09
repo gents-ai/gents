@@ -57,10 +57,7 @@ pub fn paint(app: &App, frame: &mut Frame) {
     if let Some(search) = &app.search {
         draw_search(app, search, buf);
     }
-    if !app.layers.is_empty() {
-        buf.set_style(area, Style::new().fg(theme::FAINT));
-        layers::draw(app, panes.above_status(area.width), buf);
-    }
+    layers::draw(app, panes.above_status(area.width), buf);
     status::draw(app, panes.status, buf);
     match (app.ctx(), &app.search) {
         (KeyCtx::Input, _) => {
@@ -571,6 +568,25 @@ mod tests {
         assert_eq!(buf[(2, y)].symbol(), FOCUS_BAR);
         assert_eq!(buf[(2, y)].fg, theme::BRAND);
         assert_eq!(buf[(2, y)].bg, theme::FIELD);
+    }
+
+    /// The panel's selected row carries the bar, or the panel does when it shows no such row.
+    #[test]
+    fn a_focused_panel_shows_one_focus_bar() {
+        let mut app = with_right_pane(with_sample_session(App::new(Vim, 132, 36)));
+        app.focus = Pane::Sidebar;
+        let bars = |app: &App| {
+            let buf = buffer(app);
+            let cells = (0..36).flat_map(|y| (0..132).map(move |x| (x, y)));
+            let bar = |&(x, y): &(u16, u16)| {
+                buf[(x, y)].symbol() == FOCUS_BAR && buf[(x, y)].fg == theme::BRAND
+            };
+            cells.filter(bar).collect::<Vec<_>>()
+        };
+        let (y, _) = find(&screen(&app), "A shell/mod.rs").expect("the selected file");
+        assert_eq!(bars(&app), [(100, y)]);
+        app.show_file(1);
+        assert_eq!(bars(&app), (0..36).map(|y| (98, y)).collect::<Vec<_>>());
     }
 
     #[test]

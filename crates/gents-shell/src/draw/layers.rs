@@ -37,9 +37,13 @@ pub fn list_area(kind: LayerKind, rect: Rect) -> Rect {
     }
 }
 
+/// Everything under the top layer, lower layers too, dims to faint text.
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     for (depth, layer) in app.layers.iter().enumerate() {
         let focused = depth + 1 == app.layers.len();
+        if focused {
+            buf.set_style(buf.area, Style::new().fg(theme::FAINT));
+        }
         let widest = app.layer_widest(layer);
         let rect = layer_rect(layer.kind, area, depth as u16, focused, widest);
         Clear.render(rect, buf);
