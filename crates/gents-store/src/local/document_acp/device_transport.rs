@@ -280,7 +280,7 @@ pub async fn enroll_validator_transport(
     account: &identity::Did,
     device: &dyn super::DevicePeer,
 ) -> super::Result<StagedDeviceTransport> {
-    use super::{device_state, DocumentAcpError};
+    use super::DocumentAcpError;
     if !owner.signs_as_account(account) {
         return Err(DocumentAcpError::AccountKeyElsewhere);
     }
@@ -295,6 +295,51 @@ pub async fn enroll_validator_transport(
         .transport_enrollment(context.clone(), None)
         .await
         .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
+    let evidence = certify_transport(hosted, owner, account, &context, &staged).await?;
+    device
+        .install_transport_binding(context, evidence)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
+    Ok(staged)
+}
+
+/// Certify the active device's own transport key so it can reconnect as a follower.
+pub async fn enroll_local_validator_transport(
+    node: &defra_node::Node,
+    owner: &crate::config_client::ConfigAccess,
+    account: &identity::Did,
+    desk: &super::HomeDesk,
+) -> super::Result<StagedDeviceTransport> {
+    use super::DocumentAcpError;
+    if !owner.signs_as_account(account) {
+        return Err(DocumentAcpError::AccountKeyElsewhere);
+    }
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let mut key = [0; 32];
+    hex::decode_to_slice(desk.own_key(), &mut key).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+    let context = hosted
+        .device_transport_context(key)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
+    let staged = desk
+        .stage_validator_transport(context.clone(), None)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(error.into()))?;
+    let evidence = certify_transport(hosted, owner, account, &context, &staged).await?;
+    desk.install_validator_transport(context, evidence)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(error.into()))?;
+    Ok(staged)
+}
+
+async fn certify_transport(
+    hosted: &vera_embedded::HostedNode,
+    owner: &crate::config_client::ConfigAccess,
+    account: &identity::Did,
+    context: &DeviceTransportEnrollmentContext,
+    staged: &StagedDeviceTransport,
+) -> super::Result<DeviceTransportEvidence> {
+    use super::{device_state, DocumentAcpError};
     let key_id: [u8; 32] = Sha256::digest(staged.enrollment.key.public_key).into();
     if staged.enrollment.device != context.device
         || staged.enrollment.key.genesis_id != context.genesis_id
@@ -302,6 +347,15 @@ pub async fn enroll_validator_transport(
         || staged.key_id != key_id
     {
         return Err(DocumentAcpError::DevicesDamaged);
+    }
+    if let Some((evidence, binding)) = hosted
+        .current_device_transport_evidence(context)
+        .await
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?
+    {
+        if binding == staged.enrollment.key {
+            return Ok(evidence);
+        }
     }
     let expires_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -315,13 +369,8 @@ pub async fn enroll_validator_transport(
     device_state::administer(hosted, &signed)
         .await
         .map_err(|error| error.error)?;
-    let evidence = hosted
-        .certified_device_transport_evidence(&context, 0)
+    hosted
+        .certified_device_transport_evidence(context, 0)
         .await
-        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
-    device
-        .install_transport_binding(context, evidence)
-        .await
-        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
-    Ok(staged)
+        .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))
 }

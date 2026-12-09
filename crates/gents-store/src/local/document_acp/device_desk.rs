@@ -223,9 +223,8 @@ impl HomeDesk {
         let node = self.node()?;
         let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
         anyhow::ensure!(
-            !hosted.is_active().await
-                && context.device.as_slice() == self.device.public_key().as_ref(),
-            "only the named backup can install a certified transport binding"
+            context.device.as_slice() == self.device.public_key().as_ref(),
+            "only the named device can install a certified transport binding"
         );
         let binding = hosted
             .verify_device_transport(&context, &evidence, 0)

@@ -139,6 +139,46 @@ impl DelegationSigner for NodeSigner {
     }
 }
 
+#[cfg(test)]
+pub(super) async fn journal_policy_create(
+    data: &Path,
+    store_key: &StoreKey,
+    identity: Arc<dyn NodeIdentity>,
+    deployment: u64,
+    policy: &str,
+    nonce: acp::PolicyNonce,
+) -> anyhow::Result<(String, u64)> {
+    use vera_delegation::{
+        abi::{create_policy_calldata, ACP_ADDRESS},
+        bearer::create_scoped_bearer_token,
+    };
+
+    let signer = NodeSigner { node: identity };
+    let actor = vera::vera_rs::did_spelling::wire(signer.did());
+    let root = super::vera_dir(data);
+    let keyring = WorkerKeyring::for_home(&root, store_key);
+    let mut worker = vera::vera_rs::NativeWorker::open(&root.join("worker"), &keyring, deployment)?;
+    anyhow::ensure!(
+        worker.pending().is_none(),
+        "the fixture worker has a pending request"
+    );
+    let sequence = worker.next_sequence();
+    let token = create_scoped_bearer_token(
+        &signer,
+        &actor,
+        worker.did(),
+        deployment,
+        300,
+        vera_crypto::jwt::DelegationScope::CreatePolicy,
+    )
+    .await?;
+    worker.prepare(ACP_ADDRESS, create_policy_calldata(token, policy, nonce.0))?;
+    Ok((
+        vera::vera_rs::predict_policy_id(policy, nonce, &actor)?,
+        sequence,
+    ))
+}
+
 /// Opened on first use. The store's data directory must hold nothing when
 /// DefraDB creates the store in it, so nothing of the Vera node's may be
 /// created before the node is built; DefraDB opens the store first and
