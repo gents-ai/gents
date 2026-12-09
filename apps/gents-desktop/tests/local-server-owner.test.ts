@@ -258,75 +258,6 @@ describe("the local server's owner", () => {
     await pairing;
     expect(store.getState().status?.state).toBe("stopped");
   });
-  it("does not publish an old settling read after a stop", async () => {
-    vi.useFakeTimers();
-    try {
-      const read = later<ManagedServerStatus>();
-      const { server, store } = owner({
-        managedServerStatus: vi.fn(() => read.promise),
-        stopManagedServer: vi.fn().mockResolvedValue(status("stopped")),
-      });
-      const settling = server.settleLocalServer(status("starting"));
-      await vi.advanceTimersByTimeAsync(1_000);
-      await server.stopLocalServer();
-      read.resolve(status("running"));
-      await settling;
-      expect(store.getState().status?.state).toBe("stopped");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-  it("does not let an old settling read clear a newer operation's wait", async () => {
-    vi.useFakeTimers();
-    try {
-      const oldRead = later<ManagedServerStatus>();
-      const started = later<ManagedServerStatus>();
-      const managedServerStatus = vi
-        .fn()
-        .mockImplementationOnce(() => oldRead.promise)
-        .mockResolvedValue({ ...status("starting"), runtimeBooting: true });
-      const { server, store } = owner({
-        managedServerStatus,
-        startManagedServer: vi.fn(() => started.promise),
-      });
-      const settling = server.settleLocalServer(status("starting"));
-      await vi.advanceTimersByTimeAsync(1_000);
-      const start = server.startLocalServer("Workshop Agent");
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(store.getState().wait?.kind).toBe("updating");
-      oldRead.resolve(status("running"));
-      await settling;
-      expect(store.getState().wait?.kind).toBe("updating");
-      started.resolve(status("running"));
-      await start;
-      expect(store.getState().wait).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-  it("does not let a new settling read clear an active operation's wait", async () => {
-    vi.useFakeTimers();
-    try {
-      const started = later<ManagedServerStatus>();
-      const { server, store } = owner({
-        managedServerStatus: vi.fn().mockResolvedValue({
-          ...status("starting"),
-          runtimeBooting: true,
-        }),
-        startManagedServer: vi.fn(() => started.promise),
-      });
-      const start = server.startLocalServer("Workshop Agent");
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(store.getState().wait?.kind).toBe("updating");
-      await server.settleLocalServer(status("running"));
-      expect(store.getState().wait?.kind).toBe("updating");
-      started.resolve(status("running"));
-      await start;
-      expect(store.getState().wait).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
   it("aborts queued restore without waiting for or cancelling the active start", async () => {
     const started = later<ManagedServerStatus>();
     const startManagedServer = vi.fn(() => started.promise);
@@ -353,19 +284,5 @@ describe("the local server's owner", () => {
     await start;
     await server.stopLocalServer();
     expect(managedServerStatus).not.toHaveBeenCalled();
-  });
-
-  it("does not publish a settling snapshot during an active operation", async () => {
-    const started = later<ManagedServerStatus>();
-    const startManagedServer = vi.fn(() => started.promise);
-    const { server, store } = owner({ startManagedServer });
-    await server.settleLocalServer(status("stopped"));
-    const start = server.startLocalServer("Workshop Agent");
-    await vi.waitFor(() => expect(startManagedServer).toHaveBeenCalledOnce());
-    await server.settleLocalServer(status("running"));
-    expect(store.getState().status?.state).toBe("stopped");
-    started.resolve(status("running"));
-    await start;
-    expect(store.getState().status?.state).toBe("running");
   });
 });

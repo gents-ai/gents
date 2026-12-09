@@ -34,7 +34,6 @@ function apiFixture(): DesktopApiAdapter {
     managedServerStatus: vi.fn(async () => status),
     startManagedServer: vi.fn(),
     stopManagedServer: vi.fn(),
-    restartManagedServer: vi.fn(),
   } as unknown as DesktopApiAdapter;
 }
 
@@ -67,11 +66,11 @@ describe("managed server tray control ownership", () => {
     const api = apiFixture();
     const app = testApp({ api });
     renderHook(() => useManagedServerTrayControls(app));
-    expect(view.listen).toHaveBeenCalledTimes(4);
+    expect(view.listen).toHaveBeenCalledTimes(3);
 
     view.label = "gents-view-1";
     renderHook(() => useManagedServerTrayControls(app));
-    expect(view.listen).toHaveBeenCalledTimes(4);
+    expect(view.listen).toHaveBeenCalledTimes(3);
 
     const stop = view.listen.mock.calls.find(
       ([event]) => event === MANAGED_SERVER_TRAY_STOP_EVENT,
@@ -128,7 +127,7 @@ describe("managed server tray control ownership", () => {
     view.listen.mockImplementation(
       () => new Promise<() => void>((resolve) => resolvers.push(resolve)),
     );
-    const cleanups = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+    const cleanups = [vi.fn(), vi.fn(), vi.fn()];
     const app = testApp({ api: apiFixture() });
     const { unmount } = renderHook(() => useManagedServerTrayControls(app));
     unmount();

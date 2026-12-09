@@ -10,7 +10,6 @@ import {
   waitForManagedRuntimePairing,
 } from "../lib/managedRuntimeReadiness";
 import {
-  awaitManagedServerSettled,
   observeManagedServerOperation,
   type ManagedServerWait,
 } from "../lib/managedServerStartup";
@@ -31,7 +30,6 @@ type LocalServerParams = {
 
 export function createLocalServer({ api, store, client }: LocalServerParams) {
   const reads = newestWins();
-  const waits = newestWins();
   let watchers = 0;
   let running: { key: string | symbol; done: Promise<unknown> } | null = null;
 
@@ -75,7 +73,6 @@ export function createLocalServer({ api, store, client }: LocalServerParams) {
       .then(async () => {
         localServer.operating(store, operation);
         reads.supersede();
-        waits.supersede();
         publishWait(null);
         let failed = false;
         try {
@@ -223,16 +220,6 @@ export function createLocalServer({ api, store, client }: LocalServerParams) {
           }),
         Symbol("ensure"),
       ).finally(() => void refreshLocalServer());
-    },
-    settleLocalServer(status: ManagedServerStatus) {
-      const current = running ? () => false : reads.begin();
-      const currentWait = running ? () => false : waits.begin();
-      return awaitManagedServerSettled(api, status, (wait) => {
-        if (currentWait() && !running) publishWait(wait);
-      }).then((next) => {
-        if (current() && !running) localServer.read(store, next);
-        return next;
-      });
     },
     restoreLocalServer(
       signal?: AbortSignal,

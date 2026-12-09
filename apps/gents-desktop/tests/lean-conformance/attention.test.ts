@@ -50,13 +50,16 @@ function sessionOf(input: SessionCase, sessionId: string) {
   return session;
 }
 
-/** a mailbox item as each case describes it, opened here if it says so */
-function itemOf(input: ItemCase, itemId: string) {
+/** a mailbox item as each case describes it, opened here if it says so;
+    one a session owns is its notice that it finished or failed */
+function itemOf(input: ItemCase, itemId: string, sessionId: string | null = null) {
   const item = {
     itemId,
     nodeDid: NODE,
-    /* a notice that work finished, or something worth a look */
-    kind: input.notice ? "finished" : "flag",
+    targetNodeDid: NODE,
+    sessionId,
+    /* a notice that work finished, or something that asks a look */
+    kind: input.notice ? "finished" : sessionId ? "failed" : "flag",
     status: input.pending ? "open" : "acted",
     createdAt: input.fresh ? AFTER : BEFORE,
   } as MailboxItemView;
@@ -100,19 +103,28 @@ describe("generated menu bar attention", () => {
 
   it("drives attentionCount with every Lean case", async () => {
     const cases = await loadLeanFamilyCases<{
-      input: { name: string; sessions: SessionCase[]; items: ItemCase[] };
+      input: {
+        name: string;
+        threads: { session: SessionCase; notices: ItemCase[] }[];
+        loose: ItemCase[];
+      };
       expected: number;
     }>("families::attention_waiting::cases()");
-    expect(cases).toHaveLength(8);
+    expect(cases).toHaveLength(11);
     for (const { input, expected } of cases) {
       resetSessionViews();
       seenMarks.start(SINCE);
       resetMailboxSeen();
       mailboxSeen.start(SINCE);
-      const sessions = input.sessions.map((session, at) =>
+      const sessions = input.threads.map(({ session }, at) =>
         sessionOf(session, `s${at}`),
       );
-      const items = input.items.map((item, at) => itemOf(item, `i${at}`));
+      const items = [
+        ...input.threads.flatMap(({ notices }, at) =>
+          notices.map((notice, n) => itemOf(notice, `n${at}-${n}`, `s${at}`)),
+        ),
+        ...input.loose.map((item, at) => itemOf(item, `i${at}`)),
+      ];
       const fleet = {
         sessions: Object.fromEntries(sessions.map((s) => [sessionKeyOf(s), s])),
         mailboxOf: { [NODE]: items },
