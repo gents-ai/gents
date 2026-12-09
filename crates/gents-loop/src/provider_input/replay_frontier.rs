@@ -157,7 +157,7 @@ pub fn flatten(body: &Value, wire: ReplayWire) -> Result<Vec<FlatItem>> {
         .clone();
     let conversation_key = match wire {
         ReplayWire::ClaudeMessages => "messages",
-        ReplayWire::Responses => "input",
+        ReplayWire::Responses | ReplayWire::GoogleInteractions => "input",
     };
     let conversation = context
         .remove(conversation_key)
@@ -225,6 +225,18 @@ pub fn flatten(body: &Value, wire: ReplayWire) -> Result<Vec<FlatItem>> {
                 let bytes = canonical_bytes(input)?;
                 items.push(
                     if input.get("type").and_then(Value::as_str) == Some("reasoning") {
+                        FlatItem::Reasoning(bytes)
+                    } else {
+                        FlatItem::Ordinary(bytes)
+                    },
+                );
+            }
+        }
+        (ReplayWire::GoogleInteractions, Value::Array(inputs)) => {
+            for input in inputs {
+                let bytes = canonical_bytes(input)?;
+                items.push(
+                    if input.get("type").and_then(Value::as_str) == Some("thought") {
                         FlatItem::Reasoning(bytes)
                     } else {
                         FlatItem::Ordinary(bytes)

@@ -222,9 +222,8 @@ impl ProviderInputProfile {
             Self::OpenAiResponsesNormalized | Self::ChatGptCodexResponses | Self::XaiResponses => {
                 Some(ReplayWire::Responses)
             }
-            Self::OpenAiChatCompletions
-            | Self::OpenRouterChatCompletions
-            | Self::GoogleInteractions => None,
+            Self::GoogleInteractions => Some(ReplayWire::GoogleInteractions),
+            Self::OpenAiChatCompletions | Self::OpenRouterChatCompletions => None,
         }
     }
 

@@ -491,9 +491,17 @@ pub(crate) async fn desktop_google_login<R>(
 where
     R: Runtime,
 {
-    let provider = gents_inference::auth::google_refresh::normalize_provider(
-        request.provider.as_deref().unwrap_or_default(),
-    );
+    let requested_provider = request.provider.as_deref().map(str::trim).unwrap_or("");
+    let canonical = gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER;
+    if !requested_provider.is_empty() && requested_provider != canonical {
+        return Err(BridgeError::new(
+            BridgeErrorCode::InvalidArgument,
+            format!(
+                "Google AI Ultra sign-in only accepts provider {canonical:?}, got {requested_provider:?}"
+            ),
+        ));
+    }
+    let provider = canonical.to_owned();
     let signed = sign_in::run(
         &app,
         &state,

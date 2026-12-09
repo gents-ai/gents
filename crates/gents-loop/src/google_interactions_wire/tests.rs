@@ -383,10 +383,99 @@ fn classifies_monthly_allowance_not_on_plan_and_per_minute_errors() {
             .contains("https://ai.dev/ultra")
     );
 
-    // SSE error frame body.
     let sse_err = "event: error\ndata: {\"error\":{\"message\":\"Function call is missing a thought_signature.\"}}\n\n";
     assert_eq!(
         classify_http_error(400, None, sse_err, "gemini-4-hydrogen").message,
         "400 Function call is missing a thought_signature."
     );
+}
+
+#[test]
+fn projects_output_schema_and_specific_tool_choice() {
+    let schema = json!({
+        "type": "object",
+        "properties": { "summary": { "type": "string" } },
+        "required": ["summary"]
+    });
+    let body = request_body(
+        "gemini-4-hydrogen",
+        &CompletionRequest {
+            chat_history: vec![Message::user("Summarize")],
+            tools: vec![
+                ToolDefinition {
+                    name: "read_file".into(),
+                    description: "Read a file".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ToolDefinition {
+                    name: "write_file".into(),
+                    description: "Write a file".into(),
+                    parameters: json!({"type": "object"}),
+                },
+            ],
+            temperature: None,
+            max_tokens: None,
+            additional_params: None,
+            tool_choice: Some(crate::ToolChoice::Specific("read_file".into())),
+            output_schema: Some(schema.clone()),
+        },
+    )
+    .expect("structured + specific tool request");
+
+    assert_eq!(
+        body["response_format"],
+        json!({
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": schema
+        })
+    );
+    assert_eq!(body["generation_config"]["tool_choice"], "any");
+    let tools = body["tools"].as_array().expect("tools array");
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0]["name"], "read_file");
+
+    let missing_err = request_body(
+        "gemini-4-hydrogen",
+        &CompletionRequest {
+            chat_history: vec![Message::user("Call unknown")],
+            tools: vec![ToolDefinition {
+                name: "read_file".into(),
+                description: "Read a file".into(),
+                parameters: json!({"type": "object"}),
+            }],
+            temperature: None,
+            max_tokens: None,
+            additional_params: None,
+            tool_choice: Some(crate::ToolChoice::Specific("missing_tool".into())),
+            output_schema: None,
+        },
+    )
+    .expect_err("unknown specific tool must fail closed");
+    assert!(missing_err.to_string().contains("not in request.tools"));
+}
+
+#[test]
+fn short_retry_after_does_not_mask_retry_info_or_label_window_wrong() {
+    let daily_body = json!({
+        "error": {
+            "message": "quota exceeded",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [{"quotaId": "GenerateContentPerDay"}]
+                },
+                {
+                    "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                    "retryDelay": "7200s"
+                }
+            ]
+        }
+    })
+    .to_string();
+    let classified = classify_http_error(429, Some(30), &daily_body, "gemini-4-hydrogen");
+    assert!(!classified.retryable);
+    assert!(classified.usage_exhausted);
+    assert_eq!(classified.reset_secs, Some(7200));
+    assert_eq!(classified.quota_window, Some("daily"));
 }

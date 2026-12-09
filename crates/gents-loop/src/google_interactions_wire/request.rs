@@ -55,8 +55,35 @@ pub fn request_body(model: &str, request: &CompletionRequest) -> Result<Value, W
     }
 
     if !request.tools.is_empty() {
-        let tools: Vec<Value> = request.tools.iter().map(convert_tool).collect();
+        let selected_tools: Vec<&ToolDefinition> = match &request.tool_choice {
+            Some(ToolChoice::Specific(name)) => {
+                let matched: Vec<&ToolDefinition> = request
+                    .tools
+                    .iter()
+                    .filter(|tool| tool.name == *name)
+                    .collect();
+                if matched.is_empty() {
+                    return Err(WireError::Unsupported(
+                        "Google Interactions specific tool_choice names a tool not in request.tools",
+                    ));
+                }
+                matched
+            }
+            _ => request.tools.iter().collect(),
+        };
+        let tools: Vec<Value> = selected_tools.into_iter().map(convert_tool).collect();
         body.insert("tools".into(), Value::Array(tools));
+    }
+
+    if let Some(schema) = &request.output_schema {
+        body.insert(
+            "response_format".into(),
+            json!({
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": schema,
+            }),
+        );
     }
 
     if let Some(generation_config) = build_generation_config(model, request) {

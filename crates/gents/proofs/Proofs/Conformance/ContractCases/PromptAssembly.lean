@@ -1103,14 +1103,14 @@ def replayCaseAssemble (wire : PromptAssembly.ClaudeMap.ReplayWire) (context : L
       | .reasoning _ parts =>
           match wire with
           | .claudeMessages => parts.map fun part => .reasoning (partItem part)
-          | .responses => [.reasoning (parts.flatMap partItem)]
+          | .responses | .googleInteractions => [.reasoning (parts.flatMap partItem)]
       | .text payload => if payload.isEmpty then [] else [.ordinary (ordinaryBlock (.text payload))]
       | other => [.ordinary (ordinaryBlock other)]
     match wire, blocks with
     | _, [] => []
     | .claudeMessages, _ =>
         .ordinary (labeled "message" (utf8Bytes (row.physicalHeader.getD "user"))) :: blocks
-    | .responses, _ => blocks
+    | .responses, _ | .googleInteractions, _ => blocks
 
 structure PromptAssemblyClaudeCheckpointResolution where
   tag : PromptAssembly.ClaudeMap.ReplayTag
@@ -1345,6 +1345,7 @@ private def simPart (wire : PromptAssembly.ClaudeMap.ReplayWire) (value : String
       else if value.startsWith "unsigned-" then [.text (utf8Bytes value) none]
       else [.text (utf8Bytes value) (some ("sig-" ++ value))]
   | .responses => [.encrypted (utf8Bytes value), .summary (utf8Bytes ("summary-" ++ value))]
+  | .googleInteractions => [.text (utf8Bytes value) (some ("sig-" ++ value))]
 
 private def stripAllReasoning (rows : List PromptAssembly.ClaudeMap.TaggedReplayRow) :
     List PromptAssembly.ClaudeMap.TaggedReplayRow :=
@@ -1476,6 +1477,11 @@ def replayScenarios : List ReplaySim :=
   , runReplayScenario "responses-issuer-switch-then-back" .responses
       [u "a", r 1 ["e1"], .issuer "other-route", u "b", r 2 ["e2"], .issuer "claude",
        u "c", r 3 ["e3"], u "d", r 4 []]
+  , runReplayScenario "google-interactions-thought" .googleInteractions
+      [u "a", r 1 ["g1"], u "b", r 2 ["g2"], u "c", r 3 []]
+  , runReplayScenario "google-interactions-issuer-switch-then-back" .googleInteractions
+      [u "a", r 1 ["g1"], .issuer "other-route", u "b", r 2 ["g2"], .issuer "claude",
+       u "c", r 3 ["g3"], u "d", r 4 []]
   ]
 
 example : replayScenarios.all (·.accepted) = true := by native_decide
@@ -1498,7 +1504,9 @@ example : replayScenarios.map (fun sim => (sim.name, sim.lastReplayed)) =
     , ("responses-encrypted", [1, 2])
     , ("responses-compaction-and-restart", [2, 3])
     , ("responses-context-change", [1, 2])
-    , ("responses-issuer-switch-then-back", [3]) ] := by native_decide
+    , ("responses-issuer-switch-then-back", [3])
+    , ("google-interactions-thought", [1, 2])
+    , ("google-interactions-issuer-switch-then-back", [3]) ] := by native_decide
 
 private def shapeTwoBlockRow : PromptAssembly.ClaudeMap.TaggedReplayRow :=
   { source := some (checkpointTag 4), physicalHeader := some "header",

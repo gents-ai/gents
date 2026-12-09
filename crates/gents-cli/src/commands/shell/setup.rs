@@ -478,9 +478,6 @@ where
                 label,
                 manual: false,
                 open_browser: true,
-                client_id: None,
-                client_secret: None,
-                token_url: None,
             };
             let login =
                 run_google_login(access, node_did, &options, |url| on_url(url.into()), cancel);

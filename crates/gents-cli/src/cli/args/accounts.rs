@@ -167,12 +167,6 @@ pub(crate) struct GoogleLoginArgs {
         help = "Print the authorization URL without opening a browser"
     )]
     pub(crate) no_browser: bool,
-    #[arg(long, help = "Google Desktop OAuth client ID override")]
-    pub(crate) client_id: Option<String>,
-    #[arg(long, help = "Google Desktop OAuth client secret override")]
-    pub(crate) client_secret: Option<String>,
-    #[arg(long, help = "OAuth token endpoint override for testing")]
-    pub(crate) token_url: Option<String>,
 }
 
 #[derive(clap::Args)]

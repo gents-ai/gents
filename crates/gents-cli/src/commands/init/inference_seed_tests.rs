@@ -171,7 +171,7 @@ async fn replay_case(
             .as_str()
             .map(str::to_owned);
         drop(runtime);
-        let steps = init_next_steps(&summary, Path::new("/srv/home"), false, false, false);
+        let steps = init_next_steps(&summary, Path::new("/srv/home"), false, false, false, false);
         assert!(
                 !steps
                     .iter()

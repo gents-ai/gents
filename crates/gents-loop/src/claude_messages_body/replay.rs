@@ -121,6 +121,7 @@ pub struct ReplayIssuer {
 pub enum ReplayWire {
     ClaudeMessages,
     Responses,
+    GoogleInteractions,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -291,30 +292,38 @@ fn replayable_reasoning(wire: ReplayWire, parts: &[ReasoningContent]) -> bool {
                     _ => false,
                 })
         }
+        ReplayWire::GoogleInteractions => parts.iter().any(|part| match part {
+            ReasoningContent::Text {
+                signature: Some(sig),
+                ..
+            } => !sig.is_empty(),
+            ReasoningContent::Encrypted(bytes) => !bytes.is_empty(),
+            _ => false,
+        }),
     }
 }
 
 fn wire_reasoning_count(wire: ReplayWire, parts: &[ReasoningContent]) -> usize {
     match wire {
         ReplayWire::ClaudeMessages => parts.len(),
-        ReplayWire::Responses => 1,
+        ReplayWire::Responses | ReplayWire::GoogleInteractions => 1,
     }
 }
 
-/// External premise: the Responses server refuses a turn's items without
-/// their reasoning item and itself ignores reasoning whose prefix changed, so
-/// only the Messages wire is cut at the capture frontier.
+/// External premise: the Responses and Interactions servers do not bind
+/// reasoning items to a full prefix capture frontier, so only the Messages
+/// wire is cut at the capture frontier.
 fn prefix_bound(wire: ReplayWire) -> bool {
     match wire {
         ReplayWire::ClaudeMessages => true,
-        ReplayWire::Responses => false,
+        ReplayWire::Responses | ReplayWire::GoogleInteractions => false,
     }
 }
 
 fn turn_header_offset(wire: ReplayWire) -> usize {
     match wire {
         ReplayWire::ClaudeMessages => 1,
-        ReplayWire::Responses => 0,
+        ReplayWire::Responses | ReplayWire::GoogleInteractions => 0,
     }
 }
 
@@ -409,7 +418,7 @@ impl<'a> Selection<'a> {
                 if evidence.origin == ReplayOrigin::RecoveredProvider && !evidence.complete)
             });
         !group.candidates.is_empty()
-            && (self.wire == ReplayWire::Responses || group.ordinary)
+            && (self.wire != ReplayWire::ClaudeMessages || group.ordinary)
             && (!recovered || group.source_prefix)
             && group
                 .candidates

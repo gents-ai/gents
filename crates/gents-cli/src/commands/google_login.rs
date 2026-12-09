@@ -2,7 +2,7 @@ use std::io::{self, BufRead, Write};
 
 use anyhow::{Context, Result};
 use gents_google_login::{run_loopback_login, LoginOptions};
-use gents_protocol::google_ai_ultra_oauth::{GoogleAiUltraClient, SIGN_IN_TERMS_NOTICE};
+use gents_protocol::google_ai_ultra_oauth::SIGN_IN_TERMS_NOTICE;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -17,9 +17,6 @@ pub(crate) struct GoogleLoginOptions {
     pub(crate) label: Option<String>,
     pub(crate) manual: bool,
     pub(crate) open_browser: bool,
-    pub(crate) client_id: Option<String>,
-    pub(crate) client_secret: Option<String>,
-    pub(crate) token_url: Option<String>,
 }
 
 pub(crate) struct GoogleLoginOutcome {
@@ -38,9 +35,6 @@ pub(crate) async fn google_login(args: GoogleLoginArgs) -> Result<()> {
             label: args.label,
             manual: args.manual,
             open_browser: !args.no_browser,
-            client_id: args.client_id,
-            client_secret: args.client_secret,
-            token_url: args.token_url,
         },
         |url| {
             eprintln!("Open this URL to sign in with Google (AI Ultra):\n{url}");
@@ -66,50 +60,65 @@ where
     O: FnOnce(&str),
 {
     let provider = gents_inference::auth::google_refresh::normalize_provider(&opts.provider);
-    let mut login_options = match (
-        opts.client_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty()),
-        opts.client_secret
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty()),
-    ) {
-        (Some(client_id), Some(client_secret)) => LoginOptions::with_client(GoogleAiUltraClient {
-            client_id: client_id.to_owned(),
-            client_secret: client_secret.to_owned(),
-        }),
-        (Some(_), None) | (None, Some(_)) => {
-            anyhow::bail!("both --client-id and --client-secret must be provided together");
-        }
-        (None, None) => LoginOptions::from_configured()?,
-    };
+    let mut login_options = LoginOptions::from_configured()?;
     login_options.open_browser = opts.open_browser && !opts.manual;
-    if let Some(token_url) = opts
-        .token_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-    {
-        login_options.token_url = token_url.to_owned();
-    }
 
     let server = run_loopback_login(login_options)
         .context("starting Google AI Ultra login callback server")?;
     let stop = server.cancel_handle();
     let tokens = if opts.manual {
+        let paste = server.paste_handle();
         eprintln!(
             "Open this URL to sign in with Google (AI Ultra):\n{}\n\n{SIGN_IN_TERMS_NOTICE}\n\nPaste the final callback URL ({}...) from the browser address bar and press Enter:",
             server.auth_url, server.redirect_uri
         );
         io::stderr().flush()?;
-        let mut line = String::new();
-        io::stdin().lock().read_line(&mut line)?;
-        server
-            .complete_from_pasted_url(&line)
+        let paste_task = tokio::spawn(async move {
+            let line = tokio::task::spawn_blocking(|| {
+                let mut line = String::new();
+                io::stdin().lock().read_line(&mut line)?;
+                Ok::<String, io::Error>(line)
+            })
             .await
-            .context("Google AI Ultra manual login failed")?
+            .context("reading pasted callback URL")??;
+            if line.trim().is_empty() {
+                anyhow::bail!("no callback URL was provided");
+            }
+            paste
+                .submit_pasted_url(&line)
+                .await
+                .context("Google AI Ultra manual login failed")
+        });
+        let stop_for_paste = stop.clone();
+        let outcome = until_cancelled(
+            async {
+                let mut done = Box::pin(server.block_until_done());
+                let mut pasted = paste_task;
+                tokio::select! {
+                    result = &mut done => {
+                        pasted.abort();
+                        result.context("Google AI Ultra login failed")
+                    }
+                    paste_res = &mut pasted => {
+                        match paste_res {
+                            Ok(Ok(())) => done.await.context("Google AI Ultra manual login failed"),
+                            Ok(Err(error)) => {
+                                stop_for_paste.shutdown();
+                                Err(error)
+                            }
+                            Err(join_err) => {
+                                stop_for_paste.shutdown();
+                                Err(anyhow::anyhow!("reading pasted callback URL failed: {join_err}"))
+                            }
+                        }
+                    }
+                }
+            },
+            cancel,
+            || stop.shutdown(),
+        )
+        .await;
+        outcome?
     } else {
         on_url(&server.auth_url);
         until_cancelled(

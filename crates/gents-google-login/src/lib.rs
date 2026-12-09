@@ -81,6 +81,7 @@ pub struct LoginTokens {
     pub account_key: Option<String>,
     pub account_email: Option<String>,
     pub dpop_key: EcPrivateJwk,
+    pub dpop_nonce: Option<String>,
 }
 
 impl fmt::Debug for LoginTokens {
@@ -93,6 +94,7 @@ impl fmt::Debug for LoginTokens {
             .field("account_key", &self.account_key)
             .field("account_email", &self.account_email)
             .field("dpop_key", &self.dpop_key)
+            .field("dpop_nonce", &self.dpop_nonce.as_ref().map(|_| "[present]"))
             .finish()
     }
 }
@@ -124,6 +126,7 @@ pub struct LoginServer {
     pub actual_port: u16,
     pub redirect_uri: String,
     session: PendingSession,
+    paste_tx: mpsc::Sender<String>,
     task: tokio::task::JoinHandle<Result<LoginTokens, GoogleOAuthError>>,
     shutdown: ShutdownHandle,
 }
@@ -139,16 +142,31 @@ impl LoginServer {
         self.shutdown.clone()
     }
 
-    /// Completes sign-in from a callback URL pasted from a remote browser.
-    pub async fn complete_from_pasted_url(
-        &self,
-        pasted_url: &str,
-    ) -> Result<LoginTokens, GoogleOAuthError> {
-        let code = parse_pasted_callback(pasted_url, &self.session.state)?;
-        let http = login_http_client()?;
-        let tokens = token::exchange_authorization_code(&http, &self.session, &code).await?;
-        self.shutdown.shutdown();
-        Ok(tokens)
+    /// Returns a sender for submitting a pasted callback URL into the single
+    /// exchange owner so a browser redirect and a pasted URL can never redeem
+    /// the one-use authorization code twice.
+    pub fn paste_handle(&self) -> PasteHandle {
+        PasteHandle {
+            expected_state: self.session.state.clone(),
+            tx: self.paste_tx.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PasteHandle {
+    expected_state: String,
+    tx: mpsc::Sender<String>,
+}
+
+impl PasteHandle {
+    /// Validates the pasted callback URL and delivers its authorization code to
+    /// the single exchange owner. Returns `Ok(())` even if the loopback listener
+    /// has already claimed the exchange.
+    pub async fn submit_pasted_url(&self, pasted_url: &str) -> Result<(), GoogleOAuthError> {
+        let code = parse_pasted_callback(pasted_url, &self.expected_state)?;
+        let _ = self.tx.send(code).await;
+        Ok(())
     }
 }
 
@@ -232,6 +250,7 @@ pub fn run_loopback_login(options: LoginOptions) -> Result<LoginServer, GoogleOA
     };
 
     let (tx, mut rx) = mpsc::channel::<tiny_http::Request>(8);
+    let (paste_tx, mut paste_rx) = mpsc::channel::<String>(2);
     let server_for_thread = server.clone();
     thread::spawn(move || {
         for request in server_for_thread.incoming_requests() {
@@ -249,11 +268,17 @@ pub fn run_loopback_login(options: LoginOptions) -> Result<LoginServer, GoogleOA
                 _ = shutdown_notify.notified() => {
                     break Err(GoogleOAuthError::Cancelled);
                 }
+                maybe_code = paste_rx.recv() => {
+                    let Some(code) = maybe_code else {
+                        continue;
+                    };
+                    break exchange_with_cancel(&task_session, &code, &shutdown_notify).await;
+                }
                 maybe_request = rx.recv() => {
                     let Some(request) = maybe_request else {
                         break Err(GoogleOAuthError::CallbackServer("callback server closed".into()));
                     };
-                    if let Some(outcome) = handle_callback_request(request, &task_session).await {
+                    if let Some(outcome) = handle_callback_request(request, &task_session, &shutdown_notify).await {
                         break outcome;
                     }
                 }
@@ -268,14 +293,28 @@ pub fn run_loopback_login(options: LoginOptions) -> Result<LoginServer, GoogleOA
         actual_port,
         redirect_uri,
         session,
+        paste_tx,
         task,
         shutdown,
     })
 }
 
+async fn exchange_with_cancel(
+    session: &PendingSession,
+    code: &str,
+    shutdown_notify: &Notify,
+) -> Result<LoginTokens, GoogleOAuthError> {
+    let http = login_http_client()?;
+    tokio::select! {
+        _ = shutdown_notify.notified() => Err(GoogleOAuthError::Cancelled),
+        result = token::exchange_authorization_code(&http, session, code) => result,
+    }
+}
+
 async fn handle_callback_request(
     request: tiny_http::Request,
     session: &PendingSession,
+    shutdown_notify: &Notify,
 ) -> Option<Result<LoginTokens, GoogleOAuthError>> {
     let raw_url = format!("http://127.0.0.1{}", request.url());
     let Ok(parsed) = Url::parse(&raw_url) else {
@@ -310,17 +349,14 @@ async fn handle_callback_request(
         return Some(Err(GoogleOAuthError::MissingCode));
     };
 
-    let http = match login_http_client() {
-        Ok(client) => client,
-        Err(error) => {
-            let _ = request.respond(gents_login_ui::response(CallbackPage::ExchangeFailed));
-            return Some(Err(error));
-        }
-    };
-    match token::exchange_authorization_code(&http, session, code).await {
+    match exchange_with_cancel(session, code, shutdown_notify).await {
         Ok(tokens) => {
             let _ = request.respond(gents_login_ui::response(CallbackPage::SignedIn));
             Some(Ok(tokens))
+        }
+        Err(GoogleOAuthError::Cancelled) => {
+            let _ = request.respond(gents_login_ui::response(CallbackPage::Cancelled));
+            Some(Err(GoogleOAuthError::Cancelled))
         }
         Err(error) => {
             let _ = request.respond(gents_login_ui::response(CallbackPage::ExchangeFailed));

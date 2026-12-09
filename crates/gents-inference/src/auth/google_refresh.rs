@@ -63,7 +63,7 @@ pub fn credential_from_login_tokens(
         provider_account_key: tokens.account_key.clone(),
         label: None,
         dpop_key: Some(dpop_key),
-        dpop_nonce: None,
+        dpop_nonce: tokens.dpop_nonce.clone(),
     })
 }
 

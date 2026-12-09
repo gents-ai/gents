@@ -92,7 +92,6 @@ pub fn clamp_thinking_level(model_id: &str, requested: &str) -> Option<&'static 
     if let Some(&exact) = levels.iter().find(|&&level| level_rank(level) == rank) {
         return Some(exact);
     }
-    // Pick the nearest supported level: below minimum clamps up, above maximum clamps down.
     let first = levels.first().copied()?;
     let last = levels.last().copied()?;
     if rank < level_rank(first) {

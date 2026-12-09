@@ -142,11 +142,11 @@ pub(crate) async fn post_token(
         .text()
         .await
         .map_err(|error| GoogleOAuthError::Transport(error.without_url().to_string()))?;
-    let body = serde_json::from_str::<TokenResponse>(&text).unwrap_or_else(|_| TokenResponse {
-        error: Some(format!("HTTP {status}")),
-        error_description: Some(text),
-        ..TokenResponse::default()
-    });
+    let body = serde_json::from_str::<TokenResponse>(&text).map_err(|error| {
+        GoogleOAuthError::Endpoint(format!(
+            "Google token endpoint returned an unreadable response (HTTP {status}): {error}"
+        ))
+    })?;
     Ok(TokenPostResult {
         status,
         body,
@@ -195,15 +195,18 @@ pub fn check_id_token(
     Ok(claims)
 }
 
-pub(crate) async fn exchange_authorization_code(
+async fn post_code_exchange(
     http: &reqwest::Client,
     session: &crate::PendingSession,
     code: &str,
-) -> Result<crate::LoginTokens, GoogleOAuthError> {
-    let jti = code_exchange_jti(code);
-    let iat = Utc::now().timestamp();
-    let dpop_proof = create_dpop_proof(&session.dpop_key, &session.token_url, &jti, None, iat)?;
-    let result = post_token(
+    jti: &str,
+    nonce: Option<&str>,
+    iat: Option<i64>,
+) -> Result<TokenPostResult, GoogleOAuthError> {
+    let timestamp = iat.unwrap_or_else(|| Utc::now().timestamp());
+    let dpop_proof =
+        create_dpop_proof(&session.dpop_key, &session.token_url, jti, nonce, timestamp)?;
+    post_token(
         http,
         &session.token_url,
         &session.client,
@@ -215,7 +218,35 @@ pub(crate) async fn exchange_authorization_code(
         ],
         &dpop_proof,
     )
-    .await?;
+    .await
+}
+
+pub(crate) async fn exchange_authorization_code(
+    http: &reqwest::Client,
+    session: &crate::PendingSession,
+    code: &str,
+) -> Result<crate::LoginTokens, GoogleOAuthError> {
+    let jti = code_exchange_jti(code);
+    let mut proof_nonce: Option<String> = None;
+    let mut proof_iat: Option<i64> = None;
+
+    let mut result =
+        post_code_exchange(http, session, code, &jti, proof_nonce.as_deref(), proof_iat).await?;
+    for _ in 0..2 {
+        let err = result.body.error.as_deref();
+        if err == Some("use_dpop_nonce") && result.nonce.is_some() && proof_nonce != result.nonce {
+            proof_nonce = result.nonce.clone();
+        } else if err == Some("invalid_dpop_proof")
+            && proof_iat.is_none()
+            && result.server_time.is_some()
+        {
+            proof_iat = result.server_time;
+        } else {
+            break;
+        }
+        result = post_code_exchange(http, session, code, &jti, proof_nonce.as_deref(), proof_iat)
+            .await?;
+    }
 
     let (Some(access_token), Some(refresh_token)) = (
         result.body.access_token.clone(),
@@ -258,6 +289,7 @@ pub(crate) async fn exchange_authorization_code(
         account_key: claims.sub.filter(|s| !s.trim().is_empty()),
         account_email: claims.email.filter(|s| !s.trim().is_empty()),
         dpop_key: session.dpop_key.clone(),
+        dpop_nonce: result.nonce.or(proof_nonce),
     })
 }
 
@@ -342,11 +374,14 @@ pub async fn refresh_tokens(
     let status = result.status;
     let body = result.body;
     if status != 200 || body.access_token.is_none() {
-        if matches!(
-            body.error.as_deref(),
-            Some("invalid_grant") | Some("unauthorized_client")
-        ) {
+        if body.error.as_deref() == Some("invalid_grant") {
             return Err(GoogleOAuthError::InvalidGrant(SIGN_IN_AGAIN.to_owned()));
+        }
+        if body.error.as_deref() == Some("unauthorized_client") {
+            return Err(GoogleOAuthError::Endpoint(
+                "Google AI Ultra OAuth client is not authorized for this account or scope."
+                    .to_owned(),
+            ));
         }
         return Err(describe_token_error(
             "Google token refresh failed",

@@ -140,6 +140,7 @@ fn provider_title(provider: &str) -> &str {
     match provider {
         CHATGPT_CODEX_PROVIDER => "ChatGPT / Codex",
         XAI_OAUTH_PROVIDER => "Grok / xAI",
+        gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER => "Google AI Ultra",
         CLAUDE_OAUTH_PROVIDER => "Anthropic / Claude",
         "OpenAiCompatible" => "OpenAI compatible",
         "OpenRouter" => "OpenRouter",

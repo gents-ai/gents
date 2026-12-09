@@ -19,7 +19,7 @@ use gents_loop::provider::streaming::ModelStream;
 use gents_loop::provider::{ProviderClient, ProviderModel};
 use gents_loop::provider_call::ProviderCall;
 use gents_loop::provider_input::ProviderInputError;
-use gents_loop::provider_limit::{strip_provider_limit_marker, ProviderLimitHeaders};
+use gents_loop::provider_limit::{split_annotated_body, ProviderLimitHeaders};
 use gents_protocol::google_ai_ultra_oauth::{BASE_URL, INTERACTIONS_PER_USER_QUOTA_PATH};
 use serde_json::Value;
 
@@ -202,23 +202,24 @@ fn classify_google_stream_error(
     let retry_after_secs = limits
         .retry_at
         .and_then(|at| (at - now).num_seconds().try_into().ok());
-    let body = strip_provider_limit_marker(&raw);
+    let (body, _) = split_annotated_body(&raw);
     let classified = classify_http_error(status_u16, retry_after_secs, body, model_id);
 
     if status_u16 == 429 && !classified.retryable {
         if classified.usage_exhausted {
-            let mut next_limits = limits;
-            next_limits.usage_exhausted = true;
             let resets_at = classified
                 .reset_secs
                 .map(|secs| now + Duration::seconds(secs.min(i64::MAX as u64) as i64))
-                .or(next_limits.reset_at);
-            if let Some(at) = resets_at {
-                next_limits.reset_at = Some(at);
-            }
+                .or(limits.reset_at);
+            let next_limits = ProviderLimitHeaders {
+                retry_at: None,
+                reset_at: resets_at,
+                usage_exhausted: true,
+                account_rotated: limits.account_rotated,
+            };
             if let Some(reporter) = usage {
                 reporter.record_window(UsageWindow {
-                    label: "monthly".to_owned(),
+                    label: classified.quota_window.unwrap_or("monthly").to_owned(),
                     window_minutes: None,
                     used_pct: 100.0,
                     resets_at,
@@ -231,13 +232,40 @@ fn classify_google_stream_error(
                 next_limits.annotate(&classified.message),
             ));
         }
-        return CompletionError::ProviderError(classified.message);
+        return CompletionError::RequestError(classified.message.into());
     }
 
     CompletionError::HttpError(http_client::Error::InvalidStatusCodeWithMessage(
         status,
         limits.annotate(&classified.message),
     ))
+}
+
+/// Validates that a Google AI Ultra backend endpoint is either Google's
+/// canonical HTTPS Generative Language host or a local loopback test host so
+/// editable backend metadata cannot redirect a user's Google bearer token to
+/// an untrusted third-party server.
+pub fn validate_google_interactions_endpoint(endpoint: &str) -> Result<()> {
+    let url = reqwest::Url::parse(endpoint).map_err(|error| {
+        anyhow::anyhow!("invalid Google AI Ultra endpoint {endpoint:?}: {error}")
+    })?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("Google AI Ultra endpoint has no host: {endpoint:?}"))?;
+    let canonical =
+        url.scheme() == "https" && host.eq_ignore_ascii_case("generativelanguage.googleapis.com");
+    let loopback = matches!(url.scheme(), "http" | "https")
+        && (host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback()));
+    anyhow::ensure!(
+        canonical || loopback,
+        "Google AI Ultra bearer tokens may only be sent to https://generativelanguage.googleapis.com (or a loopback test endpoint), refusing {endpoint:?}"
+    );
+    Ok(())
 }
 
 pub async fn build_google_interactions_client(
@@ -249,6 +277,7 @@ pub async fn build_google_interactions_client(
     client_version: Option<&str>,
 ) -> Result<GoogleInteractionsClient<CapturingGoogleInteractionsHttpClient>> {
     let endpoint = normalize_endpoint(endpoint);
+    validate_google_interactions_endpoint(&endpoint)?;
     let (bearer, credential) = crate::auth::http::bootstrap_oauth_client(
         node.clone(),
         node_did,
@@ -322,9 +351,109 @@ mod tests {
             "gemini-4-argon",
             None,
         );
+        let rendered = err.to_string();
         assert!(
-            matches!(err, CompletionError::ProviderError(text) if text.contains("not available on the Google AI Ultra plan"))
+            matches!(err, CompletionError::RequestError(ref inner) if inner.to_string().contains("not available on the Google AI Ultra plan")),
+            "{err:?}"
         );
+        let loop_verdict = gents_loop::error::classify_loop_failure(
+            &gents_loop::error::LoopFailureCause::Completion {
+                failure: gents_loop::error::CompletionFailure::Request,
+                reason: rendered.clone(),
+            },
+            &rendered,
+        );
+        assert!(
+            matches!(
+                loop_verdict.error,
+                gents_loop::error::InferenceError::PermanentFailure { .. }
+            ),
+            "{loop_verdict:?}"
+        );
+    }
+
+    #[test]
+    fn transport_annotated_retry_after_does_not_break_json_or_fake_monthly_reset() {
+        let mut headers = HeaderMap::new();
+        headers.insert("retry-after", HeaderValue::from_static("30"));
+        let body = serde_json::json!({
+            "error": {
+                "message": "quota exceeded",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                        "violations": [{"quotaId": "GenerateContentPerMonth"}]
+                    },
+                    {
+                        "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                        "retryDelay": "7200s"
+                    }
+                ]
+            }
+        })
+        .to_string();
+        let transport_err = crate::clients::provider_http::rejected_response_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            &headers,
+            &body,
+        );
+        let classified = classify_google_stream_error(
+            CompletionError::HttpError(transport_err),
+            "gemini-4-hydrogen",
+            None,
+        );
+        let msg = classified.to_string();
+        let verdict = classify_attempt_provider_limit(&msg, Utc::now());
+        let Some(gents_loop::provider_limit::ProviderLimit::UsageExhausted(limit)) = verdict else {
+            panic!("expected UsageExhausted, got {verdict:?} from {msg}");
+        };
+        let reset = limit.resets_at.expect("RetryInfo reset preserved");
+        assert!(
+            (reset - Utc::now()).num_seconds() > 7000,
+            "expected ~7200s reset, not 30s Retry-After: {reset}"
+        );
+
+        let no_retry_info_body = serde_json::json!({
+            "error": {
+                "message": "You've reached your monthly Google AI Ultra allowance in third-party apps."
+            }
+        })
+        .to_string();
+        let transport_err = crate::clients::provider_http::rejected_response_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            &headers,
+            &no_retry_info_body,
+        );
+        let classified = classify_google_stream_error(
+            CompletionError::HttpError(transport_err),
+            "gemini-4-hydrogen",
+            None,
+        );
+        let msg = classified.to_string();
+        let Some(gents_loop::provider_limit::ProviderLimit::UsageExhausted(limit)) =
+            classify_attempt_provider_limit(&msg, Utc::now())
+        else {
+            panic!("expected UsageExhausted from {msg}");
+        };
+        assert_eq!(
+            limit.resets_at, None,
+            "short 30s Retry-After must not become monthly reset"
+        );
+    }
+
+    #[test]
+    fn google_endpoint_validation_binds_bearer_to_google_or_loopback() {
+        assert!(validate_google_interactions_endpoint(
+            "https://generativelanguage.googleapis.com/v1beta"
+        )
+        .is_ok());
+        assert!(validate_google_interactions_endpoint("http://127.0.0.1:8080/v1beta").is_ok());
+        assert!(validate_google_interactions_endpoint("http://localhost:8080/v1beta").is_ok());
+        assert!(validate_google_interactions_endpoint("https://evil.example.com/v1beta").is_err());
+        assert!(validate_google_interactions_endpoint(
+            "http://generativelanguage.googleapis.com/v1beta"
+        )
+        .is_err());
     }
 
     #[tokio::test]

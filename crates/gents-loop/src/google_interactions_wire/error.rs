@@ -20,12 +20,13 @@ pub struct GoogleInteractionsError {
     pub retryable: bool,
     pub usage_exhausted: bool,
     pub reset_secs: Option<u64>,
+    pub quota_window: Option<&'static str>,
 }
 
 struct ParsedErrorBody {
     message: String,
     reason: Option<String>,
-    quota_allowance: bool,
+    quota_window: Option<&'static str>,
     quota_limit: Option<i64>,
     retry_delay_secs: Option<u64>,
 }
@@ -36,6 +37,7 @@ enum RateLimitKind {
     Allowance {
         explained: bool,
         reset_secs: Option<u64>,
+        window: &'static str,
     },
 }
 
@@ -69,16 +71,19 @@ pub fn classify_http_error(
                 retryable: true,
                 usage_exhausted: false,
                 reset_secs: None,
+                quota_window: None,
             },
             RateLimitKind::NotOnPlan => GoogleInteractionsError {
-                message: format_msg(Some(not_on_plan(model_id))),
+                message: not_on_plan(model_id),
                 retryable: false,
                 usage_exhausted: false,
                 reset_secs: None,
+                quota_window: None,
             },
             RateLimitKind::Allowance {
                 explained,
                 reset_secs,
+                window,
             } => {
                 let resets_in = reset_secs.map(format_duration);
                 let learn_more = format!("Learn more: {GUIDE_URL}");
@@ -102,6 +107,7 @@ pub fn classify_http_error(
                     retryable: false,
                     usage_exhausted: true,
                     reset_secs,
+                    quota_window: Some(window),
                 }
             }
         };
@@ -114,24 +120,25 @@ pub fn classify_http_error(
         retryable,
         usage_exhausted: false,
         reset_secs: None,
+        quota_window: None,
     }
 }
 
-fn is_allowance_message(message: &str) -> bool {
+fn allowance_message_window(message: &str) -> Option<&'static str> {
     let lower = message.to_ascii_lowercase();
-    let Some(rest) = lower
-        .split_once("reached your monthly")
-        .or_else(|| lower.split_once("reached today's"))
-        .map(|(_, after)| after)
-    else {
-        return false;
+    let (window, rest) = if let Some((_, after)) = lower.split_once("reached your monthly") {
+        ("monthly", after)
+    } else if let Some((_, after)) = lower.split_once("reached today's") {
+        ("daily", after)
+    } else {
+        return None;
     };
-    rest.contains("allowance") || rest.contains("limit")
+    (rest.contains("allowance") || rest.contains("limit")).then_some(window)
 }
 
 /// Parses `"rate limit exceeded ... ([limit: N ]{tokens|requests|usage|allowance} per {month|day})"`.
-/// Returns `Some(is_zero_limit)` when matched.
-fn sanitized_allowance_match(message: &str) -> Option<bool> {
+/// Returns `Some((is_zero_limit, window_label))` when matched.
+fn sanitized_allowance_match(message: &str) -> Option<(bool, &'static str)> {
     let lower = message.to_ascii_lowercase();
     let idx = lower.find("rate limit exceeded")?;
     let after = &lower[idx..];
@@ -141,38 +148,59 @@ fn sanitized_allowance_match(message: &str) -> Option<bool> {
     let has_unit = ["tokens", "requests", "usage", "allowance"]
         .iter()
         .any(|unit| inside.contains(unit));
-    let has_period = inside.contains("per month") || inside.contains("per day");
-    if !has_unit || !has_period {
+    let window = if inside.contains("per month") {
+        "monthly"
+    } else if inside.contains("per day") {
+        "daily"
+    } else {
+        return None;
+    };
+    if !has_unit {
         return None;
     }
     let zero_limit = inside
         .strip_prefix("limit:")
         .is_some_and(|rest| rest.split_whitespace().next().is_some_and(|num| num == "0"));
-    Some(zero_limit)
+    Some((zero_limit, window))
 }
 
 /// External premise: Google Interactions 429 responses sometimes convey
 /// zero-limit tier rejections only through the wire message text
 /// ("Please upgrade your tier" without "Please retry in").
 fn classify_rate_limit(parsed: &ParsedErrorBody, retry_after_secs: Option<u64>) -> RateLimitKind {
-    let allowance_message = is_allowance_message(&parsed.message);
+    let allowance_window = allowance_message_window(&parsed.message);
+    let allowance_message = allowance_window.is_some();
     let sanitized = sanitized_allowance_match(&parsed.message);
     let upgrade_only = parsed.message.contains("Please upgrade your tier")
         && !parsed.message.contains("Please retry in")
         && retry_after_secs.is_none();
 
-    if sanitized == Some(true)
+    if sanitized.is_some_and(|(zero, _)| zero)
         || (!allowance_message && (parsed.quota_limit == Some(0) || upgrade_only))
     {
         return RateLimitKind::NotOnPlan;
     }
     let long_wait = retry_after_secs
-        .or(parsed.retry_delay_secs)
-        .filter(|&secs| secs >= MIN_RESET_SECONDS);
-    if allowance_message || sanitized.is_some() || parsed.quota_allowance || long_wait.is_some() {
+        .filter(|&secs| secs >= MIN_RESET_SECONDS)
+        .or_else(|| {
+            parsed
+                .retry_delay_secs
+                .filter(|&secs| secs >= MIN_RESET_SECONDS)
+        });
+    if allowance_message
+        || sanitized.is_some()
+        || parsed.quota_window.is_some()
+        || long_wait.is_some()
+    {
+        let window = parsed
+            .quota_window
+            .or(allowance_window)
+            .or_else(|| sanitized.map(|(_, w)| w))
+            .unwrap_or("monthly");
         return RateLimitKind::Allowance {
             explained: allowance_message,
             reset_secs: long_wait,
+            window,
         };
     }
     RateLimitKind::PerMinute
@@ -246,7 +274,7 @@ fn parse_error_body(body: &str) -> ParsedErrorBody {
             return ParsedErrorBody {
                 message: trimmed.to_owned(),
                 reason: None,
-                quota_allowance: false,
+                quota_window: None,
                 quota_limit: None,
                 retry_delay_secs: None,
             };
@@ -260,7 +288,7 @@ fn parse_error_body(body: &str) -> ParsedErrorBody {
         return ParsedErrorBody {
             message: trimmed.to_owned(),
             reason: None,
-            quota_allowance: false,
+            quota_window: None,
             quota_limit: None,
             retry_delay_secs: None,
         };
@@ -269,7 +297,7 @@ fn parse_error_body(body: &str) -> ParsedErrorBody {
         return ParsedErrorBody {
             message: trimmed.to_owned(),
             reason: None,
-            quota_allowance: false,
+            quota_window: None,
             quota_limit: None,
             retry_delay_secs: None,
         };
@@ -304,19 +332,23 @@ fn parse_error_body(body: &str) -> ParsedErrorBody {
         .map(Vec::as_slice)
         .unwrap_or(&[]);
 
-    let is_allowance_quota = |v: &Value| -> bool {
-        v.get("quotaId").and_then(Value::as_str).is_some_and(|id| {
-            id.contains("Month")
-                || id.contains("Per30Days")
-                || id.contains("Week")
-                || id.contains("PerDay")
-        })
+    let quota_window_for = |v: &Value| -> Option<&'static str> {
+        let id = v.get("quotaId").and_then(Value::as_str)?;
+        if id.contains("Month") || id.contains("Per30Days") {
+            Some("monthly")
+        } else if id.contains("Week") {
+            Some("weekly")
+        } else if id.contains("PerDay") {
+            Some("daily")
+        } else {
+            None
+        }
     };
     let violation = violations
         .iter()
-        .find(|v| is_allowance_quota(v))
+        .find(|v| quota_window_for(v).is_some())
         .or_else(|| violations.first());
-    let quota_allowance = violation.is_some_and(is_allowance_quota);
+    let quota_window = violation.and_then(quota_window_for);
     let quota_limit = violation.and_then(|v| {
         let val = v.get("quotaValue")?;
         val.as_i64()
@@ -336,7 +368,7 @@ fn parse_error_body(body: &str) -> ParsedErrorBody {
     ParsedErrorBody {
         message: message.to_owned(),
         reason,
-        quota_allowance,
+        quota_window,
         quota_limit,
         retry_delay_secs,
     }

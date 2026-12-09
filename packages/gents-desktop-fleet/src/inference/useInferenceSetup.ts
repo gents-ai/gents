@@ -301,7 +301,9 @@ export function useInferenceSetup({
         providerKind: PROVIDER_GOOGLE_AI_ULTRA,
         endpoint: GOOGLE_AI_ULTRA_ENDPOINT,
         modelName: GOOGLE_AI_ULTRA_DEFAULT_MODEL,
-        auth: { kind: "node_oauth" },
+        auth: result.signIn.accountRef
+          ? { kind: "node_oauth", account_ref: result.signIn.accountRef }
+          : { kind: "node_oauth" },
       });
       setDone(`Google AI Ultra · ${GOOGLE_AI_ULTRA_DEFAULT_MODEL}`);
     } catch (caught) {

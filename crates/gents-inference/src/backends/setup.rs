@@ -766,7 +766,7 @@ mod tests {
 
     #[test]
     fn provider_catalog_is_versioned_and_owns_connection_defaults() {
-        let catalog = inference_setup_catalog();
+        let catalog = inference_setup_catalog_with_google(false);
         assert_eq!(catalog.contract_version, 1);
         assert_eq!(catalog.defaults_version, INFERENCE_DEFAULTS_VERSION);
         assert_eq!(catalog.providers.len(), 5);

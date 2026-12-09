@@ -118,7 +118,6 @@ fn dpop_proof_carries_public_jwk_only_and_verifies_raw_rs_signature() {
     assert_eq!(payload["nonce"], "nonce-1");
     assert_eq!(payload["iat"], 1_795_521_600);
 
-    // Verify the 64-byte raw R||S ES256 signature with the public coordinates.
     let sig_bytes = URL_SAFE_NO_PAD.decode(parts[2]).expect("sig b64");
     assert_eq!(sig_bytes.len(), 64);
     let sig = Signature::from_slice(&sig_bytes).expect("raw R||S signature");
@@ -241,27 +240,69 @@ async fn refresh_handles_nonce_and_clock_skew_retries_in_one_call() {
 }
 
 #[tokio::test]
-async fn refresh_maps_invalid_grant_and_unauthorized_client_to_sign_in_again() {
-    for error in ["invalid_grant", "unauthorized_client"] {
-        let (token_url, _) = scripted_token_server(vec![ScriptedResponse {
-            status: 400,
-            headers: vec![],
-            body: json!({"error": error}).to_string(),
-        }])
-        .await;
-        let key = EcPrivateJwk::generate();
-        let err = refresh_tokens(
-            &reqwest::Client::new(),
-            &token_url,
-            &test_client(),
-            "ref-1",
-            &key,
-            None,
-        )
-        .await
-        .expect_err("must fail");
-        assert!(matches!(err, GoogleOAuthError::InvalidGrant(_)), "{err:?}");
-    }
+async fn refresh_maps_invalid_grant_and_unauthorized_client_separately() {
+    let (token_url, _) = scripted_token_server(vec![ScriptedResponse {
+        status: 400,
+        headers: vec![],
+        body: json!({"error": "invalid_grant"}).to_string(),
+    }])
+    .await;
+    let key = EcPrivateJwk::generate();
+    let err = refresh_tokens(
+        &reqwest::Client::new(),
+        &token_url,
+        &test_client(),
+        "ref-1",
+        &key,
+        None,
+    )
+    .await
+    .expect_err("must fail");
+    assert!(matches!(err, GoogleOAuthError::InvalidGrant(_)), "{err:?}");
+
+    let (token_url, _) = scripted_token_server(vec![ScriptedResponse {
+        status: 401,
+        headers: vec![],
+        body: json!({"error": "unauthorized_client"}).to_string(),
+    }])
+    .await;
+    let err = refresh_tokens(
+        &reqwest::Client::new(),
+        &token_url,
+        &test_client(),
+        "ref-1",
+        &key,
+        None,
+    )
+    .await
+    .expect_err("must fail");
+    assert!(
+        matches!(err, GoogleOAuthError::Endpoint(ref msg) if msg.contains("not authorized")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn malformed_token_response_never_leaks_raw_body_into_error() {
+    let (token_url, _) = scripted_token_server(vec![ScriptedResponse {
+        status: 200,
+        headers: vec![],
+        body: r#"{"access_token":"secret-token-leak","expires_in":"not-a-number"}"#.to_owned(),
+    }])
+    .await;
+    let key = EcPrivateJwk::generate();
+    let err = refresh_tokens(
+        &reqwest::Client::new(),
+        &token_url,
+        &test_client(),
+        "ref-1",
+        &key,
+        None,
+    )
+    .await
+    .expect_err("must fail");
+    let rendered = err.to_string();
+    assert!(!rendered.contains("secret-token-leak"), "{rendered}");
 }
 
 #[tokio::test]
@@ -275,18 +316,25 @@ async fn loopback_callback_completes_exchange_and_validates_scope_and_id_token()
         "sub": "google-sub-42",
         "email": "dev@gmail.com"
     }));
-    let (token_url, recorded) = scripted_token_server(vec![ScriptedResponse {
-        status: 200,
-        headers: vec![],
-        body: json!({
-            "access_token": "ya29.access",
-            "refresh_token": "1//refresh",
-            "expires_in": 3599,
-            "scope": format!("openid email {QUOTA_SCOPE}"),
-            "id_token": id_token
-        })
-        .to_string(),
-    }])
+    let (token_url, recorded) = scripted_token_server(vec![
+        ScriptedResponse {
+            status: 400,
+            headers: vec![("DPoP-Nonce".into(), "exchange-nonce-1".into())],
+            body: json!({"error": "use_dpop_nonce"}).to_string(),
+        },
+        ScriptedResponse {
+            status: 200,
+            headers: vec![("DPoP-Nonce".into(), "exchange-nonce-2".into())],
+            body: json!({
+                "access_token": "ya29.access",
+                "refresh_token": "1//refresh",
+                "expires_in": 3599,
+                "scope": format!("openid email {QUOTA_SCOPE}"),
+                "id_token": id_token
+            })
+            .to_string(),
+        },
+    ])
     .await;
 
     let mut options = LoginOptions::with_client(test_client());
@@ -305,9 +353,14 @@ async fn loopback_callback_completes_exchange_and_validates_scope_and_id_token()
     assert_eq!(tokens.refresh_token, "1//refresh");
     assert_eq!(tokens.account_key.as_deref(), Some("google-sub-42"));
     assert_eq!(tokens.account_email.as_deref(), Some("dev@gmail.com"));
+    assert_eq!(tokens.dpop_nonce.as_deref(), Some("exchange-nonce-2"));
 
     let requests = recorded.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    let claims = extract_dpop_claims(&requests[0]);
-    assert_eq!(claims["jti"], crate::dpop::code_exchange_jti("4/0Aabc"));
+    assert_eq!(requests.len(), 2);
+    let first = extract_dpop_claims(&requests[0]);
+    let second = extract_dpop_claims(&requests[1]);
+    let expected_jti = crate::dpop::code_exchange_jti("4/0Aabc");
+    assert_eq!(first["jti"], expected_jti);
+    assert_eq!(second["jti"], expected_jti);
+    assert_eq!(second["nonce"], "exchange-nonce-1");
 }

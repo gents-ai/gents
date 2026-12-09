@@ -511,8 +511,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
             )
             && report.get("enabled").and_then(Value::as_bool) == Some(true)
     });
-    let google_auth_ok = !google_backend_configured
-        || google_auth_check.get("ok").and_then(Value::as_bool) == Some(true);
+    let google_auth_ok = claude_auth_gate(google_backend_configured, &google_auth_check);
 
     let status = if schemas_ok
         && principal_present
