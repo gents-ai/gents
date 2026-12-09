@@ -411,6 +411,7 @@ impl App {
         match update {
             Update::DraftReturned { tab, draft } => {
                 self.start_failed(tab, NOT_SENT.into());
+                self.stop_working(tab);
                 if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
                     if tab.input.is_empty() {
                         tab.input.set(&draft);

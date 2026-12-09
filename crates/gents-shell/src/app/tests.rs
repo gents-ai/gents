@@ -3114,6 +3114,15 @@ fn a_closed_source_marks_the_connection_lost() {
     );
 }
 
+#[test]
+fn a_skill_a_closed_source_returns_leaves_the_tab_idle() {
+    let (mut app, intents) = connected();
+    type_slash(&mut app, "/commit fix the bug");
+    drop(intents);
+    press(&mut app, "enter");
+    assert!(!app.tabs[0].following, "nothing was sent");
+}
+
 fn node(name: &str, local: bool) -> NodeRef {
     NodeRef {
         did: format!("did:key:{name}"),
