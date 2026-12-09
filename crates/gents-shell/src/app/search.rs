@@ -652,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn a_match_on_a_wrapped_session_title_sits_on_its_line() {
+    fn a_match_on_a_cut_session_title_sits_on_its_row() {
         let mut app = App::new(Vim, 200, 40);
         app.sessions.push(Session {
             id: "long".to_string(),
@@ -663,24 +663,15 @@ mod tests {
             state: SessionState::Idle,
         });
         press(&mut app, "esc ctrl-w h /");
-        type_text(&mut app, "mobile");
+        type_text(&mut app, "why");
         let s = screen(&app);
-        let (first, _) = find(&s, "Investigate why the").expect("the first line");
-        let (rest, x) = find(&s, "on mobile Safari").expect("the continuation");
-        assert_eq!(rest, first + 2);
+        let (row, x) = find(&s, "why").expect("the title's row");
         let buf = buffer(&app);
-        for offset in 3..9 {
-            assert_eq!(buf[(x + offset, rest)].bg, theme::MARKER, "column {offset}");
+        for offset in 0..3 {
+            assert_eq!(buf[(x + offset, row)].bg, theme::MARKER, "column {offset}");
         }
-        assert_ne!(buf[(x + 2, rest)].bg, theme::MARKER);
-        assert_ne!(buf[(x + 9, rest)].bg, theme::MARKER);
-        for column in 0..26 {
-            assert_ne!(
-                buf[(column, first)].bg,
-                theme::MARKER,
-                "first line {column}"
-            );
-        }
+        assert_ne!(buf[(x + 3, row)].bg, theme::MARKER);
+        assert_ne!(buf[(x - 1, row)].bg, theme::MARKER);
     }
 
     #[test]

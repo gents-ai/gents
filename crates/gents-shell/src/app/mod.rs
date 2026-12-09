@@ -1225,7 +1225,10 @@ impl App {
             Action::SearchNext if self.search.is_some() => self.step_match(true),
             Action::SearchPrev if self.search.is_some() => self.step_match(false),
             Action::Choose(n) if self.choices_have_keys() => self.choose(usize::from(n)),
-            Action::SecondAct if self.focus == Pane::Sidebar && self.shown_prompt().is_some() => {
+            Action::SecondAct
+                if self.focus == Pane::Sidebar && self.shown_prompt().is_some()
+                    || self.ctx() == KeyCtx::Panel && self.d_dismisses() =>
+            {
                 self.dismiss();
             }
             Action::OpenSession if self.item_has_keys() => self.open_item_session(),

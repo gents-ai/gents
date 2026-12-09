@@ -3634,46 +3634,66 @@ fn a_panel_that_arrives_on_an_empty_box_takes_the_keys() {
 }
 
 #[test]
-fn esc_leaves_the_panel_dismissing_what_may_be_dismissed() {
+fn esc_only_leaves_a_panel_and_d_dismisses_where_it_may() {
+    let ask = || crate::testing::entry("g1", "ask").prompt;
     for (set, back) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
         let (mut app, intended) = crate::testing::connected(set, 132, 36);
         app.tabs[0].session = Some("s1".to_string());
-        prompted(&mut app, crate::testing::entry("g1", "ask").prompt);
+        prompted(&mut app, ask());
+        let row = status_row(&app);
+        assert!(
+            row.contains("d dismiss") && row.contains(&format!("{back} back")),
+            "{set:?}: {row}"
+        );
         press(&mut app, back);
+        assert!(sent(&intended).is_empty(), "{set:?}: esc sends nothing");
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
+
+        press(&mut app, "f6");
+        assert_eq!(app.focus, Pane::Panel, "{set:?}");
+        press(&mut app, "d");
         let dismissed = Intent::Dismiss {
             item: "g1".to_string(),
         };
         assert_eq!(sent(&intended), [dismissed], "{set:?}");
-        assert_eq!(app.focus, Pane::Agent, "{set:?}");
 
         let must = crate::source::Prompt {
             dismissable: false,
-            ..crate::testing::entry("g1", "ask").prompt
+            ..ask()
         };
-        app.apply(Update::Prompts {
-            session: "s1".to_string(),
-            prompts: Vec::new(),
-        });
         prompted(&mut app, must);
+        app.focus_pane(Pane::Panel);
+        assert!(!status_row(&app).contains("d dismiss"), "{set:?}");
+        press(&mut app, "d");
+        assert!(sent(&intended).is_empty(), "{set:?}");
+
+        prompted(&mut app, gate());
+        app.focus = Pane::Panel;
+        let row = status_row(&app);
+        assert!(
+            !row.contains("d dismiss") && row.contains(&format!("{back} back")),
+            "{set:?}: {row}"
+        );
+        press(&mut app, "d");
+        assert!(sent(&intended).is_empty(), "{set:?}: a gate has no d");
         press(&mut app, back);
         assert!(sent(&intended).is_empty(), "{set:?}");
-        assert_eq!((app.focus, app.notice.as_deref()), (Pane::Agent, None));
+        assert_eq!(app.focus, Pane::Agent, "{set:?}");
     }
 }
 
 #[test]
-fn esc_on_a_gate_leaves_the_panel_and_sends_nothing() {
-    for (set, back) in [(Regular, "esc"), (Vim, "esc"), (Emacs, "ctrl-g")] {
+fn d_types_in_the_message_box_under_a_prompt() {
+    for set in [Regular, Vim, Emacs] {
         let (mut app, intended) = crate::testing::connected(set, 132, 36);
         app.tabs[0].session = Some("s1".to_string());
-        prompted(&mut app, gate());
-        assert_eq!(app.focus, Pane::Panel, "{set:?}");
-        let row = status_row(&app);
-        assert!(row.contains(&format!("{back} back")), "{set:?}: {row}");
-        assert!(!row.contains("dismiss"), "{set:?}: {row}");
-        press(&mut app, back);
-        assert!(sent(&intended).is_empty(), "{set:?}");
+        type_text(&mut app, "x");
+        prompted(&mut app, crate::testing::entry("g1", "ask").prompt);
         assert_eq!(app.focus, Pane::Agent, "{set:?}");
+        app.mode = Mode::Input;
+        press(&mut app, "d");
+        assert_eq!(app.tabs[0].input.text(), "xd", "{set:?}");
+        assert!(sent(&intended).is_empty(), "{set:?}");
     }
 }
 
@@ -3823,7 +3843,7 @@ fn the_status_row_names_a_panels_keys() {
     assert!(status_row(&app).starts_with("1 allow   ctrl-g back"));
     let ask = crate::testing::entry("a1", "ask").prompt;
     prompted(&mut app, ask);
-    assert!(status_row(&app).starts_with("1 ok   ctrl-g dismiss"));
+    assert!(status_row(&app).starts_with("1 ok   d dismiss   ctrl-g back"));
     let choose = |multi_select| crate::source::Prompt {
         answer: crate::source::Answer::Choose {
             options: vec!["a".to_string(), "b".to_string()],
@@ -3835,9 +3855,9 @@ fn the_status_row_names_a_panels_keys() {
         ..crate::testing::entry("q1", "ask").prompt
     };
     prompted(&mut app, choose(false));
-    assert!(status_row(&app).starts_with("1-2 choose   ctrl-g close"));
+    assert!(status_row(&app).starts_with("1-2 choose   ctrl-g back"));
     prompted(&mut app, choose(true));
-    let several = "1-2 pick   enter send   ctrl-g close";
+    let several = "1-2 pick   enter send   ctrl-g back";
     assert!(
         status_row(&app).starts_with(several),
         "{}",
@@ -3853,7 +3873,7 @@ fn the_status_row_names_a_panels_keys() {
         ..choose(false)
     };
     prompted(&mut app, worded);
-    let worded_keys = "1-3 choose   ctrl-g close";
+    let worded_keys = "1-3 choose   ctrl-g back";
     assert!(
         status_row(&app).starts_with(worded_keys),
         "{}",

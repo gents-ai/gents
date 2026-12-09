@@ -139,7 +139,9 @@ impl App {
             return;
         }
         let session_rows = self.session_rows();
-        let row = row_at(&session_rows, rows, Some(self.sessions_sel), at.y);
+        let lines = list::clipped(&session_rows, rows.width);
+        let shown = list::shown(&lines, rows.height, Some(self.sessions_sel));
+        let row = shown.get(usize::from(at.y - rows.y)).map(|line| line.row);
         if let Some(row) = row.filter(|&row| session_rows[row].selectable()) {
             self.mailbox_sel = None;
             self.sessions_sel = row;

@@ -21,7 +21,7 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
 
     let sessions = app.visible_rows(Pane::Sessions, sessions);
     let session_rows = app.session_rows();
-    let lines = list::lines(&session_rows, sessions.width);
+    let lines = list::clipped(&session_rows, sessions.width);
     let shown = list::shown(&lines, sessions.height, Some(app.sessions_sel));
     let selected = (!in_mailbox).then_some(app.sessions_sel);
     let picked = pick(focused && !in_mailbox);
@@ -117,9 +117,8 @@ mod tests {
     use ratatui::style::{Color, Modifier};
 
     #[test]
-    fn the_docked_sessions_list_wraps_a_long_title() {
-        let title =
-            "Investigate why the login redirect fails on mobile Safari and Chrome for Android";
+    fn the_docked_sessions_list_cuts_a_long_name_to_one_row() {
+        let title = "research-one-viking-voyage-question-20261209t151910z";
         let mut app = App::new(Regular, 160, 40);
         app.sessions.push(Session {
             id: "long".to_string(),
@@ -129,7 +128,16 @@ mod tests {
             day: Day::Today,
             state: SessionState::Idle,
         });
-        assert!(shows_words(&screen(&app), title));
+        let shown = screen(&app);
+        let list: Vec<String> = shown
+            .iter()
+            .map(|row| row.chars().take(26).collect())
+            .collect();
+        let (row, _) = find(&shown, "research-one").expect("the name");
+        let cut = &list[usize::from(row)];
+        assert!(cut.trim_end().ends_with('…'), "{cut:?}");
+        assert!(!shows_words(&shown, "voyage"), "{cut:?}");
+        assert!(!list[usize::from(row) + 1].contains("viking"), "one row");
     }
 
     fn mark(app: &App, name: &str) -> (String, Color) {

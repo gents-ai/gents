@@ -100,12 +100,10 @@ fn panel_hints(app: &App) -> Vec<Hint> {
             }
         }
         None if app.focus == Pane::Panel => {
-            let esc = match (prompt.esc_dismisses(), prompt.dismissable) {
-                (true, _) => "dismiss",
-                (false, true) => "back",
-                (false, false) => "close",
-            };
-            hints.push(("esc", esc));
+            if letters && app.d_dismisses() {
+                hints.push(("d", "dismiss"));
+            }
+            hints.push(("esc", "back"));
             return hints;
         }
         None if app.d_dismisses() && letters => hints.push(("d", "dismiss")),

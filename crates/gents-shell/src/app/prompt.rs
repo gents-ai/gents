@@ -380,9 +380,15 @@ impl App {
         self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
-    /// Whether `d` dismisses: on the right pane's subagent question, where it may be dismissed.
+    /// Whether `d` dismisses: on the focused panel's prompt or the right pane's subagent
+    /// question, where it may be dismissed. A gate's dismissal is its `allow`.
     pub(crate) fn d_dismisses(&self) -> bool {
-        self.focus == Pane::Sidebar && self.shown_prompt().is_some_and(|prompt| prompt.dismissable)
+        let may = |prompt: &Prompt| prompt.dismissable && prompt.kind != "gate";
+        match self.focus {
+            Pane::Sidebar => self.shown_prompt().is_some_and(may),
+            Pane::Panel => !self.item_has_keys() && self.answered().is_some_and(may),
+            _ => false,
+        }
     }
 
     /// Whether a panel's choices have the keys: the focused panel's, or the right pane's subagent
@@ -421,14 +427,10 @@ impl App {
         }
     }
 
-    /// The opened item closes; else the message box takes the keys back, dismissing the prompt
-    /// where it may be.
+    /// The opened item closes; else the message box takes the keys back.
     pub(super) fn leave_panel(&mut self) {
         if self.item_has_keys() {
             return self.close_item();
-        }
-        if self.answered().is_some_and(Prompt::esc_dismisses) {
-            self.dismiss();
         }
         self.focus_pane(Pane::Agent);
     }

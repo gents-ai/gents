@@ -208,7 +208,11 @@ fn search_view(
             let first = sidebar::first_diff_row(app.diff_scroll, lines.len(), visible.height);
             unwrapped(first)
         }
-        (Pane::Sessions, _) => wrapped(visible, Some(app.sessions_sel)),
+        (Pane::Sessions, _) => {
+            let drawn = list::clipped(lines, visible.width);
+            let top = list::top(&drawn, visible.height, Some(app.sessions_sel));
+            (drawn, top, visible)
+        }
         (Pane::Sidebar, None) => wrapped(rows, sidebar::selected(app, &app.view_rows(app.view))),
     }
 }

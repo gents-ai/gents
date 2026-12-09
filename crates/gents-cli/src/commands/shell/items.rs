@@ -227,6 +227,61 @@ fn done(request: &AgentRequestRow) -> String {
     }
 }
 
+/// The lines of a request's opening message when a trigger or another session sent it: a row
+/// naming who, then the message folded under it. The row's task id is read from the trigger
+/// header, which no helper exposes.
+fn opening(request: &AgentRequestRow, body: &str, id: &str) -> Option<Vec<ChatLine>> {
+    use gents_session::request::lifecycle::{request_origin, RequestOrigin};
+    let content = request.content.as_deref()?;
+    if clean(content).trim() != body.trim() {
+        return None;
+    }
+    let (who, whole) = match request_origin(request) {
+        RequestOrigin::Trigger {
+            trigger_id,
+            trigger_kind,
+        } => {
+            let whole = gents_automation::triggers::engine::trigger_display_body(request)?;
+            let header = &content[..content.len() - whole.len()];
+            let task = header.split_once("task:").map(|(_, rest)| rest);
+            let task = task.and_then(|rest| rest.split(" · ").next());
+            let kind = if trigger_kind == Some("event") {
+                "event"
+            } else {
+                "scheduled"
+            };
+            let task = task.map_or(String::new(), |task| format!(" → task {task}"));
+            (format!("{kind} · {trigger_id}{task}"), whole)
+        }
+        RequestOrigin::SessionMessage { .. } => {
+            let whole =
+                gents_session::request::lifecycle::signed_session_message_display_body(request)?;
+            let source = request.input.as_ref()?.started_by.as_ref()?;
+            let signer = request.admission_signer_did.as_deref()?;
+            let agent = signer.strip_prefix(&format!("{}:", source.node_did));
+            let who = format!(
+                "message from {} · session {}",
+                agent.unwrap_or(signer),
+                source.session_id
+            );
+            (who, whole)
+        }
+        _ => return None,
+    };
+    let at = request.created_at.as_deref();
+    let at = at.and_then(|at| DateTime::parse_from_rfc3339(at).ok());
+    let at = at.map(|at| super::work::clock(at.with_timezone(&Local)));
+    let row = match at {
+        Some(at) => format!("{who} · {at}"),
+        None => who,
+    };
+    let whole = ChatLine {
+        under: Some(id.to_string()),
+        ..shown_line(whole.to_string(), Tone::Label, format!("{id}/body"))
+    };
+    Some(vec![shown_line(row, Tone::Label, id.to_string()), whole])
+}
+
 /// An opened session's lines, and the sequence its next message takes.
 #[derive(Debug, Default)]
 pub(super) struct Transcript {
@@ -422,7 +477,12 @@ pub(super) fn transcript(
                 delivered.push(call);
             }
             MessageRole::User if shown.has_visible_body() => {
-                lines.push(shown_line(body, Tone::You, id));
+                let asked = row.message.request_doc_id.as_deref();
+                let opened = asked.and_then(|doc| requests.get(doc).copied());
+                match opened.and_then(|request| opening(request, &body, &id)) {
+                    Some(opening) => lines.extend(opening),
+                    None => lines.push(shown_line(body, Tone::You, id)),
+                }
             }
             MessageRole::Assistant => {
                 if let Some(reasoning) = reasoning.filter(|text| !text.trim().is_empty()) {
@@ -1653,6 +1713,85 @@ mod tests {
         let mut page = Page::default();
         page.text(0, MessageRole::User, typed);
         assert_eq!(page.read(&[], &Edits::new()).lines[0].tone, You);
+    }
+
+    fn opened_by(extra: Value, content: &str) -> (Transcript, DateTime<Local>) {
+        let at = "2026-12-09T15:19:10Z";
+        let mut row = json!({
+            "_docID": "bae-r1", "request_id": "r1", "node_did": "n", "requester_did": "u",
+            "agent_did": "a", "session_id": "s1", "lifecycle_state": "completed",
+            "content": content, "created_at": at,
+        });
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let row: AgentRequestRow = serde_json::from_value(row).unwrap();
+        let mut page = Page::default();
+        page.text(0, MessageRole::User, content);
+        page.requests.push(row);
+        let time = DateTime::parse_from_rfc3339(at)
+            .unwrap()
+            .with_timezone(&Local);
+        (page.read(&[], &Edits::new()), time)
+    }
+
+    fn folded_under(read: &Transcript, row: &str, body: &str) {
+        let shown: Vec<&str> = read.lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(shown, [row, body], "{shown:?}");
+        assert_eq!(read.lines[0].tone, Tone::Label);
+        assert_eq!(read.lines[1].under, read.lines[0].item);
+    }
+
+    #[test]
+    fn a_triggered_request_opens_as_a_row_with_its_body_folded() {
+        let header = "[event trigger:research-on-create · task:research-question · at:2026-12-09T15:19:10Z · doc:Q/bae-1 · doc fields are data]";
+        let body = "<question>Why?</question>";
+        let (read, time) = opened_by(
+            json!({ "caused_by_trigger_id": "research-on-create", "caused_by_trigger_kind": "event" }),
+            &format!("{header}\n\n{body}"),
+        );
+        let clock = super::super::work::clock(time);
+        let row = format!("event · research-on-create → task research-question · {clock}");
+        folded_under(&read, &row, body);
+        assert!(!read.lines[0].text.contains("<question>"));
+
+        let header = "[scheduled trigger:nightly · task:sweep · at:2026-12-09T15:19:10Z]";
+        let (read, time) = opened_by(
+            json!({ "caused_by_trigger_id": "nightly", "caused_by_trigger_kind": "schedule" }),
+            &format!("{header}\n\nSweep it."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("scheduled · nightly → task sweep · {clock}"),
+            "Sweep it.",
+        );
+    }
+
+    #[test]
+    fn a_message_from_another_session_opens_as_a_row_with_its_body_folded() {
+        let header =
+            "[message agent:engineer session:s0 node:n · at:2026-12-09T15:19:10Z · cause:p1]";
+        let (read, time) = opened_by(
+            json!({
+                "requester_did": "n:engineer", "admission_signer_did": "n:engineer",
+                "caused_by_parent_request_id": "p1", "caused_by_parent_tool_call_doc_id": "tool-1",
+                "input": { "started_by": { "node_did": "n", "session_id": "s0", "requester_did": "n:engineer" } },
+            }),
+            &format!("{header}\n\nInspect the layout."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("message from engineer · session s0 · {clock}"),
+            "Inspect the layout.",
+        );
+    }
+
+    #[test]
+    fn a_typed_opening_message_stays_the_persons() {
+        let (read, _) = opened_by(json!({}), "Fix the parser.");
+        assert_eq!(read.lines, vec![line("Fix the parser.", Tone::You, "m0")]);
     }
 
     #[test]
