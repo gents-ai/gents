@@ -14,6 +14,49 @@ use serde_json::Value;
 
 use super::{PluginBudget, PluginOutcome, PluginVerdict};
 
+/// `[runtime] target` stamped on zero-compiler JS/TS `.afb` bundles that run
+/// inside Afterburner's embedded QuickJS-in-WASM engine without `javy`.
+pub const EMBEDDED_JS_RUNTIME_TARGET: &str = "afterburner-quickjs-wasm";
+
+/// Archive member holding the pre-transpiled, linked CJS bundle for an
+/// [`EMBEDDED_JS_RUNTIME_TARGET`] `.afb`.
+pub const EMBEDDED_JS_BUNDLE_MEMBER: &str = "precompiled/quickjs/bundle.js";
+
+/// Returns whether `afb` targets the embedded QuickJS-in-WASM runner.
+pub fn is_embedded_js(afb: &afterburner_afb::Afb) -> bool {
+    afb.manifest.runtime.target.as_deref() == Some(EMBEDDED_JS_RUNTIME_TARGET)
+}
+
+/// Extracts the UTF-8 JavaScript bundle from an [`EMBEDDED_JS_RUNTIME_TARGET`] `.afb`.
+pub fn embedded_js_source(afb: &afterburner_afb::Afb) -> Result<&str> {
+    let bytes = afb
+        .precompiled
+        .get(EMBEDDED_JS_BUNDLE_MEMBER)
+        .with_context(|| {
+            format!(
+                "embedded JS artifact is missing {EMBEDDED_JS_BUNDLE_MEMBER}"
+            )
+        })?;
+    std::str::from_utf8(bytes)
+        .with_context(|| format!("{EMBEDDED_JS_BUNDLE_MEMBER} is not valid UTF-8"))
+}
+
+/// Validates that `script` compiles cleanly inside the embedded QuickJS engine
+/// (catches syntax errors at build time with zero external toolchain).
+pub fn validate(script: &str, plugin: &str) -> Result<()> {
+    let engine = engine()?;
+    let _wasi = super::wasi_runtime::enter()?;
+    match engine.register(script) {
+        Ok(_) => Ok(()),
+        Err(AfterburnerError::CompileFailed(message)) => {
+            anyhow::bail!("JavaScript compilation failed for {plugin}: {message}")
+        }
+        Err(error) => {
+            Err(error).with_context(|| format!("validating JavaScript for {plugin}"))
+        }
+    }
+}
+
 static ENGINE: OnceLock<std::result::Result<Afterburner, String>> = OnceLock::new();
 
 /// The one sealed JS engine of this process.
@@ -161,6 +204,90 @@ mod tests {
             "{:?} {}",
             outcome.verdict,
             outcome.diagnostics
+        );
+    }
+
+    fn build_embedded_js_afb(bundle_js: &str) -> Vec<u8> {
+        use afterburner_afb::manifest::{Format, Manifest, Package, Runtime};
+        use afterburner_afb::pack::Builder;
+        let manifest = Manifest {
+            format: Format {
+                version: afterburner_afb::reader_format_version(),
+                min_reader: None,
+            },
+            package: Package {
+                name: "demo".to_owned(),
+                namespace: "node".to_owned(),
+                version: "0.1.0".to_owned(),
+                language: "js".to_owned(),
+                entry: "source/main.js".to_owned(),
+                description: None,
+                homepage: None,
+                license: None,
+                keywords: vec![],
+            },
+            runtime: Runtime {
+                min: afterburner_core::VERSION.to_owned(),
+                target: Some(EMBEDDED_JS_RUNTIME_TARGET.to_owned()),
+            },
+            dependencies: Default::default(),
+            npm: Default::default(),
+            pip: Default::default(),
+            gem: Default::default(),
+            signature: None,
+            metadata: Default::default(),
+            extra: Default::default(),
+        };
+        Builder::new(manifest, Manifold::sealed())
+            .source("source/main.js", bundle_js.as_bytes().to_vec())
+            .precompiled(EMBEDDED_JS_BUNDLE_MEMBER, bundle_js.as_bytes().to_vec())
+            .build()
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn embedded_js_afb_runs_through_plugin_runner_and_refuses_unbounded_fs() {
+        let afb = build_embedded_js_afb("module.exports = (input) => ({ doubled: input.n * 2 });");
+        let sealed_plugin: crate::pack::PackPlugin = serde_json::from_value(json!({
+            "name": "demo",
+            "description": "embedded js plugin",
+            "artifact": "plugins/demo.afb",
+            "language": "js",
+            "input_schema": {"type": "object"},
+        }))
+        .unwrap();
+        let outcome = crate::plugin::PluginRunner::compile(&afb, &sealed_plugin)
+            .unwrap()
+            .call(&json!({"n": 21}), &budget())
+            .unwrap();
+        assert_eq!(outcome.verdict, PluginVerdict::Success);
+        assert_eq!(outcome.output, json!({"doubled": 42}));
+
+        let fs_plugin: crate::pack::PackPlugin = serde_json::from_value(json!({
+            "name": "demo_fs",
+            "description": "embedded js plugin requesting fs",
+            "artifact": "plugins/demo.afb",
+            "language": "js",
+            "input_schema": {"type": "object"},
+            "manifold": {
+                "fs": {"ReadOnly": ["/tmp"]},
+                "net": "None",
+                "env": "None",
+                "crypto": false,
+                "child_process": false
+            },
+        }))
+        .unwrap();
+        let ceiling = Manifold {
+            fs: afterburner_core::FsAccess::ReadOnly(vec![std::path::PathBuf::from("/tmp")]),
+            ..Manifold::sealed()
+        };
+        let err = crate::plugin::PluginRunner::compile_within(&afb, &fs_plugin, &ceiling)
+            .expect_err("embedded JS must refuse filesystem grants");
+        assert!(
+            format!("{err:#}").contains("read-only filesystem grant"),
+            "{err:#}"
         );
     }
 }

@@ -46,7 +46,7 @@ pub struct PromoteReport {
     pub dir: PathBuf,
     /// The installed pack's content digest.
     pub digest: String,
-    /// `javy --version`.
+    /// JS build runtime identifier (`embedded-quickjs`).
     pub javy: String,
     pub wire: Value,
     pub record: PromotionRecord,
@@ -139,21 +139,6 @@ fn reserve_promoted_dir(home: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn javy_version(javy: &str) -> Result<String, JavyMissing> {
-    match gents_session::exec::native_spawn::output_std(
-        std::process::Command::new(javy).arg("--version"),
-    ) {
-        Ok(output) if output.status.success() => {
-            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        }
-        Ok(output) => Err(JavyMissing(format!(
-            "`{javy} --version` exited with {}",
-            output.status
-        ))),
-        Err(error) => Err(JavyMissing(format!("`{javy}`: {error}"))),
-    }
-}
-
 /// The run to promote and the plugin it becomes.
 #[derive(Clone, Copy)]
 pub struct PromoteRequest<'a> {
@@ -184,8 +169,8 @@ pub async fn promote(
         agent,
         registry,
     } = *request;
-    report(PromoteStep::Javy);
-    let javy = javy_version(javy)?;
+    let _ = javy;
+    let javy = gents_pack::plugin::script_engine::EMBEDDED_JS_RUNTIME_TARGET.to_owned();
 
     report(PromoteStep::Load);
     let view = resolve_job(access, actor, selector, None).await?;
@@ -378,7 +363,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn javy_missing_is_the_first_refusal() {
+    async fn promote_does_not_require_javy_on_path() {
         let home = tempfile::tempdir().unwrap();
         let access =
             ConfigAccess::Graphql(GraphqlEndpoint::anonymous("http://127.0.0.1:9/graphql"));
@@ -397,18 +382,13 @@ mod tests {
             &mut |step| steps.push(step),
         )
         .await;
-        let error = result.expect_err("a missing javy refuses");
-        assert_eq!(refusal_code(&error), Some("promote_javy_missing"));
-        let PromotionError::Javy(missing) = error else {
-            panic!("expected a missing Javy refusal")
-        };
-        let message = missing.to_string();
-        assert!(message.contains("8.1.1"), "{message}");
-        assert!(
-            message.contains(".github/scripts/setup-afterburner-toolchains.sh"),
-            "{message}"
+        let error = result.expect_err("unreachable endpoint still fails at Load");
+        assert_ne!(
+            refusal_code(&error),
+            Some("promote_javy_missing"),
+            "promotion must not refuse when javy is absent"
         );
-        assert_eq!(steps, vec![PromoteStep::Javy]);
+        assert_eq!(steps, vec![PromoteStep::Load]);
     }
 
     #[test]
