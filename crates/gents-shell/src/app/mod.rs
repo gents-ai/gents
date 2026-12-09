@@ -7,6 +7,7 @@ mod mailbox;
 pub(crate) mod markdown;
 mod mouse;
 mod picks;
+pub(crate) mod pin;
 pub(crate) mod prompt;
 pub mod search;
 pub(crate) mod selection;
