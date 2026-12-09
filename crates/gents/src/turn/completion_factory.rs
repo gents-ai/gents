@@ -562,6 +562,9 @@ fn reasoning_profile_params(
         })),
         // Grok models 400 on a forced reasoning.effort.
         (BackendProviderKind::XaiGrokOAuth, _) => None,
+        (BackendProviderKind::GoogleAiUltra, _) => Some(serde_json::json!({
+            "generation_config": { "thinking_level": reasoning_effort.as_str() }
+        })),
         (
             BackendProviderKind::ClaudeCliSubscription
             | BackendProviderKind::AnthropicApiKey
@@ -624,6 +627,7 @@ fn provider_additional_params(
         })),
         BackendProviderKind::ChatGptCodex
         | BackendProviderKind::XaiGrokOAuth
+        | BackendProviderKind::GoogleAiUltra
         | BackendProviderKind::ClaudeCliSubscription
         | BackendProviderKind::AnthropicApiKey
         | BackendProviderKind::ClaudeBedrock
@@ -657,6 +661,7 @@ fn request_additional_params(
         }
         BackendProviderKind::OpenRouter
         | BackendProviderKind::XaiGrokOAuth
+        | BackendProviderKind::GoogleAiUltra
         | BackendProviderKind::AnthropicApiKey
         | BackendProviderKind::ClaudeBedrock
         | BackendProviderKind::ClaudeVertex

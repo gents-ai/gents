@@ -649,6 +649,8 @@ async fn operator_discovery_publishes_scoped_credential_free_catalog() -> Result
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
     let models = crate::backends::provider::discover_models(
         &reqwest::Client::new(),

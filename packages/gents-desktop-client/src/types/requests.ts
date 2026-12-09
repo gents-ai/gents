@@ -73,6 +73,7 @@ export type { ToolServiceTestResult } from "../generated/ToolServiceTestResult.j
 export type { ToolServiceToolView } from "../generated/ToolServiceToolView.js";
 export type { CodexLoginResult } from "../generated/CodexLoginResult.js";
 export type { GrokLoginResult } from "../generated/GrokLoginResult.js";
+export type { GoogleLoginResult } from "../generated/GoogleLoginResult.js";
 export type { GrokLoginRequest } from "../generated/GrokLoginRequest.js";
 export type { GrokLoginUrl } from "../generated/GrokLoginUrl.js";
 export type { CodexLoginUrl } from "../generated/CodexLoginUrl.js";

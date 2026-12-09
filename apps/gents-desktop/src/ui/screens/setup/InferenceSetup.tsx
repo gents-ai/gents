@@ -47,6 +47,7 @@ export const PROVIDER_VISUALS: Record<
   openai: { icon: KeyRound, logo: "/logos/openai.svg" },
   anthropic: { icon: Sparkles, logo: "/logos/claude.svg" },
   grok: { icon: Orbit, logo: "/logos/grok.svg" },
+  google: { icon: Sparkles, logo: "/logos/gemini.svg" },
   local: { icon: Server, logo: "/logos/ollama.svg" },
   openrouter: { icon: KeyRound, logo: "/logos/openrouter.svg" },
 };

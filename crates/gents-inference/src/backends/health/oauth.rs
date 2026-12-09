@@ -75,6 +75,9 @@ pub(crate) fn oauth_refresh_kind(
     match kind {
         crate::backends::provider::BackendProviderKind::ChatGptCodex => OAuthRefreshKind::ChatGpt,
         crate::backends::provider::BackendProviderKind::XaiGrokOAuth => OAuthRefreshKind::Xai,
+        crate::backends::provider::BackendProviderKind::GoogleAiUltra => {
+            OAuthRefreshKind::GoogleAiUltra
+        }
         crate::backends::provider::BackendProviderKind::ClaudeCliSubscription => {
             OAuthRefreshKind::Claude
         }
@@ -92,6 +95,9 @@ pub(crate) fn oauth_product(
         }
         crate::backends::provider::BackendProviderKind::XaiGrokOAuth => {
             crate::auth::credential::XAI_OAUTH_PRODUCT
+        }
+        crate::backends::provider::BackendProviderKind::GoogleAiUltra => {
+            crate::auth::google_refresh::GOOGLE_AI_ULTRA_OAUTH_PRODUCT
         }
         crate::backends::provider::BackendProviderKind::ClaudeCliSubscription => {
             crate::auth::claude::CLAUDE_OAUTH_PRODUCT

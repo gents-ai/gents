@@ -95,6 +95,8 @@ pub fn credential_from_login_tokens(
             .zip(tokens.account_uuid.as_deref())
             .map(|(organization, account)| format!("{organization}:{account}")),
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 

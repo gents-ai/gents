@@ -181,6 +181,8 @@ pub fn credential_from_tokens(
         connected_at: None,
         provider_account_key: email.clone(),
         label: email,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 
@@ -231,6 +233,7 @@ pub async fn refresh_gateway_token(
         is_fedramp: false,
         plan_type: None,
         access_token_expires_at: expires_at(Utc::now(), tokens.expires_in),
+        dpop_nonce: None,
     })
 }
 

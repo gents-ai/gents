@@ -27,6 +27,9 @@ pub(crate) fn provider(method: InferenceAuthMethod) -> Result<&'static str, Brid
         InferenceAuthMethod::GrokOauth => {
             Ok(gents_inference::clients::xai_grok::XAI_OAUTH_PROVIDER)
         }
+        InferenceAuthMethod::GoogleAiUltraOauth => {
+            Ok(gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER)
+        }
         _ => Err(BridgeError::new(
             BridgeErrorCode::InvalidArgument,
             "Choose a browser sign-in method.",
@@ -221,6 +224,37 @@ where
                     &tokens,
                     chrono::Utc::now(),
                 )
+            }
+        }
+        InferenceAuthMethod::GoogleAiUltraOauth => {
+            let mut options = gents_google_login::LoginOptions::from_configured()
+                .map_err(|error| BridgeError::untyped(error.to_string()))?;
+            options.open_browser = false;
+            let server = gents_google_login::run_loopback_login(options).map_err(|_| {
+                BridgeError::untyped(
+                    "Could not start the Google AI Ultra sign-in callback. Close another sign-in and try again.",
+                )
+            })?;
+            let stop = server.cancel_handle();
+            let opened = on_url(&server.auth_url).await;
+            let tokens = finish(
+                server.block_until_done(),
+                cancel,
+                || stop.shutdown(),
+                opened,
+                product,
+            )
+            .await?;
+            let credential = gents_inference::auth::google_refresh::credential_from_login_tokens(
+                node_did,
+                credential_provider,
+                &tokens,
+                chrono::Utc::now(),
+            )
+            .map_err(|_| BridgeError::untyped("Could not save the Google AI Ultra sign-in."))?;
+            OAuthCredential {
+                label,
+                ..credential
             }
         }
         _ => unreachable!("browser method checked before starting sign-in"),

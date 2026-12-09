@@ -626,7 +626,7 @@ export function BackendEditor({
         <TextRow
           id={id("client-version")}
           label="Client version"
-          description="The version a ChatGPT or Grok sign-in advertises to its provider, or blank for the built-in version."
+          description="The version a ChatGPT, Grok, or Google AI Ultra sign-in advertises to its provider, or blank for the built-in version."
           value={d.draft.clientVersion}
           onChange={(v) => d.set("clientVersion", v)}
           placeholder="Built-in version"

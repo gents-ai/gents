@@ -279,6 +279,8 @@ fn credential_from_session(
         connected_at: None,
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 
@@ -337,6 +339,7 @@ fn cloud_provider(provider: &str) -> Result<&str> {
         gents_inference::auth::claude::CLAUDE_OAUTH_PROVIDER
             | gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER
             | gents_inference::clients::xai_grok::XAI_OAUTH_PROVIDER
+            | gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER
     ) {
         anyhow::bail!(
             "--provider {provider} is an OAuth credential gents refreshes; cloud login stores a workspace token under gents-cloud"
@@ -794,7 +797,12 @@ mod tests {
 
     #[test]
     fn cloud_login_refuses_to_overwrite_an_oauth_provider_gents_refreshes() {
-        for provider in ["claude-subscription", "chatgpt-codex", "xai-oauth"] {
+        for provider in [
+            "claude-subscription",
+            "chatgpt-codex",
+            "xai-oauth",
+            "google-ai-ultra",
+        ] {
             let error = cloud_provider(provider).expect_err(provider);
             assert!(error.to_string().contains(provider), "{error}");
         }

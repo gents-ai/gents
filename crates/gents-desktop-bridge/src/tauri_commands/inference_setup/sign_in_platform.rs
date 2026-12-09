@@ -9,7 +9,9 @@ use gents_store::client_error::BridgeErrorCode;
 /// do not use that callback.
 fn supported(method: InferenceAuthMethod, phone: bool) -> bool {
     match method {
-        InferenceAuthMethod::ChatGptOauth | InferenceAuthMethod::ClaudeOauth => !phone,
+        InferenceAuthMethod::ChatGptOauth
+        | InferenceAuthMethod::ClaudeOauth
+        | InferenceAuthMethod::GoogleAiUltraOauth => !phone,
         InferenceAuthMethod::ApiKey
         | InferenceAuthMethod::GrokOauth
         | InferenceAuthMethod::OptionalApiKey => true,
@@ -104,6 +106,7 @@ mod tests {
         for method in [
             InferenceAuthMethod::ChatGptOauth,
             InferenceAuthMethod::ClaudeOauth,
+            InferenceAuthMethod::GoogleAiUltraOauth,
         ] {
             let error = require_supported(method, true).unwrap_err();
             assert_eq!(error.code, BridgeErrorCode::Unsupported);

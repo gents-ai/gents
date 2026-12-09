@@ -58,6 +58,8 @@ impl OAuthCredential {
             connected_at: None,
             provider_account_key,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         }
     }
 }

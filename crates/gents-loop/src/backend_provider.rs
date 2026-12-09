@@ -26,6 +26,8 @@ pub enum BackendProviderKind {
     ChatGptCodex,
     #[serde(rename = "XaiGrokOAuth")]
     XaiGrokOAuth,
+    #[serde(rename = "GoogleAiUltra")]
+    GoogleAiUltra,
     #[serde(rename = "ClaudeCliSubscription")]
     ClaudeCliSubscription,
     #[serde(rename = "AnthropicApiKey")]
@@ -47,12 +49,13 @@ pub enum BackendProviderKind {
 }
 
 impl BackendProviderKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::OpenAiCompatible,
         Self::Vllm,
         Self::OpenRouter,
         Self::ChatGptCodex,
         Self::XaiGrokOAuth,
+        Self::GoogleAiUltra,
         Self::ClaudeCliSubscription,
         Self::AnthropicApiKey,
         Self::ClaudeBedrock,
@@ -72,6 +75,7 @@ impl BackendProviderKind {
             Some("OpenRouter") => Ok(Self::OpenRouter),
             Some("ChatGptCodex") => Ok(Self::ChatGptCodex),
             Some("XaiGrokOAuth") => Ok(Self::XaiGrokOAuth),
+            Some("GoogleAiUltra") => Ok(Self::GoogleAiUltra),
             Some("ClaudeCliSubscription") => Ok(Self::ClaudeCliSubscription),
             Some("AnthropicApiKey") => Ok(Self::AnthropicApiKey),
             Some("ClaudeBedrock") => Ok(Self::ClaudeBedrock),
@@ -94,6 +98,7 @@ impl BackendProviderKind {
             Self::OpenRouter => "OpenRouter",
             Self::ChatGptCodex => "ChatGptCodex",
             Self::XaiGrokOAuth => "XaiGrokOAuth",
+            Self::GoogleAiUltra => "GoogleAiUltra",
             Self::ClaudeCliSubscription => "ClaudeCliSubscription",
             Self::AnthropicApiKey => "AnthropicApiKey",
             Self::ClaudeBedrock => "ClaudeBedrock",
@@ -110,8 +115,15 @@ impl BackendProviderKind {
     pub fn is_node_scoped_oauth(self) -> bool {
         matches!(
             self,
-            Self::ChatGptCodex | Self::XaiGrokOAuth | Self::ClaudeCliSubscription
+            Self::ChatGptCodex
+                | Self::XaiGrokOAuth
+                | Self::GoogleAiUltra
+                | Self::ClaudeCliSubscription
         )
+    }
+
+    pub fn uses_google_interactions_wire(self) -> bool {
+        self == Self::GoogleAiUltra
     }
 
     /// Whether a backend of this kind may sign in with the node's OAuth

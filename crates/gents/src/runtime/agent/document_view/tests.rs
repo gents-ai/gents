@@ -157,6 +157,8 @@ impl DocumentViewEnv {
             connected_at: None,
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         gents_inference::auth::credential::upsert_oauth_credential(&self.node, &credential)
             .await

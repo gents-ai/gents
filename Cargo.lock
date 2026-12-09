@@ -5987,6 +5987,7 @@ dependencies = [
  "gents-documents",
  "gents-eval",
  "gents-fs-runner",
+ "gents-google-login",
  "gents-host",
  "gents-inference",
  "gents-lean-contract",
@@ -6144,6 +6145,7 @@ dependencies = [
  "gents-desktop-core",
  "gents-documents",
  "gents-eval",
+ "gents-google-login",
  "gents-host",
  "gents-inference",
  "gents-lean-contract",
@@ -6400,6 +6402,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "gents-google-login"
+version = "1.0.0-rc4"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "gents-login-ui",
+ "gents-protocol",
+ "p256 0.13.2",
+ "rand 0.9.2",
+ "rapidhash",
+ "reqwest 0.13.2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
+ "tiny_http",
+ "tokio",
+ "tracing",
+ "url",
+ "webbrowser",
+]
+
+[[package]]
 name = "gents-host"
 version = "1.0.0-rc4"
 dependencies = [
@@ -6482,6 +6507,7 @@ dependencies = [
  "futures",
  "gents-claude",
  "gents-documents",
+ "gents-google-login",
  "gents-inference",
  "gents-lean-contract",
  "gents-lean-vocab",

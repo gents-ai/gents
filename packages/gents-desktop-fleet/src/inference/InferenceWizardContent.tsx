@@ -2,6 +2,7 @@ import {
   ChooseStep,
   CodexStep,
   CustomStep,
+  GoogleStep,
   GrokStep,
   LocalStep,
   OpenAiStep,
@@ -27,7 +28,11 @@ export function InferenceWizardContent({
         {setup.done ? (
           <DoneState setup={setup} />
         ) : setup.step === "choose" ? (
-          <ChooseStep detection={setup.detection} onPick={setup.setStep} />
+          <ChooseStep
+            detection={setup.detection}
+            showGoogle={setup.googleAvailable}
+            onPick={setup.setStep}
+          />
         ) : (
           <button
             className="inference-wizard-back"
@@ -72,6 +77,12 @@ function DoneState({ setup }: { setup: InferenceSetupController }) {
       {setup.grokResult ? (
         <p className="muted">
           Signed in with Grok · credential {setup.grokResult.credentialId}
+        </p>
+      ) : null}
+      {setup.googleResult ? (
+        <p className="muted">
+          Signed in with Google AI Ultra · credential{" "}
+          {setup.googleResult.credentialId}
         </p>
       ) : null}
     </div>
@@ -125,6 +136,16 @@ function ActiveStep({ setup }: { setup: InferenceSetupController }) {
           submitting={setup.submitting}
           onCancel={setup.cancelAndClose}
           onSubmit={() => void setup.signInWithGrok()}
+        />
+      );
+    case "google":
+      return (
+        <GoogleStep
+          authUrl={setup.googleAuthUrl}
+          signingIn={setup.signingIn}
+          submitting={setup.submitting}
+          onCancel={setup.cancelAndClose}
+          onSubmit={() => void setup.signInWithGoogle()}
         />
       );
     case "codex":

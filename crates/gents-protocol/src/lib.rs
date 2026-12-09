@@ -25,6 +25,7 @@ pub mod goal;
 pub mod goal_control;
 pub mod goal_names;
 pub mod goal_status;
+pub mod google_ai_ultra_oauth;
 pub mod graphql;
 pub mod home_attestation;
 pub mod job;

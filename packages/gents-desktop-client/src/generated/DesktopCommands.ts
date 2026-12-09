@@ -47,6 +47,8 @@ import type { GoalControlResult } from "./GoalControlResult.js";
 import type { GoalSubmissionQuery } from "./GoalSubmissionQuery.js";
 import type { GoalSubmissionReceipt } from "./GoalSubmissionReceipt.js";
 import type { GoalSubmissionRecovery } from "./GoalSubmissionRecovery.js";
+import type { GoogleLoginRequest } from "./GoogleLoginRequest.js";
+import type { GoogleLoginResult } from "./GoogleLoginResult.js";
 import type { GrokLoginRequest } from "./GrokLoginRequest.js";
 import type { GrokLoginResult } from "./GrokLoginResult.js";
 import type { HomeRecoveryRequest } from "./HomeRecoveryRequest.js";
@@ -195,6 +197,8 @@ export type DesktopCommands = {
   desktop_goal_submission_acknowledge: { args: { receipt: GoalSubmissionReceipt }; result: void };
   desktop_goal_submission_recover: { args: { query: GoalSubmissionQuery }; result: GoalSubmissionRecovery };
   desktop_goal_submission_resume: { args: { request: GoalControlRequest; receipt: GoalSubmissionReceipt }; result: GoalControlResult };
+  desktop_google_login: { args: { request: GoogleLoginRequest }; result: GoogleLoginResult };
+  desktop_google_login_cancel: { args: Record<string, never>; result: void };
   desktop_grok_login: { args: { request: GrokLoginRequest }; result: GrokLoginResult };
   desktop_grok_login_cancel: { args: Record<string, never>; result: void };
   desktop_home_recover: { args: { request: HomeRecoveryRequest }; result: void };

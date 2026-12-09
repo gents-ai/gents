@@ -141,6 +141,8 @@ mod tests {
             connected_at: Some(chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap()),
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         let doc =
             crate::auth::credential::upsert_oauth_credential_on(&user_access, &credential).await?;

@@ -189,6 +189,8 @@ where
             tauri_commands::inference_setup::desktop_codex_login_cancel,
             tauri_commands::inference_setup::desktop_grok_login,
             tauri_commands::inference_setup::desktop_grok_login_cancel,
+            tauri_commands::inference_setup::desktop_google_login,
+            tauri_commands::inference_setup::desktop_google_login_cancel,
             tauri_commands::inference_setup::desktop_claude_login,
             tauri_commands::inference_setup::desktop_claude_login_cancel,
             tauri_commands::inference_setup::desktop_provider_accounts_list,

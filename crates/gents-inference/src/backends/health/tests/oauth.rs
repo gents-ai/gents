@@ -471,6 +471,8 @@ async fn oauth_account_reference_is_probed_with_its_own_account() {
         connected_at: Some(Utc::now()),
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
     crate::auth::credential::upsert_oauth_credential(&node, &account)
         .await

@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::*;
 
-pub(super) const OAUTH_CREDENTIAL_FIELDS: &str = "_docID credential_id node_did provider access_token refresh_token id_token account_id chatgpt_plan_type is_fedramp access_token_expires_at last_refresh enabled account_ref connected_at provider_account_key label";
+pub(super) const OAUTH_CREDENTIAL_FIELDS: &str = "_docID credential_id node_did provider access_token refresh_token id_token account_id chatgpt_plan_type is_fedramp access_token_expires_at last_refresh enabled account_ref connected_at provider_account_key label dpop_key dpop_nonce";
 /// What an account listing selects: no token, which only the runtime that
 /// holds the account reads (Lean `AccountListing.summaryFields`).
 pub(super) const OAUTH_SUMMARY_FIELDS: &str = "credential_id node_did provider account_id account_email chatgpt_plan_type access_token_expires_at last_refresh enabled account_ref connected_at provider_account_key label";
@@ -71,6 +71,8 @@ pub(super) fn pick_row_from_value(value: Value) -> Result<OAuthCredential> {
         connected_at: parse_optional_datetime(row.connected_at, "connected_at")?,
         provider_account_key: clean_optional(row.provider_account_key),
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     })
 }
 
@@ -249,6 +251,20 @@ pub(super) fn oauth_credential_input_fields(
             "label",
             gents_protocol::graphql::nullable_string_field("label", credential.label.as_deref()),
         ),
+        (
+            "dpop_key",
+            gents_protocol::graphql::nullable_string_field(
+                "dpop_key",
+                credential.dpop_key.as_deref(),
+            ),
+        ),
+        (
+            "dpop_nonce",
+            gents_protocol::graphql::nullable_string_field(
+                "dpop_nonce",
+                credential.dpop_nonce.as_deref(),
+            ),
+        ),
     ];
     /* tokens that show no email leave the stored one as it was */
     if let Some(email) = token_account_email(credential) {
@@ -292,6 +308,8 @@ pub(super) fn oauth_credential_from_value(value: Value) -> Result<OAuthCredentia
         connected_at: parse_optional_datetime(row.connected_at, "connected_at")?,
         provider_account_key: clean_optional(row.provider_account_key),
         label: clean_optional(row.label),
+        dpop_key: clean_optional(row.dpop_key),
+        dpop_nonce: clean_optional(row.dpop_nonce),
     })
 }
 
@@ -331,6 +349,7 @@ const REFRESH_FIELDS: &[&str] = &[
     "access_token_expires_at",
     "last_refresh",
     "account_email",
+    "dpop_nonce",
 ];
 
 pub(super) fn refresh_update_mutation(

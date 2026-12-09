@@ -4230,6 +4230,8 @@ async fn seed_account_view(
         connected_at: account_ref.map(|_| chrono::Utc::now()),
         provider_account_key: None,
         label: Some(label.to_string()),
+        dpop_key: None,
+        dpop_nonce: None,
     };
     upsert_oauth_credential(node, &account(None, "Agentl", true))
         .await
@@ -5340,6 +5342,8 @@ async fn install_chat_account_fences(fixture: &SelfConfigFixture) {
             connected_at: connected.then(chrono::Utc::now),
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         gents_inference::auth::credential::upsert_oauth_credential(node, &credential)
             .await

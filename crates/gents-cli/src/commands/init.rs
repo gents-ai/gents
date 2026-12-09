@@ -2344,6 +2344,11 @@ fn init_next_steps(
     {
         steps.push("gents accounts login claude".to_string());
     }
+    if summary.provider_kind
+        == gents_inference::backends::provider::BackendProviderKind::GoogleAiUltra
+    {
+        steps.push("gents accounts login google".to_string());
+    }
     let home = crate::shell_word(home);
     if summary.model_name.is_empty() {
         steps.push(format!(

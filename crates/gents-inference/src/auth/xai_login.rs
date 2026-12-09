@@ -284,6 +284,8 @@ pub fn credential_from_login_tokens(
         connected_at: None,
         provider_account_key: xai_account_key(&tokens.access_token),
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 

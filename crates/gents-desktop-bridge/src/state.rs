@@ -74,6 +74,7 @@ pub struct DesktopBridge {
     pub codex_login_cancel: Option<ProviderLoginWait>,
     pub claude_login_cancel: Option<ProviderLoginWait>,
     pub grok_login_cancel: Option<ProviderLoginWait>,
+    pub google_login_cancel: Option<ProviderLoginWait>,
     /// Shared progress for an in-flight client start; waiters must not open a
     /// second node.
     pub start_inflight: Option<watch::Sender<ClientStartProgress>>,
@@ -162,6 +163,7 @@ impl DesktopAppState {
                 codex_login_cancel: None,
                 claude_login_cancel: None,
                 grok_login_cancel: None,
+                google_login_cancel: None,
                 start_inflight: None,
                 incompatible_client_store: None,
             }),
@@ -222,6 +224,7 @@ impl DesktopAppState {
             &bridge.codex_login_cancel,
             &bridge.claude_login_cancel,
             &bridge.grok_login_cancel,
+            &bridge.google_login_cancel,
         ]
         .into_iter()
         .flatten()

@@ -199,6 +199,8 @@ impl World {
             connected_at: None,
             provider_account_key: step.key.clone(),
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         }
     }
 

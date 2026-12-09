@@ -145,6 +145,7 @@ fn provider_title(provider: &str) -> &str {
         "OpenRouter" => "OpenRouter",
         "ChatGptCodex" => "ChatGPT / Codex (subscription)",
         "XaiGrokOAuth" => "Grok (subscription)",
+        "GoogleAiUltra" => "Google AI Ultra",
         "ClaudeCliSubscription" => "Anthropic / Claude (subscription)",
         "AnthropicApiKey" => "Anthropic API key",
         other => other,

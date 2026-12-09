@@ -270,6 +270,8 @@ pub async fn grok_accounts_core(
             connected_at: account_ref.map(|_| chrono::Utc::now()),
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         gents_inference::auth::credential::upsert_oauth_credential_on(access, &credential)
             .await

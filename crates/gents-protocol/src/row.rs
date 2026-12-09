@@ -510,6 +510,10 @@ pub struct OAuthCredentialRow {
     pub provider_account_key: Option<String>,
     #[serde(default)]
     pub label: Option<String>,
+    #[serde(default)]
+    pub dpop_key: Option<String>,
+    #[serde(default)]
+    pub dpop_nonce: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

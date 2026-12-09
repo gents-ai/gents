@@ -278,6 +278,49 @@ pub(crate) struct GrokLoginUrl {
     pub url: String,
 }
 
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GoogleLoginRequest {
+    pub node_did: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GoogleLoginResult {
+    pub doc_id: String,
+    pub credential_id: String,
+    pub node_did: String,
+    pub provider: String,
+    pub access_token_expires_at: String,
+    pub enabled: bool,
+    pub sign_in: SignInView,
+}
+
+impl GoogleLoginResult {
+    fn redacted(signed: &SignIn) -> Self {
+        let credential = &signed.credential;
+        Self {
+            doc_id: signed.doc_id.clone(),
+            credential_id: credential.credential_id.clone(),
+            node_did: credential.node_did.clone(),
+            provider: credential.provider.clone(),
+            access_token_expires_at: credential.access_token_expires_at.to_rfc3339(),
+            enabled: credential.enabled,
+            sign_in: SignInView::from(signed),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GoogleLoginUrl {
+    pub url: String,
+}
+
 pub(crate) use crate::accounts::{
     ProviderAccountDisconnectRequest, ProviderAccountRemoveRequest, ProviderAccountRenameRequest,
     ProviderAccountRetrySaveRequest, ProviderAccountView, ProviderAccountsRequest, SignInView,
@@ -438,6 +481,32 @@ where
     Ok(GrokLoginResult::redacted(&signed))
 }
 
+#[tauri::command]
+pub(crate) async fn desktop_google_login<R>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    request: GoogleLoginRequest,
+    state: State<'_, DesktopAppState>,
+) -> Result<GoogleLoginResult, BridgeError>
+where
+    R: Runtime,
+{
+    let provider = gents_inference::auth::google_refresh::normalize_provider(
+        request.provider.as_deref().unwrap_or_default(),
+    );
+    let signed = sign_in::run(
+        &app,
+        &state,
+        window.label(),
+        request.node_did.trim(),
+        InferenceAuthMethod::GoogleAiUltraOauth,
+        &provider,
+        request.label.as_deref(),
+    )
+    .await?;
+    Ok(GoogleLoginResult::redacted(&signed))
+}
+
 #[cfg(test)]
 mod provider_account_tests {
     use std::sync::Arc;
@@ -467,6 +536,8 @@ mod provider_account_tests {
             connected_at: None,
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         let json = serde_json::to_string(&ProviderAccountView::from(&credential)).unwrap();
         assert!(!json.contains("secret-access"));
@@ -496,6 +567,8 @@ mod provider_account_tests {
             connected_at: None,
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         }
     }
 
@@ -1649,6 +1722,21 @@ where
     R: Runtime,
 {
     sign_in::cancel(&state, window.label(), InferenceAuthMethod::GrokOauth)
+}
+
+#[tauri::command]
+pub(crate) fn desktop_google_login_cancel<R>(
+    window: tauri::WebviewWindow<R>,
+    state: State<'_, DesktopAppState>,
+) -> Result<(), BridgeError>
+where
+    R: Runtime,
+{
+    sign_in::cancel(
+        &state,
+        window.label(),
+        InferenceAuthMethod::GoogleAiUltraOauth,
+    )
 }
 
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]

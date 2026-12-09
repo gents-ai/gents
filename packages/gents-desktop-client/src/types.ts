@@ -67,6 +67,7 @@ export type {
   ClaudeLoginRequest,
   ClaudeLoginUrl,
   GrokLoginResult,
+  GoogleLoginResult,
   GrokLoginRequest,
   GrokLoginUrl,
   SessionForkBeforeRequest,

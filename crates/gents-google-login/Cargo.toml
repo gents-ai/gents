@@ -1,0 +1,26 @@
+[package]
+name = "gents-google-login"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Google AI Ultra plan OAuth PKCE + DPoP login flow and token exchange for Gents"
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+gents-login-ui.workspace = true
+gents-protocol.workspace = true
+p256 = "0.13"
+rand.workspace = true
+rapidhash = { workspace = true }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tiny_http = "0.12"
+tokio.workspace = true
+tracing.workspace = true
+url = "2"
+webbrowser = "1"

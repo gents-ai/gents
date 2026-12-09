@@ -835,6 +835,8 @@ async fn backend_choice_uses_runtime_visible_default_in_agent_transaction() {
         connected_at: Some(chrono::Utc::now()),
         provider_account_key: None,
         label: None,
+        dpop_key: None,
+        dpop_nonce: None,
     };
     gents_inference::auth::credential::upsert_oauth_credential_on(
         fixture.user_access(),

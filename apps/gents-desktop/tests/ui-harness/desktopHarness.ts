@@ -28,6 +28,7 @@ import type {
   DeploymentView,
   ClientAccessRequestView,
   GrokLoginResult,
+  GoogleLoginResult,
   InitSummary,
   InferenceBackendView,
   InterruptRequestResult,
@@ -3232,6 +3233,24 @@ export function createDesktopUiHarness(
       return result;
     },
     async cancelGrokLogin() {},
+    async googleLogin(nodeDid) {
+      const result: GoogleLoginResult = {
+        docId: `credential-${nodeDid}-google`,
+        credentialId: "credential-google",
+        nodeDid,
+        provider: "google-ai-ultra",
+        accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        enabled: true,
+        signIn: {
+          result: "added",
+          label: "Google AI Ultra",
+          accountRef: null,
+          hint: null,
+        },
+      };
+      return result;
+    },
+    async cancelGoogleLogin() {},
     async claudeLogin(nodeDid) {
       return {
         docId: `credential-${nodeDid}-claude`,

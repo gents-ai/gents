@@ -11,6 +11,7 @@ pub mod completion_retry;
 pub mod error;
 pub mod execution_origin;
 pub mod execution_policy;
+pub mod google_interactions_wire;
 pub mod live_output;
 pub mod loop_stream;
 pub mod openai_chat_wire;

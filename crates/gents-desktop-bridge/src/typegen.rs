@@ -11,12 +11,12 @@ use crate::accounts::usage::{AccountUsageView, ProviderUsageReadRequest, UsageWi
 use crate::inference_setup::InferenceSetupState;
 use crate::tauri_commands::inference_setup::{
     ClaudeLoginRequest, ClaudeLoginResult, ClaudeLoginUrl, CodexLoginRequest, CodexLoginResult,
-    CodexLoginUrl, GrokLoginRequest, GrokLoginResult, GrokLoginUrl,
-    InferenceBackendRecommendationRequest, InferenceDiscoveryFailure, InferenceDiscoveryRequest,
-    InferenceDiscoveryResult, InferenceProbeRequest, InferenceProbeResult,
-    InferenceRecommendationRequest, ProviderAccountDisconnectRequest, ProviderAccountRemoveRequest,
-    ProviderAccountRenameRequest, ProviderAccountRetrySaveRequest, ProviderAccountView,
-    ProviderAccountsRequest, SignInView,
+    CodexLoginUrl, GoogleLoginRequest, GoogleLoginResult, GoogleLoginUrl, GrokLoginRequest,
+    GrokLoginResult, GrokLoginUrl, InferenceBackendRecommendationRequest,
+    InferenceDiscoveryFailure, InferenceDiscoveryRequest, InferenceDiscoveryResult,
+    InferenceProbeRequest, InferenceProbeResult, InferenceRecommendationRequest,
+    ProviderAccountDisconnectRequest, ProviderAccountRemoveRequest, ProviderAccountRenameRequest,
+    ProviderAccountRetrySaveRequest, ProviderAccountView, ProviderAccountsRequest, SignInView,
 };
 use crate::tauri_commands::lifecycle::DesktopObserverMetrics;
 use crate::tauri_commands::workspace::WorkspaceListingView;
@@ -307,6 +307,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         InferenceBackendRecommendationRequest,
         CodexLoginRequest,
         GrokLoginRequest,
+        GoogleLoginRequest,
         ClaudeLoginRequest,
         ProviderAccountsRequest,
         ProviderAccountDisconnectRequest,
@@ -370,6 +371,8 @@ fn export_all(dir: &Path) -> Result<(), String> {
         CodexLoginUrl,
         GrokLoginResult,
         GrokLoginUrl,
+        GoogleLoginResult,
+        GoogleLoginUrl,
         ClaudeLoginResult,
         ClaudeLoginUrl,
         ProviderAccountView,
@@ -641,6 +644,9 @@ fn all_bridge_visible_contract_roots_are_generated() {
         "GrokLoginRequest.ts",
         "GrokLoginResult.ts",
         "GrokLoginUrl.ts",
+        "GoogleLoginRequest.ts",
+        "GoogleLoginResult.ts",
+        "GoogleLoginUrl.ts",
         "ClaudeLoginRequest.ts",
         "ClaudeLoginResult.ts",
         "ClaudeLoginUrl.ts",
