@@ -67,7 +67,7 @@ const defaults = (): NotifyDeps => ({
     showChoice({
       id: "notify-permission-offer",
       title: "Turn on desktop notifications?",
-      description: `So you hear when a session finishes or needs you. While you were away: ${missed.title}`,
+      description: `While you were away: ${missed.title}`,
       icon: Bell,
       choices: [
         { label: "Not now", onSelect: () => {} },
