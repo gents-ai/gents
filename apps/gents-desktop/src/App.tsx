@@ -71,7 +71,7 @@ import { useSwipeNav } from "./ui/lib/swipe-nav";
 import { closeWindow } from "./lib/nativeShell";
 import { AgentScreen } from "./ui/screens/agent/AgentScreen";
 import { SettingsScreen } from "./ui/screens/settings/SettingsScreen";
-import { AgentsScreen } from "./ui/screens/AgentsScreen";
+import { AgentsScreen, LocalNodeSettings } from "./ui/screens/AgentsScreen";
 import { MailboxScreen } from "./ui/screens/MailboxScreen";
 import { AutomationsScreen } from "./ui/screens/AutomationsScreen";
 import { PacksScreen } from "./ui/screens/PacksScreen";
@@ -362,6 +362,8 @@ function RouteScreen({ route }: { route: Route }) {
       return <AgentsScreen />;
     case "localNodeSetup":
       return <AgentsScreen setUpLocal />;
+    case "localNodeSettings":
+      return <LocalNodeSettings />;
     case "agent":
       return (
         <AgentScreen

@@ -110,7 +110,7 @@ describe("generated menu bar attention", () => {
       };
       expected: number;
     }>("families::attention_waiting::cases()");
-    expect(cases).toHaveLength(11);
+    expect(cases).toHaveLength(12);
     for (const { input, expected } of cases) {
       resetSessionViews();
       seenMarks.start(SINCE);
