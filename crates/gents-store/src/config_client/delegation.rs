@@ -16,17 +16,17 @@ pub const VERA_REQUEST_BOUND_LIFETIME: Duration = Duration::from_secs(570);
 #[derive(Debug, thiserror::Error)]
 pub enum DelegationError {
     #[error("this device's key cannot be used to connect to this home")]
-    Signer(#[source] vera_delegation::SignerError),
+    Signer(#[source] vera_delegation::Error),
     #[error("this device's key belongs to {signer}, not to {actor}")]
     Actor { signer: String, actor: String },
     #[error("preparing this device's connection to the home")]
-    Mint(#[source] vera_delegation::BearerError),
+    Mint(#[source] vera_delegation::Error),
     #[error("this device's key did not answer")]
     Pending,
     #[error("this home's runtime is still starting; try again in a moment")]
     AudienceUnavailable,
     #[error("preparing this change for the home")]
-    Command(#[source] vera_delegation::BearerError),
+    Command(#[source] vera_delegation::Error),
 }
 
 /// The general delegation `capability`'s User presents to `audience`, on a
@@ -67,7 +67,7 @@ pub fn mint_expired_for_test(
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| {
-            DelegationError::Mint(vera_delegation::BearerError::Time(error.to_string()))
+            DelegationError::Mint(vera_delegation::BearerError::Time(error.to_string()).into())
         })?
         .as_secs();
     let issued_at = now.saturating_sub(3600);

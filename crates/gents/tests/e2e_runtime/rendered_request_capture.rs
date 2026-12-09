@@ -1332,11 +1332,12 @@ async fn model_backed_compaction_is_captured_like_every_other_provider_call() {
         escape_graphql_string(&fork.session_id)
     );
     for access in [&owned.sibling_access, &owned.outsider_access] {
-        assert!(
-            access.execute(&query).await.unwrap()["data"]["CompactionEntry"]
+        match access.execute(&query).await {
+            Ok(response) => assert!(response["data"]["CompactionEntry"]
                 .as_array()
-                .is_none_or(Vec::is_empty)
-        );
+                .is_none_or(Vec::is_empty)),
+            Err(error) => assert!(error.is_permission_denied(), "{error:#}"),
+        }
     }
 
     owned.runtime.shutdown().await;
@@ -2340,13 +2341,12 @@ impl OwnedCaptureFixture {
         .unwrap();
         let sibling_identity =
             gents_store::identity::resolve_agent_identity(root.as_ref(), &sibling).unwrap();
-        admin
-            .grant_node_permission(
-                &outsider.did().parse().unwrap(),
-                NodePermission::DocumentRead,
-            )
-            .await
-            .unwrap();
+        for permission in [NodePermission::CollectionGet, NodePermission::DocumentRead] {
+            admin
+                .grant_node_permission(&outsider.did().parse().unwrap(), permission)
+                .await
+                .unwrap();
+        }
         let mut docs = vec![
             (
                 gents_store::collection::Collection::Node,
@@ -2702,7 +2702,11 @@ impl OwnedCaptureFixture {
         // collection is either empty or withheld outright (a disabled sibling
         // holds no baseline).
         for access in [&self.sibling_access, &self.outsider_access] {
-            let response = access.execute(&query).await.unwrap();
+            let response = match access.execute(&query).await {
+                Ok(response) => response,
+                Err(error) if error.is_permission_denied() => continue,
+                Err(error) => panic!("{error:#}"),
+            };
             for collection in [
                 "RenderedRequest",
                 "RenderedRequestBlock",
@@ -2791,9 +2795,12 @@ impl OwnedCaptureFixture {
             }
         }
         for access in [&self.sibling_access, &self.outsider_access] {
-            assert!(access.execute(&query).await.unwrap()["data"][collection]
-                .as_array()
-                .is_none_or(Vec::is_empty));
+            match access.execute(&query).await {
+                Ok(response) => assert!(response["data"][collection]
+                    .as_array()
+                    .is_none_or(Vec::is_empty)),
+                Err(error) => assert!(error.is_permission_denied(), "{error:#}"),
+            }
         }
         let outsider = self._outsider.did().parse().unwrap();
         self.access

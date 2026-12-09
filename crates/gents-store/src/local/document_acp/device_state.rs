@@ -107,11 +107,17 @@ pub(crate) fn removes_earlier(earlier: Earlier, listed: bool) -> bool {
 /// `HostError::Administration` when no verified receipt came within its
 /// deadline, after which the request may still apply; every other error is
 /// of a node that no longer runs.
-pub(crate) fn administer_outcome(answer: &std::result::Result<(), HostError>) -> AdministerOutcome {
+pub(crate) fn administer_outcome(
+    answer: &std::result::Result<(), vera_embedded::Error>,
+) -> AdministerOutcome {
     match answer {
         Ok(()) => AdministerOutcome::Applied,
-        Err(HostError::AdministrationRefused(_)) => AdministerOutcome::Refused,
-        Err(HostError::Administration(_)) => AdministerOutcome::Unanswered,
+        Err(vera_embedded::Error::Host(HostError::AdministrationRefused(_))) => {
+            AdministerOutcome::Refused
+        }
+        Err(vera_embedded::Error::Host(HostError::Administration(_))) => {
+            AdministerOutcome::Unanswered
+        }
         Err(_) => AdministerOutcome::Stopped,
     }
 }

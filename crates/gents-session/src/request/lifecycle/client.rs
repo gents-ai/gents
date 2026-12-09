@@ -2429,13 +2429,15 @@ mod tests {
         // The other actor and the Agent are authenticated node readers; only
         // document ACP decides whether each can observe this user's retry.
         for reader in [other.did(), agent.agent_did.as_str()] {
-            ConfigAccess::local_as(node.clone(), runtime.did().parse().unwrap())
-                .grant_node_permission(
-                    &reader.parse().unwrap(),
-                    gents_store::config_client::NodePermission::DocumentRead,
-                )
-                .await
-                .unwrap();
+            for permission in [
+                gents_store::config_client::NodePermission::CollectionGet,
+                gents_store::config_client::NodePermission::DocumentRead,
+            ] {
+                ConfigAccess::local_as(node.clone(), runtime.did().parse().unwrap())
+                    .grant_node_permission(&reader.parse().unwrap(), permission)
+                    .await
+                    .unwrap();
+            }
         }
         let wrong = ConfigAccess::local_as(node.clone(), other.did().parse().unwrap());
         let working_agent = identity::Did::new(&agent.agent_did).unwrap();

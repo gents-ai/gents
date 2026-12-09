@@ -340,7 +340,7 @@ jobs:
             exit 1
           fi
           build_started_at="$(date +%s)"
-          cargo build -p gents-cli --release --locked
+          cargo build -p gents-cli --release --locked --features vera
           echo "GENTS_RELEASE_BUILD_SECONDS=$(($(date +%s) - build_started_at))" >> "${GITHUB_ENV}"
           file "${CARGO_TARGET_DIR}/release/gents"
 

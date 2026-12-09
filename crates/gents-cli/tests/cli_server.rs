@@ -2758,7 +2758,10 @@ async fn trace_of_a_served_home_reads_only_as_its_user() -> Result<()> {
     let request = ["--request-id", "home-trace-req"];
     // Every CLI caller holds its own User key: the served node admits only its own.
     let foreign = run_cli_failure_stderr(&caller_dir, &[&trace[..], &request[..]].concat())?;
-    assert!(foreign.contains("401 Unauthorized"), "{foreign}");
+    assert!(
+        foreign.contains("does not admit this identity"),
+        "{foreign}"
+    );
     assert!(!foreign.contains("gents init"), "{foreign}");
 
     let served_home = home_dir.join(".gents");
@@ -2768,7 +2771,7 @@ async fn trace_of_a_served_home_reads_only_as_its_user() -> Result<()> {
         &caller_dir,
         &[&trace[..], &["--home", served_home], &request[..]].concat(),
     )?;
-    assert!(named.contains("401 Unauthorized"), "{named}");
+    assert!(named.contains("does not admit this identity"), "{named}");
     assert!(!named.contains("gents init"), "{named}");
     let timeline = run_cli_json(
         &home_dir,

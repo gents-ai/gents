@@ -22,6 +22,8 @@ mod devices;
 mod embedded_vera;
 mod enrollment;
 mod external_vera;
+#[cfg(feature = "vera")]
+mod host_answer;
 mod http_edge;
 #[cfg(feature = "vera")]
 mod pairing;
