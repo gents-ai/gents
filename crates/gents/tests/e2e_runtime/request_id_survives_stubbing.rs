@@ -41,6 +41,7 @@ const SECOND_REQUEST: &str = "stub-ids-request-2";
 /// whether or not it is stubbed.
 const CALL_NEW: &str = "call-new";
 const CALL_RECOVER: &str = "call-recover";
+const CALL_SESSIONS: &str = "call-sessions";
 
 // Prompt markers; none is a substring of another.
 const PARENT_ONE: &str = "STUBIDS_PARENT_ONE";
@@ -452,6 +453,36 @@ async fn agent_new_ids_survive_into_the_next_request() {
         recovered.contains(CHILD_REPLY),
         "the recovery call returns the call's stored output: {recovered}"
     );
+
+    // Step 5: the idle child's `agent sessions` row names the request from
+    // step 1 as its latest request.
+    fixture.tool_call(
+        PARENT_TWO,
+        CALL_SESSIONS,
+        agent_tool,
+        &json!({"argv": ["sessions"]}),
+    );
+    let second = fixture.wait_bodies(PARENT_TWO, 3).await;
+    let listed = tool_block(&second[2], CALL_SESSIONS).expect("agent sessions result");
+    let listed: Value = serde_json::from_str(&listed).expect("agent sessions returns JSON");
+    // The current request's result may reach the wire wrapped as {"text": ...}.
+    let listed = match listed["text"].as_str() {
+        Some(inner) if listed.get("sessions").is_none() => {
+            serde_json::from_str(inner).expect("wrapped agent sessions JSON")
+        }
+        _ => listed,
+    };
+    let row = listed["sessions"]
+        .as_array()
+        .and_then(|rows| {
+            rows.iter()
+                .find(|row| row["session_id"] == child_session.as_str())
+        })
+        .unwrap_or_else(|| panic!("the child is listed: {listed}"));
+    assert_eq!(row["status"], "idle", "{row}");
+    assert_eq!(row["request_id"], Value::Null, "{row}");
+    assert_eq!(row["latest_request_id"], child_request.as_str(), "{row}");
+    assert_eq!(row["latest_request_lifecycle_state"], "completed", "{row}");
     fixture.reply(PARENT_TWO, "parent two done");
     fixture.wait_completed(SECOND_REQUEST).await;
     fixture.spare_replies(PARENT_TWO);
