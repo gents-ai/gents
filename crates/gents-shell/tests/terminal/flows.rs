@@ -15,12 +15,16 @@ const LIST: &str = "TODAY";
 
 /// The focus bar off the message box and on the list's selected row, which is tinted across.
 fn wait_sessions_focused(s: &Shell) {
+    wait_sessions_focused_on(s, FIELD, CellColor::Rgb(0x2d, 0x2d, 0x2d));
+}
+
+fn wait_sessions_focused_on(s: &Shell, field: &str, tint: CellColor) {
     s.wait_gone("▎ >");
-    s.wait_until("Sessions focused", text_on_background("▎", FIELD));
+    s.wait_until("Sessions focused", text_on_background("▎", field));
     let text = s.text();
     let row = text.lines().position(|line| line.starts_with("  ▎"));
     let row = u16::try_from(row.expect("the bar in the list")).unwrap();
-    assert_eq!(s.bg(row, 20), CellColor::Rgb(0x2d, 0x2d, 0x2d));
+    assert_eq!(s.bg(row, 20), tint);
 }
 
 fn resize_through_too_small(s: &Shell) {
@@ -355,133 +359,106 @@ fn too_small_at_start_still_quits() {
     assert_eq!(s.finish().code, 0);
 }
 
+/// The board's four sizes with a sessions list or not, and its short one.
+const REVIEW_SIZES: [(u16, u16); 5] = [(132, 36), (109, 30), (99, 28), (59, 24), (80, 19)];
+
+/// Settings > General: motion off, so no spinner keeps the screen changing, and the theme.
+/// Ends on the message box, in INSERT.
+fn configure(s: &Shell, theme: &str) {
+    s.send("\x1b");
+    s.wait_for_all(&["NORMAL"]);
+    s.send(":app set\r");
+    s.wait_for_all(&["Experimental features"]);
+    s.send("\r");
+    s.wait_for_all(&["Theme"]);
+    s.send("jj\r");
+    s.wait_for_all(&["Motion    off"]);
+    if theme == "light" {
+        s.send("k\r");
+        s.wait_for_all(&["● dark"]);
+        s.send("j\r");
+        s.wait_for_all(&["Theme     light"]);
+        let corner = s.bg(0, 0);
+        assert!(
+            [
+                CellColor::Rgb(0xff, 0xff, 0xff),
+                CellColor::Rgb(0xf5, 0xf5, 0xf5)
+            ]
+            .contains(&corner),
+            "not a light surface: {corner:?}"
+        );
+    }
+    for gone in ["Motion", "Experimental features", "Jump to"] {
+        s.send("\x1b");
+        s.wait_gone(gone);
+    }
+    s.send("i");
+    s.wait_for_all(&["INSERT"]);
+}
+
 #[test]
 #[ignore = "writes SVG screenshots to GENTS_SHELL_CAPTURE_DIR for a person to review"]
 fn capture_screens_for_review() {
     let dir = PathBuf::from(std::env::var_os("GENTS_SHELL_CAPTURE_DIR").expect("the directory"));
     std::fs::create_dir_all(&dir).unwrap();
-    let shot = |s: &Shell, name: &str| {
-        let path = dir.join(format!("{name}.svg"));
-        s.screenshot(&path);
-        let bytes = std::fs::metadata(&path).unwrap().len();
-        assert!(bytes > 0, "{} is empty", path.display());
-    };
 
-    for (name, rows, cols) in [
-        ("01-startup", 36, 132),
-        ("05-wide", 48, 168),
-        ("06-medium", 30, 104),
-        ("07-narrow", 24, 70),
-    ] {
-        let s = Shell::start(&["--keys", "vim"], rows, cols);
-        s.wait_for_all(&["sample data", "INSERT"]);
-        shot(&s, name);
+    for theme in ["dark", "light"] {
+        for (cols, rows) in REVIEW_SIZES {
+            let shot = |s: &Shell, screen: &str| {
+                let path = dir.join(format!("{screen}-{cols}x{rows}-{theme}.svg"));
+                s.screenshot(&path);
+                let bytes = std::fs::metadata(&path).unwrap().len();
+                assert!(bytes > 1000, "{} is only {bytes} bytes", path.display());
+            };
+            let normal = |s: &Shell| {
+                s.send("\x1b");
+                s.wait_for_all(&["NORMAL"]);
+            };
+            let s = Shell::start(&["--keys", "vim"], rows, cols);
+            s.wait_for_all(&["INSERT"]);
+            configure(&s, theme);
+            shot(&s, "start-returning");
+            normal(&s);
+
+            s.send(":rev");
+            s.wait_for_all(&[JUMP]);
+            shot(&s, "jump");
+            normal(&s);
+
+            s.send(":app set\r");
+            s.wait_for_all(&["Experimental features"]);
+            shot(&s, "menu-settings");
+            s.send("\x1b");
+            s.wait_gone("Experimental features");
+            normal(&s);
+
+            if cols >= 110 {
+                s.send("\x17h");
+                match theme {
+                    "dark" => wait_sessions_focused(&s),
+                    _ => wait_sessions_focused_on(&s, "#ebebeb", CellColor::Rgb(0xeb, 0xeb, 0xeb)),
+                }
+            } else {
+                s.send("\x17[");
+                s.wait_for_all(&[LIST, "esc close"]);
+            }
+            shot(&s, "sessions-list");
+            s.send("\r");
+            s.wait_for_all(&["1 allow"]);
+            shot(&s, "session-conversation-gate-panel");
+
+            normal(&s);
+            s.send(":diff\r");
+            s.wait_for_all(&["3 files"]);
+            shot(&s, "sidebar-changes");
+            normal(&s);
+            s.send(":workflows\r");
+            s.wait_for_all(&["2 running"]);
+            shot(&s, "sidebar-workflows");
+            normal(&s);
+            s.send(":background\r");
+            s.wait_for_all(&["3 background"]);
+            shot(&s, "sidebar-agents");
+        }
     }
-
-    let s = Shell::start(&["--keys", "vim"], 36, 138);
-    s.wait_for_all(&["INSERT"]);
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-    s.send("]");
-    s.wait_for_all(&["no changes in this session"]);
-    shot(&s, "15-sidebar-changes");
-    s.send("\x17}");
-    s.wait_for_all(&["2 running"]);
-    shot(&s, "15-sidebar-workflows");
-    s.send("\x17}");
-    s.wait_for_all(&["3 background"]);
-    shot(&s, "15-sidebar-agents");
-
-    let s = Shell::start(&["--keys", "vim"], 36, 132);
-    s.wait_for_all(&["INSERT"]);
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-    s.send("\x17h");
-    wait_sessions_focused(&s);
-    s.send("\r");
-    s.wait_for_all(&["cli ux  with Engineer"]);
-    s.send("\x17h");
-    wait_sessions_focused(&s);
-    s.send("j\r");
-    s.wait_for_all(&["flaky  with Reviewer"]);
-    s.send("\x17h");
-    wait_sessions_focused(&s);
-    s.send("j\r");
-    s.wait_for_all(&["packs  with Engineer"]);
-    s.send("gTgT");
-    s.wait_for_all(&["cli ux  with Engineer"]);
-    shot(&s, "02-working");
-
-    s.send("j");
-    s.wait_for_all(&["enter open   j/k move"]);
-    shot(&s, "16-running-selected");
-    s.send("\r");
-    s.wait_for_all(&["Subagent: Reviewer", "Checking the new", "NORMAL"]);
-    shot(&s, "17-subagent");
-    // Leaving the tab drops the subagent: back on it, the pane shows the Diff view.
-    s.send("gtgT");
-    s.wait_for_all(&["session   working tree"]);
-    s.wait_gone("Subagent: Reviewer");
-    s.send("]");
-    s.wait_gone("session   working tree");
-
-    s.send("\x10\r");
-    s.wait_for_all(&["Node settings", "UX Plugins"]);
-    shot(&s, "18-node-settings");
-    s.send("\x1b");
-    s.wait_gone("UX Plugins");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send(":acc\r");
-    s.wait_for_all(&["signed in", MENU]);
-    shot(&s, "03-menus");
-    s.send("\x1b");
-    s.wait_gone("signed in");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send(":tabnew\r");
-    s.wait_for_all(&["New session · pick an agent", "Researcher"]);
-    shot(&s, "04-agents");
-    s.send("\x1b");
-    s.wait_gone("New session · pick an agent");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send("?");
-    s.wait_for_all(&["j/k scroll   esc close", "Move between panes"]);
-    shot(&s, "10-keys");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send(":rev");
-    s.wait_for_all(&[": rev", JUMP]);
-    shot(&s, "13-jump");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send("i/");
-    s.wait_for_all(&["Commands", "/new"]);
-    shot(&s, "14-slash");
-    s.send("\x7f");
-    s.wait_gone("Commands");
-    s.send("\x1b");
-    s.wait_for_all(&["NORMAL"]);
-
-    s.send("]");
-    s.wait_for_all(&["3 files"]);
-    s.send("\x17l\r");
-    s.wait_for_all(&["esc back to files"]);
-    shot(&s, "09-changes-one-file");
-    s.send("\x1b");
-    s.wait_gone("esc back to files");
-    shot(&s, "09-changes-files");
-
-    s.resize(24, 70);
-    s.wait_gone(LIST);
-    s.wait_for_all(&["sample data"]);
-    s.send("\x17[");
-    s.wait_for_all(&[LIST, MENU]);
-    shot(&s, "08-narrow-sessions-open");
 }
