@@ -793,8 +793,9 @@ claimed request publishes its message first (`publish_authored_message` needs th
 
 External premise: an unclaimed end publishes nothing under the request's own identity. A
 request folded into a running turn ends `superseded` unclaimed, and the head's turn publishes
-its text as the head's own row, so its line is `replaced`: the own line yields to that row,
-which the same change batch brings. -/
+its text as the head's own row, so its line is `replaced`: the own line yields to that row.
+The shell reads the request's end and the session's rows in separate reads, so until both are
+read the text may briefly show nowhere or twice. -/
 def endedUnclaimed (state : RequestState) (claimed : Bool) : Option Ending :=
   if claimed then none
   else
