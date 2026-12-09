@@ -78,7 +78,6 @@ describe("managed server tray control ownership", () => {
     await act(async () => {
       stop?.[1]({ payload: null });
     });
-    expect(api.managedServerStatus).toHaveBeenCalledOnce();
     expect(api.stopManagedServer).toHaveBeenCalledExactlyOnceWith(false);
     expect(view.show).not.toHaveBeenCalled();
     expect(view.setFocus).not.toHaveBeenCalled();

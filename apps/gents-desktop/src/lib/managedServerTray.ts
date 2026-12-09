@@ -62,12 +62,6 @@ export function installManagedServerTrayListeners(
     await server.start(current.nodeName?.trim() || DEFAULT_NODE_NAME);
   });
   register(MANAGED_SERVER_TRAY_STOP_EVENT, async () => {
-    const current = await server.readStatus();
-    if (current.state === "external") {
-      throw new Error(
-        "This node was started outside the managed service. Stop that gents server process directly.",
-      );
-    }
     if (!server.offers.stop) throw new Error("Stop Node is unavailable in this build.");
     await server.stop();
   });

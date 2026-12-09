@@ -31,26 +31,39 @@ const QUIT: &str = "tray-quit";
 
 const SETTINGS_LABEL: &str = "Local node settings…";
 
-/// What the main view counts: the things that wait on the person and the
-/// sessions that are working.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Counts {
     waiting: u32,
     working: u32,
 }
 
-/// What can be done with the local node from the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NodeAction {
     Start,
     Stop,
-    /// a start after the node failed to start
     TryAgain,
-    /// opens setting up a node on this machine in the main view
     SetUp,
 }
 
+/// What choosing a node action does: a request to the main view, or a place
+/// opened in it.
+#[derive(Debug, PartialEq, Eq)]
+enum Chosen {
+    Send(&'static str),
+    Open(&'static str),
+}
+
 impl NodeAction {
+    fn chosen(self) -> Chosen {
+        match self {
+            NodeAction::Start | NodeAction::TryAgain => {
+                Chosen::Send(MANAGED_SERVER_TRAY_START_EVENT)
+            }
+            NodeAction::Stop => Chosen::Send(MANAGED_SERVER_TRAY_STOP_EVENT),
+            NodeAction::SetUp => Chosen::Open("/local-node/setup"),
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             NodeAction::Start => "Start local node",
@@ -61,9 +74,7 @@ impl NodeAction {
     }
 }
 
-/// The menu's changing rows, in their order: the status line, the node's
-/// action when there is one, its settings while it runs, the row into the
-/// Mailbox while something waits.
+/// `show` lists the optional rows after the status line in field order.
 #[derive(Debug, PartialEq, Eq)]
 struct MenuView {
     status: String,
@@ -140,6 +151,9 @@ where
     settings: MenuItem<R>,
     waiting: MenuItem<R>,
     shown: Mutex<Shown>,
+    // What the action row offers as listed, which a click acts on: the
+    // node's state can move on before the menu is shown again.
+    listed_action: Mutex<Option<NodeAction>>,
 }
 
 impl<R> TrayMenu<R>
@@ -179,6 +193,10 @@ where
         self.status.set_text(&view.status)?;
         let mut at = 1;
         at += usize::from(self.list(&self.action, view.action.map(NodeAction::label), at)?);
+        *self
+            .listed_action
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = view.action;
         let settings = view.settings.then_some(SETTINGS_LABEL);
         at += usize::from(self.list(&self.settings, settings, at)?);
         self.list(&self.waiting, view.waiting.as_deref(), at)?;
@@ -256,6 +274,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         settings: node_settings,
         waiting,
         shown: Mutex::new(Shown::default()),
+        listed_action: Mutex::new(None),
     });
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
@@ -290,21 +309,23 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
-/// The action asks the main view to start or stop the node, or opens
-/// setup, as the node's state last read.
 fn act_on_node<R>(app: &AppHandle<R>)
 where
     R: Runtime,
 {
-    let shown = app.state::<TrayMenu<R>>().shown();
-    let event = match menu_model(shown.node, shown.counts).action {
-        Some(NodeAction::Start | NodeAction::TryAgain) => MANAGED_SERVER_TRAY_START_EVENT,
-        Some(NodeAction::Stop) => MANAGED_SERVER_TRAY_STOP_EVENT,
-        Some(NodeAction::SetUp) => return open_place(app, "/local-node/setup"),
-        None => return,
-    };
-    if let Err(error) = app.emit_to("main", event, ()) {
-        tracing::warn!(%error, "node action not sent to the main view");
+    let listed = *app
+        .state::<TrayMenu<R>>()
+        .listed_action
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    match listed.map(NodeAction::chosen) {
+        Some(Chosen::Send(event)) => {
+            if let Err(error) = app.emit_to("main", event, ()) {
+                tracing::warn!(%error, "node action not sent to the main view");
+            }
+        }
+        Some(Chosen::Open(path)) => open_place(app, path),
+        None => {}
     }
 }
 
@@ -401,10 +422,30 @@ mod tests {
 
     #[test]
     fn a_failed_start_can_be_tried_again() {
-        let view = menu_model(Some(ManagedServerState::Failed), counts(0, 0));
-        assert_eq!(view.status, "Local node failed to start");
-        assert_eq!(view.action, Some(NodeAction::TryAgain));
-        assert_eq!(NodeAction::TryAgain.label(), "Try again");
+        assert_eq!(
+            rows(Some(ManagedServerState::Failed), 0),
+            row("Local node failed to start", Some("Try again"))
+        );
+    }
+
+    #[test]
+    fn each_action_does_what_its_row_says() {
+        assert_eq!(
+            NodeAction::Start.chosen(),
+            Chosen::Send(MANAGED_SERVER_TRAY_START_EVENT)
+        );
+        assert_eq!(
+            NodeAction::TryAgain.chosen(),
+            Chosen::Send(MANAGED_SERVER_TRAY_START_EVENT)
+        );
+        assert_eq!(
+            NodeAction::Stop.chosen(),
+            Chosen::Send(MANAGED_SERVER_TRAY_STOP_EVENT)
+        );
+        assert_eq!(
+            NodeAction::SetUp.chosen(),
+            Chosen::Open("/local-node/setup")
+        );
     }
 
     #[test]

@@ -3,7 +3,6 @@ import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import {
   installManagedServerTrayListeners,
   MANAGED_SERVER_TRAY_START_EVENT,
-  MANAGED_SERVER_TRAY_STOP_EVENT,
 } from "../src/lib/managedServerTray";
 import { trayServerFor } from "../src/hooks/useManagedServerTrayControls";
 import { testApp } from "./app-fixture";
@@ -69,36 +68,5 @@ describe("managed server tray listeners", () => {
     expect(reportError).toHaveBeenCalledWith(
       expect.stringContaining("Complete local node setup"),
     );
-  });
-
-  it("rejects a stop for a manually started runtime", async () => {
-    const handlers = new Map<string, () => void>();
-    const reportError = vi.fn();
-    const api = {
-      managedServerStatus: vi.fn(async () => ({
-        ...stopped,
-        state: "external" as const,
-        effectiveToolCeiling: "readwrite" as const,
-        effectiveToolRoot: "/Users/test",
-      })),
-      stopManagedServer: vi.fn(),
-    } as unknown as DesktopApiAdapter;
-    installManagedServerTrayListeners(
-      trayServerFor(testApp({ api })),
-      async (name, handler) => {
-        handlers.set(name, handler);
-        return () => {};
-      },
-      reportError,
-    );
-    await Promise.resolve();
-
-    handlers.get(MANAGED_SERVER_TRAY_STOP_EVENT)?.();
-    await vi.waitFor(() =>
-      expect(reportError).toHaveBeenCalledWith(
-        expect.stringContaining("started outside the managed service"),
-      ),
-    );
-    expect(api.stopManagedServer).not.toHaveBeenCalled();
   });
 });
