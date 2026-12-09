@@ -339,7 +339,7 @@ mod tests {
         assert!(found.iter().all(|item| item.rank == Rank::Match));
         let count = |group| found.iter().filter(|item| item.group == group).count();
         assert_eq!(count(Group::Sessions), 7);
-        assert_eq!(count(Group::Agents), 4);
+        assert_eq!(count(Group::Agents), 3);
         assert_eq!(count(Group::Menus), 7);
         assert_eq!(
             count(Group::Commands),
@@ -506,12 +506,12 @@ mod tests {
         let mut app = with_tabs(Vim, 132, 36);
         app.push_layer(ACCOUNTS);
         press(&mut app, ":");
-        type_text(&mut app, "researcher");
+        type_text(&mut app, "reviewer");
         press(&mut app, "enter");
         assert!(app.layers.is_empty());
         assert_eq!(app.active, 3);
         assert_eq!(app.tabs[3].name, "new session");
-        assert_eq!(app.tabs[3].agent, "Researcher");
+        assert_eq!(app.tabs[3].agent, "Reviewer");
         assert_eq!(app.mode, Mode::Input);
     }
 

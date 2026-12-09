@@ -209,6 +209,10 @@ mod tests {
             name: "Long".to_string(),
             text,
             tone: Tone::Plain,
+            model: None,
+            account: None,
+            role: None,
+            ready: crate::source::Readiness::Ready,
         }
     }
 

@@ -583,6 +583,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
         }];
         press(&mut app, "esc /");
         type_text(&mut app, "本");
@@ -725,6 +726,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
         }];
         press(&mut app, "esc /");
         type_text(&mut app, "TEST");

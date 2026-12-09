@@ -975,6 +975,10 @@ mod tests {
             name: "The Engineer".to_string(),
             text: " The Engineer default".to_string(),
             tone: Tone::Plain,
+            model: None,
+            account: None,
+            role: None,
+            ready: crate::source::Readiness::Ready,
         }]));
         app.apply(Update::Connection(Connection::Ready));
         app.layers.clear();

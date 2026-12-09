@@ -10,7 +10,7 @@ use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
 use gents_protocol::operations::mailbox::MailboxReply;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::mailbox::MailboxItem;
-use gents_shell::source::{Answer, BackgroundCall, Job, JobEnd, MailboxEntry, Prompt};
+use gents_shell::source::{Answer, BackgroundCall, Day, Job, JobEnd, MailboxEntry, Prompt};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_toolcalls::background::job::view::{list_jobs, JobFilter, StateFilter};
 
@@ -210,6 +210,19 @@ pub(super) fn clock(time: DateTime<Local>) -> String {
     time.format("%H:%M").to_string()
 }
 
+/// When an item was asked, local time: its clock time today, `yest` yesterday, else its date.
+fn when(at: &str, today: NaiveDate) -> String {
+    let Ok(time) = DateTime::parse_from_rfc3339(at) else {
+        return String::new();
+    };
+    let time = time.with_timezone(&Local);
+    match super::items::day(at, today) {
+        Day::Today => clock(time),
+        Day::Yesterday => "yest".to_string(),
+        Day::Older => time.format("%b %-d").to_string(),
+    }
+}
+
 /// The question an ask that starts a request carries, read as the desktop reads one.
 fn question(item: &MailboxItem) -> Option<MailboxQuestion> {
     let asks = item.kind == MailboxKind::Ask.as_str()
@@ -297,6 +310,7 @@ pub(super) fn mailbox(
                 prompt: prompt(item)?,
                 agent: item.target_agent_did.clone(),
                 day: super::items::day(&item.created_at, today),
+                when: when(&item.created_at, today),
                 opens: item
                     .session_id
                     .as_deref()
@@ -712,6 +726,23 @@ mod tests {
             skip,
             question_hash: None,
         })
+    }
+
+    #[test]
+    fn mailbox_times_read_as_clock_or_day() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let at = |day: u32| {
+            let mut asked = item("i1", "gate", "ack", None);
+            let created = Local.with_ymd_and_hms(2026, 12, day, 10, 42, 0).unwrap();
+            asked.created_at = created.to_rfc3339();
+            asked
+        };
+        let items = [at(8), at(7), at(3)];
+
+        let listed = mailbox(&items, "did:key:z", &ClientStore::default(), today);
+
+        let when: Vec<_> = listed.iter().map(|entry| entry.when.as_str()).collect();
+        assert_eq!(when, ["Dec 3", "yest", "10:42"], "oldest first");
     }
 
     #[test]

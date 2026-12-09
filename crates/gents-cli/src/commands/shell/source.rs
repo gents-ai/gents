@@ -26,9 +26,9 @@ use gents_session::session::mailbox::MailboxItem;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MailboxEntry,
-    MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, SavedAccount, Session, SharingAct, Skill,
-    Update,
+    Agent, BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job,
+    MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, Readiness, SavedAccount,
+    Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
@@ -186,28 +186,28 @@ pub(super) async fn run(
     next
 }
 
-/// The node's enabled agents, and those of them its readiness says are ready, as the shell
-/// lists them.
+/// The node's agents, and its enabled ones with their readiness, as the shell lists them.
 struct Runnable {
     views: Vec<AgentView>,
-    agents: Vec<gents_shell::source::Agent>,
+    agents: Vec<Agent>,
     /// Why the node's default agent cannot run, while it cannot.
     unready: Option<String>,
 }
 
 async fn runnable(access: &ConfigAccess, node: &str) -> Result<Runnable, String> {
     let setup = load_inference_setup_state(access, node).await;
-    let views = setup.map_err(|error| format!("{error:#}"))?.agents;
+    let setup = setup.map_err(|error| format!("{error:#}"))?;
+    let views = setup.agents;
     let readiness = crate::commands::start::node_readiness(access, node).await;
     let readiness = readiness.map_err(|error| format!("{error:#}"))?;
     let unready = unready(&views, readiness.as_ref());
     // A node whose request router failed runs no agent until it restarts, whatever its
     // entries say.
     let readiness = readiness.filter(|snapshot| !snapshot.router_failed);
-    let ready = readiness.into_iter().flat_map(|snapshot| snapshot.agents);
-    let ready = ready.filter(|entry| entry.state == AgentReadinessState::Ready);
-    let ready: Vec<_> = ready.map(|entry| entry.agent_did).collect();
-    let agents = items::agents(&views, &ready);
+    let entries = readiness
+        .map(|snapshot| snapshot.agents)
+        .unwrap_or_default();
+    let agents = items::agents(&views, &entries, &setup.inference_backends);
     Ok(Runnable {
         views,
         agents,
@@ -749,8 +749,8 @@ struct Source {
     /// turn it can no longer run with why.
     shown_agents: Vec<String>,
     /// The agents the shell was last told, in order: its picker lists exactly these, so it
-    /// is told again whenever those that can run change, not only when one is new.
-    told_agents: Vec<String>,
+    /// is told again whenever they change, not only when one is new.
+    told_agents: Vec<Agent>,
     /// Why no agent can run, as the shell was last told, while none is listed.
     unready: Option<String>,
     /// What `gents` was opened with, told once after the first agents.
@@ -920,7 +920,7 @@ impl Source {
     }
 
     /// With none that can run, the shell is told why, and again when the reason changes. With
-    /// some, it is told them whenever they are not the ones it was last told; the first are
+    /// some, it is told them all whenever they are not the ones it was last told; the first are
     /// followed by what `gents` was opened with and `Ready`.
     fn take_agents(&mut self, read: Runnable) {
         let Runnable {
@@ -929,26 +929,29 @@ impl Source {
             unready,
         } = read;
         self.agents = views;
-        if agents.is_empty() {
+        let ready: Vec<&Agent> = agents
+            .iter()
+            .filter(|agent| agent.ready == Readiness::Ready)
+            .collect();
+        let Some(default) = ready.first() else {
             let why = unready.unwrap_or_else(|| "No agent can run yet on this node.".to_string());
             if self.shown_agents.is_empty() && self.unready.as_ref() != Some(&why) {
                 self.unready = Some(why.clone());
                 self.tell(Update::Connection(Connection::NoAgent(why)));
             }
             return;
-        }
-        let ids: Vec<String> = agents.iter().map(|agent| agent.id.clone()).collect();
-        if ids == self.told_agents {
+        };
+        if agents == self.told_agents {
             return;
         }
         let first = self.shown_agents.is_empty();
-        for id in &ids {
-            if !self.shown_agents.contains(id) {
-                self.shown_agents.push(id.clone());
+        for agent in &ready {
+            if !self.shown_agents.contains(&agent.id) {
+                self.shown_agents.push(agent.id.clone());
             }
         }
-        self.told_agents = ids;
-        let woke = self.unready.take().map(|_| agents[0].name.clone());
+        let woke = self.unready.take().map(|_| default.name.clone());
+        self.told_agents = agents.clone();
         self.tell(Update::Agents(agents));
         if first {
             if let Some(begin) = self.begin.take() {
@@ -1968,7 +1971,8 @@ impl Source {
         let children = self.children.get(session).into_iter().flatten();
         let children = children.map(|row| match &row.opens {
             Opens::Agent(child) if self.waiting.contains(child) => Running {
-                status: "waiting on you".to_string(),
+                status: "waiting for you".to_string(),
+                state: RunState::Waiting,
                 ..row.clone()
             },
             _ => row.clone(),
@@ -2214,7 +2218,7 @@ impl Source {
         for child in own {
             let parent = session.to_string();
             self.parents.insert(child.scope.session_id.clone(), parent);
-            rows.push(items::subagent(child, &self.agents));
+            rows.push(items::subagent(child, &self.agents, &self.told_agents));
         }
         let changed = self.children.get(session) != Some(&rows);
         self.children.insert(session.to_string(), rows);
@@ -2608,6 +2612,7 @@ fn blank() -> ChatLine {
         item: None,
         change: None,
         under: None,
+        tool: None,
     }
 }
 
@@ -2663,11 +2668,15 @@ mod tests {
             views: Vec::new(),
             agents: names
                 .iter()
-                .map(|name| gents_shell::source::Agent {
+                .map(|name| Agent {
                     id: name.to_string(),
                     name: name.to_string(),
                     text: name.to_string(),
                     tone: Tone::Plain,
+                    model: None,
+                    account: None,
+                    role: None,
+                    ready: Readiness::Ready,
                 })
                 .collect(),
             unready: None,

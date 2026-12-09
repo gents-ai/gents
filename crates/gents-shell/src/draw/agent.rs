@@ -103,14 +103,26 @@ fn header(app: &App, area: Rect, buf: &mut Buffer) {
             style = Style::new().fg(theme::WARN);
         }
     }
-    let room = usize::from(area.width).saturating_sub(Span::raw(&right).width() + 1);
+    let right_w = Span::raw(&right).width();
+    let agent = app.agents.iter().find(|agent| agent.id == tab.agent_id);
+    let model = agent.and_then(|agent| agent.model.as_deref());
+    let fits = |model: &&str| Span::raw(*model).width() + 2 + right_w < usize::from(area.width);
+    let model = model.filter(fits).unwrap_or_default();
+    let gap = if model.is_empty() || right.is_empty() {
+        0
+    } else {
+        2
+    };
+    let used = Span::raw(model).width() + gap + right_w;
+    let room = usize::from(area.width).saturating_sub(used + 1);
     let heading = Style::new().fg(theme::HEADING).add_modifier(Modifier::BOLD);
     let (x, _) = buf.set_stringn(area.x, area.y, name, room, heading);
     let room = room.saturating_sub(usize::from(x - area.x));
     let with = format!("  with {}", tab.agent);
     buf.set_stringn(x, area.y, with, room, Style::new().fg(theme::SUBTLE));
-    let x = area.right() - Span::raw(&right).width() as u16;
-    buf.set_string(x, area.y, &right, style);
+    let model_x = area.right() - used as u16;
+    buf.set_string(model_x, area.y, model, Style::new().fg(theme::DEFAULT));
+    buf.set_string(area.right() - right_w as u16, area.y, &right, style);
 }
 
 /// A grown message box, whose top is `box_top`, can take the hint's row but none higher.
@@ -239,6 +251,7 @@ fn running_head(running: &Running) -> (String, Tone) {
     let (mark, tone) = match (&running.opens, running.state) {
         (Opens::Workflow(_), _) => ("▸", Tone::Plain),
         (Opens::Agent(_), RunState::Working) => ("◆", Tone::Plain),
+        (Opens::Agent(_), RunState::Waiting | RunState::SignedOut) => ("!", Tone::Warn),
         (Opens::Agent(_), RunState::Done) => ("◇", Tone::Label),
         (Opens::Agent(_), RunState::Failed) => ("✗", Tone::Warn),
     };
@@ -426,6 +439,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                tool: None,
             })
             .collect();
         tab
@@ -447,6 +461,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
         }];
         let s = screen(&app);
         let (y, x) = find(&s, "first line").expect("the bubble");
@@ -550,6 +565,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                tool: None,
             })
             .collect();
         app
@@ -693,6 +709,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
         }];
         let rows = rows_at(&tab, 56);
         assert!(rows.len() > 1);
@@ -932,6 +949,7 @@ mod tests {
                 item: None,
                 change: None,
                 under: None,
+                tool: None,
             })
             .collect();
         tab
@@ -1109,6 +1127,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
         };
         tab.lines = vec![
             line("one\ntwo three", Tone::Reply),
@@ -1148,6 +1167,10 @@ mod tests {
             name: name.to_string(),
             text: format!(" {name} agent"),
             tone: Tone::Plain,
+            model: None,
+            account: None,
+            role: None,
+            ready: crate::source::Readiness::Ready,
         };
         app.apply(Update::Agents(vec![
             agent("local:default", "default"),

@@ -1,14 +1,14 @@
 use std::borrow::Cow;
 
-use crate::app::transcript::{sample_chat, ChatLine};
+use crate::app::transcript::{sample_chat, ChatLine, Tool, ToolState};
 use crate::app::NOT_WIRED;
 use crate::draw::theme::Theme;
 use crate::keys::KeySet;
 use crate::source::{
     Agent, Answer, BackgroundCall, Change, ChangeKind, Day, Discovered, Doc, FieldKind, Form,
     FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, NodeAct, NodeRef,
-    Prompt, SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel,
-    SetupProvider, SetupSetting, SharingAct, Update,
+    Prompt, Readiness, SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod,
+    SetupModel, SetupProvider, SetupSetting, SharingAct, Update,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,24 +279,27 @@ pub const CHAT: &[(&str, Tone)] = &[
     ),
     (" and folding the probes in beside them.", Tone::Reply),
     ("", Tone::Plain),
-    ("  ✓ read  crates/gents-cli/src/cli/args.rs", Tone::Label),
-    ("  … run   cargo check -p gents-cli", Tone::Warn),
-    ("", Tone::Plain),
 ];
 
 /// The sample turn's edits, as a source shows them.
 pub fn changes() -> Vec<ChatLine> {
-    let edit = |n: usize, path: &str, kind, diff: &str| ChatLine {
-        text: format!("  ✓ edit  {path}"),
-        tone: Tone::Label,
-        item: Some(format!("sample:edit/{n}")),
-        change: Some(Change::new(
-            "sample:turn".to_string(),
-            path.to_string(),
-            kind,
-            diff.to_string(),
-        )),
-        under: None,
+    let edit = |n: usize, path: &str, kind, diff: &str| {
+        let tool = Tool {
+            verb: "edit".to_string(),
+            subject: path.to_string(),
+            state: ToolState::Done,
+            since: None,
+            reason: None,
+        };
+        ChatLine {
+            change: Some(Change::new(
+                "sample:turn".to_string(),
+                path.to_string(),
+                kind,
+                diff.to_string(),
+            )),
+            ..tool.line(Some(format!("sample:edit/{n}")))
+        }
     };
     vec![
         edit(
@@ -327,6 +330,9 @@ pub const SUBAGENT_MARK: &str = " ◆";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunState {
     Working,
+    /// On a question or approval the user has not answered.
+    Waiting,
+    SignedOut,
     Done,
     Failed,
 }
@@ -440,12 +446,26 @@ pub fn running() -> Vec<Running> {
         .collect()
 }
 
-fn agent(name: &str, text: &str, tone: Tone) -> Agent {
+fn agent(
+    name: &str,
+    text: &str,
+    model: Option<&str>,
+    account: &str,
+    role: &str,
+    ready: Readiness,
+) -> Agent {
     Agent {
         id: name.to_string(),
         name: name.to_string(),
         text: text.to_string(),
-        tone,
+        tone: match ready {
+            Readiness::Ready => Tone::Plain,
+            _ => Tone::Warn,
+        },
+        model: model.map(str::to_string),
+        account: Some(account.to_string()),
+        role: Some(role.to_string()),
+        ready,
     }
 }
 
@@ -454,22 +474,26 @@ pub fn agents() -> Vec<Agent> {
         agent(
             "Engineer",
             " Engineer     default       ChatGPT subscription",
-            Tone::Plain,
+            Some("sonnet 5.5"),
+            "ChatGPT",
+            "writes and changes code",
+            Readiness::Ready,
         ),
         agent(
             "Reviewer",
             " Reviewer                   Claude subscription",
-            Tone::Plain,
+            Some("opus 5.5"),
+            "Claude",
+            "reviews what Engineer changes",
+            Readiness::Ready,
         ),
         agent(
             "Researcher",
-            " Researcher                 Grok subscription",
-            Tone::Plain,
-        ),
-        agent(
-            "Triage",
-            " Triage       signed out    Grok subscription",
-            Tone::Warn,
+            " Researcher   signed out    Claude subscription",
+            None,
+            "Claude",
+            "reads docs and the web",
+            Readiness::SignedOut,
         ),
     ]
 }
@@ -496,6 +520,7 @@ fn chat_lines(chat: Chat) -> Vec<ChatLine> {
             item: None,
             change: None,
             under: None,
+            tool: None,
         })
         .collect()
 }
@@ -563,6 +588,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                     item: None,
                     change: None,
                     under: None,
+                    tool: None,
                 };
                 updates.push(Update::Item {
                     session: session.clone(),
@@ -597,6 +623,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                         item: None,
                         change: None,
                         under: None,
+                        tool: None,
                     },
                 },
             ]

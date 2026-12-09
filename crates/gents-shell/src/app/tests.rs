@@ -586,6 +586,7 @@ fn a_sent_message_keeps_its_blank_lines_and_indent() {
         item: None,
         change: None,
         under: None,
+        tool: None,
     }];
     let rows: Vec<String> = tab
         .wrapped_rows(40)
@@ -2496,7 +2497,7 @@ fn sending_on_a_session_tab_leaves_a_blank_after_the_transcript() {
     let sent = lines.len() - 4;
     assert_eq!(lines[sent].text, "hi");
     assert_eq!(lines[sent - 1].text, "");
-    assert_eq!(lines[sent - 2].text, "  … run   cargo check -p gents-cli");
+    assert_eq!(lines[sent - 2].text, "run  cargo test -p gents-cli");
 }
 
 #[test]
@@ -2596,6 +2597,7 @@ fn said(text: &str, tone: Tone, item: &str) -> ChatLine {
         item: Some(item.to_string()),
         change: None,
         under: None,
+        tool: None,
     }
 }
 
@@ -2960,6 +2962,7 @@ fn wrapped_rows_follow_a_changed_line_and_width() {
         item: None,
         change: None,
         under: None,
+        tool: None,
     }];
     let rows = |tab: &Tab, width| -> Vec<String> {
         tab.wrapped_rows(width)
@@ -3043,6 +3046,10 @@ fn with_runtime_agents() -> (App, std::sync::mpsc::Receiver<Intent>) {
         name: name.to_string(),
         text: format!(" {name}"),
         tone: Tone::Plain,
+        model: None,
+        account: None,
+        role: None,
+        ready: crate::source::Readiness::Ready,
     };
     app.apply(Update::Agents(vec![
         agent("local:default", "default"),
@@ -3970,4 +3977,47 @@ fn switching_to_a_tab_that_asks_focuses_its_panel_over_an_empty_box() {
     app.open_session(other);
     app.open_session(crate::sample::START_SESSION);
     assert_eq!(app.focus, Pane::Agent, "a draft keeps the keys");
+}
+
+#[test]
+fn the_default_agent_is_the_first_ready_one() {
+    let (mut app, _intents) = crate::testing::connected(Vim, 132, 36);
+    let agents = crate::sample::agents();
+    let researcher = agents.iter().find(|agent| agent.name == "Researcher");
+    let reviewer = agents.iter().find(|agent| agent.name == "Reviewer");
+    let listed: Vec<Agent> = [researcher, reviewer]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    assert_eq!(listed[0].ready, crate::source::Readiness::SignedOut);
+
+    app.apply(Update::Agents(listed));
+    let index = app.push_tab(Tab::new_session());
+
+    assert_eq!(app.tabs[0].agent, "Reviewer", "the starter tab");
+    assert_eq!(app.tabs[index].agent, "Reviewer", "a new tab");
+}
+
+#[test]
+fn the_header_shows_the_agents_model() {
+    let app = with_sample_session(App::new(Vim, 132, 36));
+    let s = screen(&app);
+    let (y, x) = find(&s, "sonnet 5.5").expect("the model");
+    assert!(
+        s[usize::from(y)].contains("cli ux"),
+        "{}",
+        s[usize::from(y)]
+    );
+    assert_eq!(buffer(&app)[(x, y)].fg, theme::DEFAULT);
+}
+
+#[test]
+fn picking_a_signed_out_agent_opens_accounts() {
+    let mut app = App::new(Vim, 132, 36);
+    app.push_layer(LayerKind::Picker);
+    type_text(&mut app, "researcher");
+    press(&mut app, "enter");
+    assert_eq!(kinds(&app), [LayerKind::Menu(MenuId::Accounts)]);
+    assert_eq!(app.tabs.len(), 1, "no session opens");
 }

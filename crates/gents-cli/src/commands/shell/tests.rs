@@ -19,7 +19,7 @@ use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
     Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, FormError,
     FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct, MenuRow,
-    PackAct, Prefs, Prompt, Session, Skill, Update,
+    PackAct, Prefs, Prompt, Readiness, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -76,6 +76,7 @@ pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
         item: Some(item.to_string()),
         change: None,
         under: None,
+        tool: None,
     }
 }
 
@@ -86,6 +87,7 @@ fn blank() -> ChatLine {
         item: None,
         change: None,
         under: None,
+        tool: None,
     }
 }
 
@@ -975,7 +977,10 @@ impl Shell {
         let Update::Agents(agents) = update else {
             panic!("{update:?}");
         };
-        let shown: Vec<_> = agents.iter().map(|agent| agent.id.as_str()).collect();
+        let ready = agents
+            .iter()
+            .filter(|agent| agent.ready == Readiness::Ready);
+        let shown: Vec<_> = ready.map(|agent| agent.id.as_str()).collect();
         assert_eq!(shown, ids);
         assert_eq!(self.next().await, Update::Connection(Connection::Ready));
         let update = self.next().await;
@@ -1151,13 +1156,29 @@ async fn an_unknown_agent_is_named_and_the_first_tab_keeps_the_default() {
     );
 }
 
-/// Only the agents the runtime says are ready are offered, the node's default first.
+/// Every enabled agent is offered, ready or not, the node's default first.
 #[tokio::test]
-async fn only_the_ready_agents_are_listed_the_default_first() {
+async fn every_enabled_agent_is_listed_the_default_first() {
     let node = ChatNode::with_agents(&["c", "b", "a"], &["b", "a"]).await;
     let shell = open_shell(node.work());
 
-    shell.opened_as(&[&did("a"), &did("b")]).await;
+    let update = shell.next().await;
+    let Update::Agents(agents) = update else {
+        panic!("{update:?}");
+    };
+    let listed: Vec<_> = agents
+        .into_iter()
+        .map(|agent| (agent.id, agent.ready))
+        .collect();
+    let unready = Readiness::Unavailable("unavailable".to_string());
+    assert_eq!(
+        listed,
+        [
+            (did("a"), Readiness::Ready),
+            (did("b"), Readiness::Ready),
+            (did("c"), unready)
+        ]
+    );
 }
 
 fn no_agent(why: &str) -> Update {
@@ -1916,8 +1937,8 @@ async fn opening_a_session_lists_its_subagents_as_running_rows() {
     let opened = shell.next().await;
     assert!(is_opened(&opened, "s1"), "{opened:?}");
     let expected = vec![
-        row("c1", "finished", RunState::Done),
-        row("c3", "error", RunState::Failed),
+        row("c1", "done", RunState::Done),
+        row("c3", "stopped", RunState::Failed),
     ];
     assert_eq!(shell.next().await, rows("s1", expected));
 }
@@ -1940,7 +1961,7 @@ async fn a_working_subagents_end_refreshes_the_rows() {
     node.update(&latest, r#"lifecycle_state: "completed""#)
         .await;
 
-    let finished = rows("s1", vec![row("c1", "finished", RunState::Done)]);
+    let finished = rows("s1", vec![row("c1", "done", RunState::Done)]);
     let read = shell.until(is_s1_rows).await;
     assert_eq!(read.last(), Some(&finished));
 }
@@ -1958,7 +1979,7 @@ async fn a_spawn_on_the_open_session_relists_its_subagents() {
 
     node.child(&request, "c1", "researcher").await;
 
-    let spawned = rows("s1", vec![row("c1", "finished", RunState::Done)]);
+    let spawned = rows("s1", vec![row("c1", "done", RunState::Done)]);
     let read = shell.until(is_s1_rows).await;
     assert_eq!(read.last(), Some(&spawned));
 }
@@ -3169,7 +3190,7 @@ async fn a_sessions_jobs_follow_its_subagents_in_its_running_rows() {
 
     let opened = shell.next().await;
     assert!(matches!(opened, Update::Opened { .. }), "{opened:?}");
-    let subagent = row("c1", "finished", RunState::Done);
+    let subagent = row("c1", "done", RunState::Done);
     assert_eq!(shell.next().await, rows("s1", vec![subagent.clone()]));
     let read = reread(&shell, 1).await;
     let expected = vec![subagent, job_running("s1", "call-1")];
@@ -3394,6 +3415,7 @@ fn listed(prompt: Prompt, opens: Option<ItemSession>) -> MailboxEntry {
         prompt,
         agent: "a".to_string(),
         day: Day::Older,
+        when: "Nov 5".to_string(),
         opens,
     }
 }
@@ -3582,12 +3604,9 @@ async fn a_subagent_waiting_on_a_question_says_so_in_its_parents_row() {
 
     open(&shell, "s1");
 
-    let waits = |update: &Update| matches!(update, Update::Running { rows, .. } if rows.iter().any(|row| row.status == "waiting on you"));
+    let waits = |update: &Update| matches!(update, Update::Running { rows, .. } if rows.iter().any(|row| row.state == RunState::Waiting));
     let read = shell.until(waits).await;
-    let waiting = Running {
-        status: "waiting on you".to_string(),
-        ..row("c1", "finished", RunState::Done)
-    };
+    let waiting = row("c1", "waiting for you", RunState::Waiting);
     assert_eq!(read.last(), Some(&rows("s1", vec![waiting])));
 }
 

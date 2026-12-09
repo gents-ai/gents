@@ -488,8 +488,8 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         let (row, column) = find(&screen(&app), " + ").expect("the new tab chip");
         click(&mut app, column + 1, row);
-        click_text(&mut app, "Researcher ");
-        assert_eq!(app.tabs[app.active].agent, "Researcher");
+        click_text(&mut app, "Reviewer ");
+        assert_eq!(app.tabs[app.active].agent, "Reviewer");
         assert!(app.layers.is_empty());
     }
 
@@ -715,6 +715,7 @@ mod tests {
             item: None,
             change: None,
             under: None,
+            tool: None,
         }];
         let shown = screen(&app);
         let start = find(&shown, "word0").expect("the reply");
@@ -829,6 +830,7 @@ mod tests {
             item: Some(item.to_string()),
             change: None,
             under: under.map(str::to_string),
+            tool: None,
         };
         let tab = &mut app.tabs[0];
         tab.lines.clear();
@@ -954,6 +956,7 @@ mod tests {
                 item: Some(item.to_string()),
                 change: None,
                 under: under.map(str::to_string),
+                tool: None,
             };
             app.tabs[0].put(line("  ✓ run   ls", "c2", None));
             app.tabs[0].put(line("Cargo.toml", "c2/output", Some("c2")));

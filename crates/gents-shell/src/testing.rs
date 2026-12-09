@@ -120,6 +120,7 @@ pub fn entry(id: &str, kind: &str) -> MailboxEntry {
         },
         agent: "Engineer".to_string(),
         day: Day::Today,
+        when: "10:42".to_string(),
         opens: Some(ItemSession {
             root: "flaky recovery test".to_string(),
             agent: "Reviewer".to_string(),
@@ -234,6 +235,7 @@ pub fn numbered(count: usize) -> Vec<ChatLine> {
             item: None,
             change: None,
             under: None,
+            tool: None,
         })
         .collect()
 }

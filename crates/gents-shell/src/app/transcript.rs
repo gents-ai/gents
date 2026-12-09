@@ -24,6 +24,45 @@ pub struct ChatLine {
     pub change: Option<Change>,
     /// The item this line opens under: it shows only while the tab has that item open.
     pub under: Option<String>,
+    /// The tool call a tool row shows; its text is the verb and subject, drawn after a mark.
+    /// Boxed: most lines are not tool rows.
+    pub tool: Option<Box<Tool>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tool {
+    /// `run`, `edit`, `spawn`, or a service's tool as `gents search`.
+    pub verb: String,
+    /// The command or path it acts on, as the row shows it.
+    pub subject: String,
+    pub state: ToolState,
+    /// When it started, while it runs.
+    pub since: Option<Instant>,
+    /// Why it failed, as `exit 101`.
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    Done,
+    Failed,
+}
+
+impl Tool {
+    /// The tool's row, `{verb}  {subject}`, showing `item`.
+    pub fn line(self, item: Option<String>) -> ChatLine {
+        ChatLine {
+            text: format!("{}  {}", self.verb, self.subject)
+                .trim_end()
+                .to_string(),
+            tone: Tone::Label,
+            item,
+            change: None,
+            under: None,
+            tool: Some(Box::new(self)),
+        }
+    }
 }
 
 pub(super) fn blank() -> ChatLine {
@@ -33,6 +72,7 @@ pub(super) fn blank() -> ChatLine {
         item: None,
         change: None,
         under: None,
+        tool: None,
     }
 }
 
@@ -266,7 +306,7 @@ impl Tab {
             if !hidden {
                 let line_rows = seen[at].1.iter();
                 rows.extend(line_rows.map(|(row, marks, join)| {
-                    (row.clone(), line.tone, Some(at), marks.clone(), *join)
+                    (row.clone(), shown.tone, Some(at), marks.clone(), *join)
                 }));
             }
         }
@@ -275,18 +315,34 @@ impl Tab {
         rows
     }
 
+    /// A tool row leads with its state's mark, in its state's tone.
     fn marked<'a>(
         &self,
         line: &'a ChatLine,
         openers: &RapidHashMap<&str, usize>,
         width: usize,
     ) -> Cow<'a, ChatLine> {
+        let line = match &line.tool {
+            Some(tool) => {
+                let (mark, tone) = match tool.state {
+                    ToolState::Running => ('…', Tone::Warn),
+                    ToolState::Done => ('✓', Tone::Label),
+                    ToolState::Failed => ('✗', Tone::Warn),
+                };
+                Cow::Owned(ChatLine {
+                    text: format!("  {mark} {}", line.text),
+                    tone,
+                    ..line.clone()
+                })
+            }
+            None => Cow::Borrowed(line),
+        };
         let Some((item, &hidden)) = line
             .item
             .as_deref()
             .and_then(|item| openers.get_key_value(item))
         else {
-            return Cow::Borrowed(line);
+            return line;
         };
         let open = self.open.contains(*item);
         // No-break spaces keep the label on its mark's row: `wrap` breaks only at spaces, and a
@@ -312,7 +368,7 @@ impl Tab {
         };
         Cow::Owned(ChatLine {
             text: format!("{text}  {mark}"),
-            ..line.clone()
+            ..line.into_owned()
         })
     }
 
@@ -535,22 +591,29 @@ pub(super) fn bubble(text: &str, width: usize) -> Vec<(String, &'static str)> {
         .collect()
 }
 
-/// The sample's changes come after its sixth line, the read.
+/// The sample's changes come after its read and before its run.
 pub fn sample_chat() -> Vec<ChatLine> {
-    let chat = |lines: &[(&str, Tone)]| -> Vec<ChatLine> {
-        lines
-            .iter()
-            .map(|&(text, tone)| ChatLine {
-                text: text.to_string(),
-                tone,
-                item: None,
-                change: None,
-                under: None,
-            })
-            .collect()
+    let chat = CHAT.iter().map(|&(text, tone)| ChatLine {
+        text: text.to_string(),
+        tone,
+        item: None,
+        change: None,
+        under: None,
+        tool: None,
+    });
+    let tool = |verb: &str, subject: &str, state| {
+        Tool {
+            verb: verb.to_string(),
+            subject: subject.to_string(),
+            state,
+            since: None,
+            reason: None,
+        }
+        .line(None)
     };
-    let (read, ran) = CHAT.split_at(6);
-    [chat(read), changes(), chat(ran)].concat()
+    let read = tool("read", "crates/gents-cli/src/cli/args.rs", ToolState::Done);
+    let ran = tool("run", "cargo test -p gents-cli", ToolState::Running);
+    [chat.collect(), vec![read], changes(), vec![ran, blank()]].concat()
 }
 
 /// `spent` in whole seconds as the transcript reads it: `8s`, `1m 23s`, `1h 2m`.

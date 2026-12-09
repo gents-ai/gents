@@ -66,6 +66,7 @@ pub const COMMANDS: &[Command] = &[
     command(Some("help"), "/help", &[], "show the keys", Effect::OpenKeys),
     command(Some("quit"), "Quit", &["q", "q!", "qa", "wq"], "quit", Effect::Quit),
     command(None, "Switch key set", &["regular", "vim", "emacs", "keys"], "regular, vim or emacs", Effect::OpenMenu(MenuId::KeySets)),
+    command(None, "Sign in", &["login"], "sign an agent's account in", Effect::OpenMenu(MenuId::Accounts)),
     command(Some("diff"), "Sidebar: Diff", &["diff", "changes"], SIDEBAR_VIEW, Effect::ShowDiff(Scope::Session)),
     command(Some("workflows"), "Sidebar: This session's workflows", &["workflows"], SIDEBAR_VIEW, Effect::ShowSidebar(View::Workflows)),
     command(None, "Sidebar: Diff, working tree", &["tree", "worktree", "git"], SIDEBAR_VIEW, Effect::ShowDiff(Scope::Tree)),

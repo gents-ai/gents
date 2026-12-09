@@ -691,6 +691,8 @@ pub struct MailboxEntry {
     pub prompt: Prompt,
     pub agent: String,
     pub day: Day,
+    /// When it was asked, local time: `10:42` today, `yest` yesterday, else `Dec 3`.
+    pub when: String,
     pub opens: Option<ItemSession>,
 }
 
@@ -783,6 +785,20 @@ pub struct Agent {
     /// The agent's row in the picker.
     pub text: String,
     pub tone: Tone,
+    pub model: Option<String>,
+    /// The display name of the backend it runs on, as `ChatGPT`.
+    pub account: Option<String>,
+    pub role: Option<String>,
+    pub ready: Readiness,
+}
+
+/// Whether an agent can run, as its runtime published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    SignedOut,
+    /// Why not, as a short lower-case phrase.
+    Unavailable(String),
 }
 
 /// A skill the tab's agent may run, as `/` lists it.

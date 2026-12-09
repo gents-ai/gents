@@ -36,7 +36,7 @@ use crate::sample::{
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
-    Prefs, Session, SessionState, Skill, Update,
+    Prefs, Readiness, Session, SessionState, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -230,6 +230,10 @@ fn first_selectable(rows: &[SidebarRow]) -> usize {
     rows.iter().position(SidebarRow::selectable).unwrap_or(0)
 }
 
+fn default_agent(agents: &[Agent]) -> Option<&Agent> {
+    agents.iter().find(|agent| agent.ready == Readiness::Ready)
+}
+
 /// One step within `0..=max`. A value left past `max` by a resize comes back to `max` first,
 /// so the step moves at once.
 fn stepped(value: usize, increase: bool, max: usize) -> usize {
@@ -373,7 +377,7 @@ impl App {
     fn push_tab(&mut self, mut tab: Tab) -> usize {
         tab.id = self.next_tab;
         self.next_tab += 1;
-        if let Some(agent) = self.agents.first().filter(|_| !tab.agent_picked) {
+        if let Some(agent) = default_agent(&self.agents).filter(|_| !tab.agent_picked) {
             tab.set_agent(agent);
         }
         self.tabs.push(tab);
@@ -533,6 +537,7 @@ impl App {
                 item: Some(item),
                 change: None,
                 under: None,
+                tool: None,
             }),
         }
     }
@@ -567,7 +572,8 @@ impl App {
     /// draft typed while connecting.
     fn set_agents(&mut self, agents: Vec<Agent>) {
         let first = &mut self.tabs[0];
-        if let (Some(agent), None, false) = (agents.first(), &first.session, first.agent_picked) {
+        let default = default_agent(&agents);
+        if let (Some(agent), None, false) = (default, &first.session, first.agent_picked) {
             first.set_agent(agent);
         }
         self.agents = agents;
@@ -1700,8 +1706,12 @@ impl App {
         }
     }
 
+    /// A signed-out agent cannot run, so picking one opens where it signs in.
     pub fn open_tab_with_agent(&mut self, agent: usize) {
         self.layers.clear();
+        if self.agents[agent].ready == Readiness::SignedOut {
+            return self.push_layer(LayerKind::Menu(MenuId::Accounts));
+        }
         let mut tab = Tab::new_session();
         tab.set_agent(&self.agents[agent]);
         tab.agent_picked = true;

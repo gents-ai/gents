@@ -1604,7 +1604,7 @@ mod tests {
         app.push_layer(LayerKind::Picker);
         let s = screen(&app);
         assert!(find(&s, "Engineer     default").is_some());
-        assert!(find(&s, "Triage       signed out").is_some());
+        assert!(find(&s, "Researcher   signed out").is_some());
         assert!(find(&s, "enter open · esc back").is_some());
         assert_eq!(find(&s, " > "), Some((10, 34)));
 
@@ -1620,9 +1620,9 @@ mod tests {
         let mut app = App::new(Vim, 132, 36);
         app.push_layer(LayerKind::Picker);
         press(&mut app, "ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n");
-        assert_eq!(app.layers[0].selected, 3);
-        press(&mut app, "up");
         assert_eq!(app.layers[0].selected, 2);
+        press(&mut app, "up");
+        assert_eq!(app.layers[0].selected, 1);
         type_text(&mut app, "e");
         assert_eq!(app.layers[0].selected, 0);
     }
