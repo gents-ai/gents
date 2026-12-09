@@ -403,7 +403,7 @@ fn referenced_collections_matches_references_of_for_every_collection() {
                 "speech":{"url":"https://h/v1/audio/speech","model":"m","sample_rate":16000},
                 "phrases":{
                     "say":{"approval":"{question}?","approval_again":"{question}?",
-                        "approved":"ok","denied":"no","no_answer":"hmm"},
+                        "approved":"ok","denied":"no","no_answer":"hmm","more":"Want the rest?"},
                     "yes":["yes"], "no":["no"]
                 }
             })],

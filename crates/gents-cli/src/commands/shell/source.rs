@@ -42,6 +42,7 @@ use tokio_util::task::TaskTracker;
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::work::{self, Work};
+use super::approvals::{self, Approvals};
 use super::voice::{self, Following, ShellAgent, Speaking, VoiceCall};
 use super::{forms, git, items, menus, nodes, packs, prefs, setup, sharing, usage};
 use crate::commands::accounts::account_rows;
@@ -837,6 +838,8 @@ struct Source {
     /// The Engineer DID when opened with `gents --yolo`.
     unrestricted_agent: Option<String>,
     speaking: Option<Speaking>,
+    /// What the followed turn's plugin approval queue reported last.
+    approvals: Option<Approvals>,
     /// Numbers each conversation started.
     voice_runs: u64,
     voice_calls: mpsc::UnboundedSender<VoiceCall>,
@@ -903,6 +906,7 @@ impl Source {
             skills: RapidHashMap::new(),
             unrestricted_agent: None,
             speaking: None,
+            approvals: None,
             voice_runs: 0,
             voice_calls: mpsc::unbounded_channel().0,
         }
@@ -2568,6 +2572,7 @@ impl Source {
             }
             let _ = watching.send(Watched::VoiceEnded(id));
         });
+        self.approvals = Some(approvals::follow(&self.home));
         self.speaking = Some(Speaking {
             id,
             tab,
@@ -2576,12 +2581,14 @@ impl Source {
             voice,
             turn: None,
         });
+        self.follow_approvals();
     }
 
     fn stop_voice(&mut self) {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
+        self.approvals = None;
         self.tell(Update::Voice(None));
         self.runtime.spawn(async move {
             if let Err(error) = speaking.voice.stop().await {
@@ -2598,6 +2605,7 @@ impl Source {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
+        self.approvals = None;
         self.tell(Update::Voice(None));
         let updates = self.updates.clone();
         self.runtime.spawn(async move {
@@ -2647,6 +2655,31 @@ impl Source {
                     self.interrupt(session, turn).await;
                 }
             }
+            VoiceCall::Decide {
+                approval,
+                allow,
+                reply,
+            } => {
+                let decided = approvals::decide(&self.home, approval, allow).await;
+                if let Err(error) = &decided {
+                    self.tell(Update::Notice(format!("voice approval: {error:#}")));
+                }
+                let _ = reply.send(decided.map_err(|error| gents_voice::VoiceError::Agent(format!("{error:#}"))));
+            }
+        }
+    }
+
+    /// Tells the followed turn what its plugin approval queue shows: a
+    /// waiting question is asked aloud, and one answered or expired is
+    /// settled.
+    fn follow_approvals(&mut self) {
+        let Some(approvals) = self.approvals.as_ref() else { return };
+        let waiting = approvals.asked();
+        let Some(speaking) = &mut self.speaking else { return };
+        let Some(following) = &mut speaking.turn else { return };
+        let event = voice::approval_changed(following, waiting.borrow().as_ref());
+        if let Some(event) = event {
+            let _ = following.events.try_send(event);
         }
     }
 

@@ -98,6 +98,11 @@ impl Default for VoiceTurn {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoicePhrases {
     pub say: VoiceSay,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null"
+    )]
+    pub read: VoiceRead,
     pub yes: Vec<String>,
     pub no: Vec<String>,
     #[serde(
@@ -122,6 +127,31 @@ pub struct VoiceSay {
     pub approved: String,
     pub denied: String,
     pub no_answer: String,
+    /// Asked when a reply's chunk was long and more of it is ready.
+    pub more: String,
+}
+
+/// What the client says for text that reads badly aloud; each is a phrase the
+/// sentence is rewritten into, so a `#123` is read as "pull request 123".
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct VoiceRead {
+    pub pull_request: String,
+    pub link: String,
+    pub commit: String,
+    pub version: String,
+}
+
+impl Default for VoiceRead {
+    fn default() -> Self {
+        Self {
+            pull_request: "pull request".into(),
+            link: "a link".into(),
+            commit: "commit".into(),
+            version: "version".into(),
+        }
+    }
 }
 
 /// A case-insensitive pattern the client rewrites in transcribed speech (a
@@ -238,11 +268,23 @@ impl VoiceProfile {
             ("approved", say.approved.as_str()),
             ("denied", say.denied.as_str()),
             ("no_answer", say.no_answer.as_str()),
+            ("more", say.more.as_str()),
         ] {
             if value.trim().is_empty() {
                 violations.push(format!(
                     "voice profile {id} phrases say {name} must not be empty"
                 ));
+            }
+        }
+        let read = &self.phrases.read;
+        for (name, value) in [
+            ("pull_request", read.pull_request.as_str()),
+            ("link", read.link.as_str()),
+            ("commit", read.commit.as_str()),
+            ("version", read.version.as_str()),
+        ] {
+            if value.trim().is_empty() {
+                violations.push(format!("voice profile {id} phrases read {name} must not be empty"));
             }
         }
         for (name, words) in [
@@ -316,7 +358,8 @@ mod tests {
                     "approval_again": "Still waiting: {question}. Yes or no?",
                     "approved": "Approved.",
                     "denied": "Denied.",
-                    "no_answer": "No answer, so I will not do it."
+                    "no_answer": "No answer, so I will not do it.",
+                    "more": "Want the rest?"
                 },
                 "yes": ["yes", "yeah"],
                 "no": ["no", "nope"],
@@ -342,7 +385,8 @@ mod tests {
             "phrases": {
                 "say": {
                     "approval": "{question}?", "approval_again": "{question}?",
-                    "approved": "ok", "denied": "no", "no_answer": "hmm"
+                    "approved": "ok", "denied": "no", "no_answer": "hmm",
+                    "more": "Want the rest?"
                 },
                 "yes": ["yes"], "no": ["no"]
             }
@@ -430,6 +474,16 @@ mod tests {
                 vec!["phrases", "say", "approved"],
                 json!(" "),
                 "phrases say approved must not be empty",
+            ),
+            (
+                vec!["phrases", "say", "more"],
+                json!(" "),
+                "phrases say more must not be empty",
+            ),
+            (
+                vec!["phrases", "read"],
+                json!({"pull_request": "pull request", "link": "", "commit": "commit", "version": "version"}),
+                "phrases read link must not be empty",
             ),
             (vec!["phrases", "yes"], json!([]), "phrases yes must name at least one word"),
             (

@@ -19,6 +19,12 @@ pub(super) enum VoiceCall {
     Interrupt {
         turn: String,
     },
+    /// Answers the plugin approval the followed turn waits on.
+    Decide {
+        approval: String,
+        allow: bool,
+        reply: oneshot::Sender<Result<(), VoiceError>>,
+    },
 }
 
 pub(super) struct ShellAgent {
@@ -40,8 +46,16 @@ impl Agent for ShellAgent {
             .map_err(|_| closed())
     }
 
-    async fn decide(&self, _approval: String, _allow: bool) -> Result<(), VoiceError> {
-        Ok(())
+    async fn decide(&self, approval: String, allow: bool) -> Result<(), VoiceError> {
+        let (reply, answer) = oneshot::channel();
+        self.calls
+            .send(VoiceCall::Decide {
+                approval,
+                allow,
+                reply,
+            })
+            .map_err(|_| closed())?;
+        answer.await.map_err(|_| closed())?
     }
 }
 
@@ -66,6 +80,8 @@ pub(super) struct Following {
     pub(super) events: mpsc::Sender<TurnEvent>,
     pub(super) before: RapidHashSet<String>,
     pub(super) sent: RapidHashMap<String, usize>,
+    /// The waiting plugin approval last passed on, by id.
+    pub(super) approval: Option<String>,
 }
 
 impl Following {
@@ -75,8 +91,26 @@ impl Following {
             events,
             before: shown.keys().cloned().collect(),
             sent: RapidHashMap::new(),
+            approval: None,
         }
     }
+}
+
+/// What a waiting plugin approval looked like when it was last passed on, so
+/// a change in the queue is told once.
+pub(super) fn approval_changed(following: &mut Following, waiting: Option<&super::approvals::ApprovalAsk>) -> Option<TurnEvent> {
+    let id = waiting.map(|waiting| waiting.id.clone());
+    if following.approval == id {
+        return None;
+    }
+    following.approval = id.clone();
+    Some(match waiting {
+        Some(waiting) => TurnEvent::Approval {
+            id: waiting.id.clone(),
+            question: waiting.question.clone(),
+        },
+        None => TurnEvent::Settled { id: id.clone().unwrap_or_default() },
+    })
 }
 
 /// Passes on what a reply line added since it was last passed on.
@@ -172,11 +206,13 @@ fn local(node: &str) -> VoiceProfile {
                 approved: "Okay.".into(),
                 denied: "Okay, I won't.".into(),
                 no_answer: "Sorry, I didn't get an answer to that.".into(),
+                more: "That was a lot. Want the rest?".into(),
             },
+            read: Default::default(),
             yes: words(&[
                 "yes", "yeah", "yep", "yup", "sure", "go ahead", "do it", "run it", "allow it", "allow",
                 "approve", "approved", "confirm", "confirmed", "that's right", "correct", "sounds good",
-                "fine",
+                "fine", "more", "continue", "keep going", "go on", "read it", "finish it",
             ]),
             no: words(&[
                 "no", "nope", "don't", "do not", "not", "wait", "stop", "cancel", "never", "hold on", "nah",
@@ -184,7 +220,7 @@ fn local(node: &str) -> VoiceProfile {
             ]),
             fillers: words(&[
                 "okay", "ok", "please", "and", "um", "uh", "oh", "go", "it", "now", "thanks", "thank you",
-                "that's",
+                "that's", "the", "rest", "on", "read", "keep", "continue", "finish", "more",
             ]),
             corrections: corrections
                 .iter()

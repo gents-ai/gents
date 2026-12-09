@@ -103,6 +103,12 @@ inductive Event where
   | misheard
   /-- The approval was answered elsewhere or expired. -/
   | settled
+  /-- The reply's chunk reached its bound and more of it is still coming. -/
+  | rest
+  /-- The user asked for the kept rest of the reply. -/
+  | resume
+  /-- The answer was not about the offer: it is a new user turn. -/
+  | newTurn
   deriving DecidableEq, Repr
 
 /-- What the engine does. -/
@@ -127,6 +133,8 @@ inductive Action where
   /-- The interjection was noise: play on what was paused, say what was held,
   ask the approval the turn waits on, or end a turn that finished meanwhile. -/
   | release
+  /-- Say the chunk was long and ask whether to hear the rest; the rest is kept. -/
+  | offer
   deriving DecidableEq, Repr
 
 structure Transition where
@@ -138,7 +146,10 @@ structure Transition where
 words of that speech hush the reply, stop the turn and are sent, and noise
 lets the reply play on.
 Speech over an approval question answers it and leaves the waiting turn
-running. An event a phase does not expect leaves it unchanged. -/
+running. A chunk that reaches its bound is offered and its rest kept, so a long
+reply never traps the user in it; the answer is read by `answered`, a yes
+resuming the kept sentences without a new turn and anything else sending a new
+one. An event a phase does not expect leaves it unchanged. -/
 def step : Phase → Event → Transition
   | .listening, .speech => ⟨.hearing, []⟩
   | .hearing, .words => ⟨.thinking, [.send]⟩
@@ -151,11 +162,15 @@ def step : Phase → Event → Transition
   | .speaking, .sentence => ⟨.speaking, [.say]⟩
   | .speaking, .done => ⟨.listening, []⟩
   | .speaking, .approval => ⟨.asking, [.ask]⟩
+  | .speaking, .rest => ⟨.asking, [.offer]⟩
   | .asking, .speech => ⟨.answering, [.hush]⟩
   | .asking, .settled => ⟨.thinking, [.hush]⟩
+  | .asking, .done => ⟨.thinking, []⟩
   | .answering, .words => ⟨.answering, [.answer]⟩
   | .answering, .noise => ⟨.asking, [.ask]⟩
   | .answering, .understood => ⟨.thinking, []⟩
+  | .answering, .resume => ⟨.speaking, [.say]⟩
+  | .answering, .newTurn => ⟨.thinking, [.send]⟩
   | .answering, .misheard => ⟨.asking, [.ask]⟩
   | .answering, .settled => ⟨.thinking, []⟩
   | .interjecting, .words => ⟨.thinking, [.hush, .interrupt, .send]⟩
@@ -183,15 +198,22 @@ theorem an_answer_never_stops_the_waiting_turn (phase : Phase) (event : Event)
     .interrupt ∉ (step phase event).actions := by
   rcases h with rfl | rfl <;> cases event <;> simp [step]
 
+/-- A turn is sent only for the user's own words: the words that ended their
+hearing, or an answer that was not about the rest offer. -/
 theorem only_the_users_words_are_sent (phase : Phase) (event : Event)
     (h : .send ∈ (step phase event).actions) :
-    (phase = .hearing ∨ phase = .interjecting) ∧ event = .words := by
+    ((phase = .hearing ∨ phase = .interjecting) ∧ event = .words)
+      ∨ (phase = .answering ∧ event = .newTurn) := by
   cases phase <;> cases event <;> simp_all [step]
 
 theorem nothing_is_said_while_the_user_speaks (event : Event) (phase : Phase)
-    (h : phase = .hearing ∨ phase = .answering ∨ phase = .interjecting) :
+    (h : phase = .hearing ∨ phase = .interjecting) :
     .say ∉ (step phase event).actions := by
-  rcases h with rfl | rfl | rfl <;> cases event <;> simp [step]
+  rcases h with rfl | rfl <;> cases event <;> simp [step]
+
+/-- The kept rest is said once the user asks for it, and never before. -/
+theorem the_kept_rest_is_said_only_when_asked :
+    step .answering .resume = ⟨.speaking, [.say]⟩ := rfl
 
 theorem echo_alone_never_takes_the_turn : userSpeaks .playing .brief = false := rfl
 
@@ -254,5 +276,40 @@ theorem silence_is_never_consent (yes no fillers : List (List String)) :
 phrases written as text. -/
 def understand (text : String) (yes no fillers : List String) : Answer :=
   answer (words text) (yes.map words) (no.map words) (fillers.map words)
+
+/-- What the conversation last asked the user, which its next words answer. -/
+inductive Ask where
+  /-- A tool approval: yes allows it once, no denies it. -/
+  | approval
+  /-- Whether to hear the rest of a chunk that reached its bound. -/
+  | rest
+  deriving DecidableEq, Repr
+
+/-- What an understood answer does. -/
+inductive Outcome where
+  /-- The verdict answers the tool approval; the reply carries on. -/
+  | answered
+  /-- The answer was neither yes nor no: ask the approval again. -/
+  | reask
+  /-- The user asked for the rest: say what was kept. -/
+  | rest
+  /-- Anything else is a new user turn; the kept rest is dropped. -/
+  | send
+  deriving DecidableEq, Repr
+
+/-- What an answer does, by what was asked. A yes to the rest offer says the
+kept sentences without a new agent turn; a no, or any other answer, is a new
+turn. -/
+def answered : Ask → Answer → Outcome
+  | .approval, .yes => .answered
+  | .approval, .no => .answered
+  | .approval, .other => .reask
+  | .rest, .yes => .rest
+  | .rest, .no => .send
+  | .rest, .other => .send
+
+/-- Whether a chunk long enough to offer the rest keeps more of the reply. -/
+def restPending (spoken : Nat) (bound : Nat) (more : Bool) : Bool :=
+  more && spoken >= bound
 
 end Voice

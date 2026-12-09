@@ -1,9 +1,11 @@
+use crate::spoken;
+
 /// Splits streamed reply text into sentences to speak, dropping markdown that
 /// reads badly aloud.
-#[derive(Default)]
 pub struct Sentences {
     pending: String,
     in_code: bool,
+    read: spoken::Phrases,
 }
 
 /// A sentence shorter than this waits for the next one, so speech does not
@@ -11,6 +13,14 @@ pub struct Sentences {
 const MIN_CHARS: usize = 24;
 
 impl Sentences {
+    pub fn new(read: spoken::Phrases) -> Self {
+        Self {
+            pending: String::new(),
+            in_code: false,
+            read,
+        }
+    }
+
     /// Adds a delta and returns every sentence it completed.
     pub fn push(&mut self, delta: &str) -> Vec<String> {
         self.pending.push_str(delta);
@@ -40,7 +50,7 @@ impl Sentences {
         if self.in_code {
             return None;
         }
-        speakable(sentence)
+        speakable(sentence, &self.read)
     }
 }
 
@@ -64,7 +74,7 @@ fn boundary(text: &str, min: usize) -> Option<usize> {
     None
 }
 
-fn speakable(text: &str) -> Option<String> {
+fn speakable(text: &str, read: &spoken::Phrases) -> Option<String> {
     let cleaned: String = text
         .lines()
         .map(|line| {
@@ -76,8 +86,8 @@ fn speakable(text: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join(" ")
         .replace(['*', '`', '_'], "");
-    let cleaned = cleaned.trim();
-    cleaned.chars().any(char::is_alphanumeric).then(|| cleaned.to_owned())
+    let cleaned = spoken::sentence(cleaned.trim(), read);
+    cleaned.chars().any(char::is_alphanumeric).then_some(cleaned)
 }
 
 #[cfg(test)]
@@ -86,7 +96,7 @@ mod tests {
 
     #[test]
     fn sentences_come_out_as_their_ends_arrive() {
-        let mut sentences = Sentences::default();
+        let mut sentences = Sentences::new(spoken::Phrases::default());
         assert!(sentences.push("WireGuard is a VPN protocol").is_empty());
         assert_eq!(
             sentences.push(" built into Linux. It is fast"),
@@ -97,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_short_opening_joins_the_next_sentence() {
-        let mut sentences = Sentences::default();
+        let mut sentences = Sentences::new(spoken::Phrases::default());
         assert_eq!(
             sentences.push("Sure. I can check the logs for you. "),
             ["Sure. I can check the logs for you."]
@@ -106,11 +116,23 @@ mod tests {
 
     #[test]
     fn markdown_is_read_as_plain_words() {
-        let mut sentences = Sentences::default();
+        let mut sentences = Sentences::new(spoken::Phrases::default());
         assert_eq!(
             sentences.push("## **Status**\n- `main` is green\n```rust\nfn main() {}\n```\nDone here.\n"),
             ["Status", "main is green", "Done here."]
         );
         assert_eq!(sentences.finish(), None);
+    }
+
+    #[test]
+    fn a_sentence_reads_as_words_with_a_link_and_a_pull_request() {
+        let mut sentences = Sentences::new(spoken::Phrases::default());
+        assert_eq!(
+            sentences.push("See [the fix](https://example.com/pr) in #123. Ship v1.2.3 today.\n"),
+            [
+                "See the fix in pull request 123.",
+                "Ship version 1.2.3 today."
+            ]
+        );
     }
 }

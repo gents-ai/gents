@@ -125,7 +125,7 @@ async fn configuration_views_match_model_on_served_node() -> anyhow::Result<()> 
                 "speech":{"url":"https://h/v1/audio/speech","model":"m","sample_rate":16000},
                 "phrases":{
                     "say":{"approval":"{question}?","approval_again":"{question}?",
-                        "approved":"ok","denied":"no","no_answer":"hmm"},
+                        "approved":"ok","denied":"no","no_answer":"hmm","more":"Want the rest?"},
                     "yes":["yes"], "no":["no"]
                 }
             }),

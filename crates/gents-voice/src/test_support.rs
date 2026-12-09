@@ -6,13 +6,17 @@ use crate::{Agent, Turn, TurnEvent, VoiceError};
 
 /// An agent that records what it is sent and answers each turn at once:
 /// with `reply`, a turn that stays open; `working`, one that stays open and
-/// silent; else an empty finished one. It records the turns it is told to stop.
+/// silent; else an empty finished one. It records the turns it is told to stop
+/// and the approvals it is asked to decide.
 #[derive(Clone, Default)]
 pub(crate) struct Recorder {
     pub(crate) sent: Arc<Mutex<Vec<String>>>,
     reply: Option<&'static str>,
     working: bool,
+    /// Said before the turn asks the approval, then waits on it.
+    asking: Option<(&'static str, &'static str)>,
     pub(crate) interrupted: Arc<Mutex<Vec<String>>>,
+    pub(crate) decided: Arc<Mutex<Vec<(String, bool)>>>,
     open: Arc<Mutex<Vec<mpsc::Sender<TurnEvent>>>>,
 }
 
@@ -30,19 +34,36 @@ impl Recorder {
             ..Self::default()
         }
     }
+
+    /// A turn that says `reply`, then waits on the approval `id` and stays
+    /// open, as a turn whose tool needs consent does.
+    pub(crate) fn asking(reply: &'static str, id: &'static str) -> Self {
+        Self {
+            asking: Some((reply, id)),
+            ..Self::default()
+        }
+    }
 }
 
 impl Agent for Recorder {
     async fn send(&self, text: String) -> Result<Turn, VoiceError> {
         self.sent.lock().unwrap().push(text);
         let (events, received) = mpsc::channel(4);
-        match self.reply {
-            Some(reply) => {
+        match (self.reply, self.asking) {
+            (Some(reply), _) => {
                 events.send(TurnEvent::Text(reply.into())).await.unwrap();
                 self.open.lock().unwrap().push(events);
             }
-            None if self.working => self.open.lock().unwrap().push(events),
-            None => events.send(TurnEvent::Done).await.unwrap(),
+            (None, Some((reply, id))) => {
+                events.send(TurnEvent::Text(reply.into())).await.unwrap();
+                events
+                    .send(TurnEvent::Approval { id: id.into(), question: "Write notes.txt?".into() })
+                    .await
+                    .unwrap();
+                self.open.lock().unwrap().push(events);
+            }
+            (None, None) if self.working => self.open.lock().unwrap().push(events),
+            (None, None) => events.send(TurnEvent::Done).await.unwrap(),
         }
         Ok(Turn { id: "turn".into(), events: received })
     }
@@ -52,7 +73,8 @@ impl Agent for Recorder {
         Ok(())
     }
 
-    async fn decide(&self, _approval: String, _allow: bool) -> Result<(), VoiceError> {
+    async fn decide(&self, approval: String, allow: bool) -> Result<(), VoiceError> {
+        self.decided.lock().unwrap().push((approval, allow));
         Ok(())
     }
 }

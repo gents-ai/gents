@@ -3,4 +3,8 @@
 /**
  * The sentences the client speaks; `approval` contains `{question}`.
  */
-export type VoiceSay = { approval: string, approval_again: string, approved: string, denied: string, no_answer: string, };
+export type VoiceSay = { approval: string, approval_again: string, approved: string, denied: string, no_answer: string, 
+/**
+ * Asked when a reply's chunk was long and more of it is ready.
+ */
+more: string, };

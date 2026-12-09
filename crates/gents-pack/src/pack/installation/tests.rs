@@ -521,7 +521,7 @@ async fn a_pack_installs_and_removes_the_voice_profile_it_ships() {
         "speech": {"url": "http://127.0.0.1:8081/v1/audio/speech", "model": "tts-1", "sample_rate": 24000},
         "phrases": {
             "say": {"approval": "{question}?", "approval_again": "{question}?", "approved": "Approved.",
-                "denied": "Denied.", "no_answer": "No answer."},
+                "denied": "Denied.", "no_answer": "No answer.", "more": "Want the rest?"},
             "yes": ["yes"], "no": ["no"]
         },
         "tags": ["gents:pack:acme/demo"]

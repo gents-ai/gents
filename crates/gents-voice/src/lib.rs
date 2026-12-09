@@ -9,6 +9,7 @@ mod listen;
 mod media;
 mod sentences;
 mod speaker;
+mod spoken;
 mod speech;
 #[cfg(test)]
 mod test_support;

@@ -102,7 +102,9 @@ fn profile(base: &str) -> VoiceProfile {
                 approved: "Okay.".into(),
                 denied: "Okay, I won't.".into(),
                 no_answer: "No answer.".into(),
+                more: "Want the rest?".into(),
             },
+            read: Default::default(),
             yes: vec!["yes".into()],
             no: vec!["no".into()],
             fillers: Vec::new(),
@@ -431,4 +433,56 @@ async fn a_blip_never_shows_words() {
     reaches(&mut phase, Phase::Hearing).await;
     reaches(&mut phase, Phase::Listening).await;
     assert!(seen.lock().unwrap().is_empty(), "{:?}", seen.lock().unwrap());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_spoken_yes_answers_the_turns_approval() {
+    let (base, _) = speech_service_over("Yes.", QUESTION_BYTES).await;
+    let agent = Recorder::asking("I need to change a file. ", "approval-1");
+    let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard).await.unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Asking).await;
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(*agent.decided.lock().unwrap(), [("approval-1".to_string(), true)]);
+    assert_eq!(*phase.borrow(), Phase::Thinking, "the waiting turn runs on");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_spoken_no_denies_the_turns_approval() {
+    let (base, _) = speech_service_over("No.", QUESTION_BYTES).await;
+    let agent = Recorder::asking("I need to change a file. ", "approval-2");
+    let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard).await.unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Asking).await;
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(*agent.decided.lock().unwrap(), [("approval-2".to_string(), false)]);
+}
+
+/// A reply past the chunk bound: two full sentences, then one more.
+fn long_reply() -> &'static str {
+    "The build took a long time because the linker ran twice over every object file in the whole workspace, and neither the first nor the second pass cached anything. \
+     The second pass found nothing left to do, so it only wasted the time it took to walk the tree again. \
+     I turned treating warnings as errors back on afterwards, which the build now respects. \
+     Nothing else changed in the source.\n"
+}
+
+/// The question before the reply, and a yes to its rest offer.
+fn question_then_yes(length: usize) -> &'static str {
+    if length > 40_000 { "What happened?" } else { "Yes." }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_reply_offers_its_rest_and_a_yes_says_the_kept_sentences() {
+    let (base, _) = speech_service_reading(Arc::new(question_then_yes)).await;
+    let agent = Recorder::replying(long_reply());
+    let (media, heard, mut host) = media_host(question_then(&vowel(16_000)));
+    let voice = converse(agent.clone(), profile(&base), Vec::new(), media, heard).await.unwrap();
+    let mut phase = voice.phase();
+    reaches(&mut phase, Phase::Asking).await;
+    two_seconds_after_the_interjection(&mut host).await;
+    assert_eq!(agent.sent.lock().unwrap().len(), 1, "the user's yes is no new turn");
+    assert_eq!(*phase.borrow(), Phase::Speaking, "the kept rest plays");
+    assert!(agent.sent.lock().unwrap()[0].starts_with("What happened?"));
 }
