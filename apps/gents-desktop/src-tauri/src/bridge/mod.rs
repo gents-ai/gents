@@ -5,6 +5,8 @@ mod browser;
 #[cfg(desktop)]
 mod links;
 #[cfg(target_os = "macos")]
+mod menu_bar;
+#[cfg(target_os = "macos")]
 mod notifications;
 #[cfg(desktop)]
 mod plugin_window;
@@ -126,6 +128,10 @@ pub fn run() {
                 .join("product-telemetry-consent");
             app.manage(product_telemetry::ProductTelemetry::new(telemetry_path));
             #[cfg(target_os = "macos")]
+            app.manage(menu_bar::MenuBarSetting::new(
+                app.path().app_config_dir()?.join("show-in-menu-bar"),
+            ));
+            #[cfg(target_os = "macos")]
             notifications::setup(app);
             for config in &initial_windows {
                 gents_desktop_bridge::navigation::restrict_window(
@@ -162,6 +168,8 @@ pub fn run() {
         notifications::desktop_request_notifications,
         notifications::desktop_post_notification,
         tray::desktop_set_menu_bar_status,
+        menu_bar::desktop_menu_bar_shown,
+        menu_bar::desktop_set_menu_bar_shown,
         browser::browser_open,
         browser::browser_select,
         browser::browser_place,
