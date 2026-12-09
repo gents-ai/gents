@@ -981,13 +981,15 @@ mod tests {
         assert_eq!(app.picker_matches("").len(), 1);
         assert!(find(&screen(&app), "runtime ready").is_some());
         press(&mut app, "enter");
+        let sends = drain(&rx);
         assert_eq!(
-            drain(&rx),
+            sends,
             [Intent::Send {
                 tab: 0,
                 session: None,
                 agent: "did:engineer".to_string(),
                 text: "hello".to_string(),
+                request: crate::testing::request_of(&sends),
             }]
         );
         app.tabs[0].following = false;

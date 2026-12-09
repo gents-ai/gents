@@ -354,7 +354,11 @@ pub(super) fn transcript(
                 delivered.push(call);
             }
             MessageRole::User if shown.has_visible_body() => {
-                lines.push(shown_line(body, Tone::You, id));
+                let held = request.and_then(|request| requests.get(request));
+                lines.push(ChatLine {
+                    request: held.map(|held| held.request_id.clone()),
+                    ..shown_line(body, Tone::You, id)
+                });
             }
             MessageRole::Assistant => {
                 if let Some(reasoning) = reasoning.filter(|text| !text.trim().is_empty()) {
@@ -511,6 +515,7 @@ fn tool_lines(
             item: Some(format!("{id}/{n}")),
             change: None,
             under: None,
+            request: None,
         };
         return match changed {
             Some(changes) => changes
@@ -702,6 +707,7 @@ fn shown_line(text: String, tone: Tone, item: String) -> ChatLine {
         item: Some(item),
         change: None,
         under: None,
+        request: None,
     }
 }
 

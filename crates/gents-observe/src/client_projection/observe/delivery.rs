@@ -5,7 +5,9 @@ use anyhow::{Context, Result};
 use gents_protocol::session::SessionScope;
 
 use super::{ObservedStore, ObserverMetrics};
-use crate::client_projection::query::{is_transcript_content_collection, CollectionRoot};
+use crate::client_projection::query::{
+    is_transcript_content_collection, CollectionRoot, PartialRead,
+};
 
 /// `ObserverResync.Change`: what a delivered change is, by its collection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -56,26 +58,25 @@ enum ScopedTarget {
 }
 
 impl ScopedTarget {
-    fn session_scopes(&self, node_did: &str) -> BTreeSet<SessionScope> {
+    /// The partial read of the scopes or documents the change names.
+    fn read(self) -> PartialRead {
         match self {
-            Self::SessionScopes(scopes) => scopes.clone(),
-            Self::RequestDocs(docs) => docs.values().cloned().collect(),
-            Self::GoalDocs(docs) => docs
-                .values()
-                .map(|session_id| SessionScope {
-                    node_did: node_did.to_owned(),
-                    session_id: session_id.clone(),
-                    requester_did: None,
-                })
-                .collect(),
-            Self::GoalSessions(sessions) => sessions
-                .iter()
-                .map(|session_id| SessionScope {
-                    node_did: node_did.to_owned(),
-                    session_id: session_id.clone(),
-                    requester_did: None,
-                })
-                .collect(),
+            Self::SessionScopes(scopes) => PartialRead {
+                scopes,
+                ..Default::default()
+            },
+            Self::RequestDocs(request_docs) => PartialRead {
+                request_docs,
+                ..Default::default()
+            },
+            Self::GoalDocs(goal_docs) => PartialRead {
+                goal_docs,
+                ..Default::default()
+            },
+            Self::GoalSessions(goal_sessions) => PartialRead {
+                goal_sessions,
+                ..Default::default()
+            },
         }
     }
 }
@@ -209,6 +210,66 @@ pub(super) fn route(change: Change) -> Delivery {
     }
 }
 
+/// What to read again for a delivered change (`ObserverResync.deliver`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reread {
+    Transcript,
+    Provenance,
+    /// The collections, session scopes or documents the change names.
+    Partial(PartialRead),
+    Node,
+}
+
+/// What one subscription envelope from `node_did`'s runtime asks to read
+/// again, as `deliver` routes it.
+pub fn reread(node_did: &str, collection: &str, envelope: &serde_json::Value) -> Result<Reread> {
+    let rows = changed_rows(collection, envelope)?;
+    routed(node_did, collection, rows).map(|(_, reread)| reread)
+}
+
+fn routed(
+    node_did: &str,
+    collection: &str,
+    rows: &[serde_json::Value],
+) -> Result<(Change, Reread)> {
+    let root = CollectionRoot::of(collection);
+    let target = scoped_target(node_did, collection, rows);
+    let change = Change::of(collection, root, target.as_ref());
+    let read = match (route(change), target) {
+        (Delivery::InvalidateTranscript, _) => return Ok((change, Reread::Transcript)),
+        (Delivery::InvalidateProvenance, _) => return Ok((change, Reread::Provenance)),
+        (Delivery::Resync, _) => return Ok((change, Reread::Node)),
+        (Delivery::ReloadCollection, _) => PartialRead {
+            roots: root.into_iter().collect(),
+            ..Default::default()
+        },
+        (Delivery::ReloadSessionScope | Delivery::ReloadRequestDocs, Some(target)) => target.read(),
+        (Delivery::ReloadSessionScope | Delivery::ReloadRequestDocs, None) => {
+            anyhow::bail!("a scoped change names its target")
+        }
+    };
+    Ok((change, Reread::Partial(read)))
+}
+
+fn changed_rows<'a>(
+    collection: &str,
+    envelope: &'a serde_json::Value,
+) -> Result<&'a [serde_json::Value]> {
+    if envelope
+        .get("errors")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|errors| !errors.is_empty())
+    {
+        anyhow::bail!("runtime GraphQL subscription returned errors");
+    }
+    envelope
+        .get("data")
+        .and_then(|data| data.get(collection))
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .context("runtime subscription omitted selected root")
+}
+
 /// Applies one subscription envelope from the runtime of `store`'s node. A
 /// document change is a request event of that node's store
 /// (`ClientDataPublication.requestEvent`): it rejects the store's patches read
@@ -221,26 +282,13 @@ pub(super) fn deliver(
     collection: &str,
     envelope: &serde_json::Value,
 ) -> Result<()> {
-    if envelope
-        .get("errors")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|errors| !errors.is_empty())
-    {
-        anyhow::bail!("runtime GraphQL subscription returned errors");
-    }
-    let rows = envelope
-        .get("data")
-        .and_then(|data| data.get(collection))
-        .and_then(serde_json::Value::as_array)
-        .context("runtime subscription omitted selected root")?;
+    let rows = changed_rows(collection, envelope)?;
     metrics
         .events_received
         .fetch_add(rows.len() as u64, Ordering::Relaxed);
-    let root = CollectionRoot::of(collection);
-    let target = scoped_target(store.node_did(), collection, rows);
-    let change = Change::of(collection, root, target.as_ref());
-    match route(change) {
-        Delivery::InvalidateTranscript => {
+    let (change, reread) = routed(store.node_did(), collection, rows)?;
+    match reread {
+        Reread::Transcript => {
             store.invalidate_projection(false);
             if change == Change::Transcript {
                 metrics
@@ -248,38 +296,23 @@ pub(super) fn deliver(
                     .fetch_add(1, Ordering::Relaxed);
             }
         }
-        Delivery::InvalidateProvenance => {
+        Reread::Provenance => {
             store.invalidate_projection(true);
             metrics
                 .transcript_invalidations
                 .fetch_add(1, Ordering::Relaxed);
         }
-        Delivery::ReloadCollection => {
-            let root = root.context("a collection change names its snapshot root")?;
-            store.observe_collection_event(root);
-            store.request_collection_reload(root);
-        }
-        Delivery::ReloadSessionScope => {
-            let Some(ScopedTarget::SessionScopes(scopes)) = target else {
-                anyhow::bail!("a session scope change names its session scope");
-            };
-            store.observe_scope_event(&scopes);
-            store.request_session_reload(scopes);
-        }
-        Delivery::ReloadRequestDocs => {
-            let target = target.context("a doc patch change names its target documents")?;
-            let scopes = target.session_scopes(store.node_did());
-            store.observe_scope_event(&scopes);
-            match target {
-                ScopedTarget::RequestDocs(docs) => store.request_request_doc_reload(docs),
-                ScopedTarget::GoalDocs(docs) => store.request_goal_doc_reload(docs),
-                ScopedTarget::GoalSessions(sessions) => store.request_goal_session_reload(sessions),
-                ScopedTarget::SessionScopes(_) => {
-                    anyhow::bail!("unexpected session scope target in request doc reload")
-                }
+        Reread::Partial(read) => {
+            for root in &read.roots {
+                store.observe_collection_event(*root);
             }
+            let sessions = read.named_session_ids();
+            if !sessions.is_empty() {
+                store.observe_scope_event(&sessions);
+            }
+            store.request_partial_read(read);
         }
-        Delivery::Resync => {
+        Reread::Node => {
             store.observe_request_event();
             store.request_resync();
         }

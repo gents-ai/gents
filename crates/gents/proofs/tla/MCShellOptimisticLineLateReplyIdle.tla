@@ -1,0 +1,4 @@
+---- MODULE MCShellOptimisticLineLateReplyIdle ----
+EXTENDS ShellOptimisticLine
+
+====

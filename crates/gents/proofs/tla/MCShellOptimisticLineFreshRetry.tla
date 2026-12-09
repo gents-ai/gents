@@ -1,0 +1,4 @@
+---- MODULE MCShellOptimisticLineFreshRetry ----
+EXTENDS ShellOptimisticLine
+
+====

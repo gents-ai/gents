@@ -1,0 +1,4 @@
+---- MODULE MCObserverCollectionReloadShellIgnoreFence ----
+EXTENDS ObserverCollectionReload
+
+====

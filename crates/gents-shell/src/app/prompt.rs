@@ -289,6 +289,7 @@ impl App {
     /// The time the next draw shows.
     pub fn tick(&mut self, now: Instant) {
         self.now = Some(now);
+        self.send_deadlines(now);
     }
 
     /// Whether the screen changes with time alone: a turn the active tab follows counts up
@@ -504,6 +505,11 @@ mod tests {
         Some(("working…".to_string(), Tone::Label))
     }
 
+    /// The last row of the tab's own lines: nothing shows after them.
+    fn lines_end(app: &App) -> Option<(String, Tone)> {
+        app.tabs[0].wrapped_rows(80).last().cloned()
+    }
+
     fn sent_hello() -> (App, Receiver<Intent>) {
         let (mut app, intended) = connected(Vim, 132, 36);
         app.agents = crate::sample::agents();
@@ -521,10 +527,24 @@ mod tests {
         assert_eq!(reads(3_720), "1h 2m");
     }
 
+    /// `sent_hello`, its session started and its turn running.
+    fn running_hello() -> App {
+        let (mut app, intended) = sent_hello();
+        let turn = crate::testing::request_of(&crate::testing::sent(&intended));
+        let tab = app.tabs[0].id;
+        let session = "s1".to_string();
+        app.apply(Update::Started {
+            tab,
+            session: session.clone(),
+        });
+        app.apply(Update::Turn { session, turn });
+        app
+    }
+
     #[test]
     fn the_working_row_counts_up_from_the_send() {
         use std::time::Duration;
-        let (mut app, _intended) = sent_hello();
+        let mut app = running_hello();
         let since = app.tabs[0].since.expect("the send started the clock");
         app.tick(since + Duration::from_secs(83));
         let counted = Some(("working… 1m 23s".to_string(), Tone::Label));
@@ -533,8 +553,25 @@ mod tests {
     }
 
     #[test]
-    fn a_sent_turn_shows_working_until_it_ends() {
+    fn the_deadline_stops_the_working_row_of_a_send_with_no_reply() {
         let (mut app, _intended) = sent_hello();
+        app.tick(std::time::Instant::now() + crate::app::sent::SEND_DEADLINE);
+        assert_eq!(last_row(&app), lines_end(&app));
+        assert!(!app.ticking());
+    }
+
+    #[test]
+    fn the_deadline_keeps_a_running_turn_working() {
+        let mut app = running_hello();
+        app.compose(0, "more".to_string());
+        app.tick(std::time::Instant::now() + crate::app::sent::SEND_DEADLINE);
+        assert!(app.ticking(), "the first turn still runs");
+    }
+
+    #[test]
+    fn a_sent_turn_shows_working_until_it_ends() {
+        let (mut app, intended) = sent_hello();
+        let turn = crate::testing::request_of(&crate::testing::sent(&intended));
         assert_eq!(
             last_row(&app),
             working(),
@@ -548,26 +585,28 @@ mod tests {
         });
         app.apply(Update::Turn {
             session: "s1".to_string(),
-            turn: "t1".to_string(),
+            turn: turn.clone(),
         });
         assert_eq!(last_row(&app), working());
 
         app.apply(Update::TurnEnded {
             session: "s1".to_string(),
-            turn: "t1".to_string(),
+            turn,
         });
-        assert_eq!(last_row(&app), None);
+        assert_eq!(last_row(&app), lines_end(&app));
     }
 
     #[test]
     fn a_refused_send_stops_working() {
-        let (mut app, _intended) = sent_hello();
+        let (mut app, intended) = sent_hello();
+        let request = crate::testing::request_of(&crate::testing::sent(&intended));
         let tab = app.tabs[0].id;
         app.apply(Update::StartFailed {
             tab,
             message: "turn/start: the session is busy".to_string(),
+            request: Some(request),
         });
-        assert_eq!(last_row(&app), None);
+        assert_eq!(last_row(&app), lines_end(&app));
     }
 
     #[test]
@@ -757,12 +796,13 @@ mod tests {
     }
 
     /// The turn `text` starts on the tab's own session.
-    fn sent_to_the_tab(app: &App, text: &str) -> Intent {
+    fn sent_to_the_tab(app: &App, text: &str, sends: &[Intent]) -> Intent {
         Intent::Send {
             tab: app.tabs[0].id,
             session: Some("s1".to_string()),
             agent: "Engineer".to_string(),
             text: text.to_string(),
+            request: crate::testing::request_of(sends),
         }
     }
 
@@ -776,7 +816,8 @@ mod tests {
         assert!(find(&screen(&app), "Message Engineer").is_some());
         type_text(&mut app, "hi");
         press(&mut app, "enter");
-        assert_eq!(sent(&intended), [sent_to_the_tab(&app, "hi")]);
+        let sends = sent(&intended);
+        assert_eq!(sends, [sent_to_the_tab(&app, "hi", &sends)]);
     }
 
     /// Hidden, the subagent's prompt is answered by nothing; shown again, it is back.
@@ -802,7 +843,8 @@ mod tests {
             press(&mut app, if set == Vim { "i" } else { "" });
             type_text(&mut app, "hi");
             press(&mut app, "enter");
-            assert_eq!(sent(&intended), [sent_to_the_tab(&app, "hi")], "{hide}");
+            let sends = sent(&intended);
+            assert_eq!(sends, [sent_to_the_tab(&app, "hi", &sends)], "{hide}");
 
             press(&mut app, show);
             let pane = right_pane(&app);
@@ -888,8 +930,9 @@ mod tests {
             press(&mut app, if set == Vim { "i" } else { "" });
             type_text(&mut app, "use option b");
             press(&mut app, "enter");
-            let send = sent_to_the_tab(&app, "use option b");
-            assert_eq!(sent(&intended), [send], "{set:?}");
+            let sends = sent(&intended);
+            let send = sent_to_the_tab(&app, "use option b", &sends);
+            assert_eq!(sends, [send], "{set:?}");
 
             let (mut app, intended) =
                 beside_in(set, (70, 24), vec![prompt("p0", Answer::Ack, true)]);

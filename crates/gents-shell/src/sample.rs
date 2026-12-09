@@ -288,6 +288,7 @@ pub fn changes() -> Vec<ChatLine> {
             diff.to_string(),
         )),
         under: None,
+        request: None,
     };
     vec![
         edit(
@@ -487,6 +488,7 @@ fn chat_lines(chat: Chat) -> Vec<ChatLine> {
             item: None,
             change: None,
             under: None,
+            request: None,
         })
         .collect()
 }
@@ -535,6 +537,10 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             objective: text,
             ..
         } => {
+            let request = match intent {
+                Intent::Send { request, .. } => Some(request.clone()),
+                _ => None,
+            };
             let mut updates = Vec::new();
             let session = match session {
                 Some(session) => session.clone(),
@@ -547,13 +553,18 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                     session
                 }
             };
-            for (text, tone) in [(text.as_str(), Tone::You), (SAMPLE_REPLY, Tone::Reply)] {
+            let lines = [
+                (text.as_str(), Tone::You, request),
+                (SAMPLE_REPLY, Tone::Reply, None),
+            ];
+            for (text, tone, request) in lines {
                 let line = ChatLine {
                     text: text.to_string(),
                     tone,
                     item: None,
                     change: None,
                     under: None,
+                    request,
                 };
                 updates.push(Update::Item {
                     session: session.clone(),
@@ -588,6 +599,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                         item: None,
                         change: None,
                         under: None,
+                        request: None,
                     },
                 },
             ]
@@ -670,6 +682,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             tone: Tone::Warn,
         }],
         Intent::ReadSkills { .. }
+        | Intent::Watch { .. }
         | Intent::Interrupt { .. }
         | Intent::Refresh
         | Intent::CancelSignIn
