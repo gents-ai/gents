@@ -378,8 +378,9 @@ enum Watched {
     Asked(Box<Asked>),
     /// The sent replies' requests as read again.
     Replied(Vec<AgentRequestRow>),
-    /// A reread, and the requests the shell sent that it read again with the store.
-    Chatted(Box<ChatRead>, Result<Vec<AgentRequestRow>, String>),
+    Chatted(Box<ChatRead>),
+    /// The requests the shell sent whose end was not read yet, as read again.
+    Unended(Result<Vec<AgentRequestRow>, String>),
     Tree(Result<Vec<Change>, String>),
     /// A sign-in's answer, with the token `CancelSignIn` cancels for it.
     SignedIn(CancellationToken, Result<SavedAccount, String>),
@@ -1097,7 +1098,7 @@ impl Source {
             Intent::Open { session, .. } => self.open(session).await,
             Intent::Watch { requests } => {
                 self.unended.extend(requests);
-                self.reread_chat(stale("AgentRequest"));
+                self.read_ended();
             }
             Intent::Send {
                 tab,
@@ -1880,7 +1881,9 @@ impl Source {
             Watched::Read(read) => self.landed(*read),
             Watched::Asked(asked) => self.asked(*asked),
             Watched::Replied(read) => self.replied(read),
-            Watched::Chatted(read, unended) => self.chatted(*read, unended),
+            Watched::Chatted(read) => self.chatted(*read),
+            Watched::Unended(Ok(rows)) => self.tell_ended(rows),
+            Watched::Unended(Err(error)) => self.tell(Update::Notice(error)),
             Watched::Tree(tree) => {
                 self.reading_tree = false;
                 self.tell(Update::WorkingTree(tree));
@@ -2065,6 +2068,9 @@ impl Source {
             return;
         }
         self.chatting = true;
+        if stale.sessions {
+            self.read_ended();
+        }
         let subscribe = CHAT
             .into_iter()
             .filter(|collection| !self.chat_live.contains(collection));
@@ -2078,18 +2084,29 @@ impl Source {
         let asking = asking.collect();
         let (node, observed) = (self.principal.clone(), self.store.clone());
         let (edits, done) = (self.edits.clone(), self.watching.clone());
-        let unended: Vec<String> = self.unended.iter().cloned().collect();
         self.spawn(async move {
-            let unended = match stale.sessions && !unended.is_empty() {
-                true => unended_requests(&work.access(), &node, unended).await,
-                false => Ok(Vec::new()),
-            };
             let read = read_chat(work, node, stale, subscribe, observed, asking, edits).await;
-            let _ = done.send(Watched::Chatted(Box::new(read), unended));
+            let _ = done.send(Watched::Chatted(Box::new(read)));
         });
     }
 
-    fn chatted(&mut self, read: ChatRead, unended: Result<Vec<AgentRequestRow>, String>) {
+    /// Reads the requests the shell sent whose end it has not read, beside any other read.
+    fn read_ended(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.unended.is_empty() {
+            return;
+        }
+        let requests = self.unended.iter().cloned().collect();
+        let (node, done) = (self.principal.clone(), self.watching.clone());
+        self.spawn(async move {
+            let read = unended_requests(&work.access(), &node, requests).await;
+            let _ = done.send(Watched::Unended(read));
+        });
+    }
+
+    fn chatted(&mut self, read: ChatRead) {
         self.chatting = false;
         let mut failed = None;
         for (collection, changes) in read.changes {
@@ -2109,10 +2126,6 @@ impl Source {
             }
             Some(Err(error)) => self.tell(Update::Notice(error)),
             None => {}
-        }
-        match unended {
-            Ok(rows) => self.tell_ended(rows),
-            Err(error) => self.tell(Update::Notice(error)),
         }
         for session in read.sessions {
             self.chatted_session(session);
@@ -2190,18 +2203,17 @@ impl Source {
             if !row.lifecycle_state.is_some_and(terminal) {
                 continue;
             }
-            let Some(session) = row.session_id.clone() else {
+            self.unended.remove(&row.request_id);
+            let (Some(session), Some(ending)) = (row.session_id.clone(), ended_unclaimed(&row))
+            else {
                 continue;
             };
-            self.unended.remove(&row.request_id);
-            if let Some(ending) = ended_unclaimed(&row) {
-                let request = row.request_id;
-                self.tell(Update::Ended {
-                    session,
-                    request,
-                    ending,
-                });
-            }
+            let request = row.request_id;
+            self.tell(Update::Ended {
+                session,
+                request,
+                ending,
+            });
         }
     }
 
@@ -2561,16 +2573,22 @@ impl Source {
                 chat.turn = Some(submitted.request_id.clone());
                 let turn = submitted.request_id;
                 self.tell(Update::Turn { session, turn });
-                // A resend makes no change when the runtime already holds its request.
+                // A resend makes no change when the runtime already holds its request, so only a
+                // reread tells whether its turn and request already ended.
                 if resent {
                     self.reread_chat(stale("AgentRequest"));
                 }
             }
-            Err(error) => self.tell(Update::StartFailed {
-                tab,
-                message: format!("{error:#}"),
-                request,
-            }),
+            Err(error) => {
+                if let Some(request) = &request {
+                    self.unended.remove(request);
+                }
+                self.tell(Update::StartFailed {
+                    tab,
+                    message: format!("{error:#}"),
+                    request,
+                });
+            }
         }
     }
 
