@@ -1944,8 +1944,8 @@ impl App {
 
     fn step(&mut self, forward: bool) {
         match self.focus {
-            Pane::Agent => self.scroll_agent(!forward, By::Row),
-            Pane::Panel => self.step_choice(forward),
+            Pane::Panel if self.ctx() == KeyCtx::Panel => self.step_choice(forward),
+            Pane::Agent | Pane::Panel => self.scroll_agent(!forward, By::Row),
             Pane::Sessions => self.step_session(forward),
             Pane::Sidebar => self.step_sidebar(forward),
         }

@@ -3842,9 +3842,9 @@ fn the_status_row_names_a_panels_keys() {
         ..choose(false)
     };
     prompted(&mut app, worded);
-    let stepped = "ctrl-n/ctrl-p select   enter pick   ctrl-g close";
+    let worded_keys = "1-3 choose   ctrl-g close";
     assert!(
-        status_row(&app).starts_with(stepped),
+        status_row(&app).starts_with(worded_keys),
         "{}",
         status_row(&app)
     );

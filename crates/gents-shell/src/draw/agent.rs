@@ -52,11 +52,12 @@ pub fn draw(app: &App, area: Rect, focused: bool, sessions_docked: bool, buf: &m
         }
     }
     running_rows(app, tab, area, buf);
+    let typing = app.focus == Pane::Panel && app.ctx() == KeyCtx::Input;
     if let Some((shown, rect)) = app.panel_area(area) {
-        let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine;
+        let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine && !typing;
         panel::draw(buf, rect, &shown, focused);
     }
-    message_box(app, message, focused, buf);
+    message_box(app, message, focused || typing, buf);
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
     }

@@ -198,23 +198,10 @@ mod tests {
         }
     }
 
-    /// Digits tick in vim, and in every key set where the answer takes no words.
     #[test]
     fn digits_tick_and_enter_sends_the_ticks() {
         for set in [Vim, Regular, Emacs] {
-            let only_options = MailboxEntry {
-                prompt: Prompt {
-                    answer: Answer::Choose {
-                        options: CHANNELS.map(String::from).to_vec(),
-                        multi_select: true,
-                        free_text: set == Vim,
-                        skip: false,
-                    },
-                    ..several().prompt
-                },
-                ..several()
-            };
-            let (mut app, intended) = shown(set, vec![only_options]);
+            let (mut app, intended) = shown(set, vec![several()]);
             press(&mut app, "1 3");
             let s = screen(&app);
             assert!(
@@ -229,6 +216,17 @@ mod tests {
                 "{set:?}: a sent answer clears the ticks"
             );
         }
+    }
+
+    #[test]
+    fn a_letter_starts_the_answer_and_then_digits_type() {
+        let (mut app, intended) = shown(Regular, vec![several()]);
+        assert!(find(&screen(&app), "1-4 pick   enter send").is_some());
+        type_text(&mut app, "about 25 minutes");
+        assert_eq!(app.focus, Pane::Agent);
+        assert_eq!(bound(&app), Some("q1"));
+        assert_eq!(app.tabs[0].input.text(), "about 25 minutes");
+        assert!(sent(&intended).is_empty());
     }
 
     #[test]
@@ -280,7 +278,7 @@ mod tests {
     fn a_question_without_options_keeps_its_typed_answer() {
         let written = asked("q1", false, "What should ship?", &[]);
         let (mut app, _) = shown(Regular, vec![written]);
-        assert!(find(&screen(&app), "› 1 type your answer").is_some());
+        assert!(find(&screen(&app), "  1 type your answer").is_some());
         type_text(&mut app, "hello");
         assert_eq!(bound(&app), Some("q1"));
         assert_eq!(app.tabs[0].input.text(), "hello");
@@ -306,7 +304,7 @@ mod tests {
     fn a_note_goes_with_the_ticks() {
         for (set, start) in [(Vim, "i"), (Vim, "4"), (Regular, ""), (Emacs, "")] {
             let (mut app, intended) = shown(set, vec![several()]);
-            click_text(&mut app, "[ ] Stable");
+            press(&mut app, "1");
             if !start.is_empty() {
                 press(&mut app, start);
             }
@@ -349,7 +347,7 @@ mod tests {
             (Emacs, "", "ctrl-g"),
         ] {
             let (mut app, intended) = shown(set, vec![several()]);
-            click_text(&mut app, "[ ] Stable");
+            press(&mut app, "1");
             if !start.is_empty() {
                 press(&mut app, start);
             }
@@ -472,7 +470,7 @@ mod tests {
     fn esc_from_an_empty_box_lets_go_of_the_item() {
         for (set, start) in [(Vim, "i"), (Regular, "x bs")] {
             let (mut app, _) = shown(set, vec![several()]);
-            click_text(&mut app, "[ ] Stable");
+            press(&mut app, "1");
             press(&mut app, start);
             press(&mut app, "esc");
             assert_eq!((bound(&app), app.focus), (None, Pane::Agent), "{set:?}");

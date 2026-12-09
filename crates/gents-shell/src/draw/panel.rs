@@ -332,7 +332,7 @@ mod tests {
         for set in [Regular, Vim, Emacs] {
             let mut app = opened(set, vec![item.clone()]);
             assert!(find(&screen(&app), "3 type your own answer").is_some());
-            press(&mut app, if set == Vim { "3" } else { "down down enter" });
+            press(&mut app, "3");
             assert_eq!(app.focus, Pane::Agent, "{set:?}");
             let bound = app.tabs[0]
                 .answering

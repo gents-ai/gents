@@ -244,7 +244,7 @@ mod tests {
     use crate::app::{App, Mode, Pane};
     use crate::draw::agent::cursor;
     use crate::draw::panel::Panel;
-    use crate::draw::theme;
+    use crate::draw::{theme, FOCUS_BAR};
     use crate::jump::Target;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone, View};
@@ -854,6 +854,12 @@ mod tests {
         for set in [Regular, Emacs] {
             let (mut app, intended) = shown(set, vec![asking("q1")]);
             let s = screen(&app);
+            let (title, column) = find(&s, "q1 title  Engineer").expect("the panel");
+            let (message, x) = find(&s, "> ").expect("the box");
+            let buf = buffer(&app);
+            assert_ne!(buf[(column - 2, title)].symbol(), FOCUS_BAR, "{set:?}");
+            assert_eq!(buf[(x - 2, message)].symbol(), FOCUS_BAR, "{set:?}");
+            assert_eq!(find(&s, "› 1 type your answer"), None, "{set:?}");
             let status = &s[s.len() - 2];
             assert!(
                 status.contains("  type your answer   "),
@@ -1175,7 +1181,8 @@ mod tests {
             );
             let (app, _) = shown(set, vec![asking("q1")]);
             let s = screen(&app);
-            assert!(find(&s, "› 1 type your answer").is_some(), "{set:?}");
+            assert!(find(&s, "  1 type your answer").is_some(), "{set:?}");
+            assert_eq!(find(&s, "›"), None, "{set:?}: the box has the keys");
             assert_eq!(find(&s, "o open session"), None, "{set:?}: o types");
         }
     }

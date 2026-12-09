@@ -87,17 +87,12 @@ pub(super) fn typed(prompt: &Prompt) -> bool {
     matches!(prompt.answer, Answer::Reply | Answer::Choose { .. })
 }
 
-/// Whether `prompt` is answered in words: a reply, or a question with no options, or one that
-/// takes its own words or a skip.
+/// Whether `prompt` has no options to pick, so it is answered in words: a reply, or a question
+/// with no options. Its own words and a skip are choices like its options.
 fn takes_words(prompt: &Prompt) -> bool {
     match &prompt.answer {
         Answer::Reply => true,
-        Answer::Choose {
-            options,
-            free_text,
-            skip,
-            ..
-        } => options.is_empty() || *free_text || *skip,
+        Answer::Choose { options, .. } => options.is_empty(),
         Answer::Ack | Answer::Document { .. } => false,
     }
 }
@@ -376,7 +371,7 @@ impl App {
     }
 
     /// Whether the keys are the panel's own, which no box takes as typing: in vim always, and
-    /// elsewhere where the answer is not in words, whose letters type it.
+    /// elsewhere where there are options to pick, else every key types the answer.
     pub(crate) fn panel_has_keys(&self) -> bool {
         let words = self.answered().is_some_and(takes_words);
         self.choices_have_keys() && (self.keymap.set() == KeySet::Vim || !words)
@@ -753,15 +748,10 @@ mod tests {
             let (mut app, intended) = showing(set, vec![question]);
             assert!(find(&screen(&app), "answer the prompt above").is_some());
             assert!(find(&screen(&app), "3 type your own answer").is_some());
+            press(&mut app, "3");
             match set {
-                Vim => {
-                    press(&mut app, "3");
-                    assert_eq!(app.mode, Mode::Input);
-                }
-                Regular | Emacs => {
-                    press(&mut app, "down down enter");
-                    assert_eq!(app.notice.as_deref(), Some("type your reply"));
-                }
+                Vim => assert_eq!(app.mode, Mode::Input),
+                Regular | Emacs => assert_eq!(app.notice.as_deref(), Some("type your reply")),
             }
             type_text(&mut app, "1");
             press(&mut app, "enter");
@@ -916,6 +906,20 @@ mod tests {
                 "{set:?}: no option picked unseen"
             );
         }
+    }
+
+    #[test]
+    fn a_digit_picks_a_subagents_question_that_takes_its_own_words() {
+        let (mut app, intended) = beside(Regular, Vec::new());
+        let question = choose(&["a", "b"], true, false);
+        app.apply(asked("c1", vec![prompt("q1", question, true)]));
+        press(&mut app, "2");
+        let picked = Intent::Reply {
+            item: "q1".to_string(),
+            text: String::new(),
+            picks: vec![1],
+        };
+        assert_eq!(sent(&intended), [picked]);
     }
 
     #[test]

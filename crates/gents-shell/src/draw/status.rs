@@ -75,8 +75,7 @@ fn layer_hints(kind: LayerKind, set: KeySet) -> Vec<Hint> {
 }
 
 /// The keys of the panel whose choices have them: its choices, then the shown item's own keys,
-/// then what esc does. Letters and digits type an answer in words, so it then takes no digit, `o`
-/// or `d`, and the focused panel's choices are stepped to.
+/// then what esc does. Every key types an answer in words, so it then takes no digit, `o` or `d`.
 fn panel_hints(app: &App) -> Vec<Hint> {
     let Some(prompt) = app.answered() else {
         return Vec::new();
@@ -84,11 +83,7 @@ fn panel_hints(app: &App) -> Vec<Hint> {
     let shown = choices(prompt);
     let keys = CHOICES[shown.len().min(CHOICES.len()) - 1];
     let letters = app.ctx() == KeyCtx::Panel;
-    let send = if several(prompt) { "send" } else { "pick" };
     let mut hints = match shown.as_slice() {
-        _ if !letters && app.focus == Pane::Panel && shown.len() > 1 => {
-            vec![(moves(app.keymap.set()), "select"), ("enter", send)]
-        }
         _ if !letters => vec![("", "type your answer")],
         [(_, word)] => vec![(keys, *word)],
         _ if several(prompt) => vec![(keys, "pick"), ("enter", "send")],
