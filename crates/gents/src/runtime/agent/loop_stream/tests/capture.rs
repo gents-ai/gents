@@ -158,7 +158,7 @@ async fn rendered_capture_follows_the_lean_model() {
 
         let model = scripted([vec![
             RawStreamingChoice::Message("ok".to_string()),
-            RawStreamingChoice::FinalResponse(()),
+            RawStreamingChoice::FinalResponse(Default::default()),
         ]]);
         let stream = run_loop_stream(
             model.clone(),
@@ -262,11 +262,11 @@ async fn codex_affinity_survives_retry_tool_continuation_and_nested_compaction()
                     RawStreamingToolCall::new("fc-1".into(), "echo".into(), serde_json::json!({}))
                         .with_call_id("call-1".into()),
                 ),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ]),
             Reply::turn(vec![
                 RawStreamingChoice::Message("done".into()),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ]),
         ])
         .observed(Arc::new(move |observed, call| {
@@ -299,7 +299,7 @@ async fn codex_affinity_survives_retry_tool_continuation_and_nested_compaction()
             Box::pin(async move {
                 let model = ScriptedProvider::turn(vec![
                     RawStreamingChoice::Message("summary".into()),
-                    RawStreamingChoice::FinalResponse(()),
+                    RawStreamingChoice::FinalResponse(Default::default()),
                 ])
                 .then_end()
                 .observed(Arc::new(|_, call| {

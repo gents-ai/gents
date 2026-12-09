@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   collectVersionProblems,
@@ -110,7 +110,7 @@ test("a stale tree is named file by file when only Cargo.toml is bumped", () => 
       problems.join("\n"),
     );
     assert.ok(
-      problems.some((problem) => problem.startsWith("core-packs/")),
+      problems.some((problem) => problem.startsWith("packages/")),
       problems.join("\n"),
     );
   });
@@ -138,7 +138,7 @@ test("refusals exit 1 and leave every file byte-identical", () => {
 
 test("a drifted tree is refused and says to fix the drift first", () => {
   withScratch((scratch) => {
-    mutate(scratch, "core-packs/pack_builder/manifest.json", (text) =>
+    mutate(scratch, "apps/review-demo/package.json", (text) =>
       text.replace(new RegExp(`"version"\\s*:\\s*"${OLD_RE}"`), '"version": "9.9.9"'),
     );
     const before = snapshot(scratch);
@@ -147,7 +147,7 @@ test("a drifted tree is refused and says to fix the drift first", () => {
     assert.match(
       result.stderr,
       new RegExp(
-        `refused: core-packs/pack_builder/manifest\\.json version 9\\.9\\.9 != ${OLD_RE}`,
+        `refused: apps/review-demo/package\\.json version 9\\.9\\.9 != ${OLD_RE}`,
       ),
     );
     assert.match(result.stderr, /fix the drift first/);
@@ -251,53 +251,46 @@ test("a decoy version token in one manifest refuses the bump and changes nothing
   });
 });
 
-test("the starter bundle's local sources and the Engineer persona over it are exactly the core-pack manifest directories, and its git sources are pinned", () => {
+test("the starter bundle and its Engineer pin use pinned git sources", () => {
   const bundle = JSON.parse(readFileSync(join(REAL_ROOT, "release/starter-bundle.json"), "utf8"));
-  const locals = bundle.packs.filter((pack) => pack.source.local).map((pack) => pack.source.local);
-  const dirs = listCarriers(REAL_ROOT)
-    .filter((carrier) => carrier.kind === "coreManifest")
-    .map((carrier) => carrier.path.split("/").slice(0, 2).join("/"));
-  const engineer = "core-packs/engineer";
-  assert.deepEqual([...locals, engineer].sort(), [...dirs].sort());
-  const persona = JSON.parse(readFileSync(join(REAL_ROOT, engineer, "manifest.json"), "utf8"));
-  assert.deepEqual(
-    [...persona.dependencies].sort(),
-    bundle.packs.map((pack) => pack.coordinate).sort(),
-  );
+  assert.deepEqual(Object.keys(bundle.engineer).sort(), ["path", "repo", "rev"]);
+  assert.match(bundle.engineer.rev, /^[0-9a-f]{40}$/);
+  assert.ok(bundle.engineer.path && !bundle.engineer.path.startsWith("/"));
   for (const pack of bundle.packs) {
-    assert.deepEqual(Object.keys(pack.source).length, 1, pack.coordinate);
-    const path = pack.source.local ?? pack.source.git.path;
-    assert.equal(pack.coordinate, `gents/${path.split("/").pop()}`);
-    if (pack.source.git) {
-      assert.deepEqual(Object.keys(pack.source.git).sort(), ["path", "repo", "rev"], pack.coordinate);
-      assert.match(pack.source.git.rev, /^[0-9a-f]{40}$/, pack.coordinate);
-    }
+    assert.deepEqual(Object.keys(pack.source), ["git"], pack.coordinate);
+    assert.deepEqual(Object.keys(pack.source.git).sort(), ["path", "repo", "rev"], pack.coordinate);
+    assert.match(pack.source.git.rev, /^[0-9a-f]{40}$/, pack.coordinate);
+    assert.equal(pack.coordinate, `gents/${pack.source.git.path.split("/").pop()}`);
   }
 });
 
 test("make core-packs-test refuses a starter bundle manifest the build would refuse", () => {
-  const pack = (fields) => ({
+  const git = (fields) => ({
     coordinate: "gents/pack_builder",
     profile: "standard",
     plugins: [],
-    source: { local: "core-packs/pack_builder" },
+    source: {
+      git: {
+        repo: "https://example.invalid/packs.git",
+        rev: "0".repeat(40),
+        path: "packs/core/pack_builder",
+        ...fields,
+      },
+    },
     purpose: "a purpose",
     without: "a lack",
-    ...fields,
   });
-  const git = (fields) =>
-    pack({
-      source: {
-        git: { repo: "https://example.invalid/packs.git", rev: "0".repeat(40), path: "packs/core/pack_builder", ...fields },
-      },
-    });
+  const pack = (fields) => ({ ...git({}), ...fields });
   const refused = [
     [null, /not a starter bundle manifest/],
     [{ packs: [] }, /lists no packs/],
+    [{ engineer: { repo: "", rev: "0".repeat(40), path: "pack" }, packs: [pack({})] }, /not a repository URL/],
+    [{ engineer: { repo: "https://example.invalid/engineer.git", rev: "main", path: "pack" }, packs: [pack({})] }, /not a full lowercase commit SHA/],
+    [{ engineer: { repo: "https://example.invalid/engineer.git", rev: "0".repeat(40), path: "../pack" }, packs: [pack({})] }, /not a relative path/],
     [{ packs: [pack({ coordinate: "gents/bad-name" })] }, /not written gents\/<name>/],
     [{ packs: [pack({ coordinate: "other/pack_builder" })] }, /not written gents\/<name>/],
-    [{ packs: [pack({ coordinate: "gents/charts" })] }, /not a directory named charts/],
-    [{ packs: [pack({ source: { local: "core-packs/absent/pack_builder" } })] }, /not a directory named pack_builder/],
+    [{ packs: [pack({ coordinate: "gents/charts" })] }, /not a relative path to a directory named charts/],
+    [{ packs: [pack({ source: { local: "packs/core/pack_builder" } })] }, /not "git"/],
     [{ packs: [pack({}), pack({})] }, /listed twice/],
     [{ packs: [pack({ profile: "optional" })] }, /has profile 'optional', not one of standard, tool_caller, opt_in_dynamic/],
     [{ packs: [pack({ profile: undefined })] }, /has profile None, not one of/],
@@ -309,8 +302,8 @@ test("make core-packs-test refuses a starter bundle manifest the build would ref
     [{ packs: [pack({ plugins: ["Web-Search"] })] }, /needs "plugins", an array of snake_case plugin names/],
     [{ packs: [pack({ plugins: [""] })] }, /needs "plugins", an array of snake_case plugin names/],
     [{ packs: [pack({ plugins: ["absent"] })] }, /lists the plugins absent for pack_builder, but .*manifest\.json declares -/],
-    [{ packs: [pack({ source: {} })] }, /one of "local" or "git"/],
-    [{ packs: [pack({ source: { registry: "gents/pack_builder" } })] }, /neither "local" nor "git"/],
+    [{ packs: [pack({ source: {} })] }, /"source" that is "git"/],
+    [{ packs: [pack({ source: { registry: "gents/pack_builder" } })] }, /not "git"/],
     [{ packs: [git({ repo: "" })] }, /not a repository URL/],
     [{ packs: [git({ rev: "master" })] }, /not a full lowercase commit SHA/],
     [{ packs: [git({ rev: "ABCDEF0123".repeat(4) })] }, /not a full lowercase commit SHA/],
@@ -319,12 +312,27 @@ test("make core-packs-test refuses a starter bundle manifest the build would ref
     [{ packs: [git({ path: "packs/core/web" })] }, /not a relative path to a directory named pack_builder/],
   ];
   withScratch((scratch) => {
+    const fakePacks = join(scratch, "fake-packs");
+    const fakePackDir = join(fakePacks, "packs/core/pack_builder");
+    mkdirSync(fakePackDir, { recursive: true });
+    writeFileSync(
+      join(fakePackDir, "manifest.json"),
+      JSON.stringify({ name: "pack_builder", plugins: [] }),
+    );
     const manifest = join(scratch, "starter-bundle.json");
     const make = (path) =>
       spawnSync(
         "make",
         ["core-packs-test", "CORE_PACK_TOOL=/usr/bin/false", `GENTS_STARTER_BUNDLE_MANIFEST=${path}`],
-        { cwd: REAL_ROOT, encoding: "utf8" },
+        {
+          cwd: REAL_ROOT,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GENTS_PACKS_REPO: fakePacks,
+            GENTS_PACKS_UNPINNED: "1",
+          },
+        },
       );
     for (const [bundle, reason] of refused) {
       writeFileSync(manifest, bundle === null ? "" : JSON.stringify(bundle));

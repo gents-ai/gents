@@ -10,7 +10,8 @@ pub mod template;
 
 pub use build::{
     build_all, build_pack, build_plugin, built_pack_name, built_pack_path, pack_built,
-    plugin_entry, plugins_with_source, BuildReport, PluginCompiler, PluginReport, BUILDER_ID,
+    plugin_entry, plugin_preflight, plugins_with_source, BuildReport, PluginCompiler,
+    PluginPreflightError, PluginReport, BUILDER_ID,
 };
 pub use check::{
     check_dir, check_files, check_readme, load_config, read_manifest, self_write_warnings,

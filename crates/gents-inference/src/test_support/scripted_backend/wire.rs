@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::StreamExt as _;
@@ -30,6 +30,15 @@ pub(super) struct Reply {
 
 pub(super) fn closed_stream() -> Response {
     Sse::new(futures::stream::empty::<Result<Event, Infallible>>()).into_response()
+}
+
+pub(super) fn events(body: String) -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/event-stream")],
+        body,
+    )
+        .into_response()
 }
 
 /// The reasoning model's turn for `body`, when it offers a tool.

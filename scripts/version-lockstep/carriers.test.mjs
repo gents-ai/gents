@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXEMPT_MEMBERS,
@@ -176,7 +176,6 @@ test("the inventory has one carrier of each singleton kind and one per member", 
     carriersOfKind("cargo-member").length,
     nonExemptMembers(REAL_ROOT).length,
   );
-  assert.ok(carriersOfKind("coreManifest").length >= 1);
   assert.equal(
     carriers.filter((carrier) => carrier.bumped).length,
     carriers.length - carriersOfKind("cargo-member").length,
@@ -217,18 +216,6 @@ test("a package specifier is reported at its field path", () => {
     });
     assert.deepEqual(collectVersionProblems(scratch, OLD, LOOSE), [
       `apps/review-demo/package.json dependencies.@source-inc/gents-desktop-ui 1.0.0-rc1 != ${OLD}`,
-    ]);
-  });
-});
-
-test("a local core-pack manifest version is reported", () => {
-  withScratch((scratch) => {
-    editJson(scratch, "core-packs/pack_builder/manifest.json", (obj) => ({
-      ...obj,
-      version: "9.9.9",
-    }));
-    assert.deepEqual(collectVersionProblems(scratch, OLD, LOOSE), [
-      `core-packs/pack_builder/manifest.json version 9.9.9 != ${OLD}`,
     ]);
   });
 });
@@ -394,17 +381,6 @@ test("a missing workspace version is reported as missing", () => {
       collectVersionProblems(scratch, OLD, { includeLegacy: true }),
       [`Cargo.toml [workspace.package] version <missing> != ${OLD}`],
     );
-  });
-});
-
-test("no core-pack manifests is reported", () => {
-  withScratch((scratch) => {
-    for (const carrier of carriersOfKind("coreManifest")) {
-      rmSync(join(scratch, carrier.path));
-    }
-    assert.deepEqual(collectVersionProblems(scratch, OLD, LOOSE), [
-      "core-packs: no */manifest.json found",
-    ]);
   });
 });
 

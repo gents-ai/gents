@@ -32,6 +32,7 @@ impl PackPlugin {
             let has_any_capability = actor.local_kv
                 || !actor.p2p_protocols.is_empty()
                 || !actor.watch_collections.is_empty()
+                || actor.accept_calls
                 || actor.tick_ms.is_some();
             let imports_host_call = self.imports_host_call();
             let other_host_imports = self
@@ -68,15 +69,36 @@ impl PackPlugin {
                     );
                 }
             }
+            anyhow::ensure!(
+                self.actor_calls.is_empty(),
+                "plugin {:?} cannot declare both `actor` and `actor_calls`",
+                self.name
+            );
         } else {
             anyhow::ensure!(
                 !self.host_imports.contains(&super::HostImport::HostCall)
                     || (!self.job.0
                         && self.data.is_none()
                         && self.model_slot.is_none()
+                        && self.actor_calls.is_empty()
                         && self.host_imports.len() == 1),
-                "host_call serves ordinary tool invocations, without job, data or model bindings"
+                "host_call serves ordinary tool invocations, without job, data, model or actor_calls bindings"
             );
+            let mut seen_targets = BTreeSet::new();
+            for target in &self.actor_calls {
+                anyhow::ensure!(
+                    is_valid_pack_name(target),
+                    "plugin {:?} actor_calls target must be snake_case: {:?}",
+                    self.name,
+                    target
+                );
+                anyhow::ensure!(
+                    seen_targets.insert(target.as_str()),
+                    "plugin {:?} declares duplicate actor_calls target {:?}",
+                    self.name,
+                    target
+                );
+            }
         }
         if let Some(service) = &self.service {
             let declared_manifold = crate::plugin::authority::declared_manifold(self)?;

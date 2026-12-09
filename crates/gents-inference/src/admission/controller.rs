@@ -354,7 +354,7 @@ impl BackendAdmissionController {
                     Some("BackendGone"),
                     None,
                     None,
-                    gents_loop::rig_compat::CachedInputTokensObservation::NotAvailable,
+                    gents_loop::provider::completion::CachedInputTokensObservation::NotAvailable,
                     None,
                 )
                 .await
@@ -524,7 +524,7 @@ impl Drop for QueuedCallGuard {
                 "cancelled",
                 Some("Cancelled"), None,
                 None,
-                gents_loop::rig_compat::CachedInputTokensObservation::NotAvailable,
+                gents_loop::provider::completion::CachedInputTokensObservation::NotAvailable,
                 None,
             )
             .await

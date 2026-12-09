@@ -49,6 +49,16 @@ pub(crate) struct Expectation {
     matches: Option<String>,
 }
 
+impl Expectation {
+    /// The text `field` itself must equal, when that is what this expects.
+    pub(crate) fn equals_text(&self, field: &str) -> Option<&str> {
+        if self.field != field || self.fallback_field.is_some() {
+            return None;
+        }
+        self.equals.as_ref()?.as_str()
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct FieldPath {
     field: String,

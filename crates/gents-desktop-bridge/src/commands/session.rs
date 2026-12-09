@@ -1,6 +1,6 @@
 use crate::snapshot::{
-    apply_session_timeline_page_with_query, build_session_snapshot_for_node_with_transcript,
-    SessionReadInputs,
+    apply_session_timeline_page_with_query, build_session_snapshot_from_live_reads,
+    load_session_live_reads, SessionReadInputs,
 };
 use crate::types::{DesktopSessionSnapshot, SessionRowsView, SessionRowsWindow};
 use gents_store::client_error::BridgeError;
@@ -165,7 +165,16 @@ pub async fn session_snapshot(
         node_did.as_deref().unwrap_or_default(),
         &session_id,
     );
-    let (context, ownership, goal) = tokio::join!(context_read, ownership_read, goal_read);
+    let live_read = load_session_live_reads(
+        core.as_ref(),
+        &operator_access,
+        node_did.as_deref(),
+        &session_id,
+        fresh_requests.as_deref(),
+        true,
+    );
+    let (context, ownership, goal, live) =
+        tokio::join!(context_read, ownership_read, goal_read, live_read);
     let goal = snapshot_goal(&session_id, goal)?;
     let context_store = match context {
         Ok(store) => store,
@@ -196,11 +205,10 @@ pub async fn session_snapshot(
     };
     let transcript_page_tip_ms = transcript_started.elapsed().as_millis() as u64;
     let projection_started = std::time::Instant::now();
+    let live = live.map_err(BridgeError::classify_transport_error)?;
     let context_store = context_store.map(|tip| transcript_page.store.merge_snapshot(tip));
-    let session_access = &operator_access;
-    let mut snapshot = build_session_snapshot_for_node_with_transcript(
-        core.as_ref(),
-        session_access,
+    let mut snapshot = build_session_snapshot_from_live_reads(
+        &operator_access,
         node_did.as_deref(),
         &session_id,
         request_id.as_deref(),
@@ -213,6 +221,7 @@ pub async fn session_snapshot(
             include_live_tail: true,
             request_projection: fresh_requests.as_deref(),
         },
+        live,
     )
     .await
     .map_err(BridgeError::classify_transport_error)?;

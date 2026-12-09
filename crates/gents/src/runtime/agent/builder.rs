@@ -304,12 +304,18 @@ impl GentsBuilder {
             enrollment_authority: Arc::default(),
             operator_tool_root: self.tool_ceiling.root().map(std::path::PathBuf::from),
             sandbox_denied_paths: self.tool_ceiling.denied_read_paths().to_vec(),
-            plugins: Arc::new(crate::runtime::agent::plugin_executor(
-                self.plugin_home,
-                gents_pack::plugin::model_binding::AccessModels(
-                    gents_store::config_client::ConfigAccess::local(plugin_node),
-                ),
-            )),
+            plugins: {
+                let actor_calls = gents_store::node_extension::attached::<
+                    gents_pack::actor::PackActorCallRouter,
+                >(&plugin_node);
+                Arc::new(crate::runtime::agent::plugin_executor(
+                    self.plugin_home,
+                    gents_pack::plugin::model_binding::AccessModels(
+                        gents_store::config_client::ConfigAccess::local(plugin_node),
+                    ),
+                    actor_calls,
+                ))
+            },
             native_executables: Default::default(),
         })
     }

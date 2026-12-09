@@ -5,7 +5,7 @@ use anyhow::Result;
 
 use super::{auxiliary_tasks, AgentDaemon, AgentDaemonInit};
 use gents_inference::compaction::{ProviderReductionEngine, ReductionEngine, ReductionOptions};
-use gents_inference::llm::rig_compat::ProviderModel;
+use gents_loop::provider::ProviderModel;
 
 impl<M> AgentDaemon<M>
 where

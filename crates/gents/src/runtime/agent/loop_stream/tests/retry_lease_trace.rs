@@ -2,12 +2,13 @@ use super::*;
 use gents_inference::admission::{
     AdmissionRegistry, AdmittedCompletionModel, BackendAdmissionConfig,
 };
+use gents_inference::clients::openai_chat::OpenAiChatClient;
 use gents_inference::clients::provider_http::ProviderHttpClient;
-use gents_inference::llm::rig_compat::providers::build_openai_chat_completions_client;
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
 };
 use gents_lean_vocab::tla::replay::{Red, Trace};
+use gents_loop::provider::ProviderClient as _;
 use gents_loop::provider_call::admission::AdmissionCallContext;
 use gents_loop::provider_input::ProviderInputProfile;
 use gents_loop::stream_processor::StreamProcessor;
@@ -16,7 +17,6 @@ use gents_protocol::document_query::{
 };
 use gents_session::request::lifecycle::renew_execution_lease_once_at_with_access;
 use gents_store::test_support::UNREACHED_DEADLINE;
-use rig::client::CompletionClient as _;
 
 async fn replay(trace: Trace) {
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
@@ -73,12 +73,8 @@ async fn replay(trace: Trace) {
         .into_iter()
         .collect(),
     );
-    let client = build_openai_chat_completions_client(
-        "test",
-        backend.endpoint(),
-        ProviderHttpClient::default(),
-    )
-    .unwrap();
+    let client =
+        OpenAiChatClient::new("test", backend.endpoint(), ProviderHttpClient::default()).unwrap();
     let mut model = AdmittedCompletionModel::new(
         client.completion_model("test-model"),
         registry.clone(),

@@ -59,7 +59,7 @@ export const FLAGS = [
     owner: "david-on-github",
     removeBy: "2027-02-01",
     removeWhen:
-      "Notifications ship to everyone, fed by the app's one place for things that need the person.",
+      "Notifications ship to everyone once the app asks for system permission in context.",
     restart: false,
   },
   {
@@ -98,13 +98,14 @@ export const FLAGS = [
   },
   {
     id: "sharing",
-    name: "Sharing",
+    name: "Invitations",
     description:
       "Requests to join this node through an invitation: approve or deny them, and see and remove who joined that way.",
     default: false,
     owner: "david-on-github",
     removeBy: "2027-04-01",
-    removeWhen: "Access decisions ship to everyone.",
+    removeWhen:
+      "Joining through an invitation grants less than Node administrator (#3628), and invitations ship to everyone.",
     restart: false,
   },
   {

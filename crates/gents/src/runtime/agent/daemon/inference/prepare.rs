@@ -253,7 +253,7 @@ fn compact_turn(
 
 impl<M> AgentDaemon<M>
 where
-    M: gents_inference::llm::rig_compat::ProviderModel,
+    M: gents_loop::provider::ProviderModel,
 {
     pub(super) async fn prepare_inference(
         &self,
