@@ -50,6 +50,7 @@ impl RuntimeStateChanges {
 /// The value `read` takes once it `matches`, read again whenever a file in
 /// `directory` changes; fails with the last value read once nothing matched
 /// within `timeout`.
+#[cfg(feature = "vera")]
 pub async fn wait_for_file_matching<T>(
     directory: &Path,
     timeout: Duration,
