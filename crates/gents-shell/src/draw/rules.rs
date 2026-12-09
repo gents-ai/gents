@@ -153,6 +153,20 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     pasted.handle(Event::Paste("a\nb\nc\nd\ne\nf".to_string()));
     let mut form = sample(Regular);
     form.open_form(FormRef::Edit(Doc::Schedule, "nightly".to_string()));
+    let line = |text: String, tone| ChatLine {
+        text,
+        tone,
+        item: None,
+        change: None,
+        under: None,
+        tool: None,
+        request: None,
+    };
+    let mut pinned = App::new(Regular, w, h);
+    let message = "Group the sign-in commands under one parent.".to_string();
+    let mut lines = vec![line(message, Tone::You), line(String::new(), Tone::Plain)];
+    lines.extend((0..40).map(|n| line(format!("reply {n}"), Tone::Reply)));
+    pinned.tabs[pinned.active].lines = lines;
     let mut screens = vec![
         (
             "mailbox list",
@@ -204,6 +218,7 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
         ("schedule form", form),
         ("pasted text in the box", pasted),
         ("unsent message", unsent),
+        ("pinned message", pinned),
     ]
     .into_iter()
     .map(|(name, app)| (name.to_string(), app))

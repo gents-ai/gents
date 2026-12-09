@@ -1,6 +1,8 @@
+use ratatui::layout::Rect;
 use ratatui::text::Span;
 
-use super::transcript::clip;
+use super::transcript::{bubble, bubble_room, clip, says_not_sent};
+use super::App;
 use crate::draw::agent::first_line;
 use crate::sample::Tone;
 
@@ -46,6 +48,39 @@ pub(crate) fn pin_text(text: &str, room: usize) -> String {
         line.push_str(word);
     }
     clip(&line, room)
+}
+
+impl App {
+    /// The first row of the message pinned over `rows`, the conversation's rows, and the rows
+    /// under the pin: `rows` itself when nothing is pinned. The pin is the row above them.
+    pub(crate) fn pinned(&self, rows: Rect) -> (Option<usize>, Rect) {
+        let scroll = self.tabs[self.active].scroll;
+        match pinned_row(&self.conversation_rows(rows.width), rows.height, scroll) {
+            Some(start) => {
+                let under = Rect {
+                    y: rows.y + 1,
+                    height: rows.height - 1,
+                    ..rows
+                };
+                (Some(start), under)
+            }
+            None => (None, rows),
+        }
+    }
+
+    /// The pin, `width` columns wide, as a row of the message whose rows start at `start`: its
+    /// text on one line, without the row saying it was not sent.
+    pub(crate) fn pin_row(&self, start: usize, width: u16) -> Option<String> {
+        let row = start.checked_sub(self.welcome_rows().len())?;
+        let line = self.tabs[self.active].line_at(width, row)?;
+        let text = match says_not_sent(line) {
+            true => line.text.rsplit_once('\n').map_or("", |(sent, _)| sent),
+            false => line.text.as_str(),
+        };
+        let width = usize::from(width);
+        let rows = bubble(&pin_text(text, bubble_room(width)), width);
+        rows.into_iter().nth(1).map(|(row, _)| row)
+    }
 }
 
 #[cfg(test)]

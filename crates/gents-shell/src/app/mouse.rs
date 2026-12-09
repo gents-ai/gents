@@ -266,8 +266,10 @@ impl App {
         self.notice = Some("copied the selection".to_string());
     }
 
+    /// The conversation's rows under the pin.
     fn conversation_area(&self, pane: Rect) -> Rect {
-        self.visible_rows(Pane::Agent, self.conversation_rect(pane))
+        self.pinned(self.visible_rows(Pane::Agent, self.conversation_rect(pane)))
+            .1
     }
 
     /// `at` as a (row index, column) of the conversation's rows, held inside its area.
@@ -291,7 +293,7 @@ impl App {
     }
 
     fn file_at(&self, pane: Rect, at: Position) -> Option<usize> {
-        let area = self.visible_rows(Pane::Agent, self.conversation_rect(pane));
+        let area = self.conversation_area(pane);
         if !area.contains(at) {
             return None;
         }
@@ -736,6 +738,46 @@ mod tests {
         let (start, end) = reply_ends(&app);
         drag(&mut app, end, start);
         assert_eq!(app.take_clipboard().as_deref(), Some(REPLY));
+    }
+
+    #[test]
+    fn a_drag_onto_the_pin_starts_under_it() {
+        use crate::app::transcript::ChatLine;
+        use crate::draw::agent::first_line;
+        use crate::sample::Tone;
+        let line = |text: String, tone| ChatLine {
+            text,
+            tone,
+            item: None,
+            change: None,
+            under: None,
+            tool: None,
+            request: None,
+        };
+        let mut app = App::new(Vim, 45, 21);
+        let mut lines = vec![line("Ship it.".to_string(), Tone::You)];
+        lines.push(line(String::new(), Tone::Plain));
+        lines.extend((0..30).map(|n| line(format!("reply {n}"), Tone::Reply)));
+        app.tabs[0].lines = lines;
+        let pane = app.panes().expect("the panes").agent;
+        let rows = app.visible_rows(Pane::Agent, app.conversation_rect(pane));
+        let shown = app.conversation_rows(rows.width);
+        let top = first_line(shown.len(), rows.height, 0);
+        let row = |at: usize| shown[at].0.trim().to_string();
+        let (covered, under, next) = (row(top), row(top + 1), row(top + 2));
+        let hidden = app.tabs[0]
+            .lines
+            .iter_mut()
+            .find(|line| line.text == covered);
+        hidden.expect("the row the pin covers").text = "hidden row".to_string();
+        drag(&mut app, (rows.y + 2, rows.right() - 1), (rows.y, rows.x));
+        let copied = app.take_clipboard().expect("a copy");
+        assert_eq!(copied.lines().count(), 2, "{copied}");
+        assert!(
+            copied.contains(&under) && copied.contains(&next),
+            "{copied}"
+        );
+        assert!(!copied.contains("hidden row"), "{copied}");
     }
 
     #[test]

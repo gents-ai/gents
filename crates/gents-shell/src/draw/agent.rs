@@ -33,9 +33,17 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     if let Some(since) = tab.opening {
         opening(app, tab, since, app.conversation_rect(area), buf);
     } else {
-        let rows = app.visible_rows(Pane::Agent, app.conversation_rect(area));
+        let (pin, rows) = app.pinned(app.visible_rows(Pane::Agent, app.conversation_rect(area)));
         let (shown, marks, tools) = app.conversation(rows.width);
         chat(&shown, &marks, tab.scroll, rows, buf);
+        if let Some(row) = pin.and_then(|start| app.pin_row(start, rows.width)) {
+            let pin = Rect {
+                y: rows.y - 1,
+                height: 1,
+                ..rows
+            };
+            chat(&[(row, Tone::You)], &[], 0, pin, buf);
+        }
         let first = first_line(shown.len(), rows.height, tab.scroll);
         let stops = app.esc_stops() && app.size.0 >= NARROW_W;
         let stop = stops.then(|| in_key_set(app.keymap.set(), "esc"));
@@ -486,7 +494,7 @@ mod tests {
     use crate::sample::{Opens, Running, Tone};
     use crate::source::{Agent, Update};
     use crate::testing::{
-        buffer, click_text, find, press, screen, shows_words, type_text, with_right_pane,
+        asking, buffer, click_text, find, press, screen, shows_words, type_text, with_right_pane,
         with_sample_session,
     };
     use ratatui::style::Modifier;
@@ -568,7 +576,11 @@ mod tests {
     }
 
     fn chat_of(lines: &[(&str, Tone)]) -> App {
-        let mut app = App::new(Vim, 45, 21);
+        chat_sized(45, 21, lines)
+    }
+
+    fn chat_sized(width: u16, height: u16, lines: &[(&str, Tone)]) -> App {
+        let mut app = App::new(Vim, width, height);
         app.tabs[0].lines = lines
             .iter()
             .map(|&(text, tone)| ChatLine {
@@ -1520,5 +1532,103 @@ mod tests {
         app.slash = goal;
         click_text(&mut app, "met");
         assert_eq!(app.tabs[0].input.text(), "/goal ");
+    }
+
+    /// `message` as your line, a blank and `replies` numbered reply lines in a `width` by
+    /// `height` app, following.
+    fn pinning(width: u16, height: u16, message: &str, replies: usize) -> App {
+        let replies: Vec<String> = (0..replies).map(|n| format!("reply {n}")).collect();
+        let mut lines = vec![(message, Tone::You), ("", Tone::Plain)];
+        lines.extend(replies.iter().map(|reply| (reply.as_str(), Tone::Reply)));
+        chat_sized(width, height, &lines)
+    }
+
+    /// The conversation's rows as drawn with no pin.
+    fn conversation_of(app: &App) -> Rect {
+        let pane = app.panes().expect("the panes").agent;
+        app.visible_rows(Pane::Agent, app.conversation_rect(pane))
+    }
+
+    /// The text of the conversation's first row on screen.
+    fn first_row(app: &App) -> String {
+        let rows = conversation_of(app);
+        let row = &screen(app)[usize::from(rows.y)];
+        let cells = row.chars().skip(usize::from(rows.x));
+        cells.take(usize::from(rows.width)).collect()
+    }
+
+    #[test]
+    fn the_pin_shows_your_message_on_the_first_conversation_row() {
+        let app = pinning(40, 16, "Group the sign-in commands under one parent.", 20);
+        let rows = conversation_of(&app);
+        let (s, buf) = (screen(&app), buffer(&app));
+        let (y, x) = find(&s, "Group the sign-in").expect("the pin");
+        assert_eq!(y, rows.y, "{s:#?}");
+        assert_eq!(buf[(rows.right() - 1, y)].symbol(), "…");
+        for column in x - 2..rows.right() + PAD_X {
+            assert_eq!(buf[(column, y)].bg, theme::FIELD, "column {column}");
+        }
+        assert!(s[usize::from(y) + 1].contains("reply"), "{s:#?}");
+    }
+
+    #[test]
+    fn the_pin_shows_the_whole_message_when_it_fits() {
+        let app = pinning(132, 36, "Sort the new\nissues by area.", 40);
+        let shown = first_row(&app);
+        assert!(shown.contains("Sort the new issues by area."), "{shown}");
+        assert!(!shown.contains('…'), "{shown}");
+    }
+
+    #[test]
+    fn a_long_word_is_cut_inside_the_pin() {
+        let word = "crates/gents-shell/src/app/transcript.rs/and/more/of/it";
+        let app = pinning(40, 16, word, 20);
+        let (rows, shown, buf) = (conversation_of(&app), first_row(&app), buffer(&app));
+        assert!(shown.ends_with('…'), "{shown}");
+        let text = rows.x + shown.chars().take_while(|c| *c == ' ').count() as u16;
+        let tinted: Vec<u16> = (rows.x - PAD_X..rows.right() + PAD_X)
+            .filter(|&x| buf[(x, rows.y)].bg == theme::FIELD)
+            .collect();
+        assert_eq!(tinted.first(), Some(&(text - 2)), "{tinted:?}");
+        assert!(tinted.windows(2).all(|w| w[1] == w[0] + 1), "{tinted:?}");
+    }
+
+    #[test]
+    fn the_pin_leaves_out_the_not_sent_row() {
+        let app = pinning(45, 21, "Ship it.\nnot sent   /retry   /discard", 30);
+        let shown = first_row(&app);
+        assert!(shown.contains("Ship it."), "{shown}");
+        assert!(!shown.contains("not sent"), "{shown}");
+    }
+
+    #[test]
+    fn no_pin_while_your_message_starts_on_screen() {
+        let replies: Vec<String> = (0..23).map(|n| format!("reply {n}")).collect();
+        let mut lines: Vec<(&str, Tone)> = replies[..20]
+            .iter()
+            .map(|reply| (reply.as_str(), Tone::Reply))
+            .collect();
+        lines.extend([
+            ("", Tone::Plain),
+            ("Ship it.", Tone::You),
+            ("", Tone::Plain),
+        ]);
+        lines.extend(
+            replies[20..]
+                .iter()
+                .map(|reply| (reply.as_str(), Tone::Reply)),
+        );
+        let s = screen(&chat_of(&lines));
+        let shown: usize = s.iter().map(|row| row.matches("Ship it.").count()).sum();
+        assert_eq!(shown, 1, "{s:#?}");
+    }
+
+    #[test]
+    fn no_pin_when_a_panel_leaves_too_few_rows() {
+        let mut app = pinning(40, 16, "Group the sign-in commands under one parent.", 20);
+        app.tabs[0].prompts.push(asking("q1"));
+        let s = screen(&app);
+        assert!(find(&s, "q1 title").is_some(), "{s:#?}");
+        assert!(find(&s, "Group the sign-in").is_none(), "{s:#?}");
     }
 }
