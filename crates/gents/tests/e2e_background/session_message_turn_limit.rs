@@ -33,7 +33,7 @@ const PARENT_TOOL_CALL_ID: &str = "e2e-session-limit-tool-call";
 const PARENT_PROMPT: &str = "e2e-session-limit-parent-prompt";
 const CHILD_PROMPT: &str = "e2e-session-limit-child-prompt";
 const EXPLICIT_CHILD_MAX_TURNS: i64 = 3;
-/// rig's max-turns display, matched as a fixed byte string by
+/// The max-turns display, matched as a fixed byte string by
 /// `scripts/harbor/run_gents.sh`.
 const PINNED_PREFIX: &str = "agent stream failed: PromptError: MaxTurnError: ";
 

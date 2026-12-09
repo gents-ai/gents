@@ -243,3 +243,44 @@ fn documents_manifest(dependencies: Vec<&str>) -> PackManifest {
     }))
     .unwrap()
 }
+
+#[test]
+fn sibling_actor_calls_require_accepting_actor_in_same_pack() {
+    let manifest_with = |accept_calls: bool, target: &str| -> PackManifest {
+        serde_json::from_value(serde_json::json!({
+            "manifest_version": 1,
+            "name": "raft",
+            "version": "0.1.0",
+            "description": "raft pack",
+            "authors": ["gents"],
+            "assets": ["README.md", "plugins/raft.afb", "plugins/raft_actor.afb"],
+            "plugins": [
+                {
+                    "name": "raft",
+                    "description": "foreground cli",
+                    "artifact": "plugins/raft.afb",
+                    "language": "rust",
+                    "input_schema": {"type": "object"},
+                    "actor_calls": [target]
+                },
+                {
+                    "name": "raft_actor",
+                    "description": "background actor",
+                    "artifact": "plugins/raft_actor.afb",
+                    "language": "rust",
+                    "input_schema": {"type": "object"},
+                    "host_imports": ["host_call"],
+                    "actor": {
+                        "local_kv": true,
+                        "accept_calls": accept_calls
+                    }
+                }
+            ]
+        }))
+        .unwrap()
+    };
+
+    validate_pack_manifest(&manifest_with(true, "raft_actor")).expect("valid sibling actor call");
+    assert!(validate_pack_manifest(&manifest_with(false, "raft_actor")).is_err());
+    assert!(validate_pack_manifest(&manifest_with(true, "other_actor")).is_err());
+}

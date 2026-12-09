@@ -109,7 +109,7 @@ fn sorted_rows_by_doc_id(data: &serde_json::Value) -> Vec<serde_json::Value> {
 fn recovering_provider(available: Arc<AtomicBool>, fails_on_first_read: bool) -> ScriptedProvider {
     ScriptedProvider::responding(move |_| {
         let unavailable = || {
-            rig::completion::CompletionError::ProviderError("HTTP status 503: unavailable".into())
+            gents_loop::provider::error::CompletionError::ProviderError("HTTP status 503: unavailable".into())
         };
         match (available.load(Ordering::SeqCst), fails_on_first_read) {
             (true, _) => Reply::text("recovered reply"),
@@ -212,7 +212,15 @@ async fn unavailable_provider_parks_and_resumes(fails_on_first_read: bool) {
     assert_eq!(
         history
             .iter()
-            .filter(|message| matches!(message, Message::User { .. }))
+            .filter(|message| matches!(message, Message::User { .. })
+                && !gents_loop::loop_stream::is_request_context_message(message))
+            .count(),
+        1
+    );
+    assert_eq!(
+        history
+            .iter()
+            .filter(|message| gents_loop::loop_stream::is_request_context_message(message))
             .count(),
         1
     );
@@ -248,11 +256,11 @@ fn buffered_reasoning_shutdown_provider(
 ) -> ScriptedProvider {
     ScriptedProvider::responding(move |_| {
         Reply::Stream(vec![
-            Step::Chunk(rig::streaming::RawStreamingChoice::ReasoningDelta {
+            Step::Chunk(gents_loop::provider::streaming::RawStreamingChoice::ReasoningDelta {
                 id: None,
                 reasoning: "first".into(),
             }),
-            Step::Chunk(rig::streaming::RawStreamingChoice::ReasoningDelta {
+            Step::Chunk(gents_loop::provider::streaming::RawStreamingChoice::ReasoningDelta {
                 id: None,
                 reasoning: " second".into(),
             }),
@@ -267,14 +275,14 @@ fn buffered_reasoning_shutdown_provider(
 fn lease_loss_provider() -> ScriptedProvider {
     ScriptedProvider::responding(|_| {
         Reply::turn(vec![
-            rig::streaming::RawStreamingChoice::ToolCall(
-                rig::streaming::RawStreamingToolCall::new(
+            gents_loop::provider::streaming::RawStreamingChoice::ToolCall(
+                gents_loop::provider::streaming::RawStreamingToolCall::new(
                     "lease-tool".into(),
                     "lease_block".into(),
                     serde_json::json!({}),
                 ),
             ),
-            rig::streaming::RawStreamingChoice::FinalResponse(()),
+            gents_loop::provider::streaming::RawStreamingChoice::FinalResponse(Default::default()),
         ])
     })
     .capturing_openai("lease-loss")
@@ -292,29 +300,29 @@ fn non_terminal_provider(
     ScriptedProvider::responding(move |_| {
         if reasoning_prefix {
             return Reply::Stream(vec![
-                Step::Chunk(rig::streaming::RawStreamingChoice::ReasoningDelta {
+                Step::Chunk(gents_loop::provider::streaming::RawStreamingChoice::ReasoningDelta {
                     id: None,
                     reasoning: "received deadline reasoning".into(),
                 }),
                 Step::Pending,
             ]);
         }
-        let mut steps = vec![Step::Chunk(rig::streaming::RawStreamingChoice::Message(
+        let mut steps = vec![Step::Chunk(gents_loop::provider::streaming::RawStreamingChoice::Message(
             "durable partial incident text".into(),
         ))];
         if let Some(chunks) = active_chunks {
             for index in 1..=chunks {
                 steps.push(Step::Delay(ACTIVE_STREAM_INTERVAL));
-                steps.push(Step::Chunk(rig::streaming::RawStreamingChoice::Message(
+                steps.push(Step::Chunk(gents_loop::provider::streaming::RawStreamingChoice::Message(
                     format!(" chunk-{index}"),
                 )));
             }
             steps.push(Step::Chunk(
-                rig::streaming::RawStreamingChoice::FinalResponse(()),
+                gents_loop::provider::streaming::RawStreamingChoice::FinalResponse(Default::default()),
             ));
         } else if empty_forever {
             steps.push(Step::Repeat {
-                chunk: rig::streaming::RawStreamingChoice::Message(String::new()),
+                chunk: gents_loop::provider::streaming::RawStreamingChoice::Message(String::new()),
                 every: Duration::from_millis(10),
                 until: None,
             });

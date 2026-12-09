@@ -6946,6 +6946,7 @@ dependencies = [
  "defra-node",
  "dirs 5.0.1",
  "document",
+ "edge",
  "ed25519-dalek 3.0.0",
  "events",
  "eventsource-stream",

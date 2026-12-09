@@ -216,7 +216,10 @@ pub(crate) use session::{attach_page_context_markers, render_transcript_rows_wit
 pub use session::{build_session_live_delta, LiveDeltaBase};
 #[cfg(test)]
 pub(crate) use session::{build_session_live_delta_from_store, LiveDeltaStores};
-pub use session::{build_session_snapshot_for_node_with_transcript, SessionReadInputs};
+pub use session::{
+    build_session_snapshot_for_node_with_transcript, build_session_snapshot_from_live_reads,
+    load_session_live_reads, SessionLiveReads, SessionReadInputs,
+};
 
 pub async fn build_client_snapshot_with_grants(
     core: Option<&Arc<ClientRuntime>>,

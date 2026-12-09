@@ -72,7 +72,10 @@ pub async fn tool_call_rows(
         .clone()
 }
 
-pub fn repeat_call(index: usize, event: &serde_json::Value) -> RawStreamingChoice<()> {
+pub fn repeat_call(
+    index: usize,
+    event: &serde_json::Value,
+) -> RawStreamingChoice<gents_loop::provider::completion::StreamEnd> {
     let (tool, args) = match event["outcome"].as_str().unwrap() {
         "skipped" => ("process", serde_json::json!({"argv": ["list"]})),
         "unknown_tool" => ("missing", serde_json::json!({"call": event["call"]})),

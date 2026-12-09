@@ -134,6 +134,11 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: tokio::runtime::Hand
         let mut out = stdout.lock();
         return subject::write(args, &mut out);
     }
+    if let EvalCommand::VerifySuites(args) = &command {
+        let stdout = std::io::stdout();
+        let mut out = stdout.lock();
+        return verify_suites::run(args, &mut out).await;
+    }
     if let EvalCommand::Init(args) = &command {
         init::preflight(args).await?;
     }
@@ -214,6 +219,7 @@ pub(crate) async fn execute(
         EvalCommand::Gc(args) => manage::gc(ctx, &args, out).await,
         EvalCommand::Checks(args) => checks::checks(deps.registry, &args, out),
         EvalCommand::Subject(args) => subject::write(&args, out),
+        EvalCommand::VerifySuites(args) => verify_suites::run(&args, out).await,
         EvalCommand::Init(args) => init::run(ctx, &args, deps, out).await,
     };
     result.map_err(surface_refusal)
@@ -437,4 +443,5 @@ mod run;
 pub(crate) mod subject;
 #[cfg(test)]
 pub(crate) mod testing;
+mod verify_suites;
 mod watch;

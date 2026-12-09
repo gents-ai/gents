@@ -52,6 +52,29 @@ impl DevicePeer for HomePeer {
             .map_err(|error| ApprovalError::Unreached(Box::new(error)))
     }
 
+    async fn transport_enrollment(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        retained: Option<[u8; 32]>,
+    ) -> Result<crate::local::document_acp::device_transport::StagedDeviceTransport, ApprovalError>
+    {
+        self.desk
+            .stage_validator_transport(context, retained)
+            .await
+            .map_err(|error| ApprovalError::Unreached(error.into()))
+    }
+
+    async fn install_transport_binding(
+        &self,
+        context: vera_embedded::DeviceTransportEnrollmentContext,
+        evidence: vera_embedded::DeviceTransportEvidence,
+    ) -> Result<(), ApprovalError> {
+        self.desk
+            .install_validator_transport(context, evidence)
+            .await
+            .map_err(|error| ApprovalError::Unreached(error.into()))
+    }
+
     async fn take_over(&self, certificate: &TermCertificate) -> Result<(), TakeOverError> {
         self.desk.take_over(certificate.clone()).await
     }

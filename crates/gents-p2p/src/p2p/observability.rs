@@ -211,9 +211,13 @@ pub struct P2pRequestDispatchSnapshot {
     pub recovery_capacity: usize,
     pub active_recovery: usize,
     pub active_recovery_high_water: usize,
+    #[serde(default)]
     pub waiting_recovery: usize,
+    #[serde(default)]
     pub waiting_recovery_high_water: usize,
+    #[serde(default)]
     pub recovery_waited_total: u64,
+    #[serde(default)]
     pub recovery_wait_expired_total: u64,
     pub rejection_capacity: usize,
     pub active_rejections: usize,

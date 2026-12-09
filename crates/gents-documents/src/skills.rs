@@ -102,8 +102,9 @@ pub fn render_skill_catalog(skills: &[Skill]) -> Option<String> {
         return None;
     }
     let mut out = String::from(
-        "## Skills\n\nWhen an entry below matches the task, call `load_skill` with its name \
-         before acting or guessing tool shapes, and follow what it returns.\n",
+        "## Skills\n\nLoad a matching skill with `load_skill` when entering an unfamiliar area \
+         or authoring/debugging a resource you have not loaded this session; use tool `help` for \
+         current arguments.\n",
     );
     for skill in skills {
         out.push_str(&format!(

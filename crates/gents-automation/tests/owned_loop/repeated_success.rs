@@ -1,7 +1,10 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-fn call(index: usize, name: &str) -> RawStreamingChoice<()> {
+fn call(
+    index: usize,
+    name: &str,
+) -> RawStreamingChoice<gents_loop::provider::completion::StreamEnd> {
     RawStreamingChoice::ToolCall(RawStreamingToolCall::new(
         format!("success-{index}"),
         name.into(),
@@ -26,7 +29,7 @@ async fn check(batched_tail: bool) {
         .map(|index| {
             vec![
                 call(index, "success_probe"),
-                RawStreamingChoice::FinalResponse(()),
+                RawStreamingChoice::FinalResponse(Default::default()),
             ]
         })
         .collect::<Vec<_>>();
@@ -34,11 +37,11 @@ async fn check(batched_tail: bool) {
     if batched_tail {
         last.push(call(8, "other_probe"));
     }
-    last.push(RawStreamingChoice::FinalResponse(()));
+    last.push(RawStreamingChoice::FinalResponse(Default::default()));
     turns.push(last);
     turns.push(vec![
         call(9, "success_probe"),
-        RawStreamingChoice::FinalResponse(()),
+        RawStreamingChoice::FinalResponse(Default::default()),
     ]);
     let model = scripted(turns);
     let tools = Arc::new(

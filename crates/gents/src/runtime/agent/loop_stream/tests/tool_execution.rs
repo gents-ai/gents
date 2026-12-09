@@ -18,11 +18,11 @@ async fn dispatch_receipt_loss_gates_real_hook_loop_invocation() {
                         "echo".into(),
                         serde_json::json!({}),
                     )),
-                    RawStreamingChoice::FinalResponse(()),
+                    RawStreamingChoice::FinalResponse(Default::default()),
                 ],
                 vec![
                     RawStreamingChoice::Message("done".into()),
-                    RawStreamingChoice::FinalResponse(()),
+                    RawStreamingChoice::FinalResponse(Default::default()),
                 ],
             ]);
             let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(CountingTool {
@@ -106,11 +106,11 @@ async fn policy_rejection_settles_pending_call_without_dispatch_election() {
                             denied.tool_name.into(),
                             denied.arguments,
                         )),
-                        RawStreamingChoice::FinalResponse(()),
+                        RawStreamingChoice::FinalResponse(Default::default()),
                     ],
                     vec![
                         RawStreamingChoice::Message("done".into()),
-                        RawStreamingChoice::FinalResponse(()),
+                        RawStreamingChoice::FinalResponse(Default::default()),
                     ],
                 ]);
                 let stream = run_loop_stream(

@@ -11,22 +11,18 @@ import sys
 import suites
 
 ROOT = Path(__file__).resolve().parents[2]
-SPLITS = ("train", "validation", "held_out")
 
 
-def required_cases(root, selected_suites, splits):
-    catalog = {suite["id"]: suite for suite in suites.suites(root)}
+def required_cases(fixtures, selected_suites, splits):
+    catalog = {}
+    for case in suites.cases(fixtures):
+        catalog.setdefault(case["suite"], []).append(case)
+    known = {suite["id"] for suite in suites.suites(fixtures)}
     expected = {}
     for name in dict.fromkeys(selected_suites):
-        if name not in catalog:
+        if name not in known:
             raise ValueError(f"unknown suite {name}")
-        directory = root / suites.FIXTURES / catalog[name]["path"]
-        definition = json.loads((directory / "pack_config.json").read_text())["eval_definitions"][0]
-        cases = set()
-        for path in definition["cases"]:
-            case = json.loads((directory / path).read_text())
-            if case["split"] in splits:
-                cases.add((name, case["case_id"], case["split"]))
+        cases = {(name, case["case_id"], case["split"]) for case in catalog.get(name, []) if case["split"] in splits}
         if not cases:
             raise ValueError(f"no selected cases in {name}")
         expected[name] = cases
@@ -182,7 +178,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path, help="retained live_engineer_eval.py result.json files")
     parser.add_argument("--suite", action="append", required=True, help="suite to gate, repeat for each suite")
-    parser.add_argument("--split", action="append", choices=SPLITS, required=True, help="required split, repeat for more")
+    parser.add_argument("--split", action="append", choices=suites.SPLITS, required=True, help="required split, repeat for more")
+    parser.add_argument("--suites-dir", type=Path,
+                        help=f"the clean checkout that holds the evaluated suites (default ${suites.SUITES_DIR})")
     parser.add_argument("--trials", type=int, required=True, help="required graded trials per case")
     parser.add_argument("--minimum-pass-rate", required=True, help="required suite rate in (0, 1]")
     parser.add_argument("--model", required=True)
@@ -209,16 +207,16 @@ def main():
         parser.error("pass rates and the maximum regression must be decimal numbers")
     except ValueError as error:
         parser.error(str(error))
+    fixtures = suites.located(args.suites_dir)
     try:
-        status = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=all", "--", str(suites.FIXTURES)],
-            cwd=ROOT, text=True)
-        if status:
-            raise ValueError("run this against the clean fixture checkout for the evaluated revision")
+        suites_revision = suites.revision(fixtures)
+        if suites_revision is None or suites_revision.endswith("-dirty"):
+            raise ValueError("run this against the clean suites checkout for the evaluated revision")
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        configuration = {"gents_revision": revision, "model": args.model, "sampling": args.sampling,
-                         "command_execution": args.command_execution, "isolation": args.isolation}
-        expected = required_cases(ROOT, args.suite, args.split)
+        configuration = {"gents_revision": revision, "suites_revision": suites_revision, "model": args.model,
+                         "sampling": args.sampling, "command_execution": args.command_execution,
+                         "isolation": args.isolation}
+        expected = required_cases(fixtures, args.suite, args.split)
         candidate = [json.loads(path.read_text()) for path in args.reports]
         if args.baseline_report:
             baseline = [json.loads(path.read_text()) for path in args.baseline_report]
