@@ -1089,9 +1089,17 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
-            Action::Insert(c @ ('[' | ']')) if self.item_has_keys() => self.step_item(c == ']'),
+            Action::Insert(c @ ('[' | ']')) if self.item_has_keys() && self.mailbox.len() > 1 => {
+                self.step_item(c == ']');
+            }
             Action::Insert('o') | Action::OpenSession if self.listed_entry().is_some() => {
                 self.open_item_session();
+            }
+            Action::Insert('o') if self.ctx() == KeyCtx::Panel && self.item_opens() => {
+                self.open_item_session();
+            }
+            Action::Insert('d') if self.ctx() == KeyCtx::Panel && self.d_dismisses() => {
+                self.dismiss();
             }
             Action::Insert(_) if self.item_takes_text() => {
                 self.start_answer();
@@ -1166,8 +1174,6 @@ impl App {
             Action::PrevSession => self.cycle_session(false),
             Action::ClosePane => self.close_pane(),
             Action::Bracket(forward) if self.item_has_keys() => self.step_item(forward),
-            Action::Bracket(_)
-                if self.ctx() == KeyCtx::Panel && self.keymap.set() != KeySet::Vim => {}
             Action::ToggleSessions | Action::Bracket(false) => self.toggle_sessions(),
             Action::ToggleSidebar | Action::Bracket(true) => self.toggle_sidebar(),
             Action::PageUp | Action::PageDown if self.focus == Pane::Panel => {
@@ -2038,7 +2044,8 @@ impl App {
         tab.scroll = scrolled(tab.scroll, up, by, lines, area.height);
     }
 
-    /// The panel's body a page, less the row that says how much more is cut.
+    /// The panel's body a page, less the row that says how much more is cut; a body that fits
+    /// leaves the page to the conversation.
     fn scroll_panel(&mut self, up: bool) {
         let Some(pane) = self.panes().map(|panes| panes.agent) else {
             return;
@@ -2050,6 +2057,9 @@ impl App {
             return;
         };
         let (room, hidden) = panel::body_fit(area, &panel);
+        if hidden == 0 {
+            return self.scroll_agent(up, By::Page);
+        }
         let page = room.saturating_sub(1).max(1);
         let picks = self.picks_for(&item);
         let scroll = picks.scroll.min(hidden);

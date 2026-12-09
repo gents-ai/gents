@@ -327,10 +327,6 @@ impl Keymap {
         match (ctx, c) {
             (KeyCtx::Input | KeyCtx::Filter | KeyCtx::SearchLine, _) => Action::Insert(c),
             (KeyCtx::Panel | KeyCtx::Menu, '1'..='9') => Action::Choose(c as u8 - b'0'),
-            (KeyCtx::Panel, '[') => Action::Bracket(false),
-            (KeyCtx::Panel, ']') => Action::Bracket(true),
-            (KeyCtx::Panel, 'd') => Action::SecondAct,
-            (KeyCtx::Panel, 'o') => Action::OpenSession,
             (KeyCtx::Panel, _) if self.set == KeySet::Vim => self.character(KeyCtx::Normal, c),
             (KeyCtx::Panel, _) => Action::Insert(c),
             (KeyCtx::Normal, 'i') => Action::EnterInput,
@@ -477,7 +473,7 @@ mod tests {
         (Input, "ctrl-m", A::Submit), (Filter, "ctrl-m", A::Submit), (Menu, "ctrl-m", A::Submit),
         (Input, "f6", A::NextPane), (Input, "shift-f6", A::PrevPane), (Input, "f1", A::OpenBar), (Menu, "f6", A::NextPane), (Menu, "shift-f6", A::PrevPane), (Filter, "f1", A::OpenBar),
         (Panel, "f6", A::NextPane), (Panel, "shift-f6", A::PrevPane), (Panel, "f1", A::OpenBar), (Panel, "up", A::Prev), (Panel, "down", A::Next), (Panel, "pgup", A::PageUp),
-        (Panel, "1", A::Choose(1)), (Panel, "9", A::Choose(9)), (Panel, "d", A::SecondAct), (Panel, "o", A::OpenSession), (Panel, "]", A::Bracket(true)), (Panel, "[", A::Bracket(false)),
+        (Panel, "1", A::Choose(1)), (Panel, "9", A::Choose(9)),
         (Panel, "enter", A::Submit), (Panel, "ctrl-g", A::Back), (Panel, "ctrl-c", A::Interrupt), (Panel, "ctrl-a", A::None), (Panel, "tab", A::None),
         (Input, "ctrl-i", A::Complete), (Filter, "ctrl-i", A::Complete), (Menu, "ctrl-i", A::None), (SearchLine, "ctrl-i", A::None),
         (Input, "ctrl-l", A::ToggleNewest), (Filter, "ctrl-l", A::None), (SearchLine, "ctrl-l", A::None), (Menu, "ctrl-l", A::None),
@@ -503,6 +499,7 @@ mod tests {
         (Input, "ctrl-x m", A::OpenMailbox), (Menu, "ctrl-x m", A::OpenMailbox), (Filter, "ctrl-x m", A::OpenMailbox),
         (SearchLine, "shift-enter", A::Submit), (SearchLine, "ctrl-m", A::Submit),
         (Panel, "ctrl-g", A::Back), (Panel, "esc", A::Back), (Panel, "x", A::Insert('x')), (Panel, "j", A::Insert('j')), (Panel, "ctrl-x o", A::NextPane), (Panel, "ctrl-s", A::OpenSearch),
+        (Panel, "d", A::Insert('d')), (Panel, "o", A::Insert('o')), (Panel, "]", A::Insert(']')), (Panel, "[", A::Insert('[')),
         (Panel, "ctrl-n", A::Next), (Panel, "ctrl-p", A::Prev), (Panel, "alt-x", A::OpenBar),
     ];
 
@@ -524,6 +521,7 @@ mod tests {
         (Input, "ctrl-a", A::Home), (Input, "ctrl-e", A::End), (Input, "ctrl-u", A::DeleteToStart), (Input, "ctrl-w", A::DeleteWord), (SearchLine, "ctrl-w", A::DeleteWord), (Input, "alt-b", A::WordLeft), (Input, "alt-f", A::WordRight),
         (Filter, "ctrl-s", A::Save), (Filter, "shift-tab", A::CompleteBack), (Input, "ctrl-x", A::None), (Input, "alt-x", A::None), (Input, "ctrl-s", A::None),
         (Panel, "esc", A::Back), (Panel, "x", A::Insert('x')), (Panel, "j", A::Insert('j')), (Panel, "?", A::Insert('?')), (Panel, "ctrl-p", A::OpenBar), (Panel, "ctrl-f", A::OpenSearch),
+        (Panel, "d", A::Insert('d')), (Panel, "o", A::Insert('o')), (Panel, "]", A::Insert(']')), (Panel, "[", A::Insert('[')),
         (Panel, "ctrl-o", A::SwitchSession), (Panel, "ctrl-l", A::ToggleNewest), (Panel, "shift-enter", A::Submit),
     ];
 

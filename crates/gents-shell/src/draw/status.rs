@@ -90,8 +90,8 @@ fn panel_hints(app: &App) -> Vec<Hint> {
         _ => vec![(keys, "choose")],
     };
     match app.shown_entry().filter(|_| app.item_has_keys()) {
-        Some(entry) => {
-            if entry.opens.is_some() && letters {
+        Some(_) => {
+            if app.item_opens() && letters {
                 hints.push(("o", "open session"));
             }
             if app.mailbox.len() > 1 {
@@ -107,7 +107,7 @@ fn panel_hints(app: &App) -> Vec<Hint> {
             hints.push(("esc", esc));
             return hints;
         }
-        None if prompt.dismissable && letters => hints.push(("d", "dismiss")),
+        None if app.d_dismisses() && letters => hints.push(("d", "dismiss")),
         None => {}
     }
     hints.push(("esc", "close"));

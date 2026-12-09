@@ -87,12 +87,12 @@ pub(super) fn typed(prompt: &Prompt) -> bool {
     matches!(prompt.answer, Answer::Reply | Answer::Choose { .. })
 }
 
-/// Whether `prompt` has no options to pick, so it is answered in words: a reply, or a question
-/// with no options. Its own words and a skip are choices like its options.
+/// Whether `prompt` has nothing to pick, so it is answered in words: a reply, or a question with
+/// no options and no skip. Its own words and a skip are choices like its options.
 fn takes_words(prompt: &Prompt) -> bool {
     match &prompt.answer {
         Answer::Reply => true,
-        Answer::Choose { options, .. } => options.is_empty(),
+        Answer::Choose { options, skip, .. } => options.is_empty() && !skip,
         Answer::Ack | Answer::Document { .. } => false,
     }
 }
@@ -352,15 +352,15 @@ impl App {
         self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
-    /// `enter` accepts on the right pane's question, in vim's normal mode, and elsewhere from an
-    /// empty box.
+    /// `enter` accepts where a panel's choices have the keys, as on the right pane's question;
+    /// in the message box it answers no prompt.
     pub(super) fn enter_accepts(&self) -> bool {
-        self.shown_prompt().is_some()
-            && match (self.keymap.set(), self.ctx()) {
-                (_, KeyCtx::Panel) => true,
-                (KeySet::Vim, ctx) => ctx == KeyCtx::Normal,
-                (_, ctx) => ctx == KeyCtx::Input && self.tabs[self.active].input.is_empty(),
-            }
+        self.shown_prompt().is_some() && self.ctx() == KeyCtx::Panel
+    }
+
+    /// Whether `d` dismisses: on the right pane's subagent question, where it may be dismissed.
+    pub(crate) fn d_dismisses(&self) -> bool {
+        self.focus == Pane::Sidebar && self.shown_prompt().is_some_and(|prompt| prompt.dismissable)
     }
 
     /// Whether a panel's choices have the keys: the focused panel's, or the right pane's subagent
@@ -806,13 +806,14 @@ mod tests {
     }
 
     /// The question sits at the top of the sidebar. A mailbox reply is not a turn, so the box
-    /// answers it on the subagent's session, as it answers the tab's own.
+    /// answers it on the subagent's session, as it answers the tab's own. Enter in the box
+    /// answers no prompt; one that needs no words is answered from its panel.
     #[test]
     fn the_box_answers_the_shown_subagents_question() {
         for (set, typing, ack) in [
-            (Regular, "", "enter"),
-            (Vim, "i", "esc enter"),
-            (Emacs, "", "enter"),
+            (Regular, "", "f6 1"),
+            (Vim, "i", "esc ctrl-w l 1"),
+            (Emacs, "", "ctrl-x o 1"),
         ] {
             let (mut app, intended) = beside(set, Vec::new());
             app.apply(Update::Opened {
@@ -836,6 +837,8 @@ mod tests {
             assert_eq!(sent(&intended), [reply("q1")], "{set:?}");
 
             app.apply(asked("c1", vec![prompt("a1", Answer::Ack, true)]));
+            press(&mut app, "enter");
+            assert!(sent(&intended).is_empty(), "{set:?}: enter in the box");
             press(&mut app, ack);
             assert_eq!(sent(&intended), [dismissed("a1")], "{set:?}");
         }
@@ -1177,6 +1180,75 @@ mod tests {
         assert_eq!(shown.choices[0].1, "key:1", "the key it copies");
         let body = ("answer with a Review document".to_string(), Tone::Secondary);
         assert_eq!(shown.body, [body]);
+    }
+
+    /// `d`, `o`, `[` and `]` act where the status row names them, and elsewhere type.
+    #[test]
+    fn panel_letters_the_status_row_does_not_name_type() {
+        let question = prompt("q1", choose(&["yes", "no"], true, false), false);
+        let (mut app, intended) = showing(Regular, vec![question]);
+        assert_eq!(app.focus, Pane::Panel);
+        type_text(&mut app, "do both");
+        assert_eq!(app.tabs[0].input.text(), "do both");
+        press(&mut app, "enter");
+        let answer = Intent::Reply {
+            item: "q1".to_string(),
+            text: "do both".to_string(),
+            picks: Vec::new(),
+        };
+        assert_eq!(sent(&intended), [answer]);
+    }
+
+    /// A question that may be skipped and has no options is a choice: its words, or a skip.
+    #[test]
+    fn a_question_without_options_skips_by_its_digit() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) =
+                showing(set, vec![prompt("p1", choose(&[], true, true), true)]);
+            assert!(find(&screen(&app), "2 skip").is_some(), "{set:?}");
+            press(&mut app, "2");
+            let skipped = Intent::Reply {
+                item: "p1".to_string(),
+                text: "skip".to_string(),
+                picks: Vec::new(),
+            };
+            assert_eq!(sent(&intended), [skipped], "{set:?}");
+        }
+    }
+
+    /// The message box answers no prompt by enter alone; an answer started in it still sends.
+    #[test]
+    fn enter_in_the_box_answers_no_prompt() {
+        for set in [Regular, Vim, Emacs] {
+            let gate = Prompt {
+                kind: "gate".to_string(),
+                ..prompt("g1", Answer::Ack, false)
+            };
+            let (mut app, intended) = showing(set, vec![gate]);
+            press(&mut app, "esc");
+            assert_eq!(app.focus, Pane::Agent, "{set:?}");
+            press(&mut app, "enter");
+            assert!(sent(&intended).is_empty(), "{set:?}: no allow by enter");
+
+            let question = prompt("q1", choose(&["yes", "no"], true, false), false);
+            let (mut app, intended) = showing(set, vec![question]);
+            press(&mut app, "3");
+            type_text(&mut app, "ok");
+            press(&mut app, "enter");
+            assert_eq!(sent(&intended), [reply("q1")], "{set:?}");
+        }
+    }
+
+    /// A panel whose body fits leaves the page keys to the conversation.
+    #[test]
+    fn page_keys_page_the_conversation_past_a_panel_that_fits() {
+        for set in [Regular, Vim, Emacs] {
+            let (mut app, _) = showing(set, vec![prompt("g1", Answer::Ack, true)]);
+            app.tabs[0].lines = numbered(80);
+            assert_eq!(app.focus, Pane::Panel, "{set:?}");
+            press(&mut app, "pgup");
+            assert!(app.tabs[0].scroll > 0, "{set:?}");
+        }
     }
 
     #[test]

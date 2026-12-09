@@ -89,6 +89,14 @@ impl App {
         self.layers.is_empty() && self.focus == Pane::Panel && self.shown_entry().is_some()
     }
 
+    /// Whether the shown item's panel has the keys and its item opens a session.
+    pub(crate) fn item_opens(&self) -> bool {
+        self.item_has_keys()
+            && self
+                .shown_entry()
+                .is_some_and(|entry| entry.opens.is_some())
+    }
+
     /// Whether the keys start an answer: the shown item's panel has them, and it takes typed text.
     pub(super) fn item_takes_text(&self) -> bool {
         self.item_has_keys() && self.shown_entry().is_some_and(|entry| typed(&entry.prompt))
@@ -847,6 +855,21 @@ mod tests {
             assert_eq!(sent(&intended), [reply("ship it")], "{set:?} {start}");
             assert_eq!(app.tabs[0].answering, None, "{set:?}: sending ends it");
         }
+    }
+
+    /// With no session to open and no other item to step to, `o`, `[` and `]` type.
+    #[test]
+    fn item_letters_the_status_row_does_not_name_type() {
+        let alone = MailboxEntry {
+            opens: None,
+            ..choice()
+        };
+        let (mut app, intended) = shown(Regular, vec![alone]);
+        type_text(&mut app, "open [it]");
+        assert_eq!(app.tabs[0].input.text(), "open [it]");
+        assert_eq!(bound(&app), Some("q1"));
+        assert!(sent(&intended).is_empty());
+        assert_eq!(app.notice, None);
     }
 
     #[test]
