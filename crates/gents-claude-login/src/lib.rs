@@ -5,6 +5,7 @@
 use rapidhash::RapidHashMap;
 use std::fmt;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
@@ -58,6 +59,7 @@ impl fmt::Debug for LoginTokens {
 
 #[derive(Clone)]
 pub struct ShutdownHandle {
+    cancelled: Arc<AtomicBool>,
     notify: Arc<Notify>,
     server: Arc<Server>,
 }
@@ -70,6 +72,7 @@ impl fmt::Debug for ShutdownHandle {
 
 impl ShutdownHandle {
     pub fn shutdown(&self) {
+        self.cancelled.store(true, Ordering::Release);
         self.notify.notify_one();
         self.server.unblock();
     }
@@ -133,15 +136,23 @@ pub fn run_loopback_login(options: LoginOptions) -> io::Result<LoginServer> {
         }
     });
 
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let task_cancelled = cancelled.clone();
     let notify = Arc::new(Notify::new());
     let task_notify = notify.clone();
     let task_server = server.clone();
     let task = nuclei::spawn(async move {
         let result = loop {
+            if task_cancelled.load(Ordering::Acquire) {
+                break Err(io::Error::other("Claude login was cancelled"));
+            }
             nuclei::select! {
                 _ = task_notify.notified() => break Err(io::Error::other("Claude login was cancelled")),
                 request = receiver.recv() => {
                     let Some(request) = request else {
+                        if task_cancelled.load(Ordering::Acquire) {
+                            break Err(io::Error::other("Claude login was cancelled"));
+                        }
                         break Err(io::Error::other("Claude login callback server stopped"));
                     };
                     let outcome =
@@ -164,7 +175,11 @@ pub fn run_loopback_login(options: LoginOptions) -> io::Result<LoginServer> {
         auth_url,
         actual_port,
         task: Some(task),
-        shutdown: ShutdownHandle { notify, server },
+        shutdown: ShutdownHandle {
+            cancelled,
+            notify,
+            server,
+        },
     })
 }
 
