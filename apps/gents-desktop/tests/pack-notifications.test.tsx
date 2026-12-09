@@ -28,7 +28,7 @@ import { pluginWindowLabel } from "../src/lib/nativeShell";
 import {
   clickRouter,
   notifyPlatform,
-  SYSTEM_BLOCKED,
+  systemBlocked,
   type Notice,
   type NotifyPlatform,
 } from "@/lib/notify/platform";
@@ -348,7 +348,7 @@ describe("the owner of plugins' notifications", () => {
       description: "These are off until you turn them on.",
     });
     expect(turnOnOffer(BOARD, kind, true).description).toBe(
-      `These are off until you turn them on. ${SYSTEM_BLOCKED}`,
+      `These are off until you turn them on. ${systemBlocked()}`,
     );
   });
 });
@@ -667,7 +667,7 @@ describe("the switches for plugins' notifications", () => {
     const view = render(<NotificationsGroup />);
     expect(await screen.findByText("Blocked by the system")).toBeInTheDocument();
     /* on the app's own row, and again beside the packs' kinds */
-    expect(screen.getAllByText(SYSTEM_BLOCKED)).toHaveLength(2);
+    expect(screen.getAllByText(systemBlocked())).toHaveLength(2);
     permission.mockResolvedValue("granted");
     fireEvent(window, new Event("focus"));
     await vi.waitFor(() =>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
   notifyPlatform,
-  SYSTEM_BLOCKED,
+  systemBlocked,
   type NotifyPermission,
 } from "@/lib/notify/platform";
 import type { NotifyKind } from "@/lib/notify/events";
@@ -41,9 +41,10 @@ const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
   },
 ];
 
-const TEST_SENT = isMacTauriShell()
-  ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
-  : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
+const testSent = () =>
+  isMacTauriShell()
+    ? "Sent. If nothing appeared, check that Gents is allowed in System Settings, Notifications, and that Focus is off."
+    : "Sent. If nothing appeared, check that notifications are on for Gents in your system's settings.";
 
 /** How the app's notifications reach this device. Showing it never asks
     the system for permission; only the person's Turn on does. */
@@ -116,7 +117,7 @@ function PluginNotifications({ blocked }: { blocked: boolean }) {
     <>
       {blocked && (
         <Group title="From packs">
-          <Row label="Blocked by the system" description={SYSTEM_BLOCKED} />
+          <Row label="Blocked by the system" description={systemBlocked()} />
         </Group>
       )}
       {notifying.map((record) => {
@@ -171,7 +172,7 @@ function AppNotifications({
         label="When the window is in the background"
         description={
           permission === "denied"
-            ? (settingsError ?? SYSTEM_BLOCKED)
+            ? (settingsError ?? systemBlocked())
             : permission === "default"
               ? "Turn on to get the system's notifications when a session finishes or needs you."
               : permission === "granted"
@@ -217,7 +218,7 @@ function AppNotifications({
           test && "failed" in test
             ? `Couldn't show a notification: ${test.failed}`
             : test
-              ? TEST_SENT
+              ? testSent()
               : "Shows a notification now, even with the window in front."
         }
       >
