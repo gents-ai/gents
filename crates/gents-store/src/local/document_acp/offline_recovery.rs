@@ -127,3 +127,66 @@ async fn finish(
         cut_block: proposal.cut_block_hex(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::config_client::ConfigAccess;
+    use crate::local::backend_protection::ProtectedBackendStore;
+    use crate::local::document_acp::pairing::tests::Paired;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_stale_stopped_backup_recovers_after_an_uncertified_attempt() -> Result<()> {
+        let paired = Paired::start().await?;
+        let ConfigAccess::Graphql(owner) = &paired.owner else {
+            anyhow::bail!("the fixture must hold the account's client signer");
+        };
+        let signer = owner.held_client_signing_capability()?.clone();
+        let genesis = paired
+            .backup
+            .embedded_vera()
+            .context("backup Vera")?
+            .genesis_id();
+        let expected = RecoveryExpectation {
+            genesis: Some(hex::encode(genesis)),
+            holder: Some(paired.key_of(&paired.backup_home)?),
+        };
+        paired.active.shutdown().await?;
+        paired.backup.shutdown().await?;
+        let home = &paired.backup_home;
+        role::begin(&home.data, role::PendingSwitch::Active)?;
+
+        // The old head must age past the normal ACP startup window.
+        tokio::time::sleep(Duration::from_secs(35)).await;
+        let journal = tempfile::tempdir()?;
+        let paths = DesktopPaths::from_root(journal.path());
+        let receipt = ProtectedBackendStore::open(&home.data, &home.key, &home.lock)
+            .await?
+            .recover_stopped_home(&home.key, &home.identity, &signer, &paths, &expected)
+            .await?;
+        assert!(receipt.active);
+        assert_eq!(receipt.genesis, hex::encode(genesis));
+        assert_eq!(Some(&receipt.holder), expected.holder.as_ref());
+
+        let paired = paired.restart(true).await?;
+        assert!(
+            paired
+                .backup
+                .embedded_vera()
+                .context("successor Vera")?
+                .is_active()
+                .await
+        );
+        assert!(
+            !paired
+                .active
+                .embedded_vera()
+                .context("former holder Vera")?
+                .is_active()
+                .await
+        );
+        paired.stop().await
+    }
+}
