@@ -21,6 +21,17 @@ source consistency checks, not a separate runtime compatibility version.
   listing is still returned.
   `request_id` and `lifecycle_state` still name only the running request,
   and the `started_you` row is unchanged.
+- When the result of an `agent new` or `agent message` call is shortened to a
+  stub in later history, the stub keeps the child's `session_id` and
+  `request_id`, so the caller can still address the session and request it
+  started. Stubs without these IDs read exactly as before.
+- `agent read` accepts `options.request_id` without a session id. It looks
+  the id up among the caller's own requests on this node and reads that
+  request's session. Unknown ids, other callers' ids and ids whose session
+  cannot be messaged all get the same refusal. `view=recent` and `cursor`
+  still need a session id. A blank `session_id` is now refused with
+  `session_id must be non-empty when provided`, and leaving out both ids
+  with `session_id or options.request_id is required`.
 - Enrollment requests may name one-time X25519 and ML-KEM-768 sealing keys and
   the address the requesting device listens on, and an approval may carry an
   answer sealed to both keys (hybrid X25519 + ML-KEM-768 with HKDF-SHA256 and
