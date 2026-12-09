@@ -41,19 +41,22 @@ struct Counts {
 /// The menu's changing rows.
 #[derive(Debug, PartialEq, Eq)]
 struct MenuView {
-    /// the Local node switch, and whether it can be switched from here
+    /// the Local node switch: its label, whether it is on, and whether it
+    /// can be switched from here
+    node_label: &'static str,
     node_on: bool,
     node_switchable: bool,
-    /// the status line, also the icon's tooltip
     status: String,
+    /// the icon's tooltip: the status line once the node has reported
+    tooltip: String,
     /// the row into the Mailbox, there exactly while the icon is marked
     waiting: Option<String>,
 }
 
 /// The rows for the node's last known state (none before the first update)
 /// and the main view's counts. A node that is starting, or running outside
-/// the managed service, is not switched from here; nor is one not set up,
-/// which the app's setup starts.
+/// the managed service, is not switched from here. Switching on a node not
+/// set up takes the main view's start, which opens setup.
 fn menu_model(node: Option<ManagedServerState>, counts: Counts) -> MenuView {
     let (node_on, node_switchable, state) = match node {
         Some(ManagedServerState::Running) => (true, true, "Local node running"),
@@ -64,8 +67,8 @@ fn menu_model(node: Option<ManagedServerState>, counts: Counts) -> MenuView {
             "Local node running outside the managed service",
         ),
         Some(ManagedServerState::Stopped) => (false, true, "Local node stopped"),
-        Some(ManagedServerState::Disabled) => (false, false, "Local node not set up"),
-        Some(ManagedServerState::Failed) => (false, true, "Local node status unavailable"),
+        Some(ManagedServerState::Disabled) => (false, true, "Local node not set up"),
+        Some(ManagedServerState::Failed) => (false, true, "Local node failed"),
         None => (false, false, "Local node status unavailable"),
     };
     let status = match counts.working {
@@ -78,10 +81,20 @@ fn menu_model(node: Option<ManagedServerState>, counts: Counts) -> MenuView {
         1 => Some("1 thing needs you".to_owned()),
         waiting => Some(format!("{waiting} things need you")),
     };
+    let node_label = match node {
+        Some(ManagedServerState::Disabled) => "Set up local node…",
+        _ => "Local node",
+    };
+    let tooltip = match node {
+        Some(_) => status.clone(),
+        None => "Gents".to_owned(),
+    };
     MenuView {
+        node_label,
         node_on,
         node_switchable,
         status,
+        tooltip,
         waiting,
     }
 }
@@ -120,6 +133,7 @@ where
     fn show(&self, app: &AppHandle<R>) -> tauri::Result<MenuView> {
         let shown = self.shown();
         let view = menu_model(shown.node, shown.counts);
+        self.node.set_text(view.node_label)?;
         self.node.set_checked(view.node_on)?;
         self.node.set_enabled(view.node_switchable)?;
         self.status.set_text(&view.status)?;
@@ -135,7 +149,7 @@ where
             None => {}
         }
         if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            tray.set_tooltip(Some(&view.status))?;
+            tray.set_tooltip(Some(&view.tooltip))?;
         }
         Ok(view)
     }
@@ -180,7 +194,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     let node = CheckMenuItem::with_id(
         app,
         NODE,
-        "Local node",
+        view.node_label,
         view.node_switchable,
         view.node_on,
         None::<&str>,
@@ -213,7 +227,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     });
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
-        .tooltip(&view.status)
+        .tooltip(&view.tooltip)
         .icon(icon(app)?)
         .icon_as_template(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -290,8 +304,12 @@ where
     let menu = app
         .try_state::<TrayMenu<R>>()
         .ok_or("the menu bar menu is missing")?;
+    let was_marked = menu.shown().counts.waiting > 0;
     menu.update(|shown| shown.counts = Counts { waiting, working });
     let view = menu.show(&app).map_err(|error| error.to_string())?;
+    if view.waiting.is_some() == was_marked {
+        return Ok(());
+    }
     let tray = app
         .tray_by_id(TRAY_ID)
         .ok_or("the menu bar icon is missing")?;
@@ -338,10 +356,7 @@ mod tests {
             line(ManagedServerState::External, 2),
             "Local node running outside the managed service · 2 sessions working"
         );
-        assert_eq!(
-            line(ManagedServerState::Failed, 0),
-            "Local node status unavailable"
-        );
+        assert_eq!(line(ManagedServerState::Failed, 0), "Local node failed");
         assert_eq!(
             menu_model(None, counts(0, 0)).status,
             "Local node status unavailable"
@@ -376,8 +391,30 @@ mod tests {
         assert_eq!(switch(Some(ManagedServerState::External)), (true, false));
         assert_eq!(switch(Some(ManagedServerState::Stopped)), (false, true));
         assert_eq!(switch(Some(ManagedServerState::Failed)), (false, true));
-        assert_eq!(switch(Some(ManagedServerState::Disabled)), (false, false));
+        assert_eq!(switch(Some(ManagedServerState::Disabled)), (false, true));
         assert_eq!(switch(None), (false, false));
+    }
+
+    #[test]
+    fn a_node_not_set_up_is_switched_on_through_setup() {
+        let view = menu_model(Some(ManagedServerState::Disabled), counts(0, 0));
+        assert_eq!(view.node_label, "Set up local node…");
+        assert!(view.node_switchable && !view.node_on);
+        for node in STATES
+            .into_iter()
+            .filter(|node| *node != Some(ManagedServerState::Disabled))
+        {
+            assert_eq!(menu_model(node, counts(0, 0)).node_label, "Local node");
+        }
+    }
+
+    #[test]
+    fn the_tooltip_is_the_app_until_the_node_reports() {
+        assert_eq!(menu_model(None, counts(3, 2)).tooltip, "Gents");
+        assert_eq!(
+            menu_model(Some(ManagedServerState::Running), counts(0, 2)).tooltip,
+            "Local node running · 2 sessions working"
+        );
     }
 
     #[test]

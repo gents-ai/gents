@@ -183,9 +183,9 @@ describe("the menu bar mark", () => {
       sessions: [session("s1", "failed")],
       mailboxItems: [failure],
     });
-    expect(sent()).toEqual([told(2)]);
+    expect(sent()).toEqual([told(1)]);
     show(app, "s1");
-    expect(sent().at(-1)).toEqual(told(0));
+    expect(sent()).toEqual([told(1), told(0)]);
 
     act(() =>
       publish(app, [
@@ -196,7 +196,7 @@ describe("the menu bar mark", () => {
         }),
       ]),
     );
-    expect(sent().at(-1)).toEqual(told(1));
+    expect(sent()).toEqual([told(1), told(0), told(1)]);
   });
 
   it("hears nothing from another window's write that changed no mark or item", () => {
