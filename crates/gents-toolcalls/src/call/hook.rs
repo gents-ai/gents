@@ -1137,9 +1137,8 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         // The request only waits while the tool runs, so it lends its worker
         // back for the wait and takes one before its next work. A hook with no
         // worker handle (a request admitted without a permit) runs as before.
-        let work: gents_loop::session_hook::WorkerlessForeground<'_> = Box::pin(
-            self.run_backgroundable_foreground(name, internal_id, call, context),
-        );
+        let work: gents_loop::session_hook::WorkerlessForeground<'_> =
+            Box::pin(self.run_backgroundable_foreground(name, internal_id, call, context));
         match self.request_worker.clone() {
             Some(worker) => worker.released_while(work).await,
             None => work.await,

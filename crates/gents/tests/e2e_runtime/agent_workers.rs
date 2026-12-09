@@ -312,8 +312,14 @@ async fn delegates_start_while_their_turn_holds_the_backend() {
         let backend = scripted_backend(case.input.children);
         let db = trial_store("agent-workers-held-turns").await;
         let user = gents_store::test_support::test_identity("agent-workers-user");
-        let agent_did =
-            configure_agent(&db, &user, backend.endpoint(), case.input.backend_limit, None).await;
+        let agent_did = configure_agent(
+            &db,
+            &user,
+            backend.endpoint(),
+            case.input.backend_limit,
+            None,
+        )
+        .await;
         let access = db.client_access(&user);
         let parent_request_id = format!("agent-workers-parent-{}", case.input.backend_limit);
         let request = build_signed_client_request(
@@ -425,8 +431,7 @@ async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
                     vec![StreamChunk::tool_call(
                         "agent-workers-held-tool",
                         "bash",
-                        json!({"command": "head", "args": ["-n", "1", held.input()]})
-                            .to_string(),
+                        json!({"command": "head", "args": ["-n", "1", held.input()]}).to_string(),
                     )],
                 )),
                 StreamResponse::Stream(StreamScript::paused(SECOND_HELD, ["second turn"])),
@@ -436,8 +441,7 @@ async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
     .expect("start backend");
     let db = trial_store("agent-workers-release-on-wait").await;
     let user = gents_store::test_support::test_identity("agent-workers-user");
-    let agent_did =
-        configure_agent(&db, &user, backend.endpoint(), 2, Some(1)).await;
+    let agent_did = configure_agent(&db, &user, backend.endpoint(), 2, Some(1)).await;
     crate::support::fixtures::configure_agent_tools_as(
         &db.client_access(&user),
         db.node_identity.did(),
