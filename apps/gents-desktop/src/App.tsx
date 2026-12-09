@@ -360,6 +360,8 @@ function RouteScreen({ route }: { route: Route }) {
     case "agents":
     case "nodes":
       return <AgentsScreen />;
+    case "localNodeSetup":
+      return <AgentsScreen setUpLocal />;
     case "agent":
       return (
         <AgentScreen

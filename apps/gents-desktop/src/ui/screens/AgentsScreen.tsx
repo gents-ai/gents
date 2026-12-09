@@ -47,7 +47,7 @@ import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { configIsRead, inferenceIsConfigured, isLocalNode } from "@/lib/firstRun";
 import { connectionLine } from "@/lib/nodeConnection";
-import { href } from "@/lib/router";
+import { href, navigate } from "@/lib/router";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { NodeHoverCard } from "./HoverCards";
 import { StateDot, statusTone } from "./NodeFacts";
@@ -72,7 +72,10 @@ import { useHidden } from "@/lib/hidden";
 import { usePackGroups } from "./agent/ListDetail";
 import { preferences, useOpenOn } from "@/preferences";
 
-export function AgentsScreen() {
+/** The nodes page. `setUpLocal` opens it on setting up a node on this
+    machine, when there is none to set up yet; closing that comes back to
+    the page. */
+export function AgentsScreen({ setUpLocal = false }: { setUpLocal?: boolean } = {}) {
   const {
     actions: { removeRuntime, renameRuntime },
   } = useApp();
@@ -133,14 +136,14 @@ export function AgentsScreen() {
   );
   const groupChoices = usePackGroups("nodes");
   const hiddenOpen = groupChoices.isOpen("hidden", false);
-  if (addingLocal) {
-    return (
-      <SetupScreen
-        localOnly
-        onCancel={() => setAddingLocal(false)}
-        onDone={() => setAddingLocal(false)}
-      />
-    );
+  const offerLocalSetup =
+    bootstrap?.initConfigStatus === "absent" && supportsLocalManagedServer();
+  if (addingLocal || (setUpLocal && offerLocalSetup)) {
+    const close = () => {
+      setAddingLocal(false);
+      if (setUpLocal) navigate({ name: "nodes" });
+    };
+    return <SetupScreen localOnly onCancel={close} onDone={close} />;
   }
   /* a request waits among the remote nodes until its node is listed; the
      node's own row then takes its place */
@@ -228,18 +231,16 @@ export function AgentsScreen() {
                     ? "No node runs on this machine; work happens on the remote nodes."
                     : "No remote connections."}
                 </p>
-                {g.key === "local" &&
-                  bootstrap?.initConfigStatus === "absent" &&
-                  supportsLocalManagedServer() && (
-                    <Button
-                      className="mt-3"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setAddingLocal(true)}
-                    >
-                      Set up local node
-                    </Button>
-                  )}
+                {g.key === "local" && offerLocalSetup && (
+                  <Button
+                    className="mt-3"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setAddingLocal(true)}
+                  >
+                    Set up local node
+                  </Button>
+                )}
               </div>
             )}
             {(g.key !== "hidden" || hiddenOpen) && (

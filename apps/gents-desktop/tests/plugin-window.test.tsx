@@ -387,14 +387,19 @@ describe("a place a windowed page asks to go to", () => {
     expect(go).toHaveBeenCalledTimes(1);
   });
 
-  it("opens the menu bar menu's Settings and Mailbox in the main window", async () => {
+  it("opens the menu bar menu's places in the main window", async () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     const go = vi.fn();
     renderHook(() => useMainNavigation(go));
     await act(async () => {});
-    act(() => shell.tell("desktop://main-navigate", { path: "/settings" }));
-    act(() => shell.tell("desktop://main-navigate", { path: "/mailbox" }));
-    expect(go.mock.calls).toEqual([[{ name: "settings" }], [{ name: "mailbox" }]]);
+    for (const path of ["/settings", "/mailbox", "/sessions/new", "/local-node/setup"])
+      act(() => shell.tell("desktop://main-navigate", { path }));
+    expect(go.mock.calls).toEqual([
+      [{ name: "settings" }],
+      [{ name: "mailbox" }],
+      [{ name: "session", sessionId: null }],
+      [{ name: "localNodeSetup" }],
+    ]);
   });
 });
 
