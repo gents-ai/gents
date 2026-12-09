@@ -745,11 +745,25 @@ pub(in crate::local::document_acp) async fn verify_encrypted_publication(
         },
     )
     .await;
-    let fence = publisher
+    publisher
         .set_reader_with_fence(namespace, device, Some(&possession))
         .await?;
+    let publisher_device: [u8; 32] = hex::decode(paired.key_of(&paired.backup_home)?)?
+        .try_into()
+        .expect("32-byte transport public key");
+    let publisher_possession = publisher
+        .stage_home_reader(
+            &paired.backup_home.data,
+            &paired.backup_home.key,
+            namespace,
+            version,
+        )
+        .await?;
+    let fence = publisher
+        .set_reader_with_fence(namespace, publisher_device, Some(&publisher_possession))
+        .await?;
     let post = publisher
-        .prepare_post_after(namespace, &[device], plaintext, &fence)
+        .prepare_post_after(namespace, &[device, publisher_device], plaintext, &fence)
         .await?;
     assert!(!post
         .encode()?
@@ -757,22 +771,41 @@ pub(in crate::local::document_acp) async fn verify_encrypted_publication(
         .any(|chunk| chunk == plaintext));
     let published = publisher.publish_with_revision(&post).await?;
     assert_eq!(publisher.publish_post(&post).await?, published.id);
-    let opened = found_on_node(
-        &paired.active,
-        "the former holder opens the certified post",
-        async || match reader
-            .open_post_after(namespace, &published.id, &device, version, &published.fence)
-            .await
-        {
-            Ok(plaintext) => plaintext,
-            Err(error) => {
-                tracing::debug!(%error, "certified bulletin readback is pending");
-                None
+    for (node, keys, recipient, what) in [
+        (
+            &paired.backup,
+            &publisher,
+            &publisher_device,
+            "the successor opens the certified post",
+        ),
+        (
+            &paired.active,
+            &reader,
+            &device,
+            "the former holder opens the certified post",
+        ),
+    ] {
+        let opened = found_on_node(node, what, async || {
+            match keys
+                .open_post_after(
+                    namespace,
+                    &published.id,
+                    recipient,
+                    version,
+                    &published.fence,
+                )
+                .await
+            {
+                Ok(plaintext) => plaintext,
+                Err(error) => {
+                    tracing::debug!(%error, "certified bulletin readback is pending");
+                    None
+                }
             }
-        },
-    )
-    .await;
-    assert_eq!(opened, plaintext);
+        })
+        .await;
+        assert_eq!(opened, plaintext, "{what}");
+    }
 
     let mut wrong_branch = published.fence.clone();
     wrong_branch.block_hash[0] ^= 1;

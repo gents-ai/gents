@@ -255,6 +255,38 @@ mod tests {
         })
         .await
         .context("the former holder did not reconnect over hybrid transport")??;
+        for (node, role) in [
+            (&paired.backup, "successor"),
+            (&paired.active, "former holder"),
+        ] {
+            let certified = node
+                .embedded_vera()
+                .with_context(|| format!("{role} Vera"))?
+                .term_certificate()
+                .await?
+                .with_context(|| format!("{role} has no recovery certificate"))?
+                .change;
+            assert_eq!(
+                hex::encode(certified.genesis_id.as_slice()),
+                receipt.genesis,
+                "{role} certified genesis"
+            );
+            assert_eq!(certified.term, receipt.term, "{role} certified term");
+            assert_eq!(
+                hex::encode(certified.holder.as_slice()),
+                receipt.holder,
+                "{role} certified holder"
+            );
+            assert_eq!(
+                certified.cut.height, receipt.cut_height,
+                "{role} cut height"
+            );
+            assert_eq!(
+                hex::encode(certified.cut.block.as_slice()),
+                receipt.cut_block,
+                "{role} certified cut block"
+            );
+        }
         let follower = paired.active.vera_acp().context("former holder ACP")?;
         found_on_node(
             &paired.active,
