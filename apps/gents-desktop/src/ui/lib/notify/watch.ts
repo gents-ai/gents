@@ -14,6 +14,15 @@ import { notifyPlatform, type Notice, type NotifyPlatform } from "./platform";
    a burst that keeps going is told after a while anyway */
 export const BURST_QUIET = 2500;
 export const BURST_MOST = 6000;
+/** Pacing. A burst told while no notice was told for this long is told at
+    once, and opens a window of this length; what falls due inside it is
+    held, and when it ends everything held is told as one summary (one
+    notice per kind, counted), which opens the next window. A question is
+    never held: it is told at its burst, and telling it neither opens nor
+    ends a window. Held notices go the way of a pending burst: dropped when
+    the window comes to the front, and without the ones about the session
+    on screen when the summary is due. */
+export const PACE = 60_000;
 /* without a click callback, coming back to the app this soon after a
    notification offers what it was about; the app never goes there unasked */
 export const FOLLOW_WITHIN = 20_000;
@@ -103,7 +112,8 @@ const listed = (titles: string[]) =>
     ? `${titles.slice(0, 3).join(", ")}, and ${titles.length - 3} more`
     : titles.join(", ");
 
-/** One notification per kind for what arrived together. */
+/** One notification per kind for what arrived together, each in place of
+    the last one of its kind. */
 export function noticesFor(
   events: readonly NotifyEvent[],
 ): (Notice & { to: Route; many: boolean })[] {
@@ -111,12 +121,13 @@ export function noticesFor(
   for (const e of events) byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), e]);
   return [...byKind].map(([kind, told]) =>
     told.length === 1
-      ? { title: ONE[kind](told[0]!), to: told[0]!.to, many: false }
+      ? { title: ONE[kind](told[0]!), to: told[0]!.to, many: false, replaces: kind }
       : {
           title: COUNTED[kind](told.length),
           body: listed(told.map((e) => e.title)),
           to: MANY_LEADS_TO[kind],
           many: true,
+          replaces: kind,
         },
   );
 }
@@ -140,6 +151,9 @@ export function watchNotifications(
   let first = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let missed: Notice | null = null;
+  let toldAt: number | null = null;
+  let held: NotifyEvent[] = [];
+  let paced: ReturnType<typeof setTimeout> | null = null;
   const teller = createTeller(deps);
   const due = () =>
     deps.platform
@@ -163,6 +177,7 @@ export function watchNotifications(
     deps.askOffer(notice, pressedTurnOn);
   };
   const stopOffering = deps.onFocus(() => {
+    held = [];
     const notice = missed;
     missed = null;
     if (!notice) return;
@@ -175,19 +190,44 @@ export function watchNotifications(
     return e.session.nodeDid === nodeDid && e.session.sessionId === sessionId;
   };
 
+  const tellAll = (events: readonly NotifyEvent[]) => {
+    for (const notice of noticesFor(events)) void teller.tell(notice).catch(notShown);
+  };
+
+  const summarize = () => {
+    paced = null;
+    const events = held.filter((e) => !onScreen(e));
+    held = [];
+    if (events.length === 0 || deps.focused()) return;
+    void due().then((now) => {
+      if (now !== "tell" || deps.focused()) return;
+      toldAt = deps.now();
+      tellAll(events);
+    }, notShown);
+  };
+
+  const pace = (events: readonly NotifyEvent[]) => {
+    const at = deps.now();
+    const open = toldAt !== null && at - toldAt < PACE;
+    const now = events.filter((e) => e.kind === "question" || !open);
+    if (open) held.push(...events.filter((e) => e.kind !== "question"));
+    if (now.some((e) => e.kind !== "question")) toldAt = at;
+    tellAll(now);
+    if (held.length > 0 && !paced && toldAt !== null)
+      paced = setTimeout(summarize, toldAt + PACE - at);
+  };
+
   const flush = () => {
     timer = null;
     const events = queued;
     queued = [];
-    if (deps.focused()) return;
-    const notices = noticesFor(events);
-    if (notices.length === 0) return;
+    if (deps.focused() || events.length === 0) return;
     void due().then((now) => {
+      const missedNow = noticesFor(events)[0]!;
       /* the person may have come back while the permission was read */
-      if (now === "offer" && deps.focused()) offer(notices[0]!);
-      else if (now === "offer") missed = notices[0]!;
-      if (now !== "tell") return;
-      for (const notice of notices) void teller.tell(notice).catch(notShown);
+      if (now === "offer" && deps.focused()) offer(missedNow);
+      else if (now === "offer") missed = missedNow;
+      else if (now === "tell" && !deps.focused()) pace(events);
     }, notShown);
   };
 
@@ -214,6 +254,7 @@ export function watchNotifications(
     teller.stop();
     stopOffering();
     if (timer) clearTimeout(timer);
+    if (paced) clearTimeout(paced);
   };
 }
 
@@ -244,6 +285,7 @@ export function createTeller(
       .show({
         title: notice.title,
         body: notice.body,
+        replaces: notice.replaces,
         onClick: () => {
           pending = [];
           deps.open(notice.to);

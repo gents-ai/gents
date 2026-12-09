@@ -22,6 +22,9 @@ export type Notice = {
   body?: string;
   /** called when the notification is clicked, where the platform says so */
   onClick?: () => void;
+  /** where the platform can, this notice takes the place of the one this
+      window showed last under the same key, and only its click is routed */
+  replaces?: string;
 };
 
 /** The system's notifications: the desktop app's plugin, or the browser's
@@ -52,15 +55,20 @@ export function clickRouter(listen: (heard: (id: string) => void) => Promise<unk
   const clicks = new Map<string, () => void>();
   let listening: Promise<unknown> | null = null;
   return {
-    /** waits on `onClick` under a new id, once the view is listening */
-    async expect(onClick: (() => void) | undefined): Promise<string> {
+    /** waits on `onClick` under a new id, or under `replaces` in place of
+        the click last waited on there, once the view is listening */
+    async expect(
+      onClick: (() => void) | undefined,
+      replaces?: string,
+    ): Promise<string> {
       listening ??= listen((id) => {
         const clicked = clicks.get(id);
         clicks.delete(id);
         clicked?.();
       });
       await listening;
-      const id = crypto.randomUUID();
+      const id = replaces ?? crypto.randomUUID();
+      clicks.delete(id);
       if (onClick) {
         clicks.set(id, onClick);
         for (const old of clicks.keys()) {
@@ -87,9 +95,9 @@ const desktop: NotifyPlatform = {
     return (await notificationsGranted()) ? "granted" : "default";
   },
   request: () => (IS_MAC ? requestMacNotifications() : requestNotifications()),
-  show: async ({ title, body, onClick }) => {
+  show: async ({ title, body, onClick, replaces }) => {
     if (!IS_MAC) return postNotification({ title, body });
-    const id = await macClicks.expect(onClick);
+    const id = await macClicks.expect(onClick, replaces);
     try {
       const posted = await postClickableNotification({ title, body, id });
       if (!posted.reportsClick) macClicks.forget(id);
@@ -110,10 +118,10 @@ const browser: NotifyPlatform = {
   async request() {
     return Notification.requestPermission();
   },
-  async show({ title, body, onClick }) {
+  async show({ title, body, onClick, replaces }) {
     if (Notification.permission !== "granted")
       throw new Error("Notifications aren't allowed for this page");
-    const shown = new Notification(title, { body });
+    const shown = new Notification(title, { body, tag: replaces });
     shown.onclick = () => {
       window.focus();
       onClick?.();

@@ -203,6 +203,8 @@ describe("the owner of plugins' notifications", () => {
         to: { name: "plugin", pluginId: "board", path: "tasks/42" },
       },
     ]);
+    /* a pack's notices stack: none takes another's place */
+    expect(told.map((n) => "replaces" in n)).toEqual([false, false]);
   });
 
   it("names a plugin outside a pack by its own name", async () => {
@@ -405,6 +407,21 @@ describe("a click on a notification", () => {
     expect(t.offered.map((o) => o.title)).toEqual(["Board: x"]);
     t.offered[0]!.open();
     expect(t.opened).toEqual([{ name: "plugin", pluginId: "board" }]);
+  });
+
+  it("routes only the latest click of notices posted in one another's place", async () => {
+    let heard: (id: string) => void = () => {};
+    const router = clickRouter(async (h) => {
+      heard = h;
+    });
+    const first = vi.fn();
+    const second = vi.fn();
+    const a = await router.expect(first, "finished");
+    const b = await router.expect(second, "finished");
+    expect(b).toBe(a);
+    heard(b);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
   });
 
   it("reaches the callback it was posted with once, by the id the shell reports", async () => {

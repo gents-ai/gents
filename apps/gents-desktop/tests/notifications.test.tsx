@@ -14,6 +14,7 @@ import {
 import {
   BURST_MOST,
   BURST_QUIET,
+  PACE,
   FOLLOW_WITHIN,
   watchNotifications,
 } from "../src/ui/lib/notify/watch";
@@ -137,10 +138,12 @@ describe("what the notifications tell", () => {
 });
 
 describe("the notification owner", () => {
-  let now = START;
+  /* the owner's clock is the fake timers' own, so a timer reads the time
+     it fires at */
+  const now = () => Date.now();
   let focused = false;
   let visible = false;
-  let shown: { title: string; body?: string; onClick?: () => void }[] = [];
+  let shown: (Notice & { at: number })[] = [];
   let opened: unknown[] = [];
   let offered: { title: string; action: string; open: () => void }[] = [];
   let focusHandlers: (() => void)[] = [];
@@ -169,7 +172,7 @@ describe("the notification owner", () => {
       permission = answer;
       return permission;
     },
-    show: async (n) => void shown.push(n),
+    show: async (n) => void shown.push({ ...n, at: now() }),
     reportsClicks,
   });
 
@@ -186,7 +189,7 @@ describe("the notification owner", () => {
       { fleet: fleet as never, selection: selection as never },
       {
         platform: platform(reportsClicks),
-        now: () => now,
+        now,
         focused: () => focused,
         visible: () => visible,
         enabled: () => enabled,
@@ -213,7 +216,6 @@ describe("the notification owner", () => {
   };
 
   const pass = async (ms: number) => {
-    now += ms;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(ms);
     });
@@ -221,7 +223,7 @@ describe("the notification owner", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    now = START;
+    vi.setSystemTime(START);
     focused = false;
     visible = false;
     shown = [];
@@ -246,6 +248,77 @@ describe("the notification owner", () => {
     set([session("a", "completed")]);
     expect(shown).toEqual([]);
     await pass(BURST_QUIET);
+    expect(shown.map((n) => n.title)).toEqual(["Finished: Session a"]);
+    expect(shown[0]!.replaces).toBe("finished");
+  });
+
+  it("paces a steady stream: the first burst at once, then one summary a window", async () => {
+    const ids = ["a", "b", "c"];
+    const turns: Record<string, number> = { a: 0, b: 0, c: 0 };
+    const { set } = start(ids.map((id) => session(id, "running")));
+    const began = now();
+    let finished = 0;
+    for (let step = 0; now() - START < 180_000; step += 1) {
+      const id = ids[step % ids.length]!;
+      turns[id]! += 1;
+      finished += 1;
+      set(
+        ids.map((i) => session(i, turns[i] ? "completed" : "running", `r${turns[i]}`)),
+      );
+      await pass(7000);
+    }
+    expect(shown[0]).toMatchObject({ title: "Finished: Session a" });
+    expect(shown[0]!.at - began).toBe(BURST_QUIET);
+    const during = shown.length;
+    expect(during).toBeGreaterThanOrEqual(3);
+    expect(during).toBeLessThanOrEqual(1 + 180_000 / PACE);
+    await pass(PACE);
+    const gaps = shown.slice(1).map((n, i) => n.at - shown[i]!.at);
+    expect(gaps.every((gap) => gap >= PACE)).toBe(true);
+    const counted = shown.map((n) =>
+      n.title.startsWith("Finished: ")
+        ? 1
+        : Number(/^(\d+) sessions finished$/.exec(n.title)![1]),
+    );
+    expect(counted.reduce((a, b) => a + b, 0)).toBe(finished);
+    expect(shown.slice(1).every((n) => n.replaces === "finished")).toBe(true);
+  });
+
+  it("tells a question at once while finished sessions wait for their summary", async () => {
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    const began = now();
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(10_000);
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(10_000);
+    set([session("a", "completed"), session("b", "completed")], [question("q", "a")]);
+    await pass(BURST_QUIET);
+    expect(shown.map((n) => n.title)).toEqual([
+      "Finished: Session a",
+      "Needs your answer: Session a",
+    ]);
+    set(
+      [session("a", "completed", "r2"), session("b", "completed")],
+      [question("q", "a")],
+    );
+    await pass(PACE);
+    expect(shown.map((n) => [n.title, n.at - began])).toEqual([
+      ["Finished: Session a", BURST_QUIET],
+      ["Needs your answer: Session a", 20_000 + BURST_QUIET],
+      ["2 sessions finished", BURST_QUIET + PACE],
+    ]);
+  });
+
+  it("drops what it held once the window comes to the front", async () => {
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "running")]);
+    await pass(10_000);
+    set([session("a", "completed"), session("b", "completed")]);
+    await pass(BURST_QUIET);
+    focused = true;
+    back();
+    focused = false;
+    await pass(PACE);
     expect(shown.map((n) => n.title)).toEqual(["Finished: Session a"]);
   });
 
@@ -274,7 +347,7 @@ describe("the notification owner", () => {
     for (let i = 0; i < ids.length; i += 1) {
       set(ids.map((id, j) => session(id, j <= i ? "completed" : "running")));
       await pass(BURST_QUIET - 500);
-      if (now - START >= BURST_MOST) break;
+      if (now() - START >= BURST_MOST) break;
     }
     expect(shown.length).toBeGreaterThan(0);
   });
