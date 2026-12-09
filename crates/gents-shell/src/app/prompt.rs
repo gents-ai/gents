@@ -18,8 +18,10 @@ const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.
 /// What picking a choice does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Choice {
-    /// The prompt's one answer: it is acknowledged, or its document's key copied.
-    Accept,
+    /// The prompt's one answer: it is acknowledged, a gate allowed once. There is no "always".
+    Acknowledge,
+    /// The prompt's one answer: its document's key is copied.
+    CopyKey,
     Option(usize),
     /// The message box takes the answer.
     Words,
@@ -30,9 +32,9 @@ pub(crate) enum Choice {
 /// own text.
 pub(crate) fn choices(prompt: &Prompt) -> Vec<(Choice, &'static str)> {
     let (options, free_text, skip) = match &prompt.answer {
-        Answer::Ack if prompt.kind == "gate" => return vec![(Choice::Accept, "allow")],
-        Answer::Ack => return vec![(Choice::Accept, "ok")],
-        Answer::Document { .. } => return vec![(Choice::Accept, "copy the key")],
+        Answer::Ack if prompt.kind == "gate" => return vec![(Choice::Acknowledge, "allow")],
+        Answer::Ack => return vec![(Choice::Acknowledge, "ok")],
+        Answer::Document { .. } => return vec![(Choice::CopyKey, "copy the key")],
         Answer::Reply => return vec![(Choice::Words, "type your answer")],
         Answer::Choose {
             options,
@@ -144,7 +146,7 @@ impl App {
                     (format!("[{tick}] {}", options[at]), String::new())
                 }
                 Choice::Option(at) => (options[at].clone(), String::new()),
-                Choice::Accept => (word.to_string(), key.to_string()),
+                Choice::Acknowledge | Choice::CopyKey => (word.to_string(), key.to_string()),
                 Choice::Words | Choice::Skip => (word.to_string(), String::new()),
             });
         let (meta, right) = entry.map_or_else(Default::default, |entry| {
@@ -418,9 +420,19 @@ impl App {
             return;
         };
         let (item, several) = (prompt.item.clone(), several(prompt));
+        let answer = prompt.answer.clone();
         self.picks_for(&item).selected = n - 1;
         match choice {
-            Choice::Accept => self.accept(),
+            Choice::Acknowledge => {
+                self.notice = Some("acknowledged".to_string());
+                self.send_dismiss(item);
+            }
+            Choice::CopyKey => {
+                if let Answer::Document { key, .. } = answer {
+                    self.notice = Some(format!("copied the item key {key}"));
+                    self.clipboard = Some(key);
+                }
+            }
             Choice::Option(at) if several => self.toggle_tick(&item, at),
             Choice::Option(at) => self.send_picks(vec![at]),
             Choice::Words => self.write_answer(),
@@ -467,25 +479,6 @@ impl App {
     pub(super) fn enter_subagent(&mut self) {
         if self.answered().is_some_and(several) {
             self.send_ticks();
-        }
-    }
-
-    /// The prompt's main answer. There is no "always".
-    pub(super) fn accept(&mut self) {
-        let Some(prompt) = self.answered() else {
-            return;
-        };
-        match prompt.answer.clone() {
-            Answer::Ack => {
-                let item = prompt.item.clone();
-                self.notice = Some("acknowledged".to_string());
-                self.send_dismiss(item);
-            }
-            Answer::Document { key, .. } => {
-                self.notice = Some(format!("copied the item key {key}"));
-                self.clipboard = Some(key);
-            }
-            Answer::Reply | Answer::Choose { .. } => self.write_answer(),
         }
     }
 
@@ -736,7 +729,10 @@ mod tests {
         assert_eq!(app.notice.as_deref(), Some("acknowledged"));
         type_text(&mut app, "hi");
         press(&mut app, "enter");
-        assert!(sent(&intended).is_empty(), "only an empty box accepts");
+        assert!(
+            sent(&intended).is_empty(),
+            "enter in the box answers no prompt"
+        );
     }
 
     #[test]

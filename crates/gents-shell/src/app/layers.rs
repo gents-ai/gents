@@ -410,7 +410,7 @@ impl App {
                     top.selected = 0;
                 }
             }
-            Action::Submit if answers => self.accept(),
+            Action::Submit if answers => self.enter_panel(),
             Action::Choose(n) if answers => self.choose(usize::from(n)),
             Action::Submit => self.submit_layer(),
             Action::Back => self.back(),
