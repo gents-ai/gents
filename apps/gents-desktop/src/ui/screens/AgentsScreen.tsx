@@ -72,11 +72,6 @@ import { useHidden } from "@/lib/hidden";
 import { usePackGroups } from "./agent/ListDetail";
 import { preferences, useOpenOn } from "@/preferences";
 
-/** The nodes page. `setUpLocal` opens it on setting up a node on this
-    machine while none is configured, and keeps setup open while setup
-    itself configures one; closing it comes back to the page. With a local
-    node configured, the place gives way to that node's page, where it is
-    started. */
 const SETUP_PLACE: Route = { name: "localNodeSetup" };
 const SETTINGS_PLACE: Route = { name: "localNodeSettings" };
 
@@ -114,6 +109,11 @@ export function LocalNodeSettings() {
   return null;
 }
 
+/** The nodes page. `setUpLocal` opens it on setting up a node on this
+    machine while none is configured, and keeps setup open while setup
+    itself configures one; closing it comes back to the page. With a local
+    node configured, the place gives way to that node's page, where it is
+    started. */
 export function AgentsScreen({ setUpLocal = false }: { setUpLocal?: boolean } = {}) {
   const {
     actions: { removeRuntime, renameRuntime },
