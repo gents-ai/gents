@@ -126,6 +126,21 @@ describe("what the notifications tell", () => {
     expect(events[0]).toMatchObject({ kind: "failed", worker: true });
   });
 
+  it("tells a finished session only once its queued turns are done, then once", () => {
+    const running = fleetOf([session("a", "running", "r1")]);
+    /* the turn ended with the next message waiting: the row shows that one */
+    const queued = fleetOf([session("a", "waitingForClaim", "r2")]);
+    const next = fleetOf([session("a", "running", "r2")]);
+    const done = fleetOf([session("a", "completed", "r2")]);
+    expect(changesBetween(running, queued, since)).toEqual([]);
+    expect(changesBetween(queued, next, since)).toEqual([]);
+    expect(changesBetween(running, next, since)).toEqual([]);
+    expect(changesBetween(next, done, since).map((e) => [e.kind, e.key])).toEqual([
+      ["finished", `${sessionKeyOf(session("a", "completed"))}\u0000r2`],
+    ]);
+    expect(changesBetween(done, done, since)).toEqual([]);
+  });
+
   it("tells a question that arrived, and a new mailbox item", () => {
     const before = fleetOf([session("a", "running")]);
     const after = fleetOf([session("a", "running")], [question("q", "a"), item("m")]);
@@ -305,6 +320,36 @@ describe("the notification owner", () => {
     expect(shown.map((n) => [n.title, n.at - began])).toEqual([
       ["Finished: Session a", BURST_QUIET],
       ["Needs your answer: Session a", 20_000 + BURST_QUIET],
+      ["2 sessions finished", BURST_QUIET + PACE],
+    ]);
+  });
+
+  it("tells a failure at once while finished sessions wait for their summary", async () => {
+    const { set } = start([
+      session("a", "running"),
+      session("b", "running"),
+      session("c", "running"),
+    ]);
+    const began = now();
+    set([session("a", "completed"), session("b", "running"), session("c", "running")]);
+    await pass(10_000);
+    set([
+      session("a", "completed"),
+      session("b", "completed"),
+      session("c", "running"),
+    ]);
+    await pass(10_000);
+    set([session("a", "completed"), session("b", "completed"), session("c", "failed")]);
+    await pass(BURST_QUIET);
+    set([
+      session("a", "completed", "r2"),
+      session("b", "completed"),
+      session("c", "failed"),
+    ]);
+    await pass(PACE);
+    expect(shown.map((n) => [n.title, n.at - began])).toEqual([
+      ["Finished: Session a", BURST_QUIET],
+      ["Failed: Session c", 20_000 + BURST_QUIET],
       ["2 sessions finished", BURST_QUIET + PACE],
     ]);
   });

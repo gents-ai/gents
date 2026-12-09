@@ -17,12 +17,14 @@ export const BURST_MOST = 6000;
 /** Pacing. A burst told while no notice was told for this long is told at
     once, and opens a window of this length; what falls due inside it is
     held, and when it ends everything held is told as one summary (one
-    notice per kind, counted), which opens the next window. A question is
-    never held: it is told at its burst, and telling it neither opens nor
-    ends a window. Held notices go the way of a pending burst: dropped when
+    notice per kind, counted), which opens the next window. A question or a
+    failure needs the person, so it is never held: it is told at its burst,
+    and telling it neither opens nor ends a window. Held notices go the way
+    of a pending burst: dropped when
     the window comes to the front, and without the ones about the session
     on screen when the summary is due. */
 export const PACE = 60_000;
+const UNPACED: ReadonlySet<NotifyKind> = new Set(["question", "failed"]);
 /* without a click callback, coming back to the app this soon after a
    notification offers what it was about; the app never goes there unasked */
 export const FOLLOW_WITHIN = 20_000;
@@ -209,9 +211,9 @@ export function watchNotifications(
   const pace = (events: readonly NotifyEvent[]) => {
     const at = deps.now();
     const open = toldAt !== null && at - toldAt < PACE;
-    const now = events.filter((e) => e.kind === "question" || !open);
-    if (open) held.push(...events.filter((e) => e.kind !== "question"));
-    if (now.some((e) => e.kind !== "question")) toldAt = at;
+    const now = events.filter((e) => UNPACED.has(e.kind) || !open);
+    if (open) held.push(...events.filter((e) => !UNPACED.has(e.kind)));
+    if (now.some((e) => !UNPACED.has(e.kind))) toldAt = at;
     tellAll(now);
     if (held.length > 0 && !paced && toldAt !== null)
       paced = setTimeout(summarize, toldAt + PACE - at);
