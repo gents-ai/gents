@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gents_store::identity::identity_key_unavailable;
+use gents_store::local::document_acp::DocumentAcpError;
 use gents_store::local::store_key::{store_key_unavailable, StoreKeyUnavailable};
 use serde::{Deserialize, Serialize};
 
@@ -102,7 +103,7 @@ pub fn message(record: &KeychainWait) -> String {
         None => String::new(),
     };
     format!(
-        "waiting for the macOS Keychain to let Gents read the store key{code}; \
+        "waiting for the macOS Keychain to let Gents read its keys{code}; \
          it retries every few seconds and starts on its own once the Keychain answers"
     )
 }
@@ -124,7 +125,34 @@ pub fn waitable(error: &(dyn std::error::Error + 'static)) -> Option<Waitable> {
             StoreKeyUnavailable::Unanswered { .. } => Waitable::Unanswered,
         });
     }
-    identity_key_unavailable(error).map(|unavailable| Waitable::Refused(unavailable.code))
+    if let Some(unavailable) = identity_key_unavailable(error) {
+        return Some(Waitable::Refused(unavailable.code));
+    }
+    match DocumentAcpError::in_chain(error) {
+        Some(DocumentAcpError::KeysLocked { code }) => Some(Waitable::Refused(*code)),
+        _ => None,
+    }
+}
+
+/// A lookup whose failure the wait can outlast is passed on as an error, so the
+/// loop waits over it; anything else becomes a success, so a start that reads
+/// the same thing again reports it with the context only that path has.
+pub fn waitable_only<E>(result: Result<(), E>) -> anyhow::Result<()>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    let error = match result {
+        Ok(()) => return Ok(()),
+        Err(error) => error,
+    };
+    if waitable(&error).is_some() {
+        return Err(anyhow::Error::new(error));
+    }
+    tracing::debug!(
+        %error,
+        "a key lookup failed in a way the wait cannot outlast; leaving it to the start"
+    );
+    Ok(())
 }
 
 /// How a wait ended between two attempts.
@@ -223,7 +251,7 @@ fn record_attempt(
             code,
             attempts,
             retry_in_secs = delay.as_secs(),
-            "the macOS Keychain has not let Gents read the store key; waiting and retrying"
+            "the macOS Keychain has not let Gents read its keys; waiting and retrying"
         ),
         Waitable::Unanswered => tracing::warn!(
             attempts,
@@ -369,6 +397,7 @@ mod tests {
         let record = record(1_700_000_000);
         let text = message(&record);
         assert!(!text.to_lowercase().contains("unlock"));
+        assert!(!text.to_lowercase().contains("store key"));
         assert!(text.contains("-25320"));
         assert!(text.contains("Keychain"));
     }
@@ -432,6 +461,57 @@ mod tests {
 
         let unrelated = anyhow::Error::new(std::io::Error::other("disk full"));
         assert_eq!(waitable(unrelated.as_ref()), None);
+    }
+
+    #[test]
+    fn waitable_classifies_locked_signing_keys() {
+        let locked = anyhow::Error::new(DocumentAcpError::KeysLocked { code: -25320 })
+            .context("opening the home");
+        assert_eq!(
+            waitable(locked.as_ref()),
+            Some(Waitable::Refused(-25320)),
+            "a refusal to read the signing keys is waited over"
+        );
+
+        let missing = anyhow::Error::new(DocumentAcpError::KeysMissing);
+        assert_eq!(waitable(missing.as_ref()), None);
+    }
+
+    #[test]
+    fn waitable_only_passes_a_refusal_through() {
+        assert!(waitable_only::<std::io::Error>(Ok(())).is_ok());
+
+        let passed = waitable_only(Err(StoreKeyError::from(StoreKeyUnavailable::Refused {
+            data_path: PathBuf::from("/tmp/home/data"),
+            code: -25320,
+        })))
+        .expect_err("a refusal is passed on so the wait outlasts it");
+        assert_eq!(
+            waitable(passed.as_ref()),
+            Some(Waitable::Refused(-25320)),
+            "the passed error is the one the wait classifies"
+        );
+
+        let locked = waitable_only(Err(DocumentAcpError::KeysLocked { code: -25293 }))
+            .expect_err("a refusal to read the signing keys is passed on");
+        assert_eq!(waitable(locked.as_ref()), Some(Waitable::Refused(-25293)));
+    }
+
+    #[test]
+    fn waitable_only_tolerates_an_error_that_cannot_be_waited_over() {
+        assert!(waitable_only::<std::io::Error>(Ok(())).is_ok());
+        assert!(
+            waitable_only(Err(DocumentAcpError::KeysLocked { code: -25320 })).is_err(),
+            "a refusal is not tolerated"
+        );
+        assert!(
+            waitable_only(Err(DocumentAcpError::KeysMissing)).is_ok(),
+            "the start reports keys that are missing, with its own context"
+        );
+        assert!(
+            waitable_only(Err(std::io::Error::other("disk full"))).is_ok(),
+            "an unrelated failure is left to the start"
+        );
     }
 
     #[nuclei::test]
