@@ -307,29 +307,6 @@ impl Paired {
             .key)
     }
 
-    pub(in crate::local::document_acp) async fn reopen_only_backup(self) -> anyhow::Result<Self> {
-        let Self {
-            _directory,
-            owner,
-            active_home,
-            active,
-            backup_home,
-            backup,
-        } = self;
-        active.shutdown().await?;
-        backup.shutdown().await?;
-        drop(backup);
-        let (backup, _) = backup_home.serve().await?;
-        Ok(Self {
-            _directory,
-            owner,
-            active_home,
-            active,
-            backup_home,
-            backup,
-        })
-    }
-
     /// Stop both devices, release their stores and open them again as every
     /// open of a home does: first the home of the device that validates
     /// now, `backup_home`'s when `moved`, since a backup's open waits for

@@ -142,12 +142,17 @@ mod tests {
     };
     use crate::local::document_acp::sealed_bulletin::BulletinSetup;
     use crate::test_support::found_on_node;
+    use anyhow::Context as _;
 
     #[nuclei::test(threads = 4)]
     async fn a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal(
     ) -> anyhow::Result<()> {
-        let paired = Paired::start_with_bulletin(true).await?;
-        let paired = paired.reopen_only_backup().await?;
+        let paired = Paired::start_with_bulletin(true)
+            .await
+            .context("pair the bulletin-enabled homes")?;
+        // The running backup already has a verified state. A stopped backup
+        // uses the offline recovery flow before it opens ACP.
+        paired.active.shutdown().await.context("stop the holder")?;
         assert_no_legacy_validator_secrets(&paired.backup_home.data);
         let account = paired.account()?;
         let backup = HomeDesk::open(&paired.backup_home.data, &paired.backup_home.key)?
@@ -186,7 +191,8 @@ mod tests {
         let approved_term = approval.0.change;
         let receipt = backup
             .recover_with_account_approval(&account, approval)
-            .await?;
+            .await
+            .context("promote with the account approval")?;
         assert!(receipt.active);
         assert_eq!(receipt.term, approved_term.term);
         assert!(backup.standing().await?.active);
@@ -204,7 +210,10 @@ mod tests {
             )
             .await?;
         drop(backup);
-        let paired = paired.restart(true).await?;
+        let paired = paired
+            .restart(true)
+            .await
+            .context("restart after promotion")?;
         assert_no_legacy_validator_secrets(&paired.backup_home.data);
         let successor = paired.backup.vera_acp().expect("successor ACP");
         let actor = successor.self_did().expect("successor actor");
