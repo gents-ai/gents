@@ -1,40 +1,50 @@
+use super::control_watcher::{WatchedAgent, TEST_CONTROL_WATCHER_TIMING};
 use super::support::*;
 use super::*;
 use gents_store::test_support::STALL_CEILING;
 
+async fn publication_home(
+    name: &str,
+) -> (
+    gents_inference::test_support::scripted_backend::ScriptedBackend,
+    AgentRuntimeHome,
+) {
+    let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
+        "default",
+        Vec::new(),
+    )
+    .unwrap();
+    let fixture = AgentRuntimeHome::start(name, None, endpoint.endpoint(), 1, "healthy").await;
+    (endpoint, fixture)
+}
+
 async fn configured_publication_agent(
-    fixture: &PluginRuntimeFixture,
+    fixture: &AgentRuntimeHome,
     home: &std::path::Path,
-) -> crate::Gents {
+) -> WatchedAgent {
     super::plugin_readmission::install_fixture_plugin(home);
     let record = gents_pack::plugin::store::read_record(home, "fixture", "list_files").unwrap();
-    let agent_did = fixture.node_binding.default_agent_did.as_ref().unwrap();
     let tools: gents_documents::Tools = serde_json::from_value(serde_json::json!({
-        "tools_id": format!("{agent_did}:tools"),
-        "node_did": fixture.runtime.did(),
+        "tools_id": format!("{}:tools", fixture.binding.agent_did),
+        "node_did": fixture.home.node_did(),
         "integrations": {"plugins": [{"plugin": "fixture/list_files", "digest": record.digest}]}
     }))
     .unwrap();
     gents_documents::write_tools_document(
-        &fixture.user_access,
+        &fixture.home.user_access,
         &tools,
         &gents_inference::resolved::ProviderProfilePolicy,
     )
     .await
     .unwrap();
-    crate::Gents::from_default_agent_documents(
-        fixture.node.clone(),
-        fixture.runtime.clone(),
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            plugin_home: Some(home.to_owned()),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap()
+    WatchedAgent::start(fixture, ToolCeiling::meta_only(), Some(home)).await
 }
+
+const FAST_DEBOUNCE: ControlWatcherTiming = ControlWatcherTiming {
+    debounce: Duration::from_millis(1),
+    local_debounce: Duration::from_millis(1),
+    ..TEST_CONTROL_WATCHER_TIMING
+};
 
 enum PublicationChange {
     None,
@@ -46,54 +56,14 @@ enum PublicationChange {
 /// demoted, and a revocation applies while the store is still held. Once the
 /// installer releases, the demoted agent comes back without another event.
 async fn bounded_publication_case(change: PublicationChange) {
-    let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
-        "default",
-        Vec::new(),
-    )
-    .unwrap();
-    let fixture = plugin_runtime_fixture(
-        "publication-epoch",
-        "backend-publication-epoch",
-        endpoint.endpoint(),
-    )
-    .await
-    .unwrap();
+    let (_endpoint, fixture) = publication_home("publication-epoch").await;
     let home = tempfile::tempdir().unwrap();
-    let agent = configured_publication_agent(&fixture, home.path()).await;
-    let context = agent.document_runtime_context().cloned().unwrap();
-    let node_did = fixture.runtime.did().to_owned();
-    let agent_did = agent.default_agent_did().to_owned();
-    let runtime_status = RuntimeStatusHandle::new(fixture.node.clone(), &node_did);
-    runtime_status.initialize_startup(&agent_did).await.unwrap();
-    let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
-        fixture.node.clone(),
-        gents_tools::mcp::pool::McpPool::default(),
-        gents_tools::mcp::health::ServiceHealthMap::default(),
-        "localhost",
-        None,
-        &node_did,
-        Some(context.identity.clone()),
-    )
-    .with_plugins(context.plugins.clone());
+    let watched = configured_publication_agent(&fixture, home.path()).await;
+    let node_did = fixture.home.node_did().to_owned();
+    let agent_did = watched.agent.default_agent_did().to_owned();
     let installer = gents_pack::plugin::store::lock_store(home.path()).unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
-    let watcher = nuclei::spawn(run_control_watcher_with_timing(
-        ControlWatcherInputs {
-            node: fixture.node.clone(),
-            backend_admission: fixture.admission(),
-            subscription: subscribe_control_changes(&fixture.node).unwrap(),
-            node_did: node_did.clone(),
-            resolve_context: context,
-            tool_runtime,
-            system_log: false,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: health_rx,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        },
+    let mut watcher = watched.spawn(
+        watched.subscribe(),
         ControlWatcherTiming {
             publication_wait: Duration::from_millis(50),
             debounce: Duration::from_millis(1),
@@ -102,10 +72,11 @@ async fn bounded_publication_case(change: PublicationChange) {
             settle_window: Duration::from_millis(1),
             idle_sleep: Duration::from_secs(3600),
         },
-    ));
+        None,
+    );
     if matches!(change, PublicationChange::RevokePlugin) {
         merge_fixture_document(
-            &fixture.user_access,
+            &fixture.home.user_access,
             "test.publication.revoke_plugin",
             gents_store::collection::Collection::Tools,
             &node_did,
@@ -114,11 +85,10 @@ async fn bounded_publication_case(change: PublicationChange) {
         )
         .await;
     }
-    health_tx.send(()).await.unwrap();
-    let published = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
-        .await
-        .expect("the held store deferred the change past its epoch")
-        .unwrap();
+    watcher.health.send(()).await.unwrap();
+    let published = watcher
+        .next_proposal("the held store deferred the change past its epoch")
+        .await;
     assert!(
         gents_pack::plugin::store::try_lock_store_shared(home.path()).is_err(),
         "the change published while the installer still held the store"
@@ -129,11 +99,7 @@ async fn bounded_publication_case(change: PublicationChange) {
             assert!(published.tool_surfaces[&agent_did]
                 .plugin_resolutions()
                 .is_empty());
-            let _ = shutdown_tx.send(true);
-            nuclei::time::timeout(STALL_CEILING, watcher)
-                .await
-                .unwrap()
-                .unwrap();
+            watcher.stop().await;
             drop(installer);
             return;
         }
@@ -147,17 +113,12 @@ async fn bounded_publication_case(change: PublicationChange) {
         demoted.diagnostic
     );
     drop(installer);
-    let recovered = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
-        .await
-        .expect("the demoted agent was stranded after the installer released")
-        .unwrap();
+    let recovered = watcher
+        .next_proposal("the demoted agent was stranded after the installer released")
+        .await;
     assert!(recovered.agents.contains_key(&agent_did));
     assert!(!recovered.unavailable_agents.contains_key(&agent_did));
-    let _ = shutdown_tx.send(true);
-    nuclei::time::timeout(STALL_CEILING, watcher)
-        .await
-        .unwrap()
-        .unwrap();
+    watcher.stop().await;
 }
 
 #[nuclei::test]
@@ -172,71 +133,20 @@ async fn a_held_store_cannot_defer_a_tools_revocation_past_its_epoch() {
 
 #[nuclei::test]
 async fn a_watcher_whose_home_is_replaced_stops_without_writing_into_it() {
-    let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
-        "default",
-        Vec::new(),
-    )
-    .unwrap();
-    let fixture = plugin_runtime_fixture(
-        "publication-replaced-home",
-        "backend-publication-replaced-home",
-        endpoint.endpoint(),
-    )
-    .await
-    .unwrap();
+    let (_endpoint, fixture) = publication_home("publication-replaced-home").await;
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     std::fs::create_dir(&home).unwrap();
-    let agent = configured_publication_agent(&fixture, &home).await;
-    let context = agent.document_runtime_context().cloned().unwrap();
-    let node_did = fixture.runtime.did().to_owned();
-    let runtime_status = RuntimeStatusHandle::new(fixture.node.clone(), &node_did);
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
-        fixture.node.clone(),
-        gents_tools::mcp::pool::McpPool::default(),
-        gents_tools::mcp::health::ServiceHealthMap::default(),
-        "localhost",
-        None,
-        &node_did,
-        Some(context.identity.clone()),
-    )
-    .with_plugins(context.plugins.clone());
+    let watched = configured_publication_agent(&fixture, &home).await;
     std::fs::rename(&home, root.path().join("retired")).unwrap();
     std::fs::create_dir(&home).unwrap();
-    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
-    let watcher = nuclei::spawn(run_control_watcher_with_timing(
-        ControlWatcherInputs {
-            node: fixture.node.clone(),
-            backend_admission: fixture.admission(),
-            subscription: subscribe_control_changes(&fixture.node).unwrap(),
-            node_did,
-            resolve_context: context,
-            tool_runtime,
-            system_log: false,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: health_rx,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        },
-        ControlWatcherTiming {
-            debounce: Duration::from_millis(1),
-            local_debounce: Duration::from_millis(1),
-            ..super::control_watcher::TEST_CONTROL_WATCHER_TIMING
-        },
-    ));
-    health_tx.send(()).await.unwrap();
-    nuclei::time::timeout(STALL_CEILING, watcher)
+    let mut watcher = watched.spawn(watched.subscribe(), FAST_DEBOUNCE, None);
+    watcher.health.send(()).await.unwrap();
+    nuclei::time::timeout(STALL_CEILING, &mut watcher.task)
         .await
         .expect("the watcher kept running over a replaced home")
         .unwrap();
-    assert!(proposal_rx.try_recv().is_err());
+    assert!(watcher.proposals.try_recv().is_err());
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
 }
 
@@ -245,76 +155,15 @@ async fn a_watcher_whose_home_is_replaced_stops_without_writing_into_it() {
 /// through each stage and never stops, since nothing it captured is gone.
 #[nuclei::test]
 async fn a_store_created_after_the_watcher_started_never_stops_it() {
-    let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
-        "default",
-        Vec::new(),
-    )
-    .unwrap();
-    let fixture = plugin_runtime_fixture(
-        "publication-created-store",
-        "backend-publication-created-store",
-        endpoint.endpoint(),
-    )
-    .await
-    .unwrap();
+    let (_endpoint, fixture) = publication_home("publication-created-store").await;
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     std::fs::create_dir(&home).unwrap();
-    let agent = crate::Gents::from_default_agent_documents(
-        fixture.node.clone(),
-        fixture.runtime.clone(),
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            plugin_home: Some(home.clone()),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
+    let watched =
+        WatchedAgent::start(&fixture, ToolCeiling::meta_only(), Some(home.as_path())).await;
     let store_dir = home.join(gents_store::local::home::PLUGINS_DIR_NAME);
     assert!(!store_dir.exists(), "the runtime created its store itself");
-    let context = agent.document_runtime_context().cloned().unwrap();
-    let node_did = fixture.runtime.did().to_owned();
-    let runtime_status = RuntimeStatusHandle::new(fixture.node.clone(), &node_did);
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
-        fixture.node.clone(),
-        gents_tools::mcp::pool::McpPool::default(),
-        gents_tools::mcp::health::ServiceHealthMap::default(),
-        "localhost",
-        None,
-        &node_did,
-        Some(context.identity.clone()),
-    )
-    .with_plugins(context.plugins.clone());
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
-    let mut watcher = nuclei::spawn(run_control_watcher_with_timing(
-        ControlWatcherInputs {
-            node: fixture.node.clone(),
-            backend_admission: fixture.admission(),
-            subscription: subscribe_control_changes(&fixture.node).unwrap(),
-            node_did,
-            resolve_context: context,
-            tool_runtime,
-            system_log: false,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: health_rx,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        },
-        ControlWatcherTiming {
-            debounce: Duration::from_millis(1),
-            local_debounce: Duration::from_millis(1),
-            ..super::control_watcher::TEST_CONTROL_WATCHER_TIMING
-        },
-    ));
+    let mut watcher = watched.spawn(watched.subscribe(), FAST_DEBOUNCE, None);
     let stages: [&dyn Fn(); 3] = [
         &|| {},
         &|| std::fs::create_dir(&store_dir).unwrap(),
@@ -322,21 +171,17 @@ async fn a_store_created_after_the_watcher_started_never_stops_it() {
     ];
     for create in stages {
         create();
-        health_tx.send(()).await.unwrap();
+        watcher.health.send(()).await.unwrap();
         nuclei::time::timeout(STALL_CEILING, async {
             nuclei::select! {
-                proposal = proposal_rx.recv() => assert!(proposal.is_some()),
-                finished = &mut watcher => panic!("the watcher stopped while its store was being created: {finished:?}"),
+                proposal = watcher.proposals.recv() => assert!(proposal.is_some()),
+                finished = &mut watcher.task => panic!("the watcher stopped while its store was being created: {finished:?}"),
             }
         })
         .await
         .expect("the watcher proposed nothing after a health event");
     }
-    shutdown_tx.send(true).unwrap();
-    nuclei::time::timeout(STALL_CEILING, watcher)
-        .await
-        .unwrap()
-        .unwrap();
+    watcher.stop().await;
 }
 
 /// Every agent selects a plugin and an installer holds the store through
@@ -344,40 +189,15 @@ async fn a_store_created_after_the_watcher_started_never_stops_it() {
 /// comes back once the installer releases, with no configuration change.
 #[nuclei::test]
 async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() {
-    let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
-        "default",
-        Vec::new(),
-    )
-    .unwrap();
-    let fixture = plugin_runtime_fixture(
-        "publication-degraded-startup",
-        "backend-publication-degraded-startup",
-        endpoint.endpoint(),
-    )
-    .await
-    .unwrap();
+    let (_endpoint, fixture) = publication_home("publication-degraded-startup").await;
     let home = tempfile::tempdir().unwrap();
-    let agent = configured_publication_agent(&fixture, home.path()).await;
-    let agent_did = agent.default_agent_did().to_owned();
-    let node_did = fixture.runtime.did().to_owned();
-    let context = agent.document_runtime_context().cloned().unwrap();
-    let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
-        fixture.node.clone(),
-        gents_tools::mcp::pool::McpPool::default(),
-        gents_tools::mcp::health::ServiceHealthMap::default(),
-        "localhost",
-        None,
-        &node_did,
-        Some(context.identity.clone()),
-    )
-    .with_plugins(context.plugins.clone());
-    let runtime_status = RuntimeStatusHandle::new(fixture.node.clone(), &node_did);
-    runtime_status.initialize_startup(&agent_did).await.unwrap();
+    let watched = configured_publication_agent(&fixture, home.path()).await;
+    let agent_did = watched.agent.default_agent_did().to_owned();
     let installer = gents_pack::plugin::store::lock_store(home.path()).unwrap();
     let (subscription, started, _) = super::super::startup::resolve_startup_until(
-        &agent,
-        &tool_runtime,
-        &runtime_status,
+        &watched.agent,
+        &watched.tool_runtime,
+        &watched.runtime_status,
         nuclei::time::Instant::now() + Duration::from_millis(20),
     )
     .await
@@ -385,23 +205,8 @@ async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() 
     assert!(started.agents.is_empty());
     assert!(started.unavailable_agents[&agent_did].publication_busy);
 
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let watcher = nuclei::spawn(run_control_watcher_with_timing(
-        ControlWatcherInputs {
-            node: fixture.node.clone(),
-            backend_admission: fixture.admission(),
-            subscription: subscription.unwrap(),
-            node_did,
-            resolve_context: context,
-            tool_runtime,
-            system_log: false,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        },
+    let mut watcher = watched.spawn(
+        subscription.unwrap(),
         ControlWatcherTiming {
             publication_wait: Duration::from_secs(3600),
             debounce: Duration::from_millis(1),
@@ -410,96 +215,36 @@ async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() 
             settle_window: Duration::from_millis(1),
             idle_sleep: Duration::from_secs(3600),
         },
-    ));
+        None,
+    );
     drop(installer);
-    let recovered = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
-        .await
-        .expect("the degraded agent was stranded after the installer released")
-        .unwrap();
+    let recovered = watcher
+        .next_proposal("the degraded agent was stranded after the installer released")
+        .await;
     assert!(recovered.agents.contains_key(&agent_did));
     assert!(!recovered.unavailable_agents.contains_key(&agent_did));
-    let _ = shutdown_tx.send(true);
-    nuclei::time::timeout(STALL_CEILING, watcher)
-        .await
-        .unwrap()
-        .unwrap();
+    watcher.stop().await;
 }
 
 /// A recovery requested while the configuration is unchanged still reaches
 /// the supervisor: a parked slot's configuration matches the active one.
 #[nuclei::test]
 async fn a_recovery_request_sends_an_unchanged_configuration() {
-    let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
-        "default",
-        Vec::new(),
-    )
-    .unwrap();
-    let fixture = plugin_runtime_fixture(
-        "publication-recovery-wake",
-        "backend-publication-recovery-wake",
-        endpoint.endpoint(),
-    )
-    .await
-    .unwrap();
+    let (_endpoint, fixture) = publication_home("publication-recovery-wake").await;
     let home = tempfile::tempdir().unwrap();
-    let agent = configured_publication_agent(&fixture, home.path()).await;
-    let agent_did = agent.default_agent_did().to_owned();
-    let node_did = fixture.runtime.did().to_owned();
-    let context = agent.document_runtime_context().cloned().unwrap();
-    let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
-        fixture.node.clone(),
-        gents_tools::mcp::pool::McpPool::default(),
-        gents_tools::mcp::health::ServiceHealthMap::default(),
-        "localhost",
-        None,
-        &node_did,
-        Some(context.identity.clone()),
-    )
-    .with_plugins(context.plugins.clone());
-    let runtime_status = RuntimeStatusHandle::new(fixture.node.clone(), &node_did);
-    runtime_status.initialize_startup(&agent_did).await.unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
-    let watcher = nuclei::spawn(run_control_watcher_with_timing(
-        ControlWatcherInputs {
-            node: fixture.node.clone(),
-            backend_admission: fixture.admission(),
-            subscription: subscribe_control_changes(&fixture.node).unwrap(),
-            node_did,
-            resolve_context: context,
-            tool_runtime,
-            system_log: false,
-            proposals_tx: proposal_tx,
-            runtime_status: runtime_status.clone(),
-            health_events_rx: health_rx,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        },
-        ControlWatcherTiming {
-            debounce: Duration::from_millis(1),
-            local_debounce: Duration::from_millis(1),
-            ..super::control_watcher::TEST_CONTROL_WATCHER_TIMING
-        },
-    ));
-    health_tx.send(()).await.unwrap();
-    let first = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    runtime_status.request_publication_recovery();
-    let again = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
-        .await
-        .expect("a recovery with an unchanged configuration was deduplicated")
-        .unwrap();
+    let watched = configured_publication_agent(&fixture, home.path()).await;
+    let agent_did = watched.agent.default_agent_did().to_owned();
+    let mut watcher = watched.spawn(watched.subscribe(), FAST_DEBOUNCE, None);
+    watcher.health.send(()).await.unwrap();
+    let first = watcher.next_proposal("the health event proposes").await;
+    watched.runtime_status.request_publication_recovery();
+    let again = watcher
+        .next_proposal("a recovery with an unchanged configuration was deduplicated")
+        .await;
     assert_eq!(
         first.configuration_fingerprint(),
         again.configuration_fingerprint()
     );
     assert!(again.agents.contains_key(&agent_did));
-    let _ = shutdown_tx.send(true);
-    nuclei::time::timeout(STALL_CEILING, watcher)
-        .await
-        .unwrap()
-        .unwrap();
+    watcher.stop().await;
 }

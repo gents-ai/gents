@@ -2,9 +2,11 @@ use super::support::*;
 use super::*;
 use crate::runtime::status::RECONCILE_PHASE_EVENT_TARGET;
 use anyhow::Result;
+use gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot;
 use gents_protocol::node_readiness::ReconcilePhase;
 use gents_store::config_client::write_telemetry::WRITE_ATTEMPT_EVENT_TARGET;
 use gents_store::identity::NodeIdentity;
+use gents_store::test_support::STALL_CEILING;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex as StdMutex;
 use tracing::field::{Field, Visit};
@@ -97,27 +99,131 @@ pub(super) const TEST_CONTROL_WATCHER_TIMING: ControlWatcherTiming = ControlWatc
     idle_sleep: Duration::from_secs(60),
 };
 
-const PROPOSAL_TIMEOUT: Duration = Duration::from_secs(5);
-
-async fn run_test_control_watcher(inputs: ControlWatcherInputs) -> Result<()> {
-    run_control_watcher_with_timing(inputs, TEST_CONTROL_WATCHER_TIMING).await
+/// The default Agent of a home as a control watcher reconciles it: its
+/// document-backed runtime, the runtime status that runtime started, and the
+/// tool runtime it resolves surfaces with.
+pub(super) struct WatchedAgent {
+    pub(super) node: Arc<defra_node::Node>,
+    pub(super) agent: crate::Gents,
+    pub(super) runtime_status: RuntimeStatusHandle,
+    pub(super) tool_runtime: gents_tools::surface::ToolRuntimeContext,
 }
 
-fn test_tool_runtime(
-    node: &Arc<defra_node::Node>,
-    node_did: &str,
-    resolve_context: &crate::runtime::agent::DocumentResolveContext,
-) -> gents_tools::surface::ToolRuntimeContext {
-    gents_tools::surface::ToolRuntimeContext::new_with_node_did(
-        node.clone(),
-        gents_tools::mcp::pool::McpPool::default(),
-        gents_tools::mcp::health::ServiceHealthMap::default(),
-        "localhost",
-        None,
-        node_did,
-        Some(resolve_context.identity.clone()),
-    )
-    .with_plugins(resolve_context.plugins.clone())
+impl WatchedAgent {
+    pub(super) async fn start(
+        fixture: &AgentRuntimeHome,
+        tool_ceiling: ToolCeiling,
+        plugin_home: Option<&std::path::Path>,
+    ) -> Self {
+        let node = fixture.home.node.clone();
+        let agent = crate::Gents::from_default_agent_documents(
+            node.clone(),
+            fixture.home.node_identity.clone(),
+            crate::runtime::agent::DocumentRuntimeOptions {
+                backend_admission: Some(fixture.home.backend_admission()),
+                tool_ceiling,
+                plugin_home: plugin_home.map(std::path::Path::to_path_buf),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
+        runtime_status
+            .initialize_startup(agent.default_agent_did())
+            .await
+            .unwrap();
+        let resolve_context = agent
+            .document_runtime_context()
+            .expect("document-backed agent");
+        let tool_runtime = gents_tools::surface::ToolRuntimeContext::new_with_node_did(
+            node.clone(),
+            gents_tools::mcp::pool::McpPool::default(),
+            gents_tools::mcp::health::ServiceHealthMap::default(),
+            "localhost",
+            None,
+            agent.node_did(),
+            Some(resolve_context.identity.clone()),
+        )
+        .with_plugins(resolve_context.plugins.clone());
+        Self {
+            node,
+            agent,
+            runtime_status,
+            tool_runtime,
+        }
+    }
+
+    pub(super) fn subscribe(&self) -> super::super::control_watcher::ControlSubscription {
+        subscribe_control_changes(&self.node).unwrap()
+    }
+
+    /// Spawns the watcher over `subscription`, under `dispatch` when given.
+    pub(super) fn spawn(
+        &self,
+        subscription: super::super::control_watcher::ControlSubscription,
+        timing: ControlWatcherTiming,
+        dispatch: Option<tracing::Dispatch>,
+    ) -> Watcher {
+        let (shutdown, shutdown_rx) = watch::channel(false);
+        let (proposals_tx, proposals) = mpsc::channel(8);
+        let (health, health_events_rx) = nuclei::sync::mpsc::channel::<()>(1);
+        let run = run_control_watcher_with_timing(
+            ControlWatcherInputs {
+                node: self.node.clone(),
+                backend_admission: self.agent.backend_admission.clone(),
+                subscription,
+                node_did: self.agent.node_did().to_string(),
+                resolve_context: self
+                    .agent
+                    .document_runtime_context()
+                    .cloned()
+                    .expect("document-backed agent"),
+                tool_runtime: self.tool_runtime.clone(),
+                system_log: false,
+                proposals_tx,
+                runtime_status: self.runtime_status.clone(),
+                health_events_rx,
+                placement_resolves: nuclei::sync::watch::channel(0).1,
+                shutdown: shutdown_rx,
+            },
+            timing,
+        );
+        let task = match dispatch {
+            Some(dispatch) => nuclei::spawn(run.with_subscriber(dispatch)),
+            None => nuclei::spawn(run),
+        };
+        Watcher {
+            proposals,
+            health,
+            shutdown,
+            task,
+        }
+    }
+}
+
+pub(super) struct Watcher {
+    pub(super) proposals: mpsc::Receiver<ResolvedRuntimeSnapshot>,
+    pub(super) health: nuclei::sync::mpsc::Sender<()>,
+    shutdown: watch::Sender<bool>,
+    pub(super) task: nuclei::task::Task<Result<()>>,
+}
+
+impl Watcher {
+    pub(super) async fn next_proposal(&mut self, what: &str) -> ResolvedRuntimeSnapshot {
+        nuclei::time::timeout(STALL_CEILING, self.proposals.recv())
+            .await
+            .expect(what)
+            .expect("proposal channel")
+    }
+
+    pub(super) async fn stop(self) {
+        let _ = self.shutdown.send(true);
+        nuclei::time::timeout(STALL_CEILING, self.task)
+            .await
+            .expect("the watcher stops on shutdown")
+            .unwrap();
+    }
 }
 
 async fn update_node_enabled(
@@ -177,33 +283,11 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
         "http://127.0.0.1:8111/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
     let user_access = fixture.home.user_access.clone();
     let agent_access = agent_config_access(&fixture).await;
-    assert_ne!(fixture.home.user.did(), identity.did());
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
+    assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let (node, agent) = (watched.node.clone(), &watched.agent);
     let reloads = RuntimeViewLoadCapture::default();
     let reload_count = Arc::clone(&reloads.count);
     let reload_notify = Arc::clone(&reloads.notify);
@@ -212,58 +296,31 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
     let subscriber = Registry::default().with(reloads).with(phases);
 
     // DefraDB subscriptions are live-only.
-    let subscription = subscribe_control_changes(&node).unwrap();
-    let context = serde_json::json!({
-        "node_did": agent.node_did(),
-        "context_id": format!("{}:context", agent.default_agent_did()),
-        "tools_id": format!("{}:tools", agent.default_agent_did()),
-        "system_prompt": "updated prompt"
-    });
-    let plan = gents_documents::DesiredStateApplyPlan::new(vec![
-        gents_documents::DesiredStateApplyDocument {
-            collection: gents_store::collection::Collection::AgentContext,
-            add: context.clone(),
-            update: context,
-        },
-    ])
-    .unwrap();
-    user_access
-        .transact_write("test.context.update", |txn| {
-            let plan = &plan;
-            Box::pin(async move {
-                gents_documents::apply_desired_state_plan(
-                    txn,
-                    plan,
-                    &gents_inference::resolved::ProviderProfilePolicy,
-                )
-                .await
-            })
-        })
-        .await
-        .unwrap();
+    let subscription = watched.subscribe();
+    write_documents(
+        &user_access,
+        "test.context.update",
+        vec![(
+            gents_store::collection::Collection::AgentContext,
+            serde_json::json!({
+                "node_did": agent.node_did(),
+                "context_id": format!("{}:context", agent.default_agent_did()),
+                "tools_id": format!("{}:tools", agent.default_agent_did()),
+                "system_prompt": "updated prompt"
+            }),
+        )],
+    )
+    .await;
 
-    let watcher_task = nuclei::spawn(
-        run_test_control_watcher(ControlWatcherInputs {
-            node: node.clone(),
-            backend_admission: agent.backend_admission.clone(),
-            subscription,
-            node_did: agent.node_did().to_string(),
-            tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
-            system_log: false,
-            resolve_context,
-            proposals_tx: proposal_tx,
-            runtime_status: runtime_status.clone(),
-            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        })
-        .with_subscriber(subscriber),
+    let mut watcher = watched.spawn(
+        subscription,
+        TEST_CONTROL_WATCHER_TIMING,
+        Some(subscriber.into()),
     );
 
-    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("an observed control update must reach the reconcile owner")
-        .expect("reconciled snapshot");
+    let snapshot = watcher
+        .next_proposal("an observed control update must reach the reconcile owner")
+        .await;
     assert_eq!(
         snapshot
             .agents
@@ -280,7 +337,8 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
     let resolving = fetch_runtime_status(node.as_ref(), agent.node_did()).await;
     assert_eq!(resolving.reconcile_phase, "resolving");
 
-    runtime_status
+    watched
+        .runtime_status
         .set_reconcile_phase(ReconcilePhase::Idle)
         .await;
     let settled = fetch_runtime_status(node.as_ref(), agent.node_did()).await;
@@ -329,10 +387,9 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
         .write("test.context.metadata", &mutation)
         .await
         .unwrap();
-    let repeated = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("metadata write must reach reconcile owner")
-        .expect("proposal channel");
+    let repeated = watcher
+        .next_proposal("metadata write must reach reconcile owner")
+        .await;
     // A committed metadata edit is a new selected version, which admission
     // requires to be current (Lean `superseded_configuration_is_not_claimed`).
     assert_ne!(
@@ -345,8 +402,7 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
         "a metadata-only observation debounces before it resolves"
     );
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }
 
 #[nuclei::test]
@@ -357,53 +413,18 @@ async fn control_watcher_reconciles_a_local_write_without_the_replication_deboun
         "http://127.0.0.1:8111/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
     let agent_access = agent_config_access(&fixture).await;
-    assert_ne!(fixture.home.user.did(), identity.did());
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let subscription = subscribe_control_changes(&node).unwrap();
-    let watcher_task = nuclei::spawn(run_control_watcher_with_timing(
-        ControlWatcherInputs {
-            node: node.clone(),
-            backend_admission: agent.backend_admission.clone(),
-            subscription,
-            node_did: agent.node_did().to_string(),
-            tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
-            system_log: false,
-            resolve_context,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        },
+    assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let agent = &watched.agent;
+    let mut watcher = watched.spawn(
+        watched.subscribe(),
         ControlWatcherTiming {
             debounce: Duration::from_secs(3600),
             ..TEST_CONTROL_WATCHER_TIMING
         },
-    ));
+        None,
+    );
 
     write_documents(
         &agent_access,
@@ -420,10 +441,9 @@ async fn control_watcher_reconciles_a_local_write_without_the_replication_deboun
     )
     .await;
 
-    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("a local write must reconcile after the local debounce")
-        .expect("reconciled snapshot");
+    let snapshot = watcher
+        .next_proposal("a local write must reconcile after the local debounce")
+        .await;
     assert_eq!(
         snapshot
             .agents
@@ -433,8 +453,7 @@ async fn control_watcher_reconciles_a_local_write_without_the_replication_deboun
         "operator prompt"
     );
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }
 
 #[test]
@@ -463,59 +482,21 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
         "http://127.0.0.1:8114/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
     let agent_access = agent_config_access(&fixture).await;
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let agent = &watched.agent;
     let bus = Arc::new(events::ChannelBus::new());
     let subscription = super::super::control_watcher::subscribe_control_changes_with_access(
-        &node,
+        &watched.node,
         bus.subscribe(&[events::EventName::AcpCacheInvalidated]),
     )
     .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
     let timing = ControlWatcherTiming {
         debounce: Duration::from_millis(200),
         local_debounce: Duration::from_millis(200),
         ..TEST_CONTROL_WATCHER_TIMING
     };
-    let watcher_task = nuclei::spawn(run_control_watcher_with_timing(
-        ControlWatcherInputs {
-            node: node.clone(),
-            backend_admission: agent.backend_admission.clone(),
-            subscription,
-            node_did: agent.node_did().to_string(),
-            tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
-            system_log: false,
-            resolve_context,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        },
-        timing,
-    ));
+    let mut watcher = watched.spawn(subscription, timing, None);
 
     write_documents(
         &agent_access,
@@ -550,10 +531,9 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
         }
     });
 
-    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("a pending control change is reconciled while access changes keep arriving")
-        .expect("reconciled snapshot");
+    let snapshot = watcher
+        .next_proposal("a pending control change is reconciled while access changes keep arriving")
+        .await;
     busy.abort();
     assert_eq!(
         snapshot
@@ -564,8 +544,7 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
         "busy home prompt"
     );
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }
 
 #[nuclei::test]
@@ -577,54 +556,18 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
         "http://127.0.0.1:8113/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
-    assert_ne!(fixture.home.user.did(), identity.did());
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let backend_health = agent.backend_health();
-    let agent_did = agent.default_agent_did().to_string();
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = nuclei::sync::mpsc::channel::<()>(1);
+    assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let backend_health = watched.agent.backend_health();
+    let agent_did = watched.agent.default_agent_did().to_string();
     let phases = ReconcilePhaseCapture::default();
     let announced_phases = phases.clone();
     let subscriber = Registry::default().with(phases);
 
-    let watcher_task = nuclei::spawn(
-        run_test_control_watcher(ControlWatcherInputs {
-            node: node.clone(),
-            backend_admission: agent.backend_admission.clone(),
-            subscription: subscribe_control_changes(&node).unwrap(),
-            node_did: agent.node_did().to_string(),
-            tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
-            system_log: false,
-            resolve_context,
-            proposals_tx: proposal_tx,
-            runtime_status: runtime_status.clone(),
-            health_events_rx: health_rx,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        })
-        .with_subscriber(subscriber),
+    let mut watcher = watched.spawn(
+        watched.subscribe(),
+        TEST_CONTROL_WATCHER_TIMING,
+        Some(subscriber.into()),
     );
 
     nuclei::task::yield_now().await;
@@ -636,12 +579,11 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
             3,
         )
         .await;
-    health_tx.send(()).await.unwrap();
+    watcher.health.send(()).await.unwrap();
 
-    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("a measured-unhealthy transition must reach the reconcile owner")
-        .expect("demotion snapshot");
+    let snapshot = watcher
+        .next_proposal("a measured-unhealthy transition must reach the reconcile owner")
+        .await;
     assert_eq!(
         announced_phases.announced(),
         ["debouncing", "resolving"],
@@ -672,12 +614,11 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
             0,
         )
         .await;
-    health_tx.send(()).await.unwrap();
+    watcher.health.send(()).await.unwrap();
 
-    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("a measured-healthy transition must reach the reconcile owner")
-        .expect("recovery snapshot");
+    let snapshot = watcher
+        .next_proposal("a measured-healthy transition must reach the reconcile owner")
+        .await;
     assert_eq!(
         announced_phases.announced(),
         ["debouncing", "resolving", "debouncing", "resolving"],
@@ -695,8 +636,7 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
             .measured_unhealthy
     );
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }
 
 #[nuclei::test]
@@ -708,52 +648,18 @@ async fn control_watcher_recovers_after_resolve_error() {
         "http://127.0.0.1:8112/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
     let user_access = fixture.home.user_access.clone();
-    assert_ne!(fixture.home.user.did(), identity.did());
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
+    assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let (node, agent) = (watched.node.clone(), &watched.agent);
     let reloads = RuntimeViewLoadCapture::default();
     let reload_count = Arc::clone(&reloads.count);
     let subscriber = Registry::default().with(reloads);
 
-    let watcher_task = nuclei::spawn(
-        run_test_control_watcher(ControlWatcherInputs {
-            node: node.clone(),
-            backend_admission: agent.backend_admission.clone(),
-            subscription: subscribe_control_changes(&node).unwrap(),
-            node_did: agent.node_did().to_string(),
-            tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
-            system_log: false,
-            resolve_context,
-            proposals_tx: proposal_tx,
-            runtime_status: runtime_status.clone(),
-            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        })
-        .with_subscriber(subscriber),
+    let mut watcher = watched.spawn(
+        watched.subscribe(),
+        TEST_CONTROL_WATCHER_TIMING,
+        Some(subscriber.into()),
     );
 
     nuclei::task::yield_now().await;
@@ -764,7 +670,7 @@ async fn control_watcher_recovers_after_resolve_error() {
     assert_eq!(failed_status.active_generation, 0);
     assert_eq!(failed_status.last_reconcile_result, "error");
     assert!(!failed_status.last_reconcile_error.is_empty());
-    assert!(proposal_rx.try_recv().is_err());
+    assert!(watcher.proposals.try_recv().is_err());
     assert!(
         reload_count.load(Ordering::Relaxed) > 1,
         "a transient resolution failure must retry during the settle window"
@@ -772,14 +678,12 @@ async fn control_watcher_recovers_after_resolve_error() {
 
     update_node_enabled(&user_access, agent.node_did(), true).await;
 
-    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("a re-enabled Node must reach the reconcile owner")
-        .expect("recovered snapshot");
+    let snapshot = watcher
+        .next_proposal("a re-enabled Node must reach the reconcile owner")
+        .await;
     assert_eq!(snapshot.default_agent_did, agent.default_agent_did());
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }
 
 #[nuclei::test]
@@ -790,47 +694,11 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
         "http://127.0.0.1:8113/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
     let user_access = fixture.home.user_access.clone();
-    assert_ne!(fixture.home.user.did(), identity.did());
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::readonly(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-
-    let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
-        node: node.clone(),
-        backend_admission: agent.backend_admission.clone(),
-        subscription: subscribe_control_changes(&node).unwrap(),
-        node_did: agent.node_did().to_string(),
-        tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
-        system_log: false,
-        resolve_context,
-        proposals_tx: proposal_tx,
-        runtime_status: runtime_status.clone(),
-        health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-        placement_resolves: nuclei::sync::watch::channel(0).1,
-        shutdown: shutdown_rx,
-    }));
+    assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::readonly(), None).await;
+    let agent = &watched.agent;
+    let mut watcher = watched.spawn(watched.subscribe(), TEST_CONTROL_WATCHER_TIMING, None);
 
     nuclei::task::yield_now().await;
 
@@ -867,26 +735,22 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
     // The WorkspaceRoot and Tools writes are separate control changes; under
     // load the debounce can propose the root alone first. Take the first
     // proposal that reflects the published Tools document.
-    let tool_names = nuclei::time::timeout(PROPOSAL_TIMEOUT, async {
-        loop {
-            let snapshot = proposal_rx.recv().await.expect("reconciled snapshot");
-            let tool_names = snapshot
-                .tool_surfaces
-                .get(agent.default_agent_did())
-                .expect("default agent tool surface")
-                .tool_names();
-            if tool_names.contains(&"read".to_string()) {
-                break tool_names;
-            }
+    let tool_names = loop {
+        let tool_names = watcher
+            .next_proposal("the published Tools document reaches the reconciled tool surface")
+            .await
+            .tool_surfaces
+            .get(agent.default_agent_did())
+            .expect("default agent tool surface")
+            .tool_names();
+        if tool_names.contains(&"read".to_string()) {
+            break tool_names;
         }
-    })
-    .await
-    .expect("the published Tools document reaches the reconciled tool surface");
+    };
     assert!(tool_names.contains(&"list_files".to_string()));
     assert!(!tool_names.contains(&"discover_tools".to_string()));
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }
 
 #[nuclei::test]
@@ -897,23 +761,12 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         "http://127.0.0.1:8114/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
     let user_access = fixture.home.user_access.clone();
-    assert_ne!(fixture.home.user.did(), identity.did());
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let node_did = agent.node_did().to_string();
-    let selected_agent_did = agent.default_agent_did().to_string();
+    assert_ne!(fixture.home.user.did(), fixture.home.node_identity.did());
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let node = watched.node.clone();
+    let node_did = watched.agent.node_did().to_string();
+    let selected_agent_did = watched.agent.default_agent_did().to_string();
 
     let backend = gents_inference::backends::registry::lookup_backend(
         node.as_ref(),
@@ -958,19 +811,7 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         .await
         .unwrap();
 
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), node_did.clone());
-    runtime_status
-        .initialize_startup(&selected_agent_did)
-        .await
-        .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-
-    let subscription = subscribe_control_changes(&node).unwrap();
+    let subscription = watched.subscribe();
     let spare = gents_store::identity::provision_agent_identity_authorized(
         &node,
         fixture.home.store.node_identity.as_ref(),
@@ -1020,25 +861,11 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         .await
         .unwrap();
 
-    let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
-        node: node.clone(),
-        backend_admission: agent.backend_admission.clone(),
-        subscription,
-        node_did: node_did.clone(),
-        tool_runtime: test_tool_runtime(&node, &node_did, &resolve_context),
-        system_log: false,
-        resolve_context,
-        proposals_tx: proposal_tx,
-        runtime_status: runtime_status.clone(),
-        health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-        placement_resolves: nuclei::sync::watch::channel(0).1,
-        shutdown: shutdown_rx,
-    }));
+    let mut watcher = watched.spawn(subscription, TEST_CONTROL_WATCHER_TIMING, None);
 
-    let snapshot = nuclei::time::timeout(Duration::from_secs(5), proposal_rx.recv())
-        .await
-        .expect("a permanently invalid unselected agent must not hold reconciliation")
-        .expect("reconciled snapshot");
+    let snapshot = watcher
+        .next_proposal("a permanently invalid unselected agent must not hold reconciliation")
+        .await;
     assert!(snapshot.agents.contains_key(&selected_agent_did));
     assert!(!snapshot.agents.contains_key(&spare_agent_did));
     assert_eq!(
@@ -1050,8 +877,7 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         AgentReadinessUnavailableReason::InferenceProfileInvalid
     );
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 
     let view = crate::runtime::agent::document_view::load_document_runtime_view(&node, &node_did)
         .await
@@ -1061,46 +887,6 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         "permanently invalid inference selection is not a pending document: {:?}",
         view.pending_visibility_details()
     );
-}
-
-async fn record_plugin_install(
-    access: &gents_store::config_client::ConfigAccess,
-    node_binding: &gents_documents::ConfigurationNodeBinding,
-    node_did: &str,
-    plugin_home: &std::path::Path,
-) {
-    let identity = gents_pack::pack::PackIdentity {
-        installation_doc_id: None,
-        agent_bindings: Default::default(),
-        coordinate: "fixture/list_files".to_owned(),
-        version: "0.1.0".to_owned(),
-        digest: "sha256:pack-digest".to_owned(),
-        collections: Vec::new(),
-        plugins: vec![gents_pack::pack::InstalledPackPlugin {
-            name: "list_files".to_owned(),
-            digest: installed_record().digest,
-        }],
-        dependencies: Vec::new(),
-        explicit: true,
-    };
-    gents_pack::pack::record_plugin_store_change_as_with_node_binding(
-        access,
-        node_did,
-        access
-            .actor_did()
-            .map(identity::Did::new)
-            .transpose()
-            .unwrap(),
-        gents_pack::pack::PluginStoreLocation {
-            home: plugin_home,
-            coordinate: &identity.coordinate,
-        },
-        Some(&identity),
-        Some(node_binding),
-        &gents_inference::resolved::ProviderProfilePolicy,
-    )
-    .await
-    .unwrap();
 }
 
 async fn write_tools_naming_plugin(
@@ -1141,66 +927,50 @@ fn installed_record() -> gents_pack::plugin::store::InstalledPlugin {
     .unwrap()
 }
 
+fn installed_pack() -> gents_pack::pack::PackIdentity {
+    gents_pack::pack::PackIdentity {
+        installation_doc_id: None,
+        agent_bindings: Default::default(),
+        coordinate: "fixture/list_files".to_owned(),
+        version: "0.1.0".to_owned(),
+        digest: "sha256:pack-digest".to_owned(),
+        collections: Vec::new(),
+        plugins: vec![gents_pack::pack::InstalledPackPlugin {
+            name: "list_files".to_owned(),
+            digest: installed_record().digest,
+        }],
+        dependencies: Vec::new(),
+        explicit: true,
+    }
+}
+
 #[nuclei::test]
 async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_installs() {
-    let fixture = plugin_runtime_fixture(
+    let fixture = AgentRuntimeHome::start(
         "control-watcher-plugin-install",
-        "backend-plugin-install",
+        None,
         "http://127.0.0.1:8115/v1",
+        1,
+        "healthy",
     )
-    .await
-    .unwrap();
-    let node = fixture.node.clone();
-    let identity = fixture.runtime.clone();
+    .await;
     let plugin_home = tempfile::tempdir().unwrap();
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            plugin_home: Some(plugin_home.path().to_path_buf()),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let node_did = agent.node_did().to_string();
-    let agent_did = agent.default_agent_did().to_string();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), node_did.clone());
-    runtime_status.initialize_startup(&agent_did).await.unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(8);
-    let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
-        node: node.clone(),
-        backend_admission: agent.backend_admission.clone(),
-        subscription: subscribe_control_changes(&node).unwrap(),
-        node_did: node_did.clone(),
-        tool_runtime: test_tool_runtime(&node, &node_did, &resolve_context),
-        system_log: false,
-        resolve_context,
-        proposals_tx: proposal_tx,
-        runtime_status,
-        health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-        placement_resolves: nuclei::sync::watch::channel(0).1,
-        shutdown: shutdown_rx,
-    }));
+    let watched =
+        WatchedAgent::start(&fixture, ToolCeiling::meta_only(), Some(plugin_home.path())).await;
+    let node_did = watched.agent.node_did().to_string();
+    let agent_did = watched.agent.default_agent_did().to_string();
+    let mut watcher = watched.spawn(watched.subscribe(), TEST_CONTROL_WATCHER_TIMING, None);
     nuclei::task::yield_now().await;
 
     write_tools_naming_plugin(
-        &fixture.user_access,
+        &fixture.home.user_access,
         &node_did,
         &format!("{agent_did}:tools"),
     )
     .await;
-    let absent = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("the Tools write naming a missing plugin must reach the reconcile owner")
-        .expect("proposal channel");
+    let absent = watcher
+        .next_proposal("the Tools write naming a missing plugin must reach the reconcile owner")
+        .await;
     assert_eq!(
         absent.unavailable_agents[&agent_did].public_reason,
         AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
@@ -1208,34 +978,21 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
     );
 
     gents_pack::plugin::store::write_record(plugin_home.path(), &installed_record()).unwrap();
-    record_plugin_install(
-        &fixture.agent_access,
-        &fixture.node_binding,
-        &node_did,
-        plugin_home.path(),
-    )
-    .await;
-    let installed = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("a pack install must wake the reconcile owner")
-        .expect("proposal channel");
+    let pack = installed_pack();
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, Some(&pack)).await;
+    let installed = watcher
+        .next_proposal("a pack install must wake the reconcile owner")
+        .await;
     assert_ne!(
         installed.configuration_fingerprint(),
         absent.configuration_fingerprint(),
         "the installed plugin identity must change the resolved fingerprint"
     );
 
-    record_plugin_install(
-        &fixture.agent_access,
-        &fixture.node_binding,
-        &node_did,
-        plugin_home.path(),
-    )
-    .await;
-    let reinstalled = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("the reinstall observation must reach the reconcile owner")
-        .expect("proposal channel");
+    record_plugin_change(&fixture, plugin_home.path(), &pack.coordinate, Some(&pack)).await;
+    let reinstalled = watcher
+        .next_proposal("the reinstall observation must reach the reconcile owner")
+        .await;
     assert_eq!(
         reinstalled.configuration_fingerprint(),
         installed.configuration_fingerprint(),
@@ -1244,15 +1001,14 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
     assert!(
         nuclei::time::timeout(
             TEST_CONTROL_WATCHER_TIMING.settle_window,
-            proposal_rx.recv()
+            watcher.proposals.recv()
         )
         .await
         .is_err(),
         "a settled same-fingerprint observation must not keep proposing"
     );
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }
 
 #[nuclei::test]
@@ -1262,34 +1018,23 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
         String,
         AgentReadinessUnavailableReason,
     >() {
-        let fixture = plugin_runtime_fixture(
+        let fixture = AgentRuntimeHome::start(
             "control-watcher-unbuildable-tools",
-            "backend-unbuildable-tools",
+            None,
             "http://127.0.0.1:8116/v1",
+            1,
+            "healthy",
         )
-        .await
-        .unwrap();
-        let node = fixture.node.clone();
-        let identity = fixture.runtime.clone();
+        .await;
         let plugin_home = tempfile::tempdir().unwrap();
-        let agent = crate::Gents::from_default_agent_documents(
-            node.clone(),
-            identity,
-            crate::runtime::agent::DocumentRuntimeOptions {
-                backend_admission: Some(fixture.admission()),
-                tool_ceiling: ToolCeiling::meta_only(),
-                plugin_home: Some(plugin_home.path().to_path_buf()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-        let node_did = agent.node_did().to_string();
-        let agent_did = agent.default_agent_did().to_string();
+        let watched =
+            WatchedAgent::start(&fixture, ToolCeiling::meta_only(), Some(plugin_home.path())).await;
+        let node_did = watched.agent.node_did().to_string();
+        let agent_did = watched.agent.default_agent_did().to_string();
         match case.input.admission.as_str() {
             "fails_to_build" => {
                 write_tools_naming_plugin(
-                    &fixture.user_access,
+                    &fixture.home.user_access,
                     &node_did,
                     &format!("{agent_did}:tools"),
                 )
@@ -1302,7 +1047,7 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
                 }))
                 .unwrap();
                 gents_documents::write_tools_document(
-                    &fixture.user_access,
+                    &fixture.home.user_access,
                     &tools,
                     &gents_inference::resolved::ProviderProfilePolicy,
                 )
@@ -1311,35 +1056,12 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
             }
             other => panic!("unmodeled tool admission {other}"),
         }
-        let resolve_context = agent
-            .document_runtime_context()
-            .cloned()
-            .expect("document-backed agent");
-        let runtime_status = RuntimeStatusHandle::new(node.clone(), node_did.clone());
-        runtime_status.initialize_startup(&agent_did).await.unwrap();
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let (proposal_tx, mut proposal_rx) = mpsc::channel(8);
-        let (health_tx, health_rx) = nuclei::sync::mpsc::channel::<()>(1);
-        let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
-            node: node.clone(),
-            backend_admission: agent.backend_admission.clone(),
-            subscription: subscribe_control_changes(&node).unwrap(),
-            node_did: node_did.clone(),
-            tool_runtime: test_tool_runtime(&node, &node_did, &resolve_context),
-            system_log: false,
-            resolve_context,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: health_rx,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        }));
+        let mut watcher = watched.spawn(watched.subscribe(), TEST_CONTROL_WATCHER_TIMING, None);
 
-        health_tx.send(()).await.unwrap();
-        let proposal = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-            .await
-            .expect("the health event must reach the reconcile owner")
-            .expect("proposal channel");
+        watcher.health.send(()).await.unwrap();
+        let proposal = watcher
+            .next_proposal("the health event must reach the reconcile owner")
+            .await;
         case.check(tool_admission_watcher_wake::StandingOutput {
             runnable: proposal.agents.contains_key(&agent_did),
             reason: proposal
@@ -1348,8 +1070,7 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
                 .map(|unavailable| unavailable.public_reason),
         });
 
-        let _ = shutdown_tx.send(true);
-        watcher_task.await.unwrap();
+        watcher.stop().await;
     }
 }
 
@@ -1362,57 +1083,25 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
         "http://127.0.0.1:8117/v1",
     )
     .await;
-    let node = fixture.home.store.node.clone();
-    let identity = fixture.home.store.node_identity.clone();
     let user_access = fixture.home.user_access.clone();
-    let agent = crate::Gents::from_default_agent_documents(
-        node.clone(),
-        identity,
-        crate::runtime::agent::DocumentRuntimeOptions {
-            backend_admission: Some(fixture.home.backend_admission()),
-            tool_ceiling: ToolCeiling::meta_only(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let resolve_context = agent
-        .document_runtime_context()
-        .cloned()
-        .expect("document-backed agent");
-    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
-    runtime_status
-        .initialize_startup(agent.default_agent_did())
-        .await
-        .unwrap();
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
+    let watched = WatchedAgent::start(&fixture, ToolCeiling::meta_only(), None).await;
+    let agent = &watched.agent;
     let reloads = RuntimeViewLoadCapture::default();
     let reload_count = Arc::clone(&reloads.count);
     let reload_notify = Arc::clone(&reloads.notify);
     let subscriber = Registry::default().with(reloads);
 
-    let subscription = subscribe_control_changes(&node).unwrap();
-    let watcher_task = nuclei::spawn(
-        run_test_control_watcher(ControlWatcherInputs {
-            node: node.clone(),
-            backend_admission: agent.backend_admission.clone(),
-            subscription,
-            node_did: agent.node_did().to_string(),
-            tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
-            system_log: false,
-            resolve_context,
-            proposals_tx: proposal_tx,
-            runtime_status,
-            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
-            placement_resolves: nuclei::sync::watch::channel(0).1,
-            shutdown: shutdown_rx,
-        })
-        .with_subscriber(subscriber),
+    let mut watcher = watched.spawn(
+        watched.subscribe(),
+        TEST_CONTROL_WATCHER_TIMING,
+        Some(subscriber.into()),
     );
 
+    let loaded = reload_notify.notified();
+    let mut loaded = std::pin::pin!(loaded);
+    loaded.as_mut().enable();
     if reload_count.load(Ordering::Relaxed) == 0 {
-        nuclei::time::timeout(PROPOSAL_TIMEOUT, reload_notify.notified())
+        nuclei::time::timeout(STALL_CEILING, loaded)
             .await
             .expect("initial startup view load");
     }
@@ -1452,10 +1141,9 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
     )
     .await;
 
-    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
-        .await
-        .expect("coalesced batch must propose once")
-        .expect("reconciled snapshot");
+    let snapshot = watcher
+        .next_proposal("coalesced batch must propose once")
+        .await;
     assert_eq!(
         snapshot
             .agents
@@ -1470,6 +1158,5 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
         "a multi-document batch must reload document_view only once after settling"
     );
 
-    let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap();
+    watcher.stop().await;
 }

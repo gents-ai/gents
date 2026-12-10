@@ -13,152 +13,53 @@ pub(super) use gents_store::graphql::escape_graphql_string;
 pub(super) use gents_tools::surface::ToolCeiling;
 pub(super) use serde_json::Value;
 
-pub(super) struct PluginRuntimeFixture {
-    pub db: gents_store::test_support::TestStore,
-    pub node: Arc<defra_node::Node>,
-    pub runtime: Arc<dyn NodeIdentity>,
-    pub user_access: gents_store::config_client::ConfigAccess,
-    pub agent_access: gents_store::config_client::ConfigAccess,
-    pub node_binding: gents_documents::ConfigurationNodeBinding,
-}
-
-impl PluginRuntimeFixture {
-    pub fn admission(&self) -> gents_store::local::backend_protection::BackendAdmission {
-        self.db.backend_admission()
-    }
-}
-
-pub(super) async fn plugin_runtime_fixture(
-    name: &str,
-    backend_id: &str,
-    endpoint: &str,
-) -> anyhow::Result<PluginRuntimeFixture> {
-    use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
-    use gents_store::collection::Collection;
-    use gents_store::config_client::ConfigAccess;
-    use gents_store::identity::GrantSet;
-    use serde_json::json;
-
-    let db = crate::support::trial_store(name).await;
-    let node = db.node.clone();
-    let runtime = db.node_identity.clone();
-    let user = gents_store::test_support::test_identity(&format!("{name}-user"));
-    let user_did = identity::Did::new(user.did())?;
-    let admin = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did())?);
-    GrantSet::OperatorUser.grant(&admin, &user_did).await?;
-    let user_access = db.client_access(&user);
-    let node_value = json!({"node_did":runtime.did(), "enabled":true});
-    let node_plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
-        collection: Collection::Node,
-        add: node_value.clone(),
-        update: node_value,
-    }])?;
-    user_access
-        .transact_write("test.plugin.node", |txn| {
-            let plan = &node_plan;
-            Box::pin(async move {
-                gents_documents::apply_desired_state_plan(
-                    txn,
-                    plan,
-                    &gents_inference::resolved::ProviderProfilePolicy,
-                )
-                .await
-            })
-        })
-        .await?;
-    let binding = gents_store::identity::provision_agent_identity_authorized(
-        &node,
-        runtime.as_ref(),
-        &user_did,
-    )
-    .await?;
-    let agent = gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding)?;
-    let agent_did = binding.agent_did.clone();
-    let context_id = format!("{agent_did}:context");
-    let tools_id = format!("{agent_did}:tools");
-    let profile_id = format!("{agent_did}:inference");
-    let docs = [
-        (Collection::Agent, json!({"node_did":runtime.did(), "agent_did":agent_did, "creation_nonce":binding.creation_nonce, "context_id":context_id, "inference_profile_id":profile_id})),
-        (Collection::AgentContext, json!({"node_did":runtime.did(), "context_id":context_id, "tools_id":tools_id})),
-        (Collection::Tools, json!({"node_did":runtime.did(), "tools_id":tools_id})),
-        (Collection::InferenceProfile, json!({"node_did":runtime.did(), "profile_id":profile_id, "backend_id":backend_id, "model_name":"default"})),
-        (Collection::InferenceBackend, json!({"node_did":runtime.did(), "backend_id":backend_id, "name":backend_id, "provider_kind":"OpenAiCompatible", "endpoint":endpoint, "max_concurrent":1, "auth":{"kind":"unauthenticated"}})),
-    ].into_iter().map(|(collection, value)| DesiredStateApplyDocument { collection, add: value.clone(), update: value }).collect();
-    let plan = DesiredStateApplyPlan::new(docs)?;
-    user_access
-        .transact_write("test.plugin.configuration", |txn| {
-            let plan = &plan;
-            Box::pin(async move {
-                gents_documents::apply_desired_state_plan(
-                    txn,
-                    plan,
-                    &gents_inference::resolved::ProviderProfilePolicy,
-                )
-                .await
-            })
-        })
-        .await?;
-    let runtime_access = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did())?);
-    gents_inference::backends::registry::set_backend_probe_status_as(
-        &runtime_access,
-        runtime.did(),
-        backend_id,
-        "healthy",
-    )
-    .await?;
-    let observed = user_access.execute("{ Node { _docID node_did } }").await?;
+/// Records the plugin store change at `plugin_home` for `coordinate` as the
+/// Agent of `fixture`, on its home's Node: `installed`, or the plugin's
+/// removal when `None`.
+pub(super) async fn record_plugin_change(
+    fixture: &AgentRuntimeHome,
+    plugin_home: &std::path::Path,
+    coordinate: &str,
+    installed: Option<&gents_pack::pack::PackIdentity>,
+) {
+    let node_did = fixture.home.node_did();
+    let observed = fixture
+        .home
+        .user_access
+        .execute("{ Node { _docID node_did } }")
+        .await
+        .unwrap();
     let node_doc = observed["data"]["Node"]
         .as_array()
-        .and_then(|rows| rows.iter().find(|row| row["node_did"] == runtime.did()))
+        .and_then(|rows| rows.iter().find(|row| row["node_did"] == node_did))
         .and_then(|row| row["_docID"].as_str())
-        .ok_or_else(|| anyhow::anyhow!("plugin fixture Node missing"))?
+        .expect("fixture Node")
         .to_owned();
-    let default_node = json!({"node_did":runtime.did(), "enabled":true});
-    let default_selection = json!({"node_did":runtime.did(), "default_agent_did":agent_did});
-    let default_plan = DesiredStateApplyPlan::new(vec![
-        DesiredStateApplyDocument {
-            collection: Collection::Node,
-            add: default_node.clone(),
-            update: default_node,
-        },
-        DesiredStateApplyDocument {
-            collection: Collection::DefaultAgentSelection,
-            add: default_selection.clone(),
-            update: default_selection,
-        },
-    ])?;
-    user_access
-        .transact_write("test.plugin.default", |txn| {
-            let plan = &default_plan;
-            Box::pin(async move {
-                gents_documents::apply_desired_state_plan(
-                    txn,
-                    plan,
-                    &gents_inference::resolved::ProviderProfilePolicy,
-                )
-                .await
-            })
-        })
-        .await?;
-    let agent_access = ConfigAccess::local_managed_agent(
-        node.clone(),
-        identity::Did::new(agent.did())?,
-        agent.as_ref(),
-    )?;
     let node_binding = gents_documents::ConfigurationNodeBinding {
-        node_did: identity::Did::new(runtime.did())?,
+        node_did: identity::Did::new(node_did).unwrap(),
         doc_id: node_doc,
         enabled: true,
-        default_agent_did: Some(agent_did),
+        default_agent_did: Some(fixture.binding.agent_did.clone()),
     };
-    Ok(PluginRuntimeFixture {
-        db,
-        node,
-        runtime,
-        user_access,
-        agent_access,
-        node_binding,
-    })
+    let access = fixture.agent_access();
+    gents_pack::pack::record_plugin_store_change_as_with_node_binding(
+        &access,
+        node_did,
+        access
+            .actor_did()
+            .map(identity::Did::new)
+            .transpose()
+            .unwrap(),
+        gents_pack::pack::PluginStoreLocation {
+            home: plugin_home,
+            coordinate,
+        },
+        installed,
+        Some(&node_binding),
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .unwrap();
 }
 
 /// Applies `fields` over the stored document named by `id`, through the
@@ -519,23 +420,19 @@ pub(super) async fn wait_for_runtime_reconcile_phase(
     node_did: &str,
     expected_reconcile_phase: &str,
 ) -> RuntimeStatusRow {
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    loop {
-        if let Some(row) = fetch_runtime_status_if_present(node, node_did).await {
-            if row.reconcile_phase == expected_reconcile_phase {
-                return row;
-            }
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "timed out waiting for NodeRuntime {} to reach reconcile_phase={}",
-            node_did,
-            expected_reconcile_phase
-        );
-        for _ in 0..10 {
-            nuclei::task::yield_now().await;
-        }
-    }
+    gents_store::test_support::read_when_changed(
+        node,
+        "NodeRuntime",
+        &format!("NodeRuntime {node_did} reaching reconcile_phase={expected_reconcile_phase}"),
+        async || match fetch_runtime_status_if_present(node, node_did).await {
+            Some(row) if row.reconcile_phase == expected_reconcile_phase => Ok(row),
+            last => Err(format!(
+                "{:?}",
+                last.map(|row| (row.reconcile_phase, row.last_reconcile_result))
+            )),
+        },
+    )
+    .await
 }
 
 pub(super) async fn fetch_node_readiness(
