@@ -157,6 +157,14 @@ pub fn run() {
                     builder.visible(false).build()?;
                 }
             }
+            // The app is made frontmost on launch whatever it shows; with no
+            // window to show, it steps back to where the person was.
+            #[cfg(target_os = "macos")]
+            if !main_opens {
+                if let Err(error) = app.hide() {
+                    tracing::warn!(%error, "app left in front at a login launch");
+                }
+            }
             #[cfg(desktop)]
             {
                 run_on_startup::refresh(app.handle());
@@ -516,6 +524,10 @@ where
     R: tauri::Runtime,
 {
     if let Some(window) = app.get_webview_window("main") {
+        // A login launch hides the whole app, which a window alone does not
+        // bring back.
+        #[cfg(target_os = "macos")]
+        let _ = app.show();
         if window.show().is_ok() {
             if let Some(state) = app.try_state::<TrayRuntimeState>() {
                 state.main_hidden_by_close.store(false, Ordering::SeqCst);
