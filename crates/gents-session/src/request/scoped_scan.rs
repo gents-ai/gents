@@ -2,38 +2,42 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 
 use gents_protocol::row::AgentRequestRow;
 
-pub(super) struct ActorScan<F> {
-    pub(super) actor: String,
-    pub(super) outcome: Result<Vec<AgentRequestRow>, F>,
+pub(crate) struct ActorScan<T, F> {
+    pub(crate) actor: String,
+    pub(crate) outcome: Result<T, F>,
 }
 
 #[derive(Debug)]
-pub(super) enum ScopedScanCause<F> {
+pub(crate) enum ScopedScanCause<F> {
     MissingScan,
     Failed(F),
 }
 
 #[derive(Debug)]
-pub(super) struct ScopedScanFailure<F> {
-    pub(super) actor: String,
-    pub(super) cause: ScopedScanCause<F>,
+pub(crate) struct ScopedScanFailure<F> {
+    pub(crate) actor: String,
+    pub(crate) cause: ScopedScanCause<F>,
+}
+
+pub(crate) struct ScopedScans<T, F> {
+    pub(crate) scanned: Vec<(String, T)>,
+    pub(crate) failures: Vec<ScopedScanFailure<F>>,
 }
 
 #[derive(Debug)]
-pub(super) struct ScopedScanBatch<F> {
-    pub(super) rows: Vec<AgentRequestRow>,
-    pub(super) failures: Vec<ScopedScanFailure<F>>,
+pub(crate) struct ScopedScanBatch<F> {
+    pub(crate) rows: Vec<AgentRequestRow>,
+    pub(crate) failures: Vec<ScopedScanFailure<F>>,
 }
 
-pub(super) fn needs_rescan<F>(failures: &[F]) -> bool {
+pub(crate) fn needs_rescan<F>(failures: &[F]) -> bool {
     !failures.is_empty()
 }
 
-pub(super) fn merge_scoped_scans<'a, A, F>(
+pub(crate) fn collect_scoped_scans<'a, A, T, F>(
     actors: A,
-    scans: Vec<ActorScan<F>>,
-    positions: &RapidHashMap<String, u64>,
-) -> ScopedScanBatch<F>
+    scans: Vec<ActorScan<T, F>>,
+) -> ScopedScans<T, F>
 where
     A: IntoIterator<Item = &'a str>,
 {
@@ -42,8 +46,7 @@ where
         outcomes.entry(scan.actor).or_insert(scan.outcome);
     }
     let mut merged = RapidHashSet::new();
-    let mut seen = RapidHashSet::new();
-    let mut rows = Vec::new();
+    let mut scanned = Vec::new();
     let mut failures = Vec::new();
     for actor in actors {
         if !merged.insert(actor) {
@@ -52,14 +55,8 @@ where
         let cause = match outcomes.remove(actor) {
             None => ScopedScanCause::MissingScan,
             Some(Err(error)) => ScopedScanCause::Failed(error),
-            Some(Ok(observed)) => {
-                rows.extend(observed.into_iter().filter(|row| {
-                    row.agent_did.as_deref() == Some(actor)
-                        && row
-                            .doc_id
-                            .as_ref()
-                            .is_some_and(|doc| seen.insert(doc.clone()))
-                }));
+            Some(Ok(scan)) => {
+                scanned.push((actor.to_owned(), scan));
                 continue;
             }
         };
@@ -67,6 +64,29 @@ where
             actor: actor.to_owned(),
             cause,
         });
+    }
+    ScopedScans { scanned, failures }
+}
+
+pub(crate) fn merge_scoped_scans<'a, A, F>(
+    actors: A,
+    scans: Vec<ActorScan<Vec<AgentRequestRow>, F>>,
+    positions: &RapidHashMap<String, u64>,
+) -> ScopedScanBatch<F>
+where
+    A: IntoIterator<Item = &'a str>,
+{
+    let ScopedScans { scanned, failures } = collect_scoped_scans(actors, scans);
+    let mut seen = RapidHashSet::new();
+    let mut rows = Vec::new();
+    for (actor, observed) in scanned {
+        rows.extend(observed.into_iter().filter(|row| {
+            row.agent_did.as_deref() == Some(actor.as_str())
+                && row
+                    .doc_id
+                    .as_ref()
+                    .is_some_and(|doc| seen.insert(doc.clone()))
+        }));
     }
     rows.sort_by(|a, b| {
         (a.created_at.as_deref(), &a.request_id).cmp(&(b.created_at.as_deref(), &b.request_id))
