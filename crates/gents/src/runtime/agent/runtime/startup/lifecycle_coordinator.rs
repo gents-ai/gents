@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gents_protocol::node_readiness::{NodeReadinessProcessState, ProcessAction};
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use crate::runtime::agent::{ProcessLifecycleObserver, ProcessLifecycleState};
 use crate::runtime::status::RuntimeStatusHandle;

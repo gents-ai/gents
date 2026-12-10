@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::runtime::agent::retry::RetryPolicy;
 use gents_automation::triggers::runtime_snapshot::{ResolvedRuntimeSnapshot, UnavailableAgent};
@@ -152,7 +152,7 @@ pub trait ProcessLifecycleObserver: Send + Sync {
 pub struct DocumentRuntimeOptions {
     pub backend_admission: Option<gents_store::local::backend_protection::BackendAdmission>,
     pub tool_ceiling: ToolCeiling,
-    pub mcp_pool: McpPool,
+    pub mcp_pool: Option<McpPool>,
     pub local_hostname: Option<String>,
     pub local_subnet: Option<String>,
     pub advertised_graphql_url: Option<String>,
@@ -178,9 +178,9 @@ pub struct DocumentRuntimeOptions {
     pub plugin_home: Option<PathBuf>,
     pub native_executables: gents_tools::native::NativeExecutables,
     #[cfg(test)]
-    pub(crate) router_dispatch_probe: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    pub(crate) router_dispatch_probe: Option<nuclei::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
-    pub(crate) router_stopped_probe: Option<tokio::sync::watch::Sender<bool>>,
+    pub(crate) router_stopped_probe: Option<nuclei::sync::watch::Sender<bool>>,
     #[cfg(test)]
     pub(crate) router_restart_policy:
         Option<crate::runtime::agent::runtime::router::supervision::RestartPolicy>,
@@ -241,9 +241,9 @@ pub struct Gents {
         Option<Arc<dyn crate::runtime::startup_readiness::StartupBuildFailureObserver>>,
     startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
     #[cfg(test)]
-    router_dispatch_probe: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    router_dispatch_probe: Option<nuclei::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
-    router_stopped_probe: Option<tokio::sync::watch::Sender<bool>>,
+    router_stopped_probe: Option<nuclei::sync::watch::Sender<bool>>,
     #[cfg(test)]
     router_restart_policy:
         Option<crate::runtime::agent::runtime::router::supervision::RestartPolicy>,
@@ -264,12 +264,19 @@ pub(crate) fn plugin_executor(
     >,
     actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
 ) -> gents_toolcalls::plugin::executor::PluginExecutor {
-    let executor =
+    let edge = models
+        .0
+        .local_node()
+        .and_then(|node| gents_store::edge_runtime::node_edge(node));
+    let mut executor =
         gents_toolcalls::plugin::executor::PluginExecutor::new(home).with_models(Arc::new(models));
-    match actor_calls {
-        Some(router) => executor.with_actor_calls(router),
-        None => executor,
+    if let Some(edge) = edge {
+        executor = executor.with_edge(edge);
     }
+    if let Some(router) = actor_calls {
+        executor = executor.with_actor_calls(router);
+    }
+    executor
 }
 
 impl Gents {
@@ -329,6 +336,8 @@ impl Gents {
                 .then_with(|| left.agent.agent_did.cmp(&right.agent.agent_did))
         });
 
+        let mcp_pool = options.mcp_pool.unwrap_or_else(|| McpPool::for_node(&node));
+
         Ok(Self {
             backend_admission,
             usage_cache: Arc::default(),
@@ -337,7 +346,7 @@ impl Gents {
             agents,
             unavailable_agents: resolved_snapshot.unavailable_agents,
             document_runtime_context: Some(document_runtime_context),
-            mcp_pool: options.mcp_pool,
+            mcp_pool,
             local_hostname: options
                 .local_hostname
                 .unwrap_or_else(runtime::default_hostname),

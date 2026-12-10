@@ -452,7 +452,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_read_the_node_refuses_is_one_warning() {
         let (home, _) = super::super::nodes::tests::cli_home().await;
         let closed = "http://127.0.0.1:1/api/v0/graphql";
@@ -486,11 +486,10 @@ mod tests {
         use gents_store::identity::NodeIdentity;
         let dir = tempfile::tempdir().unwrap();
         let key = dir.path().join("device.key");
-        let device = tokio::task::spawn_blocking(move || {
+        let device = nuclei::task::spawn_blocking(move || {
             gents_store::identity::KeyIdentity::load_or_create(key, None).unwrap()
         })
-        .await
-        .unwrap();
+        .await;
         let capability = device.client_signing_capability().unwrap();
         let endpoints =
             gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(capability);
@@ -510,7 +509,7 @@ mod tests {
         rows.iter().map(|row| row.text.clone()).collect()
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn the_cli_user_decides_on_its_own_home() {
         let user = gents_host::test_support::cli_user().await;
         let user = std::sync::Arc::new(user.clone());

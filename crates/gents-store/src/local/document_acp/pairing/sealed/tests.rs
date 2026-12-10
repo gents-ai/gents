@@ -166,7 +166,7 @@ fn holds(haystack: &[u8], secret: &[u8]) -> bool {
         .any(|window| window == secret)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_requesting_device_opens_what_the_active_device_sealed() {
     let devices = Devices::new();
     let key = PairingKey::generate().unwrap();
@@ -205,7 +205,7 @@ async fn the_requesting_device_opens_what_the_active_device_sealed() {
     assert_eq!(opened.active, "127.0.0.1:4100".parse().unwrap());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_sealed_answer_alone_reveals_nothing() {
     let devices = Devices::new();
     let key = PairingKey::generate().unwrap();
@@ -241,7 +241,7 @@ async fn the_sealed_answer_alone_reveals_nothing() {
     assert!(debug.contains(&key.public_key().x25519));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_correct_x25519_key_requires_the_matching_ml_kem_key() {
     let devices = Devices::new();
     let key = PairingKey::generate().unwrap();
@@ -276,7 +276,7 @@ fn copy(key: &PairingKey) -> PairingKey {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn another_key_a_tampered_answer_or_another_request_is_refused() {
     let devices = Devices::new();
     let key = PairingKey::generate().unwrap();
@@ -333,7 +333,7 @@ async fn another_key_a_tampered_answer_or_another_request_is_refused() {
     devices.open(key, &request, &decision).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_the_active_devices_answer_for_this_account_opens() {
     let devices = Devices::new();
     let key = PairingKey::generate().unwrap();
@@ -441,7 +441,7 @@ fn a_pairing_encodes_its_registration_and_scope_and_refuses_the_first_version() 
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn can_open_sealed_answer_matches_the_lean_model() {
     let devices = Devices::new();
     let other_signer = KeyIdentity::generate().unwrap();
@@ -492,7 +492,7 @@ async fn can_open_sealed_answer_matches_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn validate_sealing_request_rejects_missing_and_noncontributory_keys_before_mutation() {
     let devices = Devices::new();
     let key = PairingKey::generate().unwrap();

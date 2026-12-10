@@ -4,7 +4,7 @@ use gents_store::identity::{GrantSet, NodeIdentity};
 /// Replays Lean `Conformance.RevokeFollowsGrant.steps` against a served node:
 /// a live Agent shares its own session with an enrolled User and withdraws the
 /// share as itself, while another baseline holder can do neither.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_revokes_the_share_it_granted() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "revoke-follows-grant",

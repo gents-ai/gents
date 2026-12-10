@@ -10,11 +10,17 @@ retries = 0
 # orders tests. These hold one, so they keep running one at a time.
 [test-groups]
 desktop-live-fixture = { max-threads = 1 }
+client-runtime-journey = { max-threads = 1 }
 
 [[profile.default.overrides]]
 # live_fixture_test_lock: one live bridge fixture (node, mock model) at a time.
 filter = 'binary_id(=gents-desktop-tauri::bin/bridge_runner) & test(/^live_fixture::tests::/)'
 test-group = "desktop-live-fixture"
+
+[[profile.default.overrides]]
+# Native client runtime journey tests run one at a time against real host binaries.
+filter = 'binary_id(=gents-client-host::integration) & test(/^runtime::/)'
+test-group = "client-runtime-journey"
 
 [profile.ci]
 retries = 0

@@ -11,23 +11,22 @@ default = ["defra-node/native", "defra-node/http"]
 typescript = ["gents-loop/typescript", "gents-protocol/typescript"]
 # Carries the single-validator Vera node a home may decide document access
 # through. It runs on a runtime of its own; see AGENTS.md.
-vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera-embedded", "dep:vera-modules", "dep:vera-node", "dep:pinc-crypto", "dep:ed25519-dalek", "dep:edge"]
+vera = ["defra-node/embedded-vera", "dep:commonware-codec", "dep:vera", "dep:vera-embedded", "dep:vera-modules", "dep:vera-node", "dep:pinc-crypto", "dep:ed25519-dalek"]
 live-e2e = []
 test-home-guard = []
-test-fixtures = ["test-home-guard", "axum/ws"]
+test-fixtures = ["test-home-guard", "gents-protocol/test-fixtures"]
 
 [dependencies]
-edge = { workspace = true, optional = true }
 ts-rs = { version = "10.1", default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 acp.workspace = true
-vera.workspace = true
 schema.workspace = true
 storage.workspace = true
 db.workspace = true
 document.workspace = true
 rapidhash = { workspace = true }
 anyhow.workspace = true
-axum = "0.8"
+async-tungstenite.workspace = true
+axum.workspace = true
 async-stream = "0.3"
 async-trait = "0.1"
 base64.workspace = true
@@ -44,8 +43,15 @@ gents-protocol.workspace = true
 gents-schemas.workspace = true
 defra-node.workspace = true
 dirs.workspace = true
+edge.workspace = true
 events.workspace = true
 futures = "0.3"
+http.workspace = true
+hyper.workspace = true
+net.workspace = true
+nuclei.workspace = true
+tower-service.workspace = true
+url.workspace = true
 eventsource-stream = "0.2.3"
 lens.workspace = true
 identity.workspace = true
@@ -62,21 +68,19 @@ hmac.workspace = true
 hkdf.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-tokio-tungstenite.workspace = true
 uuid.workspace = true
 workers.workspace = true
 vera-crypto.workspace = true
 vera-delegation.workspace = true
 ed25519-dalek = { version = "3", optional = true }
 hex = "0.4"
+vera = { workspace = true, optional = true }
 vera-embedded = { workspace = true, optional = true, features = ["node"] }
 vera-modules = { workspace = true, optional = true }
 vera-node = { workspace = true, optional = true }
 pinc-crypto = { workspace = true, optional = true }
-reqwest = { workspace = true, features = ["stream"] }
 tempfile = "3"
 
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -87,11 +91,10 @@ security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
 
 [dev-dependencies]
 defra-node = { workspace = true, features = ["embedded-vera", "http"] }
+vera.workspace = true
 gents-claude = { workspace = true, features = ["transport"] }
 gents-store = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
-axum = { version = "0.8", features = ["ws"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 vera-modules.workspace = true
-tokio-util.workspace = true

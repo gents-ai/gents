@@ -4,7 +4,7 @@ use gents_inference::inference_observation::{InferenceKey, InferenceSnapshot};
 const INFERENCE_ACTIVITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl crate::client_runtime::ClientRuntime {
-    fn inference_activity_post(&self, url: reqwest::Url) -> reqwest::RequestBuilder {
+    fn inference_activity_post(&self, url: url::Url) -> net::http::RequestBuilder {
         self.inference_activity_client
             .post(url)
             .timeout(INFERENCE_ACTIVITY_TIMEOUT)
@@ -28,7 +28,7 @@ impl crate::client_runtime::ClientRuntime {
             .operator_observation_graphql(&key.node)
             .context("runtime connection is unavailable")?;
         let graphql = endpoint.url();
-        let mut url = reqwest::Url::parse(graphql)?;
+        let mut url = url::Url::parse(graphql)?;
         anyhow::ensure!(
             matches!(url.scheme(), "http" | "https")
                 && url.username().is_empty()
@@ -54,12 +54,12 @@ impl crate::client_runtime::ClientRuntime {
                 let message = error.to_string();
                 gents_store::client_error::BridgeError::runtime_http_error(error, message)
             })?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
+        if response.status() == net::http::StatusCode::NOT_FOUND {
             return Ok(None);
         }
         if matches!(
             response.status(),
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
         ) {
             let status = response.status();
             let body = response.bytes().await.unwrap_or_default();
@@ -135,11 +135,11 @@ impl crate::client_runtime::ClientRuntime {
 
 #[cfg(test)]
 mod tests {
+    use crate::client_test_support::mock_server::matchers::method;
+    use crate::client_test_support::mock_server::{Mock, MockServer, ResponseTemplate};
     use crate::tests::support::boot_core;
-    use wiremock::matchers::method;
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn inference_activity_requests_do_not_follow_redirects() {
         let (core, _directory) = boot_core().await;
         let target = MockServer::start().await;
@@ -154,26 +154,26 @@ mod tests {
             .await;
 
         let response = core
-            .inference_activity_post(reqwest::Url::parse(&redirect.uri()).unwrap())
+            .inference_activity_post(url::Url::parse(&redirect.uri()).unwrap())
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(response.status(), net::http::StatusCode::TEMPORARY_REDIRECT);
         assert!(target.received_requests().await.unwrap().is_empty());
         core.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn inference_activity_requests_keep_the_two_second_bound() {
         let (core, _directory) = boot_core().await;
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(3)))
+            .respond_with(ResponseTemplate::new(200).hang())
             .mount(&server)
             .await;
 
         let error = core
-            .inference_activity_post(reqwest::Url::parse(&server.uri()).unwrap())
+            .inference_activity_post(url::Url::parse(&server.uri()).unwrap())
             .send()
             .await
             .unwrap_err();

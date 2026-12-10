@@ -289,7 +289,7 @@ async fn observe_native_restart(
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn generated_native_restart_dispositions_use_canonical_admission_owner() {
     for case in gents_lean_vocab::families::contracts_restart_native::cases::<String, String>() {
         let input = &case.input;
@@ -308,7 +308,7 @@ async fn generated_native_restart_dispositions_use_canonical_admission_owner() {
 /// The session key of a restart wake is the runtime's session id; the model
 /// names it by the input's key.
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn generated_r6_restart_terminalizes_through_the_recovery_owner() {
     for case in gents_lean_vocab::families::contracts_r6_restart::cases() {
         let input = &case.input;
@@ -336,7 +336,7 @@ async fn generated_r6_restart_terminalizes_through_the_recovery_owner() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_session_message_restart_dispositions_use_canonical_admission_owner() {
     for case in
         gents_lean_vocab::families::contracts_restart_session_message::cases::<String, String>()
@@ -436,7 +436,7 @@ fn swept(count: usize) -> u64 {
     u64::try_from(count).expect("a sweep count fits u64")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_native_recovery_cases_use_canonical_admission_owner() {
     for case in gents_lean_vocab::families::recovery_sweeps_tool_call::cases() {
         let input = &case.input;
@@ -514,7 +514,7 @@ async fn generated_native_recovery_cases_use_canonical_admission_owner() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_terminal_parent_cases_use_canonical_admission_owner() {
     for case in gents_lean_vocab::families::recovery_sweeps_terminal_parent::cases() {
         let input = &case.input;

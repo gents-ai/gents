@@ -760,7 +760,7 @@ mod tests {
     use serde_json::{json, Map, Value};
     use std::collections::BTreeMap;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn agent_data_caller_never_uses_a_node_identity() {
         let node_db = gents_store::test_support::TestStore::start(
             "agent-data-caller-never-uses-a-node-iden",

@@ -46,17 +46,11 @@ fn custody_refusals_preserve_key_access_without_reclassifying_authorization() {
 }
 
 struct ControlNode {
-    endpoint: reqwest::Url,
+    endpoint: url::Url,
     identity: Arc<KeyIdentity>,
     seen: SeenCommands,
-    server: tokio::task::JoinHandle<()>,
+    _server: nuclei::Task<()>,
     _home: tempfile::TempDir,
-}
-
-impl Drop for ControlNode {
-    fn drop(&mut self) {
-        self.server.abort();
-    }
 }
 
 async fn control_node(tamper: bool) -> ControlNode {
@@ -114,20 +108,14 @@ async fn control_node_with_build(tamper: bool, build: String) -> ControlNode {
             ),
         )
         .with_state((identity.clone(), seen.clone(), build));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = reqwest::Url::parse(&format!(
-        "http://{}/api/v0/graphql",
-        listener.local_addr().unwrap()
-    ))
-    .unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+    let endpoint = url::Url::parse(&format!("http://{addr}/api/v0/graphql")).unwrap();
+    let server = gents_store::test_support::spawn_test_router_on(listener, app);
     ControlNode {
         endpoint,
         identity,
         seen,
-        server,
+        _server: server,
         _home: home,
     }
 }
@@ -148,9 +136,9 @@ fn preparation_endpoint_excludes_remote_hosts_credentials_and_ambiguous_routes()
     assert!(local_endpoint("http://[::1]:9191/api/v0/graphql").is_ok());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn preparation_control_verifies_live_receipts_and_rejects_tampering_or_foreign_node() {
-    let client = reqwest::Client::new();
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     let valid_node = control_node(false).await;
     let observed = control(
         &client,
@@ -198,19 +186,12 @@ async fn preparation_control_verifies_live_receipts_and_rejects_tampering_or_for
     assert_eq!(tampered_node.seen.lock().unwrap().len(), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn preparation_control_refuses_a_runtime_without_the_control_endpoint() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = reqwest::Url::parse(&format!(
-        "http://{}/api/v0/graphql",
-        listener.local_addr().unwrap()
-    ))
-    .unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, Router::new()).await.unwrap();
-    });
+    let (addr, server) = gents_store::test_support::spawn_test_router(Router::new()).await;
+    let endpoint = url::Url::parse(&format!("http://{addr}/api/v0/graphql")).unwrap();
     let result = control(
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         &endpoint,
         "did:key:fixture",
         RuntimeOperation::Observe,
@@ -218,14 +199,14 @@ async fn preparation_control_refuses_a_runtime_without_the_control_endpoint() {
     )
     .await;
     server.abort();
-    let _ = server.await;
+    let _ = server.join().await;
     assert_eq!(
         result.unwrap_err().reason().unwrap(),
         RuntimePreparationRefusal::Unsupported
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn preparation_busy_refusal_leaves_identity_store_and_saved_route_unchanged() {
     let node = control_node(false).await;
     let root = tempfile::tempdir().unwrap();
@@ -248,7 +229,7 @@ async fn preparation_busy_refusal_leaves_identity_store_and_saved_route_unchange
     };
     let result = prepare_inner(
         args,
-        crate::test_support::test_runtime_handle(),
+        gents_store::test_support::test_edge(),
         std::sync::Arc::new(crate::test_support::TestServeClient),
     )
     .await;
@@ -273,7 +254,7 @@ async fn preparation_busy_refusal_leaves_identity_store_and_saved_route_unchange
     drop(store_claim);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changing_root_does_not_modify_a_busy_runtime() {
     let build = gents_store::service::executable_build_id().await.unwrap();
     let node = control_node_with_build(false, build).await;
@@ -297,7 +278,7 @@ async fn changing_root_does_not_modify_a_busy_runtime() {
     };
     let error = prepare_inner(
         args,
-        crate::test_support::test_runtime_handle(),
+        gents_store::test_support::test_edge(),
         std::sync::Arc::new(crate::test_support::TestServeClient),
     )
     .await
@@ -371,7 +352,7 @@ fn live_authority_must_match_the_saved_ceiling_before_retirement() {
     assert!(validate_running_authority(&mismatch, &config).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changed_root_does_not_retire_a_runtime_with_stricter_live_access() {
     let node = control_node(false).await;
     let home = tempfile::tempdir().unwrap();
@@ -395,7 +376,7 @@ async fn changed_root_does_not_retire_a_runtime_with_stricter_live_access() {
     };
     let error = prepare_inner(
         args,
-        crate::test_support::test_runtime_handle(),
+        gents_store::test_support::test_edge(),
         std::sync::Arc::new(crate::test_support::TestServeClient),
     )
     .await
@@ -430,7 +411,7 @@ fn managed_root_change_rejects_conflicting_server_overrides() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changing_root_without_the_store_key_preserves_the_initialized_home() {
     let node = control_node(false).await;
     let home = tempfile::tempdir().unwrap();
@@ -458,7 +439,7 @@ async fn changing_root_without_the_store_key_preserves_the_initialized_home() {
     };
     let error = prepare_inner(
         args,
-        crate::test_support::test_runtime_handle(),
+        gents_store::test_support::test_edge(),
         std::sync::Arc::new(crate::test_support::TestServeClient),
     )
     .await
@@ -512,7 +493,7 @@ fn record_home(node: &ControlNode, home: &Path) -> StoredInitConfig {
     config
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_runtime_recorded_on_iroh_is_refused_before_it_is_observed() {
     let node = control_node(false).await;
     let root = tempfile::tempdir().unwrap();
@@ -536,7 +517,7 @@ async fn a_runtime_recorded_on_iroh_is_refused_before_it_is_observed() {
     };
     let error = prepare_inner(
         args,
-        crate::test_support::test_runtime_handle(),
+        gents_store::test_support::test_edge(),
         std::sync::Arc::new(crate::test_support::TestServeClient),
     )
     .await
@@ -561,7 +542,7 @@ async fn a_runtime_recorded_on_iroh_is_refused_before_it_is_observed() {
     assert_eq!(std::fs::read(&state_path).unwrap(), state_before);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn preparation_missing_store_key_refuses_before_requesting_retirement() {
     let node = control_node(false).await;
     let root = tempfile::tempdir().unwrap();
@@ -586,7 +567,7 @@ async fn preparation_missing_store_key_refuses_before_requesting_retirement() {
     };
     let error = prepare_inner(
         args,
-        crate::test_support::test_runtime_handle(),
+        gents_store::test_support::test_edge(),
         std::sync::Arc::new(crate::test_support::TestServeClient),
     )
     .await
@@ -605,26 +586,15 @@ async fn preparation_missing_store_key_refuses_before_requesting_retirement() {
     assert!(!home.join("data").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unavailable_observation_is_absent_but_cannot_authorize_retirement() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = reqwest::Url::parse(&format!(
-        "http://{}/api/v0/graphql",
-        listener.local_addr().unwrap()
+    let (addr, server) = gents_store::test_support::spawn_test_router(Router::new().route(
+        RUNTIME_CONTROL_PATH,
+        post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
     ))
-    .unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(
-            listener,
-            Router::new().route(
-                RUNTIME_CONTROL_PATH,
-                post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
-            ),
-        )
-        .await
-        .unwrap();
-    });
-    let client = reqwest::Client::new();
+    .await;
+    let endpoint = url::Url::parse(&format!("http://{addr}/api/v0/graphql")).unwrap();
+    let client = net::http::Client::new(gents_store::test_support::test_edge());
     let observed = control(
         &client,
         &endpoint,
@@ -650,5 +620,5 @@ async fn unavailable_observation_is_absent_but_cannot_authorize_retirement() {
         RuntimePreparationRefusal::Unavailable
     );
     server.abort();
-    let _ = server.await;
+    let _ = server.join().await;
 }

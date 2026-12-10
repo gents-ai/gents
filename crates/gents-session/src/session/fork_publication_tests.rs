@@ -478,9 +478,8 @@ async fn fork_readers(
         .await
         .unwrap();
     let sharee =
-        tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("fork-sharee"))
-            .await
-            .unwrap();
+        nuclei::task::spawn_blocking(|| gents_store::test_support::test_identity("fork-sharee"))
+            .await;
     let sharee_did = identity::Did::new(sharee.did()).unwrap();
     let admin = ConfigAccess::local_as(db.node.clone(), identity::Did::new(node_did).unwrap());
     for permission in [NodePermission::DocumentRead, NodePermission::CollectionGet] {
@@ -522,7 +521,7 @@ async fn fork_readers(
     readers
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_fork_publication_replays_the_served_fork_of_each_source() {
     let cases = family::cases();
     assert!(!cases.is_empty());
@@ -573,9 +572,8 @@ async fn generated_fork_publication_replays_the_served_fork_of_each_source() {
         let imported =
             import_source(&client, &agent_access, &agent_did, &scope, &input.source).await;
         let foreign =
-            tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("fork-other"))
-                .await
-                .unwrap();
+            nuclei::task::spawn_blocking(|| gents_store::test_support::test_identity("fork-other"))
+                .await;
         let before = session_rewrite_rows(&client).await;
         let forked = fork_on(
             &client,

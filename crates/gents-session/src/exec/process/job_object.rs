@@ -1,15 +1,19 @@
 #![cfg(windows)]
 
 use std::io;
-use std::os::windows::io::RawHandle;
+use std::os::windows::io::{AsRawHandle, RawHandle};
+use std::os::windows::process::CommandExt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::process::{Child, Command};
+use nuclei::process::{Child, Command};
 
 use crate::exec::output::KillReport;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE, INVALID_HANDLE_VALUE,
+    WAIT_OBJECT_0,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
@@ -20,7 +24,8 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenThread, ResumeThread, CREATE_SUSPENDED, THREAD_SUSPEND_RESUME,
+    GetCurrentProcess, OpenThread, ResumeThread, TerminateProcess, WaitForSingleObject,
+    CREATE_SUSPENDED, THREAD_SUSPEND_RESUME,
 };
 
 const JOB_REAP_GRACE: Duration = Duration::from_millis(250);
@@ -55,36 +60,65 @@ impl ManagedChildJob {
         F: FnOnce(Arc<FailedJobOwner>),
     {
         let job = OwnedHandle::new_job_with_kill_on_close().map_err(JobSpawnError::before_spawn)?;
-        command.creation_flags(CREATE_SUSPENDED);
+        command.as_std_mut().creation_flags(CREATE_SUSPENDED);
 
-        let child = command.spawn().map_err(JobSpawnError::before_spawn)?;
-        let pid_u32 = child.id();
-        let pid = pid_u32.and_then(|pid| i32::try_from(pid).ok());
-        // The raw process HANDLE is not Send; it must not live across an await.
-        let assigned = child_process_handle(&child).and_then(|process| {
-            job.assign_process(process).map_err(|error| {
+        let mut spawned_pid: Option<u32> = None;
+        let mut duplicated_process: Option<OwnedHandle> = None;
+        let mut assign_result: Option<io::Result<()>> = None;
+        let child = match command.spawn_with(|std| {
+            let child = std.spawn()?;
+            spawned_pid = Some(child.id());
+            let process = raw_handle_to_handle(child.as_raw_handle());
+            duplicated_process = OwnedHandle::duplicate_current_process_handle(process).ok();
+            assign_result = Some(job.assign_process(process).map_err(|error| {
                 io::Error::new(
                     error.kind(),
                     format!("assigning managed exec to Windows Job Object failed: {error}"),
                 )
-            })
+            }));
+            Ok(child)
+        }) {
+            Ok(child) => {
+                drop(duplicated_process);
+                child
+            }
+            Err(error) => {
+                let Some(pid_u32) = spawned_pid else {
+                    return Err(JobSpawnError::before_spawn(error));
+                };
+                let pid = i32::try_from(pid_u32).ok();
+                let assigned = matches!(assign_result, Some(Ok(())));
+                if assigned {
+                    let _ = job.terminate();
+                }
+                let reaped = duplicated_process.as_ref().is_some_and(|process| {
+                    let _ = terminate_process_now(process.raw);
+                    wait_process_exit(process.raw, JOB_REAP_GRACE)
+                });
+                let cleanup_confirmed = reaped
+                    && (!assigned || job_has_no_live_processes(JobHandle { raw: job.raw, pid }));
+                drop(duplicated_process);
+                return Err(JobSpawnError {
+                    error,
+                    cleanup_confirmed,
+                });
+            }
+        };
+        let pid_u32 = child.id();
+        let pid = i32::try_from(pid_u32).ok();
+        let assigned = assign_result.unwrap_or_else(|| {
+            Err(io::Error::other(
+                "managed exec child spawned without job assignment",
+            ))
         });
         if let Err(error) = assigned {
             return Err(cleanup_failed_spawn(error, child, job, false, pid, retain).await);
         }
 
-        if let Some(raw_pid) = pid_u32 {
-            if let Err(error) = resume_process_threads(raw_pid) {
-                let error = io::Error::new(
-                    error.kind(),
-                    format!("resuming suspended managed exec process failed: {error}"),
-                );
-                return Err(cleanup_failed_spawn(error, child, job, true, pid, retain).await);
-            }
-        } else {
+        if let Err(error) = resume_process_threads(pid_u32) {
             let error = io::Error::new(
-                io::ErrorKind::Other,
-                "spawned managed exec child did not expose a process id",
+                error.kind(),
+                format!("resuming suspended managed exec process failed: {error}"),
             );
             return Err(cleanup_failed_spawn(error, child, job, true, pid, retain).await);
         }
@@ -118,7 +152,7 @@ impl ManagedChildJob {
         self.finished = true;
         Arc::new(FailedJobOwner {
             pid: self.pid,
-            state: Arc::new(tokio::sync::Mutex::new(FailedJobState {
+            state: Arc::new(nuclei::sync::Mutex::new(FailedJobState {
                 child,
                 job,
                 assigned: true,
@@ -134,7 +168,7 @@ impl ManagedChildJob {
 }
 
 pub struct FailedJobOwner {
-    state: Arc<tokio::sync::Mutex<FailedJobState>>,
+    state: Arc<nuclei::sync::Mutex<FailedJobState>>,
     pid: Option<i32>,
 }
 
@@ -162,7 +196,7 @@ impl FailedJobOwner {
         }
         let _ = state.child.start_kill();
         let reaped = matches!(
-            tokio::time::timeout(JOB_REAP_GRACE, state.child.wait()).await,
+            nuclei::time::timeout(JOB_REAP_GRACE, state.child.wait()).await,
             Ok(Ok(_))
         );
         state.confirmed = reaped
@@ -199,7 +233,7 @@ where
 {
     let owner = Arc::new(FailedJobOwner {
         pid,
-        state: Arc::new(tokio::sync::Mutex::new(FailedJobState {
+        state: Arc::new(nuclei::sync::Mutex::new(FailedJobState {
             child,
             job,
             assigned,
@@ -249,7 +283,7 @@ where
     };
 
     report.kill_signal_sent = terminate_job_now(job.raw).is_ok();
-    if tokio::time::timeout(JOB_REAP_GRACE, &mut *wait)
+    if nuclei::time::timeout(JOB_REAP_GRACE, &mut *wait)
         .await
         .is_ok()
     {
@@ -317,6 +351,27 @@ impl OwnedHandle {
     fn terminate(&self) -> io::Result<()> {
         terminate_job_now(self.raw)
     }
+
+    fn duplicate_current_process_handle(source: HANDLE) -> io::Result<Self> {
+        let mut duplicated: HANDLE = std::ptr::null_mut();
+        let ok = unsafe {
+            let current = GetCurrentProcess();
+            DuplicateHandle(
+                current,
+                source,
+                current,
+                &mut duplicated,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        };
+        if ok == 0 || duplicated.is_null() {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(Self { raw: duplicated })
+        }
+    }
 }
 
 impl Drop for OwnedHandle {
@@ -327,8 +382,8 @@ impl Drop for OwnedHandle {
     }
 }
 
-fn terminate_job_now(job: HANDLE) -> io::Result<()> {
-    let result = unsafe { TerminateJobObject(job, TERMINATED_BY_MANAGED_EXEC) };
+fn terminate_process_now(process: HANDLE) -> io::Result<()> {
+    let result = unsafe { TerminateProcess(process, TERMINATED_BY_MANAGED_EXEC) };
     if result == 0 {
         Err(io::Error::last_os_error())
     } else {
@@ -336,11 +391,18 @@ fn terminate_job_now(job: HANDLE) -> io::Result<()> {
     }
 }
 
-fn child_process_handle(child: &Child) -> io::Result<HANDLE> {
-    child
-        .raw_handle()
-        .map(raw_handle_to_handle)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "spawned managed exec child exited"))
+fn wait_process_exit(process: HANDLE, timeout: Duration) -> bool {
+    let timeout_ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+    unsafe { WaitForSingleObject(process, timeout_ms) == WAIT_OBJECT_0 }
+}
+
+fn terminate_job_now(job: HANDLE) -> io::Result<()> {
+    let result = unsafe { TerminateJobObject(job, TERMINATED_BY_MANAGED_EXEC) };
+    if result == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 fn raw_handle_to_handle(raw: RawHandle) -> HANDLE {
@@ -398,7 +460,7 @@ fn resume_thread(thread_id: u32) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn failed_wait_owner_retains_exact_running_job_until_stop() {
         let mut command = Command::new("cmd.exe");
         command.args(["/C", "ping -n 60 127.0.0.1 > nul"]);
@@ -413,21 +475,23 @@ mod tests {
         assert!(owner.stop_and_confirm().await);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn failed_setup_confirms_suspended_child_and_job_exit() {
         for assigned in [false, true] {
             let job = OwnedHandle::new_job_with_kill_on_close().unwrap();
             let mut command = Command::new("cmd.exe");
-            command
-                .args(["/C", "exit", "0"])
-                .creation_flags(CREATE_SUSPENDED)
-                .kill_on_drop(true);
-            let child = command.spawn().unwrap();
-            let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
-            if assigned {
-                job.assign_process(child_process_handle(&child).unwrap())
-                    .unwrap();
-            }
+            command.args(["/C", "exit", "0"]).kill_on_drop(true);
+            command.as_std_mut().creation_flags(CREATE_SUSPENDED);
+            let child = command
+                .spawn_with(|std| {
+                    let child = std.spawn()?;
+                    if assigned {
+                        job.assign_process(raw_handle_to_handle(child.as_raw_handle()))?;
+                    }
+                    Ok(child)
+                })
+                .unwrap();
+            let pid = i32::try_from(child.id()).ok();
             let retained = std::sync::Mutex::new(None);
             let result = cleanup_failed_spawn(
                 io::Error::other("setup refused"),
@@ -456,22 +520,24 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancelled_setup_cleanup_keeps_owner_for_later_stop() {
         let job = OwnedHandle::new_job_with_kill_on_close().unwrap();
         let mut command = Command::new("cmd.exe");
-        command
-            .args(["/C", "exit", "0"])
-            .creation_flags(CREATE_SUSPENDED)
-            .kill_on_drop(true);
-        let child = command.spawn().unwrap();
-        let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
-        job.assign_process(child_process_handle(&child).unwrap())
+        command.args(["/C", "exit", "0"]).kill_on_drop(true);
+        command.as_std_mut().creation_flags(CREATE_SUSPENDED);
+        let child = command
+            .spawn_with(|std| {
+                let child = std.spawn()?;
+                job.assign_process(raw_handle_to_handle(child.as_raw_handle()))?;
+                Ok(child)
+            })
             .unwrap();
+        let pid = i32::try_from(child.id()).ok();
         let retained = Arc::new(std::sync::Mutex::new(None));
         let held = Arc::new(std::sync::Mutex::new(None));
-        let (published, ready) = tokio::sync::oneshot::channel();
-        let task = tokio::spawn({
+        let (published, ready) = nuclei::sync::oneshot::channel();
+        let task = nuclei::spawn({
             let retained = retained.clone();
             let held = held.clone();
             async move {
@@ -492,27 +558,29 @@ mod tests {
         });
         ready.await.unwrap();
         task.abort();
-        assert!(task.await.unwrap_err().is_cancelled());
+        assert!(task.join().await.unwrap_err().is_cancelled());
         drop(held.lock().unwrap().take());
         let owner = retained.lock().unwrap().take().unwrap();
         assert!(owner.stop_and_confirm().await);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn service_registry_keeps_failed_job_until_stop_is_confirmed() {
         let job = OwnedHandle::new_job_with_kill_on_close().unwrap();
         let mut command = Command::new("cmd.exe");
-        command
-            .args(["/C", "exit", "0"])
-            .creation_flags(CREATE_SUSPENDED)
-            .kill_on_drop(true);
-        let child = command.spawn().unwrap();
-        let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
-        job.assign_process(child_process_handle(&child).unwrap())
+        command.args(["/C", "exit", "0"]).kill_on_drop(true);
+        command.as_std_mut().creation_flags(CREATE_SUSPENDED);
+        let child = command
+            .spawn_with(|std| {
+                let child = std.spawn()?;
+                job.assign_process(raw_handle_to_handle(child.as_raw_handle()))?;
+                Ok(child)
+            })
             .unwrap();
+        let pid = i32::try_from(child.id()).ok();
         let owner = Arc::new(FailedJobOwner {
             pid,
-            state: Arc::new(tokio::sync::Mutex::new(FailedJobState {
+            state: Arc::new(nuclei::sync::Mutex::new(FailedJobState {
                 child,
                 job,
                 assigned: true,
@@ -527,9 +595,9 @@ mod tests {
             super::super::registry::ManagedExecKind::PersistentService,
         );
         let guard = owner.state.clone().lock_owned().await;
-        let task = tokio::spawn(super::super::registry::stop_failed_service(id));
+        let task = nuclei::spawn(super::super::registry::stop_failed_service(id));
         task.abort();
-        assert!(task.await.unwrap_err().is_cancelled());
+        assert!(task.join().await.unwrap_err().is_cancelled());
         assert!(super::super::registry::active_executor_snapshots()
             .iter()
             .any(|entry| entry.id == id && Some(entry.pid) == pid));

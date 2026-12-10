@@ -3,7 +3,7 @@ use gents_session::session::*;
 use gents_session::test_support::history_on;
 use gents_store::test_support::first_content;
 
-#[tokio::test]
+#[nuclei::test]
 async fn provider_history_excludes_current_input_but_keeps_its_tool_results() {
     use gents_protocol::tool_call::AwaitMode;
     use gents_store::identity::NodeIdentity;

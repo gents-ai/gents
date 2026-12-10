@@ -2,8 +2,8 @@ use super::*;
 
 #[tokio::test]
 async fn an_old_enrollment_completion_cannot_clear_a_replacement() {
-    let old = Arc::new(tokio_util::sync::CancellationToken::new());
-    let current = Arc::new(tokio_util::sync::CancellationToken::new());
+    let old = Arc::new(nuclei::sync::CancellationToken::new());
+    let current = Arc::new(nuclei::sync::CancellationToken::new());
     let mut managed = ManagedServerRuntimeState {
         pairing_cancel: Some(Arc::clone(&current)),
         pairing_task: Some(tauri::async_runtime::spawn(async {})),
@@ -23,7 +23,7 @@ async fn an_old_enrollment_completion_cannot_clear_a_replacement() {
 #[tokio::test]
 async fn shutdown_cancels_and_drains_an_abandoned_enrollment() {
     let (_temp, state) = orchestration_state();
-    let cancel = Arc::new(tokio_util::sync::CancellationToken::new());
+    let cancel = Arc::new(nuclei::sync::CancellationToken::new());
     let child = Arc::clone(&cancel);
     let (finished, observed) = tokio::sync::oneshot::channel();
     let task = tauri::async_runtime::spawn(async move {

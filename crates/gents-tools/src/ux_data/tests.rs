@@ -347,7 +347,7 @@ fn board_surface(node_did: &str, surface_id: &str, enabled: bool) -> Value {
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
     let fixture = Fixture::new().await;
     let did = fixture.node.node_identity_did().unwrap().to_owned();
@@ -377,7 +377,7 @@ async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
         )
         .await
         .unwrap();
-    let updated = tokio::time::timeout(std::time::Duration::from_secs(5), watch.next())
+    let updated = nuclei::time::timeout(std::time::Duration::from_secs(5), watch.next())
         .await
         .unwrap()
         .unwrap();
@@ -390,7 +390,7 @@ async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
         )
         .await
         .unwrap();
-    let deleted = tokio::time::timeout(std::time::Duration::from_secs(5), watch.next())
+    let deleted = nuclei::time::timeout(std::time::Duration::from_secs(5), watch.next())
         .await
         .unwrap()
         .unwrap();
@@ -401,7 +401,7 @@ async fn watch_emits_declared_query_snapshots_for_writes_and_deletes() {
     assert_eq!(reopened.initial()["output"]["count"], 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watch_refuses_foreign_nodes_undeclared_and_mutating_tools() {
     let fixture = Fixture::new().await;
     let did = fixture.node.node_identity_did().unwrap().to_owned();
@@ -438,7 +438,7 @@ async fn watch_refuses_foreign_nodes_undeclared_and_mutating_tools() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watch_stops_when_the_declared_surface_is_disabled() {
     let fixture = Fixture::new().await;
     let did = fixture.node.node_identity_did().unwrap().to_owned();
@@ -458,7 +458,7 @@ async fn watch_stops_when_the_declared_surface_is_disabled() {
     fixture
         .write_surface(board_surface(&did, "board", false))
         .await;
-    let error = tokio::time::timeout(std::time::Duration::from_secs(5), watch.next())
+    let error = nuclei::time::timeout(std::time::Duration::from_secs(5), watch.next())
         .await
         .unwrap()
         .unwrap_err();
@@ -474,7 +474,7 @@ async fn watch_stops_when_the_declared_surface_is_disabled() {
         .contains("closed"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watch_stops_when_the_query_projection_changes() {
     let fixture = Fixture::new().await;
     let did = fixture.node.node_identity_did().unwrap().to_owned();
@@ -494,14 +494,14 @@ async fn watch_stops_when_the_query_projection_changes() {
     let mut surface = board_surface(&did, "board", true);
     surface["entries"]["entries"][0]["fields"] = json!(["title"]);
     fixture.write_surface(surface).await;
-    let error = tokio::time::timeout(std::time::Duration::from_secs(5), watch.next())
+    let error = nuclei::time::timeout(std::time::Duration::from_secs(5), watch.next())
         .await
         .unwrap()
         .unwrap_err();
     assert!(format!("{error:#}").contains("declaration changed"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_page_creates_through_the_declared_create_tool_and_reads_it_back() {
     let fixture = Fixture::new().await;
     let mut created = None;
@@ -558,7 +558,7 @@ async fn a_page_creates_through_the_declared_create_tool_and_reads_it_back() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cached_operator_tools_recheck_current_source_and_roll_back() {
     let fixture = Fixture::new().await;
     let surface = installed_surface(&fixture.access, &fixture.node_did, "board")
@@ -659,7 +659,7 @@ async fn cached_operator_tools_recheck_current_source_and_roll_back() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn http_operator_signs_ux_create_from_page_document() {
     let fixture = Fixture::new().await;
     let mut approved = None;
@@ -743,7 +743,7 @@ async fn http_operator_signs_ux_create_from_page_document() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_tools_own_refusals_reach_the_page() {
     let fixture = Fixture::new().await;
     let error = fixture
@@ -770,7 +770,7 @@ async fn the_tools_own_refusals_reach_the_page() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_undeclared_tool_or_surface_is_refused_before_the_node_is_asked() {
     let fixture = Fixture::new().await;
     let error = fixture.refusal("board", "delete_task").await;
@@ -785,7 +785,7 @@ async fn an_undeclared_tool_or_surface_is_refused_before_the_node_is_asked() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_disabled_missing_or_foreign_surface_is_refused() {
     let fixture = Fixture::new().await;
     let error = fixture.refusal("archive", "list_tasks").await;
@@ -823,7 +823,7 @@ async fn a_disabled_missing_or_foreign_surface_is_refused() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_surface_without_the_tool_is_refused() {
     let fixture = Fixture::new().await;
     fixture
@@ -837,7 +837,7 @@ async fn a_surface_without_the_tool_is_refused() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_page_without_data_grants_or_missing_page_is_refused() {
     let fixture = Fixture::new().await;
     let error = format!(
@@ -878,7 +878,7 @@ async fn a_page_without_data_grants_or_missing_page_is_refused() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_tool_with_a_runtime_filled_field_is_not_callable_from_a_page() {
     let fixture = Fixture::new().await;
     let error = fixture.refusal("filled", "add_note").await;
@@ -889,7 +889,7 @@ async fn a_tool_with_a_runtime_filled_field_is_not_callable_from_a_page() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn surfaces_lists_each_declared_surface_with_its_callable_tools() {
     let fixture = Fixture::new().await;
     let listed = surfaces(&fixture.access, BOARD, &fixture.node_did)
@@ -955,7 +955,7 @@ async fn surfaces_lists_each_declared_surface_with_its_callable_tools() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_page_upserts_its_own_document_and_never_one_another_identity_signed() {
     let fixture = Fixture::new().await;
     fixture

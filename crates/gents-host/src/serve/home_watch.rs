@@ -72,10 +72,10 @@ pub(crate) fn hold_home(home: &Path) -> std::io::Result<(HeldHome, HomeIdentity)
 /// Whether `home` is gone, names a different directory than `identity`, or
 /// lost the settings file it had.
 pub(crate) async fn home_replaced(home: &Path, identity: HomeIdentity) -> bool {
-    replaced(tokio::fs::metadata(home).await, identity)
+    replaced(nuclei::fs::metadata(home).await, identity)
         || (identity.initialized
             && matches!(
-                tokio::fs::try_exists(init_config_path(home)).await,
+                nuclei::fs::try_exists(init_config_path(home)).await,
                 Ok(false)
             ))
 }
@@ -107,7 +107,7 @@ fn replaced(metadata: std::io::Result<std::fs::Metadata>, identity: HomeIdentity
 /// store's key could not read (spike R2b).
 pub(crate) async fn home_gone(home: &Path, identity: HomeIdentity) {
     while !home_replaced(home, identity).await {
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        nuclei::time::sleep(Duration::from_secs(1)).await;
     }
 }
 
@@ -124,9 +124,9 @@ pub(crate) fn exit_home_gone(stderr: gents::runtime::native_logging::Stderr, hom
 mod tests {
     use super::*;
     #[cfg(unix)]
-    use tokio::time::timeout;
+    use nuclei::time::timeout;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_home_is_replaced_when_missing_or_a_different_directory() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_replaced_home_is_gone() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -164,7 +164,7 @@ mod tests {
             .expect("noticed");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_emptied_home_whose_directory_survives_is_gone() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_symlinked_home_follows_its_target() {
         let temp = tempfile::tempdir().unwrap();
         let target = temp.path().join("target");

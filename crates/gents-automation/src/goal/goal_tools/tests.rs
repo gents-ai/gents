@@ -9,7 +9,7 @@ use serde_json::json;
 mod goal_context;
 mod goal_latency;
 
-#[tokio::test]
+#[nuclei::test]
 async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifecycle() {
     let db = gents_store::test_support::TestStore::start(
         "goal-hook-create",
@@ -251,7 +251,7 @@ async fn authorized_goal_hook_derives_ownership_and_runs_create_get_update_lifec
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_tool_completion_failure_never_reauthorizes_dispatch() {
     let replays =
         gents_lean_vocab::families::dispatch_observation_contracts_control_replay::cases();

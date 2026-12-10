@@ -85,8 +85,17 @@ gents-eval = { path = "crates/gents-eval" }
 # vera-node uses.
 commonware-codec = { git = "https://github.com/iverc/commonware-upstream", rev = "3119000eb5d7ead83ee0ebc0d35e20812314a859" }
 anyhow = "1"
+async-tungstenite = "0.35.0"
+axum = { version = "0.8", default-features = false, features = ["form", "json", "matched-path", "original-uri", "query", "tower-log", "tracing"] }
 base64 = "0.22"
 bytes = "1"
+futures-io = "0.3"
+http = "1"
+hyper = { version = "1.9.0", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1.20", default-features = false, features = ["server-auto", "service", "http1", "http2"] }
+nuclei = "0.5.9"
+tower-service = "0.3"
+url = "2"
 crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
 cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
 chrono = { version = "0.4", features = ["serde"] }
@@ -106,6 +115,7 @@ crypto = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e4
 pinc-crypto = "=0.1.0"
 blockstore = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
 edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
+net = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
 defra-core = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
 db = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd", default-features = false, features = ["native"] }
 document = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
@@ -153,7 +163,8 @@ mimalloc = "0.1.52"
 # reshapes one fails the workspace build until that match is extended.
 minijinja = { version = "2", default-features = false, features = ["builtins", "json", "serde", "unstable_machinery"] }
 opentelemetry = { version = "0.32", default-features = false, features = ["trace"] }
-opentelemetry-otlp = { version = "0.32", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client"] }
+opentelemetry-http = { version = "0.32", default-features = false }
+opentelemetry-otlp = { version = "0.32", default-features = false, features = ["trace", "http-proto"] }
 opentelemetry_sdk = { version = "0.32", default-features = false, features = ["trace"] }
 p2p = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
 query = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a93e448c5d1a03a8816c45e4917281c231fe2ccd" }
@@ -170,7 +181,6 @@ vera-crypto = { git = "https://github.com/sourcenetwork/vera.rs", rev = "c88f79f
 # The DID vera.rs seeds genesis policies under (`acp::GENESIS_POLICY_CREATOR`).
 vera-modules = { git = "https://github.com/sourcenetwork/vera.rs", rev = "c88f79f5b2aaed5f733f0d54eff6471001ea3c87" }
 rand = "0.9"
-reqwest = { version = "0.13", default-features = false, features = ["form", "json", "query", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 # Capture storage peels bounded envelopes through RawValue and requires exact
 # finite-float round trips without relying on transitive feature unification.
@@ -182,9 +192,7 @@ hkdf = "0.12"
 zeroize = "1.9"
 subtle = "2.6"
 thiserror = "2"
-tokio = { version = "1", features = ["full"] }
-tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
-tokio-util = "0.7"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "macros", "time", "fs", "net", "io-util", "io-std"] }
 toml = "0.8"
 tracing = "0.1"
 tracing-opentelemetry = { version = "0.33", default-features = false }

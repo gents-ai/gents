@@ -149,7 +149,7 @@ pub(super) async fn journal_policy_create(
     nonce: acp::PolicyNonce,
 ) -> anyhow::Result<(String, u64)> {
     use vera_delegation::{
-        abi::{create_policy_calldata, ACP_ADDRESS},
+        abi::{ACP_ADDRESS, create_policy_calldata},
         bearer::create_scoped_bearer_token,
     };
 
@@ -669,9 +669,14 @@ pub(super) async fn keep_device(
 ) -> Result<super::HeldKeys, super::DocumentAcpError> {
     let held = held_keys::Held { device };
     let place = held_keys::Place::of(key, root)?;
-    tokio::task::spawn_blocking(move || place.keep(&held))
+    nuclei::task::spawn_blocking(move || place.keep(&held))
+        .join()
         .await
-        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
+        .map_err(|source| {
+            super::DocumentAcpError::KeysNotKept(Box::new(std::io::Error::other(
+                source.to_string(),
+            )))
+        })?
 }
 
 /// The device key the home at `data` keeps with its store key `key`.

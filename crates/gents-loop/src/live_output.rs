@@ -4,8 +4,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use crate::rt::sync::Mutex;
 use gents_protocol::output::PayloadPresentation;
-use tokio::sync::Mutex;
 
 mod presentation;
 mod writer;

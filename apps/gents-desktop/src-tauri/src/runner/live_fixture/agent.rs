@@ -8,10 +8,10 @@ use gents_documents::{default_inference_profile_id_for_agent, InferenceBackend};
 use gents_protocol::row::{decode_node_readiness_snapshot, NodeReadinessRow};
 use gents_store::client_journal::principal_identity::PrincipalIdentity;
 use gents_tools::{surface::cli_tool, surface::ToolCeiling};
+use nuclei::sync::watch;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 
 use super::backend::LiveBackendConfig;
 use super::workspace::seed_repo_workspace;
@@ -80,7 +80,11 @@ pub(super) async fn spawn_live_node(
     .await?;
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let run_task = tokio::spawn(agent.run(shutdown_rx));
+    let run_task = tokio::spawn(async move {
+        gents_desktop_bridge::runtime_setup::on_edge(agent.run(shutdown_rx))
+            .await
+            .map_err(|error| anyhow::anyhow!("agent task failed: {error}"))?
+    });
     wait_for_runtime_process_state(home, &node_did).await?;
 
     Ok((

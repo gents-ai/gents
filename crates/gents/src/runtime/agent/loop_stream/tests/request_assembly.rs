@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn generated_authored_input_is_durable_before_provider_stream_entry() {
     for case in gents_lean_vocab::families::contracts_queued_steering_trace_publication::cases() {
         let name = case.input.name.clone();
@@ -34,8 +34,8 @@ async fn generated_authored_input_is_durable_before_provider_stream_entry() {
             .is_empty());
 
         let (collected, authored_at_stream_entry) =
-            tokio::time::timeout(Duration::from_secs(30), async {
-                tokio::join!(
+            nuclei::time::timeout(Duration::from_secs(30), async {
+                nuclei::join!(
                     async {
                         let collected = collect_owned_scripted_stream(
                             stream,
@@ -95,7 +95,7 @@ async fn generated_authored_input_is_durable_before_provider_stream_entry() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn assembled_request_order_follows_the_lean_model() {
     use crate::turn::prompt::{LayeredPromptBuilder, PromptBuilder};
 
@@ -150,7 +150,7 @@ async fn assembled_request_order_follows_the_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn folded_prompts_publish_and_send_in_queue_order() {
     for case in gents_lean_vocab::families::fold_queue_contracts_turn_input::cases::<String>() {
         let sent = drive_generated_turn_input(&case.input, false).await;

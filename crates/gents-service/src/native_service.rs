@@ -246,7 +246,7 @@ pub async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
     let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) else {
         return false;
     };
-    let deadline = tokio::time::Instant::now() + timeout;
+    let deadline = nuclei::time::Instant::now() + timeout;
     loop {
         // SAFETY: signal 0 only probes for existence.
         let gone = unsafe { libc::kill(pid, 0) } != 0
@@ -254,10 +254,10 @@ pub async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
         if gone {
             return true;
         }
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             return false;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        nuclei::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

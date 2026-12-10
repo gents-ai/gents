@@ -10,9 +10,9 @@ use gents_loop::provider::completion::CachedInputTokensObservation;
 use gents_loop::provider_call::ProviderCall;
 use gents_loop::tool::{Tool, ToolCallEnvelope, ToolDefinition};
 use gents_store::config_client::ConfigAccess;
+use nuclei::sync::oneshot;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::oneshot;
 
 use crate::admission::permit::AdmissionPermit;
 use crate::admission::stream_guard::StreamGuardLifecycle;
@@ -401,7 +401,7 @@ impl Drop for GuardDrop {
 }
 
 pub(crate) struct Finalizer {
-    pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) gate: Arc<nuclei::sync::Mutex<()>>,
     pub(crate) entered: oneshot::Sender<()>,
     pub(crate) storage_return: oneshot::Receiver<()>,
     pub(crate) finished: Arc<AtomicBool>,
@@ -410,12 +410,21 @@ pub(crate) struct Finalizer {
 
 impl StreamGuardLifecycle for Finalizer {
     fn finish_stream(self) -> BoxFuture<'static, std::result::Result<(), AdmissionError>> {
+        let Self {
+            gate,
+            entered,
+            storage_return,
+            finished,
+            guard,
+        } = self;
         Box::pin(async move {
-            let _guard_drop = self.guard;
-            let _guard = self.gate.lock().await;
-            let _ = self.entered.send(());
-            let _ = self.storage_return.await;
-            self.finished.store(true, Ordering::SeqCst);
+            let _gate_lock = gate.lock().await;
+            let _guard_drop = guard;
+            let _ = entered.send(());
+            let _ = storage_return.await;
+            finished.store(true, Ordering::SeqCst);
+            drop(_guard_drop);
+            drop(_gate_lock);
             Ok(())
         })
     }
@@ -423,8 +432,8 @@ impl StreamGuardLifecycle for Finalizer {
 
 pub(crate) struct NativeFinalizer {
     pub(crate) node: Arc<defra_node::Node>,
-    pub(crate) entered: Arc<tokio::sync::Notify>,
-    pub(crate) storage_return: Arc<tokio::sync::Notify>,
+    pub(crate) entered: Arc<nuclei::sync::Notify>,
+    pub(crate) storage_return: Arc<nuclei::sync::Notify>,
 }
 
 impl StreamGuardLifecycle for NativeFinalizer {

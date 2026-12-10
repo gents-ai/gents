@@ -28,7 +28,7 @@ pub(super) struct EffectDispatcher<H> {
     pub(super) hook: Arc<H>,
     pub(super) parent_internal_id: String,
     // Hook termination remains fatal through guest error conversion and parent settlement.
-    pub(super) fatal: tokio::sync::Mutex<Option<String>>,
+    pub(super) fatal: crate::rt::sync::Mutex<Option<String>>,
     // Set by the first child call, so an invocation that never composed owes no settlement read.
     pub(super) composed: std::sync::atomic::AtomicBool,
 }
@@ -216,7 +216,7 @@ pub fn child_envelope(parent: &ToolCallEnvelope) -> Option<ToolCallEnvelope> {
 pub(super) fn child_envelope_under(
     parent: &ToolCallEnvelope,
     scope: &CurrentToolRuntimeContext,
-    cancellation_token: tokio_util::sync::CancellationToken,
+    cancellation_token: crate::rt::sync::CancellationToken,
 ) -> ToolCallEnvelope {
     let runtime = CurrentToolRuntimeContext::entered_with_session(
         Some(scope),
@@ -261,7 +261,7 @@ pub fn foreground_envelope(
     hook: &ToolCallEnvelope,
     scope: Option<CurrentToolRuntimeContext>,
     effects: Option<Arc<dyn crate::tool_effects::ToolEffectDispatcher>>,
-) -> (ToolCallEnvelope, tokio_util::sync::CancellationToken) {
+) -> (ToolCallEnvelope, crate::rt::sync::CancellationToken) {
     let hook_token = hook
         .runtime()
         .map(|scope| scope.cancellation_token)
@@ -454,21 +454,21 @@ pub(super) async fn dispatch_provider_tool(
     let deadline_at = scope.deadline_at;
     let mut deadline = Box::pin(async move {
         match deadline_remaining(deadline_at) {
-            Some(remaining) => tokio::time::sleep(remaining).await,
+            Some(remaining) => crate::rt::time::sleep(remaining).await,
             None => std::future::pending::<()>().await,
         }
     });
 
     let receipt_writer = live_output;
     let mut call = tool.call_with_receipt(args, &tool_call);
-    tokio::select! {
+    crate::rt::select! {
         biased;
         _ = scope.cancellation_token.cancelled() => {
             let decided = if deadline_remaining(scope.deadline_at).is_some_and(|remaining| remaining.is_zero()) {
                 ToolOutcome::TimedOut { deadline_at: scope.deadline_at }
             } else { ToolOutcome::Cancelled };
             if cleanup.as_ref().is_some_and(|check| check(Some(&decided))) {
-                if let Ok(cleaned) = tokio::time::timeout(crate::tool_call_lifecycle::runtime::NATIVE_PROCESS_CLEANUP_GRACE, &mut call).await {
+                if let Ok(cleaned) = crate::rt::time::timeout(crate::tool_call_lifecycle::runtime::NATIVE_PROCESS_CLEANUP_GRACE, &mut call).await {
                     if let (Some(check), Err(error)) = (&cleanup, cleaned.result) { check(Some(&outcome(Err(error)))); }
                 }
             }
@@ -476,7 +476,7 @@ pub(super) async fn dispatch_provider_tool(
         },
         _ = &mut deadline => {
             if cleanup.as_ref().is_some_and(|check| check(Some(&ToolOutcome::TimedOut { deadline_at: scope.deadline_at }))) {
-                if let Ok(cleaned) = tokio::time::timeout(crate::tool_call_lifecycle::runtime::NATIVE_PROCESS_CLEANUP_GRACE, &mut call).await {
+                if let Ok(cleaned) = crate::rt::time::timeout(crate::tool_call_lifecycle::runtime::NATIVE_PROCESS_CLEANUP_GRACE, &mut call).await {
                     if let (Some(check), Err(error)) = (&cleanup, cleaned.result) { check(Some(&outcome(Err(error)))); }
                 }
             }
@@ -512,7 +512,7 @@ pub(super) struct ForegroundExecution<H> {
     pub(super) effects: Option<Arc<EffectDispatcher<H>>>,
     pub(super) scope: Option<crate::tool_call_lifecycle::runtime::CurrentToolRuntimeContext>,
     pub(super) token_limit: bool,
-    pub(super) batch_token: Option<tokio_util::sync::CancellationToken>,
+    pub(super) batch_token: Option<crate::rt::sync::CancellationToken>,
 }
 
 pub(super) fn foreground_call<H>(
@@ -555,7 +555,7 @@ where
             let scoped = async {
                 match scope {
                     Some(_) => execute.await,
-                    None => tokio::select! {
+                    None => crate::rt::select! {
                         biased;
                         _ = token.cancelled() => ToolOutcome::Cancelled,
                         outcome = execute => outcome,
@@ -564,8 +564,8 @@ where
             };
             match batch_token {
                 Some(batch) => {
-                    tokio::pin!(scoped);
-                    tokio::select! {
+                    let mut scoped = std::pin::pin!(scoped);
+                    crate::rt::select! {
                         biased;
                         _ = batch.cancelled() => { token.cancel(); scoped.await }
                         outcome = &mut scoped => outcome,
@@ -614,7 +614,7 @@ mod tests {
         Arc,
     };
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_argument_failures_follow_streamed_provider_reason() {
         use crate::provider_stream::{guard_response, ProviderStreamProtocol};
         use bytes::Bytes;
@@ -666,7 +666,7 @@ mod tests {
                     let context = if scoped {
                         crate::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                             None,
-                            tokio_util::sync::CancellationToken::new(),
+                            nuclei::sync::CancellationToken::new(),
                         )
                         .call()
                     } else {
@@ -724,10 +724,10 @@ mod tests {
     }
 
     fn scope_call(deadline: Option<chrono::DateTime<Utc>>) -> ToolCallEnvelope {
-        ToolScopeEntry::new(deadline, tokio_util::sync::CancellationToken::new()).call()
+        ToolScopeEntry::new(deadline, nuclei::sync::CancellationToken::new()).call()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn definitions_are_exactly_the_admitted_tool_surface() {
         use crate::tool_effects::ToolEffectDispatcher;
         let hook = Arc::new(EffectHook::default());
@@ -765,7 +765,7 @@ mod tests {
         assert!(!hook.invoked.load(Ordering::SeqCst));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_hidden_tool_is_refused_to_the_model_and_called_for_a_plugin() {
         use crate::tool_effects::ToolEffectDispatcher;
         let hook = Arc::new(EffectHook::default());
@@ -805,7 +805,7 @@ mod tests {
         assert!(!hook.rejected.load(Ordering::SeqCst));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unselected_specialized_tool_never_reaches_before_hook() {
         use crate::tool_effects::ToolEffectDispatcher;
         let hook = Arc::new(EffectHook::default());
@@ -819,7 +819,7 @@ mod tests {
         assert!(!hook.invoked.load(Ordering::SeqCst));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unknown_tool_suggests_matching_or_available_visible_tools() {
         let tools: Vec<Box<dyn ToolDyn>> = vec![
             Box::new(AdmissionGate {
@@ -902,7 +902,7 @@ mod tests {
         assert!(text.contains("no tools are available"), "{text}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn before_hook_effect_outlasting_the_deadline_is_not_interrupted() {
         use crate::tool_effects::ToolEffectDispatcher;
         let hook = Arc::new(EffectHook {
@@ -922,7 +922,7 @@ mod tests {
         assert!(!hook.cleaned.load(Ordering::SeqCst));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn child_fatal_stops_outer_continuation_after_parent_settlement() {
         use crate::tool_effects::ToolEffectDispatcher;
         for cleanup_fails in [false, true] {
@@ -982,7 +982,7 @@ mod tests {
         });
     }
 
-    #[tokio::test(flavor = "current_thread")]
+    #[nuclei::test(threads = 0)]
     async fn deadline_dispatch_matches_the_lean_model() {
         for case in gents_lean_vocab::families::tool_dispatch_dispatch_under_deadline::cases::<
             ReadySettlement,
@@ -1007,7 +1007,7 @@ mod tests {
             })];
             let scope_call = crate::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 Some(deadline_at),
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
             .call();
             let outcome = dispatch_tool(
@@ -1038,7 +1038,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn dispatch_tool_types_unparseable_args_as_argument_invalid() {
         #[derive(serde::Deserialize)]
         struct Case {

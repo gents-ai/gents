@@ -10,13 +10,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::Router;
 use gents::support::live_inference::InferenceTarget;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde_json::Value;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 struct RelayState {
     endpoint: String,
-    client: reqwest::Client,
+    client: net::http::Client,
     matching_input: String,
     status: StatusCode,
     failure: Value,
@@ -37,11 +37,11 @@ impl FaultRelay {
         status: StatusCode,
         failure: Value,
     ) -> Result<Self> {
-        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
-        let endpoint = format!("http://{}/v1", listener.local_addr()?);
+        let (listener, addr) = gents_store::http_server::bind_loopback().await?;
+        let endpoint = format!("http://{addr}/v1");
         let state = Arc::new(RelayState {
             endpoint: target.endpoint().trim_end_matches('/').to_owned(),
-            client: reqwest::Client::builder()
+            client: gents_protocol::graphql::http_client_builder()?
                 .timeout(Duration::from_secs(30))
                 .build()?,
             matching_input,
@@ -57,14 +57,18 @@ impl FaultRelay {
             .with_state(state.clone());
         let shutdown = CancellationToken::new();
         let cancelled = shutdown.clone();
-        tokio::spawn(async move {
-            if let Err(error) = axum::serve(listener, router)
-                .with_graceful_shutdown(cancelled.cancelled_owned())
-                .await
+        nuclei::spawn(async move {
+            if let Err(error) = gents_store::http_server::serve_router_with_shutdown(
+                listener,
+                router,
+                cancelled.cancelled_owned(),
+            )
+            .await
             {
                 tracing::error!(%error, "live fault relay failed");
             }
-        });
+        })
+        .detach();
         Ok(Self {
             endpoint,
             state,
@@ -78,7 +82,7 @@ impl FaultRelay {
 
     pub async fn wait_injected(&self, deadline: Duration) -> Result<()> {
         let mut injected = self.state.injected.subscribe();
-        tokio::time::timeout(deadline, injected.wait_for(|injected| *injected))
+        nuclei::time::timeout(deadline, injected.wait_for(|injected| *injected))
             .await
             .context("live provider fault was not reached before the deadline")?
             .context("live provider fault notification closed")?;

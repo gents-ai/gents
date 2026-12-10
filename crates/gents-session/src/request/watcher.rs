@@ -45,15 +45,15 @@ pub struct DefraWatcher {
     agents: Vec<Arc<dyn gents_store::identity::NodeIdentity>>,
     scan_failed: bool,
     backend_health: Option<gents_inference::backends::health::BackendHealthMap>,
-    backend_observations: Option<tokio::sync::watch::Receiver<()>>,
+    backend_observations: Option<nuclei::sync::watch::Receiver<()>>,
     has_parked: std::sync::atomic::AtomicBool,
     parked_wait_ms: std::sync::atomic::AtomicU64,
-    last_delegated_recovery: std::sync::Mutex<Option<tokio::time::Instant>>,
+    last_delegated_recovery: std::sync::Mutex<Option<nuclei::time::Instant>>,
     fallback: Duration,
     #[cfg(any(test, feature = "test-fixtures"))]
-    scans: tokio::sync::watch::Sender<u64>,
+    scans: nuclei::sync::watch::Sender<u64>,
     #[cfg(any(test, feature = "test-fixtures"))]
-    scan_gate: Option<tokio::sync::Mutex<Option<ScanGate>>>,
+    scan_gate: Option<nuclei::sync::Mutex<Option<ScanGate>>>,
 }
 
 /// A point a fixture can hold one scan at, between its concurrent per-Agent
@@ -63,8 +63,8 @@ pub struct DefraWatcher {
 #[cfg(any(test, feature = "test-fixtures"))]
 #[derive(Clone)]
 pub struct ScanGate {
-    pub reached: Arc<tokio::sync::Notify>,
-    pub release: Arc<tokio::sync::Notify>,
+    pub reached: Arc<nuclei::sync::Notify>,
+    pub release: Arc<nuclei::sync::Notify>,
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -78,8 +78,8 @@ impl Default for ScanGate {
 impl ScanGate {
     pub fn new() -> Self {
         Self {
-            reached: Arc::new(tokio::sync::Notify::new()),
-            release: Arc::new(tokio::sync::Notify::new()),
+            reached: Arc::new(nuclei::sync::Notify::new()),
+            release: Arc::new(nuclei::sync::Notify::new()),
         }
     }
 }
@@ -113,7 +113,7 @@ impl DefraWatcher {
             last_delegated_recovery: std::sync::Mutex::new(None),
             fallback: GOSSIP_FALLBACK_POLL,
             #[cfg(any(test, feature = "test-fixtures"))]
-            scans: tokio::sync::watch::Sender::new(0),
+            scans: nuclei::sync::watch::Sender::new(0),
             #[cfg(any(test, feature = "test-fixtures"))]
             scan_gate: None,
         })
@@ -141,13 +141,13 @@ impl DefraWatcher {
     /// at that exact point.
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_scan_gate(mut self, gate: ScanGate) -> Self {
-        self.scan_gate = Some(tokio::sync::Mutex::new(Some(gate)));
+        self.scan_gate = Some(nuclei::sync::Mutex::new(Some(gate)));
         self
     }
 
     /// How many scans the watcher has finished.
     #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn scans(&self) -> tokio::sync::watch::Receiver<u64> {
+    pub fn scans(&self) -> nuclei::sync::watch::Receiver<u64> {
         self.scans.subscribe()
     }
 
@@ -172,15 +172,15 @@ impl EventDeliveryRuntimeContract for DefraWatcher {
 
 pub(crate) async fn wait_for_request_change(
     subscription: &mut gents_store::subscription_source::ChangeSubscription,
-) -> Result<Option<events::DocumentChangeBatch>, tokio::time::error::Elapsed> {
+) -> Result<Option<events::DocumentChangeBatch>, nuclei::time::error::Elapsed> {
     wait_for_change_within(subscription, GOSSIP_FALLBACK_POLL).await
 }
 
 async fn wait_for_change_within(
     subscription: &mut gents_store::subscription_source::ChangeSubscription,
     fallback: Duration,
-) -> Result<Option<events::DocumentChangeBatch>, tokio::time::error::Elapsed> {
-    tokio::time::timeout(fallback, subscription.recv()).await
+) -> Result<Option<events::DocumentChangeBatch>, nuclei::time::error::Elapsed> {
+    nuclei::time::timeout(fallback, subscription.recv()).await
 }
 
 pub(crate) async fn wait_for_change_or_resubscribe<F>(
@@ -191,7 +191,7 @@ where
     F: FnOnce() -> anyhow::Result<gents_store::subscription_source::ChangeSubscription>,
 {
     if matches!(wait_for_request_change(subscription).await, Ok(None)) {
-        tokio::time::sleep(GOSSIP_FALLBACK_POLL).await;
+        nuclei::time::sleep(GOSSIP_FALLBACK_POLL).await;
         *subscription = reopen()?;
     }
     Ok(())
@@ -284,9 +284,9 @@ impl Watcher for DefraWatcher {
                 self.parked_wait_ms
                     .load(std::sync::atomic::Ordering::Relaxed),
             );
-            let batch = match tokio::select! {
+            let batch = match nuclei::select! {
                 result = wait_for_change_within(&mut self.subscription, self.fallback) => result,
-                _ = tokio::time::sleep(parked_wait), if watch_health => continue,
+                _ = nuclei::time::sleep(parked_wait), if watch_health => continue,
                 result = async {
                     match self.backend_observations.as_mut() {
                         Some(observations) if watch_health => observations.changed().await,

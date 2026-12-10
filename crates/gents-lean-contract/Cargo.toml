@@ -30,4 +30,5 @@ gents-schemas.workspace = true
 hex = "0.4"
 identity.workspace = true
 tempfile = "3"
-tokio.workspace = true
+edge = { workspace = true, features = ["testing"] }
+nuclei.workspace = true

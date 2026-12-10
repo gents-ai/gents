@@ -7,7 +7,7 @@ use gents_protocol::agent_identity::{
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteAgentProvisionError {
     #[error("runtime endpoint is invalid")]
-    InvalidEndpoint(#[source] <reqwest::Url as std::str::FromStr>::Err),
+    InvalidEndpoint(#[source] <url::Url as std::str::FromStr>::Err),
     #[error("runtime endpoint must be an HTTP URL without credentials")]
     UnsafeEndpoint,
     #[error("runtime endpoint has no GraphQL path")]
@@ -15,7 +15,7 @@ pub enum RemoteAgentProvisionError {
     #[error("{0}")]
     Authorization(#[from] ConfigClientError),
     #[error("runtime request failed")]
-    Request(#[from] reqwest::Error),
+    Request(#[from] net::Error),
     #[error("runtime response exceeds limit")]
     ResponseTooLarge,
     #[error("invalid runtime response")]
@@ -70,7 +70,7 @@ where
     T: serde::de::DeserializeOwned,
 {
     let mut url =
-        reqwest::Url::parse(endpoint.url()).map_err(RemoteAgentProvisionError::InvalidEndpoint)?;
+        url::Url::parse(endpoint.url()).map_err(RemoteAgentProvisionError::InvalidEndpoint)?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
         || url.password().is_some()
@@ -85,8 +85,8 @@ where
         .ok_or(RemoteAgentProvisionError::MissingGraphqlPath)?;
     let path = format!("{base}{route}");
     url.set_path(&path);
-    let client = gents_protocol::graphql::store_http_client_builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let client = gents_protocol::graphql::store_http_client_builder()?
+        .no_redirect()
         .build()?;
     let mut response = endpoint
         .send_resolving(|endpoint| endpoint.authorize(client.post(url.clone()).json(body)))

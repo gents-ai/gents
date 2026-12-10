@@ -16,8 +16,8 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{RsaKeyPair, RSA_PKCS1_SHA256};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use nuclei::sync::OnceCell;
 use serde::{Deserialize, Serialize};
-use tokio::sync::OnceCell;
 
 use crate::auth::credential::BearerSource;
 
@@ -267,7 +267,7 @@ struct TokenError {
 
 /// One token exchange at `url`.
 async fn exchange(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     url: &str,
     credentials: &GoogleCredentials,
 ) -> Result<Token, GoogleCredentialError> {
@@ -325,7 +325,7 @@ async fn exchange(
 /// A bearer source minting Google access tokens from one key file.
 pub(crate) struct GoogleTokenSource {
     credentials: Arc<GoogleCredentials>,
-    http: reqwest::Client,
+    http: net::http::Client,
     token_url: String,
     /// The current exchange; a failed or stale one is replaced by a fresh slot.
     token: Mutex<TokenSlot>,
@@ -348,7 +348,9 @@ impl GoogleTokenSource {
     pub(crate) fn at(credentials: Arc<GoogleCredentials>, token_url: &str) -> Self {
         Self {
             credentials,
-            http: reqwest::Client::new(),
+            http: net::http::Client::new(
+                gents_protocol::graphql::process_edge().expect("network edge"),
+            ),
             token_url: token_url.to_owned(),
             token: Mutex::default(),
         }

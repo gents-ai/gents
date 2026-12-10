@@ -20,7 +20,7 @@ pub enum ControlFailure {
     #[error(fmt = gents_protocol::error_chain::held)]
     Authorization(#[source] Box<gents_store::config_client::ConfigClientError>),
     #[error(transparent)]
-    Transport(#[from] reqwest::Error),
+    Transport(#[from] net::Error),
     #[error(transparent)]
     Decode(#[from] serde_json::Error),
     #[error("runtime control receipt is too large")]
@@ -62,8 +62,8 @@ pub fn refusal(reason: RuntimePreparationRefusal, message: impl Into<String>) ->
 }
 
 pub async fn control(
-    client: &reqwest::Client,
-    endpoint: &reqwest::Url,
+    client: &net::http::Client,
+    endpoint: &url::Url,
     node_did: &str,
     operation: RuntimeOperation,
     authorization: Option<&GraphqlEndpoint>,
@@ -100,21 +100,21 @@ pub async fn control(
             ))
         }
     };
-    if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE
+    if response.status() == net::http::StatusCode::SERVICE_UNAVAILABLE
         && matches!(command.operation, RuntimeOperation::Observe)
     {
         return Ok(None);
     }
     if matches!(
         response.status(),
-        reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::NOT_IMPLEMENTED
+        net::http::StatusCode::NOT_FOUND | net::http::StatusCode::NOT_IMPLEMENTED
     ) {
         return Err(refusal(RuntimePreparationRefusal::Unsupported, "The running runtime does not support authenticated updates. Stop it explicitly before preparing this package."));
     }
     if !response.status().is_success() {
         if matches!(
             response.status(),
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
         ) {
             return Err(refusal(RuntimePreparationRefusal::Credentials, "The runtime did not authorize its recorded operator. Restore operator access before retrying."));
         }

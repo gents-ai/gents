@@ -255,114 +255,130 @@ where
     let writer = writer.clone();
     let owner = owner.unwrap_or_default().to_owned();
     let bindings = bindings.clone();
-    tokio::spawn(async move {
-        let _cache_lease = cache_lease;
-        let home = writer.home().to_owned();
-        let stage = install::stage_pack_graph_with_wait(
-            &writer,
-            vec![install::PluginStageInput {
-                manifest: manifest.clone(),
-                digest: digest.clone(),
-                assets,
-                bindings,
-                variables: BTreeMap::new(),
-            }],
-            consent,
-            &owner,
-            lease_wait,
-        )
-        .await?;
-        let plugins = stage.installed.clone();
-        let changes = PluginStageChanges {
-            previous: stage.previous_plugins(),
-            installed: plugins.clone(),
-            dropped: stage.dropped.clone(),
-        };
-        let record = HomePackInstall {
-            coordinate: coordinate.clone(),
-            version: manifest.version.clone(),
-            digest: digest.clone(),
-            has_documents: manifest.has_documents(),
-            assets: relative_root,
-            dependency_assets: Vec::new(),
-            plugins: plugins
-                .iter()
-                .map(|plugin| InstalledPackPlugin {
-                    name: plugin.name.clone(),
-                    digest: plugin.digest.clone(),
-                })
-                .collect(),
-            installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            installed_via: Some(installed_via),
-            source: Some(source),
-            source_history: Vec::new(),
-            created_collections: Vec::new(),
-        };
-        let publish_home = home.clone();
-        let mut publish_record = record.clone();
-        let previous = tokio::task::spawn_blocking(move || -> Result<_> {
-            let previous = super::read_home_install(&publish_home, &publish_record.coordinate)?;
-            super::home_install::record_source(&mut publish_record, previous.as_ref())?;
-            let result = super::record_after_install(
-                &publish_home,
-                publish_record.clone(),
-                installed_via,
-                true,
-            );
-            if let Err(error) = result {
-                match &previous {
-                    Some(previous) => super::write_home_install(&publish_home, previous)?,
-                    None => super::forget_home_install(&publish_home, &publish_record.coordinate)?,
-                }
-                return Err(error);
-            }
-            Ok((previous, publish_record))
-        })
-        .await
-        .map_err(anyhow::Error::from)?;
-        let (previous, record) = match previous {
-            Ok(previous) => previous,
-            Err(error) => {
-                stage.finish(false).await?;
-                return Err(error
-                    .context("publishing the local pack install record")
-                    .into());
-            }
-        };
-        let notification = if record.plugins.is_empty() && !changes.has_dropped_plugins() {
-            Ok(())
-        } else {
-            notify(
-                PackIdentity::new(&manifest, &digest, record.plugins.clone()),
-                changes,
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
+        let outcome: std::result::Result<
+            (HomePackInstall, Vec<store::InstalledPlugin>),
+            InstallError,
+        > = async move {
+            let _cache_lease = cache_lease;
+            let home = writer.home().to_owned();
+            let stage = install::stage_pack_graph_with_wait(
+                &writer,
+                vec![install::PluginStageInput {
+                    manifest: manifest.clone(),
+                    digest: digest.clone(),
+                    assets,
+                    bindings,
+                    variables: BTreeMap::new(),
+                }],
+                consent,
+                &owner,
+                lease_wait,
+                gents_store::drop_cleanup::DropCleanup::on_current_runtime(),
             )
-            .await
-        };
-        if matches!(
-            &notification,
-            Err(super::PluginStoreChangeError::PinConflict(_)
-                | super::PluginStoreChangeError::Rejected(_))
-        ) {
-            let restore_home = home.clone();
-            let restore_coordinate = coordinate.clone();
-            let restored = tokio::task::spawn_blocking(move || match previous {
-                Some(previous) => super::write_home_install(&restore_home, &previous),
-                None => super::forget_home_install(&restore_home, &restore_coordinate),
+            .await?;
+            let plugins = stage.installed.clone();
+            let changes = PluginStageChanges {
+                previous: stage.previous_plugins(),
+                installed: plugins.clone(),
+                dropped: stage.dropped.clone(),
+            };
+            let record = HomePackInstall {
+                coordinate: coordinate.clone(),
+                version: manifest.version.clone(),
+                digest: digest.clone(),
+                has_documents: manifest.has_documents(),
+                assets: relative_root,
+                dependency_assets: Vec::new(),
+                plugins: plugins
+                    .iter()
+                    .map(|plugin| InstalledPackPlugin {
+                        name: plugin.name.clone(),
+                        digest: plugin.digest.clone(),
+                    })
+                    .collect(),
+                installed_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                installed_via: Some(installed_via),
+                source: Some(source),
+                source_history: Vec::new(),
+                created_collections: Vec::new(),
+            };
+            let publish_home = home.clone();
+            let mut publish_record = record.clone();
+            let previous = nuclei::task::spawn_blocking(move || -> Result<_> {
+                let previous = super::read_home_install(&publish_home, &publish_record.coordinate)?;
+                super::home_install::record_source(&mut publish_record, previous.as_ref())?;
+                let result = super::record_after_install(
+                    &publish_home,
+                    publish_record.clone(),
+                    installed_via,
+                    true,
+                );
+                if let Err(error) = result {
+                    match &previous {
+                        Some(previous) => super::write_home_install(&publish_home, previous)?,
+                        None => {
+                            super::forget_home_install(&publish_home, &publish_record.coordinate)?
+                        }
+                    }
+                    return Err(error);
+                }
+                Ok((previous, publish_record))
             })
+            .join()
             .await
-            .map_err(anyhow::Error::from)?;
-            stage.finish(false).await?;
-            restored?;
-            return notification
-                .map(|_| (record, plugins))
-                .map_err(|error| anyhow::Error::from(error).into());
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+            let (previous, record) = match previous {
+                Ok(previous) => previous,
+                Err(error) => {
+                    stage.finish(false).await?;
+                    return Err(error
+                        .context("publishing the local pack install record")
+                        .into());
+                }
+            };
+            let notification = if record.plugins.is_empty() && !changes.has_dropped_plugins() {
+                Ok(())
+            } else {
+                notify(
+                    PackIdentity::new(&manifest, &digest, record.plugins.clone()),
+                    changes,
+                )
+                .await
+            };
+            if matches!(
+                &notification,
+                Err(super::PluginStoreChangeError::PinConflict(_)
+                    | super::PluginStoreChangeError::Rejected(_))
+            ) {
+                let restore_home = home.clone();
+                let restore_coordinate = coordinate.clone();
+                let restored = nuclei::task::spawn_blocking(move || match previous {
+                    Some(previous) => super::write_home_install(&restore_home, &previous),
+                    None => super::forget_home_install(&restore_home, &restore_coordinate),
+                })
+                .join()
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?;
+                stage.finish(false).await?;
+                restored?;
+                return notification
+                    .map(|_| (record, plugins))
+                    .map_err(|error| anyhow::Error::from(error).into());
+            }
+            stage.finish(true).await?;
+            notification
+                .map_err(|error| InstallError::Retained(anyhow::Error::from(error).into()))?;
+            Ok((record, plugins))
         }
-        stage.finish(true).await?;
-        notification.map_err(|error| InstallError::Retained(anyhow::Error::from(error).into()))?;
-        Ok((record, plugins))
+        .await;
+        let _ = done_tx.send(outcome);
     })
-    .await
-    .context("owned plugin installation task failed")?
+    .detach();
+    done_rx
+        .await
+        .map_err(|_| anyhow::anyhow!("owned plugin installation task did not complete"))?
 }
 
 /// A plugins or assets pack as installed: its home record and the plugin
@@ -620,7 +636,7 @@ pub mod tests {
     use super::*;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_install_records_source_and_prior_version() {
         let home = tempfile::tempdir().unwrap();
         let (_old, _, old_archive) = fixture("1.0.0", false);
@@ -663,7 +679,7 @@ pub mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_bindings_without_owner_are_refused_before_publication() {
         let (_source, _, archive) = fixture("1.0.0", false);
         let home = tempfile::tempdir().unwrap();
@@ -753,7 +769,7 @@ pub mod tests {
         (dir, artifact, archive)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_lifecycle_keeps_local_publication_after_notification_failure_or_cancellation() {
         let home = tempfile::tempdir().unwrap();
         let (_dir, _path, archive) = fixture("1.0.0", false);
@@ -836,11 +852,11 @@ pub mod tests {
         assert_eq!(plugin_before.version, "1.0.0");
         let (_dir2, _, updated) = fixture("2.0.0", false);
         let updated_digest = updated.digest().to_owned();
-        let reached = std::sync::Arc::new(tokio::sync::Notify::new());
-        let release = std::sync::Arc::new(tokio::sync::Notify::new());
-        let completed = std::sync::Arc::new(tokio::sync::Notify::new());
+        let reached = std::sync::Arc::new(nuclei::sync::Notify::new());
+        let release = std::sync::Arc::new(nuclei::sync::Notify::new());
+        let completed = std::sync::Arc::new(nuclei::sync::Notify::new());
         let home_path = home.path().to_owned();
-        let mut caller = tokio::spawn({
+        let mut caller = nuclei::spawn({
             let reached = reached.clone();
             let release = release.clone();
             let completed = completed.clone();
@@ -865,14 +881,14 @@ pub mod tests {
                 .await
             }
         });
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            tokio::select! {
+        nuclei::time::timeout(std::time::Duration::from_secs(10), async {
+            nuclei::select! {
                 _ = reached.notified() => {},
                 result = &mut caller => panic!("installation ended before notification: {result:?}"),
             }
         }).await.expect("installation did not reach notification");
         caller.abort();
-        assert!(caller.await.unwrap_err().is_cancelled());
+        assert!(caller.join().await.unwrap_err().is_cancelled());
         let after_cancel = super::super::read_home_install(home.path(), coordinate)
             .unwrap()
             .unwrap();
@@ -885,7 +901,7 @@ pub mod tests {
         completed.notified().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_lifecycle_refuses_authority_and_cross_pack_ownership() {
         let home = tempfile::tempdir().unwrap();
         let (_dir, _, protected) = fixture("1.0.0", true);

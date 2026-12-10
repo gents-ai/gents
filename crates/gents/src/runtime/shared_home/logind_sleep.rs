@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use super::{hand_over_on_leave_bounded, Moved, SLEEP_ALLOWANCE};
 use crate::runtime::sleep_handover::{hand_over_before_sleep, logind::LogindSleep};

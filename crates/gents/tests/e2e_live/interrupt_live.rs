@@ -48,7 +48,7 @@ const LIVE_CONTEXT_ID: &str = "live-interrupt:context";
 const OBSERVATION_TIMEOUT: Duration = Duration::from_secs(300);
 const MIN_VISIBLE_PREFIX_CHARS: usize = 40;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_interrupt_mid_stream_on_openai_compatible() -> Result<()> {
     let target = live_target().await;
 
@@ -352,7 +352,7 @@ async fn wait_for_visible_text_prefix(
     request_doc_id: &str,
     min_len: usize,
 ) -> Result<(AgentRequestRow, String, Vec<CaptureScope>)> {
-    let deadline = tokio::time::Instant::now() + OBSERVATION_TIMEOUT;
+    let deadline = nuclei::time::Instant::now() + OBSERVATION_TIMEOUT;
     let mut changes = reader.subscribe_changes("AgentOutputSegment").await;
     loop {
         let observation = observe_request(reader, request_doc_id).await?;
@@ -376,12 +376,12 @@ async fn wait_for_visible_text_prefix(
             ));
         }
         assert!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "timed out waiting for a visible canonical TEXT prefix of {min_len} chars on \
              request {request_doc_id}; last text={:?}",
             observation.text
         );
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .context("live observation deadline")?;
     }
@@ -413,7 +413,7 @@ async fn wait_for_interrupted_terminal_row(
             }
             _ => {}
         }
-        tokio::time::timeout(STALL_CEILING, changes.recv())
+        nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .with_context(|| {
                 format!(
@@ -444,8 +444,8 @@ async fn boot_interrupt_agent(
     .await?;
 
     let node_did = agent.node_did().to_string();
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let handle = tokio::spawn(agent.run(shutdown_rx));
+    let (shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+    let handle = nuclei::spawn(agent.run(shutdown_rx));
     wait_for_runtime_ready(&db.node, &node_did).await;
 
     Ok((BootedAgent::new(shutdown_tx, handle, node_did), actors))

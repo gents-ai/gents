@@ -76,7 +76,7 @@ pub(super) async fn startup_recovery_order_terminalizes_crash_orphaned_calls() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn live_startup_lease_expiry_converges_inference_rows_through_periodic_registry() {
     for (initial_call_state, terminal_call_state) in
         [("running", "failed"), ("queued", "cancelled")]
@@ -521,7 +521,7 @@ async fn seed_expired_execution_tuple(actors: &RequestActors, request_doc_id: &s
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn request_recovery_before_output_persists_canonical_terminal_selection() {
     let db = trial_store("recovery-no-response-failed").await;
     let actors = RequestActors::new(&db).await;

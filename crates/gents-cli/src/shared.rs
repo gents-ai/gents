@@ -221,7 +221,7 @@ where
 mod catalog_tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn catalog_freshness_reaches_cli_observation_reader() -> anyhow::Result<()> {
         let node = std::sync::Arc::new(
             gents_host::test_support::fixture_node_builder()

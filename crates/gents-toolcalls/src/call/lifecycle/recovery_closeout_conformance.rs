@@ -13,7 +13,7 @@ use crate::call::lifecycle::admission_fixture::{
 
 pub(super) use crate::call::lifecycle::admission_fixture::recovery_identities;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_native_missing_parent_restart_cases_defer() {
     for case in
         gents_lean_vocab::families::contracts_restart_missing_parent::cases::<String, String>()
@@ -132,7 +132,7 @@ async fn lifecycle_state(
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn generated_orphan_background_recovery_cases_use_accepted_native_call() {
     for case in gents_lean_vocab::families::recovery_sweeps_orphan_accepted::cases() {
         let input = &case.input;
@@ -255,7 +255,7 @@ async fn generated_orphan_background_recovery_cases_use_accepted_native_call() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_missing_parent_deferred_cases_keep_accepted_row_running() {
     for case in gents_lean_vocab::families::recovery_sweeps_orphan_missing_parent::cases() {
         let input = &case.input;
@@ -348,7 +348,7 @@ async fn generated_missing_parent_deferred_cases_keep_accepted_row_running() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_background_completion_recovery_uses_accepted_native_call() {
     for case in gents_lean_vocab::families::recovery_sweeps_background_completion::cases() {
         let input = &case.input;

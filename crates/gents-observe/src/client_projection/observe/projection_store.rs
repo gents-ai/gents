@@ -2,11 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
 
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use crate::client_projection::query::{replace_partial_read, CollectionRoot, PartialRead};
 use crate::client_projection::store::{request_in_scope, ClientStore, SharedClientStore};
-use gents_protocol::session::SessionScope;
 
 #[derive(Debug, Default)]
 pub struct ObserverMetrics {
@@ -24,7 +23,7 @@ pub struct ObserverMetrics {
     pub subscription_renewals: AtomicU64,
     /// Sources ended and scheduled to reconnect.
     pub reconnects: AtomicU64,
-    changed: tokio::sync::Notify,
+    changed: nuclei::sync::Notify,
 }
 
 #[derive(Debug, Clone)]
@@ -69,7 +68,7 @@ impl ObserverMetrics {
         self.changed.notify_waiters();
     }
 
-    pub(super) fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+    pub(super) fn notified(&self) -> nuclei::sync::futures::Notified<'_> {
         self.changed.notified()
     }
 }
@@ -721,50 +720,9 @@ impl ObservedStore {
         });
     }
 
-    /// Queues `root` of this node for the observer's collection reload
+    /// Queues `read` of this node for the observer's partial read
     /// (`ObserverResync.queueCollection`); requests coalesce into one read.
-    pub(crate) fn request_collection_reload(&self, root: CollectionRoot) {
-        self.request_partial_read(PartialRead {
-            roots: BTreeSet::from([root]),
-            ..Default::default()
-        });
-    }
-
-    /// Queues the requests of `scopes` of this node for the observer's
-    /// partial read (`ObserverResync.queueCollection`).
-    pub(crate) fn request_session_reload(&self, scopes: BTreeSet<SessionScope>) {
-        self.request_partial_read(PartialRead {
-            scopes,
-            ..Default::default()
-        });
-    }
-
-    /// Queues specific request documents (trigger-caused `AgentRequest`
-    /// updates) for an in-place partial patch.
-    pub(crate) fn request_request_doc_reload(&self, request_docs: BTreeMap<String, SessionScope>) {
-        self.request_partial_read(PartialRead {
-            request_docs,
-            ..Default::default()
-        });
-    }
-
-    /// Queues specific goal documents for an in-place single-doc patch.
-    pub(crate) fn request_goal_doc_reload(&self, goal_docs: BTreeMap<String, String>) {
-        self.request_partial_read(PartialRead {
-            goal_docs,
-            ..Default::default()
-        });
-    }
-
-    /// Queues deleted goal session IDs for a session-scoped goal reload.
-    pub(crate) fn request_goal_session_reload(&self, goal_sessions: BTreeSet<String>) {
-        self.request_partial_read(PartialRead {
-            goal_sessions,
-            ..Default::default()
-        });
-    }
-
-    fn request_partial_read(&self, read: PartialRead) {
+    pub(crate) fn request_partial_read(&self, read: PartialRead) {
         self.fleet
             .pending_partial
             .lock()
@@ -912,13 +870,10 @@ impl ObservedStore {
     }
 
     /// `ClientDataPublication.requestEvent` of a request or session change
-    /// that names its session scopes: it reaches the patches carrying one of
-    /// them (`ClientDataPublication.PatchStep.scopeEvent`).
-    pub fn observe_scope_event(&self, scopes: &BTreeSet<SessionScope>) -> u64 {
-        self.observe_patch_step(
-            PatchStep::ScopeEvent,
-            scopes.iter().map(|scope| scope.session_id.as_str()),
-        )
+    /// that names its sessions: it reaches the patches carrying one of them
+    /// (`ClientDataPublication.PatchStep.scopeEvent`).
+    pub fn observe_scope_event(&self, sessions: &[String]) -> u64 {
+        self.observe_patch_step(PatchStep::ScopeEvent, sessions.iter().map(String::as_str))
     }
 
     /// `ClientDataPublication.requestEvent` of a change of `root`: it reaches

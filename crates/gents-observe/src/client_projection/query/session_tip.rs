@@ -360,7 +360,7 @@ mod tests {
     use gents_protocol::request_lifecycle::RequestLifecycleState;
     use gents_store::config_client::ConfigAccess;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn reopening_completed_request_reads_only_its_prompt_and_active_reads_stay_request_scoped(
     ) {
         let node = std::sync::Arc::new(
@@ -496,7 +496,7 @@ mod tests {
         node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_queued_or_folded_submission_loads_the_running_turns_open_output() {
         use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestInput, RequestQueue};
         use gents_protocol::request_lifecycle::RequestLifecycleState;

@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn the_wait_is_bounded_and_keeps_the_busy_cause() {
     let mut attempts = 0;
     let error = wait(Instant::now() + Duration::from_millis(200), || {
@@ -16,7 +16,7 @@ async fn the_wait_is_bounded_and_keeps_the_busy_cause() {
     assert!(format!("{error:#}").contains("wait exhausted after 2 retries"));
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn a_permanent_failure_is_not_retried() {
     let mut attempts = 0;
     wait(Instant::now() + PUBLICATION_WAIT, || {
@@ -28,7 +28,7 @@ async fn a_permanent_failure_is_not_retried() {
     assert_eq!(attempts, 1);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn construction_resumes_once_the_installer_releases() {
     let mut attempts = 0;
     let built = wait(Instant::now() + PUBLICATION_WAIT, || {
@@ -45,7 +45,7 @@ async fn construction_resumes_once_the_installer_releases() {
     assert_eq!(built, "the pinned tool");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_guard_waits_for_an_installer_and_never_adopts_a_replaced_home() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
@@ -53,13 +53,13 @@ async fn the_guard_waits_for_an_installer_and_never_adopts_a_replaced_home() {
     gents_pack::plugin::store::bootstrap_store(&home).unwrap();
     let pin = StoreReadPin::capture(&home);
     let writer = gents_pack::plugin::store::lock_store(&home).unwrap();
-    let waiting = tokio::spawn({
+    let waiting = nuclei::spawn({
         let pin = pin.clone();
         async move { publication_guard_until(Some(&pin), Instant::now() + PUBLICATION_WAIT).await }
     });
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
     drop(writer);
-    assert!(waiting.await.unwrap().unwrap().is_some());
+    assert!(waiting.await.unwrap().is_some());
 
     std::fs::rename(&home, root.path().join("retired")).unwrap();
     std::fs::create_dir(&home).unwrap();

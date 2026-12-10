@@ -106,7 +106,7 @@ mod tests {
     use crate::client_test_support::ServedRuntimeHome;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn context_delete_removes_the_scoped_document() -> Result<()> {
         let runtime = ServedRuntimeHome::start().await;
         let owner = runtime.node_did();
@@ -151,7 +151,7 @@ mod tests {
     /// The runtime's own Node is `alpha`; `beta` is a second Node scope the
     /// User publishes on the same store, holding same-named backend and
     /// profile documents, so every delete is checked against its own scope.
-    #[tokio::test]
+    #[nuclei::test]
     async fn agent_and_profile_deletion_obey_canonical_owned_references() -> Result<()> {
         let runtime = ServedRuntimeHome::start().await;
         let access = runtime.user_access();

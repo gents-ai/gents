@@ -223,7 +223,7 @@ pub(super) async fn resend_member_intent(
 mod cleanup_tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cleanup_removes_only_owned_verified_expired_intents() {
         let node = Arc::new(
             gents_store::test_support::node_builder()

@@ -12,7 +12,7 @@ use gents_session::request::lifecycle::RequestLifecycle;
 use gents_store::identity::NodeIdentity;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_workspace_changes() {
     let dir = tempfile::tempdir().unwrap();
     let db = gents_store::test_support::TestStore::start(
@@ -411,14 +411,14 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     )
     .await
     .unwrap();
-    let (_tx, rx) = tokio::sync::watch::channel(snapshot);
+    let (_tx, rx) = nuclei::sync::watch::channel(snapshot);
     let mut source = GoalSource::new(
         rx.clone(),
         node.clone(),
-        tokio_util::sync::CancellationToken::new(),
+        nuclei::sync::CancellationToken::new(),
     )
     .with_rescan_interval(Duration::from_millis(20));
-    tokio::time::timeout(Duration::from_secs(3), source.next_fire())
+    nuclei::time::timeout(Duration::from_secs(3), source.next_fire())
         .await
         .unwrap()
         .unwrap();
@@ -474,11 +474,11 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         let mut restarted = GoalSource::new(
             rx.clone(),
             node.clone(),
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         )
         .with_rescan_interval(Duration::from_millis(20));
         assert!(
-            tokio::time::timeout(Duration::from_millis(200), restarted.next_fire())
+            nuclei::time::timeout(Duration::from_millis(200), restarted.next_fire())
                 .await
                 .is_err()
         );

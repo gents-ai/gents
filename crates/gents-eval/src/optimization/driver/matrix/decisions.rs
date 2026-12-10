@@ -1,4 +1,4 @@
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::fixtures::{
     base_executor, budgets, fail, pass, policy, repeating_proposer, script, with_usage,
@@ -23,7 +23,7 @@ use crate::test_support::doubles::{DeadlineProposer, FeedbackCheck};
 use crate::{load_run, load_verdicts};
 use gents_documents::EvalSplit;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_candidate_that_wins_every_case_is_accepted_and_reaches_ready_to_promote() {
     let (harness, request) = accepting_harness("accept").await;
     let journal = journal(&harness, &request.job_id).await;
@@ -64,7 +64,7 @@ async fn a_candidate_that_wins_every_case_is_accepted_and_reaches_ready_to_promo
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_deadline_that_passes_after_an_accept_still_runs_the_held_out_confirmation() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -109,7 +109,7 @@ async fn a_deadline_that_passes_after_an_accept_still_runs_the_held_out_confirma
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_candidate_that_wins_only_half_the_cases_is_rejected_for_no_improvement() {
     let (harness, request) = rejecting_harness("no-improvement").await;
     let journal = journal(&harness, &request.job_id).await;
@@ -123,7 +123,7 @@ async fn a_candidate_that_wins_only_half_the_cases_is_rejected_for_no_improvemen
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn one_broken_case_rejects_the_candidate_even_though_the_mean_improves() {
     let harness = Harness::new().await;
     let mut executor = script(base_executor(), "baseline", &VALIDATION_CASES[1..], |_| {
@@ -145,7 +145,7 @@ async fn one_broken_case_rejects_the_candidate_even_though_the_mean_improves() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_candidate_that_costs_ten_times_the_tokens_is_rejected_for_cost() {
     let harness = Harness::new().await;
     let mut executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| {
@@ -174,7 +174,7 @@ async fn a_candidate_that_costs_ten_times_the_tokens_is_rejected_for_cost() {
     )));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_repeated_candidate_is_structurally_rejected_and_costs_no_validation_run() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -194,7 +194,7 @@ async fn a_repeated_candidate_is_structurally_rejected_and_costs_no_validation_r
     assert!(decisions(&journal).is_empty(), "and reaches no decision");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_round_that_cannot_be_afforded_is_budget_exhausted_and_spends_nothing() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -220,7 +220,7 @@ async fn a_round_that_cannot_be_afforded_is_budget_exhausted_and_spends_nothing(
         .any(|entry| matches!(entry, JournalEntry::RunStarted { .. })));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_inconclusive_round_is_rerun_on_a_new_seed_and_ends_inconclusive() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "candidate", &VALIDATION_CASES[..2], |_| {
@@ -291,7 +291,7 @@ async fn an_inconclusive_round_is_rerun_on_a_new_seed_and_ends_inconclusive() {
     assert_eq!(val_c.pairs, 4, "two trials in each of two runs");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn five_validation_cases_can_never_be_accepted() {
     let harness = Harness::new().await;
     let executor = script(base_executor(), "baseline", &VALIDATION_CASES[..5], |_| {
@@ -315,7 +315,7 @@ async fn five_validation_cases_can_never_be_accepted() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_checkpoint_that_regresses_on_held_out_fails_the_job() {
     let harness = Harness::new().await;
     let mut executor = script(base_executor(), "baseline", &VALIDATION_CASES, |_| fail());
@@ -346,7 +346,7 @@ async fn a_checkpoint_that_regresses_on_held_out_fails_the_job() {
     assert_held_out_only_at_finalize(&journal);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn feedback_reaches_the_proposer_only_from_the_train_run() {
     let harness = Harness::new().await;
     let registry = CheckRegistry::builtin().with(Box::new(FeedbackCheck { feedback: FEEDBACK }));
@@ -385,7 +385,7 @@ async fn feedback_reaches_the_proposer_only_from_the_train_run() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_inconclusive_round_whose_rerun_is_unaffordable_keeps_its_decision_and_ends_the_rounds()
 {
     let harness = Harness::new().await;

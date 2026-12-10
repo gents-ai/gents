@@ -14,7 +14,7 @@ use gents_store::test_support::first_content;
 
 use gents_toolcalls::test_support::stream_processor::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn persist_partial_turn_publishes_text_only_and_retains_partial_signature_bytes() {
     let SignedRun {
         db: _db,
@@ -264,7 +264,7 @@ async fn persist_partial_turn_publishes_text_only_and_retains_partial_signature_
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hook_persisted_tool_result_dedupes_matching_stream_result() {
     let SignedRun {
         db: _db,
@@ -431,7 +431,7 @@ async fn hook_persisted_tool_result_dedupes_matching_stream_result() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn streamed_wait_call_precedes_concurrent_notification_and_tool_result() {
     let SignedRun {
         db,
@@ -639,7 +639,7 @@ async fn streamed_wait_call_precedes_concurrent_notification_and_tool_result() {
 /// Three calls publish in one accepted assistant turn; each result closes
 /// independently and its later streamed observation cannot duplicate the
 /// durable delivery (Lean: `Transcript.parallel_results_complete_independently`).
-#[tokio::test]
+#[nuclei::test]
 async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
     let SignedRun {
         db: _db,
@@ -674,7 +674,7 @@ async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
             prompt: user_text_message("read several files"),
             folded: Vec::new(),
             include_time: false,
-            reply: tokio::sync::oneshot::channel().0,
+            reply: nuclei::sync::oneshot::channel().0,
         }))
         .await
         .unwrap();
@@ -778,7 +778,7 @@ async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn post_tool_resumption_keeps_each_provider_turn_separate() {
     let SignedRun {
         db: _db,
@@ -919,7 +919,7 @@ async fn post_tool_resumption_keeps_each_provider_turn_separate() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn turn_retraction_retains_old_bytes_but_publishes_only_the_retry() {
     let SignedRun {
         db: _db,
@@ -1088,7 +1088,7 @@ async fn turn_retraction_retains_old_bytes_but_publishes_only_the_retry() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn corrupt_tool_call_arguments_persist_object_shaped() {
     let SignedRun {
         db: _db,
@@ -1222,7 +1222,7 @@ async fn corrupt_tool_call_arguments_persist_object_shaped() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn pre_stream_failures_do_not_fabricate_provider_attempt_closures() {
     let SignedRun {
         db: _db,

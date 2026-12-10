@@ -134,6 +134,9 @@ class Selection(unittest.TestCase):
                 role = "linux_lint" if job == "lint" else "portable"
                 self.assertIn(f"build_jobs.{role} || vars.CARGO_BUILD_JOBS", jobs[job])
                 self.assertRegex(jobs[job], rf"uses: \./\.github/actions/rust-runner\n\s+with:\n\s+role: {role}\n")
+                self.assertIn("PROFILE: ci-native", jobs[job])
+        self.assertIn("PROFILE: ci-native", jobs["test"])
+        self.assertIn("lean-contract: deferred", jobs["contract"])
 
     def test_an_archive_builds_the_helpers_its_tests_run(self):
         self.assertEqual(gate.archive_packages(["gents-tools"]), ["gents-tools", "gents-fs-runner"])
@@ -157,8 +160,10 @@ class Selection(unittest.TestCase):
         selection = select(everything=True)
         with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native"}), \
                 mock.patch.object(gate, "system_preflight", return_value=True), \
+                mock.patch.object(gate, "rust_target_installed", return_value=True), \
                 mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
             gate.run_lint_variants(selection)
+        self.assertFalse(any(item[0][:2] == ["rustup", "target"] for item in calls))
         live = [item for item in calls if item[0][:2] == ["cargo", "clippy"]]
         self.assertEqual(len(live), 1)
         self.assertEqual(live[0][0], [
@@ -177,7 +182,7 @@ class Selection(unittest.TestCase):
             "cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
             "--profile", "ci-native",
         ])
-        self.assertEqual(bridge[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera")
+        self.assertEqual(bridge[1]["CARGO_TARGET_DIR"], "/cache/runner-a/vera-bridge")
         [wasm] = [item for item in calls if item[0][:2] == ["cargo", "build"]]
         self.assertEqual(wasm[0], [
             "cargo", "build", "-p", "gents-loop", "--target", "wasm32-wasip1", "--profile", "ci-native",
@@ -195,6 +200,25 @@ class Selection(unittest.TestCase):
             "cargo", "clippy", "-p", "gents-cli", "--tests", "--features", "gents-cli/live-e2e", "--", "-D", "warnings",
         ])
         self.assertIn("PROFILE: ci-native", workflow_jobs(CI)["lint-variants"])
+        # A desktop-bridge-only change checks only gents-desktop-bridge with vera, not gents-cli.
+        calls.clear()
+        with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native"}), \
+                mock.patch.object(gate, "system_preflight", return_value=True), \
+                mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
+            gate.run_lint_variants(select("crates/gents-desktop-bridge/src/lib.rs"))
+        vera_checks = [item[0] for item in calls if item[0][:2] == ["cargo", "check"]]
+        self.assertEqual(vera_checks, [[
+            "cargo", "check", "-p", "gents-desktop-bridge", "--no-default-features", "--features", "vera",
+            "--profile", "ci-native",
+        ]])
+        # When wasm32-wasip1 is missing locally, run_lint_variants installs it before building.
+        calls.clear()
+        with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native"}), \
+                mock.patch.object(gate, "system_preflight", return_value=True), \
+                mock.patch.object(gate, "rust_target_installed", return_value=False), \
+                mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
+            gate.run_lint_variants(select("crates/gents-loop/src/lib.rs"))
+        self.assertIn(["rustup", "target", "add", "wasm32-wasip1"], [item[0] for item in calls])
 
     def test_the_live_suites_are_linted_only_when_they_or_their_crates_changed(self):
         self.assertEqual(select("crates/gents-store/src/graphql.rs")["live_e2e_lint"], ["gents", "gents-cli"])
@@ -229,10 +253,55 @@ class Selection(unittest.TestCase):
         self.assertIn("if: matrix.suite != 'unit'", desktop_ui)
 
     def test_build_inputs_and_unknown_paths_select_everything(self):
-        for path in ("Cargo.lock", "scripts/ci/gate.py", "third_party/noq/src/lib.rs", "new-top-level/file"):
+        for path in ("Makefile", "scripts/ci/gate.py", "third_party/noq/src/lib.rs", "new-top-level/file"):
             selection = select(path)
             self.assertTrue(selection["everything"], path)
             self.assertEqual(len(selection["affected"]), len(MEMBERS))
+
+    def test_clippy_toml_selects_only_lint_and_lint_variants(self):
+        selection = select("clippy.toml")
+        self.assertFalse(selection["everything"])
+        self.assertEqual(selection["jobs"], ["lint", "lint-variants"])
+        self.assertEqual(selection["matrix"], [])
+        self.assertEqual(selection["archives"], [])
+        self.assertEqual(selection["live_e2e_lint"], ["gents", "gents-cli"])
+        self.assertFalse(selection["lint_vera"])
+        self.assertEqual(selection["contract"]["tla"], [])
+        self.assertEqual(gate.package_flags(selection), ["--workspace"])
+
+    def test_rustfmt_toml_selects_only_fmt(self):
+        selection = select("rustfmt.toml")
+        self.assertFalse(selection["everything"])
+        self.assertEqual(selection["jobs"], ["fmt"])
+        self.assertEqual(selection["matrix"], [])
+        self.assertEqual(selection["archives"], [])
+
+    def test_rust_global_paths_skip_frontend_notary_and_tla(self):
+        for path in (".cargo/config.toml", "rust-toolchain.toml"):
+            with self.subTest(path=path):
+                selection = select(path)
+                self.assertFalse(selection["everything"])
+                self.assertEqual(len(selection["affected"]), len(MEMBERS))
+                self.assertLessEqual({"fmt", "lint", "lint-variants", "contract"}, set(selection["jobs"]))
+                self.assertFalse(any(job.startswith("ts-") for job in selection["jobs"]), selection["jobs"])
+                self.assertNotIn("notary-control", selection["jobs"])
+                self.assertEqual(selection["contract"]["tla"], [])
+                self.assertFalse(selection["contract"]["ts_lean"])
+                self.assertEqual(gate.package_flags(selection), ["--workspace"])
+
+    def test_cargo_toml_and_cargo_lock_select_rust_and_ts_packages_only(self):
+        for path in ("Cargo.toml", "Cargo.lock"):
+            with self.subTest(path=path):
+                selection = select(path)
+                self.assertFalse(selection["everything"])
+                self.assertEqual(len(selection["affected"]), len(MEMBERS))
+                self.assertLessEqual({"fmt", "lint", "lint-variants", "contract", "ts-packages"},
+                                     set(selection["jobs"]))
+                self.assertFalse({"ts-unit", "ts-mobile-perf", "ts-browser", "ts-fuzz", "notary-control"}
+                                 & set(selection["jobs"]))
+                self.assertEqual(selection["desktop_ui"], [])
+                self.assertEqual(selection["contract"]["tla"], [])
+                self.assertFalse(selection["contract"]["ts_lean"])
 
     def test_core_pack_inputs_are_flagged(self):
         self.assertTrue(select("crates/gents-core-packs/engineer/pack_config.json")["core_packs"])
@@ -276,13 +345,15 @@ class Selection(unittest.TestCase):
             self.assertNotEqual(gate.classify(path, MEMBERS), {"inert"}, path)
 
     def test_version_lockstep_inputs_select_the_frontend_gate(self):
-        # The bump changes Cargo.toml and Cargo.lock too, which select everything.
+        # Cargo.toml and Cargo.lock select ts-packages (which runs
+        # test:version-lockstep) without triggering Playwright or Bombadil.
         paths = [
             "Cargo.toml", "Cargo.lock", "package-lock.json", "apps/review-demo/package.json",
             "scripts/bump-version.sh", "scripts/version-lockstep/carriers.mjs", gate.STARTER_BUNDLE,
         ]
         for path in paths:
-            self.assertTrue({"ts", "all"} & gate.classify(path, MEMBERS), path)
+            self.assertTrue({"ts", "ts-packages", "all"} & gate.classify(path, MEMBERS), path)
+            self.assertIn("ts-packages", select(path)["jobs"], path)
 
     def test_a_tauri_conf_only_change_selects_ts_packages_and_its_crate(self):
         for path in gate.VERSION_CARRIER_FILES:
@@ -386,11 +457,22 @@ class Shards(unittest.TestCase):
         self.assertEqual([(entry["partition"], entry["partitions"]) for entry in slices],
                          [(index, count) for index in range(1, count + 1)])
         self.assertEqual([entry["runs_on"] for entry in archives], [ROLES["portable"]["labels"]] * len(archives))
+        seen = []
         for entry in slices:
-            self.assertEqual(entry["packages"].split(), self.PORTABLE)
+            pkgs = entry["packages"].split()
+            self.assertTrue(any(pkg not in gate.NO_TESTS for pkg in pkgs), entry)
             self.assertEqual(entry["vera"], "")
-            self.assertEqual(gate.partition_arguments(entry),
-                             ["--partition", f"hash:{entry['partition']}/{count}"])
+            self.assertEqual(entry["go"], bool(gate.AFTERBURNER & set(pkgs)))
+            seen.extend(pkgs)
+        # Disjoint partitions cover 100% of portable crates with zero overlap or omission.
+        self.assertEqual(len(seen), len(set(seen)))
+        self.assertEqual(set(seen), set(self.PORTABLE))
+        # Helper packages stay co-located with their owner when both are selected.
+        for owner, helpers in gate.TEST_HELPER_PACKAGES.items():
+            owner_slice = next(entry for entry in slices if owner in entry["packages"].split())
+            for helper in helpers:
+                self.assertIn(helper, owner_slice["packages"].split())
+        self.assertEqual(sum(1 for entry in slices if entry["go"]), 1)
         self.assertEqual(len(vera_entries), 1)
         self.assertEqual(vera_entries[0]["packages"], "")
         self.assertEqual(vera_entries[0]["vera"], "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli")
@@ -402,34 +484,64 @@ class Shards(unittest.TestCase):
 
     def test_a_partitioned_build_runs_and_lists_only_its_partition(self):
         selection = sharded(1, everything=True)
+        part2 = next(entry for entry in selection["archives"] if entry.get("partition") == 2)
+        part2_pkgs = part2["packages"].split()
         captured = []
+
+        def fake_nextest(arguments, stdout_file=None, **options):
+            captured.append(arguments)
+            if stdout_file is not None:
+                suites = {
+                    pkg: {"package-name": pkg, "binary-path": f"/tmp/{pkg}",
+                          "testcases": {} if pkg in gate.NO_TESTS else {"t1": {"ignored": False}}}
+                    for pkg in part2_pkgs
+                }
+                Path(stdout_file).write_text(json.dumps({"rust-suites": suites}))
+            return True
+
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory, "RUST_TEST_THREADS": "8"}), \
-                mock.patch.object(gate, "nextest", lambda arguments, **options: captured.append(arguments) or True), \
+                mock.patch.object(gate, "nextest", fake_nextest), \
                 mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
-                mock.patch.object(gate, "listed_tests", lambda archive, source: (
-                    {package: (0 if package in gate.NO_TESTS else 1, 0) for package in self.PORTABLE}, [])):
+                mock.patch.object(gate, "listed_tests", side_effect=AssertionError("must not invoke nextest list twice")):
             os.environ.pop("GITHUB_ACTIONS", None)  # build in this checkout, not a worktree
             gate.run(selection, "build:portable:2")
         build, run = captured
+        selected = gate.build_arguments(part2_pkgs)
+        self.assertEqual(build[:len(selected) + 1], ["list", *selected])
         self.assertNotIn("--partition", build)
-        self.assertEqual(run[run.index("--partition") + 1], f"hash:2/{ROLES['portable']['partitions']}")
+        self.assertNotIn("--partition", run)
         self.assertEqual(run[run.index("--test-threads") + 1], "8")
+        # Running without a partition index (`make gate-run JOB=build:portable`) unions all partitions.
+        union_captured = []
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
+                mock.patch.object(gate, "build_and_run", lambda entry, name, lean: union_captured.append(entry)), \
+                mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)):
+            gate.run_build(selection, "portable")
+        self.assertEqual(set(union_captured[0]["packages"].split()), set(self.PORTABLE))
+        self.assertTrue(union_captured[0]["go"])
+        self.assertEqual(union_captured[0]["vera"], "gents-store gents-p2p gents-tools gents-toolcalls gents gents-cli")
         with self.assertRaises(SystemExit):
             gate.run_build(selection, "portable", ROLES["portable"]["partitions"] + 1)
 
     def test_the_build_jobs_slice_runs_from_its_build_without_an_archive(self):
         selection = sharded(1, everything=True)
-        captured, listed, prebuilt = [], [], []
+        part2 = next(entry for entry in selection["archives"] if entry.get("partition") == 2)
+        part2_pkgs = part2["packages"].split()
+        captured, prebuilt = [], []
 
-        def run(arguments, **options):
+        def run(arguments, stdout_file=None, **options):
             captured.append((arguments, options))
             prebuilt.append(os.environ.get("GENTS_TEST_BINARIES_PREBUILT"))
+            if stdout_file is not None:
+                suites = {
+                    pkg: {"package-name": pkg, "binary-path": f"/tmp/{pkg}",
+                          "testcases": {} if pkg in gate.NO_TESTS else {"t1": {"ignored": False}}}
+                    for pkg in part2_pkgs
+                }
+                Path(stdout_file).write_text(json.dumps({"rust-suites": suites}))
             return True
-
-        def listing(arguments, source):
-            listed.append((arguments, source))
-            return {package: (0 if package in gate.NO_TESTS else 1, 0) for package in self.PORTABLE}, []
 
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory, "GITHUB_ACTIONS": "true",
@@ -438,7 +550,7 @@ class Shards(unittest.TestCase):
                 mock.patch.object(gate, "sh", lambda *_: self.fail("the in-job build adds no worktree")), \
                 mock.patch.object(gate, "system_preflight", lambda: True), \
                 mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
-                mock.patch.object(gate, "listed_tests", listing), \
+                mock.patch.object(gate, "listed_tests", side_effect=AssertionError("duplicate nextest list")), \
                 mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
             os.environ.pop("GENTS_TEST_BINARIES_PREBUILT", None)
             try:
@@ -447,13 +559,11 @@ class Shards(unittest.TestCase):
                 os.environ.pop("GENTS_TEST_BINARIES_PREBUILT", None)
             self.assertEqual(list(Path(directory).iterdir()), [])
         (build, build_options), (test, test_options) = captured
-        selected = gate.build_arguments(self.PORTABLE)
-        self.assertIn("gents-fs-runner", selected)
+        selected = gate.build_arguments(part2_pkgs)
         self.assertEqual(selected[selected.index("--cargo-profile") + 1], gate.ARCHIVE_PROFILE)
-        self.assertEqual(build[:len(selected) + 1], ["list", *selected])
+        self.assertEqual(build, ["list", *selected, "--timings", "--message-format", "json", "--run-ignored", "all"])
         self.assertEqual(test[:len(selected) + 1], ["run", *selected])
         self.assertEqual(test[len(selected) + 1:len(selected) + 3], ["--profile", "ci"])
-        self.assertEqual(listed, [(selected, gate.ROOT)])
         self.assertNotIn("cwd", build_options)
         self.assertNotIn("cwd", test_options)
         self.assertEqual(prebuilt, [None, "1"])
@@ -462,15 +572,27 @@ class Shards(unittest.TestCase):
 
     def test_a_package_breaking_no_tests_stops_the_build_jobs_run(self):
         selection = sharded(1, everything=True)
+        no_test_entry = next(entry for entry in selection["archives"]
+                             if set(entry["packages"].split()) & set(gate.NO_TESTS))
+        no_test_pkgs = no_test_entry["packages"].split()
         captured = []
-        tests = {package: (1, 0) for package in self.PORTABLE}
-        with mock.patch.object(gate, "nextest", lambda arguments, **_: captured.append(arguments[0]) or True), \
+
+        def fake_nextest(arguments, stdout_file=None, **_):
+            captured.append(arguments[0])
+            if stdout_file is not None:
+                suites = {
+                    pkg: {"package-name": pkg, "binary-path": f"/tmp/{pkg}", "testcases": {"t1": {"ignored": False}}}
+                    for pkg in no_test_pkgs
+                }
+                Path(stdout_file).write_text(json.dumps({"rust-suites": suites}))
+            return True
+
+        with mock.patch.object(gate, "nextest", fake_nextest), \
                 mock.patch.object(gate, "system_preflight", lambda: True), \
                 mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
-                mock.patch.object(gate, "listed_tests", lambda *_: (tests, [])), \
                 mock.patch.object(gate, "results", []) as results, contextlib.redirect_stdout(io.StringIO()):
             os.environ.pop("GITHUB_ACTIONS", None)
-            gate.run(selection, "build:portable:2")
+            gate.run(selection, f"build:portable:{no_test_entry['partition']}")
             [check] = [result for result in results if result[0] == "check portable build"]
         self.assertEqual(captured, ["list"])
         self.assertIn("listed in NO_TESTS", check[1])
@@ -870,14 +992,17 @@ class RepositoryVariables(unittest.TestCase):
     def test_a_push_to_main_builds_once_and_runs_the_slice_there(self):
         outputs = self.planned(GATE_EVENT="push", GATE_EVERYTHING="true", GATE_TIER="full")
         self.assert_single_build(outputs)
-        self.assertEqual(outputs["archives"]["include"][0]["packages"].split(), Shards.PORTABLE)
+        all_pkgs = [pkg for entry in outputs["archives"]["include"] for pkg in entry["packages"].split()]
+        self.assertEqual(len(all_pkgs), len(set(all_pkgs)))
+        self.assertEqual(set(all_pkgs), set(Shards.PORTABLE))
         self.assertIn(f"test:{gate.NATIVE}", outputs["jobs"])
         self.assertIn(f"test:{gate.MACOS_ONLY}", outputs["jobs"])
 
     def test_a_pull_request_builds_once_and_runs_the_slice_there(self):
         outputs = self.planned(["crates/gents-store/src/graphql.rs"], GATE_EVENT="pull_request", GATE_TIER="full")
         self.assert_single_build(outputs)
-        self.assertIn("gents-store", outputs["archives"]["include"][0]["packages"].split())
+        holders = [entry for entry in outputs["archives"]["include"] if "gents-store" in entry["packages"].split()]
+        self.assertEqual(len(holders), 1)
 
     def test_more_slices_build_once_and_shard(self):
         outputs = self.planned(GATE_EVENT="push", GATE_EVERYTHING="true", GATE_PORTABLE_SHARDS="3")
@@ -1438,7 +1563,8 @@ class TlaSelection(unittest.TestCase):
                          ["PackUxWatch"])
         everything = sorted(gate.tla_check.specs())
         self.assertEqual(select("crates/gents/proofs/tla/scripts/tla_check.py")["contract"]["tla"], everything)
-        self.assertEqual(select("Cargo.lock")["contract"]["tla"], everything)
+        self.assertEqual(select("Makefile")["contract"]["tla"], everything)
+        self.assertEqual(select("Cargo.lock")["contract"]["tla"], [])
 
     def test_selection_follows_the_header_not_the_file_name(self):
         nodes = {"A": {"path": Path("A.tla"), "lean": ["X.decide"], "crates": ["gents-p2p"], "configs": [],
@@ -1668,6 +1794,23 @@ class ContractBuilds(unittest.TestCase):
             # Mutating any Lean file invalidates the cache immediately.
             (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 2\n")
             self.assertFalse(gate.contract_cache_fresh(proofs))
+
+    def test_mathlib_cache_hash_and_rust_runner_fast_path(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            proofs = Path(scratch)
+            (proofs / "lean-toolchain").write_text("leanprover/lean4:v4.18.0\n")
+            (proofs / "lake-manifest.json").write_text('{"version":"1.1.0"}\n')
+            first = gate.mathlib_cache_hash(proofs)
+            self.assertEqual(first, gate.mathlib_cache_hash(proofs))
+            (proofs / "lake-manifest.json").write_text('{"version":"1.2.0"}\n')
+            self.assertNotEqual(first, gate.mathlib_cache_hash(proofs))
+            (proofs / "lake-manifest.json").write_text('{"version":"1.1.0"}\n')
+            (proofs / "lean-toolchain").write_text("leanprover/lean4:v4.19.0\n")
+            self.assertNotEqual(first, gate.mathlib_cache_hash(proofs))
+        action = (gate.ROOT / ".github/actions/rust-runner/action.yml").read_text()
+        self.assertIn("gate.py mathlib-cache-hash", action)
+        self.assertIn(".lake/.gents-mathlib-cache.stamp", action)
+        self.assertIn("gate.py contract-fresh", action)
 
 
 class TlaStructure(unittest.TestCase):
@@ -1956,10 +2099,34 @@ class ReuseKeys(unittest.TestCase):
 
     def test_build_inputs_and_the_gates_own_files_change_every_key(self):
         units = set(keys_of(self.SELECTION))
-        for path in ("Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml", "scripts/ci/gate.py",
-                     "scripts/ci/reuse.py", ".github/actions/gate-record/action.yml", "clippy.toml"):
+        for path in ("Makefile", ".github/workflows/ci.yml", "scripts/ci/gate.py",
+                     "scripts/ci/reuse.py", ".github/actions/gate-record/action.yml"):
             with self.subTest(path=path):
                 self.assertEqual(self.changed_units(path), units)
+
+    def test_clippy_toml_and_rustfmt_toml_change_only_their_own_keys(self):
+        self.assertEqual(self.changed_units("clippy.toml"), {"lint", "lint-variants"})
+        before = keys_of(self.SELECTION)
+        after = keys_of(self.SELECTION, [*TREE, ("rustfmt.toml", "100644", "1" * 40)])
+        self.assertEqual({unit for unit in before if before[unit] != after[unit]}, {"fmt"})
+
+    def test_rust_global_paths_keep_browser_bombadil_and_notary_keys_intact(self):
+        full = select("crates/gents-store/src/lib.rs", "apps/gents-desktop/package.json",
+                      ".github/scripts/notarize-staged-artifact.sh")
+        before = keys_of(full)
+        ui_and_notary = (self.TS - {"ts-packages"}) | {"notary-control"}
+        for path in ("rust-toolchain.toml", ".cargo/config.toml"):
+            with self.subTest(path=path):
+                after = keys_of(full, changed_blob(TREE, path))
+                changed = {unit for unit in before if before[unit] != after[unit]}
+                self.assertLessEqual(self.RUST | {"fmt", "contract"}, changed)
+                self.assertFalse(changed & (self.TS | {"notary-control"}), changed)
+        for path in ("Cargo.toml", "Cargo.lock"):
+            with self.subTest(path=path):
+                after = keys_of(full, changed_blob(TREE, path))
+                changed = {unit for unit in before if before[unit] != after[unit]}
+                self.assertLessEqual(self.RUST | {"fmt", "contract", "ts-packages"}, changed)
+                self.assertFalse(changed & ui_and_notary, changed)
 
     def test_a_new_file_in_a_closure_changes_the_key(self):
         before = keys_of(self.SELECTION)

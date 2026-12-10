@@ -110,7 +110,7 @@ mod tests {
     }
 
     /// `main` exits non-zero on the error `run` returns, after the report is written.
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_report_is_written_as_json_and_problems_end_in_an_error() {
         let passing = suites("Which pier takes return labels?");
         let dir = passing.path().to_str().unwrap();

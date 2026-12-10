@@ -5,13 +5,13 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
     published_session_message, settle_with, update_request, PublishedAdmissionOptions,
 };
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+#[nuclei::test(threads = 6)]
 async fn generated_session_message_recovery_cases_use_accepted_call() {
     use futures::StreamExt;
     let cases = gents_lean_vocab::families::recovery_sweeps_session_message::cases();
     futures::stream::iter(cases)
         .map(|case| {
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let input = &case.input;
                 let name = input.name.as_str();
                 let cause = input.recovery_cause.as_str();
@@ -312,7 +312,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
             })
         })
         .buffer_unordered(6)
-        .for_each(|result| async { result.unwrap() })
+        .for_each(|()| async {})
         .await;
 }
 

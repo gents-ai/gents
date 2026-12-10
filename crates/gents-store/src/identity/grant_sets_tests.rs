@@ -35,7 +35,7 @@ fn recipient_grants_match_lean_owner() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_delegation_follows_modeled_holders() {
     let (directory, runtime, node) = nac_node().await;
     let admin = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did()).unwrap());
@@ -82,7 +82,7 @@ async fn native_delegation_follows_modeled_holders() {
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refused_grant_rolls_back_the_grants_it_issued() {
     let (directory, runtime, node) = nac_node().await;
     let admin = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did()).unwrap());

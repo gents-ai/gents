@@ -55,7 +55,7 @@ fn placement_messages(
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_start_of_request_compaction_reads_one_first_message_per_request() {
     let node = std::sync::Arc::new(
         gents_store::test_support::node_builder()

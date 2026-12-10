@@ -848,7 +848,7 @@ fn refreshing_a_foreign_definition_is_refused() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_dead_pid_is_gone() {
     let mut child = std::process::Command::new("true").spawn().expect("spawn");
     let pid = child.id();

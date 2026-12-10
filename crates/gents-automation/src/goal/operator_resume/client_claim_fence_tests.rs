@@ -30,7 +30,7 @@ async fn update_goal_root(access: &ConfigAccess, doc_id: &str, root: Option<&str
     assert_eq!(response["data"]["update_Goal"][0]["_docID"], doc_id);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn user_goal_continuation_claim_fences_current_physical_binding() {
     let before = paused_goal_state();
     let shared = FixtureNode::start_with_shared_agent().await;

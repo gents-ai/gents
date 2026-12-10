@@ -127,7 +127,7 @@ fn offered(body: &Value) -> Vec<String> {
 /// the same request: the turn after the config call is sent the new toolset
 /// and its `create_goal` call runs. The receipt names what the next turn
 /// gained, and the target whose agent does not run as waiting, not in effect.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn an_agent_calls_a_tool_it_granted_itself_in_the_same_request() {
     let db = trial_store("own-tools-rebinding").await;
     let request_id = "own-tools-request";

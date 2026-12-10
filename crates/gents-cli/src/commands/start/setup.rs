@@ -432,7 +432,7 @@ mod tests {
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     async fn init_argv_seeds_the_engineer_with_the_desktop_authority() {
         let root = Path::new("/srv/agents");
         let temp = tempfile::tempdir().unwrap();

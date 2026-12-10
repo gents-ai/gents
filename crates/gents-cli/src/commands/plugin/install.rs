@@ -162,7 +162,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_published_plugin_installs_from_its_pack_and_runs_by_name() {
         let (bytes, digest) = echo_pack();
         let archive = gents_pack::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(store::list_records(home.path()).unwrap().len(), 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn install_and_remove_record_the_plugin_store_change_in_the_node() {
         use clap::Parser;
         let (bytes, digest) = echo_pack();
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(records().await, serde_json::json!([]));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_install_writes_an_operator_home_record() {
         let (bytes, digest) = echo_pack();
         let archive = gents_pack::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
@@ -272,7 +272,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_digest_mismatch_is_refused_and_nothing_is_installed() {
         let (bytes, _) = echo_pack();
         let archive = gents_pack::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
@@ -288,7 +288,7 @@ mod tests {
         assert!(store::list_records(home.path()).unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_pack_from_another_namespace_is_refused() {
         let (bytes, digest) = echo_pack();
         let version = gents_pack::pack::archive::PackArchive::from_bytes(&bytes)
@@ -328,7 +328,7 @@ mod tests {
 mod instruction_tests {
     use crate::commands::plugin::store;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_plugins_tool_markdown_is_what_the_model_sees() {
         let afb = crate::commands::plugin::testing::build_plugin_afb(
             "echo",

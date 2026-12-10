@@ -72,7 +72,7 @@ async fn apply_config_root_through_served_home(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -265,7 +265,7 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_apply_root_reports_post_apply_default_readiness() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -357,7 +357,7 @@ async fn server_apply_root_reports_post_apply_default_readiness() -> Result<()> 
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_apply_root_accepts_metadata_only_change_without_generation_advance() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -418,7 +418,7 @@ async fn server_apply_root_accepts_metadata_only_change_without_generation_advan
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn server_apply_root_waits_for_task_only_runtime_generation() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -500,7 +500,7 @@ async fn server_apply_root_waits_for_task_only_runtime_generation() -> Result<()
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_supports_provider_auth_backend_fields() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -572,7 +572,7 @@ async fn init_supports_provider_auth_backend_fields() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_openrouter_preset_applies_hosted_defaults() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -654,7 +654,7 @@ fn init_hosted_preset_error_fails_before_creating_the_identity_and_store_key() -
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_defaults_to_local_llama_server_and_surfaces_identity() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -704,7 +704,7 @@ async fn init_defaults_to_local_llama_server_and_surfaces_identity() -> Result<(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_identity_only_writes_stable_real_did_without_runtime_config() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -742,7 +742,7 @@ async fn init_identity_only_writes_stable_real_did_without_runtime_config() -> R
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_rejects_setting_both_api_key_and_api_key_env_var() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -774,7 +774,7 @@ async fn init_rejects_setting_both_api_key_and_api_key_env_var() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_dangerously_overwrite_replaces_existing_home() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -829,7 +829,7 @@ async fn init_dangerously_overwrite_replaces_existing_home() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_accepts_explicit_backend_and_model_together() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1023,7 +1023,7 @@ async fn pin_default_tools_root(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn serve_startup_logs_the_tool_root_that_escapes_the_ceiling() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1087,7 +1087,7 @@ async fn serve_startup_logs_the_tool_root_that_escapes_the_ceiling() -> Result<(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn serve_service_mode_writes_the_startup_diagnostic_to_stderr() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1152,7 +1152,7 @@ async fn serve_service_mode_writes_the_startup_diagnostic_to_stderr() -> Result<
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn serve_admits_a_narrower_tool_root_after_the_live_root_moved() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1205,7 +1205,7 @@ async fn serve_admits_a_narrower_tool_root_after_the_live_root_moved() -> Result
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn serve_clamps_the_default_tools_root_to_a_narrowed_operator_root() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1258,7 +1258,7 @@ async fn serve_clamps_the_default_tools_root_to_a_narrowed_operator_root() -> Re
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_pins_the_tool_root_under_an_explicit_workspace_root_policy() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1360,7 +1360,7 @@ async fn init_pins_the_tool_root_under_an_explicit_workspace_root_policy() -> Re
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1448,7 +1448,7 @@ async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readiness_wait_survives_preflight_listener_closing_before_server_start() -> Result<()> {
     let port = allocate_port()?;
     let endpoint = graphql_url(port);
@@ -1458,7 +1458,7 @@ async fn readiness_wait_survives_preflight_listener_closing_before_server_start(
         did,
         Duration::from_secs(5),
     ));
-    assert!(tokio::time::timeout(Duration::from_millis(50), &mut ready)
+    assert!(nuclei::time::timeout(Duration::from_millis(50), &mut ready)
         .await
         .is_err());
     let snapshot = serde_json::json!({
@@ -1471,18 +1471,18 @@ async fn readiness_wait_survives_preflight_listener_closing_before_server_start(
         "node_did": did, "snapshot_json": snapshot.to_string(),
         "updated_at": chrono::Utc::now().to_rfc3339()
     }]}});
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = nuclei::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let app = axum::Router::new().route(
         "/api/v0/graphql",
         axum::routing::post(move || async move { axum::Json(response) }),
     );
-    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let server = gents_store::test_support::spawn_test_router_on(listener, app);
     let result = ready.await;
     server.abort();
     result
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn init_reuses_recorded_store_custody_and_refuses_an_unrecorded_key() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -1598,7 +1598,7 @@ async fn exit_status_within(
     ))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_server_on_a_missing_home_exits_68_and_creates_nothing() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let missing = temp.path().join(".gents");
@@ -1611,7 +1611,7 @@ async fn a_server_on_a_missing_home_exits_68_and_creates_nothing() -> Result<()>
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_deleted_home_stops_its_server_without_writing_into_the_new_one() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join(".gents");
@@ -1631,21 +1631,21 @@ async fn a_deleted_home_stops_its_server_without_writing_into_the_new_one() -> R
     )?;
     // The ready report follows the server's last startup write into the home.
     let (mut serve, _) = spawn_server_with_ready_json(temp.path(), allocate_port()?, &[], &[])?;
-    let (tx, mut changes) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut changes) = nuclei::sync::mpsc::unbounded_channel();
     let mut watcher = notify::recommended_watcher(move |event| {
         let _ = tx.send(event);
     })?;
     notify::Watcher::watch(&mut watcher, temp.path(), notify::RecursiveMode::Recursive)?;
     // The server writes into the home until it notices, so a removal can
     // race a new file; repeat it as a user repeats `rm -rf`.
-    let removal_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let removal_deadline = nuclei::time::Instant::now() + Duration::from_secs(5);
     while let Err(error) = fs::remove_dir_all(&home) {
         if error.kind() != std::io::ErrorKind::DirectoryNotEmpty
-            || tokio::time::Instant::now() >= removal_deadline
+            || nuclei::time::Instant::now() >= removal_deadline
         {
             return Err(error.into());
         }
-        if tokio::time::timeout_at(removal_deadline, changes.recv())
+        if nuclei::time::timeout_at(removal_deadline, changes.recv())
             .await
             .is_err()
         {

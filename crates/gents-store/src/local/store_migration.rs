@@ -8,8 +8,8 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
+use nuclei::io::AsyncWriteExt;
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
 
 use super::backend_protection::MARKER_PREFIX;
 use super::document_acp::DocumentAcp;
@@ -87,8 +87,8 @@ pub enum StoreMigrationError {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Persist(#[from] tempfile::PersistError),
-    #[error(transparent)]
-    Join(#[from] tokio::task::JoinError),
+    #[error("{0}")]
+    Join(String),
 }
 
 type Result<T, E = StoreMigrationError> = std::result::Result<T, E>;
@@ -444,7 +444,7 @@ pub async fn write_manifest_async(
     let path = manifest_path(data);
     let staging = data.join(format!("{STORE_MANIFEST_FILE}.tmp"));
     let bytes = serde_json::to_vec_pretty(manifest)?;
-    let mut file = tokio::fs::OpenOptions::new()
+    let mut file = nuclei::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
@@ -475,15 +475,18 @@ pub async fn write_manifest_async(
             })?;
     }
     drop(file);
-    tokio::fs::rename(&staging, &path).await.map_err(|source| {
-        StoreMigrationError::WriteManifest {
+    nuclei::fs::rename(&staging, &path)
+        .await
+        .map_err(|source| StoreMigrationError::WriteManifest {
             path: path.clone(),
             source,
-        }
-    })?;
+        })?;
     if durability == storage::backends::DurabilityMode::Immediate {
         let dir = data.to_path_buf();
-        tokio::task::spawn_blocking(move || sync_directory(&dir)).await??;
+        nuclei::task::spawn_blocking(move || sync_directory(&dir))
+            .join()
+            .await
+            .map_err(|error| StoreMigrationError::Join(error.to_string()))??;
     }
     Ok(())
 }

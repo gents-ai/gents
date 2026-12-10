@@ -1,10 +1,10 @@
 use crate::support::*;
 
 use gents_store::test_support::snapshot_reader::SnapshotReader;
+use nuclei::time::Instant;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tokio::time::Instant;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -24,7 +24,7 @@ const PONG_SCRIPT: &str = r#"module.exports = (input) => {
   return { result: { reply: text.text } };
 };"#;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET; requires javy and GENTS_DYNAMIC_WORKFLOWS_PACK"]
 async fn a_dynamic_run_is_promoted_and_the_promoted_tool_runs_installed() -> Result<()> {
     let root = std::env::var_os("GENTS_WORKFLOW_PROMOTE_ARTIFACT_DIR")
@@ -142,16 +142,16 @@ async fn promote_a_dynamic_run(artifacts: &mut FailureArtifacts) -> Result<()> {
     );
 
     let server = artifacts.take_server().context("runtime was not started")?;
-    let output = tokio::time::timeout(
+    let output = nuclei::time::timeout(
         Duration::from_secs(30),
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let output = server.captured_output();
             drop(server);
             output
         }),
     )
     .await
-    .context("runtime did not stop before promotion")???;
+    .context("runtime did not stop before promotion")??;
     fs::write(evidence.join("dynamic-runtime.stdout"), output.0)?;
     fs::write(evidence.join("dynamic-runtime.stderr"), output.1)?;
     let promote = run_cli_json(
@@ -212,11 +212,11 @@ async fn start_runtime(
     let port = allocate_port()?;
     let graphql = graphql_url(port);
     let home = home.to_owned();
-    let (serve, readiness) = tokio::task::spawn_blocking(move || {
+    let (serve, readiness) = nuclei::task::spawn_blocking(move || {
         let home_arg = home.to_str().context("home path is not UTF-8")?;
         spawn_server_with_ready_json(&home, port, &["--home", home_arg], &[("RUST_LOG", "warn")])
     })
-    .await??;
+    .await?;
     artifacts.attach_server(serve);
     anyhow::ensure!(
         readiness["status"] == "serving",
@@ -442,7 +442,7 @@ async fn completion_result(graphql: &str, session_id: &str, tool_call_id: &str) 
         if Instant::now() >= deadline {
             anyhow::bail!("session {session_id} never received the completion of {tool_call_id}");
         }
-        let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
     }
 }
 

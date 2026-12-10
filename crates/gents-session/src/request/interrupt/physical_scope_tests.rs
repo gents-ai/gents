@@ -39,7 +39,7 @@ async fn interrupted_at(node: &Arc<EmbeddedNode>, doc: &str) -> Option<String> {
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn physical_interrupt_preserves_exact_scope_and_never_reaches_caused_requests() {
     let node_db = gents_store::test_support::TestStore::start(
         "physical-interrupt-preserves-exact-scope",
@@ -90,7 +90,7 @@ async fn physical_interrupt_preserves_exact_scope_and_never_reaches_caused_reque
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn colliding_logical_interrupt_fetch_binds_owner_physical() {
     let node_db = gents_store::test_support::TestStore::start(
         "colliding-logical-interrupt-fetch-reject",
@@ -142,7 +142,7 @@ async fn colliding_logical_interrupt_fetch_binds_owner_physical() {
 /// A session's marker is created with it, so a second marker naming the
 /// session is refused by the unique `session_doc_id`
 /// (`Identity.SessionInterrupt.marker_squatting_needs_the_creators_key`).
-#[tokio::test]
+#[nuclei::test]
 async fn a_second_marker_for_an_existing_session_is_refused() {
     let node_db = gents_store::test_support::TestStore::start(
         "a-second-marker-for-an-existing-session",

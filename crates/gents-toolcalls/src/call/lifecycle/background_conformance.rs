@@ -33,7 +33,7 @@ async fn teardown(admission: PublishedAdmission) {
 }
 
 /// The row kind's own decision core must agree with a foreground flip.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_background_lifecycle_cases_use_canonical_admission_owner() {
     for case in gents_lean_vocab::families::contracts_r6_native_lifecycle::cases() {
         let input = &case.input;
@@ -121,7 +121,7 @@ async fn generated_background_lifecycle_cases_use_canonical_admission_owner() {
 /// `is_background_tool_row` and `ToolCallLifecycle::foreground`, which call
 /// them: a plugin-job row is outside the orphan sweep's scope and is never
 /// foregrounded. Each row supplies its own kind and await mode.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_plugin_job_restart_and_foreground_rows_match_owners() {
     for case in gents_lean_vocab::families::contracts_restart_plugin_job::cases::<String, String>()
     {

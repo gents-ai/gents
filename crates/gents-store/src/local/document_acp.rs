@@ -82,7 +82,7 @@ pub use reach::{home_reach, state_reach, HomeReach, Reach, StatedReach};
 #[cfg(feature = "vera")]
 pub(crate) use reach::{keep_bound, keep_moved_active};
 #[cfg(feature = "vera")]
-pub(crate) use role::{settle_refused, settle_started};
+pub(crate) use role::{settle_learned_holder, settle_refused, settle_started};
 #[cfg(feature = "vera")]
 pub use switch::{follow, take_over};
 #[cfg(feature = "vera")]

@@ -48,20 +48,26 @@ fn main() -> Result<()> {
     }
     let args = Args::parse();
     if let Some(home) = &args.unlock_and_prepare_runtime {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .thread_stack_size(16 * 1024 * 1024)
-            .build()?;
-        return runtime.block_on(gents_server::prepare_runtime_after_unlock(
+        let runtime = edge::EdgeRuntime::start(gents_store::edge_runtime::gents_edge_config(
+            "gents-client-host",
+            gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+        ))?;
+        let edge = runtime.edge().clone();
+        gents_protocol::graphql::install_process_edge(edge.clone());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "client-host entry point owns the process EdgeRuntime"
+        )]
+        let result = edge.block_on(gents_server::prepare_runtime_after_unlock(
             home,
-            runtime.handle().clone(),
-        ));
+            edge.clone(),
+        ))?;
+        let _ = runtime.shutdown();
+        return result;
     }
     if let Some(home) = &args.unlock_runtime_keys {
-        return tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(gents_host::prepare_runtime::unlock_runtime_keys(home));
+        let runtime = nuclei::runtime::Builder::new().worker_threads(0).build()?;
+        return runtime.block_on(gents_host::prepare_runtime::unlock_runtime_keys(home));
     }
     if let Some(directory) = args.editor_checkpoints {
         return editor_checkpoints::serve(
@@ -71,21 +77,29 @@ fn main() -> Result<()> {
         );
     }
     let attachment_process = !args.serve && !args.describe;
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_stack_size(16 * 1024 * 1024)
-        .build()?;
-    let result = runtime.block_on(client_main(args));
+    let runtime = edge::EdgeRuntime::start(gents_store::edge_runtime::gents_edge_config(
+        "gents-client-host",
+        gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+    ))?;
+    let edge = runtime.edge().clone();
+    gents_protocol::graphql::install_process_edge(edge.clone());
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "client-host entry point owns the process EdgeRuntime"
+    )]
+    let result = edge.block_on(client_main(args, edge.clone()))?;
     if attachment_process {
-        // Tokio's stdin read cannot be cancelled while editor stdin is open.
-        // The server owns request execution and database cleanup; this
-        // attachment must exit without joining its remaining input read.
-        runtime.shutdown_background();
+        // Stdin reads cannot be cancelled while editor stdin is open. The
+        // server owns request execution and database cleanup; this attachment
+        // exits without joining its remaining input read.
+        std::mem::forget(runtime);
+    } else {
+        let _ = runtime.shutdown();
     }
     result
 }
 
-async fn client_main(args: Args) -> Result<()> {
+async fn client_main(args: Args, edge: edge::Edge) -> Result<()> {
     if args.describe {
         use gents_desktop_bridge::host::protocol;
         let mut output = std::io::stdout().lock();
@@ -134,7 +148,7 @@ async fn client_main(args: Args) -> Result<()> {
     };
     #[cfg(any(unix, windows))]
     return if args.serve {
-        native::serve(paths, args.editor_store, args.allow_keychain_prompts).await
+        native::serve(paths, args.editor_store, args.allow_keychain_prompts, edge).await
     } else {
         native::attach(paths, args.editor_store, args.allow_keychain_prompts).await
     };

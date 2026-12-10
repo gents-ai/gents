@@ -7,9 +7,9 @@ const CEILING: Duration = Duration::from_secs(10);
 /// whose answer never satisfies the wait (the rows its reader cannot see):
 /// the writes wake the wait, and it still fails at the ceiling with the
 /// answer it last saw.
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn a_wait_whose_answer_never_changes_fails_at_the_ceiling_despite_writes() {
-    let mut writes = tokio::time::interval(Duration::from_secs(1));
+    let mut writes = nuclei::time::interval(Duration::from_secs(1));
     let mut reads = 0u32;
     let outcome = observe_until(
         CEILING,
@@ -31,9 +31,9 @@ async fn a_wait_whose_answer_never_changes_fails_at_the_ceiling_despite_writes()
 
 /// A wait whose answer keeps changing makes progress, so it outlives the
 /// ceiling and resolves once the answer satisfies it.
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn a_wait_whose_answer_changes_outlives_the_ceiling() {
-    let mut writes = tokio::time::interval(Duration::from_secs(1));
+    let mut writes = nuclei::time::interval(Duration::from_secs(1));
     let mut step = 0u64;
     let finish = 3 * CEILING.as_secs();
     let outcome = observe_until(
@@ -54,7 +54,7 @@ async fn a_wait_whose_answer_changes_outlives_the_ceiling() {
     assert_eq!(outcome, Ok(finish + 1));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn template_cloned_test_stores_stay_isolated_and_survive_crash_reopen() {
     use crate::config_client::ConfigAccess;
     use crate::node_extension::Extensions;

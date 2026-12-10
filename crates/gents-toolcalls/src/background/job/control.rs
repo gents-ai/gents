@@ -865,7 +865,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn rolling_back_a_kill_preserves_the_running_row_and_child_interrupts() {
         let admission = job_row("control-kill-rollback").await;
         let node_did = admission.tool.node_did().to_owned();
@@ -894,7 +894,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn kill_for_each_cause_interrupts_live_local_children_and_ends_the_row_now() {
         let cases = [
             (KillCause::Stop, "cancelled", "status", "cancelled"),
@@ -931,7 +931,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn kill_reads_children_that_committed_after_the_recovery_snapshot() {
         for (index, case) in gents_lean_vocab::families::plugin_job_commit_kills::cases()
             .into_iter()
@@ -988,7 +988,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn kill_leaves_terminal_children_untouched() {
         let mut admission = job_row("control-kill-terminal-children").await;
         let node_did = admission.tool.node_did().to_owned();
@@ -1008,7 +1008,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn kill_on_a_terminal_row_is_a_no_op() {
         let mut admission = job_row("control-kill-terminal-row").await;
         let node_did = admission.tool.node_did().to_owned();
@@ -1038,7 +1038,7 @@ mod tests {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_job_caller_interrupt_sweep_matches_lean() {
         use gents_lean_vocab::families::plugin_job_caller_interrupt_sweep as family;
         for case in family::cases() {
@@ -1108,7 +1108,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn kill_after_a_restart_publishes_the_persisted_step_evidence() {
         use gents_protocol::plugin::{PluginExecutionReceipt, PluginExecutionVerdict};
         let admission = job_row("control-kill-restart").await;
@@ -1280,7 +1280,7 @@ mod tests {
         .await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resume_outside_scope_is_refused() {
         let mut job = new_chain().await;
         let prior = finished(&mut job, "call-1", None, None, JobState::Completed).await;
@@ -1302,7 +1302,7 @@ mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resume_of_another_plugin_is_refused() {
         let mut job = new_chain().await;
         let prior = finished(&mut job, "call-1", None, None, JobState::Completed).await;
@@ -1320,7 +1320,7 @@ mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resume_of_a_running_or_pinless_row_is_refused() {
         let mut job = new_chain().await;
         let running = finished(&mut job, "call-1", None, None, JobState::Running).await;
@@ -1345,7 +1345,7 @@ mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resume_with_a_different_script_id_is_refused() {
         let mut job = new_chain().await;
         let prior = finished(&mut job, "call-1", None, None, JobState::Completed).await;
@@ -1363,7 +1363,7 @@ mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resume_of_a_continued_row_names_the_head_even_when_resume_is_invalid() {
         let mut job = new_chain().await;
         let first = finished(&mut job, "call-1", None, None, JobState::Completed).await;
@@ -1403,7 +1403,7 @@ mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn engine_current_repins_and_records_replayed_from() {
         let mut job = new_chain().await;
         let prior = finished(&mut job, "call-1", None, None, JobState::Completed).await;
@@ -1428,7 +1428,7 @@ mod tests {
         job.node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resume_keeps_the_root_args_digest_handle_and_chain_root() {
         let mut job = new_chain().await;
         let root = finished(&mut job, "call-1", None, None, JobState::Completed).await;
@@ -1534,7 +1534,7 @@ mod tests {
             .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_row_already_resumed_is_not_a_chain_head() {
         let mut job = new_chain().await;
         let p = finished(&mut job, "call-1", None, None, JobState::Completed).await;

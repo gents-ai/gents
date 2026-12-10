@@ -5,9 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use gents_store::local::document_acp::NONCES_FILE_NAME;
+use nuclei::sync::Mutex;
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
 
 /// `DeviceChannel.Ask`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,10 +123,12 @@ impl Nonces {
     ) -> Result<&'a mut RapidHashMap<(String, String), u64>, String> {
         if matches!(guard, NonceState::Unloaded) {
             if let Some(path) = self.path.clone() {
-                let loaded = tokio::task::spawn_blocking(move || load_nonces_from_disk(&path, now))
-                    .await
-                    .map_err(|error| format!("nonce loader task failed: {error}"))
-                    .and_then(|res| res);
+                let loaded =
+                    nuclei::task::spawn_blocking(move || load_nonces_from_disk(&path, now))
+                        .join()
+                        .await
+                        .map_err(|error| format!("nonce loader task failed: {error}"))
+                        .and_then(|res| res);
                 match loaded {
                     Ok(map) => *guard = NonceState::Loaded(map),
                     Err(reason) => {
@@ -193,18 +195,11 @@ impl Nonces {
                     return Err(format!("could not encode device-channel nonces: {error}"));
                 }
             };
-            let persisted =
-                tokio::task::spawn_blocking(move || persist_nonces(&path, &bytes)).await;
-            match persisted {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    held.remove(&key);
-                    return Err(format!("could not persist device-channel nonces: {error}"));
-                }
-                Err(error) => {
-                    held.remove(&key);
-                    return Err(format!("nonce persistence task failed: {error}"));
-                }
+            if let Err(error) =
+                nuclei::task::spawn_blocking(move || persist_nonces(&path, &bytes)).await
+            {
+                held.remove(&key);
+                return Err(format!("could not persist device-channel nonces: {error}"));
             }
         }
         Ok(true)

@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::prepare::{prepare_request_submission, RequestSubmission};
 use super::*;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn goal_backed_desktop_submission_commits_goal_claim_and_signed_request_together(
 ) -> Result<()> {
     let home = crate::client_test_support::ServedRuntimeHome::start().await;

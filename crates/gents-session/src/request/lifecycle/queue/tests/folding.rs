@@ -288,7 +288,7 @@ async fn claim_request(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_fold_queue_cases_bind_to_native_claims() {
     for case in gents_lean_vocab::families::fold_queue_contracts_fold_script::cases::<
         String,
@@ -478,7 +478,7 @@ async fn drive(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_handover_fold_claims_bind_to_native_claims() {
     for case in gents_lean_vocab::families::fold_queue_contracts_handover_claim::cases::<
         String,
@@ -565,7 +565,7 @@ async fn durable_facts(db: &AgentHome, session_id: &str) -> serde_json::Value {
     data
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_fold_publication_scripts_bind_to_native_owners() {
     for case in
         gents_lean_vocab::families::fold_queue_contracts_publication_script::cases::<String>()
@@ -900,7 +900,7 @@ async fn generated_fold_publication_scripts_bind_to_native_owners() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claim_selected_publication_keeps_later_incompatible_pending_row() {
     let db = AgentHome::start("fold-selected-after-head").await;
     let session_id = "fold-selected-after-head";
@@ -971,7 +971,7 @@ async fn claim_selected_publication_keeps_later_incompatible_pending_row() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn direct_user_steer_passes_ordinary_queue_without_consuming_it() {
     for case in
         gents_lean_vocab::families::contracts_steering_boundary_publication::cases::<String>()
@@ -1092,7 +1092,7 @@ async fn direct_user_steer_passes_ordinary_queue_without_consuming_it() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_intake_cases_bind_to_the_steering_snapshot() {
     for case in gents_lean_vocab::families::fold_queue_contracts_management_intake::cases::<
         String,

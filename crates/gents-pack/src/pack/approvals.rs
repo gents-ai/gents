@@ -36,8 +36,8 @@ pub enum ApprovalsError {
     Encode(#[source] serde_json::Error),
     #[error("deriving what the pack yields")]
     Pack(#[source] anyhow::Error),
-    #[error("the approved packs operation ended unexpectedly")]
-    Task(#[from] tokio::task::JoinError),
+    #[error("the approved packs operation ended unexpectedly: {0}")]
+    Task(String),
 }
 
 /// One pack a client approved for a node (`Configuration.PackApproval`).
@@ -113,7 +113,7 @@ impl Approvals {
         node: &str,
     ) -> Result<BTreeMap<String, PackApproval>, ApprovalsError> {
         let (path, node) = (self.path.clone(), node.to_owned());
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             Ok(read(&path)?
                 .nodes
                 .into_iter()
@@ -126,7 +126,9 @@ impl Approvals {
                 })
                 .unwrap_or_default())
         })
-        .await?
+        .join()
+        .await
+        .map_err(|error| ApprovalsError::Task(error.to_string()))?
     }
 
     pub async fn subjects(&self, node: &str) -> Result<Vec<WireSubject>, ApprovalsError> {
@@ -143,7 +145,7 @@ impl Approvals {
     /// replaces the old one only once it is durable.
     pub async fn record(&self, node: &str, approval: PackApproval) -> Result<(), ApprovalsError> {
         let (path, node) = (self.path.clone(), node.to_owned());
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let parent = path.parent().ok_or(ApprovalsError::Inconsistent)?;
             std::fs::create_dir_all(parent)?;
             let lease = OpenOptions::new()
@@ -184,7 +186,9 @@ impl Approvals {
             File::open(parent)?.sync_all()?;
             Ok(())
         })
-        .await?
+        .join()
+        .await
+        .map_err(|error| ApprovalsError::Task(error.to_string()))?
     }
 }
 

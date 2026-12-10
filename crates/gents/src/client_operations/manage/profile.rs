@@ -126,7 +126,7 @@ mod tests {
     use crate::client_test_support::ServedRuntimeHome;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn model_selection_preserves_shared_consumers_and_reuses_profiles() -> Result<()> {
         let runtime = ServedRuntimeHome::start().await;
         let owner = runtime.node_did();

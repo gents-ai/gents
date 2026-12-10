@@ -20,7 +20,7 @@ pub enum RegistryError {
     Unreachable {
         url: String,
         #[source]
-        source: reqwest::Error,
+        source: net::Error,
     },
     #[error("the registry at {url} returned no download response headers within {bound:?}; check the registry, or choose another with --registry")]
     DownloadHeadersTimedOut { url: String, bound: Duration },
@@ -64,32 +64,34 @@ pub fn resolve_registry_url_with_home(explicit: Option<&str>, home: Option<&str>
 
 pub struct RegistryClient {
     base_url: String,
-    http: reqwest::Client,
+    http: net::http::Client,
 }
 
 /// One download request at a time per process. The registry throttles
 /// downloads per client address by rewriting one record on each request and
 /// answers 500 to requests from one address that overlap on it; the record is
 /// settled by the time the response headers arrive.
-static DOWNLOAD_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static DOWNLOAD_TURN: nuclei::sync::Mutex<()> = nuclei::sync::Mutex::const_new(());
 
 impl RegistryClient {
     pub fn new(base_url: String) -> Self {
         Self {
             base_url,
-            http: reqwest::Client::new(),
+            http: net::http::Client::new(
+                gents_protocol::graphql::process_edge().expect("network edge"),
+            ),
         }
     }
 
-    fn unreachable(&self, source: reqwest::Error) -> RegistryError {
+    fn unreachable(&self, source: net::Error) -> RegistryError {
         RegistryError::Unreachable {
             url: self.base_url.clone(),
             source,
         }
     }
 
-    fn api_url(&self, segments: &[&str]) -> Result<reqwest::Url> {
-        let mut url = reqwest::Url::parse(&self.base_url)
+    fn api_url(&self, segments: &[&str]) -> Result<url::Url> {
+        let mut url = url::Url::parse(&self.base_url)
             .with_context(|| format!("{} is not a valid registry URL", self.base_url))?;
         url.path_segments_mut()
             .map_err(|()| anyhow::anyhow!("{} cannot be a base for a registry URL", self.base_url))?
@@ -98,7 +100,7 @@ impl RegistryClient {
         Ok(url)
     }
 
-    fn host_is_loopback(url: &reqwest::Url) -> bool {
+    fn host_is_loopback(url: &url::Url) -> bool {
         let Some(host) = url.host_str() else {
             return false;
         };
@@ -114,7 +116,7 @@ impl RegistryClient {
     }
 
     /// Passwords and registry tokens may only travel over HTTPS or loopback HTTP.
-    fn require_secure(url: &reqwest::Url) -> Result<()> {
+    fn require_secure(url: &url::Url) -> Result<()> {
         anyhow::ensure!(
             url.scheme() == "https" || Self::host_is_loopback(url),
             "refusing to send a password or registry token to {url} over plain http; use an https:// registry, or one on localhost/127.0.0.1"
@@ -122,9 +124,9 @@ impl RegistryClient {
         Ok(())
     }
 
-    async fn json_or_error(response: reqwest::Response, url: &str) -> Result<Value> {
+    async fn json_or_error(response: net::http::Response, url: &str) -> Result<Value> {
         let status = response.status();
-        if status == reqwest::StatusCode::NOT_FOUND {
+        if status == net::http::StatusCode::NOT_FOUND {
             return Err(RegistryError::NotFound {
                 url: url.to_owned(),
             }
@@ -224,11 +226,11 @@ impl RegistryClient {
     /// no request budget, and streaming a large body does not hold the turn.
     async fn download_headers(
         &self,
-        url: reqwest::Url,
-        turn: &tokio::sync::Mutex<()>,
-    ) -> std::result::Result<reqwest::Response, RegistryError> {
+        url: url::Url,
+        turn: &nuclei::sync::Mutex<()>,
+    ) -> std::result::Result<net::http::Response, RegistryError> {
         let _turn = turn.lock().await;
-        tokio::time::timeout(DOWNLOAD_HEADER_BOUND, self.http.get(url.clone()).send())
+        nuclei::time::timeout(DOWNLOAD_HEADER_BOUND, self.http.get(url.clone()).send())
             .await
             .map_err(|_| RegistryError::DownloadHeadersTimedOut {
                 url: url.to_string(),
@@ -305,7 +307,7 @@ impl RegistryClient {
             .post(url.clone())
             .query(&[("undo", undo)])
             .bearer_auth(token)
-            .header(reqwest::header::CONTENT_LENGTH, 0)
+            .header(net::http::header::CONTENT_LENGTH, 0)
             .send()
             .await
             .map_err(|source| self.unreachable(source))?;
@@ -693,7 +695,7 @@ mod tests {
         version: &str,
         bytes: Vec<u8>,
         artifact_digest: String,
-    ) -> String {
+    ) -> (String, nuclei::Task<()>) {
         let package_path = format!("/api/v1/packs/{namespace}/{name}");
         let version_path = format!("/api/v1/packs/{namespace}/{name}/{version}");
         let download_path = format!("{version_path}/download");
@@ -720,15 +722,11 @@ mod tests {
                     async move { bytes }
                 }),
             );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-        format!("http://{addr}")
+        let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+        (format!("http://{addr}"), server)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_by_download_cache_hit_fills_in_a_missing_name_index_entry() {
         let (bytes, header) =
             crate::pack::store::test_pack_named("registry_cache_hit_fixture", "1.0.0");
@@ -736,7 +734,7 @@ mod tests {
             use sha2::Digest;
             format!("{:x}", sha2::Sha256::digest(&bytes))
         };
-        let registry_url = serve_one_pack(
+        let (registry_url, _server) = serve_one_pack(
             "gents",
             "registry_cache_hit_fixture",
             "1.0.0",
@@ -801,7 +799,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_stale_by_download_entry_after_release_is_treated_as_a_miss() {
         let (bytes, header) =
             crate::pack::store::test_pack_named("registry_stale_fixture", "1.0.0");
@@ -809,7 +807,7 @@ mod tests {
             use sha2::Digest;
             format!("{:x}", sha2::Sha256::digest(&bytes))
         };
-        let registry_url = serve_one_pack(
+        let (registry_url, _server) = serve_one_pack(
             "gents",
             "registry_stale_fixture",
             "1.0.0",
@@ -848,7 +846,7 @@ mod tests {
         assert!(store.contains(&header.digest).unwrap());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unreachable_registry_says_what_to_do_in_gents_terms() {
         let client = RegistryClient::new("http://127.0.0.1:1".to_string());
         for error in [
@@ -915,7 +913,7 @@ mod tests {
 
     #[test]
     fn only_https_or_loopback_registries_may_carry_a_password_or_token() {
-        let secure = reqwest::Url::parse("https://registry.example/api/v1/login").unwrap();
+        let secure = url::Url::parse("https://registry.example/api/v1/login").unwrap();
         RegistryClient::require_secure(&secure).expect("https is always allowed");
 
         for loopback in [
@@ -923,12 +921,12 @@ mod tests {
             "http://[::1]:8080/api/v1/login",
             "http://localhost:8080/api/v1/login",
         ] {
-            let url = reqwest::Url::parse(loopback).unwrap();
+            let url = url::Url::parse(loopback).unwrap();
             RegistryClient::require_secure(&url)
                 .unwrap_or_else(|error| panic!("{loopback} must be allowed: {error:#}"));
         }
 
-        let cleartext = reqwest::Url::parse("http://registry.example/api/v1/login").unwrap();
+        let cleartext = url::Url::parse("http://registry.example/api/v1/login").unwrap();
         let error = RegistryClient::require_secure(&cleartext).unwrap_err();
         let message = format!("{error:#}");
         assert!(message.contains("https"), "{message}");
@@ -978,7 +976,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn yank_sends_explicit_zero_content_length_for_yank_and_undo() {
         use axum::extract::{Path as AxumPath, Query};
         use axum::http::{HeaderMap, StatusCode};
@@ -1024,11 +1022,7 @@ mod tests {
             "/api/v1/packs/{ns}/{name}/{version}/yank",
             axum::routing::post(handle_yank),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
+        let (addr, _server) = gents_store::test_support::spawn_test_router(app).await;
 
         let client = RegistryClient::new(format!("http://{addr}"));
         let yanked = client

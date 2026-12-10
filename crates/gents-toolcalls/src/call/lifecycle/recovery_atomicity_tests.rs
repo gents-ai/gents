@@ -250,12 +250,12 @@ async fn exercise_running_tool_recovery(lose_receipt: bool) {
     std::fs::remove_dir_all(admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn running_tool_recovery_rolls_back_at_every_mutation() {
     exercise_running_tool_recovery(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn running_tool_recovery_receipt_loss_preserves_one_continuation() {
     exercise_running_tool_recovery(true).await;
 }

@@ -1,6 +1,6 @@
+use crate::rt::sync::mpsc;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use tokio::sync::mpsc;
 
 use super::{
     AdmissionJoin, AssemblyTrace, RenderedRequestCaptureSink, RenderedRequestContext,
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(next_scope_sequence([u64::MAX]), None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pending_generator_receive_does_not_hold_the_cancellation_drain_lock() {
         let scope = test_scope(context(), noop_sink());
         let scope = Some(&scope);
@@ -665,7 +665,7 @@ mod tests {
             ClaudeAuditEvent::BlockStart { index: 0, .. }
         ));
         let observed =
-            tokio::time::timeout(std::time::Duration::from_secs(2), drain_ready_audit(scope))
+            nuclei::time::timeout(std::time::Duration::from_secs(2), drain_ready_audit(scope))
                 .await
                 .expect("cancellation drain must not wait on a suspended receive");
         assert!(matches!(
@@ -678,7 +678,7 @@ mod tests {
         drop(pending_receive);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancellation_routes_queued_auxiliary_audit_to_its_exact_source() {
         let observed = Arc::new(Mutex::new(Vec::new()));
         let event_observed = Arc::clone(&observed);
@@ -725,7 +725,7 @@ mod tests {
             })
             .unwrap();
         drop(reservation);
-        assert!(tokio::time::timeout(
+        assert!(nuclei::time::timeout(
             std::time::Duration::from_secs(2),
             flush_received_auxiliary_partial(scope),
         )

@@ -21,7 +21,7 @@ pub struct Undo {
 
 impl Undo {
     pub async fn prepare(root: &Path, gate: Value) -> Result<Self> {
-        let root = tokio::fs::canonicalize(root).await?;
+        let root = nuclei::fs::canonicalize(root).await?;
         let mut cases = json!([
             {"files":[
                 {"path":"undo-success-a.txt","before":"Original success A λ\n","after":"Recorded success A λ\n"},
@@ -47,7 +47,7 @@ impl Undo {
             let files = case["files"].as_array().context("Undo files")?;
             for file in files {
                 if let Some(before) = file["before"].as_str() {
-                    tokio::fs::write(root.join(text(file, "path")?), before).await?;
+                    nuclei::fs::write(root.join(text(file, "path")?), before).await?;
                 }
             }
             let writes = files.iter().map(|file| json!({
@@ -63,7 +63,7 @@ impl Undo {
                 json!(instructions)
             };
         }
-        tokio::fs::write(
+        nuclei::fs::write(
             root.join("editor-undo-fixture.json"),
             serde_json::to_vec(&json!({
                 "cases":cases,"draft":DRAFT,"participantSuffix":PARTICIPANT_SUFFIX,"gate":gate,
@@ -111,8 +111,9 @@ impl Undo {
         node: &str,
         author: &str,
     ) -> Result<Value> {
-        let ui: Value =
-            serde_json::from_slice(&tokio::fs::read(self.root.join("editor-undo-ui.json")).await?)?;
+        let ui: Value = serde_json::from_slice(
+            &nuclei::fs::read(self.root.join("editor-undo-ui.json")).await?,
+        )?;
         for field in [
             "twoFilesRestoredAndSaved",
             "savedEventsObserved",
@@ -184,10 +185,10 @@ impl Undo {
             }
             for file in case["files"].as_array().context("Undo files")? {
                 let expected_path =
-                    tokio::fs::canonicalize(self.root.join(text(file, "path")?)).await?;
+                    nuclei::fs::canonicalize(self.root.join(text(file, "path")?)).await?;
                 let mut observed = false;
                 for change in &changes {
-                    if tokio::fs::canonicalize(Path::new(&change.root).join(&change.path)).await?
+                    if nuclei::fs::canonicalize(Path::new(&change.root).join(&change.path)).await?
                         != expected_path
                     {
                         continue;
@@ -221,7 +222,7 @@ impl Undo {
             .context("successful Undo files")?
         {
             ensure!(
-                tokio::fs::read(self.root.join(text(file, "path")?)).await?
+                nuclei::fs::read(self.root.join(text(file, "path")?)).await?
                     == text(file, "after")?.as_bytes(),
                 "a repeated Undo replaced the recreated postimage"
             );
@@ -236,7 +237,7 @@ impl Undo {
                 text(file, "after")?
             };
             ensure!(
-                tokio::fs::read(self.root.join(text(file, "path")?)).await? == expected.as_bytes(),
+                nuclei::fs::read(self.root.join(text(file, "path")?)).await? == expected.as_bytes(),
                 "Undo changed a protected file"
             );
         }
@@ -259,7 +260,7 @@ impl Undo {
                 format!("{}{PARTICIPANT_SUFFIX}", text(file, "before")?)
             };
             ensure!(
-                tokio::fs::read(self.root.join(text(file, "path")?)).await? == expected.as_bytes(),
+                nuclei::fs::read(self.root.join(text(file, "path")?)).await? == expected.as_bytes(),
                 "Undo lost a saved or conflicted file outcome"
             );
         }

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gents_store::config_client::ConfigAccess;
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::client_journal::principal_identity::PrincipalIdentity;
@@ -64,14 +64,15 @@ impl ClientJournal {
     pub async fn open(
         paths: DesktopPaths,
         options: JournalOptions,
+        edge: edge::Edge,
     ) -> std::result::Result<Arc<Self>, JournalError> {
         let prepared: Result<_> = async {
             paths.ensure_root_dirs().await?;
             let owned = paths.clone();
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 gents_store::local::storage_backend::reject_legacy_store(owned.node_data_dir())
             })
-            .await??;
+            .await?;
             let lease = gents_store::local::home::acquire_store(
                 paths.root(),
                 paths.node_data_dir(),
@@ -82,7 +83,7 @@ impl ClientJournal {
             let identity = PrincipalIdentity::load_or_create(&paths).await?;
             let data = paths.node_data_dir().to_owned();
             let signer = identity.private_key_bytes().to_vec();
-            let builder = tokio::task::spawn_blocking(move || {
+            let builder = nuclei::task::spawn_blocking(move || {
                 gents_store::local::store_key::persistent_builder(
                     &data,
                     &key,
@@ -90,11 +91,13 @@ impl ClientJournal {
                 )
                 .map(|builder| {
                     on_platform_workers(
-                        builder.with_signing_key(defra_node::SigningKey::Ed25519(signer)),
+                        builder
+                            .with_signing_key(defra_node::SigningKey::Ed25519(signer))
+                            .with_edge(edge),
                     )
                 })
             })
-            .await??;
+            .await?;
             Ok((lease, identity, builder))
         }
         .await;

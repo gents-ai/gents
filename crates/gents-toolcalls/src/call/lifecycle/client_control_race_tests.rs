@@ -1,7 +1,7 @@
 use gents_protocol::process_control::{
     OperatorProcessControlRequest, ProcessControlOutcome, ToolControlReceiptOutcome,
 };
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::admission_fixture::{published_admission_with_owner, PublishedAdmissionOptions};
 use super::{AwaitMode, ToolCallLifecycle};
@@ -93,7 +93,7 @@ async fn load_as_agent(
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn client_cancel_races_completion_without_replacing_terminal_state() {
     let (admission, request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "operator-cancel-completion-race".into(),
@@ -129,7 +129,7 @@ async fn client_cancel_races_completion_without_replacing_terminal_state() {
     ))
     .await;
 
-    let (completed, cancelled) = tokio::join!(
+    let (completed, cancelled) = nuclei::join!(
         async {
             let result = tool.complete("finished").await;
             process.finish().await;
@@ -176,7 +176,7 @@ async fn client_cancel_races_completion_without_replacing_terminal_state() {
 
 /// The stop loads the row running; the owner's completion then commits and
 /// releases its execution before the stop looks for it.
-#[tokio::test]
+#[nuclei::test]
 async fn an_unowned_stop_names_a_completion_that_won() {
     use gents_lean_vocab::families::process_control_terminal_unowned_stop as family;
     for case in family::cases::<gents_session::exec::CancelProcessReply, String>() {
@@ -229,7 +229,7 @@ async fn an_unowned_stop_names_a_completion_that_won() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn process_control_terminal_order_matches_lean_model() {
     for case in gents_lean_vocab::families::process_control_terminal_order::cases() {
         let cancel_first = case.input.cancel_first;
@@ -267,7 +267,7 @@ async fn process_control_terminal_order_matches_lean_model() {
                 Some(registry.process_recorder(&request.tool_call_id, &request.tool_call_doc_id)),
             )
             .await;
-            let worker = tokio::spawn(async move {
+            let worker = nuclei::spawn(async move {
                 token.cancelled().await;
                 process.finish().await;
                 drop(reservation);
@@ -275,7 +275,7 @@ async fn process_control_terminal_order_matches_lean_model() {
             let stop = client_stop(&request_owner, &registry, &request)
                 .await
                 .unwrap();
-            worker.await.unwrap();
+            worker.await;
             let late = tool.complete("late completion").await;
             (stop, late)
         } else {
@@ -319,7 +319,7 @@ async fn process_control_terminal_order_matches_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn client_unverified_stop_preserves_running_tool() {
     for case in gents_lean_vocab::families::process_stop_client_unverified::cases::<
         gents_session::exec::CancelProcessReply,
@@ -346,7 +346,7 @@ async fn client_unverified_stop_preserves_running_tool() {
             tool_call_id: tool.tool_call_id().to_owned(),
             tool_call_doc_id: tool.doc_id().unwrap().to_owned(),
         };
-        let release_observed = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release_observed = std::sync::Arc::new(nuclei::sync::Notify::new());
         let registry = BackgroundExecutionRegistry::default()
             .with_stop_release_observer(release_observed.clone());
         let token = CancellationToken::new();
@@ -357,7 +357,7 @@ async fn client_unverified_stop_preserves_running_tool() {
                 token.clone(),
             )
             .unwrap();
-        let mut control = tokio::spawn({
+        let mut control = nuclei::spawn({
             let node_for_control = node.clone();
             let agent = request_owner.actor_did().unwrap();
             let registry = registry.clone();
@@ -375,16 +375,16 @@ async fn client_unverified_stop_preserves_running_tool() {
                 .await
             }
         });
-        tokio::select! {
+        nuclei::select! {
             result = &mut control => panic!("control ended before signalling the live execution: {result:?}"),
             _ = token.cancelled() => {}
         }
-        tokio::time::pause();
-        tokio::time::advance(crate::call::hook::background_executions::LIVE_STOP_RELEASE_WAIT)
+        nuclei::time::pause();
+        nuclei::time::advance(crate::call::hook::background_executions::LIVE_STOP_RELEASE_WAIT)
             .await;
         release_observed.notified().await;
-        tokio::time::resume();
-        let outcome = control.await.unwrap().unwrap();
+        nuclei::time::resume();
+        let outcome = control.await.unwrap();
         let row = load_as_agent(&request_owner, &request, requester_did.as_deref()).await;
         case.check(
             gents_lean_vocab::families::process_stop_client_unverified::ReplyOutput {
@@ -401,7 +401,7 @@ async fn client_unverified_stop_preserves_running_tool() {
 
 /// The worker commits what the case names after the stop signalled it and
 /// before its release wait ends, and never releases.
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_stop_whose_release_wait_ends_replies_from_the_row() {
     use gents_lean_vocab::families::process_control_terminal_release_wait_ended as family;
     for case in family::cases::<gents_session::exec::CancelProcessReply, String>() {
@@ -445,7 +445,7 @@ async fn replay_stop(actions: &[&str]) -> (ProcessControlOutcome, String) {
         tool_call_id: tool.tool_call_id().to_owned(),
         tool_call_doc_id: tool.doc_id().unwrap().to_owned(),
     };
-    let release_observed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release_observed = std::sync::Arc::new(nuclei::sync::Notify::new());
     let registry =
         BackgroundExecutionRegistry::default().with_stop_release_observer(release_observed.clone());
     let token = CancellationToken::new();
@@ -458,7 +458,7 @@ async fn replay_stop(actions: &[&str]) -> (ProcessControlOutcome, String) {
             )
             .unwrap(),
     );
-    let mut control = tokio::spawn({
+    let mut control = nuclei::spawn({
         let node_for_control = node.clone();
         let agent = request_owner.actor_did().unwrap();
         let registry = registry.clone();
@@ -477,7 +477,7 @@ async fn replay_stop(actions: &[&str]) -> (ProcessControlOutcome, String) {
         }
     });
     assert_eq!(actions.first(), Some(&"Load"));
-    tokio::select! {
+    nuclei::select! {
         result = &mut control => panic!("control ended before signalling the live execution: {result:?}"),
         _ = token.cancelled() => {}
     }
@@ -494,13 +494,13 @@ async fn replay_stop(actions: &[&str]) -> (ProcessControlOutcome, String) {
             }
             "Complete" => tool.complete("finished").await.unwrap(),
             "Expire" => {
-                tokio::time::pause();
-                tokio::time::advance(
+                nuclei::time::pause();
+                nuclei::time::advance(
                     crate::call::hook::background_executions::LIVE_STOP_RELEASE_WAIT,
                 )
                 .await;
                 release_observed.notified().await;
-                tokio::time::resume();
+                nuclei::time::resume();
             }
             "Release" => drop(reservation.take().unwrap()),
             "RereadRow" | "Released" => break,
@@ -508,7 +508,7 @@ async fn replay_stop(actions: &[&str]) -> (ProcessControlOutcome, String) {
         }
     }
     assert!(matches!(actions.last(), Some(&"RereadRow" | &"Released")));
-    let outcome = control.await.unwrap().unwrap();
+    let outcome = control.await.unwrap();
     let state = load_as_agent(&request_owner, &request, requester_did.as_deref())
         .await
         .state()
@@ -521,7 +521,7 @@ async fn replay_stop(actions: &[&str]) -> (ProcessControlOutcome, String) {
     (outcome, state)
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn background_stop_release_traces() {
     use gents_lean_vocab::tla::replay::{Red, Trace};
     for json in [
@@ -549,7 +549,7 @@ async fn background_stop_release_traces() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_cancels_released_native_future_without_process_record() {
     for case in gents_lean_vocab::families::process_stop_client_released_native::cases::<
         gents_session::exec::CancelProcessReply,
@@ -585,7 +585,7 @@ async fn client_cancels_released_native_future_without_process_record() {
                 token.clone(),
             )
             .unwrap();
-        let worker = tokio::spawn(async move {
+        let worker = nuclei::spawn(async move {
             token.cancelled().await;
             drop(reservation);
         });
@@ -598,7 +598,7 @@ async fn client_cancels_released_native_future_without_process_record() {
         {
             assert!(live_execution_cancelled);
         }
-        worker.await.unwrap();
+        worker.await;
         let row = load_as_agent(&request_owner, &request, requester_did.as_deref()).await;
         case.check(
             gents_lean_vocab::families::process_stop_client_released_native::ReplyOutput {

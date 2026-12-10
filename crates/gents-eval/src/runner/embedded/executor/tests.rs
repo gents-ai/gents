@@ -102,7 +102,7 @@ fn a_trial_ceiling_grants_bash_only_when_the_definition_asks_for_it() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_a_contained_trial_runs_the_bash_its_definition_asks_for_unsandboxed() {
     let runs_dir = Path::new("/runs");
     let trial_dir = Path::new("/runs/r/trials/t");
@@ -122,7 +122,7 @@ async fn only_a_contained_trial_runs_the_bash_its_definition_asks_for_unsandboxe
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         PathBuf::from("/runs"),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     );
     assert_eq!(TrialExecutor::isolation(&executor), Isolation::Embedded);
     assert_eq!(
@@ -131,7 +131,7 @@ async fn only_a_contained_trial_runs_the_bash_its_definition_asks_for_unsandboxe
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_declared_slot_the_binding_cannot_fill_is_infrastructure() {
     let dir = tempfile::tempdir().unwrap();
     let runs_dir = dir.path().join("runs");
@@ -155,7 +155,7 @@ async fn a_declared_slot_the_binding_cannot_fill_is_infrastructure() {
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         runs_dir.clone(),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     )
     .with_evaluator_identity(
         evaluator.clone(),
@@ -253,7 +253,7 @@ pub(super) fn write_slot_pack(root: &Path, inference_profile_id: &str) {
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn provision_then_execute_on_a_bad_pack_digest_is_infrastructure() {
     let dir = tempfile::tempdir().unwrap();
     let runs_dir = dir.path().join("runs");
@@ -266,7 +266,7 @@ async fn provision_then_execute_on_a_bad_pack_digest_is_infrastructure() {
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         runs_dir.clone(),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     );
     let spec = TrialSpec {
         pack_dir,
@@ -300,7 +300,7 @@ async fn provision_then_execute_on_a_bad_pack_digest_is_infrastructure() {
     reopened.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trial_usage_includes_child_requests_and_preserves_unknown_tokens() {
     let home = EmbeddedHome::create_temp("trial-total-usage")
         .await
@@ -327,7 +327,7 @@ async fn trial_usage_includes_child_requests_and_preserves_unknown_tokens() {
     close(home).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
     let cases: Vec<Value> = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -484,7 +484,7 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         runs.path().to_owned(),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     )
     .with_evaluator_identity(
         evaluator.clone(),
@@ -517,7 +517,7 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recollect_refuses_a_home_hint_outside_the_runs_directory() {
     let dir = tempfile::tempdir().unwrap();
     let runs_dir = dir.path().join("runs");
@@ -554,7 +554,7 @@ async fn recollect_refuses_a_home_hint_outside_the_runs_directory() {
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         runs_dir.clone(),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     )
     .with_evaluator_identity(
         evaluator.clone(),
@@ -577,7 +577,7 @@ async fn recollect_refuses_a_home_hint_outside_the_runs_directory() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn recollect_refuses_a_home_hint_that_resolves_outside_the_runs_directory() {
     let dir = tempfile::tempdir().unwrap();
     let runs_dir = dir.path().join("runs");
@@ -601,7 +601,7 @@ async fn recollect_refuses_a_home_hint_that_resolves_outside_the_runs_directory(
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         runs_dir,
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     );
     for hint in ["linked", "real", "ws"] {
         let locator = TrialLocator {
@@ -613,7 +613,7 @@ async fn recollect_refuses_a_home_hint_that_resolves_outside_the_runs_directory(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discarding_is_a_send_future() {
     fn assert_send<T>(_: T)
     where
@@ -623,19 +623,19 @@ async fn discarding_is_a_send_future() {
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         PathBuf::new(),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     );
     assert_send(executor.discard("t1"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_discarded_trial_is_forgotten_and_executes_as_unprovisioned() {
     let dir = tempfile::tempdir().unwrap();
     let runs_dir = dir.path().join("runs");
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         runs_dir.clone(),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     );
     let spec = TrialSpec {
         trial_dir: runs_dir.join("run-1").join("trials").join("t1"),
@@ -651,7 +651,7 @@ async fn a_discarded_trial_is_forgotten_and_executes_as_unprovisioned() {
     assert!(evidence.stages.is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_override_is_isolated_to_a_single_trial() {
     let dir = tempfile::tempdir().unwrap();
     let override_dir = dir.path().join("workspace");
@@ -661,7 +661,7 @@ async fn workspace_override_is_isolated_to_a_single_trial() {
     let default_executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         dir.path().join("runs"),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     );
     assert_eq!(
         default_executor.workspace_dir_for_trial("t1", &first_dir),
@@ -671,7 +671,7 @@ async fn workspace_override_is_isolated_to_a_single_trial() {
     let overridden = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         dir.path().join("runs"),
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     )
     .with_trial_workspace(override_dir.clone());
     assert_eq!(
@@ -834,7 +834,7 @@ pub(super) fn core_pack_archive(dir: &Path, name: &str) -> Vec<u8> {
 /// A core pack the trial cannot install leaves the trial without evidence,
 /// which grades as infrastructure, never as the subject's failure; the
 /// install's own error names what the build lacks.
-#[tokio::test]
+#[nuclei::test]
 async fn a_core_pack_the_build_does_not_carry_fails_the_trial_as_infrastructure() {
     let dir = tempfile::tempdir().unwrap();
     let runs_dir = dir.path().join("runs");
@@ -876,7 +876,7 @@ async fn a_core_pack_the_build_does_not_carry_fails_the_trial_as_infrastructure(
     let executor = EmbeddedExecutor::new(
         DocumentRuntimeOptions::default(),
         runs_dir,
-        crate::test_support::runtime_handle(),
+        gents_store::test_support::test_edge(),
     )
     .with_evaluator_identity(
         evaluator.clone(),

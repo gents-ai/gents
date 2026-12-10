@@ -349,12 +349,12 @@ fn runtime_backend_probes(status: &Value, node_did: &str) -> BTreeMap<String, Va
 pub(crate) async fn fetch_runtime_status(graphql: &GraphqlEndpoint) -> Result<Value> {
     let status_url = gents_host::readiness::runtime_status_url(graphql)?;
     let client = gents_protocol::graphql::store_http_client_builder()
-        .build()
+        .and_then(net::http::ClientBuilder::build)
         .context("building runtime status client")?;
     graphql
         .send_resolving(|graphql| graphql.authorize(client.get(&status_url)))
         .await?
-        .and_then(reqwest::Response::error_for_status)
+        .and_then(net::http::Response::error_for_status)
         .with_context(|| format!("reading runtime status from {status_url}"))?
         .json()
         .await

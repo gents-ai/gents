@@ -126,7 +126,7 @@ async fn rebind(provider: DocumentAcp, engineer_publishes: bool) -> anyhow::Resu
 /// and a rebinding whose relations the configurer does not manage is refused
 /// whole (`reconcile_refuses_without_authority`): nothing manages `reader` of
 /// configuration the Engineer owns. Each holds on either kind of home.
-#[tokio::test]
+#[nuclei::test]
 async fn the_users_rebinding_of_automation_takes_only_on_what_it_owns() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         assert_eq!(

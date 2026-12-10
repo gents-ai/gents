@@ -2,21 +2,18 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use async_trait::async_trait;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{header, Method, StatusCode, Uri};
+use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use rmcp::model::{
-    CallToolRequestParams, CallToolResult, Content, ListToolsResult, PaginatedRequestParams,
+use gents_protocol::mcp::{
+    CallToolRequestParams, CallToolResult, Content, JsonRpcError, ListToolsResult,
     ServerCapabilities, ServerInfo, Tool,
 };
-use rmcp::service::RequestContext;
-use rmcp::transport::streamable_http_server::{
-    session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
-};
-use rmcp::{ErrorData, RoleServer, ServerHandler};
+use gents_tools::mcp::server::{mcp_router, McpServerHandler};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Map, Value};
-use tokio_util::sync::CancellationToken;
 
 use super::{HarnessError, McpTool, Route, ServerFixture};
 
@@ -171,16 +168,13 @@ impl Mcp {
     }
 }
 
-impl ServerHandler for Mcp {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+#[async_trait]
+impl McpServerHandler for Mcp {
+    fn server_info(&self) -> ServerInfo {
+        ServerInfo::new(ServerCapabilities::with_tools())
     }
 
-    async fn list_tools(
-        &self,
-        _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<ListToolsResult, ErrorData> {
+    async fn list_tools(&self, _headers: &HeaderMap) -> Result<ListToolsResult, JsonRpcError> {
         self.record("tools/list", None, None, true);
         Ok(ListToolsResult::with_all_items(
             self.0
@@ -190,7 +184,7 @@ impl ServerHandler for Mcp {
                     Tool::new(
                         tool.name.clone(),
                         tool.description.clone(),
-                        Arc::new(tool.input_schema.clone()),
+                        tool.input_schema.clone(),
                     )
                 })
                 .collect(),
@@ -200,8 +194,8 @@ impl ServerHandler for Mcp {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
+        _headers: &HeaderMap,
+    ) -> Result<CallToolResult, JsonRpcError> {
         let tools = self.0.tools();
         let tool = tools.into_iter().find(|tool| tool.name == request.name);
         self.record(
@@ -211,7 +205,7 @@ impl ServerHandler for Mcp {
             tool.is_some(),
         );
         let Some(tool) = tool else {
-            return Err(ErrorData::invalid_params(
+            return Err(JsonRpcError::invalid_params(
                 format!("no tool is named {}", request.name),
                 None,
             ));
@@ -235,7 +229,7 @@ pub struct FixtureServer {
 
 impl FixtureServer {
     pub async fn start(fixture: ServerFixture, stages: Vec<String>) -> Result<Self, HarnessError> {
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        let listener = gents_store::http_server::bind((Ipv4Addr::LOCALHOST, 0).into())
             .await
             .map_err(HarnessError::Listen)?;
         let address = listener.local_addr().map_err(HarnessError::Listen)?;
@@ -248,28 +242,21 @@ impl FixtureServer {
         let stop = CancellationToken::new();
         let mut app = axum::Router::<Arc<Shared>>::new();
         if let Some(mcp) = &shared.fixture.mcp {
-            let mut config = StreamableHttpServerConfig::default();
-            config.cancellation_token = stop.child_token();
-            let handler = Mcp(shared.clone());
-            app = app.nest_service(
-                &mcp.path,
-                StreamableHttpService::new(
-                    move || Ok(handler.clone()),
-                    Arc::new(LocalSessionManager::default()),
-                    config,
-                ),
-            );
+            app = app.nest_service(&mcp.path, mcp_router(Mcp(shared.clone())));
         }
         let app = app.fallback(answer).with_state(shared.clone());
         let stopped = stop.clone();
-        tokio::spawn(async move {
-            let served = axum::serve(listener, app)
-                .with_graceful_shutdown(async move { stopped.cancelled().await })
+        nuclei::spawn(async move {
+            let served =
+                gents_store::http_server::serve_router_with_shutdown(listener, app, async move {
+                    stopped.cancelled().await
+                })
                 .await;
             if let Err(error) = served {
                 tracing::warn!(%error, "eval fixture server stopped serving");
             }
-        });
+        })
+        .detach();
         Ok(Self {
             shared,
             address,

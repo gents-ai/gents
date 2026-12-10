@@ -60,6 +60,12 @@ impl ToolCallLifecycle {
         fixture_now: Option<DateTime<Utc>>,
     ) -> Result<()> {
         let start = self.dispatch_start()?;
+        let admission = if start.await_mode == "background" {
+            Some(self.admission_gate().await?)
+        } else {
+            None
+        };
+        let admission_ref = admission.as_ref();
         let started_at = self
             .access()?
             .transact_idempotent(
@@ -67,7 +73,9 @@ impl ToolCallLifecycle {
                 "tool_call.start_running_canonical",
                 move |txn| {
                     let start = start.clone();
-                    Box::pin(async move { start_running_in_txn(txn, &start, fixture_now).await })
+                    Box::pin(async move {
+                        start_running_in_txn(txn, &start, fixture_now, admission_ref).await
+                    })
                 },
             )
             .await?;
@@ -103,6 +111,7 @@ pub(crate) async fn start_running_in_txn(
     txn: &ConfigApplyTxn<'_>,
     start: &DispatchStart,
     fixture_now: Option<DateTime<Utc>>,
+    admission: Option<&crate::call::hook::persistence::AdmissionGuard>,
 ) -> Result<Option<DateTime<Utc>>> {
     let now = fixture_now.unwrap_or_else(Utc::now);
     let started_at = now.to_rfc3339_opts(SecondsFormat::Nanos, true);
@@ -240,7 +249,9 @@ pub(crate) async fn start_running_in_txn(
         "dispatch physical tool is missing or ambiguous"
     );
     if start.await_mode == "background" {
+        let admission = admission.context("a background dispatch needs its admission gate")?;
         crate::call::hook::persistence::reserve_background_slot_in_txn(
+            admission,
             txn,
             &start.request,
             crate::call::hook::persistence::BackgroundSlot::Requested,

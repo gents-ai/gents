@@ -82,7 +82,7 @@ export default { id: 'notes', name: 'Notes', register(ctx) {\n\
     { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx('p', { children: 'Notes' }) },\n\
   ]) } }\n";
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_fileless_agent_creates_edits_lints_disables_and_removes_a_page() {
     let home = tempfile::tempdir().unwrap();
     let (_fixture, tools) = fileless_tool("live-page", home.path()).await;
@@ -224,7 +224,7 @@ async fn a_fileless_agent_creates_edits_lints_disables_and_removes_a_page() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn page_and_plugin_help_name_the_document_verbs() {
     let home = tempfile::tempdir().unwrap();
     let (_fixture, tools) = fileless_tool("live-help", home.path()).await;
@@ -269,7 +269,7 @@ async fn page_and_plugin_help_name_the_document_verbs() {
 /// nothing for either. The compiler is stubbed; the real one is the
 /// `__plugin-build` process this stub stands in for.
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_build_saves_the_source_and_reports_build_and_case_failures() {
     let home = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -420,7 +420,7 @@ async fn plugin_build_saves_the_source_and_reports_build_and_case_failures() {
 /// before anything compiles, each by name. The compiler is stubbed with a
 /// prebuilt artifact.
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_build_accepts_data_collections_that_live_on_the_node() {
     let home = tempfile::tempdir().unwrap();
     // The command sandbox confines writes to the canonical build root.
@@ -485,7 +485,7 @@ async fn plugin_build_accepts_data_collections_that_live_on_the_node() {
 /// Rebuilding `node/NAME` moves the pins of the Tools that select it, since
 /// the builder is who selected it, and the receipt lists them.
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn a_rebuild_moves_the_pins_of_the_tools_that_select_the_plugin() {
     let home = tempfile::tempdir().unwrap();
     let home_path = std::fs::canonicalize(home.path()).unwrap();
@@ -588,19 +588,19 @@ async fn a_rebuild_moves_the_pins_of_the_tools_that_select_the_plugin() {
     write_artifact(br#"{"build":3}"#);
     let pause = std::sync::Arc::new(
         gents_tools::builtin::self_config::command::RebuildTestPause {
-            moved: tokio::sync::Notify::new(),
-            release: tokio::sync::Notify::new(),
-            finished: tokio::sync::Notify::new(),
+            moved: nuclei::sync::Notify::new(),
+            release: nuclei::sync::Notify::new(),
+            finished: nuclei::sync::Notify::new(),
         },
     );
     *gents_tools::builtin::self_config::command::REBUILD_TEST_PAUSE
         .lock()
         .unwrap() = Some(pause.clone());
     {
-        let interrupted = call(&tools, json!({"argv":["plugin","build","probe"]}));
-        tokio::pin!(interrupted);
-        tokio::select! {
-            outcome = &mut interrupted => panic!("the rebuild ended before its pin moved: {outcome:?}"),
+        let mut interrupted =
+            std::pin::pin!(call(&tools, json!({"argv":["plugin","build","probe"]})));
+        nuclei::select! {
+            outcome = interrupted.as_mut() => panic!("the rebuild ended before its pin moved: {outcome:?}"),
             () = pause.moved.notified() => {}
         }
     }
@@ -690,7 +690,7 @@ async fn a_rebuild_moves_the_pins_of_the_tools_that_select_the_plugin() {
 /// answered under the calling agent's access and the plugin is re-invoked
 /// with the rows, and a request no round serves is an error naming the
 /// service and the next call, never the plugin's result.
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_run_drives_the_rounds_a_tool_call_does() {
     use gents_pack::test_support::{asking_plugin_wat, installed_plugin};
     let canned = json!({"data_calls": {"requests": [{"id": "notes", "query": {
@@ -785,7 +785,7 @@ async fn plugin_run_drives_the_rounds_a_tool_call_does() {
 /// `plugin run` is part of the config tool call it serves: a plugin the
 /// calling agent's Tools select with `tool_calls` composes through that
 /// call's dispatcher, as the same plugin called as a tool would.
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_run_composes_through_the_dispatcher_of_the_config_call() {
     use gents_automation::test_support::self_config::RecordingEffectDispatcher;
     use gents_loop::tool_effects::ToolEffectDispatcher;

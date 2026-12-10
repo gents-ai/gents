@@ -35,7 +35,7 @@ fn sample_anchor(rpc_urls: Vec<String>) -> VeraDeploymentAnchor {
     }
 }
 
-async fn spawn_mock_rpc<F>(handler: F) -> (String, tokio::task::JoinHandle<()>)
+async fn spawn_mock_rpc<F>(handler: F) -> (String, nuclei::Task<()>)
 where
     F: Fn(Value) -> (axum::http::StatusCode, Value) + Send + Sync + 'static,
 {
@@ -50,11 +50,7 @@ where
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let handle = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
+    let (addr, handle) = crate::test_support::spawn_test_router(app).await;
     (format!("http://{addr}"), handle)
 }
 
@@ -82,10 +78,10 @@ fn status_ok(
     )
 }
 
-async fn spawn_closing_server() -> (String, tokio::task::JoinHandle<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+async fn spawn_closing_server() -> (String, nuclei::Task<()>) {
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let handle = tokio::spawn(async move {
+    let handle = nuclei::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             drop(stream);
         }
@@ -552,7 +548,7 @@ fn persisted_deployment_preserves_external_connection_and_shared_account_on_reop
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failover_prefers_configured_order_on_equal_height() {
     let (url1, h1) = spawn_mock_rpc(|body| {
         assert_eq!(body["method"], "vera_nodeStatus");
@@ -584,7 +580,7 @@ async fn failover_prefers_configured_order_on_equal_height() {
     h2.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failover_skips_unreachable_http_error_and_rpc_error_endpoints() {
     let (dead, h_dead) = spawn_closing_server().await;
     let (http_err, h_http) =
@@ -618,7 +614,7 @@ async fn failover_skips_unreachable_http_error_and_rpc_error_endpoints() {
     h_ok.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failover_ranks_non_backfilling_and_highest_finalized_height() {
     let (lagging, h_lag) = spawn_mock_rpc(|_| status_ok(42, Some(80), Some(80), false)).await;
     let (backfilling, h_bf) = spawn_mock_rpc(|_| status_ok(42, Some(500), Some(500), true)).await;
@@ -641,7 +637,7 @@ async fn failover_ranks_non_backfilling_and_highest_finalized_height() {
     h_gen.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failover_accepts_genesis_node_when_no_finalized_height_yet() {
     let (url, handle) = spawn_mock_rpc(|_| status_ok(42, None, None, false)).await;
 
@@ -655,7 +651,7 @@ async fn failover_accepts_genesis_node_when_no_finalized_height_yet() {
     handle.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failover_rejects_wrong_chain_id_and_reports_all_failures() {
     let (wrong_chain, h_wrong) =
         spawn_mock_rpc(|_| status_ok(999, Some(500), Some(500), false)).await;
@@ -692,7 +688,7 @@ async fn failover_rejects_wrong_chain_id_and_reports_all_failures() {
     h_right.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failover_rejects_redirect_without_following() {
     let hits = Arc::new(AtomicUsize::new(0));
     let target_hits = Arc::clone(&hits);
@@ -716,11 +712,8 @@ async fn failover_rejects_redirect_without_following() {
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let redirect_url = format!("http://{}", listener.local_addr().unwrap());
-    let h_redirect = tokio::spawn(async move {
-        let _ = axum::serve(listener, redirect_app).await;
-    });
+    let (addr, h_redirect) = crate::test_support::spawn_test_router(redirect_app).await;
+    let redirect_url = format!("http://{addr}");
 
     let err = select_healthy_rpc_url_with_timeout(
         std::slice::from_ref(&redirect_url),
@@ -754,7 +747,7 @@ async fn failover_rejects_redirect_without_following() {
     h_target.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failover_rejects_oversized_node_status_response() {
     let padding = "x".repeat(MAX_NODE_STATUS_RESPONSE_BYTES + 1024);
 
@@ -785,11 +778,8 @@ async fn failover_rejects_oversized_node_status_response() {
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let chunked_oversized = format!("http://{}", listener.local_addr().unwrap());
-    let h_chunked = tokio::spawn(async move {
-        let _ = axum::serve(listener, stream_app).await;
-    });
+    let (addr, h_chunked) = crate::test_support::spawn_test_router(stream_app).await;
+    let chunked_oversized = format!("http://{addr}");
 
     let err = select_healthy_rpc_url_with_timeout(
         &[fixed_oversized.clone(), chunked_oversized.clone()],
@@ -819,7 +809,7 @@ async fn failover_rejects_oversized_node_status_response() {
 }
 
 #[cfg(feature = "vera")]
-#[tokio::test]
+#[nuclei::test]
 async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_failover() {
     use crate::identity::{KeyIdentity, NodeIdentity};
     use crate::local::document_acp::{

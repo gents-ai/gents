@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 use vera_embedded::{DeviceApproval, TermApproval, TermCertificate, TermChange};
 
-use super::{embedded_vera, ApprovalError, DocumentAcpError, Result};
+use super::{ApprovalError, DocumentAcpError, Result, embedded_vera};
 use crate::config_client::ConfigAccess;
 
 /// A device of the account asked to approve a term change with its
@@ -225,7 +225,7 @@ pub(crate) async fn hand_over_bounded(
     successor: &str,
     others: &[&dyn TermApprover],
     account: Option<Account<'_>>,
-    deadline: Option<tokio::time::Instant>,
+    deadline: Option<nuclei::time::Instant>,
 ) -> Result<TermCertificate> {
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let change = hosted
@@ -240,7 +240,7 @@ pub(crate) async fn hand_over_bounded(
         Approvers::Devices => {
             let collected = by_majority(hosted, change, others);
             let answer = match deadline {
-                Some(deadline) => match tokio::time::timeout_at(deadline, collected).await {
+                Some(deadline) => match nuclei::time::timeout_at(deadline, collected).await {
                     Ok(answer) => answer,
                     Err(_) => Err(ApprovalError::Unreached(Box::new(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,

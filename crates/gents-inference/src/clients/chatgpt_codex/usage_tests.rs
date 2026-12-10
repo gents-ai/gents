@@ -35,7 +35,7 @@ async fn seed_codex_account(
     row
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_wiring_codex_client_records_under_its_account_key() {
     use gents_loop::provider::ProviderClient;
     use gents_loop::provider::ProviderModel;
@@ -76,7 +76,7 @@ async fn usage_wiring_codex_client_records_under_its_account_key() {
     assert_eq!(stored.report.windows[0].used_pct, 12.0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn usage_wiring_codex_key_backfill_lands_under_the_key() {
     use gents_loop::provider::ProviderClient;
     use gents_loop::provider::ProviderModel;

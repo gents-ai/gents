@@ -11,9 +11,9 @@ use gents_protocol::row::AgentRequestRow;
 use gents_store::config_client::{ConfigApplyTxn, ConfigRead};
 use gents_store::subscription_source::{ChangeSubscription, UpdateSubscriptionSource};
 use gents_store::test_support::STALL_CEILING;
+use nuclei::sync::{mpsc, Notify};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, Notify};
 
 use crate::goal::history::{GoalCompositeCommit, ReuseFacts};
 use crate::triggers::engine::command::CommandHost;
@@ -653,7 +653,7 @@ impl SpyCommandHost {
                     return runs.iter().map(|(_, run)| run.clone()).collect();
                 }
             }
-            if tokio::time::timeout(STALL_CEILING, changed).await.is_err() {
+            if nuclei::time::timeout(STALL_CEILING, changed).await.is_err() {
                 panic!(
                     "command runs stalled: {:#?}",
                     self.runs.lock().unwrap().clone()

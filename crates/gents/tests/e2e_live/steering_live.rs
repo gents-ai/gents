@@ -14,7 +14,7 @@ use gents_session::request::lifecycle::{
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_tools::surface::ToolCeiling;
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use crate::support::agent_requests::{submit_user_request, RequestActors};
 use crate::support::interrupt::{wait_for_runtime_ready, BootedAgent};
@@ -47,7 +47,7 @@ async fn enqueue(actors: &RequestActors, id: &str, content: &str) -> Result<Stri
     .await)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_steering_edits_reorders_and_removes_before_same_request_continues() -> Result<()> {
     let target = live_target().await;
     let db = trial_store("live-steering").await;
@@ -101,11 +101,11 @@ async fn live_steering_edits_reorders_and_removes_before_same_request_continues(
             })
         })
         .await?;
-    let (shutdown, receiver) = tokio::sync::watch::channel(false);
-    let handle = tokio::spawn(runtime.run(receiver));
+    let (shutdown, receiver) = nuclei::sync::watch::channel(false);
+    let handle = nuclei::spawn(runtime.run(receiver));
     wait_for_runtime_ready(&db.node, did).await;
     let runtime = BootedAgent::new(shutdown, handle, did.into());
-    tokio::time::timeout(Duration::from_secs(300), entered.notified())
+    nuclei::time::timeout(Duration::from_secs(300), entered.notified())
         .await
         .expect("live model must invoke held_probe; failure is not a skipped test");
     let old = enqueue(&actors, "live-steering-old", OLD).await?;

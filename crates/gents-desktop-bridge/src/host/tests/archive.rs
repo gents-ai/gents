@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use super::super::{protocol, ClientHost};
 
@@ -29,7 +29,7 @@ async fn archive(
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn archive_receipts_and_shared_window_state_survive_client_reopen() {
     use crate::client_runtime::ClientRuntime;
     use gents_store::client_journal::paths::DesktopPaths;

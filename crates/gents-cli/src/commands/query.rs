@@ -224,7 +224,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_a_protected_collection_under_the_default_scope() {
         let args = protected_args(vec!["verdict_id".into()]);
         let (params, scope) = params_from_args(&args).expect("args parse");
@@ -244,7 +244,7 @@ mod tests {
         assert!(message.contains("protected"), "{message}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_discovery_of_a_protected_collection() {
         let args = protected_args(vec!["*".into()]);
         let (params, scope) = params_from_args(&args).expect("args parse");

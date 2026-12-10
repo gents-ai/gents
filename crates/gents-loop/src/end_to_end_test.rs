@@ -31,7 +31,7 @@ fn sent_histories(model: &ScriptedProvider) -> Vec<String> {
 }
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     /// A task-local the caller of the loop stream sets, standing in for the
     /// ones that remain (the workspace-approval context, the rendered-request
     /// capture scope): settlement the stream drives must observe the caller's.
@@ -51,7 +51,7 @@ fn scripted_tool_call() -> RawStreamingChoice<crate::provider::completion::Strea
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_a_pending_provider_stream_drops_it() {
     let model = ScriptedProvider::new([Reply::Stream(vec![Step::Pending])]);
     let mut completion = Box::pin(run_loop_to_text(
@@ -73,7 +73,7 @@ async fn cancelling_a_pending_provider_stream_drops_it() {
 /// consumer's next select cannot drop it with the stream. A spent cooperative
 /// budget makes every tokio resource poll return `Pending`; the handoff must
 /// not be one of them.
-#[tokio::test]
+#[nuclei::test]
 async fn a_received_provider_chunk_is_yielded_when_the_task_budget_is_spent() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -99,8 +99,8 @@ async fn a_received_provider_chunk_is_yielded_when_the_task_budget_is_spent() {
     assert!(!model.emitted.load(Ordering::SeqCst));
 
     model.open.store(true, Ordering::SeqCst);
-    while tokio::task::coop::has_budget_remaining() {
-        tokio::task::consume_budget().await;
+    while nuclei::task::coop::has_budget_remaining() {
+        nuclei::task::coop::consume_budget().await;
     }
     let polled = futures::poll!(stream.next());
     assert!(
@@ -113,7 +113,7 @@ async fn a_received_provider_chunk_is_yielded_when_the_task_budget_is_spent() {
     assert_eq!(text, "received partial");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_a_foreground_tool_keeps_its_request_and_drops_execution() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -156,7 +156,7 @@ async fn cancelling_a_foreground_tool_keeps_its_request_and_drops_execution() {
     assert!(dropped.load(Ordering::SeqCst));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_dispatch_permissions_gate_real_tool_invocation() {
     use futures::StreamExt;
     for case in gents_lean_vocab::families::dispatch_observation_contracts_loop_election::cases() {
@@ -236,7 +236,7 @@ fn steering_loop_config() -> LoopConfig {
     config
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_pending_settlement_drops_hook_in_the_callers_scope() {
     use futures::StreamExt;
 
@@ -277,7 +277,7 @@ async fn cancelling_pending_settlement_drops_hook_in_the_callers_scope() {
                 }
             }
             let mut next = Box::pin(stream.next());
-            tokio::select! {
+            nuclei::select! {
                 () = gate.entered.notified() => {},
                 item = &mut next => panic!("settlement did not remain pending: {item:?}"),
             }
@@ -289,7 +289,7 @@ async fn cancelling_pending_settlement_drops_hook_in_the_callers_scope() {
     assert!(gate.dropped.load(std::sync::atomic::Ordering::SeqCst));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_input_publication_prevents_provider_dispatch() {
     use crate::loop_stream::{run_loop_stream, LoopStreamItem};
     use futures::StreamExt;
@@ -317,7 +317,7 @@ async fn failed_input_publication_prevents_provider_dispatch() {
     assert_eq!(model.calls(), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider_publication() {
     modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider_publication_scoped()
         .await;
@@ -439,7 +439,7 @@ fn request_id_model(request_id: Option<&str>) -> ScriptedProvider {
     .claiming_capture()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_accepted_assistant_message_records_the_final_responses_request_id() {
     async {
         for reported in [Some("req_abc"), None] {
@@ -482,7 +482,7 @@ async fn the_accepted_assistant_message_records_the_final_responses_request_id()
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn serial_and_parallel_admission_follow_the_accepted_turn_and_stop_without_invoking() {
     use futures::StreamExt;
 
@@ -542,7 +542,7 @@ async fn serial_and_parallel_admission_follow_the_accepted_turn_and_stop_without
                 "turn publication precedes admission"
             );
             let mut next = Box::pin(stream.next());
-            tokio::select! {
+            nuclei::select! {
                 () = gate.entered.notified() => {},
                 result = &mut next => panic!("hook did not hold admission: {result:?}"),
             }
@@ -559,7 +559,7 @@ async fn serial_and_parallel_admission_follow_the_accepted_turn_and_stop_without
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn empty_output_is_retried_through_the_owned_loop() {
     let model = scripted(vec![
         vec![RawStreamingChoice::FinalResponse(Default::default())],
@@ -583,7 +583,7 @@ async fn empty_output_is_retried_through_the_owned_loop() {
     assert_eq!(model.calls(), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn exhausted_backend_failure_retains_its_typed_availability_verdict() {
     use futures::StreamExt;
     let mut config = test_loop_config();
@@ -612,7 +612,7 @@ async fn exhausted_backend_failure_retains_its_typed_availability_verdict() {
     panic!("unavailable provider must produce a typed failure");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn foreground_tool_turn_carries_published_assistant_time_into_next_turn() {
     use futures::StreamExt;
     use gents_protocol::message_time::{MessageTime, MessageTimeKind, MessageTimeMode};

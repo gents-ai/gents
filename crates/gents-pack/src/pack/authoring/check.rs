@@ -466,7 +466,7 @@ mod tests {
         super::super::build::build_pack(dir, &crate::test_support::NoPlugins, None)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_page_sidecar_path_takes_its_variable_default() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -483,7 +483,7 @@ mod tests {
         assert_eq!(build(&dir).unwrap().pages, ["review_toolkit"]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn check_and_build_refuse_a_page_an_install_would_refuse() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -512,7 +512,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_scaffolded_minimal_pack_checks_clean_with_a_digest() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -524,7 +524,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn native_check_and_pack_writer_refuse_manifest_symlinks_outside_the_pack() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
@@ -545,7 +545,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn missing_and_undeclared_files_are_each_named() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -590,7 +590,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn undeclared_files_do_not_block_check_and_still_validate_readme_and_config() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -636,7 +636,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn undeclared_readme_is_a_blocking_problem() {
         let root = tempfile::tempdir().unwrap();
         let built_dir = root.path().join("review_toolkit");
@@ -710,7 +710,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_experiment_json_is_reported_unverified() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -728,7 +728,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_undeclared_experiment_json_is_not_reported_unverified() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");
@@ -745,7 +745,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_directory_that_is_not_a_pack_reports_the_manifest_error() {
         let root = tempfile::tempdir().unwrap();
         let report = check_dir(&root.path().join("empty")).await;
@@ -760,7 +760,7 @@ mod tests {
         assert_eq!(report.pack, None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pack_check_rejects_node_namespace_plugin_pin() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("review_toolkit");

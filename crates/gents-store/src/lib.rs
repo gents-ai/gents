@@ -9,7 +9,9 @@ pub mod client_journal;
 pub mod collection;
 pub mod config_client;
 pub mod drop_cleanup;
+pub mod edge_runtime;
 pub mod graphql;
+pub mod http_server;
 pub mod identity;
 pub mod local;
 pub mod node_extension;
@@ -22,3 +24,4 @@ pub mod subscription_source;
 #[doc(hidden)]
 pub mod test_support;
 pub mod views;
+pub mod ws;

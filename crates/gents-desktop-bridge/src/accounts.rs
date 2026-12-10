@@ -194,7 +194,7 @@ pub enum CredentialSave<T> {
 
 #[derive(Default)]
 struct CredentialSlot {
-    write_gate: Arc<tokio::sync::Mutex<()>>,
+    write_gate: Arc<nuclei::sync::Mutex<()>>,
     newest: u64,
     held: Option<IssuedOAuthCredential>,
 }
@@ -229,7 +229,7 @@ impl PendingOAuthCredentials {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn write_gate(&self, key: &CredentialKey) -> Arc<tokio::sync::Mutex<()>> {
+    fn write_gate(&self, key: &CredentialKey) -> Arc<nuclei::sync::Mutex<()>> {
         self.slots()
             .entry(key.clone())
             .or_default()

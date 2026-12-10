@@ -35,7 +35,7 @@ fn apply_note_schema(home_dir: &Path, graphql: &str, sdl: &str) -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn document_create_signs_as_the_home_principal_and_keeps_schema_validation() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -254,7 +254,7 @@ async fn document_create_signs_as_the_home_principal_and_keeps_schema_validation
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn document_create_cannot_write_to_a_home_it_does_not_own() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("served");

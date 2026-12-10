@@ -23,9 +23,9 @@ use gents_eval::runner::{
 use gents_eval::runner::{CaptureResult, TrialExecutor};
 use gents_observe::observe::adapter_projection::ProjectionRedactionMode;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use tokio_util::sync::CancellationToken;
 
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
@@ -41,7 +41,7 @@ const SEED_ITEM_SDL: &str = "type SeedItem {\n  label: String\n}\n";
 const QUIET_ITEM_SDL: &str = "type QuietItem {\n  label: String\n}\n";
 
 #[cfg(feature = "live-e2e")]
-#[tokio::test]
+#[nuclei::test]
 async fn the_canary_runs_two_cases_end_to_end_on_an_embedded_home_with_live_inference() {
     let target = support::live_inference::live_target().await;
     let (canary, request) = live_canary_request(&target, "run-canary").await;
@@ -184,7 +184,7 @@ async fn the_canary_runs_two_cases_end_to_end_on_an_embedded_home_with_live_infe
     }
 }
 #[cfg(feature = "live-e2e")]
-#[tokio::test]
+#[nuclei::test]
 async fn a_subject_profile_bound_to_an_execution_and_retry_policy_starts_its_trial() {
     let target = support::live_inference::live_target().await;
     let (canary, request) = live_canary_request(&target, "run-init-profile").await;
@@ -244,13 +244,13 @@ async fn a_subject_profile_bound_to_an_execution_and_retry_policy_starts_its_tri
 }
 
 #[cfg(feature = "live-e2e")]
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_stage_fires_the_pack_trigger_and_observes_the_task_request() {
     seed_stage_routes_to_session(false).await;
 }
 
 #[cfg(feature = "live-e2e")]
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_stage_routes_to_the_session_supplied_by_the_fixture() {
     seed_stage_routes_to_session(true).await;
 }
@@ -408,7 +408,7 @@ async fn setup_seed_request(
     (canary, request)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_no_trigger_fires_for_fails_the_subject_and_says_why() {
     let backend = ScriptedBackend::start_with_plans(MODEL, Vec::new()).unwrap();
     let (canary, request) = setup_seed_request(
@@ -447,7 +447,7 @@ async fn a_seed_no_trigger_fires_for_fails_the_subject_and_says_why() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_that_must_be_skipped_passes_once_the_home_is_quiet() {
     let backend = ScriptedBackend::start_with_plans(MODEL, Vec::new()).unwrap();
     let (canary, mut request) = setup_seed_request(
@@ -485,7 +485,7 @@ async fn a_seed_that_must_be_skipped_passes_once_the_home_is_quiet() {
     assert_eq!(backend.observed_completion_bodies().len(), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_that_must_be_skipped_fails_when_a_trigger_fires_for_it() {
     let backend = ScriptedBackend::start_with_plans(MODEL, Vec::new()).unwrap();
     let (canary, request) = setup_seed_request(
@@ -520,7 +520,7 @@ async fn a_seed_that_must_be_skipped_fails_when_a_trigger_fires_for_it() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_fire_its_task_template_fails_names_the_trigger_error_in_the_verdict() {
     let backend = ScriptedBackend::start_with_plans(MODEL, Vec::new()).unwrap();
     let pack = trigger_pack_with(|config| {
@@ -556,7 +556,7 @@ async fn a_fire_its_task_template_fails_names_the_trigger_error_in_the_verdict()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_runs_capture_grades_the_reply_of_a_run_the_stage_did_not_start() {
     let backend = ScriptedBackend::start_with_plans(
         MODEL,
@@ -646,7 +646,7 @@ async fn a_runs_capture_grades_the_reply_of_a_run_the_stage_did_not_start() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_stage_whose_event_sources_do_not_reconcile_fails_at_once() {
     let backend = ScriptedBackend::start_with_plans(MODEL, Vec::new()).unwrap();
     let (canary, request) = setup_seed_request(
@@ -698,7 +698,7 @@ async fn a_seed_stage_whose_event_sources_do_not_reconcile_fails_at_once() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failing_first_stage_skips_the_second_and_grades_it_skipped_prerequisite() {
     let mut plans = answering_plans();
     plans[1] = StreamPlan::new(
@@ -779,7 +779,7 @@ async fn a_failing_first_stage_skips_the_second_and_grades_it_skipped_prerequisi
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_slot_whose_provider_dropped_its_streams_is_attempted_again() {
     let backend = ScriptedBackend::start_with_plans(MODEL, answering_plans()).unwrap();
     backend.hold(SOLO_MARKER).close();
@@ -808,7 +808,7 @@ async fn a_slot_whose_provider_dropped_its_streams_is_attempted_again() {
         }
     };
 
-    let (outcome, ()) = tokio::join!(
+    let (outcome, ()) = nuclei::join!(
         run(
             &canary.access,
             &request,
@@ -875,7 +875,7 @@ async fn a_slot_whose_provider_dropped_its_streams_is_attempted_again() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_message_it_ended_on() {
     const REASONING: &str = "weighing what the canary should report";
     let mut plans = answering_plans();
@@ -907,7 +907,7 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
         .unwrap();
     let two = trial(&trials, "two-stage");
     let completion = two.completion.clone().unwrap();
-    let runtime = support::runtime_handle();
+    let runtime = gents_store::test_support::test_edge();
     let runs_dir = canary.runs_dir();
     let at = locator(two);
     let stage_requests = completion
@@ -1052,7 +1052,7 @@ async fn a_finished_trial_exports_the_bodies_its_provider_received_and_the_messa
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_multiturn_tool_calling_stage_exports_reasoning_for_every_assistant_turn() {
     const TURN_0_REASONING: &str = "first check which files exist in the canary workspace";
     const TURN_1_REASONING: &str = "notes.txt is present, so read it before answering";
@@ -1108,7 +1108,7 @@ async fn a_multiturn_tool_calling_stage_exports_reasoning_for_every_assistant_tu
         .unwrap();
     let solo = trial(&trials, "one-stage");
     let completion = solo.completion.clone().unwrap();
-    let runtime = support::runtime_handle();
+    let runtime = gents_store::test_support::test_edge();
     let runs_dir = canary.runs_dir();
     let at = locator(solo);
     let stage_requests = completion
@@ -1323,7 +1323,7 @@ async fn run_responses_case(backend: &ScriptedBackend, run_id: &str, case_id: &s
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_responses_backend_runs_its_trial_without_a_sampling_seed() {
     let backend = ScriptedBackend::start(MODEL, Vec::new()).unwrap();
     let bodies = run_responses_case(&backend, "run-responses", "one-stage").await;
@@ -1358,7 +1358,7 @@ async fn a_responses_backend_runs_its_trial_without_a_sampling_seed() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_responses_reasoning_backend_runs_a_second_request_in_the_session() {
     let backend = ScriptedBackend::builder(MODEL)
         .unscripted(gents_inference::test_support::scripted_backend::Unscripted::ReasoningToolTurn)
@@ -1421,7 +1421,7 @@ async fn a_responses_reasoning_backend_runs_a_second_request_in_the_session() {
     assert_eq!(inputs[3][..second_request.len()], second_request[..]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn freeze_refuses_unrestricted_bash_and_an_oauth_backend_before_creating_any_home() {
     let (canary, base) = canary_request("http://127.0.0.1:1/v1", "run-refused").await;
     let executor = canary.executor();
@@ -1490,7 +1490,7 @@ async fn freeze_refuses_unrestricted_bash_and_an_oauth_backend_before_creating_a
     }
 }
 #[cfg(feature = "live-e2e")]
-#[tokio::test]
+#[nuclei::test]
 async fn live_paired_trials_preserve_the_seed_and_retain_both_answers() {
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
@@ -1597,7 +1597,7 @@ impl Canary {
         EmbeddedExecutor::new(
             DocumentRuntimeOptions::default(),
             self.runs_dir(),
-            support::runtime_handle(),
+            gents_store::test_support::test_edge(),
         )
         .with_evaluator_identity(
             self.evaluator.clone(),
@@ -1678,11 +1678,10 @@ async fn canary_request(endpoint: &str, run_id: &str) -> (Canary, RunRequest) {
     let dirs = tempfile::tempdir().unwrap();
     let evaluator_path = dirs.path().join("evaluator.key");
     let evaluator = Arc::new(
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             gents_store::identity::KeyIdentity::load_or_create(evaluator_path, None)
         })
         .await
-        .unwrap()
         .unwrap(),
     );
     let evaluator_did = evaluator.did().to_owned();

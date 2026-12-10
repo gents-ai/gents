@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 /// Lean `ClientWindowScope.startsUxWatch`.
 pub(crate) fn can_start(registered: bool, selected: bool) -> bool {

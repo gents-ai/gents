@@ -3,7 +3,7 @@ use gents_session::session::message::MessageContent;
 use gents_session::session::message::*;
 use gents_toolcalls::call::lifecycle::admission_fixture::{owner, set_state, started};
 
-#[tokio::test]
+#[nuclei::test]
 async fn steer_reachability_matches_lean() {
     use gents_protocol::request_input::{QueueDelivery, QueuePolicy, QueueSource, RequestQueue};
     let (message, _, head) = started(
@@ -79,7 +79,7 @@ async fn steer_reachability_matches_lean() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn explicit_steer_checks_the_physical_head_at_publication() {
     let (message, caller, caused) = started(
         "agent-steer-head-change",

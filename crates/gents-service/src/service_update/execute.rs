@@ -6,8 +6,8 @@ use gents_protocol::serve_lifecycle::{
 };
 use gents_store::config_client::GraphqlEndpoint;
 
-pub(super) fn endpoint(raw: &str, settings: &NetworkSettings) -> Result<reqwest::Url> {
-    let endpoint = reqwest::Url::parse(raw)?;
+pub(super) fn endpoint(raw: &str, settings: &NetworkSettings) -> Result<url::Url> {
+    let endpoint = url::Url::parse(raw)?;
     let address = endpoint
         .host_str()
         .context("endpoint host")?
@@ -56,7 +56,7 @@ pub(super) async fn apply(
         let remaining = (acceptance_deadline - chrono::Utc::now())
             .to_std()
             .context("acceptance deadline expired")?;
-        tokio::time::timeout(remaining, changes.changed())
+        nuclei::time::timeout(remaining, changes.changed())
             .await
             .context("acceptance was not acknowledged before its deadline; runtime unchanged")??;
     }
@@ -72,7 +72,7 @@ pub(super) async fn apply(
     let verified_operator = operator(plan).await?;
     // Hold the existing startup reservation across retirement, store exclusion,
     // backup and install. A supervisor respawn cannot reopen the retiring store.
-    let attempted = tokio::fs::try_exists(directory.join("startup-attempted.json")).await?;
+    let attempted = nuclei::fs::try_exists(directory.join("startup-attempted.json")).await?;
     if attempted {
         anyhow::ensure!(
             receipt.phase == Phase::Installed,
@@ -80,7 +80,7 @@ pub(super) async fn apply(
         );
     } else {
         *reservation = Some(
-            tokio::time::timeout(
+            nuclei::time::timeout(
                 Duration::from_secs(60),
                 gents_store::local::home::reserve_runtime_startup(&plan.home),
             )
@@ -90,23 +90,23 @@ pub(super) async fn apply(
     }
     if matches!(receipt.phase, Phase::Accepted | Phase::Retired) {
         let copy = plan.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             files::check_backup_capacity(&copy.home, &operation_dir(&copy.home, copy.id))
         })
-        .await??;
+        .await?;
         let url = endpoint(&plan.endpoint, &plan.prior_network)?;
         let identity = verified_operator.clone();
         let authorization = GraphqlEndpoint::as_principal(url.to_string(), identity.did())
             .with_client_signing_capability(identity.client_signing_capability()?)?;
         let deadline = deadline(&directory, "drain", plan.intent.drain_timeout_secs).await?;
         let peers_path = directory.join("expected-peers.json");
-        if !tokio::fs::try_exists(&peers_path).await? {
+        if !nuclei::fs::try_exists(&peers_path).await? {
             let peers = if plan.p2p_enabled {
                 active_peers(&client, &authorization).await?
             } else {
                 Vec::new()
             };
-            tokio::task::spawn_blocking(move || files::write_json(&peers_path, &peers)).await??;
+            nuclei::task::spawn_blocking(move || files::write_json(&peers_path, &peers)).await?;
         }
         loop {
             anyhow::ensure!(
@@ -149,7 +149,7 @@ pub(super) async fn apply(
             match retired.disposition {
                 RuntimeControlDisposition::Retiring | RuntimeControlDisposition::Stopping => break,
                 RuntimeControlDisposition::Busy | RuntimeControlDisposition::Starting => {
-                    tokio::time::sleep(Duration::from_millis(500)).await
+                    nuclei::time::sleep(Duration::from_millis(500)).await
                 }
                 _ => anyhow::bail!("runtime changed before authenticated retirement"),
             }
@@ -162,7 +162,7 @@ pub(super) async fn apply(
                 )
                 .await?;
         }
-        tokio::time::timeout(
+        nuclei::time::timeout(
             Duration::from_secs(120),
             gents_store::local::home::wait_for_store_release(
                 &plan.home,
@@ -172,10 +172,10 @@ pub(super) async fn apply(
         .await
         .context("retiring runtime did not release store")??;
         let copy = plan.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             NativeServiceManager::new(service_config(&copy)?)?.stop(false)
         })
-        .await??;
+        .await?;
         receipt
             .transition(
                 Action::Release(true),
@@ -187,7 +187,7 @@ pub(super) async fn apply(
         let copy = plan.clone();
         let dir = directory.clone();
         let phase = receipt.phase;
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        nuclei::task::spawn_blocking(move || -> Result<()> {
             let _store = gents_store::local::home::lock_home_store(&copy.home)?;
             let manager = NativeServiceManager::new(service_config(&copy)?)?;
             anyhow::ensure!(
@@ -203,7 +203,7 @@ pub(super) async fn apply(
             }
             Ok(())
         })
-        .await??;
+        .await?;
         if receipt.phase == Phase::Released {
             receipt
                 .transition(
@@ -214,7 +214,7 @@ pub(super) async fn apply(
         }
         let copy = plan.clone();
         let dir = directory.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        nuclei::task::spawn_blocking(move || -> Result<()> {
             let _store = gents_store::local::home::lock_home_store(&copy.home)?;
             let network = NetworkSettings::read(&copy.home)?;
             anyhow::ensure!(
@@ -246,7 +246,7 @@ pub(super) async fn apply(
             std::fs::File::open(&copy.home)?.sync_all()?;
             Ok(())
         })
-        .await??;
+        .await?;
         receipt
             .transition(
                 Action::Install(true),
@@ -261,7 +261,7 @@ pub(super) async fn apply(
     let deadline = health_deadline(&directory, attempted).await?;
     if !attempted {
         let copy = plan.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let target = service_config(&copy)?.executable;
             anyhow::ensure!(
                 files::digest(&target)? == copy.intent.digest,
@@ -269,9 +269,9 @@ pub(super) async fn apply(
             );
             Ok::<_, anyhow::Error>(())
         })
-        .await??;
+        .await?;
         let marker = directory.join("startup-attempted.json");
-        tokio::task::spawn_blocking(move || files::write_json(&marker, &true)).await??;
+        nuclei::task::spawn_blocking(move || files::write_json(&marker, &true)).await?;
         drop(reservation.take());
     }
     start_selected(plan).await?;
@@ -287,7 +287,7 @@ pub(super) async fn apply(
             .http_port
             .unwrap_or(crate::state::DEFAULT_HTTP_PORT);
         let addr = std::net::SocketAddr::new(address, port);
-        reqwest::Url::parse(&format!("http://{addr}/api/v0/graphql"))?
+        url::Url::parse(&format!("http://{addr}/api/v0/graphql"))?
     };
     let operator = verified_operator;
     let authorization = GraphqlEndpoint::as_principal(target_endpoint.to_string(), operator.did())
@@ -333,15 +333,15 @@ pub(super) async fn apply(
                 "Updated service readiness could not be confirmed before its deadline; it may still be starting. Inspect the running service before external recovery; cold backup retained."
             });
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        nuclei::time::sleep(Duration::from_millis(500)).await;
     }
     let copy = plan.clone();
-    let enabled = tokio::task::spawn_blocking(move || {
+    let enabled = nuclei::task::spawn_blocking(move || {
         NativeServiceManager::new(service_config(&copy)?)?
             .status()
             .map(|status| status.enabled)
     })
-    .await??;
+    .await?;
     anyhow::ensure!(
         enabled == plan.enabled,
         "service login enablement changed during update; current operator setting retained"
@@ -364,24 +364,26 @@ pub(super) async fn apply(
     receipt.transition(Action::Verify(true), &message).await
 }
 
-async fn client() -> Result<reqwest::Client> {
-    tokio::task::spawn_blocking(|| {
-        reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(5))
-            .build()
+async fn client() -> Result<net::http::Client> {
+    nuclei::task::spawn_blocking(|| {
+        gents_protocol::graphql::http_client_builder().and_then(|builder| {
+            builder
+                .no_proxy()
+                .no_redirect()
+                .timeout(Duration::from_secs(5))
+                .build()
+        })
     })
-    .await?
+    .await
     .map_err(Into::into)
 }
 async fn operator(plan: &Plan) -> Result<std::sync::Arc<dyn gents_store::identity::NodeIdentity>> {
     let home = plan.home.clone();
-    let identity = tokio::task::spawn_blocking(move || {
+    let identity = nuclei::task::spawn_blocking(move || {
         let config = read_init_config(&home)?.context("initialized home missing")?;
         crate::home_state::load_initialized_home_identity(&home, &config)
     })
-    .await??;
+    .await?;
     anyhow::ensure!(
         identity.did() == plan.node_did.as_str(),
         "node identity changed since staging"
@@ -424,8 +426,11 @@ pub(super) async fn validate_live(plan: &Plan) -> Result<()> {
     );
     Ok(())
 }
-async fn active_peers(client: &reqwest::Client, endpoint: &GraphqlEndpoint) -> Result<Vec<String>> {
-    let mut url = reqwest::Url::parse(endpoint.url())?;
+async fn active_peers(
+    client: &net::http::Client,
+    endpoint: &GraphqlEndpoint,
+) -> Result<Vec<String>> {
+    let mut url = url::Url::parse(endpoint.url())?;
     url.set_path("/api/v0/p2p/active-peers");
     let response = endpoint
         .send_resolving(|endpoint| endpoint.authorize(client.get(url.clone())))
@@ -440,13 +445,13 @@ pub(super) async fn deadline(
     seconds: u64,
 ) -> Result<chrono::DateTime<chrono::Utc>> {
     let path = directory.join(format!("{name}-deadline.json"));
-    let value: String = if tokio::fs::try_exists(&path).await? {
+    let value: String = if nuclei::fs::try_exists(&path).await? {
         files::read_json_async(&path).await?
     } else {
         let value =
             (chrono::Utc::now() + chrono::Duration::seconds(seconds.try_into()?)).to_rfc3339();
         let copy = value.clone();
-        tokio::task::spawn_blocking(move || files::write_json(&path, &copy)).await??;
+        nuclei::task::spawn_blocking(move || files::write_json(&path, &copy)).await?;
         value
     };
     Ok(chrono::DateTime::parse_from_rfc3339(&value)?.with_timezone(&chrono::Utc))
@@ -462,7 +467,7 @@ pub(super) fn peers_reconnected(expected: &[String], observed: Result<Vec<String
 pub(super) async fn verify_prior_ready(plan: &Plan, timeout: Duration) -> Result<()> {
     let client = client().await?;
     let endpoint = endpoint(&plan.endpoint, &plan.prior_network)?;
-    tokio::time::timeout(timeout, async {
+    nuclei::time::timeout(timeout, async {
         loop {
             if let Ok(Some(observed)) = control(
                 &client,
@@ -481,7 +486,7 @@ pub(super) async fn verify_prior_ready(plan: &Plan, timeout: Duration) -> Result
                     return Ok::<_, anyhow::Error>(());
                 }
             }
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            nuclei::time::sleep(Duration::from_millis(500)).await;
         }
     })
     .await
@@ -492,7 +497,7 @@ pub(super) async fn verify_prior_ready(plan: &Plan, timeout: Duration) -> Result
 /// and the native start call, without restarting a live or migrating service.
 async fn start_selected(plan: &Plan) -> Result<()> {
     let copy = plan.clone();
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let config = service_config(&copy)?;
         let definition =
             config.definition_path(crate::native_service::NativeServicePlatform::current()?);
@@ -512,7 +517,7 @@ async fn start_selected(plan: &Plan) -> Result<()> {
         }
         Ok(())
     })
-    .await?
+    .await
 }
 
 /// A resumed start gets one durable grace window, including after an offline

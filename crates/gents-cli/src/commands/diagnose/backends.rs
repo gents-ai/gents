@@ -144,8 +144,8 @@ async fn backend_check(
             "note": "Private credentials are resolved only by the runtime; remote diagnosis uses its recorded catalog."}),
         );
     }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let client = gents_protocol::graphql::http_client_builder()?
+        .no_redirect()
         .connect_timeout(Duration::from_secs(
             backend.effective_connect_timeout_secs() as u64,
         ))
@@ -237,7 +237,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn enabled_backend_is_diagnosed_by_discovery_without_runtime_probe() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let calls = Arc::new(AtomicUsize::new(0));
@@ -254,9 +254,7 @@ mod tests {
                 }
             }),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (address, server) = gents_store::test_support::spawn_test_router(app).await;
         let node = Arc::new(
             gents_host::test_support::fixture_node_builder()
                 .build()
@@ -295,7 +293,7 @@ mod tests {
             .is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         server.abort();
-        let _ = server.await;
+        let _ = server.join().await;
         assert!(
             backend_check(&access, &backend, &BTreeSet::from(["local-model"]))
                 .await
@@ -316,7 +314,7 @@ mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn oauth_backend_uses_exact_owner_observation_without_discovery() {
         use gents_documents::apply_desired_state_plan;
         use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
@@ -388,7 +386,7 @@ mod tests {
             .is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unprobed_oauth_backend_reports_the_runtime_probe_reason() {
         let owner = OWNER;
         let node = Arc::new(
@@ -441,7 +439,7 @@ mod tests {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn diagnose_reports_an_xai_effort_that_will_not_be_sent() {
         let (access, owner) = gents_host::test_support::seed_unsent_xai_effort().await;
         let owner = owner.as_str();

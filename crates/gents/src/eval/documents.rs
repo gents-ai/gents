@@ -657,7 +657,7 @@ mod tests {
     use super::*;
     use crate::eval::test_support::{completion, draft, identity, origin, rival_completion};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_run_round_trips_and_can_only_be_invalidated() {
         let fixture = crate::eval::test_support::HeldEvalFixture::new()
             .await
@@ -706,7 +706,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_trial_completion_is_written_once() {
         let fixture = crate::eval::test_support::HeldEvalFixture::new()
             .await
@@ -747,7 +747,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn empty_lists_and_absent_values_round_trip() {
         let fixture = crate::eval::test_support::HeldEvalFixture::new()
             .await
@@ -804,7 +804,7 @@ mod tests {
         assert_eq!(default_breaker_threshold(), 5);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_evidence_digest_round_trips_and_is_omitted_when_absent() {
         let bare = serde_json::to_value(completion()).unwrap();
         assert!(bare.get("evidence_digest").is_none(), "None is omitted");
@@ -837,7 +837,7 @@ mod tests {
         assert_eq!(trials[0].completion.as_ref(), Some(&digested));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn feedback_is_refused_off_the_train_split() {
         let fixture = crate::eval::test_support::HeldEvalFixture::new()
             .await
@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(verdicts.len(), 2);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn stored_verdicts_match_the_lean_model() {
         let fixture = crate::eval::test_support::HeldEvalFixture::new()
             .await
@@ -915,7 +915,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_score_above_the_maximum_is_refused_and_writes_nothing() {
         let fixture = crate::eval::test_support::HeldEvalFixture::new()
             .await
@@ -941,7 +941,7 @@ mod tests {
             .expect("a perfect score is still allowed");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unknown_persisted_provider_reason_fails_the_read() {
         let fixture = crate::eval::test_support::HeldEvalFixture::new()
             .await

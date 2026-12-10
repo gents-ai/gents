@@ -118,7 +118,7 @@ fn decl() -> WriteToolDecl {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rejects_raw_mailbox_writer_even_when_declaration_is_canonical() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     let tool = BoundedWriteTool::new(
@@ -128,7 +128,7 @@ async fn rejects_raw_mailbox_writer_even_when_declaration_is_canonical() {
     assert!(!tool.is_well_formed());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn writes_one_bounded_doc() {
     let node = node_with_actionrequest().await;
     let tool = BoundedWriteTool::new(ConfigAccess::local(Arc::clone(&node)), decl());
@@ -157,7 +157,7 @@ async fn writes_one_bounded_doc() {
     assert_eq!(rows, 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn writes_native_measurements_without_string_coercion() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection("type HostMeasurement { disk: Int healthy: Boolean }")
@@ -195,7 +195,7 @@ async fn writes_native_measurements_without_string_coercion() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rejects_missing_required_and_undeclared_fields() {
     let node = node_with_actionrequest().await;
     let tool = BoundedWriteTool::new(ConfigAccess::local(node), decl());
@@ -218,7 +218,7 @@ async fn rejects_missing_required_and_undeclared_fields() {
     .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn empty_field_declaration_reports_the_surface_contract_without_writing() {
     let node = node_with_actionrequest().await;
     let mut declaration = decl();
@@ -250,7 +250,7 @@ async fn empty_field_declaration_reports_the_surface_contract_without_writing() 
     assert_eq!(rows["data"]["ActionRequest"], json!([]));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn advertised_name_and_required_array_come_from_decl() {
     let node = node_with_actionrequest().await;
     let tool = BoundedWriteTool::new(ConfigAccess::local(node), decl());
@@ -272,7 +272,7 @@ async fn advertised_name_and_required_array_come_from_decl() {
     assert!(props.contains_key("status"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_backstop_rejects_invalid_graphql_identifiers() {
     let node = node_with_actionrequest().await;
     let mut empty_collection = decl();
@@ -293,7 +293,7 @@ async fn runtime_backstop_rejects_invalid_graphql_identifiers() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rejects_decl_with_non_identifier_field_name() {
     let node = node_with_actionrequest().await;
     let bad = WriteToolDecl {
@@ -319,7 +319,7 @@ async fn rejects_decl_with_non_identifier_field_name() {
     .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bounded_writes_follow_the_datastore_write_model() {
     const CORRELATION: &str = "run-42";
     for case in
@@ -388,7 +388,7 @@ async fn bounded_writes_follow_the_datastore_write_model() {
             source_fields: captured,
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
@@ -494,7 +494,7 @@ async fn bounded_writes_follow_the_datastore_write_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_schema_and_receipts_preserve_lists_json_and_null() {
     let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
     node.add_collection(
@@ -558,7 +558,7 @@ async fn native_schema_and_receipts_preserve_lists_json_and_null() {
     assert!(super::input::literal("JSON", &json!({"nested": [1, []]})).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn count_field_type_decides_whether_a_refused_obligation_can_register() {
     use gents_documents::{WriteToolOutputObligation, WriteToolOutputObligationScope};
 
@@ -638,7 +638,7 @@ async fn count_field_type_decides_whether_a_refused_obligation_can_register() {
 }
 
 /// Premise evidence for the ledger row `boundary.count-carrier.non-null-id`.
-#[tokio::test]
+#[nuclei::test]
 async fn defradb_refuses_a_non_null_id_count_carrier() {
     let node = gents_store::test_support::node_builder()
         .build()
@@ -654,7 +654,7 @@ async fn defradb_refuses_a_non_null_id_count_carrier() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn count_carriers_store_as_the_count_carrier_model() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -758,7 +758,7 @@ async fn count_carriers_store_as_the_count_carrier_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn integer_fields_take_count_text_as_the_count_carrier_model() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -847,7 +847,7 @@ fn write_grant_guidance_names_the_call_that_keeps_the_callers_datastore_group() 
     assert_eq!(granted["writable"], true);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn upserts_follow_the_datastore_upsert_model() {
     let mut store = crate::test_support::MixedSigningStore::new(
         "type UpsertSetting { owner: String theme: String }",

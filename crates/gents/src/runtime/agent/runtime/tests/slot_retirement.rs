@@ -189,7 +189,7 @@ async fn retire_runtime_slot(call_in_flight: bool) -> Retirement {
 /// A retired slot keeps running its call in flight and its task joins once
 /// that call finishes: the generation retires idle, does not retire while its
 /// call is held, and retires after the call finishes.
-#[tokio::test]
+#[nuclei::test]
 async fn retired_slot_exits_once_its_call_in_flight_finishes() {
     use gents_lean_vocab::families::contracts_runtime_reconcile_retire as family;
     for case in family::cases() {
@@ -208,7 +208,7 @@ async fn retired_slot_exits_once_its_call_in_flight_finishes() {
 
 /// The request held on a retired slot finishes: its claim is finalized and
 /// the backend slot its inference call held is released.
-#[tokio::test]
+#[nuclei::test]
 async fn finished_call_on_a_retired_slot_releases_its_backend_slot() {
     use gents_lean_vocab::families::contracts_runtime_reconcile_finish as family;
     for case in family::cases() {

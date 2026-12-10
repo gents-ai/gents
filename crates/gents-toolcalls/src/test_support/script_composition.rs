@@ -51,7 +51,7 @@ impl ToolDyn for Probe {
     }
 }
 
-pub struct Stall(pub Arc<tokio::sync::Notify>);
+pub struct Stall(pub Arc<nuclei::sync::Notify>);
 
 impl ToolDyn for Stall {
     fn hidden(&self) -> bool {
@@ -144,7 +144,7 @@ pub async fn session_tool_rows(
 }
 
 pub async fn guest_stopped(digest: &str, within: std::time::Duration) {
-    tokio::time::timeout(within, guest_released(digest))
+    nuclei::time::timeout(within, guest_released(digest))
         .await
         .expect("the guest still occupies its worker thread");
 }
@@ -217,7 +217,7 @@ pub async fn spawn_spinner(
     )
     .await;
     let id = receipt["tool_call_id"].as_str().unwrap().to_owned();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(30),
         crate::plugin::host_calls::live::started(&digest),
     )

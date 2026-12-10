@@ -68,7 +68,7 @@ async fn handed_over(paired: &Paired) -> anyhow::Result<vera_embedded::TermCerti
     .await?)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn after_a_handover_each_device_restarts_in_the_part_it_took() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let genesis = paired
@@ -124,7 +124,7 @@ async fn wait_for_policy(node: &Node, policy: &str) {
     .await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_switch_whose_part_was_never_recorded_restarts_in_the_part_vera_holds(
 ) -> anyhow::Result<()> {
     let paired = Paired::start().await?;
@@ -155,7 +155,7 @@ async fn a_switch_whose_part_was_never_recorded_restarts_in_the_part_vera_holds(
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_takeover_vera_never_accepted_restarts_as_the_backup_it_was() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     begin(&paired.backup_home.data, PendingSwitch::Active)?;
@@ -166,7 +166,7 @@ async fn a_takeover_vera_never_accepted_restarts_as_the_backup_it_was() -> anyho
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_device_another_holds_a_later_term_than_restarts_as_its_backup() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let certificate = handed_over(&paired).await?;
@@ -190,7 +190,7 @@ async fn a_device_another_holds_a_later_term_than_restarts_as_its_backup() -> an
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_handover_that_issued_no_certificate_is_undone_at_start() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
@@ -206,4 +206,72 @@ async fn a_handover_that_issued_no_certificate_is_undone_at_start() -> anyhow::R
     assert!(is_active(&paired.active).await && !is_active(&paired.backup).await);
     assert_eq!(recorded(&paired.active_home)?, (Part::Active, false));
     paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_served_start_settles_when_a_later_term_arrives_after_preflight() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let account = paired.account()?;
+    let Paired {
+        _directory,
+        owner,
+        active_home,
+        active,
+        backup_home,
+        backup,
+    } = paired;
+    let backup_desk = super::super::HomeDesk::open(&backup_home.data, &backup_home.key)?
+        .expect("paired backup has a home desk");
+    backup_desk.attach(&backup);
+
+    active.shutdown().await?;
+    drop(active);
+
+    // Open #1 (`start_preflight`) succeeds while this device still holds term 1.
+    let preflight = crate::local::backend_protection::ProtectedBackendStore::open(
+        &active_home.data,
+        &active_home.key,
+        &active_home.lock,
+    )
+    .await?
+    .preflight(
+        &active_home.key,
+        &active_home.identity,
+        super::super::DocumentAcp::Vera,
+    )
+    .await?;
+    assert_eq!(recorded(&active_home)?, (Part::Active, false));
+
+    // Between preflight and the served open, the account recovers the home to
+    // the backup in a later term and this device's node stores that term.
+    let proposal = backup_desk.account_recovery_proposal(&account).await?;
+    let approval = proposal.approve((&owner, &account)).await?;
+    backup_desk
+        .recover_with_account_approval(&account, approval)
+        .await?;
+    std::fs::copy(
+        backup_home.data.join("vera/node/term.json"),
+        active_home.data.join("vera/node/term.json"),
+    )?;
+
+    // Open #2 (`start_node_with_projection`) must settle the refusal and start
+    // as the recovered device's backup instead of failing with `another device
+    // holds term 2`.
+    let (served, _admission) = preflight
+        .start_node_with_projection(
+            &active_home.key,
+            active_home.identity.clone(),
+            std::convert::identity,
+            std::sync::Arc::new(crate::test_support::NoToolSources),
+            Vec::new(),
+            &crate::node_extension::Extensions::none(),
+        )
+        .await?;
+    assert!(is_active(&backup).await && !is_active(&served).await);
+    assert_eq!(recorded(&active_home)?, (Part::Backup, false));
+
+    served.shutdown().await?;
+    backup.shutdown().await?;
+    drop((served, backup, _directory));
+    Ok(())
 }

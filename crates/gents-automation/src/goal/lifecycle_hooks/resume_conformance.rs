@@ -209,7 +209,7 @@ fn decision(
 
 /// Lean `Hooks.GoalResume`: the Goals listeners at `control.session.resume`
 /// and, after core creates the continuation, at `request.create.stage`.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_resume_cases_drive_the_resume_and_binding_listeners() {
     let temp = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(temp.path().join("agent.key"), None).unwrap();

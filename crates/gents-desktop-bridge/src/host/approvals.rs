@@ -4,8 +4,8 @@ use std::sync::Mutex;
 
 use crate::client_runtime::ClientRuntime;
 use gents_tools::plugin::approval;
-use tokio::sync::watch;
-use tokio::task::JoinHandle;
+use nuclei::sync::watch;
+use nuclei::Task;
 
 use crate::approvals_watch::{watch_queue, PromptSubscriptions, HEARTBEAT_INTERVAL};
 use crate::plugin_access::{PluginApprovalView, PluginApprovalsView};
@@ -21,7 +21,7 @@ struct Subscriptions {
 struct NodeWatch {
     home: PathBuf,
     subscriptions: PromptSubscriptions,
-    task: JoinHandle<()>,
+    task: Task<()>,
 }
 
 impl Drop for NodeWatch {
@@ -105,7 +105,7 @@ impl AttachmentApprovals {
                 subscriptions.subscribe("attachment", token.to_owned());
                 let receiver = subscriptions.changes();
                 let changes = self.changes.clone();
-                let task = tokio::spawn(watch_queue(
+                let task = nuclei::spawn(watch_queue(
                     home.clone(),
                     HEARTBEAT_INTERVAL,
                     receiver,
@@ -177,9 +177,8 @@ impl AttachmentApprovals {
         token: &str,
     ) -> Result<PluginApprovalsView, BridgeError> {
         let home = self.home(core, node_did, token).await?;
-        let requests = tokio::task::spawn_blocking(move || approval::pending_requests(&home))
+        let requests = nuclei::task::spawn_blocking(move || approval::pending_requests(&home))
             .await
-            .map_err(|error| super::backend_error(error.into()))?
             .map_err(super::backend_error)?;
         Ok(PluginApprovalsView {
             requests: requests.iter().map(PluginApprovalView::from).collect(),
@@ -197,9 +196,8 @@ impl AttachmentApprovals {
         let answer = crate::plugin_access::answer(decision)?;
         let home = self.home(core, node_did, token).await?;
         let id = id.to_owned();
-        tokio::task::spawn_blocking(move || approval::decide(&home, &id, answer))
+        nuclei::task::spawn_blocking(move || approval::decide(&home, &id, answer))
             .await
-            .map_err(|error| super::backend_error(error.into()))?
             .map_err(super::backend_error)
     }
 
@@ -253,7 +251,7 @@ async fn local_home(core: &ClientRuntime, node_did: &str) -> Result<PathBuf, Bri
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn closing_an_attachment_retires_every_prompt_and_rejects_late_subscriptions() {
         let home = tempfile::tempdir().unwrap();
         let attachment = AttachmentApprovals::default();
@@ -277,7 +275,7 @@ mod tests {
             .is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unwritable_queue_does_not_install_an_answer_surface() {
         let home = tempfile::tempdir().unwrap();
         let queue = approval::queue_dir(home.path());
@@ -289,7 +287,7 @@ mod tests {
         assert!(attachment.subscriptions.lock().unwrap().nodes.is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn prompt_tokens_and_runtime_homes_cannot_cross_attachments() {
         let home = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();

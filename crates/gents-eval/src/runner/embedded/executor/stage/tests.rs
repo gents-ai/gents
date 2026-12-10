@@ -19,7 +19,7 @@ use gents_store::config_client::ConfigAccess;
 use serde_json::json;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
     let dir = tempfile::tempdir().unwrap();
     let pack_dir = dir.path().join("pack");
@@ -71,11 +71,11 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
     };
     let observed = {
         let mut stage_run = std::pin::pin!(submit_and_observe(&spec, &stage_env, &stage));
-        tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::select! {
+        nuclei::time::timeout(Duration::from_secs(5), async {
+            nuclei::select! {
                 biased;
                 observed = &mut stage_run => return observed,
-                () = tokio::task::yield_now() => {}
+                () = nuclei::task::yield_now() => {}
             }
             cancel.cancel();
             stage_run.await
@@ -91,7 +91,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
     close(home).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease() {
     use gents_inference::test_support::scripted_backend::{
         ScriptedBackend, StreamPlan, StreamResponse, StreamScript,
@@ -166,7 +166,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         gents_session::request::lifecycle::submit_client_request(&client, &request)
             .await
             .unwrap();
-        tokio::time::timeout(Duration::from_secs(30), backend.wait_for_chunks(marker, 1))
+        nuclei::time::timeout(Duration::from_secs(30), backend.wait_for_chunks(marker, 1))
             .await
             .expect("scheduled inference must reach its paused provider stream");
         let before = collect_request_evidence_with_access(&client, &request_id)
@@ -180,7 +180,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
         if cancel_stage {
             let cancel = CancellationToken::new();
             cancel.cancel();
-            let (terminal, stopped) = tokio::time::timeout(
+            let (terminal, stopped) = nuclei::time::timeout(
                 Duration::from_secs(30),
                 observe_stage_terminal(&home.node, &client, &cancel, &runtime, &request_id, None),
             )
@@ -193,7 +193,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
             );
         }
 
-        tokio::time::timeout(Duration::from_secs(30), runtime.shutdown())
+        nuclei::time::timeout(Duration::from_secs(30), runtime.shutdown())
             .await
             .expect("trial shutdown must settle active inference")
             .unwrap();
@@ -223,7 +223,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
@@ -310,7 +310,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
@@ -334,7 +334,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
     };
     let runtime = exited_runtime();
 
-    let evidence = tokio::time::timeout(
+    let evidence = nuclei::time::timeout(
         Duration::from_secs(30),
         run_stage(
             &spec,
@@ -360,7 +360,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
     home.node.shutdown().await.expect("shutdown node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
     let backend =
         gents_inference::test_support::scripted_backend::ScriptedBackend::start_with_plans(
@@ -461,7 +461,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
             signed_by: None,
         }],
     };
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         Duration::from_secs(30),
         run_stage(
             &spec,
@@ -479,7 +479,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
         ),
     )
     .await;
-    tokio::time::timeout(Duration::from_secs(30), runtime.shutdown())
+    nuclei::time::timeout(Duration::from_secs(30), runtime.shutdown())
         .await
         .unwrap_or_else(|_| {
             panic!(
@@ -513,7 +513,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
     assert!(rows[0]["last_fired_source_doc_id"].as_str().is_some());
 }
 
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
     let home = EmbeddedHome::create_temp("settled-then-exit")
         .await
@@ -522,11 +522,11 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
     seed_request(&home, request_id).await;
     let runtime = exited_runtime();
     while !runtime.handle.is_finished() {
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
     }
     assert!(runtime.handle.is_finished());
 
-    tokio::time::pause();
+    nuclei::time::pause();
     let (observed, stopped) = observe_stage_terminal(
         &home.node,
         &gents_store::config_client::ConfigAccess::local(home.node.clone()),
@@ -536,7 +536,7 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
         None,
     )
     .await;
-    tokio::time::resume();
+    nuclei::time::resume();
 
     let observed = observed.expect("settled request should remain observable after exit");
     assert_eq!(
@@ -558,8 +558,8 @@ async fn a_request_that_settled_before_its_runtime_exited_keeps_its_outcome() {
 
 fn exited_runtime() -> RunningRuntime {
     RunningRuntime {
-        shutdown: tokio::sync::watch::channel(false).0,
-        handle: tokio::spawn(async { Err(anyhow!("runtime killed")) }),
+        shutdown: nuclei::sync::watch::channel(false).0,
+        handle: nuclei::spawn(async { Err(anyhow!("runtime killed")) }),
         node_did: String::new(),
     }
 }

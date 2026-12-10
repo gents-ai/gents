@@ -89,7 +89,7 @@ mod tests {
     use crate::optimization::driver::matrix::accepting_harness;
     use crate::optimization::job::{load_job, JobState};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_run_of_an_owners_jobs_is_referenced() {
         let (harness, request) = accepting_harness("refs").await;
         let referenced = referenced_run_ids(harness.access(), harness.owner())
@@ -111,7 +111,7 @@ mod tests {
             .is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn owner_jobs_are_folded_in_deterministic_order() {
         let (harness, request) = accepting_harness("bulk-refs").await;
         let jobs = crate::optimization::references::job_ids(harness.access(), harness.owner())
@@ -161,7 +161,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_ready_jobs_runs_are_held_and_a_foreign_owner_holds_none() {
         let (harness, request) = accepting_harness("held").await;
         let held = held_runs(harness.access(), harness.owner()).await.unwrap();

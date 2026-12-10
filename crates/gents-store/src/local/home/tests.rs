@@ -88,7 +88,7 @@ use super::retire::{archive_preflight_with, retire_entries_with};
 use super::*;
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn engine_release_waiter_blocks_until_the_last_snapshot_drops() {
     use std::future::Future as _;
     use std::task::{Context, Poll};
@@ -97,7 +97,7 @@ async fn engine_release_waiter_blocks_until_the_last_snapshot_drops() {
     let data = temp.path().join("data");
     fs::create_dir(&data).unwrap();
     let _store_lock = lock_store(temp.path(), &data).unwrap();
-    let snapshot = tokio::task::spawn_blocking({
+    let snapshot = nuclei::task::spawn_blocking({
         let data = data.clone();
         move || {
             let db = regolith::Db::open(&data, regolith::Options::default()).unwrap();
@@ -115,7 +115,7 @@ async fn engine_release_waiter_blocks_until_the_last_snapshot_drops() {
             snapshot
         }
     })
-    .await
+    .join().await
     .unwrap();
 
     let mut waiter = Box::pin(wait_for_engine_release(&data));
@@ -130,7 +130,7 @@ async fn engine_release_waiter_blocks_until_the_last_snapshot_drops() {
     waiter
         .await
         .expect("engine release waiter resolves after lock drops");
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let reopened = regolith::Db::open_read_only(&data, regolith::Options::default())
             .expect("the directory reopens as soon as the engine release waiter resolves");
         assert_eq!(
@@ -138,37 +138,37 @@ async fn engine_release_waiter_blocks_until_the_last_snapshot_drops() {
             Some(&b"value"[..])
         );
     })
+    .join()
     .await
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn store_release_waiter_blocks_until_the_owner_releases_the_lock() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
     fs::create_dir_all(&data).unwrap();
     let held = lock_store(temp.path(), &data).unwrap();
 
-    let mut waiter = tokio::spawn({
+    let mut waiter = nuclei::spawn({
         let home = temp.path().to_path_buf();
         let data = data.clone();
         async move { wait_for_store_release(&home, &data).await }
     });
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(30), &mut waiter)
+        nuclei::time::timeout(std::time::Duration::from_millis(30), &mut waiter)
             .await
             .is_err()
     );
 
     drop(held);
-    tokio::time::timeout(std::time::Duration::from_secs(2), waiter)
+    nuclei::time::timeout(std::time::Duration::from_secs(2), waiter)
         .await
         .expect("waiter completes after the store lock is released")
-        .unwrap()
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_store_release_wait_does_not_keep_the_eventual_lock() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
@@ -177,14 +177,15 @@ async fn cancelling_store_release_wait_does_not_keep_the_eventual_lock() {
 
     let (mut receive, worker) = start_store_release_waiter(temp.path(), &data).unwrap();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(30), &mut receive)
+        nuclei::time::timeout(std::time::Duration::from_millis(30), &mut receive)
             .await
             .is_err()
     );
     drop(receive);
     drop(held);
 
-    tokio::task::spawn_blocking(move || worker.join())
+    nuclei::task::spawn_blocking(move || worker.join())
+        .join()
         .await
         .expect("joining store release waiter")
         .expect("store release waiter thread completes");
@@ -193,23 +194,24 @@ async fn cancelling_store_release_wait_does_not_keep_the_eventual_lock() {
     drop(reservation);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_startup_reservation_excludes_a_second_preparer_until_ready() {
     let home = tempfile::tempdir().unwrap();
     let first = reserve_runtime_startup(home.path()).await.unwrap();
     let (mut receive, worker) = start_runtime_startup_waiter(home.path()).unwrap();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(30), &mut receive)
+        nuclei::time::timeout(std::time::Duration::from_millis(30), &mut receive)
             .await
             .is_err()
     );
     drop(first);
-    let second = tokio::time::timeout(std::time::Duration::from_secs(2), receive)
+    let second = nuclei::time::timeout(std::time::Duration::from_secs(2), receive)
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    tokio::task::spawn_blocking(move || worker.join())
+    nuclei::task::spawn_blocking(move || worker.join())
+        .join()
         .await
         .unwrap()
         .unwrap();
@@ -223,19 +225,20 @@ async fn runtime_startup_reservation_excludes_a_second_preparer_until_ready() {
     reserve_runtime_startup(home.path()).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelled_runtime_startup_reservation_releases_its_eventual_acquisition() {
     let home = tempfile::tempdir().unwrap();
     let first = reserve_runtime_startup(home.path()).await.unwrap();
     let (mut receive, worker) = start_runtime_startup_waiter(home.path()).unwrap();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(30), &mut receive)
+        nuclei::time::timeout(std::time::Duration::from_millis(30), &mut receive)
             .await
             .is_err()
     );
     drop(receive);
     drop(first);
-    tokio::task::spawn_blocking(move || worker.join())
+    nuclei::task::spawn_blocking(move || worker.join())
+        .join()
         .await
         .unwrap()
         .unwrap();
@@ -243,7 +246,7 @@ async fn cancelled_runtime_startup_reservation_releases_its_eventual_acquisition
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn runtime_startup_refuses_a_planted_lock_symlink_without_changing_history() {
     let home = tempfile::tempdir().unwrap();
     let history = home.path().join("history");
@@ -1132,7 +1135,7 @@ fn archive_moves_the_bootstrap_reservation_with_the_store() {
     assert!(home.join("data.lock").exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_opener_waits_for_a_declared_release_and_refuses_a_serving_holder() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
@@ -1155,14 +1158,14 @@ async fn an_opener_waits_for_a_declared_release_and_refuses_a_serving_holder() {
         StoreAttempt::Wait(_)
     ));
     let released = held.release_notice();
-    let opener = tokio::spawn({
+    let opener = nuclei::spawn({
         let home = temp.path().to_path_buf();
         let data = data.clone();
         async move { acquire_store(&home, &data, std::time::Duration::from_secs(30)).await }
     });
     drop(held);
     released.released().await;
-    let reopened = opener.await.unwrap().unwrap();
+    let reopened = opener.join().await.unwrap().unwrap();
     assert!(matches!(
         try_store(temp.path(), &data).unwrap(),
         StoreAttempt::Refused(_)
@@ -1170,7 +1173,7 @@ async fn an_opener_waits_for_a_declared_release_and_refuses_a_serving_holder() {
     drop(reopened);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_holder_still_releasing_at_the_openers_deadline_is_reported_as_shutting_down() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
@@ -1189,14 +1192,14 @@ async fn a_holder_still_releasing_at_the_openers_deadline_is_reported_as_shuttin
     drop(held);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_release_notice_resolves_only_after_the_lock_is_free() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
     fs::create_dir_all(&data).unwrap();
     let held = lock_store(temp.path(), &data).unwrap();
     let released = held.release_notice();
-    let observed = tokio::spawn({
+    let observed = nuclei::spawn({
         let home = temp.path().to_path_buf();
         let data = data.clone();
         async move {
@@ -1205,19 +1208,19 @@ async fn a_release_notice_resolves_only_after_the_lock_is_free() {
         }
     });
     drop(held);
-    observed.await.unwrap().unwrap();
+    observed.join().await.unwrap().unwrap();
 }
 
 const HOLDER_CHILD: &str = "GENTS_STORE_HANDOFF_HOLDER_CHILD";
 
 /// A holder that dies without releasing (killed while it serves) never
 /// excludes the next opener: the kernel drops the OS lock with the process.
-#[tokio::test]
+#[nuclei::test]
 async fn a_holder_that_dies_without_releasing_leaves_the_store_free() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
     fs::create_dir_all(&data).unwrap();
-    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+    let mut child = nuclei::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "local::home::tests::store_handoff_holder_child",
@@ -1230,8 +1233,9 @@ async fn a_holder_that_dies_without_releasing_leaves_the_store_free() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut lines =
-        tokio::io::AsyncBufReadExt::lines(tokio::io::BufReader::new(child.stdout.take().unwrap()));
+    let mut lines = nuclei::io::AsyncBufReadExt::lines(nuclei::io::BufReader::new(
+        child.stdout.take().unwrap(),
+    ));
     while let Some(line) = lines.next_line().await.unwrap() {
         if line == "holding" {
             break;
@@ -1240,7 +1244,7 @@ async fn a_holder_that_dies_without_releasing_leaves_the_store_free() {
     let StoreAttempt::Refused(held) = try_store(temp.path(), &data).unwrap() else {
         panic!("the child serves the store");
     };
-    assert_eq!(held.holder_pid, child.id());
+    assert_eq!(held.holder_pid, Some(child.id()));
     child.kill().await.unwrap();
     drop(lock_store(temp.path(), &data).expect("a dead holder keeps nothing"));
 }
@@ -1286,7 +1290,7 @@ fn generated_store_handoff_decisions_match_the_lock_owner() {
 /// lock dropped while a storage engine holds the data directory's own lock
 /// stays held, declared releasing, until that engine lets go, and only then
 /// is the store free and its release notice resolved.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_store_handoff_release_waits_for_the_engine_directory() {
     let mut observed = Vec::new();
     for directory_held in [false, true] {
@@ -1343,7 +1347,7 @@ fn engine_lock(data: &std::path::Path) -> std::fs::File {
 /// build joins that waiter before it observes the directory, so it never
 /// starts a second waiter and never opens over one that still holds the lock.
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn a_build_retry_joins_the_release_waiter_a_deadline_abandoned() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
@@ -1369,7 +1373,7 @@ async fn a_build_retry_joins_the_release_waiter_a_deadline_abandoned() {
 /// The store lock's release joins the waiter an expired build abandoned before
 /// it lets go, so the next holder never races a waiter of this one.
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn a_store_release_joins_the_release_waiter_a_deadline_abandoned() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");

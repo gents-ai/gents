@@ -8,7 +8,7 @@ use gents_store::config_client::{ConfigAccess, GraphqlEndpoint, NodePermission};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn deferred_enrollment_documents_remain_private_then_follow_the_node() -> Result<()> {
     let mut observed = std::collections::BTreeMap::new();
     let access_checks =

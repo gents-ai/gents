@@ -138,7 +138,7 @@ fn v2_genesis_ids_match_its_seeds() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_new_home_keeps_its_signing_keys_out_of_the_node_directory() -> anyhow::Result<()> {
     use crate::identity::{KeyIdentity, NodeIdentity};
     use crate::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
@@ -149,18 +149,18 @@ async fn a_new_home_keeps_its_signing_keys_out_of_the_node_directory() -> anyhow
     let home = tempfile::tempdir()?;
     let data = home.path().join("data");
     let (lock_home, lock_data) = (home.path().to_owned(), data.clone());
-    let lock = tokio::task::spawn_blocking(move || {
+    let lock = nuclei::task::spawn_blocking(move || {
         std::fs::create_dir_all(&lock_data)?;
         Ok::<_, anyhow::Error>(crate::local::home::lock_store(&lock_home, &lock_data)?)
     })
-    .await??;
+    .await?;
     let key = StoreKey::from_host(&[13; 32])?;
     let (node_path, owner_path) = (home.path().join("node.key"), home.path().join("owner.key"));
-    let (node, owner) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+    let (node, owner) = nuclei::task::spawn_blocking(move || -> anyhow::Result<_> {
         let node: Arc<dyn NodeIdentity> = Arc::new(KeyIdentity::load_or_create(node_path, None)?);
         Ok((node, KeyIdentity::load_or_create(owner_path, None)?))
     })
-    .await??;
+    .await?;
     FreshBackendStore::observe(&data, &lock)
         .await?
         .initialize(
@@ -214,7 +214,7 @@ async fn a_new_home_keeps_its_signing_keys_out_of_the_node_directory() -> anyhow
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_backup_is_created_only_by_pairing() -> anyhow::Result<()> {
     use crate::identity::{KeyIdentity, NodeIdentity};
     use crate::local::document_acp::{configure_fresh, DocumentAcp, SharedDevice, VeraConnection};

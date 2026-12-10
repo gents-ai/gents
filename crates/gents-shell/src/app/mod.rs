@@ -10,6 +10,7 @@ mod picks;
 mod prompt;
 pub mod search;
 pub(crate) mod selection;
+pub(crate) mod sent;
 pub mod setup;
 mod table;
 pub mod transcript;
@@ -36,7 +37,7 @@ use crate::sample::{
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
-    Session, SessionState, Skill, Update,
+    Session, SessionState, Skill, Update, NOT_SENT,
 };
 use fields::Field;
 use form::FormState;
@@ -203,14 +204,18 @@ pub struct App {
     pub node: Option<NodeRef>,
     /// The node before the last switch, for Switch to last node.
     pub last_node: Option<NodeRef>,
-    /// Each node left this process, by DID: its tabs and the active one.
-    stashed: RapidHashMap<String, (Vec<Tab>, usize)>,
+    /// Each node left this process, by DID: its tabs, the active one and their sends.
+    stashed: RapidHashMap<String, (Vec<Tab>, usize, Vec<sent::Sent>)>,
     /// The conversation text a left drag covers; kept after the release until the next press.
     pub(crate) selection: Option<selection::Selection>,
     /// The time the shell last drew at, for the working row's count. Set by the input loop only.
     now: Option<Instant>,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
+    /// The messages this shell sent whose own line shows, while they may still fail.
+    pub(crate) sent: Vec<sent::Sent>,
+    /// The request of each send the source has not answered, once per send (Lean `State.wire`).
+    unanswered: Vec<String>,
     next_tab: u64,
     quit: bool,
 }
@@ -329,6 +334,8 @@ impl App {
             selection: None,
             now: None,
             clipboard: None,
+            sent: Vec::new(),
+            unanswered: Vec::new(),
             next_tab: 0,
             quit: false,
         };
@@ -403,7 +410,8 @@ impl App {
     pub fn apply(&mut self, update: Update) {
         match update {
             Update::DraftReturned { tab, draft } => {
-                self.start_failed(tab, "Submission was not sent.".into());
+                self.start_failed(tab, NOT_SENT.into());
+                self.stop_working(tab);
                 if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
                     if tab.input.is_empty() {
                         tab.input.set(&draft);
@@ -425,12 +433,28 @@ impl App {
                 }
             }
             Update::Started { tab, session } => self.started(tab, session),
-            Update::StartFailed { tab, message } => self.start_failed(tab, message),
+            Update::Ended {
+                session,
+                request,
+                ending,
+            } => self.ended(&session, &request, ending),
+            Update::StartFailed {
+                tab,
+                message,
+                request,
+            } => {
+                self.start_failed(tab, message);
+                if let Some(request) = request {
+                    self.replied(&request, false);
+                }
+                self.stop_working(tab);
+            }
             Update::Item { session, line } => {
                 let file = self.selected_file();
                 if let Some(tab) = self.showing(&session) {
                     tab.put(line);
                 }
+                self.settle();
                 self.keep_file_selected(file);
             }
             Update::Delta {
@@ -440,16 +464,23 @@ impl App {
                 tone,
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
+                let answered = self.replied(&turn, true);
                 if let Some(tab) = self.showing(&session) {
+                    if answered {
+                        tab.own_turn = Some(turn.clone());
+                    }
                     tab.turn = Some(turn);
+                    tab.following |= answered;
                 }
             }
             Update::TurnEnded { session, turn } => {
-                if let Some(tab) = self.showing(&session) {
-                    if tab.turn.as_ref() == Some(&turn) {
-                        tab.turn = None;
-                        tab.following = false;
-                    }
+                let ended = self
+                    .showing(&session)
+                    .filter(|tab| tab.turn.as_ref() == Some(&turn));
+                if let Some(tab) = ended {
+                    tab.turn = None;
+                    let id = tab.id;
+                    self.stop_working(id);
                 }
                 // Any turn can change the folder. A hidden pane reads it as it is shown again.
                 if self.right_pane_shown() {
@@ -521,6 +552,7 @@ impl App {
                 item: Some(item),
                 change: None,
                 under: None,
+                request: None,
             }),
         }
     }
@@ -588,12 +620,7 @@ impl App {
             first.starting = true;
             first.following = true;
             first.since = Some(Instant::now());
-            let intent = Intent::Send {
-                tab: first.id,
-                session: None,
-                agent: first.agent_id.clone(),
-                text,
-            };
+            let intent = self.compose(0, text);
             self.emit(intent);
         }
     }
@@ -603,8 +630,9 @@ impl App {
         self.switch_to(node);
     }
 
-    /// The first node told is kept. Another starts a fresh App: the old node's tabs are stashed
-    /// under its DID, and the new node's stash comes back with its sessions opened again.
+    /// The first node told is kept. Another starts a fresh App: the old node's tabs and sends are
+    /// stashed under its DID, and the new node's stash comes back with its sessions opened again
+    /// (TLA `ShellOptimisticLine`, RED `DropOnSwitch`).
     fn switch_to(&mut self, node: NodeRef) {
         self.switching_node = false;
         let (Some(old), Some(intents)) = (self.node.clone(), self.intents.clone()) else {
@@ -616,13 +644,18 @@ impl App {
         }
         let mut next = App::connected(self.keymap.set(), self.size.0, self.size.1, intents);
         next.stashed = std::mem::take(&mut self.stashed);
-        let left = (std::mem::take(&mut self.tabs), self.active);
+        let left = (
+            std::mem::take(&mut self.tabs),
+            self.active,
+            std::mem::take(&mut self.sent),
+        );
         next.stashed.insert(old.did.clone(), left);
         next.next_tab = self.next_tab;
         next.tabs.clear();
         match next.stashed.remove(&node.did) {
-            Some((tabs, active)) => {
+            Some((tabs, active, sent)) => {
                 next.tabs = tabs;
+                next.sent = sent;
                 for tab in &mut next.tabs {
                     tab.turn = None;
                     tab.following = false;
@@ -639,6 +672,14 @@ impl App {
                     })
                     .collect();
                 opens.into_iter().for_each(|open| next.emit(open));
+                let shown = next.tabs.iter().filter(|tab| tab.session.is_some());
+                let lines = shown.flat_map(|tab| &tab.lines);
+                let requests: Vec<String> = lines
+                    .filter_map(|line| transcript::own_request(line).map(str::to_owned))
+                    .collect();
+                if !requests.is_empty() {
+                    next.emit(Intent::Watch { requests });
+                }
                 next.activate_tab(active);
             }
             None => {
@@ -676,9 +717,10 @@ impl App {
         let Some(tab) = self.showing(session) else {
             return;
         };
-        tab.lines = lines;
+        tab.reopen(lines);
         // The source tells the prompts again after each open.
         tab.prompts.clear();
+        self.settle();
         // Opening left an empty tab in input mode; a user who has acted since keeps their mode.
         let active = &self.tabs[self.active];
         let untouched = active.session.as_deref() == Some(session)
@@ -695,7 +737,6 @@ impl App {
     fn start_failed(&mut self, tab: u64, message: String) {
         if let Some(tab) = self.tabs.iter_mut().find(|shown| shown.id == tab) {
             tab.starting = false;
-            tab.following = false;
             self.notice = Some(message);
         }
     }
@@ -1299,6 +1340,8 @@ impl App {
                 self.slash = Some(0);
             }
             Effect::DismissPrompt => self.dismiss(),
+            Effect::RetrySend => self.retry_send(),
+            Effect::DiscardSend => self.discard_send(),
             Effect::OpenItemSession => self.open_item_session(),
             Effect::Quit => self.quit = true,
         }
@@ -1431,13 +1474,11 @@ impl App {
         // A goal's first request is the runtime's, not a turn this connection started.
         tab.following = !matches!(sending, Sending::Goal);
         tab.since = tab.following.then(Instant::now);
+        tab.starting = tab.session.is_none();
+        tab.input.clear();
+        tab.scroll = 0;
         let intent = match sending {
-            Sending::Text => Intent::Send {
-                tab: id,
-                session,
-                agent,
-                text,
-            },
+            Sending::Text => self.compose(self.active, text),
             Sending::Skill(skill) => Intent::SendSkill {
                 tab: id,
                 session,
@@ -1452,9 +1493,6 @@ impl App {
                 objective: text,
             },
         };
-        tab.starting = tab.session.is_none();
-        tab.input.clear();
-        tab.scroll = 0;
         self.slash = None;
         self.emit(intent);
     }

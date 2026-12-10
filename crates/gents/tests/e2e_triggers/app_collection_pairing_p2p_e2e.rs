@@ -1,6 +1,6 @@
+use nuclei::time::Instant;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::Instant;
 
 use gents::defra_node::Node as EmbeddedNode;
 use gents::{DocumentRuntimeOptions, Gents};
@@ -38,7 +38,7 @@ const PAIRING_INPUTS: &[&str] = &[
     "Tools",
 ];
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn signed_invitation_delivers_request_without_http() {
     use gents_p2p::p2p_reconcile::enrollment_candidate::request_enrollment;
     use gents_p2p::p2p_reconcile::enrollment_offer::EnrollmentOfferIssuer;
@@ -76,7 +76,7 @@ async fn signed_invitation_delivers_request_without_http() {
         .await
         .unwrap();
     let store = GraphqlEnrollmentStore::new(host.node.clone(), host.node_identity.clone());
-    let delivered = tokio::time::timeout(Duration::from_secs(15), async {
+    let delivered = nuclei::time::timeout(Duration::from_secs(15), async {
         loop {
             let projection = store.load_projection().await.unwrap();
             if projection
@@ -108,7 +108,7 @@ async fn signed_invitation_delivers_request_without_http() {
     let query = format!(
         r#"{{ NetworkEnrollmentDecision(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{ decision }} }}"#
     );
-    tokio::time::timeout(Duration::from_secs(15), async {
+    nuclei::time::timeout(Duration::from_secs(15), async {
         loop {
             let response = gents_store::graphql::graphql_with_transaction_retry(
                 &guest.node,
@@ -268,7 +268,7 @@ async fn assert_never_carried(node: &Arc<EmbeddedNode>, peer_id: &str, collectio
             !replicator_carries(node, peer_id, collection).await,
             "{collection} was carried toward {peer_id}"
         );
-        if tokio::time::timeout_at(deadline, changes.recv())
+        if nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .is_err()
         {
@@ -310,7 +310,7 @@ async fn assert_stays_local<F, Fut>(
         assert!(local().await, "{violation}");
         let notified =
             futures::future::select_all(changes.iter_mut().map(|change| Box::pin(change.recv())));
-        if tokio::time::timeout_at(deadline, notified).await.is_err() {
+        if nuclei::time::timeout_at(deadline, notified).await.is_err() {
             break;
         }
     }
@@ -331,7 +331,7 @@ async fn wait_until<F, Fut>(
         gents_store::subscription_source::subscribe_collections(node, collections.iter().copied())
             .expect("observe collections");
     while !condition().await {
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
             .expect("document subscription closed");
@@ -356,7 +356,7 @@ async fn wait_for_enrollment_route_applied(
         if Instant::now() >= deadline {
             panic!("timed out waiting for enrollment PeerPairingApplied({peer_id}); last={last}");
         }
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .unwrap_or_else(|_| panic!("enrollment route observation deadline: {last}"));
     }
@@ -421,7 +421,7 @@ async fn wait_for_current_route_receipt(
         if Instant::now() >= deadline {
             panic!("timed out waiting for directly delivered current route receipt: {diagnostic}");
         }
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .unwrap_or_else(|_| panic!("route receipt deadline: {diagnostic}"));
     }
@@ -512,8 +512,8 @@ async fn wait_for_revoked_route_teardown(
         if Instant::now() >= deadline {
             panic!("timed out waiting for signed revocation and route teardown: {diagnostic}");
         }
-        tokio::time::timeout_at(deadline, async {
-            tokio::select! {
+        nuclei::time::timeout_at(deadline, async {
+            nuclei::select! {
                 result = server_changes.recv() => { result.expect("route subscription closed"); }
                 _ = member_changes.recv() => {}
             }
@@ -873,8 +873,8 @@ fn refused_or_empty(result: &anyhow::Result<Value>, field: &str) -> bool {
 async fn start_runtime(
     db: &TestStore,
 ) -> (
-    tokio::sync::watch::Sender<bool>,
-    tokio::task::JoinHandle<anyhow::Result<()>>,
+    nuclei::sync::watch::Sender<bool>,
+    nuclei::Task<anyhow::Result<()>>,
 ) {
     let runtime = Gents::from_default_agent_documents(
         db.node.clone(),
@@ -893,11 +893,11 @@ async fn start_runtime(
     )
     .await
     .unwrap();
-    let (stop, receiver) = tokio::sync::watch::channel(false);
-    (stop, tokio::spawn(runtime.run(receiver)))
+    let (stop, receiver) = nuclei::sync::watch::channel(false);
+    (stop, nuclei::spawn(runtime.run(receiver)))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn application_documents_replicate_only_after_each_node_opts_in() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
 
@@ -1225,13 +1225,13 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
 
     let _ = stop_a.send(true);
     let _ = stop_b.send(true);
-    task_a.await.unwrap().unwrap();
-    task_b.await.unwrap().unwrap();
+    task_a.await.unwrap();
+    task_b.await.unwrap();
     db_a.node.shutdown().await.expect("node shutdown");
     db_b.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn authorless_overlay_is_skipped_and_control_route_stands() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
 
@@ -1332,8 +1332,8 @@ async fn authorless_overlay_is_skipped_and_control_route_stands() {
 
     let _ = stop_a.send(true);
     let _ = stop_b.send(true);
-    task_a.await.unwrap().unwrap();
-    task_b.await.unwrap().unwrap();
+    task_a.await.unwrap();
+    task_b.await.unwrap();
     db_a.node.shutdown().await.expect("node shutdown");
     db_b.node.shutdown().await.expect("node shutdown");
 }
@@ -1443,7 +1443,7 @@ async fn fixture_moves(db: &gents_store::test_support::TestStore, id: &str) -> V
         .clone()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn document_pack_collections_pair_only_by_explicit_opt_in() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1539,13 +1539,13 @@ async fn document_pack_collections_pair_only_by_explicit_opt_in() {
 
     let _ = stop_a.send(true);
     let _ = stop_b.send(true);
-    task_a.await.unwrap().unwrap();
-    task_b.await.unwrap().unwrap();
+    task_a.await.unwrap();
+    task_b.await.unwrap();
     a.node.shutdown().await.unwrap();
     b.node.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn application_pairing_replicates_only_while_its_author_holds_the_grant() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
 
@@ -1666,9 +1666,8 @@ async fn application_pairing_replicates_only_while_its_author_holds_the_grant() 
     );
     let before = pairing_status(&tool_a, &peer_b).await;
     let admin_key = db_a.path().join("pairing-admin.key");
-    let admin = tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(admin_key, None))
+    let admin = nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(admin_key, None))
         .await
-        .expect("join admin key setup")
         .expect("admin key");
     runtime_access(&db_a)
         .grant_node_admin(&identity::Did::new(admin.did()).expect("admin DID"))
@@ -1758,8 +1757,8 @@ async fn application_pairing_replicates_only_while_its_author_holds_the_grant() 
 
     let _ = stop_a.send(true);
     let _ = stop_b.send(true);
-    task_a.await.unwrap().unwrap();
-    task_b.await.unwrap().unwrap();
+    task_a.await.unwrap();
+    task_b.await.unwrap();
     db_a.node.shutdown().await.expect("node shutdown");
     db_b.node.shutdown().await.expect("node shutdown");
 }

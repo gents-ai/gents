@@ -63,11 +63,11 @@ pub enum AccountRecoveryError {
     Sign(#[source] DocumentAcpError),
     #[error("the device refused the recovery (HTTP {status}): {message}")]
     Refused {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         message: String,
     },
     #[error("sending the account recovery")]
-    Http(#[from] reqwest::Error),
+    Http(#[from] net::Error),
     #[error("the device's recovery receipt does not confirm the signed proposal: {0:?}")]
     ReceiptMismatch(AccountRecoveryReceipt),
 }

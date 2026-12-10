@@ -12,12 +12,12 @@ use serde::Deserialize;
 
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::document_acp::{
+    Deployment, DocumentAcp, SharedDevice, VeraClusterTrust, VeraConnection, VeraDeploymentAnchor,
     check_started, configure, configure_fresh, embedded_vera::WorkerKeyring, record,
-    sealed_bulletin::SealedBulletinKeys, stage_node_hybrid_worker, vera_dir, Deployment,
-    DocumentAcp, SharedDevice, VeraClusterTrust, VeraConnection, VeraDeploymentAnchor,
+    sealed_bulletin::SealedBulletinKeys, stage_node_hybrid_worker, vera_dir,
 };
 use crate::local::store_key::StoreKey;
-use crate::test_support::{observe_until, STALL_CEILING};
+use crate::test_support::{STALL_CEILING, observe_until};
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -107,7 +107,7 @@ async fn await_height(node: &Node, height: u64) {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "requires the external Vera rotation fixture"]
 async fn external_homes_follow_finality_rotation_and_reopen() {
     let root = PathBuf::from(std::env::var_os("GENTS_VERA_ROTATION_FIXTURE").unwrap());
@@ -171,9 +171,11 @@ async fn external_homes_follow_finality_rotation_and_reopen() {
         await_height(node, start).await;
         let evidence = vera_dir(&home.join("data")).join("finality-evidence");
         assert!(evidence.join("activation.json").is_file());
-        assert!(!evidence
-            .join(format!("epoch-{:020}.json", fixture.successor_epoch))
-            .exists());
+        assert!(
+            !evidence
+                .join(format!("epoch-{:020}.json", fixture.successor_epoch))
+                .exists()
+        );
     }
     let (kind, public_key) = crypto::parse_did_key(follower_identity.did()).unwrap();
     assert!(matches!(kind, crypto::KeyType::Ed25519));
@@ -203,11 +205,12 @@ async fn external_homes_follow_finality_rotation_and_reopen() {
     std::fs::write(root.join("enrollment.tmp"), enrollment.encode()).unwrap();
     std::fs::rename(root.join("enrollment.tmp"), root.join("ready")).unwrap();
 
-    let enrolled_at = tokio::task::spawn_blocking(|| {
+    let enrolled_at = nuclei::task::spawn_blocking(|| {
         let mut height = [0_u8; 8];
         std::io::stdin().lock().read_exact(&mut height).unwrap();
         u64::from_be_bytes(height)
     })
+    .join()
     .await
     .unwrap();
     await_height(&host, enrolled_at).await;
@@ -227,13 +230,15 @@ async fn external_homes_follow_finality_rotation_and_reopen() {
         )
         .await
         .expect("create a policy and authenticate its receipt after rotation");
-    assert!(follower
-        .vera_acp()
-        .unwrap()
-        .get_policy(&policy_id)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        follower
+            .vera_acp()
+            .unwrap()
+            .get_policy(&policy_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
 
     let namespace = "bulletin/gents-hybrid";
     let version = NonZeroU64::MIN;
@@ -264,13 +269,15 @@ async fn external_homes_follow_finality_rotation_and_reopen() {
     drop(follower);
     let reopened = open(&follower_home, &follower_key, &follower_identity, None).await;
     await_height(&reopened, rotated).await;
-    assert!(reopened
-        .vera_acp()
-        .unwrap()
-        .get_policy(&policy_id)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        reopened
+            .vera_acp()
+            .unwrap()
+            .get_policy(&policy_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
     let follower_data = follower_home.join("data");
     let reader_keys =
         SealedBulletinKeys::for_home(&reopened, &follower_data, &follower_key).unwrap();

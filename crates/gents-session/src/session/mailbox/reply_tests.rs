@@ -136,7 +136,7 @@ async fn stored_lifecycle(node: &EmbeddedNode, request: &AgentRequest) -> String
         .to_owned()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_reply_claim_rolls_back_and_rejects_replay_and_dismissal() {
     let node = tests::test_node().await;
     let temp = tempfile::tempdir().unwrap();
@@ -225,7 +225,7 @@ async fn signed_reply_claim_rolls_back_and_rejects_replay_and_dismissal() {
     let first = signed_reply(&node, &identity, &raced, "first-reply").await;
     let second = signed_reply(&node, &identity, &raced, "second-reply").await;
     let (first_result, second_result) =
-        tokio::join!(claim(&node, &first, false), claim(&node, &second, false));
+        nuclei::join!(claim(&node, &first, false), claim(&node, &second, false));
     assert_ne!(first_result.is_ok(), second_result.is_ok());
     let (winner, loser) = if first_result.is_ok() {
         (&first, &second)
@@ -245,7 +245,7 @@ async fn signed_reply_claim_rolls_back_and_rejects_replay_and_dismissal() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modern_questions_require_correlated_replies_and_preserve_skip_claims() {
     use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
     let node = tests::test_node().await;
@@ -355,7 +355,7 @@ async fn modern_questions_require_correlated_replies_and_preserve_skip_claims() 
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_handoff_positive_sequence_maps_to_native_owners() {
     use crate::request::lifecycle::{
         ClaimOutcome, ExecutionOrigin, RequestLifecycle, RequestTerminalOutcome, TerminalizeResult,

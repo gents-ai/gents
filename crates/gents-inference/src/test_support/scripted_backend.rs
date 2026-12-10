@@ -4,14 +4,14 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{Extension, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use gents_store::test_support::STALL_CEILING;
+use nuclei::sync::{oneshot, Notify};
 use serde_json::{json, Value};
-use tokio::sync::{oneshot, Notify};
 
 mod listener;
 mod wire;
@@ -354,9 +354,6 @@ impl ScriptedBackendBuilder {
 
     pub fn start(self) -> anyhow::Result<ScriptedBackend> {
         let stop = Arc::new(AtomicBool::new(false));
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-        listener.set_nonblocking(true)?;
-        let port = listener.local_addr()?.port();
         let connections = listener::Connections::default();
         let state = Arc::new(StreamingState {
             models: self.models,
@@ -384,30 +381,66 @@ impl ScriptedBackendBuilder {
             .route("/v1/responses", post(handle_responses))
             .route("/responses", post(handle_responses))
             .fallback(handle_fallback)
-            .with_state(state.clone())
-            .into_make_service_with_connect_info::<PeerAddr>();
+            .with_state(state.clone());
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let runtime = nuclei::Builder::new().worker_threads(0).build()?;
+        let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
         let (stopped_tx, stopped_rx) = oneshot::channel::<()>();
+        let (port_tx, port_rx) = std::sync::mpsc::sync_channel::<anyhow::Result<u16>>(1);
         std::thread::Builder::new()
             .name("scripted-backend".to_owned())
             .spawn(move || {
                 runtime.block_on(async move {
-                    let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
-                        return;
+                    let bound = async {
+                        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await?;
+                        let port = listener.local_addr()?.port();
+                        let edge = gents_store::test_support::test_edge();
+                        Ok::<_, anyhow::Error>((listener, port, edge))
+                    }
+                    .await;
+                    let (listener, edge) = match bound {
+                        Ok((listener, port, edge)) => {
+                            let _ = port_tx.send(Ok(port));
+                            (listener, edge)
+                        }
+                        Err(error) => {
+                            let _ = port_tx.send(Err(error));
+                            return;
+                        }
                     };
                     let listener = TrackedListener::new(listener, connections);
-                    tokio::select! {
-                        _ = axum::serve(listener, app) => {}
-                        _ = shutdown_rx => {}
+                    let mut tasks = edge::TaskSet::new(edge.clone());
+                    loop {
+                        let accepted = nuclei::select! {
+                            accepted = listener.accept() => accepted,
+                            _ = &mut shutdown_rx => break,
+                        };
+                        let Ok((stream, peer)) = accepted else {
+                            continue;
+                        };
+                        let service = app.clone().layer(Extension(PeerAddr(peer)));
+                        let conn_edge = edge.clone();
+                        tasks.spawn(async move {
+                            let mut builder = hyper_util::server::conn::auto::Builder::new(
+                                net::rt::Executor::new(conn_edge),
+                            );
+                            builder.http1().timer(net::rt::Timer);
+                            builder.http2().timer(net::rt::Timer);
+                            let _ = builder
+                                .serve_connection_with_upgrades(
+                                    net::rt::Io::new(stream),
+                                    hyper_util::service::TowerToHyperService::new(service),
+                                )
+                                .await;
+                        });
                     }
                 });
                 drop(runtime);
                 let _ = stopped_tx.send(());
             })?;
+        let port = port_rx
+            .recv()
+            .map_err(|error| anyhow::anyhow!("scripted backend failed to bind: {error}"))??;
 
         Ok(ScriptedBackend {
             endpoint: format!("http://127.0.0.1:{port}/v1"),
@@ -615,6 +648,27 @@ impl ScriptedBackend {
         self.state.lock().completion_bodies.clone()
     }
 
+    /// Resolves with the first answer `ready` gives over the completion
+    /// bodies observed so far, looking again each time the backend records a
+    /// request; fails with `what` once the backend has shown no change for
+    /// [`STALL_CEILING`].
+    pub async fn wait_for_completion_bodies<T>(
+        &self,
+        what: &str,
+        mut ready: impl FnMut(&[Value]) -> Option<T>,
+    ) -> T {
+        let observed = self
+            .state
+            .wait_within_stall_ceiling(|inner| ready(&inner.completion_bodies))
+            .await;
+        observed.unwrap_or_else(|| {
+            panic!(
+                "{what}: no answer within {STALL_CEILING:?}; {} completion bodies observed",
+                self.observed_completion_requests()
+            )
+        })
+    }
+
     pub fn observed_completion_requests(&self) -> usize {
         self.observed_completion_bodies().len()
     }
@@ -745,7 +799,7 @@ impl StreamingState {
     ) -> Option<T> {
         loop {
             let changed = self.notify.notified();
-            tokio::pin!(changed);
+            let mut changed = std::pin::pin!(changed);
             changed.as_mut().enable();
             if self.stopped() {
                 return None;
@@ -765,12 +819,12 @@ impl StreamingState {
     ) -> Option<T> {
         loop {
             let changed = self.notify.notified();
-            tokio::pin!(changed);
+            let mut changed = std::pin::pin!(changed);
             changed.as_mut().enable();
             if let Some(value) = ready(&mut self.lock()) {
                 return Some(value);
             }
-            if tokio::time::timeout(STALL_CEILING, changed).await.is_err() {
+            if nuclei::time::timeout(STALL_CEILING, changed).await.is_err() {
                 return None;
             }
         }
@@ -1105,7 +1159,7 @@ fn unauthorized() -> Response {
 
 async fn handle_models(
     State(state): State<Arc<StreamingState>>,
-    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    Extension(peer): Extension<PeerAddr>,
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
@@ -1158,7 +1212,7 @@ async fn handle_key(
 
 async fn handle_chat(
     State(state): State<Arc<StreamingState>>,
-    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    Extension(peer): Extension<PeerAddr>,
     uri: Uri,
     headers: HeaderMap,
     body: String,
@@ -1172,7 +1226,7 @@ async fn handle_chat(
 
 async fn handle_messages(
     State(state): State<Arc<StreamingState>>,
-    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    Extension(peer): Extension<PeerAddr>,
     uri: Uri,
     headers: HeaderMap,
     body: String,
@@ -1186,7 +1240,7 @@ async fn handle_messages(
 
 async fn handle_responses(
     State(state): State<Arc<StreamingState>>,
-    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    Extension(peer): Extension<PeerAddr>,
     uri: Uri,
     headers: HeaderMap,
     body: String,

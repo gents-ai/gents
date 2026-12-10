@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::json;
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_apply_reconciles_canonical_event_source_and_trigger() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -92,7 +92,7 @@ async fn config_apply_reconciles_canonical_event_source_and_trigger() -> Result<
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_apply_round_trips_canonical_datastore_surface() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");

@@ -9,7 +9,7 @@ pub(super) async fn open_or_create_client_store_key(
     let choice = options.store_key_custody;
     let record = read_client_store_record(paths).await?;
     let data = paths.node_data_dir().to_owned();
-    let pending = tokio::task::spawn_blocking(move || upgrade::pending_record(&data)).await??;
+    let pending = nuclei::task::spawn_blocking(move || upgrade::pending_record(&data)).await?;
     if let (Some(record), Some(pending)) = (&record, &pending) {
         anyhow::ensure!(
             record == pending,
@@ -33,7 +33,7 @@ pub(super) async fn open_or_create_client_store_key(
         Some(record) => record,
         None => {
             let owned = paths.clone();
-            let record = tokio::task::spawn_blocking(move || {
+            let record = nuclei::task::spawn_blocking(move || {
                 let record = StoreEncryption::prepare(
                     choice,
                     owned.store_key_path(),
@@ -42,7 +42,7 @@ pub(super) async fn open_or_create_client_store_key(
                 write_client_store_record(&owned, &record)?;
                 Ok::<_, anyhow::Error>(record)
             })
-            .await??;
+            .await?;
             return match &options.store_key_provider {
                 Some(provider) => {
                     provider
@@ -51,10 +51,10 @@ pub(super) async fn open_or_create_client_store_key(
                 }
                 None => {
                     let owned = paths.clone();
-                    Ok(tokio::task::spawn_blocking(move || {
+                    Ok(nuclei::task::spawn_blocking(move || {
                         record.initialize(owned.store_key_path(), owned.node_data_dir())
                     })
-                    .await??)
+                    .await?)
                 }
             };
         }
@@ -75,12 +75,12 @@ pub async fn client_store_key_missing(paths: &DesktopPaths) -> Result<bool> {
     let Some(record) = read_client_store_record(paths).await? else {
         return Ok(false);
     };
-    if !tokio::fs::try_exists(paths.node_data_dir().join("MANIFEST")).await? {
+    if !nuclei::fs::try_exists(paths.node_data_dir().join("MANIFEST")).await? {
         return Ok(false);
     }
     let key_file = paths.store_key_path().to_path_buf();
     let data_path = paths.node_data_dir().to_path_buf();
-    match tokio::task::spawn_blocking(move || record.load(&key_file, &data_path)).await? {
+    match nuclei::task::spawn_blocking(move || record.load(&key_file, &data_path)).await {
         Ok(_) => Ok(false),
         Err(StoreKeyError::Incompatible(store))
             if store.kind == IncompatibleStoreKind::MissingStoreKey =>
@@ -101,7 +101,7 @@ pub async fn client_store_from_other_version(paths: &DesktopPaths) -> Result<boo
     };
     use gents_store::local::store_key::StoreKeyError;
     let data_path = paths.node_data_dir().to_path_buf();
-    if !tokio::fs::try_exists(data_path.join("MANIFEST")).await?
+    if !nuclei::fs::try_exists(data_path.join("MANIFEST")).await?
         || incompatible_store_kind(&data_path)?.is_some()
     {
         return Ok(false);
@@ -119,7 +119,7 @@ pub async fn client_store_from_other_version(paths: &DesktopPaths) -> Result<boo
         Some(record) => {
             let key_file = paths.store_key_path().to_path_buf();
             let data = data_path.clone();
-            match tokio::task::spawn_blocking(move || record.load(&key_file, &data)).await? {
+            match nuclei::task::spawn_blocking(move || record.load(&key_file, &data)).await {
                 Ok(key) => Some(key),
                 Err(StoreKeyError::Incompatible(store))
                     if store.kind == IncompatibleStoreKind::MissingStoreKey =>
@@ -147,7 +147,7 @@ async fn read_client_store_record(
     paths: &DesktopPaths,
 ) -> Result<Option<gents_store::local::store_key::StoreEncryption>> {
     let record_path = paths.store_encryption_path();
-    match tokio::fs::read(record_path).await {
+    match nuclei::fs::read(record_path).await {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
             .with_context(|| format!("decoding {}", record_path.display())),
@@ -168,7 +168,7 @@ async fn client_store_key(
         let record = record.clone();
         let key_file = key_file.to_owned();
         let data_path = data_path.to_owned();
-        Ok(tokio::task::spawn_blocking(move || record.initialize(&key_file, &data_path)).await??)
+        Ok(nuclei::task::spawn_blocking(move || record.initialize(&key_file, &data_path)).await?)
     }
 }
 

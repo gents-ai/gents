@@ -42,7 +42,7 @@ fn modeled_tools_reference_sets_include_disabled_agent_targets() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_skill_publication_and_self_configuration_use_native_grants() -> anyhow::Result<()> {
     use crate::{DesiredStateApplyDocument, DesiredStateApplyPlan};
     use gents_store::config_client::GraphqlEndpoint;
@@ -393,7 +393,7 @@ async fn signed_skill_publication_and_self_configuration_use_native_grants() -> 
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_inference_selection_changes_stage_shared_native_edges() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let owner = gents_store::identity::KeyIdentity::load_or_create(dir.path().join("node"), None)?;

@@ -220,12 +220,12 @@ async fn exercise(reject_guidance: bool) {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn checkpoint_wire_compaction_uses_the_claude_schema_without_fallback() {
     exercise(false).await;
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn checkpoint_wire_compaction_recovers_scalar_lists_in_the_single_fallback() {
     exercise(true).await;
 }

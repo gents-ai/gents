@@ -172,7 +172,7 @@ async fn submit_prepared_edit(
     command.signature = signer.sign(&command.signing_payload()).await?;
     command.validate_shape()?;
     let doc_id = publish_edit_command(access, &command).await?;
-    match tokio::time::timeout(RECEIPT_WAIT, answered(access, &doc_id, &command)).await {
+    match nuclei::time::timeout(RECEIPT_WAIT, answered(access, &doc_id, &command)).await {
         Ok(receipt) => receipt,
         Err(_) => anyhow::bail!(
             "Pending edit {} was saved and is waiting for the runtime; its outcome is not yet confirmed.",
@@ -307,8 +307,8 @@ impl<'a> AnsweredWake<'a> {
 
     async fn wait_for_change(&mut self) {
         if let Some(sub) = self.local_sub.as_mut() {
-            tokio::select! {
-                _ = tokio::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}
+            nuclei::select! {
+                _ = nuclei::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}
                 batch = sub.recv() => {
                     if batch.is_none() {
                         self.local_sub = None;
@@ -320,8 +320,8 @@ impl<'a> AnsweredWake<'a> {
         if self.edit_sub.is_some() || self.request_sub.is_some() {
             let edit_sub = &mut self.edit_sub;
             let request_sub = &mut self.request_sub;
-            tokio::select! {
-                _ = tokio::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}
+            nuclei::select! {
+                _ = nuclei::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}
                 event = async {
                     match edit_sub.as_mut() {
                         Some(sub) => sub.recv().await,
@@ -351,7 +351,7 @@ impl<'a> AnsweredWake<'a> {
             }
             return;
         }
-        tokio::time::sleep(RECEIPT_POLL).await;
+        nuclei::time::sleep(RECEIPT_POLL).await;
     }
 }
 

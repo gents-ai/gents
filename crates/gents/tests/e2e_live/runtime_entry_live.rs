@@ -13,7 +13,7 @@ use crate::support::live_inference::{
 use crate::support::trial_store;
 use gents_store::test_support::rows_when;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn admitted_live_oneshot_completes_with_its_selected_terminal_message() {
     let target = live_target().await;
     let db = trial_store("live-oneshot-admitted").await;
@@ -42,7 +42,7 @@ async fn admitted_live_oneshot_completes_with_its_selected_terminal_message() {
         .iter()
         .find(|agent| agent.agent.agent_did == actors.agent_did())
         .unwrap();
-    let result = tokio::time::timeout(
+    let result = nuclei::time::timeout(
         Duration::from_secs(120),
         gents::run_openai_oneshot_admitted(
             db.node.clone(),
@@ -93,7 +93,7 @@ async fn admitted_live_oneshot_completes_with_its_selected_terminal_message() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn scheduled_live_fire_completes_and_persists_trigger_writeback() {
     let target = live_target().await;
     let db = trial_store("live-scheduled-fire").await;

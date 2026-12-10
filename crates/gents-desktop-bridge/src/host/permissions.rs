@@ -183,7 +183,7 @@ pub(super) async fn save(
         None
     };
     let home = local.home.clone();
-    let settings = tokio::task::spawn_blocking(move || {
+    let settings = nuclei::task::spawn_blocking(move || {
         workspace::save_mode(
             &home,
             &key,
@@ -193,7 +193,6 @@ pub(super) async fn save(
         )
     })
     .await
-    .map_err(|error| super::backend_error(error.into()))?
     .map_err(super::backend_error)?;
     local.settings = Some(settings);
     Ok(local.view())
@@ -236,9 +235,8 @@ pub(super) async fn forget_commands(
     let key = forget_target(&local, expected)?;
     let home = local.home.clone();
     local.settings = Some(
-        tokio::task::spawn_blocking(move || workspace::revoke_commands(&home, &key, expected))
+        nuclei::task::spawn_blocking(move || workspace::revoke_commands(&home, &key, expected))
             .await
-            .map_err(|error| super::backend_error(error.into()))?
             .map_err(super::backend_error)?,
     );
     Ok(local.view())
@@ -287,9 +285,8 @@ async fn target(
             ));
         }
     }
-    tokio::task::spawn_blocking(move || local_target(&home, &requester, &request, support))
+    nuclei::task::spawn_blocking(move || local_target(&home, &requester, &request, support))
         .await
-        .map_err(|error| super::backend_error(error.into()))?
         .map(|local| Target::Local(Box::new(local)))
         .map_err(super::backend_error)
 }

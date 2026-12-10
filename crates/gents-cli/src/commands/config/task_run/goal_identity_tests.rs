@@ -201,7 +201,7 @@ async fn signed_request(
     .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_manual_task_identity_is_frozen_before_signed_admission() -> Result<()> {
     let home = gents_host::test_support::ClientHome::new().await;
     let binding = home.agent("Engineer").await;
@@ -363,7 +363,7 @@ async fn generated_manual_task_identity_is_frozen_before_signed_admission() -> R
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn manual_task_replay_keeps_signed_goal_identity_without_observing_current_goal() -> Result<()>
 {
     let source = crate::request_helpers::goal_input_tests::fixture(true, false, None, None).await?;

@@ -95,7 +95,7 @@ impl<'ast> Visit<'ast> for StaticVisitor {
         else {
             return;
         };
-        let local = name == "thread_local" || name == "task_local";
+        let local = name == "thread_local" || name == "task_local" || name == "shard_local";
         if local || name == "lazy_static" {
             let tokens = invocation.tokens.clone().into_iter().collect::<Vec<_>>();
             let mut documented = false;
@@ -173,7 +173,7 @@ fn ambient_request_context_is_banned() {
             let sites = ambient_context_sites(&relative, &syntax);
             (sites > 0).then(|| {
                 format!(
-                    "{relative}: {sites} thread_local!/task_local! static(s); pass request context as an argument or field"
+                    "{relative}: {sites} thread_local!/task_local!/shard_local! static(s); pass request context as an argument or field"
                 )
             })
         })
@@ -189,16 +189,17 @@ fn ambient_request_context_is_banned() {
 fn ambient_context_counts_statics_outside_test_items() {
     let syntax = syn::parse_file(
         r#"
-        tokio::task_local! { static A: &'static str; static B: u8; }
+        nuclei::task_local! { static A: &'static str; static B: u8; }
         fn f() { thread_local! { static C: u8 = const { 0 }; } }
+        nuclei::shard_local! { static S: u8 = 0; }
         #[cfg(test)]
-        tokio::task_local! { static D: u8; }
+        nuclei::task_local! { static D: u8; }
         #[cfg(test)]
         mod tests { thread_local! { static E: u8 = const { 0 }; } }
         "#,
     )
     .expect("parse snippet");
-    assert_eq!(ambient_context_sites("src/lib.rs", &syntax), 3);
+    assert_eq!(ambient_context_sites("src/lib.rs", &syntax), 4);
 }
 
 #[test]
@@ -241,11 +242,11 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("apps/gents-desktop/src-tauri/src/bridge/windows.rs", 1, "next window label of the one desktop process; stays"),
     ("crates/gents-automation/src/lifecycle_hooks.rs", 2, "the bundled hook registry and composition built once: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-cli/src/interactive_backend.rs", 1, "whether the process's one terminal can draw the onboarding picker, learned at the first choice so later choices do not wait on it again: a fact about a process-global resource; stays"),
-    ("crates/gents-desktop-bridge/src/runtime_setup.rs", 1, "the desktop's one Tokio runtime, built at its entry point; stays"),
+    ("crates/gents-desktop-bridge/src/runtime_setup.rs", 2, "the desktop's Tokio IPC runtime and EdgeRuntime, built at its entry point; stays"),
     ("crates/gents-desktop-bridge/src/tauri_commands/service_executable.rs", 2, "lock and attempt counter serialising installs of the one service executable a host has; process-global resource, stays"),
     ("crates/gents-eval/src/authoring/dossier.rs", 1, "runtime collection names derived from the schema: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-host/src/http/version.rs", 1, "the build's version response: an immutable value built once on first use, the same for every node and Agent; stays"),
-    ("crates/gents-host/src/p2p_status.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
+    ("crates/gents-host/src/p2p_status.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
     ("crates/gents-inference/src/admission/config.rs", 1, "per-process HMAC key for credential fingerprints, never persisted by design; stays"),
     ("crates/gents-inference/src/clients/claude_messages/transport.rs", 1, "shared HTTP clients built once from the proxy environment, one keep-alive pool per proxy decision; stays"),
     ("crates/gents-lean-contract/src/lib.rs", 2, "the Lean process output cache and load lock in a crate that links only into tests; stays"),
@@ -255,18 +256,17 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-pack/src/plugin/allowed/protected.rs", 1, "the permission files of every home this process serves: a plugin of any node must mount none of them, so the guard is their union across the process, not one home's; stays"),
     ("crates/gents-pack/src/plugin/script_engine.rs", 1, "the script engine, compiled once: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-pack/src/plugin/ux/lint.rs", 10, "UX lint rules: compiled regular expressions, immutable once built; stay"),
-    ("crates/gents-pack/src/plugin/wasi_runtime.rs", 1, "the WASI async runtime, a process-global resource built once; stays"),
     ("crates/gents-protocol/src/failure_text.rs", 5, "secret redaction patterns: compiled regular expressions, immutable once built; stay"),
-    ("crates/gents-protocol/src/graphql/transport.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
+    ("crates/gents-protocol/src/graphql/transport.rs", 2, "the process Edge registered once at entry point and the shared HTTP client connection pool built once; stays"),
     ("crates/gents-session/src/exec/process/registry.rs", 2, "registry and id counter of managed child processes, which belong to the process; stays"),
     ("crates/gents-session/src/request/admission.rs", 1, "the default request input: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-session/src/session/output/replay_capture.rs", 1, "log rate limiter for replay capture; stays"),
     ("crates/gents-shell/src/host.rs", 1, "herdr-core's resume token, taken from the environment in main before any thread starts and removed from it so no child inherits it: a process-wide secret read once; stays"),
     ("crates/gents-store/src/config_client/client_signed_agent.rs", 1, "parsed signing SDL cache keyed by SDL and policy IDs: pure immutable values built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/config_client/common.rs", 1, "monotonic recreate-identity clock, process-local by design; stays"),
-    ("crates/gents-store/src/config_client/graphql.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
-    ("crates/gents-store/src/config_client/runtime_endpoints.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
-    ("crates/gents-store/src/config_client/subscription.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
+    ("crates/gents-store/src/config_client/graphql.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
+    ("crates/gents-store/src/config_client/runtime_endpoints.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
+    ("crates/gents-store/src/config_client/subscription.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
     ("crates/gents-store/src/local/crdt_extension.rs", 1, "the custom field CRDT types this binary composes, installed once at its entry point: the build's shape, not a request's, and every node in the process must register the same list; stays"),
     ("crates/gents-store/src/identity/request_receipt.rs", 1, "the default request input: an immutable value built once on first use, the same for every node and Agent; stays"),
     ("crates/gents-store/src/local/home/lock.rs", 1, "the outstanding release waiter of each data directory this process serves: it outlives the build that abandoned it and is joined, never shared state; stays"),
@@ -281,7 +281,7 @@ const PROCESS_STATIC_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-tools/src/memory/facts.rs", 2, "rate limit of the search failure warning; stays"),
     ("crates/gents-tools/src/memory/mod.rs", 1, "the bundled embedder loaded once per process and shared by the tool and injection: an immutable value built once; stays"),
     ("crates/gents-tools/src/native/command_observability.rs", 2, "process-wide command policy counters for metrics; stay"),
-    ("crates/gents/src/client_runtime/mod.rs", 1, "the shared reqwest client, a connection pool built once; stays"),
+    ("crates/gents/src/client_runtime/mod.rs", 1, "the shared HTTP client, a connection pool built once; stays"),
 ];
 
 #[test]

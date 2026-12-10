@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use events::{DocumentChange, DocumentChangeBatch};
-use tokio::sync::{oneshot, watch, Mutex};
+use nuclei::sync::{oneshot, watch, Mutex};
 
 use super::{
     observe_request_interrupt, InterruptIntent, OBSERVER_POLL_INTERVAL,
@@ -26,7 +26,7 @@ fn batch(doc_id: &str) -> DocumentChangeBatch {
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn initial_read_is_not_starved_by_an_always_ready_feed() {
     let delivered = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = watch::channel::<Option<InterruptIntent>>(None);
@@ -47,12 +47,12 @@ async fn initial_read_is_not_starved_by_an_always_ready_feed() {
     assert_eq!(delivered.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn fallback_tick_reads_while_unrelated_changes_keep_arriving() {
     let reads = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = watch::channel::<Option<InterruptIntent>>(None);
     let (_shutdown_tx, mut shutdown) = watch::channel(false);
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     let counter = reads.clone();
     observe_request_interrupt(
         REQUEST,
@@ -70,14 +70,14 @@ async fn fallback_tick_reads_while_unrelated_changes_keep_arriving() {
     assert!(start.elapsed() >= OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL);
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn a_change_to_this_request_is_read_before_the_fallback_tick() {
     let value = Arc::new(Mutex::new(None::<String>));
     let (change_tx, change_rx) = oneshot::channel();
     let (tx, mut rx) = watch::channel::<Option<InterruptIntent>>(None);
     let (_shutdown_tx, mut shutdown) = watch::channel(false);
     let reader = value.clone();
-    let observer = tokio::spawn(async move {
+    let observer = nuclei::spawn(async move {
         observe_request_interrupt(
             REQUEST,
             Some(TestInterruptFeed::Once(Some(change_rx))),
@@ -91,22 +91,22 @@ async fn a_change_to_this_request_is_read_before_the_fallback_tick() {
         .await;
     });
 
-    tokio::time::advance(Duration::from_millis(500)).await;
+    nuclei::time::advance(Duration::from_millis(500)).await;
     assert!(rx.borrow().is_none());
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     *value.lock().await = Some(AT.to_string());
     change_tx.send(batch(REQUEST)).unwrap();
     rx.changed().await.unwrap();
     assert!(start.elapsed() < OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL);
-    observer.await.unwrap();
+    observer.await;
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn missing_change_feed_polls_at_poll_interval() {
     let reads = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = watch::channel::<Option<InterruptIntent>>(None);
     let (_shutdown_tx, mut shutdown) = watch::channel(false);
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     let counter = reads.clone();
     observe_request_interrupt(
         REQUEST,
@@ -129,15 +129,15 @@ async fn missing_change_feed_polls_at_poll_interval() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn closed_change_feed_falls_back_to_poll_interval() {
     let reads = Arc::new(AtomicUsize::new(0));
     let (change_tx, change_rx) = oneshot::channel();
     let (tx, rx) = watch::channel::<Option<InterruptIntent>>(None);
     let (_shutdown_tx, mut shutdown) = watch::channel(false);
-    let start = tokio::time::Instant::now();
+    let start = nuclei::time::Instant::now();
     let counter = reads.clone();
-    let observer = tokio::spawn(async move {
+    let observer = nuclei::spawn(async move {
         observe_request_interrupt(
             REQUEST,
             Some(TestInterruptFeed::Once(Some(change_rx))),
@@ -151,10 +151,10 @@ async fn closed_change_feed_falls_back_to_poll_interval() {
         .await;
     });
 
-    tokio::task::yield_now().await;
-    tokio::time::advance(Duration::from_millis(500)).await;
+    nuclei::task::yield_now().await;
+    nuclei::time::advance(Duration::from_millis(500)).await;
     drop(change_tx);
-    observer.await.unwrap();
+    observer.await;
     assert!(rx.borrow().is_some());
     assert_eq!(reads.load(Ordering::SeqCst), 2);
     let elapsed = start.elapsed();

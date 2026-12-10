@@ -1869,9 +1869,9 @@ pub(super) fn record_home_install(
 #[derive(Clone)]
 pub(crate) struct InstallationPause {
     pub coordinate: String,
-    pub reached: std::sync::Arc<tokio::sync::Notify>,
-    pub release: std::sync::Arc<tokio::sync::Notify>,
-    pub completed: std::sync::Arc<tokio::sync::Notify>,
+    pub reached: std::sync::Arc<nuclei::sync::Notify>,
+    pub release: std::sync::Arc<nuclei::sync::Notify>,
+    pub completed: std::sync::Arc<nuclei::sync::Notify>,
 }
 
 #[cfg(test)]
@@ -2267,13 +2267,15 @@ pub(super) async fn stage_document_plugins(
     home: Option<&crate::plugin::store::StoreWriter>,
     consent: bool,
     owner: &str,
+    cleanup: gents_store::drop_cleanup::DropCleanup,
 ) -> Result<Option<crate::plugin::install::StagedPluginInstall>> {
     let owned_packs: std::collections::BTreeSet<String> = match home {
         Some(writer) => {
             let home_path = writer.home().to_owned();
-            tokio::task::spawn_blocking(move || crate::plugin::store::list_records(&home_path))
+            nuclei::task::spawn_blocking(move || crate::plugin::store::list_records(&home_path))
+                .join()
                 .await
-                .map_err(anyhow::Error::from)??
+                .map_err(|error| anyhow::anyhow!("{error}"))??
                 .into_iter()
                 .filter_map(|record| record.owner_pack_coordinate)
                 .collect()
@@ -2317,6 +2319,7 @@ pub(super) async fn stage_document_plugins(
             input,
             consent,
             owner,
+            cleanup,
         )
         .await?,
     ))
@@ -2440,13 +2443,28 @@ pub(super) async fn install_document_graph_with_finality(
     let access = target.access.clone();
     let owner = target.owner.to_owned();
     let home = target.plugin_home.cloned();
-    tokio::spawn(async move {
-        let documents = stages
+    type InstallAttemptOutcome = std::result::Result<
+        (
+            Vec<InstallReport>,
+            Vec<crate::plugin::store::InstalledPlugin>,
+        ),
+        (Box<PackChangeError>, bool),
+    >;
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
+        let outcome: InstallAttemptOutcome = async move {
+            let documents = stages
             .iter()
             .map(|stage| super::installable_documents(&stage.config))
             .collect::<Result<Vec<_>>>()
             .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
-        let plugin_stage = stage_document_plugins(&stages, home.as_ref(), consent, &owner)
+        let plugin_stage = stage_document_plugins(
+            &stages,
+            home.as_ref(),
+            consent,
+            &owner,
+            gents_store::drop_cleanup::DropCleanup::for_access(&access),
+        )
             .await
             .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
         #[cfg(test)]
@@ -2555,7 +2573,7 @@ pub(super) async fn install_document_graph_with_finality(
                             .collect::<Vec<_>>(),
                     )
                     .await?;
-                    tokio::task::spawn_blocking(move || {
+                    nuclei::task::spawn_blocking(move || {
                         for (manifest, agent_bindings, digest, config, bindings, recorded) in &reused_plugins {
                             let home = home.as_ref().map(crate::plugin::store::StoreWriter::home).context("installed dependency plugins require the local home")?;
                             anyhow::ensure!(installed_dependency_bindings(manifest, agent_bindings, config, Some(home), &node_owner)? == *bindings,
@@ -2583,8 +2601,9 @@ pub(super) async fn install_document_graph_with_finality(
                             .collect();
                         ensure_plugin_references_resolve(&packs, home.as_ref().map(crate::plugin::store::StoreWriter::home), &digests)
                     })
+                    .join()
                     .await
-                    .map_err(anyhow::Error::from)??;
+                    .map_err(|error| anyhow::anyhow!("{error}"))??;
                     apply_document_graph_in_txn(
                         txn,
                         owner,
@@ -2624,16 +2643,19 @@ pub(super) async fn install_document_graph_with_finality(
         if let Some(pause) = &pause {
             pause.completed.notify_one();
         }
-        result
-            .map(|reports| (reports, plugins))
-            .map_err(|failure| (Box::new(failure.error.after_plugin_stage(rejected)), rejected))
+            result
+                .map(|reports| (reports, plugins))
+                .map_err(|failure| (Box::new(failure.error.after_plugin_stage(rejected)), rejected))
+        }
+        .await;
+        let _ = done_tx.send(outcome);
     })
-    .await
-    .map_err(|error| {
+    .detach();
+    done_rx.await.map_err(|_| {
         (
-            Box::new(PackChangeError::from(
-                anyhow::Error::new(error).context("owned pack installation task failed"),
-            )),
+            Box::new(PackChangeError::from(anyhow::anyhow!(
+                "owned pack installation task did not complete"
+            ))),
             false,
         )
     })?

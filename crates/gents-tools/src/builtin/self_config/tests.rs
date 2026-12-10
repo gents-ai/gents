@@ -758,7 +758,7 @@ fn config(categories: &[&str]) -> SelfConfigToolConfig {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn build_fails_closed_without_node_did() {
     let db = gents_store::test_support::TestStore::start(
         "self-config-empty-node-did",
@@ -780,7 +780,7 @@ async fn build_fails_closed_without_node_did() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn build_registers_gated_family() {
     let db = gents_store::test_support::TestStore::start(
         "self-config-gated-family",
@@ -827,7 +827,7 @@ async fn build_registers_gated_family() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_and_agent_create_set()
 {
     let db = gents_store::test_support::TestStore::start(
@@ -998,7 +998,7 @@ fn own_tools_timing_notes_tell_the_model_not_to_end_its_reply() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_lists_emit_acp_scope_note_only_when_empty() {
     let agent_home =
         gents_session::test_support::AgentHome::start("self-config-acp-scope-note").await;
@@ -1157,7 +1157,7 @@ async fn config_lists_emit_acp_scope_note_only_when_empty() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn automation_inventory_lists_acp_readable_sibling_and_unattached_documents() {
     use gents_protocol::document_query::{
         fields::{event_source, schedule, task, trigger},
@@ -1340,7 +1340,7 @@ async fn automation_inventory_lists_acp_readable_sibling_and_unattached_document
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn selected_agent_reads_scope_automation_to_selected_agent_under_invoker_acp() {
     use gents_protocol::document_query::{
         fields::{event_source, schedule, task, trigger},
@@ -1606,7 +1606,7 @@ async fn selected_agent_reads_scope_automation_to_selected_agent_under_invoker_a
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_options_accept_snake_case_and_reject_invalid_misplaced_and_duplicate_keys() {
     let agent_home =
         gents_session::test_support::AgentHome::start("self-config-snake-options").await;
@@ -1788,7 +1788,7 @@ async fn config_options_accept_snake_case_and_reject_invalid_misplaced_and_dupli
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_options_marshal_boolean_switch_flags_for_agent_and_pack_commands() {
     let agent_home =
         gents_session::test_support::AgentHome::start("self-config-boolean-switches").await;
@@ -1998,7 +1998,7 @@ async fn config_options_marshal_boolean_switch_flags_for_agent_and_pack_commands
 
 /// Under `Keep` an edited live `Tools` row outlives the shipped one, so a pack
 /// that newly selects it hands over the live row's grants.
-#[tokio::test]
+#[nuclei::test]
 async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
     use gents_documents::test_support::desired_state_fixtures::{apply, canonical, config};
     use gents_pack::pack::DriftPolicy;
@@ -2054,4 +2054,46 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
         format!("{refused:#}").contains("enable_pack_authority"),
         "{refused:#}"
     );
+}
+
+#[nuclei::test]
+async fn event_source_create_refuses_protected_collections() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-event-source-protected").await;
+    let mut cfg = config(&["automation"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(crate::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+
+    for collection in gents_documents::PROTECTED_DATASTORE_COLLECTIONS {
+        let payload = json!({
+            "argv": ["event-source", "create"],
+            "target_id": format!("protected-{collection}"),
+            "set": {"source_collection": collection},
+        });
+        let err = tool
+            .call(
+                payload.to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect_err(&format!(
+                "event-source create must refuse protected collection {collection}"
+            ));
+        let msg = err.to_string();
+        assert!(
+            msg.contains("protected") && msg.contains(collection),
+            "expected protected-collection refusal for {collection}, got: {msg}"
+        );
+    }
 }

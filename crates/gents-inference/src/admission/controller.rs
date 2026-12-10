@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 use super::client::AdmissionError;
 use super::config::BackendAdmissionConfig;
@@ -486,6 +486,21 @@ impl CapacityPool {
 
     pub(super) fn available_permits_for_test(&self) -> usize {
         self.ledger().semaphore.available_permits()
+    }
+
+    /// Reads held, waiters, in-transit and available permits under a single
+    /// ledger lock so observers cannot tear `held` against `in_transit`.
+    pub(super) fn snapshot_for_test(&self) -> (usize, usize, usize, usize) {
+        let ledger = self.ledger();
+        let waiters = self.waiters.load(Ordering::SeqCst);
+        let held = ledger.held;
+        let available = ledger.semaphore.available_permits();
+        let transit = if ledger.open {
+            (ledger.capacity + ledger.owed).saturating_sub(held + available)
+        } else {
+            0
+        };
+        (held, waiters, transit, available)
     }
 }
 

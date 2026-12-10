@@ -6,7 +6,7 @@ use serde_json::json;
 
 use gents_toolcalls::test_support::doubles::ReadWorkerGoal;
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     use gents_protocol::tool_call::AwaitMode;
     use gents_store::identity::NodeIdentity;
@@ -145,7 +145,7 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
         .await
         .unwrap();
     let mut args = AgentSessionReadArgs {
-        session_id: "read-worker".to_owned(),
+        session_id: Some("read-worker".to_owned()),
         view: ReadView::Status,
         ..Default::default()
     };
@@ -304,7 +304,7 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     assert_eq!(unavailable["request"]["request_id"], "unobserved-request");
     assert_eq!(unavailable["request"]["available"], false);
     assert!(unavailable["observation_started_at"].is_string());
-    args.session_id = caller.session_id.clone();
+    args.session_id = Some(caller.session_id.clone());
     assert!(
         agent_session_read(&node, &ReadWorkerGoal, &caller, &tools, &args)
             .await
@@ -319,7 +319,7 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
         node_did: foreign_identity.did().to_owned(),
         ..caller.clone()
     };
-    args.session_id = "read-worker".to_owned();
+    args.session_id = Some("read-worker".to_owned());
     let error = agent_session_read(&node, &ReadWorkerGoal, &foreign, &tools, &args)
         .await
         .unwrap_err();
@@ -329,7 +329,7 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
     use gents_loop::tool_call_lifecycle::FailureClass;
     use gents_protocol::tool_call::AwaitMode;
@@ -503,7 +503,7 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
         &caller,
         &tools,
         &AgentSessionReadArgs {
-            session_id: "error-worker".to_owned(),
+            session_id: Some("error-worker".to_owned()),
             view: ReadView::Last,
             ..Default::default()
         },
@@ -529,7 +529,7 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
         &caller,
         &tools,
         &AgentSessionReadArgs {
-            session_id: "error-worker".to_owned(),
+            session_id: Some("error-worker".to_owned()),
             view: ReadView::Recent,
             limit: Some(6),
             cursor: None,
@@ -586,7 +586,7 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_session_read_with_request_id_returns_targeted_request_after_newer_request_completes()
 {
     use gents_store::identity::NodeIdentity;
@@ -719,7 +719,7 @@ async fn agent_session_read_with_request_id_returns_targeted_request_after_newer
         &caller,
         &tools,
         &AgentSessionReadArgs {
-            session_id: "multi-req-worker".to_owned(),
+            session_id: Some("multi-req-worker".to_owned()),
             view: ReadView::Last,
             ..Default::default()
         },
@@ -735,7 +735,7 @@ async fn agent_session_read_with_request_id_returns_targeted_request_after_newer
         &caller,
         &tools,
         &AgentSessionReadArgs {
-            session_id: "multi-req-worker".to_owned(),
+            session_id: Some("multi-req-worker".to_owned()),
             view: ReadView::Last,
             request_id: Some("req-first".to_owned()),
             ..Default::default()
@@ -755,7 +755,7 @@ async fn agent_session_read_with_request_id_returns_targeted_request_after_newer
         &caller,
         &tools,
         &AgentSessionReadArgs {
-            session_id: "multi-req-worker".to_owned(),
+            session_id: Some("multi-req-worker".to_owned()),
             view: ReadView::Last,
             request_id: Some("req-unknown".to_owned()),
             ..Default::default()

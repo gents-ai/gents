@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures_rustls::TlsAcceptor;
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::net::{TcpListener, TcpStream};
+use nuclei::sync::mpsc;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::ServerConfig;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
-use tokio_rustls::TlsAcceptor;
 
 use super::http1_tests::{collect, head, read_request};
 use super::{Client, ClientOptions, Proxy, Roots, Target, TransportError};
@@ -67,12 +67,12 @@ async fn tls_server() -> (Target, mpsc::UnboundedReceiver<Seen>, Arc<AtomicUsize
     let accepts = Arc::new(AtomicUsize::new(0));
     let n = accepts.clone();
     let acceptor = acceptor();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
             let (tcp, _) = l.accept().await.unwrap();
             n.fetch_add(1, Ordering::SeqCst);
             let (acceptor, tx) = (acceptor.clone(), tx.clone());
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let Ok(mut s) = acceptor.accept(tcp).await else {
                     return;
                 };
@@ -96,13 +96,15 @@ async fn tls_server() -> (Target, mpsc::UnboundedReceiver<Seen>, Arc<AtomicUsize
                         break;
                     }
                 }
-            });
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
     (target, rx, accepts)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tls_exchange_sends_exact_bytes_with_http11_alpn_and_sni() {
     let (t, mut seen, _) = tls_server().await;
     let body = br#"{"model":"x"}"#;
@@ -116,7 +118,7 @@ async fn tls_exchange_sends_exact_bytes_with_http11_alpn_and_sni() {
     assert_eq!(s.sni.as_deref(), Some("localhost"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tls_keep_alive_is_reused() {
     let (t, _seen, accepts) = tls_server().await;
     let c = client_trusting_ca();
@@ -127,7 +129,7 @@ async fn tls_keep_alive_is_reused() {
     assert_eq!(accepts.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn untrusted_certificate_is_a_tls_error() {
     let (t, _seen, _) = tls_server().await;
     let none = Client::new(ClientOptions {
@@ -141,7 +143,7 @@ async fn untrusted_certificate_is_a_tls_error() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn wrong_server_name_is_a_tls_error() {
     let (mut t, _seen, _) = tls_server().await;
     // Route an invalid certificate name to the loopback server without relying
@@ -149,7 +151,7 @@ async fn wrong_server_name_is_a_tls_error() {
     let upstream = ("127.0.0.1", t.port);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy_port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         let request = read_request(&mut stream).await.unwrap();
         assert!(request.starts_with(b"CONNECT wrong.example:"));
@@ -158,8 +160,9 @@ async fn wrong_server_name_is_a_tls_error() {
             .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
             .await
             .unwrap();
-        let _ = tokio::io::copy_bidirectional(&mut stream, &mut upstream).await;
-    });
+        let _ = nuclei::io::copy_bidirectional(&mut stream, &mut upstream).await;
+    })
+    .detach();
     t.host = "wrong.example".into();
     let client = Client::new(ClientOptions {
         roots: Roots::Custom(vec![ca()]),
@@ -175,14 +178,14 @@ async fn wrong_server_name_is_a_tls_error() {
     assert!(matches!(error, TransportError::Tls(_)), "{error:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tls_exchange_runs_through_a_connect_tunnel() {
     let (t, mut seen, _) = tls_server().await;
     let upstream = format!("127.0.0.1:{}", t.port);
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy_port = l.local_addr().unwrap().port();
-    let (conn_tx, conn_rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
+    let (conn_tx, conn_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         let mut got = Vec::new();
         let mut tmp = [0u8; 256];
@@ -195,8 +198,9 @@ async fn tls_exchange_runs_through_a_connect_tunnel() {
         s.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
             .await
             .unwrap();
-        let _ = tokio::io::copy_bidirectional(&mut s, &mut up).await;
-    });
+        let _ = nuclei::io::copy_bidirectional(&mut s, &mut up).await;
+    })
+    .detach();
     let c = Client::new(ClientOptions {
         roots: Roots::Custom(vec![ca()]),
         proxy: Some(Proxy {
@@ -224,7 +228,7 @@ async fn tls_exchange_runs_through_a_connect_tunnel() {
     assert_eq!(s.sni.as_deref(), Some("localhost"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn silent_server_times_out_within_the_connect_timeout() {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let t = Target {
@@ -233,7 +237,7 @@ async fn silent_server_times_out_within_the_connect_timeout() {
         tls: true,
     };
     // Accepts the TCP connection but never answers the ClientHello.
-    tokio::spawn(async move {
+    let _server = nuclei::spawn(async move {
         let (_held, _) = l.accept().await.unwrap();
         std::future::pending::<()>().await;
     });

@@ -164,18 +164,24 @@ pub(super) async fn submit(
     };
     let context = defra_core::RequestContext::default()
         .with_request_delegation(account.to_string(), grant.token.clone());
-    let result = acp::bound_to_request(&node.document_acp(), &context)
-        .add_relationship(
-            account,
-            acp::Subject::entity(target),
-            &policy.id,
-            &policy.resource_name,
-            &grant.agent_doc,
-            HOST_RELATION,
-            &[],
-        )
-        .await
-        .map_err(HostGrantError::Provider);
+    let provider = acp::bound_to_request(&node.document_acp(), &context);
+    let (account, agent_doc) = (account.clone(), grant.agent_doc.clone());
+    let result = crate::node_scope::on_pool(node, move || async move {
+        provider
+            .add_relationship(
+                &account,
+                acp::Subject::entity(target),
+                &policy.id,
+                &policy.resource_name,
+                &agent_doc,
+                HOST_RELATION,
+                &[],
+            )
+            .await
+    })
+    .await
+    .unwrap_or_else(|error| Err(acp::Error::ProviderUnavailable(error.to_string())))
+    .map_err(HostGrantError::Provider);
     timer.finish_result_for_node(node, "Agent", HOST_RELATION, &result);
     result?;
     Ok(())
@@ -186,7 +192,7 @@ mod tests {
     use super::*;
     use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn host_grant_uses_nodes_bound_policy_ids_for_shared_transport_v2() {
         let node = Arc::new(crate::test_support::node_builder().build().await.unwrap());
         let default_policy = agent_host_policy(&node).unwrap();

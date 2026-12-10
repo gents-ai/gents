@@ -42,7 +42,7 @@ env:
 
 jobs:
   adapter-interop:
-    # Fork pull requests never run on a self-hosted runner (ci.yml rust-and-cli).
+    # Fork pull requests never run on a self-hosted runner (same guard as ci.yml).
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'adapter-interop' &&

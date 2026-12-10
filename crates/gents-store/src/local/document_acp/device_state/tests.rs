@@ -64,7 +64,7 @@ fn listed(state: &vera_embedded::DeviceSet, key: &vera_embedded::PublicKey) -> u
     state.listed().filter(|device| *device == key).count()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_saved_peer_address_is_ignored_after_its_vera_key_is_revoked() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let data = &paired.active_home.data;
@@ -94,7 +94,7 @@ async fn a_saved_peer_address_is_ignored_after_its_vera_key_is_revoked() -> anyh
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn the_account_lists_and_removes_a_device_once_however_often_it_is_sent() -> anyhow::Result<()>
 {
     let paired = Paired::start().await?;
@@ -153,7 +153,7 @@ async fn the_account_lists_and_removes_a_device_once_however_often_it_is_sent() 
     paired.stop().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_device_the_state_removed_does_not_count_though_the_home_stores_it() -> anyhow::Result<()>
 {
     let paired = Paired::start().await?;
@@ -226,7 +226,7 @@ pub(in crate::local::document_acp) async fn transport_grants(
     Ok(observed)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn pairing_a_device_again_removes_the_key_it_was_listed_under() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     let earlier = paired.key_of(&paired.backup_home)?;

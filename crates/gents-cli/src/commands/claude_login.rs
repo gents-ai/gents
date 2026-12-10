@@ -2,8 +2,8 @@ use std::io::{self, BufRead, Write};
 
 use anyhow::{Context, Result};
 use gents_claude_login::{run_loopback_login, run_manual_login, LoginOptions};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use crate::cli::args::ClaudeLoginArgs;
 use crate::commands::login_wait::{connect_first_sign_in, print_sign_in_notes, until_cancelled};
@@ -217,16 +217,16 @@ mod tests {
     /// tiny_http closes its listener on its own accept thread after the last
     /// server handle drops, so the port frees shortly after the login ends.
     async fn port_frees(port: u16) -> bool {
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        nuclei::time::timeout(std::time::Duration::from_secs(5), async {
             while std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                nuclei::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
         .await
         .is_ok()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_cancelled_sign_in_frees_its_callback_port() {
         let (access, opts) = browser_free_login();
         let cancel = CancellationToken::new();
@@ -249,11 +249,11 @@ mod tests {
         assert!(port_frees(callback_port(&auth_url)).await);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn dropping_a_waiting_sign_in_frees_its_callback_port() {
         let (access, opts) = browser_free_login();
         let cancel = CancellationToken::new();
-        let (opened, auth_url) = tokio::sync::oneshot::channel();
+        let (opened, auth_url) = nuclei::sync::oneshot::channel();
         let login = run_claude_login(
             &access,
             "did:key:z6MkTest",
@@ -263,7 +263,7 @@ mod tests {
             },
             &cancel,
         );
-        let auth_url = tokio::select! {
+        let auth_url = nuclei::select! {
             _ = login => panic!("the sign-in finished without a browser"),
             auth_url = auth_url => auth_url.expect("auth URL"),
         };

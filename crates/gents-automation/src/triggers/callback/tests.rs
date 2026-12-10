@@ -226,7 +226,7 @@ fn workspace_agent_selection_is_configured_and_frozen() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_agent_selection_binds_visible_physical_targets() -> anyhow::Result<()> {
     use gents_store::identity::NodeIdentity;
     let db = test_node("workspace-targets").await;
@@ -867,7 +867,7 @@ async fn test_node(name: &str) -> gents_store::test_support::TestStore {
     super::test_node_builder(name).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_reads_keep_the_held_agent_actor() {
     let db = test_node("workspace-reads").await;
     let node = db.node.clone();
@@ -920,7 +920,7 @@ async fn workspace_reads_keep_the_held_agent_actor() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn first_seen_source_create_materializes_owner_invocation() {
     let db = test_node("first-seen-source").await;
     let node = db.node.clone();
@@ -952,7 +952,7 @@ async fn first_seen_source_create_materializes_owner_invocation() {
     let held = gents_store::config_client::ConfigApplyTxn::begin_local(&node, None)
         .await
         .unwrap();
-    let source = tokio::time::timeout(
+    let source = nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         super::documents::load_event_source(&node, "events-scan", &owner_node_did),
     )
@@ -963,7 +963,7 @@ async fn first_seen_source_create_materializes_owner_invocation() {
     assert_eq!(source.event_source_id, "events-scan");
     held.discard().await.unwrap();
 
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let cancel = nuclei::sync::CancellationToken::new();
     let mut engine = super::CallbackEngine::new(node.clone(), owner_node_did.clone(), None, cancel);
     engine.snapshots = Some(super::test_snapshot());
     engine.reconcile_bindings().await;
@@ -1457,7 +1457,7 @@ fn update_invocation_mutation_renders_absent_fields_as_null_not_empty_string() {
         attempts: Some(1),
         ..sample_invocation("inv-1", "did:key:zWriter", "doc-1")
     };
-    let mutation = update_invocation_mutation(&invocation, None);
+    let mutation = update_invocation_mutation("bae-inv-1", &invocation);
     assert!(mutation.contains("action_plan: null,"), "{mutation}");
     assert!(mutation.contains("error: null,"), "{mutation}");
     assert!(mutation.contains("claimed_at: null,"), "{mutation}");
@@ -1472,7 +1472,7 @@ fn update_invocation_mutation_renders_absent_fields_as_null_not_empty_string() {
         claimed_at: Some("2024-01-01T00:00:00Z".into()),
         ..invocation
     };
-    let mutation = update_invocation_mutation(&failed, Some("running"));
+    let mutation = update_invocation_mutation("bae-inv-1", &failed);
     assert!(mutation.contains(r#"action_plan: "[]","#), "{mutation}");
     assert!(mutation.contains(r#"error: "boom","#), "{mutation}");
     assert!(
@@ -1485,7 +1485,7 @@ fn update_invocation_mutation_renders_absent_fields_as_null_not_empty_string() {
 /// `{ binding_id: { _eq: ... } }`, so the stored result must carry it;
 /// results are agent-owned with user read via parent link, and never fall back
 /// when the agent key is unavailable.
-#[tokio::test]
+#[nuclei::test]
 async fn callback_result_selection_ownership_and_missing_key_scenarios() {
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     use identity::Identity as _;
@@ -1594,7 +1594,7 @@ async fn callback_result_selection_ownership_and_missing_key_scenarios() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_result_visibility_and_repair_match_the_executable_cursor_contract() {
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     let directory = tempfile::tempdir().unwrap();
@@ -1625,7 +1625,7 @@ async fn callback_result_visibility_and_repair_match_the_executable_cursor_contr
         node.clone(),
         owner.into(),
         None,
-        tokio_util::sync::CancellationToken::new(),
+        nuclei::sync::CancellationToken::new(),
     );
     engine.snapshots = Some(super::test_snapshot());
     let outsider_access = gents_store::config_client::ConfigAccess::local_as(
@@ -1929,7 +1929,7 @@ impl Backlog {
             self.node.clone(),
             self.owner.clone(),
             None,
-            tokio_util::sync::CancellationToken::new(),
+            nuclei::sync::CancellationToken::new(),
         );
         engine.snapshots = Some(super::test_snapshot());
         engine.plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::new(None));
@@ -1981,7 +1981,7 @@ impl Backlog {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_claim_uses_modeled_selected_agent_grants() {
     let backlog = Backlog::registered().await;
     let access = fixture_agent_access(&backlog.node, FIXTURE_AGENT_NONCE);
@@ -2035,7 +2035,7 @@ async fn callback_claim_uses_modeled_selected_agent_grants() {
     backlog.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_claim_checks_enabled_and_invoke_only_before_admission() {
     let backlog = Backlog::registered().await;
     let access = fixture_agent_access(&backlog.node, FIXTURE_AGENT_NONCE);
@@ -2145,7 +2145,7 @@ async fn callback_claim_checks_enabled_and_invoke_only_before_admission() {
     backlog.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_repository_placement_reads_with_selected_agent() -> anyhow::Result<()> {
     use gents_store::identity::NodeIdentity;
     let db = test_node("callback-placement").await;
@@ -2236,7 +2236,7 @@ async fn callback_repository_placement_reads_with_selected_agent() -> anyhow::Re
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_children_publish_atomically_and_duplicate_does_not_regrant() -> anyhow::Result<()>
 {
     use gents_store::identity::NodeIdentity;
@@ -2373,7 +2373,7 @@ async fn callback_children_publish_atomically_and_duplicate_does_not_regrant() -
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_claim_rechecks_modeled_source_visibility_and_generation() {
     let backlog = Backlog::registered().await;
     let access = fixture_agent_access(&backlog.node, FIXTURE_AGENT_NONCE);
@@ -2456,7 +2456,7 @@ async fn callback_claim_rechecks_modeled_source_visibility_and_generation() {
     backlog.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_module_plan_commits_only_with_modeled_native_authority() {
     use gents_documents::apply_desired_state_plan;
     use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
@@ -2647,7 +2647,7 @@ async fn callback_module_plan_commits_only_with_modeled_native_authority() {
     backlog.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_cursor_waits_for_a_successful_claim() {
     async fn checkpoint(
         access: &gents_store::config_client::ConfigAccess,
@@ -2731,7 +2731,7 @@ async fn callback_cursor_waits_for_a_successful_claim() {
     backlog.node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn document_written_before_engine_start_fires_once_and_skips_reserved_bindings() {
     let backlog = Backlog::registered().await;
     let pending = backlog.create("pending").await;
@@ -2754,7 +2754,7 @@ async fn document_written_before_engine_start_fires_once_and_skips_reserved_bind
     backlog.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn one_delivery_pass_drains_a_backlog_beyond_one_journal_page() {
     let backlog = Backlog::registered().await;
     let mut written = Vec::new();
@@ -2767,7 +2767,7 @@ async fn one_delivery_pass_drains_a_backlog_beyond_one_journal_page() {
     backlog.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_admission_traces_match_the_durable_model() {
     use gents_lean_vocab::families::callback_admission_trace as trace;
     for case in gents_lean_vocab::families::callback_admission_trace::cases::<String>() {
@@ -2857,7 +2857,7 @@ fn callback_artifact_identity_and_output_are_host_validated() {
     assert!(plan_from_module(&module, &json!({}), &BTreeSet::new()).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_parent_requires_the_selected_authenticated_agent() {
     use gents_store::identity::{KeyIdentity, NodeIdentity};
 
@@ -2936,7 +2936,7 @@ async fn callback_parent_requires_the_selected_authenticated_agent() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_parent_recovery_matches_modeled_interrupted_grant_and_revocation() {
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     let home = tempfile::tempdir().unwrap();
@@ -3085,7 +3085,7 @@ async fn callback_parent_recovery_matches_modeled_interrupted_grant_and_revocati
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failures() {
     use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
 
@@ -3157,8 +3157,8 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
         dispatchers: Default::default(),
         agent_executor_capacities: Default::default(),
     });
-    let (_tx, rx) = tokio::sync::watch::channel(snapshot);
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let (_tx, rx) = nuclei::sync::watch::channel(snapshot);
+    let cancel = nuclei::sync::CancellationToken::new();
     let mut engine = super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel);
     engine.snapshots = Some(rx);
 
@@ -3208,7 +3208,7 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scoped_recovery() {
     let db = test_node("callback-cursor-repair-scoped").await;
     let node = db.node.clone();
@@ -3240,7 +3240,7 @@ async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scop
         .await
         .unwrap()
         .unwrap();
-    let cancel_cursor = tokio_util::sync::CancellationToken::new();
+    let cancel_cursor = nuclei::sync::CancellationToken::new();
     let mut engine_cursor =
         super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel_cursor);
     engine_cursor.snapshots = Some(super::test_snapshot());
@@ -3389,7 +3389,7 @@ async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scop
         .unwrap()
         .to_owned();
 
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let cancel = nuclei::sync::CancellationToken::new();
     let mut engine = super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel);
     engine.snapshots = Some(super::test_snapshot());
     let plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::default());
@@ -3426,7 +3426,7 @@ async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scop
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unsaturated_lifecycle_batch_stays_scoped_and_skips_unrelated_invocations() {
     let db = test_node("callback-lifecycle-scoped").await;
     let node = db.node.clone();
@@ -3467,7 +3467,7 @@ async fn unsaturated_lifecycle_batch_stays_scoped_and_skips_unrelated_invocation
         .unwrap()
         .to_owned();
 
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let cancel = nuclei::sync::CancellationToken::new();
     let mut engine =
         super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel.clone());
     engine.snapshots = Some(super::test_snapshot());
@@ -3513,7 +3513,7 @@ async fn unsaturated_lifecycle_batch_stays_scoped_and_skips_unrelated_invocation
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn callback_read_access_trace_matches_lean() {
     use gents_lean_vocab::families::event_delivery_read_access_read_access_trace as wire;
     use gents_protocol::event_delivery::EventConsumer;
@@ -3627,7 +3627,7 @@ async fn callback_read_access_trace_matches_lean() {
         )
         .await;
 
-        let cancel = tokio_util::sync::CancellationToken::new();
+        let cancel = nuclei::sync::CancellationToken::new();
         let mut engine = super::CallbackEngine::new(node.clone(), owner.clone(), None, cancel);
         engine.snapshots = Some(super::test_snapshot());
         engine.reconcile_bindings().await;
@@ -3895,7 +3895,7 @@ async fn callback_read_access_trace_matches_lean() {
     )
     .await;
 
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let cancel = nuclei::sync::CancellationToken::new();
     let mut engine = super::CallbackEngine::new(node.clone(), owner.clone(), None, cancel);
     engine.snapshots = Some(super::test_snapshot());
     engine.reconcile_bindings().await;
@@ -4085,7 +4085,7 @@ async fn callback_read_access_trace_matches_lean() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hidden_earlier_arrival_does_not_cause_transaction_storm_on_rescan() {
     use gents_protocol::event_delivery::EventConsumer;
     use gents_store::config_client::{ConfigAccess, NodePermission};
@@ -4191,7 +4191,7 @@ async fn hidden_earlier_arrival_does_not_cause_transaction_storm_on_rescan() {
     )
     .await;
 
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let cancel = nuclei::sync::CancellationToken::new();
     let mut engine = super::CallbackEngine::new(node.clone(), owner.clone(), None, cancel);
     engine.snapshots = Some(super::test_snapshot());
     engine.reconcile_bindings().await;

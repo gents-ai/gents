@@ -141,7 +141,7 @@ fn every_recovery_observation_matches_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn upgrades_every_namespace_and_sidecar_and_survives_reopen() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let data = temp.path().join("data");
@@ -175,7 +175,7 @@ async fn upgrades_every_namespace_and_sidecar_and_survives_reopen() -> Result<()
     assert_contents(&data, &reloaded, &entries).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn resumes_each_verified_publication_boundary_without_losing_the_source() -> Result<()> {
     for renames in 0..=2 {
         let temp = tempfile::tempdir()?;
@@ -240,7 +240,7 @@ async fn resumes_each_verified_publication_boundary_without_losing_the_source() 
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn partial_copy_restarts_and_a_lost_materialized_key_is_never_regenerated() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let data = temp.path().join("data");
@@ -295,7 +295,7 @@ async fn partial_copy_restarts_and_a_lost_materialized_key_is_never_regenerated(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unowned_artifacts_preserve_original_data() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let data = temp.path().join("data");
@@ -314,7 +314,7 @@ async fn unowned_artifacts_preserve_original_data() -> Result<()> {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn a_sidecar_that_cannot_be_copied_keeps_the_original_and_can_retry() -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let temp = tempfile::tempdir()?;

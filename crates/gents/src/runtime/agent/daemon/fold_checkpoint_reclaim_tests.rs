@@ -124,7 +124,7 @@ async fn admit_client_claim(
     (request, verifier, admission)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_restore() {
     for (published_before_crash, persist_checkpoint) in [(0, false), (1, false), (2, true)] {
         let (db, user, client, agent_config) = held_daemon_fixture("daemon-fold-checkpoint").await;
@@ -321,7 +321,7 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
             ),
         })
         .unwrap();
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
         daemon
             .process_request(reclaimed, shutdown_rx)
             .await
@@ -428,14 +428,14 @@ async fn scripted_daemon(
 /// resumes, answers the selected message and answers a steer arriving during
 /// its provider call comes from the Lean cases; input the retry does not
 /// answer is answered once, by the next turn.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn generated_retry_selection_cases_bind_to_the_daemon() {
     use futures::stream::{self, StreamExt};
 
     let cases = gents_lean_vocab::families::fold_queue_contracts_retry_selection::cases();
     stream::iter(cases)
         .map(|case| {
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let input = &case.input;
                 assert_eq!(
                     input.selected.len(),
@@ -524,14 +524,14 @@ async fn generated_retry_selection_cases_bind_to_the_daemon() {
                 let queued_key =
                     gents_session::request::lifecycle::queue::folded_input_key(&queued.doc_id);
                 let (entered, release) = (
-                    Arc::new(tokio::sync::Notify::new()),
-                    Arc::new(tokio::sync::Notify::new()),
+                    Arc::new(nuclei::sync::Notify::new()),
+                    Arc::new(nuclei::sync::Notify::new()),
                 );
                 let model = wake_input_model(None, Some((entered.clone(), release.clone())));
                 let mut daemon = scripted_daemon(&node, &agent_config, &model).await;
-                let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-                let (finished, finished_rx) = tokio::sync::oneshot::channel::<()>();
-                let (processed, arrival) = tokio::join!(
+                let (_shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+                let (finished, finished_rx) = nuclei::sync::oneshot::channel::<()>();
+                let (processed, arrival) = nuclei::join!(
                     async {
                         let processed = daemon
                             .process_request(retry.clone(), shutdown_rx.clone())
@@ -540,10 +540,10 @@ async fn generated_retry_selection_cases_bind_to_the_daemon() {
                         processed
                     },
                     async {
-                        let reached = tokio::time::timeout(
+                        let reached = nuclei::time::timeout(
                             gents_store::test_support::STALL_CEILING,
                             async {
-                                tokio::select! {
+                                nuclei::select! {
                                     () = entered.notified() => true,
                                     _ = finished_rx => false,
                                 }
@@ -707,6 +707,6 @@ async fn generated_retry_selection_cases_bind_to_the_daemon() {
             })
         })
         .buffer_unordered(4)
-        .for_each(|result| async { result.unwrap() })
+        .for_each(|()| async {})
         .await;
 }

@@ -13,12 +13,12 @@ fn signing_key() -> anyhow::Result<Vec<u8>> {
     Ok(identity::RawIdentity::from_private_key(crypto::generate_ed25519()?)?.private_key_bytes())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = Arc::new(
-        tokio::task::spawn_blocking(|| crate::test_support::test_identity("authentication-home"))
-            .await?,
+        nuclei::task::spawn_blocking(|| crate::test_support::test_identity("authentication-home"))
+            .await,
     );
     let key = home
         .client_signing_capability()?
@@ -74,12 +74,12 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
         .expect("runtime identity")
         .to_owned();
     assert_eq!(node_did, crate::identity::NodeIdentity::did(home.as_ref()));
-    let metadata = Arc::new(tokio::sync::RwLock::new(serde_json::json!({
+    let metadata = Arc::new(nuclei::sync::RwLock::new(serde_json::json!({
         "node_did": node_did,
         "client_authentication": {"kind": "vera", "worker": worker, "deployment": deployment}
     })));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+    let (listener, address) = crate::http_server::bind_loopback().await?;
+    let url = format!("http://{address}/api/v0/graphql");
     let router = axum::Router::new().route(
         "/status",
         axum::routing::get({
@@ -118,7 +118,7 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
             }
         }),
     );
-    let server = tokio::spawn(async move { axum::serve(listener, router).await });
+    let server = crate::test_support::spawn_test_router_on(listener, router);
     let client = ClientSigningCapability::from_ed25519_key(&signing_key()?)?;
     let other = ClientSigningCapability::from_ed25519_key(&signing_key()?)?;
     assert!(defra_core::signing::get_identity(client.did()).is_none());
@@ -175,7 +175,7 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
         }
         tokens.push((case, token));
     }
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    nuclei::time::sleep(Duration::from_secs(2)).await;
     for (case, token) in tokens {
         let observed = node
             .document_acp()
@@ -196,7 +196,7 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
     metadata.write().await["node_did"] = serde_json::json!(node_did);
     metadata.write().await["redirect"] = serde_json::json!("http://127.0.0.1:9/not-selected");
     assert!(
-        matches!(endpoint.runtime_authorization().await, Err(crate::config_client::ConfigClientError::RuntimeAuthenticationStatus(status)) if status == reqwest::StatusCode::FOUND)
+        matches!(endpoint.runtime_authorization().await, Err(crate::config_client::ConfigClientError::RuntimeAuthenticationStatus(status)) if status == net::http::StatusCode::FOUND)
     );
     let local = defra_node::Node::builder().build().await?;
     for case in gents_lean_vocab::families::client_delegation_client_graph::cases() {

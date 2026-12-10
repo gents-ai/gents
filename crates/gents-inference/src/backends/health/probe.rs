@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use crate::backends::registry::backend_fields;
 use gents_documents::inference_backend::UNKNOWN_PROBE_STATUS;
@@ -117,7 +117,7 @@ where
         .map(|progress| (progress, progress.progress_mark(&backend.backend_id)));
     let cancellation = env.cancel.cloned().unwrap_or_default();
     let result = cancellation
-        .run_until_cancelled(tokio::time::timeout(
+        .run_until_cancelled(nuclei::time::timeout(
             probe_timeout(backend, env.options),
             discover,
         ))
@@ -164,7 +164,7 @@ async fn record_discovered_catalog(
 
 pub async fn probe_backends_cycle(
     node: &Arc<EmbeddedNode>,
-    client: &reqwest::Client,
+    client: &net::http::Client,
     backends: &[InferenceBackend],
     now: DateTime<Utc>,
     health_map: &BackendHealthMap,
@@ -194,7 +194,7 @@ pub(super) struct ProbeEnv<'a> {
 /// interrupted observation supplies no health event or complete probe-cycle view.
 pub(super) async fn probe_selected_backends(
     node: &Arc<EmbeddedNode>,
-    client: &reqwest::Client,
+    client: &net::http::Client,
     backends: &[InferenceBackend],
     env: ProbeEnv<'_>,
     oauth: Option<OAuthProbeContext<'_>>,
@@ -294,9 +294,8 @@ pub(super) async fn probe_selected_backends(
             &backend.auth,
             gents_documents::BackendAuth::Credential { .. }
         ) {
-            match reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
+            match gents_protocol::graphql::http_client_builder()
+                .and_then(|builder| builder.no_redirect().build())
             {
                 Ok(client) => Some(client),
                 Err(error) => {

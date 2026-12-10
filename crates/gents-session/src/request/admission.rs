@@ -1749,7 +1749,7 @@ mod tests {
     };
     use gents_store::identity::{KeyIdentity, NodeIdentity};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unrestricted_run_admits_only_direct_client_requests_to_the_default_agent() {
         let fixture = AdmissionFixture::new("unrestricted-run-admission").await;
         let verifier = AgentRequestAdmissionVerifier::new(
@@ -2170,7 +2170,7 @@ mod tests {
         assert!(super::client_claim_queue_candidate(None, false));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unconfigured_node_hop_cap_follows_the_lean_default() {
         let node_db = gents_store::test_support::TestStore::start(
             "unconfigured-node-hop-cap",
@@ -2193,7 +2193,7 @@ mod tests {
         node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pending_rejection_selection_matches_lean() {
         let dir = tempfile::tempdir().unwrap();
         let node_db = gents_store::test_support::TestStore::start(
@@ -2259,7 +2259,7 @@ mod tests {
         node.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn runtime_receipt_authenticates_terminal_expired_child_and_rejects_forgery() {
         let temp = tempfile::tempdir().unwrap();
         let identity = KeyIdentity::load_or_create(temp.path().join("receipt.key"), None).unwrap();
@@ -2365,7 +2365,7 @@ mod tests {
         node.shutdown().await.expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn runtime_trigger_source_requires_current_trigger_and_target_policy() {
         let node_db = gents_store::test_support::TestStore::start(
             "runtime-trigger-source-requires-current-",
@@ -2714,7 +2714,7 @@ mod tests {
         fixture.create_signed_request(create).await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn signed_admission_verification_and_rejection_projection_scenarios() {
         let temp = tempfile::tempdir().unwrap();
         let foreign = KeyIdentity::load_or_create(temp.path().join("foreign.key"), None).unwrap();
@@ -3067,7 +3067,7 @@ mod tests {
             .expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn route_refusal_of_an_expired_request_ends_it_stale() {
         let fixture = AdmissionFixture::new("route-refusal-ttl").await;
         let agent_did = fixture.agent().did().to_owned();
@@ -3154,7 +3154,7 @@ mod tests {
             .expect("shut down test node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn expired_refusal_of_a_row_without_request_id_lands() {
         let fixture = AdmissionFixture::new("expired-refusal-no-request-id").await;
         let agent_did = fixture.agent().did().to_owned();
@@ -3217,8 +3217,9 @@ mod tests {
             .with_max_level(tracing::Level::WARN)
             .with_writer(WarnCapture(captured.clone()))
             .finish();
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+        let runtime = nuclei::Builder::new()
+            .worker_threads(0)
+            .thread_stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
             .build()
             .unwrap();
         tracing::subscriber::with_default(subscriber, || {

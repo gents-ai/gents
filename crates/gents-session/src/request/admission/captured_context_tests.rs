@@ -5,7 +5,7 @@ use gents_protocol::request_input::RequestInput;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_captures_use_signed_storage_and_fresh_admission() {
     let temp = tempfile::tempdir().unwrap();
     let user = KeyIdentity::load_or_create(temp.path().join("user.key"), None).unwrap();

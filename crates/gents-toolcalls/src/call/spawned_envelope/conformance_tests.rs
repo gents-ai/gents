@@ -11,7 +11,7 @@ use gents_loop::tool_effects::ToolEffectDispatcher;
 use gents_session::exec::ownership::{process_recorder, with_process_recorder, ProcessRecorder};
 use gents_tools::plugin::approval::workspace::Context as ApprovalContext;
 use gents_tools::runtime_context::{host, ToolHostContext};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -266,7 +266,7 @@ impl World {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn call_envelopes_derive_as_the_lean_model_says() {
     let world = World::new().await;
     for case in

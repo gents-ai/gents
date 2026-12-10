@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::call::lifecycle::admission_fixture::{completion_obligations, update_request};
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn generated_registered_background_owner_stop_cases_use_live_worker() {
     let mut owned_blocked = None;
     let mut owned_background = None;
@@ -60,17 +60,17 @@ async fn generated_registered_background_owner_stop_cases_use_live_worker() {
 
         let registry =
             crate::call::hook::background_executions::BackgroundExecutionRegistry::default();
-        let token = tokio_util::sync::CancellationToken::new();
+        let token = nuclei::sync::CancellationToken::new();
         let reservation = registry
             .reserve(tool_call_id.clone(), tool_doc_id.clone(), token.clone())
             .unwrap();
-        let (identity_tx, identity_rx) = tokio::sync::oneshot::channel();
+        let (identity_tx, identity_rx) = nuclei::sync::oneshot::channel();
         let worker = {
             let registry = registry.clone();
             let recorder = registry.process_recorder(&tool_call_id, &tool_doc_id);
             let tool_call_id = tool_call_id.clone();
             let tool_doc_id = tool_doc_id.clone();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let process =
                     gents_session::exec::ownership::test_support::OwnedTestProcess::spawn(Some(
                         recorder,
@@ -210,7 +210,7 @@ async fn generated_registered_background_owner_stop_cases_use_live_worker() {
         )
         .await
         .unwrap();
-        worker.await.unwrap();
+        worker.await;
         assert_ne!(
             process.observe(),
             gents_session::exec::ownership::ProcessObservation::Running,
@@ -326,7 +326,7 @@ async fn generated_registered_background_owner_stop_cases_use_live_worker() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn session_resume_waits_for_live_process_record_after_tool_terminalizes() {
     let (admission, _request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "resume-live-terminal-tool".to_owned(),
@@ -350,20 +350,20 @@ async fn session_resume_waits_for_live_process_record_after_tool_terminalizes() 
     .await;
 
     let registry = crate::call::hook::background_executions::BackgroundExecutionRegistry::default();
-    let token = tokio_util::sync::CancellationToken::new();
+    let token = nuclei::sync::CancellationToken::new();
     let reservation = registry
         .reserve(tool_call_id.clone(), tool_doc_id.clone(), token.clone())
         .unwrap();
     let worker_token = token.clone();
-    let (identity_tx, identity_rx) = tokio::sync::oneshot::channel();
-    let (release_reservation_tx, release_reservation_rx) = tokio::sync::oneshot::channel();
-    let (reservation_released_tx, reservation_released_rx) = tokio::sync::oneshot::channel();
+    let (identity_tx, identity_rx) = nuclei::sync::oneshot::channel();
+    let (release_reservation_tx, release_reservation_rx) = nuclei::sync::oneshot::channel();
+    let (reservation_released_tx, reservation_released_rx) = nuclei::sync::oneshot::channel();
     let worker = {
         let registry = registry.clone();
         let recorder = registry.process_recorder(&tool_call_id, &tool_doc_id);
         let tool_call_id = tool_call_id.clone();
         let tool_doc_id = tool_doc_id.clone();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             let process = gents_session::exec::ownership::test_support::OwnedTestProcess::spawn(
                 Some(recorder),
             )
@@ -497,7 +497,7 @@ async fn session_resume_waits_for_live_process_record_after_tool_terminalizes() 
         .unwrap();
     assert!(stop_latch["data"]["AgentSession"][0]["stopped_at"].is_string());
     token.cancel();
-    worker.await.unwrap();
+    worker.await;
     assert_ne!(
         process.observe(),
         gents_session::exec::ownership::ProcessObservation::Running

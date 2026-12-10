@@ -458,7 +458,7 @@ impl Tool for SessionHistoryTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: r#"Inspect sessions, transcripts, sketches, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs: list, count, search, get <session_id>, transcript <session_id>, sketch <session_id>, scan <needle> <session_id>, output, help [verb]. Use ["help",VERB] for options (filter, limit, cursor, details, oneline, from_sequence, to_sequence, units, max_chars, call_id, offset_bytes, expected_hash)."#.into(),
+            description: r#"Inspect sessions, transcripts, sketches, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs: list, count, search, get <session_id>, transcript <session_id>, sketch <session_id>, scan <needle> <session_id>, output, help [verb]. Use ["help",VERB] for options (filter, limit, cursor, details, oneline, from_sequence, to_sequence, units, max_chars, call_id, offset_bytes, expected_hash). Older tool results may appear as [tool: … full output: sessions {…}]: call this tool with that JSON to read the call's stored output (for a background agent call, the child's final reply, not the dispatch receipt). A stub of an agent new or agent message call also shows the child's session_id and request_id (labelled result_session_id and result_request_id in a transcript); these are the real IDs, and the stored output does not repeat them."#.into(),
             parameters: json!({
                 "type": "object",
                 "additionalProperties": false,

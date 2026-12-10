@@ -19,7 +19,7 @@ async fn quickstart(provider: DocumentAcp) -> anyhow::Result<(Selected, Result<(
     let worker = household.derive_agent()?;
     let worker_doc = household.agent_creates_agent(&engineer, &worker).await?;
     let repository = household.directory.path().join("repository");
-    tokio::fs::create_dir(&repository).await?;
+    nuclei::fs::create_dir(&repository).await?;
     let selection = gents_session::workspace::WorkspaceProvisioningSelection {
         workspace_id: uuid::Uuid::new_v4().to_string(),
         node_did: household.node_did.to_string(),
@@ -75,7 +75,7 @@ async fn quickstart(provider: DocumentAcp) -> anyhow::Result<(Selected, Result<(
 /// owner may write it, and a runtime-created Agent's owner is the Agent that
 /// created it, not the User. Quickstart is refused whole on either kind of
 /// home.
-#[tokio::test]
+#[nuclei::test]
 async fn quickstart_selection_of_a_runtime_owned_agent_is_refused_whole() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         let (selected, outcome) = quickstart(provider).await?;

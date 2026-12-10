@@ -76,7 +76,7 @@ fn publication_outcome(result: &Result<ClaimedPublication>, commit: bool) -> Str
     .to_owned()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_claimed_targets_bind_signed_receipt_and_user_visibility() {
     let before = claimed_goal_state();
     for case in
@@ -235,7 +235,7 @@ fn generated_claimed_identity_candidates_follow_the_session_agent() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_claimed_identity_cases_drive_real_transactions() {
     let before = claimed_goal_state();
     for case in
@@ -912,19 +912,19 @@ async fn run_generated_wait_observations() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_claimed_publication_historical_cases_drive_real_transactions() {
     run_historical_publication_cases().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_claimed_publication_running_wait_cases_drive_real_transactions() {
     run_generated_running_wait().await;
 }
 
 /// One test: the family asserts a count across its cases (exactly one case
 /// drives abandoned follow-up scans).
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_claimed_publication_wait_observation_cases_drive_real_transactions() {
     run_generated_wait_observations().await;
 }
@@ -1046,7 +1046,7 @@ async fn run_historical_publication_cases() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn queued_claimed_publication_observes_pause_before_creating_child() {
     let before = json!({"status":"active","wrapup_requested":false,
         "wrapup_completed":false,"sequence":1,"last_continued_from":10,"latest_request":10,
@@ -1060,15 +1060,14 @@ async fn queued_claimed_publication_observes_pause_before_creating_child() {
     )
     .await
     .unwrap();
-    let publication = publish_claimed_continuation_with_identity(
+    let mut publication = std::pin::pin!(publish_claimed_continuation_with_identity(
         &fixture.node,
         fixture.agent.as_ref(),
         &observed,
         PARENT,
         "Original signed continuation",
         false,
-    );
-    tokio::pin!(publication);
+    ));
     assert!(
         matches!(
             futures::poll!(publication.as_mut()),
@@ -1091,7 +1090,7 @@ async fn queued_claimed_publication_observes_pause_before_creating_child() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claimed_publication_replay_keeps_its_hop_across_a_same_second_write() {
     let before = json!({"status":"active","wrapup_requested":false,
         "wrapup_completed":false,"sequence":1,"last_continued_from":10,"latest_request":10,

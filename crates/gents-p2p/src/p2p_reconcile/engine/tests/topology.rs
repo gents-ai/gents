@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn changed_endpoint_replaces_same_peer_replicator_teardown_first() {
     let old_address = "stable-peer@127.0.0.1:4100";
     let fresh_address = "stable-peer@127.0.0.1:4200";
@@ -55,7 +55,7 @@ async fn changed_endpoint_replaces_same_peer_replicator_teardown_first() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn matching_applied_repairs_restored_unfiltered_stale_address() {
     let peer_id = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7bb";
     let stale_address = format!("{peer_id}@127.0.0.1:56091");
@@ -119,7 +119,7 @@ fn addressless_replicator_is_not_aliased_across_multiple_applied_routes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn duplicate_remote_routes_merge_their_collection_sets() {
     let admin = MockAdmin::default();
     for (key, id, collection) in [

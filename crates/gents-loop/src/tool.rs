@@ -600,7 +600,7 @@ mod tests {
     use crate::test_support::doubles::{ReceiptTool, RequestProbe};
     use serde::Deserialize;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn typed_dispatch_emits_receipts_only_after_one_successful_call() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let tool = ReceiptTool(AtomicUsize::new(0));
@@ -648,7 +648,7 @@ mod tests {
         assert_eq!(tool.0.load(Ordering::SeqCst), 3);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn request_bound_dispatch_keeps_concurrent_contexts_separate() {
         let shared: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![
             Box::new(RequestProbe),
@@ -671,7 +671,7 @@ mod tests {
         let first = bind_request_tools(shared.clone(), context("one", "alice"));
         let second = bind_request_tools(shared, context("two", "bob"));
         let envelope = crate::tool::ToolCallEnvelope::default();
-        let (a, b) = tokio::join!(
+        let (a, b) = nuclei::join!(
             first[0].call_with_receipt("true".into(), &envelope),
             second[0].call_with_receipt("true".into(), &envelope)
         );

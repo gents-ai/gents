@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use super::{
     durable, trigger_prompt_header, ActiveRuntimeSnapshot, FireIntent, FireResult, TriggerEngine,

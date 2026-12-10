@@ -57,7 +57,7 @@ async fn durable_rows(
 const EDIT_CASES_PER_NODE: usize = 15;
 const EDIT_NODES_AT_ONCE: usize = 6;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+#[nuclei::test(threads = 6)]
 async fn generated_goal_edit_cases_drive_real_transactions() {
     use futures::StreamExt;
     let cases = gents_lean_vocab::families::goal_edit_contracts_edit::cases::<Origin, GoalStatus>();
@@ -72,7 +72,7 @@ async fn generated_goal_edit_cases_drive_real_transactions() {
     }
     futures::stream::iter(chunks.into_iter().enumerate())
         .map(|(chunk_index, chunk)| {
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let signed_home = gents_documents::test_support::SignedHome::start(
                     &format!("goal-edit-contract-{chunk_index}"),
                     crate::lifecycle_hooks::composition(),
@@ -258,7 +258,7 @@ async fn generated_goal_edit_cases_drive_real_transactions() {
             })
         })
         .buffer_unordered(EDIT_NODES_AT_ONCE)
-        .for_each(|result| async { result.unwrap() })
+        .for_each(|()| async {})
         .await;
 }
 

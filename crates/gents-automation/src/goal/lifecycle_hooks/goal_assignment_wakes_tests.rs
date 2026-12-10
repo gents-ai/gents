@@ -132,7 +132,7 @@ fn scope_wire(
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_wake_scopes_preserve_atomic_notification_bindings() {
     for case in gents_lean_vocab::families::goal_wake_coalescing_contracts_assignment_wakes::cases()
     {

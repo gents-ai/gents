@@ -7,7 +7,7 @@ use gents_store::client_journal::paths::DesktopPaths;
 use serde_json::json;
 use std::sync::Arc;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn canonical_manage_document_saves_refresh_store() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let core = ClientRuntime::start_with_paths_and_options(
@@ -211,7 +211,7 @@ async fn enroll_desktop_client(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn enrolled_desktop_saves_agent_with_on_prem_profile() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let core = ClientRuntime::start_with_paths_and_options(

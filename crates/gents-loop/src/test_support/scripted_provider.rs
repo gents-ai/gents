@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
-use tokio::sync::{watch, Notify};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{watch, Notify};
 
 use crate::provider::completion::{CompletionRequest, StreamEnd};
 use crate::provider::error::CompletionError;
@@ -334,7 +334,7 @@ impl Playback {
                 Step::Error(error) => break Err(error),
                 Step::Signal(notify) => notify.notify_one(),
                 Step::Wait(notify) => notify.notified().await,
-                Step::Delay(delay) => tokio::time::sleep(delay).await,
+                Step::Delay(delay) => nuclei::time::sleep(delay).await,
                 Step::Pending => std::future::pending::<()>().await,
                 Step::Repeat {
                     chunk,
@@ -342,11 +342,11 @@ impl Playback {
                     until,
                 } => {
                     match &until {
-                        Some(until) => tokio::select! {
+                        Some(until) => nuclei::select! {
                             () = until.cancelled() => return None,
-                            () = tokio::time::sleep(every) => {}
+                            () = nuclei::time::sleep(every) => {}
                         },
-                        None => tokio::time::sleep(every).await,
+                        None => nuclei::time::sleep(every).await,
                     }
                     let item = chunk.clone();
                     self.steps.push_front(Step::Repeat {

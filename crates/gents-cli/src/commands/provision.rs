@@ -247,7 +247,7 @@ fn next_steps(home_dir: &Path, root: &Path) -> Vec<String> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn existing_provision_identity_remains_readable_while_runtime_holds_the_store() {
         use gents_store::identity::NodeIdentity as _;
         let temp = tempfile::tempdir().unwrap();

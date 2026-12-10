@@ -3,7 +3,7 @@ use crate::test_support::doubles::{
     CancelOnFirstExecute, MarkAfterComplete, MarkOnFirstExecute, MarksThenWaits,
 };
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancel_stops_launching_and_leaves_in_flight_rows_null() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-1");
@@ -37,7 +37,7 @@ async fn cancel_stops_launching_and_leaves_in_flight_rows_null() {
         .is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cancel_marker_stops_the_loop_at_its_next_launch_and_resume_clears_it() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-marker");
@@ -108,7 +108,7 @@ async fn a_cancel_marker_stops_the_loop_at_its_next_launch_and_resume_clears_it(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_marker_written_before_the_loop_starts_launches_nothing() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-early");
@@ -143,7 +143,7 @@ async fn a_marker_written_before_the_loop_starts_launches_nothing() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_marker_written_after_the_last_completion_is_not_a_cancelled_run() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-late");
@@ -177,7 +177,7 @@ async fn a_marker_written_after_the_last_completion_is_not_a_cancelled_run() {
     assert!(!outcome.cancelled, "the run owes nothing: {outcome:?}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn run_on_an_existing_run_id_clears_the_marker_like_resume() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-again");
@@ -201,7 +201,7 @@ async fn run_on_an_existing_run_id_clears_the_marker_like_resume() {
     assert!(!marker.exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_cancelled_slot_is_planned_again_under_no_infrastructure_retries() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-abandoned");
@@ -248,7 +248,7 @@ async fn a_cancelled_slot_is_planned_again_under_no_infrastructure_retries() {
     assert_eq!(attempts, vec![(1, false), (2, true)]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_marker_written_mid_trial_interrupts_the_trial_in_flight() {
     let (launching, pack) = launching("captured_rows_count").await;
     let mut request = request(&launching, &pack, "run-mid");

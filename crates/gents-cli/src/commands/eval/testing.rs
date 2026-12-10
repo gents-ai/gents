@@ -12,9 +12,9 @@ use gents_eval::runner::{
     TrialEvidence, TrialExecutor,
 };
 use gents_store::{collection::Collection, config_client::ConfigAccess, identity::NodeIdentity};
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use tokio_util::sync::CancellationToken;
 
 use super::{execute, Deps, EvalContext};
 use crate::cli::{Cli, Command, EvalCommand, UtilsCommand};
@@ -35,16 +35,8 @@ pub(crate) struct Fixture {
     _dirs: TempDir,
 }
 
-/// A test's `#[tokio::test]` runtime is its entry point; the fixture's
+/// A test's `#[nuclei::test]` runtime is its entry point; the fixture's
 /// context takes that runtime's handle from here.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a test's #[tokio::test] runtime is its entry-point runtime"
-)]
-pub(crate) fn test_runtime_handle() -> tokio::runtime::Handle {
-    tokio::runtime::Handle::current()
-}
-
 impl Fixture {
     pub(crate) async fn new() -> Self {
         let mut home = EmbeddedHome::create_temp("cli-eval").await.unwrap();
@@ -74,7 +66,7 @@ impl Fixture {
             access,
             home_dir: dirs.path().join("home"),
             owner: owner.clone(),
-            runtime: test_runtime_handle(),
+            runtime: gents_store::test_support::test_edge(),
             evaluator,
             client_signing,
         };

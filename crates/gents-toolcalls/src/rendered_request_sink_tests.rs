@@ -113,7 +113,7 @@ fn fixture_sink(node: &Arc<EmbeddedNode>) -> DefraRenderedRequestSink {
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_capture_publication_rolls_back_bound_blocks_and_record() {
     use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
@@ -340,7 +340,7 @@ async fn stored_capture(
     rows[0].clone()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn capture_and_context_accounting_commit_together() {
     use gents_protocol::rendered_request::{
         AdmissionJoin, ContextAccounting, ContextCompactionReason, ContextInputComponents,
@@ -444,7 +444,7 @@ async fn capture_and_context_accounting_commit_together() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn capture_writes_blocks_and_a_manifest_that_decode_back() {
     let fixture = CaptureFixture::new().await;
     let node = fixture.db.node.clone();
@@ -489,7 +489,7 @@ async fn capture_writes_blocks_and_a_manifest_that_decode_back() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn repeated_tool_output_is_stored_once_across_wire_and_native_payloads() {
     let fixture = CaptureFixture::new().await;
     let node = fixture.db.node.clone();
@@ -534,7 +534,7 @@ async fn repeated_tool_output_is_stored_once_across_wire_and_native_payloads() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_shared_prefix_writes_only_new_blocks_and_a_small_manifest() {
     let fixture = CaptureFixture::new().await;
     let node = fixture.db.node.clone();
@@ -603,7 +603,7 @@ async fn a_shared_prefix_writes_only_new_blocks_and_a_small_manifest() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_reused_block_pins_the_existing_row_field_commit() {
     let fixture = CaptureFixture::new().await;
     let node = fixture.db.node.clone();
@@ -693,7 +693,7 @@ async fn manifest_entries(
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_manifest_roots_stay_small_and_reconstruct_after_reopen() {
     let fixture = CaptureFixture::new().await;
     let node = fixture.db.node.clone();
@@ -802,7 +802,7 @@ fn sink_refusal(error: &anyhow::Error) -> String {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sink_deliveries_match_the_lean_capture_model() {
     for case in gents_lean_vocab::families::contract_cases_rendered_capture_sink_delivery::cases::<
         String,
@@ -906,7 +906,7 @@ async fn sink_deliveries_match_the_lean_capture_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_identical_captures_store_each_block_once() {
     let fixture = CaptureFixture::new().await;
     let node = fixture.db.node.clone();
@@ -1041,7 +1041,7 @@ fn agent_loop_turn(fixture: &CaptureFixture, turn: usize) -> RenderedCompletionR
     rendered
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_repeated_agent_loop_request_stores_only_its_appended_turn() {
     let fixture = CaptureFixture::new().await;
     let node = fixture.db.node.clone();
@@ -1145,7 +1145,7 @@ fn the_collection_names_are_valid_graphql_identifiers() {
     assert_eq!(RENDERED_REQUEST_BLOCK_COLLECTION, "RenderedRequestBlock");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn title_capture_uses_parent_session_and_managed_agent_native_signatures() {
     use gents_protocol::request_admission::RequestPurpose;
     use gents_session::request::lifecycle::{ClaimOutcome, RequestLifecycle};

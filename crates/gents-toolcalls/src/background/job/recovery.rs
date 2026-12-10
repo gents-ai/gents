@@ -476,7 +476,7 @@ mod tests {
         .await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn terminal_child_request_kicks_exactly_its_job_row() {
         let mut step = stepper(json!({"effects": {}})).await;
         let other = other_job_row(&mut step).await;
@@ -494,7 +494,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn wake_arm_never_settles_a_job_row() {
         let step = stepper(json!({"effects": {}})).await;
         let request = terminal_child(&step, &step.row, "child-1").await;
@@ -508,7 +508,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn non_job_row_and_non_terminal_update_kick_nothing() {
         let mut step = stepper(json!({"effects": {}})).await;
         let native = step.job.row("bash", "call-3", json!({})).await;
@@ -585,7 +585,7 @@ mod tests {
         child(step, row, request_id, "processing", None).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn deadline_expired_row_ends_timed_out() {
         let mut step = stepper(json!({"effects": {}})).await;
         let expired = pinned_row(&mut step, "call-2", 1, None).await;
@@ -601,7 +601,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn row_with_a_vanished_ceiling_or_changed_engine_fails_closed() {
         let mut step = stepper(json!({"effects": {}})).await;
         let driver = driver_of(&step);
@@ -634,7 +634,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn row_with_an_unobserved_terminal_child_is_restepped() {
         let step = stepper(json!({"effects": {}})).await;
         terminal_child(&step, &step.row, "child-1").await;
@@ -657,7 +657,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn restart_mid_child_keeps_the_row_running_and_never_process_lost() {
         let step = stepper(json!({"effects": {}})).await;
         child(&step, &step.row, "child-1", "processing", None).await;
@@ -688,7 +688,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn at_rest_row_with_nothing_live_or_unobserved_fails_closed_stalled() {
         let step = stepper(json!({"effects": {}})).await;
         let driver = driver_of(&step);
@@ -713,7 +713,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn restepped_row_whose_step_has_no_new_effects_fails_closed_stalled() {
         let step = stepper(json!({"effects": {}})).await;
         terminal_child(&step, &step.row, "child-1").await;
@@ -733,7 +733,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn restepped_row_whose_step_spawns_keeps_running() {
         let step = stepper(json!({"effects": {}})).await;
         terminal_child(&step, &step.row, "child-1").await;
@@ -778,7 +778,7 @@ mod tests {
         row
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resumed_row_before_its_first_step_is_stepped_not_killed_stalled() {
         let mut step =
             stepper(json!({"suspend": {"kind": "await_user", "message": "which one?"}})).await;
@@ -800,7 +800,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_row_whose_step_is_in_flight_is_not_killed_stalled() {
         let step = stepper(json!({"effects": {}})).await;
         terminal_child(&step, &step.row, "child-1").await;
@@ -843,7 +843,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_step_in_flight_does_not_delay_the_deadline_kill() {
         let mut step = stepper(json!({"effects": {}})).await;
         let expired = pinned_row(&mut step, "call-2", 1, None).await;
@@ -864,7 +864,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_stall_kill_rereads_the_facts_before_it_kills() {
         let step = stepper(json!({"effects": {}})).await;
         fresh_spawn(&step, &step.row, "live-1").await;
@@ -901,7 +901,7 @@ mod tests {
         step.close().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn one_tick_steps_each_row_at_most_once() {
         let mut step = stepper(json!({"effects": {}})).await;
         let other = pinned_row(&mut step, "call-2", now_ms(), None).await;
@@ -927,7 +927,7 @@ mod tests {
         let busy = pinned_row(&mut step, "call-3", now_ms(), None).await;
         fresh_spawn(&step, &busy, "live-3").await;
         let actor = crate::background::job::input::tests::agent_actor();
-        let (first, second) = tokio::join!(
+        let (first, second) = nuclei::join!(
             driver.step_now(&busy, &actor),
             driver.step_now(&busy, &actor)
         );

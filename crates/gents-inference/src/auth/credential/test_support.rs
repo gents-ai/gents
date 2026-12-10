@@ -4,7 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 #[cfg(test)]
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Registers the live bearer that `bootstrap_oauth_client` adopts for this
 /// node's `provider` credential, refreshing against `token_url`. The bearer
@@ -116,7 +116,7 @@ pub(crate) fn unsigned_jwt(payload: serde_json::Value) -> String {
 pub(crate) async fn one_shot_token_server(
     status: u16,
     body: &'static str,
-) -> (String, tokio::task::JoinHandle<String>) {
+) -> (String, nuclei::Task<String>) {
     gated_token_server(status, body, None).await
 }
 
@@ -125,15 +125,15 @@ pub(crate) async fn gated_token_server(
     status: u16,
     body: &'static str,
     gate: Option<(
-        tokio::sync::oneshot::Sender<()>,
-        tokio::sync::oneshot::Receiver<()>,
+        nuclei::sync::oneshot::Sender<()>,
+        nuclei::sync::oneshot::Receiver<()>,
     )>,
-) -> (String, tokio::task::JoinHandle<String>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+) -> (String, nuclei::Task<String>) {
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
     let url = format!("http://{}/v1/oauth/token", listener.local_addr().unwrap());
-    let handle = tokio::spawn(async move {
+    let handle = nuclei::spawn(async move {
         let (mut socket, _) = listener.accept().await.expect("accept");
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];

@@ -5,7 +5,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 /// What the system tells a program about sleep.
 pub(crate) trait SleepSignals: Send {
@@ -47,7 +47,7 @@ pub(crate) async fn hand_over_before_sleep<S, L, F>(
 {
     let mut lock = take_lock(&mut signals).await;
     loop {
-        let announced = tokio::select! {
+        let announced = nuclei::select! {
             biased;
             _ = shutdown.wait_for(|stopping| *stopping) => return,
             announced = signals.next() => announced,
@@ -59,10 +59,10 @@ pub(crate) async fn hand_over_before_sleep<S, L, F>(
                     continue;
                 };
                 let budget = allowance.min(signals.allowance());
-                tokio::select! {
+                nuclei::select! {
                     biased;
                     _ = shutdown.wait_for(|stopping| *stopping) => return,
-                    _ = tokio::time::timeout(budget, leave(budget)) => {}
+                    _ = nuclei::time::timeout(budget, leave(budget)) => {}
                 }
                 drop(held);
             }

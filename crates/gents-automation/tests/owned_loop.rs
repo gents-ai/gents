@@ -13,7 +13,7 @@ use gents_automation::test_support::loop_stream::repeated_tool_failure::*;
 use gents_automation::test_support::loop_stream::tool_execution::*;
 use gents_automation::test_support::loop_stream::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_container_repairs_preserve_native_validation_and_the_invalid_budget() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook_with_identity().await;
     let node = db.node.clone();
@@ -111,7 +111,7 @@ async fn config_container_repairs_preserve_native_validation_and_the_invalid_bud
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_terminal_tool_result_terminates_loop() {
     let (_db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let prompt = Message::user("run the slow tool");
@@ -124,7 +124,7 @@ async fn managed_terminal_tool_result_terminates_loop() {
     let mut config = owned_config(4);
     config.tool_context = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
         Some(chrono::Utc::now() - chrono::Duration::seconds(1)),
-        tokio_util::sync::CancellationToken::new(),
+        nuclei::sync::CancellationToken::new(),
     )
     .call();
     let stream = run_loop_stream(
@@ -159,7 +159,7 @@ async fn managed_terminal_tool_result_terminates_loop() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_call_turn_executes_threads_result_and_completes() {
     let (_db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let prompt = Message::user("use the echo tool");
@@ -244,7 +244,7 @@ async fn tool_call_turn_executes_threads_result_and_completes() {
 
 /// A small tool output stays verbatim in the durable history a later
 /// request sees: its stub would be larger than the output.
-#[tokio::test]
+#[nuclei::test]
 async fn small_tool_output_stays_verbatim_in_the_durable_view() {
     let (_db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let stream = run_loop_stream(
@@ -347,7 +347,7 @@ fn rejected_notice(text: &str) -> String {
     .into()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refused_tool_arguments_reach_the_model_and_the_row_as_the_lean_model_records_them() {
     for case in gents_lean_vocab::families::argument_failure_refusal::cases::<String, String>() {
         let arguments = match case.input.failure.as_str() {
@@ -439,7 +439,7 @@ async fn tool_call_rows_with_names(
         .unwrap_or_default()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn composed_children_outlast_the_guest_clock_and_fail_without_ending_the_parent() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let node = db.node.clone();
@@ -500,7 +500,7 @@ async fn composed_children_outlast_the_guest_clock_and_fail_without_ending_the_p
     let mut config = owned_config(4);
     config.tool_context = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
         Some(gents_store::test_support::unreached_deadline_at()),
-        tokio_util::sync::CancellationToken::new(),
+        nuclei::sync::CancellationToken::new(),
     )
     .call();
     let stream = run_loop_stream(
@@ -552,12 +552,12 @@ async fn composed_children_outlast_the_guest_clock_and_fail_without_ending_the_p
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_script_that_stops_mid_child_settles_the_child_and_the_request_finishes() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let node = db.node.clone();
     let tools: Vec<Box<dyn ToolDyn>> = {
-        let started = Arc::new(tokio::sync::Notify::new());
+        let started = Arc::new(nuclei::sync::Notify::new());
         vec![
             Box::new(StoppingParent(started.clone())),
             Box::new(Stall(started)),
@@ -566,7 +566,7 @@ async fn a_script_that_stops_mid_child_settles_the_child_and_the_request_finishe
     let mut config = owned_config(4);
     config.tool_context = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
         Some(gents_store::test_support::unreached_deadline_at()),
-        tokio_util::sync::CancellationToken::new(),
+        nuclei::sync::CancellationToken::new(),
     )
     .call();
     let stream = run_loop_stream(
@@ -614,7 +614,7 @@ async fn a_script_that_stops_mid_child_settles_the_child_and_the_request_finishe
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn parallel_native_reads_publish_distinct_bound_unchanged_receipts() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook_with_identity().await;
     let node = db.node.clone();
@@ -622,10 +622,10 @@ async fn parallel_native_reads_publish_distinct_bound_unchanged_receipts() {
     assert_eq!(node.node_identity_did(), Some(identity.did()));
     assert_eq!(lifecycle.request().node_did, identity.did());
     let root = tempfile::tempdir().unwrap();
-    tokio::fs::write(root.path().join("a.txt"), "alpha")
+    nuclei::fs::write(root.path().join("a.txt"), "alpha")
         .await
         .unwrap();
-    tokio::fs::write(root.path().join("b.txt"), "beta")
+    nuclei::fs::write(root.path().join("b.txt"), "beta")
         .await
         .unwrap();
     let tools = gents_tools::native::ToolSet::builder()

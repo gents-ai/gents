@@ -108,9 +108,10 @@ impl ConfigCommandTool {
         let context = self.authoring_paths("ux lint", false).await?;
         let located = context.locate_existing_file(file)?;
         let display = context.display_path(&located.path());
-        let findings = tokio::task::spawn_blocking(move || ux::lint_file(&located))
+        let findings = nuclei::task::spawn_blocking(move || ux::lint_file(&located))
+            .join()
             .await
-            .context("ux lint task did not finish")??;
+            .map_err(|error| anyhow::anyhow!("ux lint task did not finish: {error}"))??;
         ordered! {
             "file": display,
             "admitted": findings.is_empty(),

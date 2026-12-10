@@ -54,7 +54,7 @@ async fn terminalize_accepted_parent(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_leaves_session_message_row_and_its_request_running_after_caller_interrupt() {
     let (message, mut owner) = published_session_message_with_owner(PublishedAdmissionOptions {
         name: "session-message-caller-interrupted".into(),

@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context, Result};
 use clap::CommandFactory as _;
+use edge::Edge as Handle;
 use gents_host::args::StoreKeyCustodyArg;
 use gents_store::config_client::GraphqlEndpoint;
-use tokio::runtime::Handle;
 
 use crate::cli::args::ShellArgs;
 use crate::cli::Cli;
@@ -278,7 +278,7 @@ async fn ready_node_with(
 ) -> Result<(PathBuf, StoredInitConfig, GraphqlEndpoint, Option<PathBuf>)> {
     let mut home_flag = home.map(crate::absolutize).transpose()?;
     let flag = home_flag.clone();
-    let mut choice = tokio::task::spawn_blocking(move || home_choice(flag.as_deref())).await??;
+    let mut choice = nuclei::task::spawn_blocking(move || home_choice(flag.as_deref())).await?;
     let mut setup_home = home_flag.clone();
     let mut answer = RepairAnswer::None;
     loop {
@@ -668,7 +668,7 @@ async fn wait_for_its_agent(
         if can_run(snapshot.as_ref(), agent) || Instant::now() >= deadline {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        nuclei::time::sleep(Duration::from_millis(100)).await;
     }
 }
 

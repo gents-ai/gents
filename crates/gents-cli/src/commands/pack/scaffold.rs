@@ -94,7 +94,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_document_template_passes_the_check_and_builds_unchanged() {
         for template in [
             PackTemplate::Assets,
@@ -117,7 +117,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_plugin_template_builds_and_then_passes_the_check() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("format_check");

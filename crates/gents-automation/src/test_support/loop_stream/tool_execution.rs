@@ -450,7 +450,8 @@ impl ToolDyn for ComposedChild {
                 return Ok("\"slow done\"".into());
             }
             let local =
-                tokio::time::timeout(Duration::from_millis(50), std::future::pending::<()>()).await;
+                nuclei::time::timeout(Duration::from_millis(50), std::future::pending::<()>())
+                    .await;
             assert!(local.is_err());
             Err(ToolError::ReportedFailure {
                 class: gents_loop::tool_call_lifecycle::FailureClass::External,
@@ -731,7 +732,7 @@ pub async fn allow_general_agent_target(
 /// Stops while its `stall` child is in flight: it drops the child call once
 /// the child's tool body has started, which follows the child's admission and
 /// running transition (`WallClockBound`: the stop is an event, not a delay).
-pub struct StoppingParent(pub Arc<tokio::sync::Notify>);
+pub struct StoppingParent(pub Arc<nuclei::sync::Notify>);
 
 impl ToolDyn for StoppingParent {
     fn hidden(&self) -> bool {
@@ -759,7 +760,7 @@ impl ToolDyn for StoppingParent {
         Box::pin(async move {
             let dispatcher = context.effects().expect("live dispatcher");
             // A script that exhausts its own allowance drops the child call it awaits.
-            tokio::select! {
+            nuclei::select! {
                 biased;
                 _ = self.0.notified() => {}
                 finished = dispatcher.call(context, 1, "stall", "{}") => {
@@ -775,7 +776,7 @@ impl ToolDyn for StoppingParent {
 }
 
 /// Never answers; notifies its shared `Notify` once its body has started.
-pub struct Stall(pub Arc<tokio::sync::Notify>);
+pub struct Stall(pub Arc<nuclei::sync::Notify>);
 
 impl ToolDyn for Stall {
     fn hidden(&self) -> bool {
@@ -808,8 +809,8 @@ impl ToolDyn for Stall {
 }
 
 pub struct ParallelReadProbe {
-    pub gate: Arc<tokio::sync::Barrier>,
-    pub second_finished: Arc<tokio::sync::Notify>,
+    pub gate: Arc<nuclei::sync::Barrier>,
+    pub second_finished: Arc<nuclei::sync::Notify>,
     pub fail_first: bool,
 }
 
@@ -881,8 +882,8 @@ pub async fn assert_overlapping_reads_keep_call_order(fail_first: bool) {
         ],
     ]);
     let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(ParallelReadProbe {
-        gate: Arc::new(tokio::sync::Barrier::new(2)),
-        second_finished: Arc::new(tokio::sync::Notify::new()),
+        gate: Arc::new(nuclei::sync::Barrier::new(2)),
+        second_finished: Arc::new(nuclei::sync::Notify::new()),
         fail_first,
     })];
     let stream = run_loop_stream(
@@ -894,7 +895,7 @@ pub async fn assert_overlapping_reads_keep_call_order(fail_first: bool) {
         config(4),
     );
     futures::pin_mut!(stream);
-    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
         while let Some(item) = stream.next().await {
             item.expect("loop succeeds");
         }

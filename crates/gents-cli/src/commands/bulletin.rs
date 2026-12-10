@@ -1,14 +1,14 @@
 use std::{io::Write, path::Path};
 
-use anyhow::{anyhow, ensure, Context as _, Result};
+use anyhow::{Context as _, Result, anyhow, ensure};
+use futures_util::io::AsyncReadExt as _;
 use gents_store::local::document_acp::{
     sealed_bulletin::{
-        BulletinSetup, ReaderPossession, SealedBulletinKeys, SealedPost, MAX_POST_PAYLOAD_BYTES,
-        MAX_RECIPIENTS,
+        BulletinSetup, MAX_POST_PAYLOAD_BYTES, MAX_RECIPIENTS, ReaderPossession,
+        SealedBulletinKeys, SealedPost,
     },
     stage_node_hybrid_worker,
 };
-use tokio::io::AsyncReadExt as _;
 use zeroize::Zeroizing;
 
 use crate::cli::{BulletinArgs, BulletinCommand};
@@ -196,7 +196,7 @@ async fn apply(
 }
 
 async fn read_input(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
-    let file = tokio::fs::File::open(path)
+    let file = nuclei::fs::File::open(path)
         .await
         .with_context(|| format!("open {}", path.display()))?;
     let mut bytes = Zeroizing::new(Vec::new());
@@ -213,7 +213,7 @@ async fn read_input(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
 }
 
 async fn write_private_file(path: std::path::PathBuf, bytes: Zeroizing<Vec<u8>>) -> Result<()> {
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let parent = path
             .parent()
             .filter(|dir| !dir.as_os_str().is_empty())
@@ -229,6 +229,7 @@ async fn write_private_file(path: std::path::PathBuf, bytes: Zeroizing<Vec<u8>>)
         std::fs::File::open(parent)?.sync_all()?;
         Ok(())
     })
+    .join()
     .await?
 }
 
@@ -236,7 +237,7 @@ async fn write_private_file(path: std::path::PathBuf, bytes: Zeroizing<Vec<u8>>)
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn bulletin_file_bound_and_private_no_overwrite() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("body");
@@ -259,10 +260,12 @@ mod tests {
             );
         }
         std::fs::write(&file, vec![0; MAX_POST_PAYLOAD_BYTES + 1]).unwrap();
-        assert!(read_input(&file)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("exceeds the bulletin limit"));
+        assert!(
+            read_input(&file)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("exceeds the bulletin limit")
+        );
     }
 }

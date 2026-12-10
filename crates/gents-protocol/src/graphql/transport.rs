@@ -27,6 +27,7 @@ impl Default for GraphqlRequestOptions {
 /// How long a store client waits to establish a connection. A request that
 /// never connected was never sent, so giving up decides nothing about its
 /// outcome.
+#[cfg(feature = "native")]
 const STORE_CONNECT_LIMIT: Duration = Duration::from_secs(30);
 
 /// TCP keepalive on store connections: idle time before the first probe, the
@@ -34,21 +35,82 @@ const STORE_CONNECT_LIMIT: Duration = Duration::from_secs(30);
 /// host's kernel answers probes whatever its load, so they end only a
 /// connection whose host is gone, which no reset reports
 /// (`tla/CommitResponseWait.tla`, `NoKeepalive`).
+#[cfg(feature = "native")]
 const STORE_KEEPALIVE_IDLE: Duration = Duration::from_secs(15);
+#[cfg(feature = "native")]
 const STORE_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
+#[cfg(feature = "native")]
 const STORE_KEEPALIVE_RETRIES: u32 = 3;
+
+#[cfg(feature = "native")]
+static PROCESS_EDGE: std::sync::OnceLock<edge::Edge> = std::sync::OnceLock::new();
+
+/// Registers the process's single [`edge::Edge`] at its entry point so shared
+/// HTTP client builders never start a second on-demand runtime.
+#[cfg(feature = "native")]
+pub fn install_process_edge(edge: edge::Edge) {
+    let _ = PROCESS_EDGE.set(edge);
+}
+
+#[cfg(all(feature = "native", any(test, feature = "test-fixtures")))]
+fn test_process_edge() -> edge::Edge {
+    static TEST_PROCESS_EDGE: std::sync::LazyLock<edge::EdgeRuntime> =
+        std::sync::LazyLock::new(|| {
+            let config = edge::EdgeConfig {
+                thread_name: "gents-test-edge".to_owned(),
+                thread_stack_size: Some(16 * 1024 * 1024),
+                threads: std::num::NonZeroUsize::new(4),
+                ..edge::EdgeConfig::default()
+            };
+            let runtime = edge::EdgeRuntime::start(config).expect("start shared test edge runtime");
+            let _ = PROCESS_EDGE.set(runtime.edge().clone());
+            runtime
+        });
+    TEST_PROCESS_EDGE.edge().clone()
+}
+
+/// Returns the process [`edge::Edge`] registered at its entry point via
+/// [`install_process_edge`].
+#[cfg(feature = "native")]
+pub fn process_edge() -> net::Result<edge::Edge> {
+    if let Some(edge) = PROCESS_EDGE.get() {
+        return Ok(edge.clone());
+    }
+    #[cfg(any(test, feature = "test-fixtures"))]
+    {
+        Ok(test_process_edge())
+    }
+    #[cfg(not(any(test, feature = "test-fixtures")))]
+    Err(net::Error::from(net::http::Error::Builder(
+        "process network edge is not installed".to_owned(),
+    )))
+}
+
+/// A [`net::http::ClientBuilder`] on the process's network edge.
+#[cfg(feature = "native")]
+pub fn http_client_builder() -> net::Result<net::http::ClientBuilder> {
+    Ok(net::http::Client::builder(process_edge()?))
+}
+
+/// The builder of every HTTP client that talks to a DefraDB endpoint on `edge`:
+/// no total request timeout, a connect limit, keepalive probes and the pooled
+/// connection idle limit.
+#[cfg(feature = "native")]
+pub fn store_http_client_builder_on(edge: edge::Edge) -> net::http::ClientBuilder {
+    net::http::Client::builder(edge)
+        .connect_timeout(STORE_CONNECT_LIMIT)
+        .tcp_keepalive(Some(STORE_KEEPALIVE_IDLE))
+        .tcp_keepalive_interval(Some(STORE_KEEPALIVE_INTERVAL))
+        .tcp_keepalive_retries(Some(STORE_KEEPALIVE_RETRIES))
+        .pool_idle_timeout(Some(POOLED_CONNECTION_IDLE_LIMIT))
+}
 
 /// The builder of every HTTP client that talks to a DefraDB endpoint: no
 /// total request timeout, a connect limit, keepalive probes and the pooled
 /// connection idle limit.
 #[cfg(feature = "native")]
-pub fn store_http_client_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .connect_timeout(STORE_CONNECT_LIMIT)
-        .tcp_keepalive(STORE_KEEPALIVE_IDLE)
-        .tcp_keepalive_interval(STORE_KEEPALIVE_INTERVAL)
-        .tcp_keepalive_retries(STORE_KEEPALIVE_RETRIES)
-        .pool_idle_timeout(POOLED_CONNECTION_IDLE_LIMIT)
+pub fn store_http_client_builder() -> net::Result<net::http::ClientBuilder> {
+    Ok(store_http_client_builder_on(process_edge()?))
 }
 
 /// How long a pooled connection to a DefraDB HTTP server may sit idle before
@@ -63,14 +125,16 @@ pub fn store_http_client_builder() -> reqwest::ClientBuilder {
 pub const POOLED_CONNECTION_IDLE_LIMIT: Duration = Duration::from_secs(20);
 
 #[cfg(feature = "native")]
-pub(super) async fn graphql_http_client() -> Result<&'static reqwest::Client> {
-    static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
+pub(super) async fn graphql_http_client() -> Result<&'static net::http::Client> {
+    static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
     CLIENT
         .get_or_try_init(|| async {
             // Native certificate loading can block; initialize once off the executor.
-            tokio::task::spawn_blocking(|| store_http_client_builder().build())
-                .await?
-                .map_err(GraphqlError::ClientBuild)
+            nuclei::task::spawn_blocking(|| store_http_client_builder()?.build())
+                .join()
+                .await
+                .map_err(|error| GraphqlError::ClientTask(error.to_string()))?
+                .map_err(|error| GraphqlError::ClientBuild(Box::new(error)))
         })
         .await
 }
@@ -94,7 +158,7 @@ pub async fn graphql_endpoint_available(graphql: &str, options: GraphqlRequestOp
             response.status().is_success()
                 || matches!(
                     response.status(),
-                    reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+                    net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
                 )
         }
         Err(_) => false,
@@ -188,11 +252,11 @@ pub(super) async fn execute_graphql_async_with_tx(
         };
         let mut request = client
             .post(graphql)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip");
+            .header(net::http::header::CONTENT_TYPE, "application/json")
+            .header(net::http::header::ACCEPT_ENCODING, "gzip");
         request = match compressed {
             Some(compressed) => request
-                .header(reqwest::header::CONTENT_ENCODING, "gzip")
+                .header(net::http::header::CONTENT_ENCODING, "gzip")
                 .body(compressed),
             None => request.body(encoded),
         };
@@ -203,17 +267,17 @@ pub(super) async fn execute_graphql_async_with_tx(
             request = request.header("x-defradb-tx", id);
         }
         if let Some(authorization) = authorization {
-            let mut value = reqwest::header::HeaderValue::from_str(authorization)
+            let mut value = net::http::header::HeaderValue::from_str(authorization)
                 .map_err(GraphqlError::AuthorizationHeader)?;
             value.set_sensitive(true);
-            request = request.header(reqwest::header::AUTHORIZATION, value);
+            request = request.header(net::http::header::AUTHORIZATION, value);
         }
         let response = request.send().await;
         let response = match response {
             Ok(response) => {
                 if let Some(encoding) = encoding {
                     encoding.observe(names_gzip(
-                        response.headers().get(reqwest::header::ACCEPT_ENCODING),
+                        response.headers().get(net::http::header::ACCEPT_ENCODING),
                     ));
                 }
                 response
@@ -234,60 +298,39 @@ pub(super) async fn execute_graphql_async_with_tx(
                 );
                 last_error = Some(GraphqlError::Post {
                     graphql: graphql.to_owned(),
-                    source: error,
+                    source: Box::new(error),
                 });
-                tokio::time::sleep(scale_backoff(options.retry_backoff, attempt)).await;
+                nuclei::time::sleep(scale_backoff(options.retry_backoff, attempt)).await;
                 continue;
             }
             Err(error) => {
                 return Err(GraphqlError::Post {
                     graphql: graphql.to_owned(),
-                    source: error,
+                    source: Box::new(error),
                 });
             }
         };
 
         if matches!(
             response.status(),
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+            net::http::StatusCode::UNAUTHORIZED | net::http::StatusCode::FORBIDDEN
         ) {
-            if let Err(source) = response.error_for_status_ref() {
-                return Err(GraphqlError::Refused {
-                    graphql: graphql.to_owned(),
-                    source,
-                    code: refusal_code(response).await,
-                });
-            }
+            let status = response.status();
+            let url = response.url().to_string();
+            return Err(GraphqlError::Refused {
+                graphql: graphql.to_owned(),
+                source: Box::new(net::Error::from(net::http::Error::Status { url, status })),
+                code: refusal_code(response).await,
+            });
         }
-        let response = match response.error_for_status() {
-            Ok(response) => response,
-            Err(error)
-                if graphql_transport_error_is_retryable(&error)
-                    && attempt + 1 < options.max_attempts =>
-            {
-                tracing::warn!(
-                    attempt,
-                    graphql,
-                    error = %error,
-                    "retrying async GraphQL request after response status error"
-                );
-                last_error = Some(GraphqlError::ReadResponse {
-                    graphql: graphql.to_owned(),
-                    source: error,
-                });
-                tokio::time::sleep(scale_backoff(options.retry_backoff, attempt)).await;
-                continue;
-            }
-            Err(error) => {
-                return Err(GraphqlError::ReadResponse {
-                    graphql: graphql.to_owned(),
-                    source: error,
-                });
-            }
-        };
+        let response = response
+            .error_for_status()
+            .map_err(|error| GraphqlError::ReadResponse {
+                graphql: graphql.to_owned(),
+                source: Box::new(error),
+            })?;
 
-        /* a plain answer decodes as before; only a gzipped one is inflated here */
-        let read = if names_gzip(response.headers().get(reqwest::header::CONTENT_ENCODING)) {
+        let read = if names_gzip(response.headers().get(net::http::header::CONTENT_ENCODING)) {
             match response.bytes().await {
                 Ok(bytes) => Ok(inflate_json(graphql, bytes).await?),
                 Err(error) => Err(error),
@@ -309,15 +352,15 @@ pub(super) async fn execute_graphql_async_with_tx(
                 );
                 last_error = Some(GraphqlError::DecodeBody {
                     graphql: graphql.to_owned(),
-                    source: error,
+                    source: Box::new(error),
                 });
-                tokio::time::sleep(scale_backoff(options.retry_backoff, attempt)).await;
+                nuclei::time::sleep(scale_backoff(options.retry_backoff, attempt)).await;
                 continue;
             }
             Err(error) => {
                 return Err(GraphqlError::DecodeBody {
                     graphql: graphql.to_owned(),
-                    source: error,
+                    source: Box::new(error),
                 });
             }
         };
@@ -340,7 +383,7 @@ pub(super) async fn execute_graphql_async_with_tx(
 const REFUSAL_BODY_LIMIT: usize = 4096;
 
 #[cfg(feature = "native")]
-async fn refusal_code(mut response: reqwest::Response) -> Option<String> {
+async fn refusal_code(mut response: net::http::Response) -> Option<String> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
         body.extend_from_slice(&chunk);
@@ -382,16 +425,50 @@ fn finish_graphql_response(graphql: &str, value: serde_json::Value) -> Result<se
     Ok(value)
 }
 
-/// External premise: reqwest classifies a connection the peer drops before
+/// Whether `error` is an HTTP request failure after connection establishment.
+#[cfg(feature = "native")]
+pub fn http_error_is_request(error: &net::Error) -> bool {
+    matches!(error.http(), Some(net::http::Error::Request { .. }))
+}
+
+/// Whether `error` is an HTTP response-body read failure.
+#[cfg(feature = "native")]
+pub fn http_error_is_body(error: &net::Error) -> bool {
+    matches!(error.http(), Some(net::http::Error::Body { .. }))
+}
+
+/// Whether `error` is an HTTP response-body decode failure.
+#[cfg(feature = "native")]
+pub fn http_error_is_decode(error: &net::Error) -> bool {
+    matches!(error.http(), Some(net::http::Error::Decode { .. }))
+}
+
+/// The URL carried by an HTTP client failure, if any.
+#[cfg(feature = "native")]
+pub fn http_error_url(error: &net::Error) -> Option<url::Url> {
+    let raw = match error.http()? {
+        net::http::Error::Connect { url, .. }
+        | net::http::Error::Timeout { url, .. }
+        | net::http::Error::Request { url, .. }
+        | net::http::Error::Status { url, .. }
+        | net::http::Error::Body { url, .. }
+        | net::http::Error::Decode { url, .. }
+        | net::http::Error::TooManyRedirects { url, .. } => url,
+        _ => return None,
+    };
+    url::Url::parse(raw).ok()
+}
+
+/// External premise: `net::http` classifies a connection the peer drops before
 /// the response head as a request failure and one dropped mid-body as a body
 /// or decode failure; its message carries only that kind and the URL.
 #[cfg(feature = "native")]
-fn graphql_transport_error_is_retryable(error: &reqwest::Error) -> bool {
+fn graphql_transport_error_is_retryable(error: &net::Error) -> bool {
     error.is_timeout()
         || error.is_connect()
-        || error.is_request()
-        || error.is_body()
-        || error.is_decode()
+        || http_error_is_request(error)
+        || http_error_is_body(error)
+        || http_error_is_decode(error)
 }
 
 /// Whether an error in its `source()` chain is retryable under the GraphQL transport policy.
@@ -419,13 +496,13 @@ pub fn graphql_transport_error_in_chain(error: &(dyn std::error::Error + 'static
     graphql_transport_source(error).is_some_and(graphql_transport_error_is_retryable)
 }
 
-/// External premise: an HTTP transport failure is a `reqwest::Error`, which
+/// External premise: an HTTP transport failure is a `net::Error`, which
 /// callers carry erased in the chain.
 #[cfg(feature = "native")]
 pub fn graphql_transport_source<'a>(
     error: &'a (dyn std::error::Error + 'static),
-) -> Option<&'a reqwest::Error> {
-    crate::error_chain::find_source::<reqwest::Error>(error)
+) -> Option<&'a net::Error> {
+    crate::error_chain::find_source::<net::Error>(error)
 }
 
 #[cfg(feature = "native")]
@@ -469,7 +546,7 @@ impl RequestEncoding {
 
 /// Whether a `Content-Encoding` or `Accept-Encoding` value names gzip.
 #[cfg(feature = "native")]
-fn names_gzip(value: Option<&reqwest::header::HeaderValue>) -> bool {
+fn names_gzip(value: Option<&net::http::header::HeaderValue>) -> bool {
     value
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| {
@@ -486,12 +563,13 @@ fn names_gzip(value: Option<&reqwest::header::HeaderValue>) -> bool {
 /// work, so it runs on the blocking pool, never on a runtime worker.
 #[cfg(feature = "native")]
 async fn gzip(bytes: bytes::Bytes) -> Option<Vec<u8>> {
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         use std::io::Write as _;
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         encoder.write_all(&bytes).ok()?;
         encoder.finish().ok()
     })
+    .join()
     .await
     .ok()
     .flatten()
@@ -501,7 +579,7 @@ async fn gzip(bytes: bytes::Bytes) -> Option<Vec<u8>> {
 /// blocking pool like [`gzip`].
 #[cfg(feature = "native")]
 async fn inflate_json(graphql: &str, bytes: bytes::Bytes) -> Result<serde_json::Value> {
-    tokio::task::spawn_blocking(move || -> std::io::Result<serde_json::Value> {
+    nuclei::task::spawn_blocking(move || -> std::io::Result<serde_json::Value> {
         let mut inflated = Vec::new();
         std::io::Read::read_to_end(
             &mut flate2::read::GzDecoder::new(bytes.as_ref()),
@@ -509,8 +587,9 @@ async fn inflate_json(graphql: &str, bytes: bytes::Bytes) -> Result<serde_json::
         )?;
         Ok(serde_json::from_slice(&inflated)?)
     })
+    .join()
     .await
-    .map_err(std::io::Error::other)
+    .map_err(|error| std::io::Error::other(error.to_string()))
     .and_then(|inflated| inflated)
     .map_err(|source| GraphqlError::DecodeContent {
         graphql: graphql.to_owned(),
@@ -536,7 +615,7 @@ mod request_encoding_tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_gzipped_answer_is_inflated() {
         let body = bytes::Bytes::from_static(br#"{"data":{"Agent":[]}}"#);
         let value = inflate_json("graphql", gzip(body.clone()).await.unwrap().into())
@@ -549,14 +628,14 @@ mod request_encoding_tests {
     /// While a large body is gzipped or a large answer inflated, the runtime
     /// thread serves its other tasks: on a single-threaded runtime, a task
     /// polled after the codec starts still runs before the codec finishes.
-    #[tokio::test(flavor = "current_thread")]
+    #[nuclei::test(threads = 0)]
     async fn the_codec_leaves_the_runtime_thread_free() {
         use std::sync::atomic::{AtomicBool, Ordering};
         let answer =
             serde_json::json!({ "data": { "Agent": [{ "_docID": "b".repeat(1 << 20) }] } });
         let large = bytes::Bytes::from(serde_json::to_vec(&answer).unwrap());
         let free = AtomicBool::new(false);
-        let ((compressed, free_while_compressing), ()) = tokio::join!(
+        let ((compressed, free_while_compressing), ()) = nuclei::join!(
             biased;
             async { (gzip(large).await, free.load(Ordering::SeqCst)) },
             async { free.store(true, Ordering::SeqCst) },
@@ -564,7 +643,7 @@ mod request_encoding_tests {
         assert!(free_while_compressing, "gzipping held the runtime thread");
 
         free.store(false, Ordering::SeqCst);
-        let ((inflated, free_while_inflating), ()) = tokio::join!(
+        let ((inflated, free_while_inflating), ()) = nuclei::join!(
             biased;
             async {
                 let inflated = inflate_json("graphql", compressed.unwrap().into()).await;

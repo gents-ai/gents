@@ -501,7 +501,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_provenance_agrees_before_transcript_publication_and_after_reload() {
     let GoalProvenance {
         runtime,
@@ -537,7 +537,7 @@ async fn goal_provenance_agrees_before_transcript_publication_and_after_reload()
 /// and forks with the opening's Goal marker. Forks copy their content into
 /// destination-owned documents (`SessionFork.publish`); the copied opening
 /// still names its origin, so the marker follows it.
-#[tokio::test]
+#[nuclei::test]
 async fn paged_native_forks_follow_goal_provenance() {
     use crate::types::{GoalControlAction, GoalControlRequest};
     use gents_inference::test_support::scripted_backend::{

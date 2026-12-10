@@ -4,7 +4,7 @@ use std::pin::Pin;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 
 use super::Answer;
 use gents_store::drop_cleanup::DropCleanup;
@@ -19,7 +19,7 @@ enum ObserveWake {
 /// stops the worker and hands its join to the runtime bound at construction.
 pub struct Operator {
     stop: mpsc::Sender<ObserveWake>,
-    worker: Option<tokio::task::JoinHandle<Result<ObservedQuestion>>>,
+    worker: Option<nuclei::Task<Result<ObservedQuestion>>>,
     cleanup: DropCleanup,
     wait: Duration,
     observation: QuestionObservation,
@@ -62,18 +62,19 @@ impl Operator {
     ) -> Result<(Self, QuestionObservation)> {
         let home = home.to_owned();
         let ready_home = home.clone();
-        tokio::task::spawn_blocking(move || super::mark_listening(&ready_home))
+        nuclei::task::spawn_blocking(move || super::mark_listening(&ready_home))
+            .join()
             .await
-            .context("preparing the test approval operator")??;
+            .map_err(|error| anyhow::anyhow!("preparing the test approval operator: {error}"))??;
         let (tx, rx) = mpsc::channel();
         let fs_tx = tx.clone();
-        let worker = tokio::task::spawn_blocking(move || observe(home, answer, rx, fs_tx));
+        let worker = nuclei::task::spawn_blocking(move || observe(home, answer, rx, fs_tx));
         let observation = QuestionObservation(Arc::new(Mutex::new(None)));
         Ok((
             Self {
                 stop: tx,
                 worker: Some(worker),
-                cleanup: DropCleanup::current(),
+                cleanup: DropCleanup::on(gents_store::test_support::test_edge()),
                 wait,
                 observation: observation.clone(),
             },
@@ -92,7 +93,7 @@ pub async fn wait_for_question(
 ) -> super::Request {
     use notify::Watcher as _;
     super::prepare_listener(home).expect("prepare approval queue watch");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut rx) = nuclei::sync::mpsc::unbounded_channel();
     let mut watcher = notify::recommended_watcher(move |event| {
         let _ = tx.send(event);
     })
@@ -105,7 +106,7 @@ pub async fn wait_for_question(
     if advertise_listener {
         super::mark_listening(home).expect("advertise approval listener");
     }
-    tokio::time::timeout(ceiling, async {
+    nuclei::time::timeout(ceiling, async {
         loop {
             while rx.try_recv().is_ok() {}
             let mut requests =
@@ -113,7 +114,7 @@ pub async fn wait_for_question(
             if let Some(request) = requests.pop() {
                 return request;
             }
-            match tokio::time::timeout(super::LISTENER_FRESH / 2, rx.recv()).await {
+            match nuclei::time::timeout(super::LISTENER_FRESH / 2, rx.recv()).await {
                 Ok(Some(_)) => {}
                 Ok(None) => panic!("{what}: approval queue watcher closed"),
                 Err(_) => {
@@ -167,7 +168,7 @@ impl std::future::IntoFuture for Operator {
 
     fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
-            let reply = tokio::time::timeout(
+            let reply = nuclei::time::timeout(
                 self.wait,
                 self.worker
                     .as_mut()
@@ -178,8 +179,7 @@ impl std::future::IntoFuture for Operator {
                 anyhow::anyhow!(
                     "the test operator observed no approval question before its wait ended"
                 )
-            })?
-            .context("the test approval operator stopped without a result")??;
+            })??;
             self.worker.take();
             *self
                 .observation
@@ -197,13 +197,13 @@ impl Drop for Operator {
         if let Some(worker) = self.worker.take() {
             worker.abort();
             self.cleanup.spawn(async move {
-                let _ = worker.await;
+                let _ = worker.join().await;
             });
         }
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_operator_advertises_both_native_queues_before_its_future_is_polled() {
     let home = tempfile::tempdir().unwrap();
     let operator = Operator::answer(home.path(), Answer::Once).await.unwrap();
@@ -214,7 +214,7 @@ async fn an_operator_advertises_both_native_queues_before_its_future_is_polled()
     assert!(super::pending_requests(home.path()).unwrap().is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_unanswered_operator_settles_instead_of_leaving_a_detached_waiter() {
     let home = tempfile::tempdir().unwrap();
     let (operator, _) = Operator::with_wait(home.path(), Answer::Once, Duration::ZERO)

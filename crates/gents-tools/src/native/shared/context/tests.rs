@@ -102,7 +102,7 @@ fn allow_create_rejects_a_dangling_symlink_leaf() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn request_workspace_overlays_resolve_as_the_tool_root_model() {
     for case in gents_lean_vocab::families::tool_root_resolution::cases() {
         let folder = tempfile::tempdir().unwrap();
@@ -151,7 +151,7 @@ async fn request_workspace_overlays_resolve_as_the_tool_root_model() {
             },
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             ),
         );
         let context = context.for_call(&scope_call);

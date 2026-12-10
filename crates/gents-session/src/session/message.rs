@@ -26,7 +26,10 @@ pub use commit::{
 };
 pub use discovery::{agent_session_list, is_starter, AgentSessionListArgs};
 pub use goals::{NoSessionMessageGoals, RequestGoalAssignment, SessionGoal, SessionMessageGoals};
-pub use inspection::{agent_session_read, AgentSessionReadArgs};
+pub use inspection::{
+    agent_session_read, read_session, AgentSessionReadArgs, ReadSession, REQUEST_AMBIGUOUS,
+    REQUEST_NOT_READABLE,
+};
 pub use interrupt::{
     agent_interrupt_allowed, interrupt_refusal, interrupt_session, interrupt_session_with_access,
 };

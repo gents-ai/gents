@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::{ConfigAccess, ConfigApplyTxn, GraphqlEndpoint, TxnBackend};
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Result<()> {
     use crate::identity::NodeIdentity;
     let directory = tempfile::tempdir()?;
@@ -23,10 +23,10 @@ async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Resu
     let sibling =
         crate::identity::KeyIdentity::load_or_create(directory.path().join("sibling"), None)?;
     let runtime_path = directory.path().join("runtime");
-    let runtime = tokio::task::spawn_blocking(move || {
+    let runtime = nuclei::task::spawn_blocking(move || {
         crate::identity::KeyIdentity::load_or_create(runtime_path, None)
     })
-    .await??;
+    .await?;
     let node = Arc::new(
         defra_node::Node::builder()
             .with_node_identity_did(root.did())
@@ -610,7 +610,7 @@ async fn modeled_native_entity_sets_preserve_selection_sources() -> anyhow::Resu
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn http_relationships_and_ownership_use_the_transaction_actor() {
     type Requests = Arc<Mutex<Vec<(Method, HeaderMap, Value)>>>;
     async fn relationship(
@@ -652,8 +652,8 @@ async fn http_relationships_and_ownership_use_the_transaction_actor() {
             .push((method, headers, Value::Null));
         Json(json!([{"Name":"Parcel", "IsActive":true}]))
     }
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
+    let (listener, address) = crate::http_server::bind_loopback().await.unwrap();
+    let url = format!("http://{address}/api/v0/graphql");
     let requests: Requests = Arc::default();
     let app = Router::new()
         .route(
@@ -663,7 +663,7 @@ async fn http_relationships_and_ownership_use_the_transaction_actor() {
         .route("/api/v0/acp/document/is-owner", post(ownership))
         .route("/api/v0/collections", axum::routing::get(collections))
         .with_state(requests.clone());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let server = crate::test_support::spawn_test_router_on(listener, app);
     let actor = identity::Did::new("did:key:actor").unwrap();
     let other = identity::Did::new("did:key:other").unwrap();
     let endpoint =
@@ -673,7 +673,7 @@ async fn http_relationships_and_ownership_use_the_transaction_actor() {
         backend: TxnBackend::Http {
             endpoint: &endpoint,
             id: "42".into(),
-            client: reqwest::Client::new(),
+            client: net::http::Client::new(crate::test_support::test_edge()),
         },
         rollback_on_drop: None,
         affected_documents: AtomicU64::new(0),
@@ -769,7 +769,7 @@ async fn http_relationships_and_ownership_use_the_transaction_actor() {
     server.abort();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn embedded_relationship_grants_and_revocations_follow_transaction_finality() {
     const READER: &str = "did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR";
     let node = Arc::new(crate::test_support::node_builder().build().await.unwrap());
@@ -851,7 +851,7 @@ async fn embedded_relationship_grants_and_revocations_follow_transaction_finalit
     node.shutdown().await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_node_owners_and_administrators_manage_only_their_selected_relations(
 ) -> anyhow::Result<()> {
     use crate::identity::NodeIdentity;
@@ -1206,7 +1206,7 @@ async fn modeled_node_owners_and_administrators_manage_only_their_selected_relat
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_signed_create_batch_and_batched_resource_relationships_work_over_http(
 ) -> anyhow::Result<()> {
     use crate::identity::{KeyIdentity, NodeIdentity};

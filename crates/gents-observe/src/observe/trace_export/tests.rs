@@ -137,7 +137,7 @@ fn extracts_raw_tool_call_json_from_persisted_assistant_message() {
     assert!(extract_raw_tool_call_json(&message, "internal-1", "other").is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn transcript_uses_the_callers_authenticated_access_and_preserves_denials() {
     use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
     use base64::Engine as _;
@@ -166,16 +166,14 @@ async fn transcript_uses_the_callers_authenticated_access_and_preserves_denials(
             }),
         )
         .with_state(seen.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (addr, server) = gents_store::test_support::spawn_test_router(app).await;
+    let endpoint = format!("http://{addr}/api/v0/graphql");
     let directory = tempfile::tempdir().unwrap();
     let key_path = directory.path().join("reader.key");
-    let identity = tokio::task::spawn_blocking(move || {
+    let identity = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(key_path, None)
     })
     .await
-    .unwrap()
     .unwrap();
     let did = gents_store::identity::NodeIdentity::did(&identity).to_owned();
     let access = gents_store::config_client::ConfigAccess::Graphql(

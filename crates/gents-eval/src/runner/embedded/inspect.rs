@@ -22,13 +22,13 @@ pub struct RetainedRequest {
 
 /// Reads request content and lineage as the held evaluator who created the trial.
 pub async fn inspect_retained_requests(
-    runtime: &tokio::runtime::Handle,
+    edge: &edge::Edge,
     runs_dir: &Path,
     locator: &TrialLocator,
     evaluator: &dyn gents_store::identity::NodeIdentity,
 ) -> Result<Vec<RetainedRequest>> {
     read_retained_home(
-        runtime,
+        edge,
         runs_dir,
         locator,
         evaluator,
@@ -43,7 +43,7 @@ pub async fn inspect_retained_requests(
 /// is started. The blocking task owns the home until shutdown, even if the
 /// caller drops its future; a read panic also unwinds only after shutdown.
 pub(super) async fn read_retained_home<T, R, Fut>(
-    runtime: &tokio::runtime::Handle,
+    edge: &edge::Edge,
     runs_dir: &Path,
     locator: &TrialLocator,
     evaluator: &dyn gents_store::identity::NodeIdentity,
@@ -67,7 +67,7 @@ where
         "held evaluator signing capability does not match its DID"
     );
     let evaluator_did = identity::Did::new(evaluator.did())?;
-    gents_store::local::storage_backend::drive_unsendable(runtime, move || async move {
+    edge.spawn_pinned(move || async move {
         let home = EmbeddedHome::open_for_inspection(&home_dir, &did)
             .await
             .with_context(|| {
@@ -88,7 +88,9 @@ where
             Err(panic) => std::panic::resume_unwind(panic),
         }
     })
-    .await?
+    .within(Duration::MAX)
+    .await
+    .map_err(|error| anyhow::anyhow!("inspecting retained trial home: {error}"))?
 }
 
 pub(super) fn retained_trial_dir(runs_dir: &Path, hint: &str) -> Result<PathBuf> {
@@ -142,7 +144,7 @@ async fn read_requests(access: &ConfigAccess, node_did: &str) -> Result<Vec<Reta
         escape_graphql_string(node_did),
         MAX_REQUESTS + 1,
     );
-    let response = tokio::time::timeout(READ_TIMEOUT, access.execute(&query))
+    let response = nuclei::time::timeout(READ_TIMEOUT, access.execute(&query))
         .await
         .context("retained trial request inspection timed out")??;
     decode_requests(response)
@@ -192,7 +194,7 @@ mod tests {
         home.node.shutdown().await.expect("shutdown node");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn retained_requests_preserve_content_and_lineage_under_the_trial_identity() {
         use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
         use gents_session::request::lifecycle::{
@@ -281,7 +283,7 @@ mod tests {
         let at = locator(&did, "trial");
         for _ in 0..2 {
             let requests = inspect_retained_requests(
-                &crate::test_support::runtime_handle(),
+                &gents_store::test_support::test_edge(),
                 runs.path(),
                 &at,
                 &user,
@@ -325,7 +327,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn retained_requests_refuse_missing_mismatched_and_held_homes() {
         let runs = tempfile::tempdir().unwrap();
         let path = runs.path().join("trial/home");
@@ -346,7 +348,7 @@ mod tests {
         }
         drop(admin);
         let held = inspect_retained_requests(
-            &crate::test_support::runtime_handle(),
+            &gents_store::test_support::test_edge(),
             runs.path(),
             &at,
             &evaluator,
@@ -364,7 +366,7 @@ mod tests {
         );
         close(home).await;
         let mismatch = inspect_retained_requests(
-            &crate::test_support::runtime_handle(),
+            &gents_store::test_support::test_edge(),
             runs.path(),
             &locator("did:key:other", "trial"),
             &evaluator,
@@ -376,7 +378,7 @@ mod tests {
             "{mismatch:#}"
         );
         assert!(inspect_retained_requests(
-            &crate::test_support::runtime_handle(),
+            &gents_store::test_support::test_edge(),
             runs.path(),
             &at,
             &evaluator
@@ -386,7 +388,7 @@ mod tests {
         .is_empty());
         std::fs::remove_file(path.join("node.key")).unwrap();
         let missing = inspect_retained_requests(
-            &crate::test_support::runtime_handle(),
+            &gents_store::test_support::test_edge(),
             runs.path(),
             &at,
             &evaluator,
@@ -399,7 +401,7 @@ mod tests {
         );
         assert!(!path.join("node.key").exists());
         let missing = inspect_retained_requests(
-            &crate::test_support::runtime_handle(),
+            &gents_store::test_support::test_edge(),
             runs.path(),
             &locator(&at.trial_node_did, "missing"),
             &evaluator,
@@ -410,7 +412,7 @@ mod tests {
         assert!(!runs.path().join("missing").exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn failed_inspection_releases_the_store_without_installing_schemas() {
         let runs = tempfile::tempdir().unwrap();
         let path = runs.path().join("trial/home");
@@ -420,7 +422,7 @@ mod tests {
         let identity = KeyIdentity::load_or_create(path.join("node.key"), None).unwrap();
         let at = locator(identity.did(), "trial");
         let missing = inspect_retained_requests(
-            &crate::test_support::runtime_handle(),
+            &gents_store::test_support::test_edge(),
             runs.path(),
             &at,
             &evaluator,
@@ -445,7 +447,7 @@ mod tests {
         drop(node);
         for _ in 0..2 {
             let error = inspect_retained_requests(
-                &crate::test_support::runtime_handle(),
+                &gents_store::test_support::test_edge(),
                 runs.path(),
                 &at,
                 &evaluator,

@@ -4,7 +4,7 @@ use gents_inference::admission::recovery_fixtures::{
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::graphql::escape_graphql_string;
 
-#[tokio::test]
+#[nuclei::test]
 async fn parent_recovery_lookup_uses_agent_native_authority() {
     use gents_store::config_client::NodePermission;
 

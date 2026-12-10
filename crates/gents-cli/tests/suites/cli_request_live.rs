@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use super::cli_core_fixture::{path_text, LiveCli};
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn request_submit_waits_for_response_by_default() -> Result<()> {
     let live = LiveCli::start("live-cli-request-wait", false).await?;
@@ -45,7 +45,7 @@ async fn request_submit_waits_for_response_by_default() -> Result<()> {
     live.finish(result).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn request_submit_supports_content_file_and_output_file() -> Result<()> {
     let live = LiveCli::start("live-cli-request-files", false).await?;
@@ -53,7 +53,7 @@ async fn request_submit_supports_content_file_and_output_file() -> Result<()> {
         let prompt = "Acknowledge this file-supplied request briefly; do not call tools.";
         let input = live.home.join("request.txt");
         let output = live.home.join("response.json");
-        tokio::fs::write(&input, prompt).await?;
+        nuclei::fs::write(&input, prompt).await?;
         let response = live
             .json(&[
                 "utils",
@@ -74,7 +74,7 @@ async fn request_submit_supports_content_file_and_output_file() -> Result<()> {
                 "1",
             ])
             .await?;
-        let written: Value = serde_json::from_slice(&tokio::fs::read(&output).await?)?;
+        let written: Value = serde_json::from_slice(&nuclei::fs::read(&output).await?)?;
         ensure!(
             response == written,
             "output file differs from the command's JSON receipt"
@@ -101,13 +101,13 @@ async fn request_submit_supports_content_file_and_output_file() -> Result<()> {
     live.finish(result).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn request_interrupt_waits_until_running_request_is_terminal() -> Result<()> {
     let live = LiveCli::start("live-cli-request-interrupt", true).await?;
     let result = async {
         let fifo = live.home.join("held-read");
-        let status = tokio::process::Command::new("mkfifo").arg(&fifo).status().await?;
+        let status = nuclei::process::Command::new("mkfifo").arg(&fifo).status().await?;
         ensure!(status.success(), "could not create held-read FIFO");
         let arguments = serde_json::json!({"command":"cat","args":[path_text(&fifo)?]});
         let prompt = format!("Call bash directly with exactly these arguments: {arguments}. Do not call process or any other tool. Wait for its result, then acknowledge briefly.");
@@ -128,7 +128,7 @@ async fn request_interrupt_waits_until_running_request_is_terminal() -> Result<(
     live.finish(result).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn request_interrupt_does_not_latch_completed_request() -> Result<()> {
     let live = LiveCli::start("live-cli-request-complete", false).await?;

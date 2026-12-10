@@ -609,7 +609,7 @@ fn derive_from_root(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn provisioned_identity_reopens_without_reusing_a_creation() {
         let directory = tempfile::tempdir().unwrap();
         let key = directory.path().join("node.key");

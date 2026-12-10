@@ -16,6 +16,8 @@ runtime-e2e = []
 editor-e2e = ["runtime-e2e"]
 
 [dependencies]
+edge.workspace = true
+nuclei.workspace = true
 gents-service.workspace = true
 anyhow.workspace = true
 async-trait = "0.1"
@@ -37,8 +39,6 @@ gents-host.workspace = true
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
 gents-desktop-bridge = { path = "../gents-desktop-bridge", default-features = false }
-tokio.workspace = true
-tokio-util = { workspace = true, features = ["rt", "codec"] }
 tracing.workspace = true
 serde_json.workspace = true
 serde.workspace = true
@@ -65,11 +65,13 @@ gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 gents-lean-vocab.workspace = true
 defra-node.workspace = true
 chrono.workspace = true
-reqwest.workspace = true
+edge.workspace = true
+net.workspace = true
+url.workspace = true
 uuid.workspace = true
 rapidhash.workspace = true
 bs58 = "0.5"
-axum = "0.8"
+axum.workspace = true
 futures-util = "0.3"
 tempfile = "3"
 base64.workspace = true

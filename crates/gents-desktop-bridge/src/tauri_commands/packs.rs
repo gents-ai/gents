@@ -95,16 +95,18 @@ fn install_failed(error: PackChangeError, surface: PackChangeSurface) -> PackIns
 }
 
 async fn run_install_on<T, F, Fut>(
-    runtime: &tokio::runtime::Handle,
+    edge: &edge::Edge,
     surface: PackChangeSurface,
     operation: F,
 ) -> Result<T, PackInstallError>
 where
     T: DeserializeOwned,
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Result<Value, PackChangeError>>,
+    Fut: std::future::Future<Output = Result<Value, PackChangeError>> + 'static,
 {
-    let report = gents_store::local::storage_backend::drive_unsendable(runtime, operation)
+    let report = edge
+        .spawn_pinned(operation)
+        .within(std::time::Duration::MAX)
         .await
         .map_err(|error| PackInstallError {
             error: Box::new(BridgeError::untyped(format!(
@@ -121,25 +123,16 @@ where
     })
 }
 
-/// Runs a pack operation on a blocking thread that drives it to completion:
-/// opening the local node holds state that must stay on one thread, which a
-/// command future may not. Commands use the runtime `install_runtime` registers.
+/// Runs a pack operation on a pinned worker of `DESKTOP_EDGE`: opening the
+/// local node holds state that must stay on one thread, which a command future
+/// may not.
 pub(super) async fn run<T, F, Fut>(operation: F) -> Result<T, BridgeError>
 where
     T: DeserializeOwned,
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = anyhow::Result<Value>>,
+    Fut: std::future::Future<Output = anyhow::Result<Value>> + 'static,
 {
-    run_on(tauri::async_runtime::handle().inner(), operation).await
-}
-
-async fn run_on<T, F, Fut>(runtime: &tokio::runtime::Handle, operation: F) -> Result<T, BridgeError>
-where
-    T: DeserializeOwned,
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = anyhow::Result<Value>>,
-{
-    gents_store::local::storage_backend::drive_unsendable(runtime, operation)
+    crate::runtime_setup::on_edge_pinned(operation)
         .await
         .map_err(|error| BridgeError::untyped(format!("the pack operation stopped: {error}")))?
         .map_err(failed)
@@ -281,7 +274,7 @@ pub async fn desktop_pack_install(
         pack_refusal: None,
     })?;
     run_install_on(
-        tauri::async_runtime::handle().inner(),
+        crate::runtime_setup::desktop_edge(),
         PackChangeSurface::Desktop,
         move || packs::install(home, request.into()),
     )
@@ -300,7 +293,7 @@ pub async fn desktop_pack_update(
         pack_refusal: None,
     })?;
     run_install_on(
-        tauri::async_runtime::handle().inner(),
+        crate::runtime_setup::desktop_edge(),
         PackChangeSurface::Desktop,
         move || packs::update(home, package, registry, edited.unwrap_or_default()),
     )
@@ -318,7 +311,7 @@ pub async fn desktop_pack_remove(
         pack_refusal: None,
     })?;
     run_install_on(
-        tauri::async_runtime::handle().inner(),
+        crate::runtime_setup::desktop_edge(),
         PackChangeSurface::Desktop,
         move || packs::remove(home, package, edited.unwrap_or_default()),
     )
@@ -474,7 +467,7 @@ pub async fn desktop_workflow_promote(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::support::runtime_handle;
+    use gents_store::test_support::test_edge;
 
     #[tokio::test]
     async fn local_and_hosted_edited_refusals_reach_the_review_typed() {
@@ -503,7 +496,7 @@ mod tests {
                 }
             };
             let failure = run_install_on::<PackInstallView, _, _>(
-                &runtime_handle(),
+                &test_edge(),
                 PackChangeSurface::Desktop,
                 move || async { Err(input) },
             )
@@ -555,47 +548,45 @@ mod tests {
     async fn typed_pack_reports_use_the_existing_operations() {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().to_path_buf();
-        let slots: PackPluginSlotsView =
-            run_on(&runtime_handle(), move || packs::plugin_slots(path))
-                .await
-                .unwrap();
+        let slots: PackPluginSlotsView = run(move || packs::plugin_slots(path)).await.unwrap();
         assert!(slots.plugins.is_empty());
         assert!(slots.profiles.is_empty());
         let path = home.path().to_path_buf();
-        let report: PackLogoutView = run_on(&runtime_handle(), move || {
-            packs::logout(path, Some("https://registry.example".into()))
-        })
-        .await
-        .unwrap();
+        let report: PackLogoutView =
+            run(move || packs::logout(path, Some("https://registry.example".into())))
+                .await
+                .unwrap();
         assert_eq!(report.registry, "https://registry.example");
         assert!(!report.signed_out);
     }
 
     #[tokio::test]
     async fn search_report_preserves_registry_pagination() {
-        use wiremock::{Mock, MockServer, ResponseTemplate};
+        use crate::client_test_support::mock_server::{
+            matchers, Mock, MockServer, ResponseTemplate,
+        };
         let registry = MockServer::start().await;
         let report =
             serde_json::json!({"packs":[], "has_more":false, "page":2, "per_page":20, "count":0});
-        Mock::given(wiremock::matchers::path("/api/v1/packs"))
-            .and(wiremock::matchers::query_param("q", "demo"))
-            .and(wiremock::matchers::query_param("page", "2"))
+        Mock::given(matchers::path("/api/v1/packs"))
+            .and(matchers::query_param("q", "demo"))
+            .and(matchers::query_param("page", "2"))
             .respond_with(ResponseTemplate::new(200).set_body_json(report.clone()))
             .expect(1)
             .mount(&registry)
             .await;
         let url = registry.uri();
-        let view: PackSearchView = run_on(&runtime_handle(), move || {
-            packs::search(None, Some(url), "demo".into(), 2)
-        })
-        .await
-        .unwrap();
+        let view: PackSearchView = run(move || packs::search(None, Some(url), "demo".into(), 2))
+            .await
+            .unwrap();
         assert_eq!(serde_json::to_value(view).unwrap(), report);
     }
 
     #[tokio::test]
     async fn desktop_provisioning_and_pack_routes_use_the_homes_recorded_registry() {
-        use wiremock::{Mock, MockServer, ResponseTemplate};
+        use crate::client_test_support::mock_server::{
+            matchers, Mock, MockServer, ResponseTemplate,
+        };
         let registry = MockServer::start().await;
         let search_report = serde_json::json!({
             "packs": [{"namespace": "acme", "name": "demo", "published": {"version": "1.0.0"}}],
@@ -611,14 +602,14 @@ mod tests {
             "owner": "acme",
             "versions": [{"version": "1.0.0"}],
         });
-        Mock::given(wiremock::matchers::path("/api/v1/packs"))
-            .and(wiremock::matchers::query_param("q", "demo"))
-            .and(wiremock::matchers::query_param("page", "1"))
+        Mock::given(matchers::path("/api/v1/packs"))
+            .and(matchers::query_param("q", "demo"))
+            .and(matchers::query_param("page", "1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(search_report.clone()))
             .expect(1)
             .mount(&registry)
             .await;
-        Mock::given(wiremock::matchers::path("/api/v1/packs/acme/demo"))
+        Mock::given(matchers::path("/api/v1/packs/acme/demo"))
             .respond_with(ResponseTemplate::new(200).set_body_json(info_report.clone()))
             .expect(1)
             .mount(&registry)
@@ -629,7 +620,7 @@ mod tests {
         let desktop = root.path().join("desktop");
         let expected_url = registry.uri();
         gents_server::server_host::ensure_standard_home(
-            &runtime_handle(),
+            &gents_store::test_support::test_edge(),
             gents_server::server_host::ProvisionOptions {
                 home: home.clone(),
                 desktop_root: desktop.clone(),
@@ -650,7 +641,7 @@ mod tests {
 
         // Re-provisioning without an explicit registry keeps the home's recorded one.
         gents_server::server_host::ensure_standard_home(
-            &runtime_handle(),
+            &gents_store::test_support::test_edge(),
             gents_server::server_host::ProvisionOptions {
                 home: home.clone(),
                 desktop_root: desktop,
@@ -670,26 +661,22 @@ mod tests {
         );
 
         let search_home = home.clone();
-        let search_view: PackSearchView = run_on(&runtime_handle(), move || {
-            packs::search(Some(search_home), None, "demo".into(), 1)
-        })
-        .await
-        .unwrap();
+        let search_view: PackSearchView =
+            run(move || packs::search(Some(search_home), None, "demo".into(), 1))
+                .await
+                .unwrap();
         assert_eq!(serde_json::to_value(search_view).unwrap(), search_report);
 
         let info_home = home.clone();
-        let info_view: PackInfoView = run_on(&runtime_handle(), move || {
-            packs::info(Some(info_home), None, "acme/demo".into())
-        })
-        .await
-        .unwrap();
+        let info_view: PackInfoView =
+            run(move || packs::info(Some(info_home), None, "acme/demo".into()))
+                .await
+                .unwrap();
         assert_eq!(serde_json::to_value(info_view).unwrap(), info_report);
 
         let logout_home = home.clone();
         let logout_view: PackLogoutView =
-            run_on(&runtime_handle(), move || packs::logout(logout_home, None))
-                .await
-                .unwrap();
+            run(move || packs::logout(logout_home, None)).await.unwrap();
         assert_eq!(logout_view.registry, expected_url);
     }
 

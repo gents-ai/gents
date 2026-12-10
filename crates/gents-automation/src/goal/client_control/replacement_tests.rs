@@ -8,7 +8,7 @@ use gents_protocol::request_admission::RequestScope;
 use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_replacements_retain_prior_assignments() {
     for modeled in gents_lean_vocab::families::goal_client_start_contracts_replacements::cases::<
         String,

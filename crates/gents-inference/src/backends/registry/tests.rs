@@ -138,7 +138,7 @@ async fn backend_for_user(
         .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn scoped_backend_replacement_preserves_observations_and_resets_defaults() -> Result<()> {
     let (db, _user, access) = gents_documents::test_support::SignedHome::start(
         "registry-replacement",
@@ -290,7 +290,7 @@ async fn seed_metadata(
     }).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn duplicate_backend_owner_keys_fail_without_overwriting_documents() -> Result<()> {
     let (db, _user, access) = gents_documents::test_support::SignedHome::start(
         "registry-duplicate",
@@ -345,7 +345,7 @@ async fn duplicate_backend_owner_keys_fail_without_overwriting_documents() -> Re
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_lists_skip_an_unknown_provider_kind_and_lookups_stay_strict() -> Result<()> {
     let (db, _user, access) = gents_documents::test_support::SignedHome::start(
         "registry-future-kind",
@@ -414,7 +414,7 @@ async fn record_catalog_for_runtime(
         .await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discovery_rejects_wrong_scope_and_stale_connection_without_losing_catalog() -> Result<()> {
     let (db, _user, access) = gents_documents::test_support::SignedHome::start(
         "registry-catalog",
@@ -490,7 +490,7 @@ async fn discovery_rejects_wrong_scope_and_stale_connection_without_losing_catal
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn catalog_transaction_preserves_explicit_empty_lists_and_rollback() -> Result<()> {
     let (db, _user, access) = gents_documents::test_support::SignedHome::start(
         "registry-catalog",
@@ -569,10 +569,10 @@ async fn catalog_transaction_preserves_explicit_empty_lists_and_rollback() -> Re
 }
 
 async fn spawn_echoing_models_server(secret: &'static str) -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut request = vec![0; 8192];
         let count = stream.read(&mut request).await.unwrap();
@@ -598,11 +598,12 @@ async fn spawn_echoing_models_server(secret: &'static str) -> String {
             )
             .await
             .unwrap();
-    });
+    })
+    .detach();
     format!("http://{address}/v1")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn operator_discovery_publishes_scoped_credential_free_catalog() -> Result<()> {
     const SECRET: &str = "subscription-access-token-never-stored";
     let (db, _user, access) = gents_documents::test_support::SignedHome::start(
@@ -651,7 +652,7 @@ async fn operator_discovery_publishes_scoped_credential_free_catalog() -> Result
         label: None,
     };
     let models = crate::backends::provider::discover_models(
-        &reqwest::Client::new(),
+        &net::http::Client::new(gents_store::test_support::test_edge()),
         claude.provider_kind,
         &endpoint,
         None,
@@ -745,7 +746,7 @@ fn catalog_action(
 
 const DELAYED_WITNESS: &str = "catalog.delayed-change-after-identical";
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_catalog_refreshes_preserve_payload_commits_and_latest_freshness() -> Result<()> {
     let cases = family::cases();
     let (db, _user, access) = gents_documents::test_support::SignedHome::start(

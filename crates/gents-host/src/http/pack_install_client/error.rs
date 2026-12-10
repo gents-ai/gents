@@ -104,9 +104,7 @@ pub enum ReceiveError {
     #[error("remote pack install connection closed; inspect the runtime before retrying")]
     Closed,
     #[error("remote pack install connection lost; inspect the runtime before retrying")]
-    Lost(#[source] tokio_tungstenite::tungstenite::Error),
-    #[error("decoding a remote pack install message stopped")]
-    Decode(#[source] tokio::task::JoinError),
+    Lost(#[source] gents_store::ws::WsError),
 }
 
 /// Why a client message did not reach the runtime.
@@ -114,10 +112,8 @@ pub enum ReceiveError {
 pub enum SendError {
     #[error("encoding a remote pack install message failed")]
     Encode(#[source] serde_json::Error),
-    #[error("encoding a remote pack install message stopped")]
-    Stopped(#[source] tokio::task::JoinError),
     #[error("remote pack install connection lost; inspect the runtime before retrying")]
-    Lost(#[source] tokio_tungstenite::tungstenite::Error),
+    Lost(#[source] gents_store::ws::WsError),
 }
 
 struct Listed<'a>(&'a [PackMutationDifference]);

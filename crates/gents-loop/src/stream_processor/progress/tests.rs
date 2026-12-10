@@ -7,7 +7,7 @@ use std::sync::{
 use std::task::{Context, Poll};
 
 use futures::StreamExt;
-use tokio::sync::{oneshot, Mutex};
+use nuclei::sync::{oneshot, Semaphore};
 
 use super::flush_while_polling as while_polling;
 
@@ -20,13 +20,13 @@ where
     future.poll(&mut context)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_retained_generator_waiter_blocks_flush_until_the_generator_is_polled() {
-    let gate = Arc::new(Mutex::new(()));
-    let first_guard = gate.lock().await;
+    let gate = Arc::new(Semaphore::new(1));
+    let first_guard = gate.acquire().await.expect("initial permit");
     let stream_gate = Arc::clone(&gate);
     let mut stream = Box::pin(async_stream::stream! {
-        let guard = stream_gate.lock().await;
+        let guard = stream_gate.acquire().await.expect("stream permit");
         drop(guard);
         yield ();
     });
@@ -35,8 +35,9 @@ async fn a_retained_generator_waiter_blocks_flush_until_the_generator_is_polled(
     assert!(poll_once(next.as_mut()).is_pending());
     drop(next);
 
+    let mut flush = Box::pin(gate.acquire());
+    assert!(poll_once(flush.as_mut()).is_pending());
     drop(first_guard);
-    let mut flush = Box::pin(gate.lock());
     assert!(poll_once(flush.as_mut()).is_pending());
 
     let mut resumed_next = Box::pin(stream.next());
@@ -44,15 +45,15 @@ async fn a_retained_generator_waiter_blocks_flush_until_the_generator_is_polled(
     assert!(poll_once(flush.as_mut()).is_ready());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn while_polling_buffers_one_item_and_flushes_before_returning_it() {
-    let gate = Arc::new(Mutex::new(()));
-    let first_guard = gate.lock().await;
+    let gate = Arc::new(Semaphore::new(1));
+    let first_guard = gate.acquire().await.expect("initial permit");
     let produced = Arc::new(AtomicUsize::new(0));
     let produced_by_stream = Arc::clone(&produced);
     let stream_gate = Arc::clone(&gate);
     let mut stream = Box::pin(async_stream::stream! {
-        let guard = stream_gate.lock().await;
+        let guard = stream_gate.acquire().await.expect("stream permit");
         drop(guard);
         produced_by_stream.fetch_add(1, Ordering::SeqCst);
         yield 1;
@@ -63,18 +64,19 @@ async fn while_polling_buffers_one_item_and_flushes_before_returning_it() {
     let mut first_next = Box::pin(stream.next());
     assert!(poll_once(first_next.as_mut()).is_pending());
     drop(first_next);
-    drop(first_guard);
 
     let (release_flush, wait_for_release) = oneshot::channel();
     let flush_gate = Arc::clone(&gate);
     let flush_acquired = Arc::new(AtomicUsize::new(0));
     let flush_acquired_by_future = Arc::clone(&flush_acquired);
-    let flush = async move {
-        let _guard = flush_gate.lock().await;
+    let mut flush = Box::pin(async move {
+        let _guard = flush_gate.acquire().await.expect("flush permit");
         flush_acquired_by_future.store(1, Ordering::SeqCst);
         wait_for_release.await.expect("flush release");
         "flushed"
-    };
+    });
+    assert!(poll_once(flush.as_mut()).is_pending());
+    drop(first_guard);
 
     let mut combined = Box::pin(while_polling(flush, stream.next()));
     assert!(poll_once(combined.as_mut()).is_pending());
@@ -91,7 +93,7 @@ async fn while_polling_buffers_one_item_and_flushes_before_returning_it() {
     assert_eq!(produced.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn while_polling_preserves_end_of_stream_and_buffered_errors_after_flush() {
     let run = |item: Option<Result<(), &'static str>>| async move {
         let (release_flush, wait_for_release) = oneshot::channel();
@@ -111,13 +113,13 @@ async fn while_polling_preserves_end_of_stream_and_buffered_errors_after_flush()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropping_the_generator_cancels_its_queued_gate_waiter() {
-    let gate = Arc::new(Mutex::new(()));
-    let first_guard = gate.lock().await;
+    let gate = Arc::new(Semaphore::new(1));
+    let first_guard = gate.acquire().await.expect("initial permit");
     let stream_gate = Arc::clone(&gate);
     let mut stream = Box::pin(async_stream::stream! {
-        let _guard = stream_gate.lock().await;
+        let _guard = stream_gate.acquire().await.expect("stream permit");
         yield ();
     });
 
@@ -127,11 +129,11 @@ async fn dropping_the_generator_cancels_its_queued_gate_waiter() {
     drop(stream);
     drop(first_guard);
 
-    let mut flush = Box::pin(gate.lock());
+    let mut flush = Box::pin(gate.acquire());
     assert!(poll_once(flush.as_mut()).is_ready());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn while_polling_retains_owned_item_when_flush_fails() {
     let produced = Arc::new(AtomicUsize::new(0));
     let produced_by_stream = Arc::clone(&produced);

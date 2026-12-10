@@ -52,27 +52,27 @@ mod startup_readiness;
 #[path = "conformance/streaming_compaction.rs"]
 mod streaming_compaction;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_request_recovery_cases_drive_request_owner() {
     recovery_sweeps::generated_request_recovery_cases_drive_request_owner().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_inference_recovery_cases_drive_inference_owner() {
     recovery_sweeps::generated_inference_recovery_cases_drive_inference_owner().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn startup_recovery_order_terminalizes_crash_orphaned_calls() {
     recovery_sweeps::startup_recovery_order_terminalizes_crash_orphaned_calls().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn single_claimer_watcher_never_claims_foreign_replica() {
     request_owner_scope::single_claimer_watcher_never_claims_foreign_replica().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reconcile_coalesce_never_supersedes_foreign_replica() {
     request_owner_scope::reconcile_coalesce_never_supersedes_foreign_replica().await;
 }
@@ -87,23 +87,20 @@ fn compaction_reducers_follow_the_lean_model() {
     streaming_compaction::compaction_reducers_follow_the_lean_model();
 }
 
-#[test]
-fn compaction_runtime_reduces_valid_canonical_history() {
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .thread_stack_size(16 * 1024 * 1024)
-        .enable_all()
-        .build()
-        .expect("build compaction-gate runtime")
-        .block_on(compaction_gate::compaction_runtime_reduces_valid_canonical_history());
+#[nuclei::test(
+    threads = 2,
+    builder = "gents_store::test_support::test_runtime_builder"
+)]
+async fn compaction_runtime_reduces_valid_canonical_history() {
+    compaction_gate::compaction_runtime_reduces_valid_canonical_history().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_queue_deadline_cases_pin_r4a_contract_rows() {
     request_lifecycle::generated_queue_deadline_cases_pin_r4a_contract_rows().await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn legal_request_transitions_reach_their_target_through_production_writers() {
     request_lifecycle::legal_request_transitions_reach_their_target_through_production_writers()
         .await;

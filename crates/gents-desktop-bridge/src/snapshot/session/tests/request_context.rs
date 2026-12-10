@@ -68,7 +68,7 @@ fn newest_accounted_call_survives_a_newer_unaccounted_request() {
     assert_eq!(loaded.accounting.estimated_input_tokens, 2_000);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shared_snapshot_keeps_previous_accounting_until_new_request_dispatches() {
     // The User's requests come through client admission and the working
     // Agent records each inference call as a session child. A logical request

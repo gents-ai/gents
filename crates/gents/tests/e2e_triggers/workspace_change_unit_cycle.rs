@@ -160,18 +160,17 @@ async fn boot_cycle(cycle: &Cycle, root: &Path) -> BootedAgent {
 }
 
 async fn repository_fixture() -> (tempfile::TempDir, std::path::PathBuf, String) {
-    tokio::task::spawn_blocking(|| {
+    nuclei::task::spawn_blocking(|| {
         let root = tempfile::tempdir().unwrap();
         let repo = root.path().join("source-repo");
         let (base_sha, _) = create_repository(&repo);
         (root, repo, base_sha)
     })
     .await
-    .unwrap()
 }
 
 #[cfg(feature = "live-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn change_unit_pack_completes_writer_seal_review_and_host_integration() {
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
@@ -180,9 +179,7 @@ async fn change_unit_pack_completes_writer_seal_review_and_host_integration() {
         ))
         .try_init();
     let _p2p = super::P2P_E2E_LOCK.lock().await;
-    tokio::task::spawn_blocking(ensure_native_fs_runner_for_test)
-        .await
-        .unwrap();
+    nuclei::task::spawn_blocking(ensure_native_fs_runner_for_test).await;
     let target = live_target().await;
     let (root, repo, base_sha) = repository_fixture().await;
     let cycle = Cycle::install(
@@ -341,17 +338,16 @@ async fn change_unit_pack_completes_writer_seal_review_and_host_integration() {
     );
     let integrated_repo = repo.clone();
     let integrated_head = integration_receipt["head_sha"].as_str().unwrap().to_owned();
-    let parent = tokio::task::spawn_blocking(move || {
+    let parent = nuclei::task::spawn_blocking(move || {
         git(
             &integrated_repo,
             &["rev-parse", &format!("{integrated_head}^")],
         )
     })
-    .await
-    .unwrap();
+    .await;
     assert_eq!(parent, base_sha);
     assert_eq!(
-        tokio::fs::read_to_string(repo.join("src/lib.rs"))
+        nuclei::fs::read_to_string(repo.join("src/lib.rs"))
             .await
             .unwrap(),
         "pub fn cycle_result() -> u8 { 7 }\n"
@@ -401,7 +397,7 @@ async fn change_unit_pack_completes_writer_seal_review_and_host_integration() {
 }
 
 #[cfg(feature = "live-e2e")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn change_unit_pack_rejection_records_terminal_result_without_integration() {
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
@@ -410,9 +406,7 @@ async fn change_unit_pack_rejection_records_terminal_result_without_integration(
         ))
         .try_init();
     let _p2p = super::P2P_E2E_LOCK.lock().await;
-    tokio::task::spawn_blocking(ensure_native_fs_runner_for_test)
-        .await
-        .unwrap();
+    nuclei::task::spawn_blocking(ensure_native_fs_runner_for_test).await;
     let target = live_target().await;
     let (root, repo, base_sha) = repository_fixture().await;
     let cycle = Cycle::install(
@@ -494,13 +488,11 @@ async fn change_unit_pack_rejection_records_terminal_result_without_integration(
     assert_eq!(results[0]["attempt"], 1);
     let owned_repo = repo.clone();
     assert_eq!(
-        tokio::task::spawn_blocking(move || git(&owned_repo, &["rev-parse", "HEAD"]))
-            .await
-            .unwrap(),
+        nuclei::task::spawn_blocking(move || git(&owned_repo, &["rev-parse", "HEAD"])).await,
         base_sha
     );
     assert_eq!(
-        tokio::fs::read_to_string(repo.join("src/lib.rs"))
+        nuclei::fs::read_to_string(repo.join("src/lib.rs"))
             .await
             .unwrap(),
         "pub fn cycle_result() -> u8 { 0 }\n"
@@ -519,7 +511,7 @@ async fn change_unit_pack_rejection_records_terminal_result_without_integration(
     runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn failed_stage_outcome_reaches_the_existing_supervisor_session() {
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
@@ -528,9 +520,7 @@ async fn failed_stage_outcome_reaches_the_existing_supervisor_session() {
         ))
         .try_init();
     let _p2p = super::P2P_E2E_LOCK.lock().await;
-    tokio::task::spawn_blocking(ensure_native_fs_runner_for_test)
-        .await
-        .unwrap();
+    nuclei::task::spawn_blocking(ensure_native_fs_runner_for_test).await;
     let backend = failure_inbox_backend();
     let (root, repo, base_sha) = repository_fixture().await;
     let cycle = Cycle::install(
@@ -802,15 +792,14 @@ async fn install_inference(access: &ConfigAccess, owner: &str, source: Inference
 }
 
 async fn install_pack(access: &ConfigAccess, owner: &str, repo: &Path) -> PackAgentBindings {
-    let archive = tokio::task::spawn_blocking(|| {
+    let archive = nuclei::task::spawn_blocking(|| {
         let (bytes, _) = pack_dir(
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace_cycle_pack"),
         )
         .unwrap();
         PackArchive::from_bytes(&bytes).unwrap()
     })
-    .await
-    .unwrap();
+    .await;
     let root = repo.to_string_lossy().into_owned();
     let environment = move |name: &str| (name == "GENTS_CHANGE_UNIT_ROOT").then(|| root.clone());
     let inference = BTreeMap::from([
@@ -1044,7 +1033,7 @@ async fn create_work_unit(
     attempt: &str,
 ) {
     let branch = format!("cycle-{attempt}");
-    let sdl = tokio::fs::read_to_string(
+    let sdl = nuclei::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/workspace_cycle_pack/schemas/change_unit_work.graphql"),
     )
@@ -1099,7 +1088,7 @@ async fn wait_integrator_outcome(
         if let Some(row) = rows.first() {
             return row.clone();
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -1149,8 +1138,8 @@ async fn wait_rows(
                 panic!("cycle request terminated before writing {collection}: {failures:#?}");
             }
         }
-        if tokio::time::timeout(STALL_CEILING, async {
-            tokio::select! {
+        if nuclei::time::timeout(STALL_CEILING, async {
+            nuclei::select! {
                 _ = changes.recv() => (),
                 _ = request_changes.recv() => (),
             }
@@ -1258,8 +1247,8 @@ async fn wait_for_writer(access: &ConfigAccess, work_unit_id: &str, writer: &str
         if !rows.is_empty() {
             return rows;
         }
-        if tokio::time::timeout(STALL_CEILING, async {
-            tokio::select! {
+        if nuclei::time::timeout(STALL_CEILING, async {
+            nuclei::select! {
                 _ = changes.recv() => (),
                 _ = request_changes.recv() => (),
             }
@@ -1297,7 +1286,7 @@ async fn wait_receipts(
         if rows.len() >= count {
             return rows;
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -1318,7 +1307,7 @@ async fn wait_callback_result(access: &ConfigAccess, work_unit_id: &str) -> Valu
         if let Some(row) = rows.first() {
             return row.clone();
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -1341,7 +1330,7 @@ async fn wait_failure_outcome(access: &ConfigAccess, work_unit_id: &str) -> Valu
         if let Some(row) = rows.first() {
             return row.clone();
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -1367,7 +1356,7 @@ async fn wait_supervisor_inbox(access: &ConfigAccess, work_unit_id: &str) -> Val
                 return row.clone();
             }
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -1410,7 +1399,7 @@ async fn wait_rejected_result(access: &ConfigAccess, work_unit_id: &str) -> Vec<
         if rows.iter().any(|row| row["status"] == "rejected") {
             return rows;
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {
@@ -1450,7 +1439,7 @@ async fn wait_cycle_requests_completed(access: &ConfigAccess, work_unit_id: &str
         {
             return;
         }
-        if tokio::time::timeout(STALL_CEILING, changes.recv())
+        if nuclei::time::timeout(STALL_CEILING, changes.recv())
             .await
             .is_err()
         {

@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use nuclei::sync::mpsc;
+use nuclei::sync::CancellationToken;
 use rapidhash::{HashSetExt, RapidHashSet};
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 
 use gents_protocol::row::AgentRequest;
 
@@ -96,7 +96,7 @@ impl RequestReceiver {
 
     pub async fn recv(&mut self) -> Option<AgentRequest> {
         let request = match &self.stop {
-            Some(stop) => tokio::select! {
+            Some(stop) => nuclei::select! {
                 biased;
                 _ = stop.cancelled() => return None,
                 request = self.receiver.recv() => request?,
@@ -167,7 +167,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_duplicate_send_queues_once() {
         let (queue, mut receiver) = request_queue();
         queue.send(request("a", None)).unwrap();
@@ -180,7 +180,7 @@ mod tests {
         assert!(receiver.try_recv().is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn receiving_frees_the_key_and_the_count() {
         let (queue, mut receiver) = request_queue();
         queue.send(request("a", None)).unwrap();
@@ -190,7 +190,7 @@ mod tests {
         assert_eq!(queue.queued(), 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_stopped_receiver_yields_nothing_though_requests_wait() {
         let (queue, receiver) = request_queue();
         let stop = CancellationToken::new();

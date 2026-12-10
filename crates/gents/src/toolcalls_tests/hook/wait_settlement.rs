@@ -3,7 +3,7 @@ use gents_store::config_client::ConfigApplyTxn;
 use gents_toolcalls::call::lifecycle::ToolCallLifecycle;
 use std::time::Duration;
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_owner() {
     for case in gents_lean_vocab::families::contracts_r6_wait_settlement::cases() {
         for during_completion in [false, true] {
@@ -40,8 +40,8 @@ async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_ow
                     .await;
             let document = admitted["_docID"].as_str().unwrap();
             if during_completion {
-                let reached = Arc::new(tokio::sync::Notify::new());
-                let release = Arc::new(tokio::sync::Notify::new());
+                let reached = Arc::new(nuclei::sync::Notify::new());
+                let release = Arc::new(nuclei::sync::Notify::new());
                 let envelope = gents_loop::tool::ToolCallEnvelope::default();
                 let mut pending = Box::pin(ConfigApplyTxn::with_successful_mutation_pause_at(
                     2,
@@ -49,8 +49,8 @@ async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_ow
                     release,
                     hook.on_tool_call("process", None, call, args, &envelope),
                 ));
-                tokio::time::timeout(Duration::from_secs(30), async {
-                tokio::select! {
+                nuclei::time::timeout(Duration::from_secs(30), async {
+                nuclei::select! {
                     result = &mut pending => panic!("wait escaped completion pause: {result:?}"),
                     _ = reached.notified() => {}
                 }
@@ -73,11 +73,11 @@ async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_ow
                         if row["lifecycle_state"] == "running" {
                             break;
                         }
-                        tokio::task::yield_now().await;
+                        nuclei::task::yield_now().await;
                     }
                 };
-                tokio::time::timeout(Duration::from_secs(30), async {
-                    tokio::select! {
+                nuclei::time::timeout(Duration::from_secs(30), async {
+                    nuclei::select! {
                         result = &mut pending => panic!("wait escaped held handle map: {result:?}"),
                         _ = committed => {}
                     }

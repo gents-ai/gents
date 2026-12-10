@@ -30,6 +30,7 @@ pub mod home_attestation;
 pub mod job;
 pub mod job_settings;
 pub mod mailbox_question;
+pub mod mcp;
 pub mod message;
 pub mod message_time;
 pub mod network_token;

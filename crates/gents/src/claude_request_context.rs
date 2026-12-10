@@ -241,7 +241,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn generated_session_origin_cases_replay_the_verified_walk() {
         for case in family::cases::<Cause>() {
             let input = &case.input;

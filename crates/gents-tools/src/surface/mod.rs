@@ -424,7 +424,7 @@ impl ToolSurface {
     }
 
     pub async fn build_tools(&self, runtime: &ToolRuntimeContext) -> Result<Vec<Box<dyn ToolDyn>>> {
-        self.build_tools_until(runtime, tokio::time::Instant::now() + PUBLICATION_WAIT)
+        self.build_tools_until(runtime, nuclei::time::Instant::now() + PUBLICATION_WAIT)
             .await
     }
 
@@ -433,7 +433,7 @@ impl ToolSurface {
     pub async fn build_tools_until(
         &self,
         runtime: &ToolRuntimeContext,
-        publication_deadline: tokio::time::Instant,
+        publication_deadline: nuclei::time::Instant,
     ) -> Result<Vec<Box<dyn ToolDyn>>> {
         if let Some(guard) = &self.root_execution_guard {
             let agent = runtime
@@ -455,7 +455,7 @@ impl ToolSurface {
     async fn build_admitted_tools(
         &self,
         runtime: &ToolRuntimeContext,
-        publication_deadline: tokio::time::Instant,
+        publication_deadline: nuclei::time::Instant,
     ) -> Result<Vec<Box<dyn ToolDyn>>> {
         let writethrough = self.lsp.as_ref().map(|config| {
             crate::native::lsp::LspWritethrough::new(runtime.lsp_pool.clone(), config.clone())

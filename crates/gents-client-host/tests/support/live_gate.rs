@@ -7,10 +7,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::Router;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio::net::TcpListener;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 const LIMIT: Duration = Duration::from_secs(120);
 
@@ -30,7 +29,7 @@ pub struct HeldTool {
 async fn run(State(state): State<Arc<GateState>>) -> Result<&'static str, StatusCode> {
     state.started.send_replace(true);
     let mut released = state.released.subscribe();
-    tokio::time::timeout(LIMIT, released.wait_for(|released| *released))
+    nuclei::time::timeout(LIMIT, released.wait_for(|released| *released))
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -39,7 +38,7 @@ async fn run(State(state): State<Arc<GateState>>) -> Result<&'static str, Status
 
 async fn started(State(state): State<Arc<GateState>>) -> Result<&'static str, StatusCode> {
     let mut started = state.started.subscribe();
-    tokio::time::timeout(LIMIT, started.wait_for(|started| *started))
+    nuclei::time::timeout(LIMIT, started.wait_for(|started| *started))
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -53,12 +52,12 @@ async fn release(State(state): State<Arc<GateState>>) -> &'static str {
 
 impl HeldTool {
     pub async fn start(root: &Path) -> Result<Self> {
-        let root = tokio::fs::canonicalize(root)
+        let root = nuclei::fs::canonicalize(root)
             .await
             .context("resolve the held tool workspace")?;
-        let interpreter = tokio::time::timeout(
+        let interpreter = nuclei::time::timeout(
             Duration::from_secs(10),
-            tokio::process::Command::new("python3")
+            nuclei::process::Command::new("python3")
                 .args(["-c", "import sys; sys.stdout.write(sys.executable)"])
                 .kill_on_drop(true)
                 .output(),
@@ -70,13 +69,13 @@ impl HeldTool {
             interpreter.status.success(),
             "python3 could not resolve its executable"
         );
-        let executable = tokio::fs::canonicalize(
+        let executable = nuclei::fs::canonicalize(
             String::from_utf8(interpreter.stdout).context("Python executable is UTF-8")?,
         )
         .await
         .context("resolve the native Python executable")?;
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
-        let endpoint = format!("http://{}", listener.local_addr()?);
+        let (listener, addr) = gents_store::http_server::bind_loopback().await?;
+        let endpoint = format!("http://{addr}");
         let state = Arc::new(GateState {
             started: watch::channel(false).0,
             released: watch::channel(false).0,
@@ -88,14 +87,18 @@ impl HeldTool {
             .route("/release", post(release))
             .with_state(state.clone());
         let stopped = shutdown.clone();
-        tokio::spawn(async move {
-            if let Err(error) = axum::serve(listener, router)
-                .with_graceful_shutdown(stopped.cancelled_owned())
-                .await
+        nuclei::spawn(async move {
+            if let Err(error) = gents_store::http_server::serve_router_with_shutdown(
+                listener,
+                router,
+                stopped.cancelled_owned(),
+            )
+            .await
             {
                 tracing::error!(%error, "held tool listener failed");
             }
-        });
+        })
+        .detach();
         Ok(Self {
             root,
             executable,
@@ -191,7 +194,7 @@ impl HeldTool {
 
     pub async fn wait_started(&mut self, deadline: Duration) -> Result<()> {
         let mut started = self.state.started.subscribe();
-        tokio::time::timeout(deadline, started.wait_for(|started| *started))
+        nuclei::time::timeout(deadline, started.wait_for(|started| *started))
             .await
             .context("the live model did not start its held host tool before the deadline")?
             .context("the held tool readiness owner closed")?;

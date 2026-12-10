@@ -15,7 +15,7 @@ use gents_store::local::home::ServedNode;
 #[derive(Clone)]
 struct ClientAccessState {
     served: ServedNode,
-    decisions: std::sync::Arc<tokio::sync::Mutex<()>>,
+    decisions: std::sync::Arc<nuclei::sync::Mutex<()>>,
 }
 
 pub(super) fn routes(served: ServedNode) -> axum::Router {

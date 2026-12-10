@@ -13,7 +13,7 @@ pub(super) enum EndpointAuthentication {
     Fixed(ClientAuthentication),
     Runtime {
         node: String,
-        current: tokio::sync::Mutex<Option<ClientAuthentication>>,
+        current: nuclei::sync::Mutex<Option<ClientAuthentication>>,
     },
 }
 
@@ -67,7 +67,7 @@ impl RuntimeEndpoints {
         }
         endpoint.client_authentication = Arc::new(EndpointAuthentication::Runtime {
             node: node.to_owned(),
-            current: tokio::sync::Mutex::new(None),
+            current: nuclei::sync::Mutex::new(None),
         });
         endpoints.insert(key, endpoint.clone());
         Ok(endpoint)
@@ -83,7 +83,7 @@ impl GraphqlEndpoint {
         }
     }
 
-    pub async fn no_redirect_http_client(&self) -> Result<&'static reqwest::Client> {
+    pub async fn no_redirect_http_client(&self) -> Result<&'static net::http::Client> {
         discovery_client().await
     }
 
@@ -160,8 +160,8 @@ impl GraphqlEndpoint {
             .query(&[(HOME_NONCE_QUERY, nonce.as_str())])
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(ConfigClientError::RuntimeAuthenticationHttp)?;
+            .and_then(net::http::Response::error_for_status)
+            .map_err(|source| ConfigClientError::RuntimeAuthenticationHttp(Box::new(source)))?;
         if !response.status().is_success() {
             return Err(ConfigClientError::RuntimeAuthenticationStatus(
                 response.status(),
@@ -170,7 +170,7 @@ impl GraphqlEndpoint {
         let body: serde_json::Value = response
             .json()
             .await
-            .map_err(ConfigClientError::RuntimeAuthenticationHttp)?;
+            .map_err(|source| ConfigClientError::RuntimeAuthenticationHttp(Box::new(source)))?;
         Self::decode_runtime_status(node, &nonce, &body)
     }
 
@@ -194,19 +194,23 @@ impl GraphqlEndpoint {
 /// home's.
 pub(super) type Home = std::result::Result<AuthenticatedHome, HomeStatusRefusal>;
 
-pub(super) async fn discovery_client() -> Result<&'static reqwest::Client> {
-    static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
+pub(super) async fn discovery_client() -> Result<&'static net::http::Client> {
+    static CLIENT: nuclei::sync::OnceCell<net::http::Client> = nuclei::sync::OnceCell::const_new();
     CLIENT
         .get_or_try_init(|| async {
-            tokio::task::spawn_blocking(|| {
-                reqwest::Client::builder()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .timeout(std::time::Duration::from_secs(30))
-                    .build()
-                    .map_err(ConfigClientError::HttpClientBuild)
+            nuclei::task::spawn_blocking(|| {
+                gents_protocol::graphql::http_client_builder()
+                    .map(|builder| {
+                        builder
+                            .no_redirect()
+                            .timeout(std::time::Duration::from_secs(30))
+                    })
+                    .and_then(net::http::ClientBuilder::build)
+                    .map_err(|source| ConfigClientError::HttpClientBuild(Box::new(source)))
             })
+            .join()
             .await
-            .map_err(ConfigClientError::HttpClientJoin)?
+            .map_err(|error| ConfigClientError::HttpClientJoin(error.to_string()))?
         })
         .await
 }

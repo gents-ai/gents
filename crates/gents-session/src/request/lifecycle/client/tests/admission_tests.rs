@@ -199,7 +199,7 @@ impl Served {
 /// submission, or a session whose relationships are unpublished), a denied
 /// grant fails one relationship change, and an aborted transaction fails
 /// after its last write and before commit.
-#[tokio::test]
+#[nuclei::test]
 async fn client_admission_matches_the_lean_model() {
     let home = tempfile::tempdir().unwrap();
     let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();

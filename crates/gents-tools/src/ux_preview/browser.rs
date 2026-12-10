@@ -11,15 +11,15 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context, Result};
 #[cfg(not(unix))]
 use futures::{SinkExt, StreamExt};
+#[cfg(not(unix))]
+use gents_store::ws::Message;
+#[cfg(unix)]
+use nuclei::io::AsyncWriteExt;
+use nuclei::io::{AsyncBufReadExt, BufReader};
+use nuclei::process::{Child, Command};
+use nuclei::sync::{mpsc, oneshot};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::{json, Value};
-#[cfg(unix)]
-use tokio::io::AsyncWriteExt;
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, oneshot};
-#[cfg(not(unix))]
-use tokio_tungstenite::tungstenite::Message;
 
 const COMMAND_DEADLINE: Duration = Duration::from_secs(45);
 #[cfg(not(unix))]
@@ -93,22 +93,23 @@ pub(super) struct Cdp {
 impl Cdp {
     #[cfg(not(unix))]
     async fn connect(url: &str) -> Result<(Self, mpsc::UnboundedReceiver<Event>)> {
-        let (socket, _) = tokio_tungstenite::connect_async(url)
+        let (socket, _) = gents_store::ws::connect(url)
             .await
             .context("connecting to the browser's DevTools socket")?;
         let (mut sink, mut stream) = socket.split();
         let (commands, mut outbound) = mpsc::unbounded_channel::<String>();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             while let Some(text) = outbound.recv().await {
                 if sink.send(Message::Text(text.into())).await.is_err() {
                     break;
                 }
             }
-        });
+        })
+        .detach();
         let pending: Pending = Arc::new(Mutex::new(RapidHashMap::new()));
         let replies = pending.clone();
         let (events, received) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             while let Some(Ok(message)) = stream.next().await {
                 let Message::Text(text) = message else {
                     continue;
@@ -119,7 +120,8 @@ impl Cdp {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
-        });
+        })
+        .detach();
         Ok((
             Self {
                 commands,
@@ -132,22 +134,23 @@ impl Cdp {
 
     #[cfg(unix)]
     fn connect_pipe(
-        mut writer: tokio::net::unix::pipe::Sender,
-        reader: tokio::net::unix::pipe::Receiver,
+        mut writer: nuclei::net::unix::pipe::Sender,
+        reader: nuclei::net::unix::pipe::Receiver,
     ) -> (Self, mpsc::UnboundedReceiver<Event>) {
         let (commands, mut outbound) = mpsc::unbounded_channel::<String>();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             while let Some(mut text) = outbound.recv().await {
                 text.push('\0');
                 if writer.write_all(text.as_bytes()).await.is_err() {
                     break;
                 }
             }
-        });
+        })
+        .detach();
         let pending: Pending = Arc::new(Mutex::new(RapidHashMap::new()));
         let replies = pending.clone();
         let (events, received) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
+        nuclei::spawn(async move {
             const MAX_CDP_FRAME_BYTES: usize = 16 * 1024 * 1024;
             let mut reader = BufReader::new(reader);
             let mut buf = Vec::new();
@@ -198,7 +201,8 @@ impl Cdp {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
-        });
+        })
+        .detach();
         (
             Self {
                 commands,
@@ -249,7 +253,7 @@ impl Cdp {
         self.commands
             .send(message.to_string())
             .map_err(|_| anyhow!("{method}: the browser connection closed"))?;
-        let reply = tokio::time::timeout(COMMAND_DEADLINE, reply)
+        let reply = nuclei::time::timeout(COMMAND_DEADLINE, reply)
             .await
             .map_err(|_| anyhow!("{method}: the browser did not answer"))?
             .map_err(|_| anyhow!("{method}: the browser connection closed"))?;
@@ -290,6 +294,7 @@ impl Browser {
     #[cfg(unix)]
     pub(super) async fn launch(path: &Path) -> Result<Self> {
         use std::os::unix::io::{IntoRawFd, OwnedFd};
+        use std::os::unix::process::CommandExt as _;
 
         fn make_pipe() -> Result<(OwnedFd, OwnedFd)> {
             let (reader, writer) = std::io::pipe().context("creating DevTools pipe")?;
@@ -313,7 +318,7 @@ impl Browser {
             .kill_on_drop(true);
         // SAFETY: only async-signal-safe `dup2`/`close`/`fcntl` calls run in `pre_exec`.
         unsafe {
-            command.pre_exec(move || {
+            command.as_std_mut().pre_exec(move || {
                 // Handle overlap if child_write_raw happens to be fd 3.
                 let cr = child_read_raw;
                 let mut cw = child_write_raw;
@@ -355,11 +360,12 @@ impl Browser {
         let mut child = spawned?;
         if let Some(stderr) = child.stderr.take() {
             let mut lines = BufReader::new(stderr).lines();
-            tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+            nuclei::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} })
+                .detach();
         }
-        let writer = tokio::net::unix::pipe::Sender::from_owned_fd(parent_write)
+        let writer = nuclei::io::Handle::new(std::io::PipeWriter::from(parent_write))
             .context("wrapping DevTools write pipe")?;
-        let reader = tokio::net::unix::pipe::Receiver::from_owned_fd(parent_read)
+        let reader = nuclei::io::Handle::new(std::io::PipeReader::from(parent_read))
             .context("wrapping DevTools read pipe")?;
         let (cdp, events) = Cdp::connect_pipe(writer, reader);
         Ok(Self {
@@ -384,7 +390,7 @@ impl Browser {
             .spawn()
             .with_context(|| format!("launching {}", path.display()))?;
         let mut lines = BufReader::new(child.stderr.take().context("browser stderr")?).lines();
-        let endpoint = tokio::time::timeout(LAUNCH_DEADLINE, async {
+        let endpoint = nuclei::time::timeout(LAUNCH_DEADLINE, async {
             while let Some(line) = lines.next_line().await? {
                 if let Some(url) = line.strip_prefix(LISTENING_PREFIX) {
                     return Ok(url.trim().to_owned());
@@ -395,7 +401,7 @@ impl Browser {
         .await
         .context("the browser did not open DevTools in time")??;
         // A browser blocks once its stderr pipe fills; keep it drained.
-        tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+        nuclei::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} }).detach();
         let (cdp, events) = Cdp::connect(&endpoint).await?;
         Ok(Self {
             cdp: Arc::new(cdp),
@@ -409,6 +415,6 @@ impl Browser {
     /// killed when this value drops.
     pub(super) async fn close(mut self) {
         let _ = self.cdp.send(None, "Browser.close", json!({})).await;
-        let _ = tokio::time::timeout(CLOSE_DEADLINE, self.child.wait()).await;
+        let _ = nuclei::time::timeout(CLOSE_DEADLINE, self.child.wait()).await;
     }
 }

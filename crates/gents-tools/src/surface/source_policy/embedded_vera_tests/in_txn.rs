@@ -71,7 +71,7 @@ async fn cross_owner_grant(
 /// `Identity.AgentTargetAccess.reconcile_refuses_without_authority` refuses
 /// the whole change, leaving nothing of it. Neither the User's client, in
 /// its HTTP transaction, nor another Agent owns the Engineer's Task.
-#[tokio::test]
+#[nuclei::test]
 async fn a_cross_owner_reader_grant_in_a_transaction_is_refused_whole() -> anyhow::Result<()> {
     for provider in PROVIDERS {
         let household = Household::open(provider).await?;

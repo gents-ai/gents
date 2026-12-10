@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use gents_protocol::operations::request::MessageSendInput;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::NodeIdentity;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::net::{TcpListener, TcpStream};
 
 /// One HTTP request the client made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,14 +111,14 @@ pub(super) async fn proxy(url: &str) -> (String, Wire) {
     let address = listener.local_addr().unwrap();
     let wire = Wire::default();
     let connections = wire.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         while let Ok((client, _)) = listener.accept().await {
             let node = TcpStream::connect(&target).await.unwrap();
             let log = Arc::new(Mutex::new(Vec::new()));
             connections.0.lock().unwrap().push(log.clone());
             let (mut client_read, mut client_write) = client.into_split();
             let (mut node_read, mut node_write) = node.into_split();
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let mut buffer = vec![0; 64 * 1024];
                 while let Ok(read) = client_read.read(&mut buffer).await {
                     if read == 0 || node_write.write_all(&buffer[..read]).await.is_err() {
@@ -126,12 +126,15 @@ pub(super) async fn proxy(url: &str) -> (String, Wire) {
                     }
                     log.lock().unwrap().extend_from_slice(&buffer[..read]);
                 }
-            });
-            tokio::spawn(async move {
-                let _ = tokio::io::copy(&mut node_read, &mut client_write).await;
-            });
+            })
+            .detach();
+            nuclei::spawn(async move {
+                let _ = nuclei::io::copy(&mut node_read, &mut client_write).await;
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
     (format!("http://{address}/{path}"), wire)
 }
 
@@ -191,7 +194,7 @@ fn counted(sent: &[Sent]) -> (usize, usize) {
 /// submitting to check whether its binding is already published, and once in
 /// the read-only transaction that prepares the signed targets; a published
 /// session's submit transaction never reads the session row at all.
-#[tokio::test]
+#[nuclei::test]
 async fn a_send_reads_its_session_row_once_per_step() -> anyhow::Result<()> {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "send-round-trips",

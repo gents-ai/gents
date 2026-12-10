@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use gents_pack::plugin::store::{
     next_attempt, retry, wait_for_lease, PublishedPluginReadError, StoreGuard, StoreReadPin,
 };
-use tokio::time::Instant;
+use nuclei::time::Instant;
 
 pub const PLUGIN_PUBLICATION_WAIT_EVENT_TARGET: &str = "gents_tool_surface_publication";
 
@@ -60,7 +60,7 @@ pub(super) async fn wait<T>(
                     tracing::warn!(target: PLUGIN_PUBLICATION_WAIT_EVENT_TARGET, cause = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "waiting for plugin publication before constructing tool surface");
                 }
                 retries += 1;
-                tokio::time::sleep_until(next_attempt(now, deadline, PUBLICATION_POLL)).await;
+                nuclei::time::sleep_until(next_attempt(now, deadline, PUBLICATION_POLL)).await;
             }
         }
     }

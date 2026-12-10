@@ -5,10 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
+use nuclei::sync::watch;
 use serde::de::DeserializeOwned;
 use tempfile::TempDir;
-use tokio::sync::watch;
-use tokio::task::JoinHandle;
 
 use crate::defra_node::{Node as EmbeddedNode, PincConfig, QueryResponse};
 use crate::{DocumentRuntimeOptions, Gents};
@@ -244,6 +243,9 @@ fn trial_serving(
     p2p: Option<P2PConfigForPath>,
     pack_router: Option<Arc<gents_pack::actor::PackStreamRouter>>,
 ) -> HomeServing {
+    let edge = gents_protocol::graphql::process_edge().ok();
+    #[cfg(any(test, feature = "test-fixtures"))]
+    let edge = edge.or_else(|| Some(gents_store::test_support::test_edge()));
     HomeServing {
         routes: Some(Arc::new(|served: ServedNode| {
             goal_control_routes(served.clone())
@@ -261,6 +263,7 @@ fn trial_serving(
                 },
             )
         }),
+        edge,
         ..HomeServing::default()
     }
 }
@@ -334,14 +337,17 @@ fn goal_control_routes(served: ServedNode) -> axum::Router {
 
 pub struct RunningRuntime {
     pub shutdown: watch::Sender<bool>,
-    pub handle: JoinHandle<Result<()>>,
+    pub handle: nuclei::Task<Result<()>>,
     pub node_did: String,
 }
 
 impl RunningRuntime {
     pub async fn shutdown(self) -> Result<()> {
         let _ = self.shutdown.send(true);
-        self.handle.await.context("runtime task")?
+        self.handle
+            .join()
+            .await
+            .map_err(|error| anyhow!("runtime task: {error}"))?
     }
 }
 
@@ -367,14 +373,13 @@ pub async fn start_running_within(
 ) -> Result<RunningRuntime> {
     let node_did = agent.node_did().to_string();
     let (shutdown, shutdown_rx) = watch::channel(false);
-    let mut handle = tokio::spawn(agent.run(shutdown_rx));
-    let ready = tokio::select! {
+    let mut handle = nuclei::spawn(agent.run(shutdown_rx));
+    let ready = nuclei::select! {
         ready = wait_for_runtime_ready_within(node, &node_did, ready_timeout) => ready,
         stopped = &mut handle => {
             return Err(match stopped {
-                Ok(Ok(())) => anyhow!("the runtime stopped before it became ready"),
-                Ok(Err(error)) => error.context("the runtime stopped before it became ready"),
-                Err(join) => anyhow!("the runtime task ended before it became ready: {join}"),
+                Ok(()) => anyhow!("the runtime stopped before it became ready"),
+                Err(error) => error.context("the runtime stopped before it became ready"),
             });
         }
     };
@@ -384,7 +389,7 @@ pub async fn start_running_within(
         node_did: node_did.clone(),
     };
     if let Err(error) = ready {
-        match tokio::time::timeout(RUNTIME_READY_TIMEOUT, runtime.shutdown()).await {
+        match nuclei::time::timeout(RUNTIME_READY_TIMEOUT, runtime.shutdown()).await {
             Ok(Ok(())) => {}
             Ok(Err(stopping)) => tracing::warn!(
                 error = %format!("{stopping:#}"),
@@ -423,7 +428,7 @@ pub(crate) async fn wait_for_runtime_ready_within(
     node_did: &str,
     ready_timeout: Duration,
 ) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + ready_timeout;
+    let deadline = nuclei::time::Instant::now() + ready_timeout;
     let mut sleep = Duration::from_millis(50);
     loop {
         let snapshot = fetch_runtime_snapshot(node, node_did).await?;
@@ -446,13 +451,13 @@ pub(crate) async fn wait_for_runtime_ready_within(
                 return Ok(());
             }
         }
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             bail!(
                 "node did not reach ready state within {ready_timeout:?}; \
                  last runtime snapshot: {snapshot:?}; readiness: {readiness:?}"
             );
         }
-        tokio::time::sleep(sleep).await;
+        nuclei::time::sleep(sleep).await;
         sleep = (sleep * 2).min(Duration::from_millis(250));
     }
 }
@@ -567,7 +572,7 @@ where
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_temp_home_has_a_node_an_identity_and_runtime_schemas() {
         let home = EmbeddedHome::create_temp("eval-home").await.unwrap();
         assert!(home.did().starts_with("did:"));
@@ -577,7 +582,7 @@ mod tests {
         assert!(response.errors.is_empty(), "{:?}", response.errors);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn client_access_requires_the_held_evaluator_even_after_reopen() {
         let mut home = EmbeddedHome::create_temp("eval-held-client").await.unwrap();
         let evaluator =

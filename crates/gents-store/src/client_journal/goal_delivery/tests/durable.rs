@@ -24,7 +24,7 @@ async fn stored(node: &defra_node::Node) -> Result<Vec<Record>> {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_delivery_histories_survive_the_existing_journal() -> Result<()> {
     for case in gents_lean_vocab::families::goal_client_delivery_contracts_durable_trace::cases() {
         let input = serde_json::to_value(&case.input)?;
@@ -102,7 +102,7 @@ async fn generated_goal_delivery_histories_survive_the_existing_journal() -> Res
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn competing_goal_reservations_and_acknowledgement_survive_reopen() -> Result<()> {
     for case in
         gents_lean_vocab::families::goal_client_delivery_contracts_reopened_acknowledgement::cases()
@@ -129,7 +129,7 @@ async fn competing_goal_reservations_and_acknowledgement_survive_reopen() -> Res
                 .render(&crate::test_support::unbound_journal_schema()),
         )
         .await?;
-        let (left, right) = tokio::join!(
+        let (left, right) = nuclei::join!(
             records::goal::reserve(&node, &proposal),
             records::goal::reserve(&node, &proposal)
         );
@@ -178,7 +178,7 @@ async fn competing_goal_reservations_and_acknowledgement_survive_reopen() -> Res
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn competing_distinct_signed_proposals_share_one_committed_goal_preparation() -> Result<()> {
     for case in gents_lean_vocab::families::goal_client_delivery_contracts_racing_proposals::cases()
     {
@@ -192,7 +192,7 @@ async fn competing_distinct_signed_proposals_share_one_committed_goal_preparatio
             crate::test_support::client_journal_node(&proposals[0].intent.client_did).await?;
         let checked = async {
         assert_ne!(proposals[0].reference, proposals[1].reference);
-        let (left, right) = tokio::join!(
+        let (left, right) = nuclei::join!(
             records::goal::reserve(&node, &proposals[0]),
             records::goal::reserve(&node, &proposals[1]),
         );

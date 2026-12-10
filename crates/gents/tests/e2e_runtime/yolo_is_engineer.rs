@@ -17,7 +17,7 @@ use serde_json::json;
 /// `--yolo` reuses the node's default Agent (The Engineer) itself and disables
 /// only approvals and command sandboxing for that run, without creating a
 /// second Agent document or mutating persisted `Tools` or workspace settings.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn yolo_run_reuses_engineer_and_bypasses_approvals_and_sandbox_only_for_that_run() {
     let workspace_dir = tempfile::tempdir().unwrap();
     let root = workspace_dir.path().canonicalize().unwrap();

@@ -202,7 +202,7 @@ pub(crate) async fn effective_slots(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn effective_slot_batch_uses_only_found_physical_requests() {
         use defra_node::Node as EmbeddedNode;
         use gents_store::config_client::ConfigAccess;

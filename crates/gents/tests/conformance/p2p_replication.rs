@@ -1,7 +1,7 @@
 use crate::support::test_p2p_db;
 use gents_p2p::test_support::enrollment::wait_for_peer_identity;
 
-#[tokio::test]
+#[nuclei::test]
 async fn p2p_crash_reopens_same_durable_peer_identity() {
     let mut db = test_p2p_db("p2p-crash-peer-identity").await;
     let (before_peer, _) = wait_for_peer_identity(db.node.as_ref()).await;

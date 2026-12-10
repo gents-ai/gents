@@ -19,7 +19,7 @@ pub struct HttpAuthority {
 
 impl HttpAuthority {
     pub fn for_endpoint(endpoint: &str) -> Self {
-        let configured = reqwest::Url::parse(endpoint).ok().and_then(|url| {
+        let configured = url::Url::parse(endpoint).ok().and_then(|url| {
             Some((
                 url.host_str()?.to_ascii_lowercase(),
                 url.port_or_known_default()?,

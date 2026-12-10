@@ -373,9 +373,9 @@ async fn change_document_relationship_http(
     let url = format!("{}{path}", graphql_api_base(endpoint.url())?);
     let client = graphql::http_client().await?;
     let method = if request.delete {
-        reqwest::Method::DELETE
+        net::http::Method::DELETE
     } else {
-        reqwest::Method::POST
+        net::http::Method::POST
     };
     let body = serde_json::json!({
         "collection": request.collection,
@@ -445,7 +445,7 @@ pub(super) fn entity_set_target(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn incomplete_grants_retain_creator_and_only_retry_the_remaining_suffix() {
         use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
         use std::sync::{Arc, Mutex};
@@ -463,13 +463,13 @@ mod tests {
                 StatusCode::OK
             }
         }
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
+        let (listener, address) = crate::http_server::bind_loopback().await.unwrap();
+        let endpoint = format!("http://{address}/api/v0/graphql");
         let requests: Requests = Arc::new(Mutex::new(Vec::new()));
         let app = Router::new()
             .route("/api/v0/acp/document/relationship", post(record))
             .with_state(requests.clone());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let server = crate::test_support::spawn_test_router_on(listener, app);
         let actor = identity::Did::new("did:key:creator").unwrap();
         let access = ConfigAccess::Graphql(
             super::super::GraphqlEndpoint::with_authenticated_delegation(
@@ -530,7 +530,7 @@ mod tests {
         server.abort();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn http_relationships_preserve_actor_and_target_without_transaction() {
         use axum::{
             extract::State,
@@ -550,8 +550,8 @@ mod tests {
             requests.lock().unwrap().push((method, headers, body));
             Json(serde_json::json!({"ExistedAlready": true}))
         }
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
+        let (listener, address) = crate::http_server::bind_loopback().await.unwrap();
+        let endpoint = format!("http://{address}/api/v0/graphql");
         let requests: Requests = Arc::new(Mutex::new(Vec::new()));
         let app = Router::new()
             .route(
@@ -559,7 +559,7 @@ mod tests {
                 post(record).delete(record),
             )
             .with_state(requests.clone());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let server = crate::test_support::spawn_test_router_on(listener, app);
         let actor = identity::Did::new("did:key:actor").unwrap();
         let endpoint = super::super::GraphqlEndpoint::with_authenticated_delegation(
             endpoint,
@@ -589,7 +589,7 @@ mod tests {
         server.abort();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn local_relationships_use_the_explicit_actor_and_are_idempotent() {
         let node = std::sync::Arc::new(crate::test_support::node_builder().build().await.unwrap());
         let owner = identity::Did::new(
@@ -679,7 +679,7 @@ mod tests {
     /// side built must be refused, and only the access the offline CLI builds --
     /// a Local one holding the endpoint with the client signing key -- may read
     /// relationships without one.
-    #[tokio::test]
+    #[nuclei::test]
     async fn only_a_client_signed_local_access_reads_relationships_unsigned() {
         let (builder, node_key) = crate::test_support::keyed_node_builder();
         let node = std::sync::Arc::new(builder.build().await.unwrap());

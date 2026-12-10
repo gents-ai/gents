@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn peer_tick_matches_lean() {
     use gents_lean_vocab::families::pairing_tick_cases as family;
 

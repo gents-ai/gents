@@ -131,7 +131,7 @@ async fn query_agent_requests_for_trigger(
 }
 
 async fn wait_for_one_agent_request(access: &ConfigAccess, trigger_id: &str) -> AgentRequestRow {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let mut changes = access.subscribe_changes("AgentRequest").await;
     let mut requests = loop {
         let rows = query_agent_requests_for_trigger(access, trigger_id).await;
@@ -139,10 +139,10 @@ async fn wait_for_one_agent_request(access: &ConfigAccess, trigger_id: &str) -> 
             break rows;
         }
         assert!(
-            tokio::time::Instant::now() < deadline,
+            nuclei::time::Instant::now() < deadline,
             "timed out waiting for AgentRequest caused_by_trigger_id={trigger_id}"
         );
-        tokio::time::timeout_at(deadline, changes.recv())
+        nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .expect("trigger readiness deadline");
     };
@@ -215,8 +215,8 @@ async fn boot_agent_with_action_trigger(
     task_id: &str,
     trigger_id: &str,
 ) -> (
-    tokio::task::JoinHandle<anyhow::Result<()>>,
-    tokio::sync::watch::Sender<bool>,
+    nuclei::Task<anyhow::Result<()>>,
+    nuclei::sync::watch::Sender<bool>,
 ) {
     let identity = db.node_identity.clone();
     let (running, agent) = gents::runtime::embedded::boot_runtime(
@@ -317,7 +317,7 @@ fn request_action_decl() -> WriteToolDecl {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn multi_field_template_renders_all_referenced_doc_fields() {
     let _guard = super::P2P_E2E_LOCK.lock().await;
     let db = trial_store("write-tool-trigger-multifield").await;
@@ -351,10 +351,10 @@ async fn multi_field_template_renders_all_referenced_doc_fields() {
     );
 
     let _ = shutdown_tx.send(true);
-    handle.await.unwrap().unwrap();
+    handle.await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn declared_write_tool_call_fires_event_trigger() {
     let _guard = super::P2P_E2E_LOCK.lock().await;
     let db = trial_store("write-tool-trigger-tooldriven").await;
@@ -439,5 +439,5 @@ async fn declared_write_tool_call_fires_event_trigger() {
     );
 
     let _ = shutdown_tx.send(true);
-    handle.await.unwrap().unwrap();
+    handle.await.unwrap();
 }

@@ -131,7 +131,7 @@ mod persistence_tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_receipt_commits_with_terminal_and_rejects_conflicting_replay() {
         for terminal in ["complete", "fail", "timeout", "cancel"] {
             let (fixture, request_owner) =
@@ -229,7 +229,7 @@ mod persistence_tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_child_receipt_commits_with_its_own_terminal_presentation() {
         let (fixture, request_owner) =
             crate::call::lifecycle::admission_fixture::published_admission_with_owner(
@@ -293,7 +293,7 @@ mod persistence_tests {
         let _ = std::fs::remove_dir_all(path);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn replaced_generation_terminalizes_plugin_call_like_any_tool() {
         let (fixture, request_owner) =
             crate::call::lifecycle::admission_fixture::published_admission_with_owner(
@@ -336,7 +336,7 @@ mod persistence_tests {
         let _ = std::fs::remove_dir_all(path);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn competing_terminal_without_receipt_is_never_backfilled() {
         let (fixture, request_owner) =
             crate::call::lifecycle::admission_fixture::published_admission_with_owner(

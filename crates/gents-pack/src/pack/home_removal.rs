@@ -220,7 +220,7 @@ pub async fn release_archives(
     let referenced = super::referenced_pack_digests(home, node).await?;
     let home = home.to_owned();
     let digests = digests.clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let store = super::store::PackStore::new(&home);
         let mut released = Vec::new();
         for digest in &digests {
@@ -234,8 +234,9 @@ pub async fn release_archives(
         released.sort();
         Ok(released)
     })
+    .join()
     .await
-    .context("archive release task failed")?
+    .map_err(|error| anyhow::anyhow!("archive release task failed: {error}"))?
 }
 
 /// What a removed documents pack released from the node home.
@@ -523,7 +524,7 @@ pub async fn release_documents_pack_spec(
 ) -> Result<DocumentsRelease> {
     spec.validate()?;
     let guard = writer
-        .lock_until(tokio::time::Instant::now() + crate::plugin::store::LEASE_WAIT)
+        .lock_until(nuclei::time::Instant::now() + crate::plugin::store::LEASE_WAIT)
         .await?;
     release_documents_pack_spec_with_guard(guard, writer.home(), access, spec).await
 }
@@ -662,12 +663,13 @@ pub async fn release_documents_pack_spec_with_guard(
 ) -> Result<DocumentsRelease> {
     let home_owned = home.to_owned();
     let spec_owned = spec.clone();
-    let (guard, files) = tokio::task::spawn_blocking(move || {
+    let (guard, files) = nuclei::task::spawn_blocking(move || {
         let files = release_documents_pack_files_locked(&guard, &home_owned, &spec_owned)?;
         Ok::<_, anyhow::Error>((guard, files))
     })
+    .join()
     .await
-    .context("documents pack release task failed")??;
+    .map_err(|error| anyhow::anyhow!("documents pack release task failed: {error}"))??;
     let archives = release_archives(home, access, &files.digests).await?;
     drop(guard);
     Ok(DocumentsRelease {

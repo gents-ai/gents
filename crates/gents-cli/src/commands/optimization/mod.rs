@@ -13,7 +13,7 @@ use gents_eval::optimization::{
 };
 use gents_eval::runner::embedded::EmbeddedExecutor;
 use gents_eval::runner::RunOptions;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use crate::cli::{
     OptimizationCommand, OptimizationDigestArgs, OptimizationRmArgs, OptimizationRunArgs,
@@ -37,10 +37,7 @@ pub(crate) mod testing;
 
 pub(crate) const DEFAULT_MAX_TEXT_BYTES: usize = 32 * 1024;
 
-pub(crate) async fn dispatch(
-    command: OptimizationCommand,
-    runtime: tokio::runtime::Handle,
-) -> Result<()> {
+pub(crate) async fn dispatch(command: OptimizationCommand, runtime: edge::Edge) -> Result<()> {
     let ctx = EvalContext::resolve(command.scope(), runtime).await?;
     let executor = EmbeddedExecutor::new(
         crate::embedded_runtime_options(),

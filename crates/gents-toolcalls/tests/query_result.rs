@@ -4,7 +4,7 @@ use gents_session::tool_call::query::result::*;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_child_reads_canonical_sources_after_parent_terminal_without_transcript() {
     let (fixture, request_owner) =
         gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner(
@@ -163,7 +163,7 @@ async fn plugin_child_reads_canonical_sources_after_parent_terminal_without_tran
     let _ = std::fs::remove_dir_all(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_child_timeout_preserves_diagnostic_presentation_and_raw_output() {
     let (fixture, request_owner) =
         gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner(
@@ -218,7 +218,7 @@ async fn plugin_child_timeout_preserves_diagnostic_presentation_and_raw_output()
     let _ = std::fs::remove_dir_all(path);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_child_reader_rejects_foreign_stable_identity_before_loading_arguments() {
     let (fixture, request_owner) =
         gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner(

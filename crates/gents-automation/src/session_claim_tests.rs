@@ -348,7 +348,7 @@ async fn signed_background_claim_fixture(
     (row.try_into().unwrap(), parent_doc)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn serial_claim_considers_active_owner_requests_across_pages() {
     let (_db, node) = test_node().await;
     for (case_idx, case) in gents_lean_vocab::families::trigger_delivery_queue_paged_claims::cases()
@@ -456,7 +456,7 @@ async fn serial_claim_considers_active_owner_requests_across_pages() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_claim_keeps_fork_imports_out_of_notification_input() {
     let (_db, node) = test_node().await;
     let (node_did, agent_did) = (test_node_did(), fixture_agent_did(FIXTURE_AGENT_NONCE));
@@ -569,7 +569,7 @@ async fn background_claim_keeps_fork_imports_out_of_notification_input() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
     let (_db, node) = test_node().await;
     let (node_did, agent_did) = (test_node_did(), fixture_agent_did(FIXTURE_AGENT_NONCE));
@@ -939,7 +939,7 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
             TEST_BACKEND_ID,
         );
         let now = chrono::Utc::now();
-        let (second_result, first_result) = tokio::join!(
+        let (second_result, first_result) = nuclei::join!(
             second_lifecycle
                 .claim_pending_durable_with_inputs(|| now, || (now, "second-generation".into())),
             first_lifecycle

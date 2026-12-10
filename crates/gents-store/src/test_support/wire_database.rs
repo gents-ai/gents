@@ -14,7 +14,7 @@ pub type CollectionHook = std::sync::Arc<
 /// collection is answered and can delay it or fail the request.
 pub struct WireDatabase {
     pub graphql: String,
-    server: tokio::task::JoinHandle<()>,
+    server: nuclei::Task<()>,
     _reader: tempfile::TempDir,
     reader_did: String,
 }
@@ -44,11 +44,8 @@ impl WireDatabase {
             )
             .route("/api/v0/graphql", post(answer_views))
             .with_state(state);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let graphql = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
+        let (addr, server) = crate::test_support::spawn_test_router(router).await;
+        let graphql = format!("http://{addr}/api/v0/graphql");
         let reader = tempfile::tempdir().unwrap();
         let reader_did =
             crate::identity::KeyIdentity::load_or_create(reader.path().join("reader.key"), None)

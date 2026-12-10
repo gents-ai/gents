@@ -2,9 +2,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::client_runtime::ClientRuntime;
+use crate::client_test_support::mock_server::{
+    matchers::{body_json, header_exists, method, path},
+    Mock, MockServer, ResponseTemplate,
+};
+use crate::host::framing::FrameStream;
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
 use gents_protocol::file_inventory::FileInventoryRequest;
 use gents_protocol::file_inventory::{
     DirectFileInventoryRequest, FileInventoryAdmission, FileInventoryObservation,
@@ -12,28 +16,18 @@ use gents_protocol::file_inventory::{
 };
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::identity::NodeIdentity;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio::io::DuplexStream;
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
-use tokio_util::sync::CancellationToken;
-use wiremock::{
-    matchers::{body_json, header_exists, method, path},
-    Mock, MockServer, ResponseTemplate,
-};
 
 use super::{protocol, ClientHost};
 
-type Connection = Framed<DuplexStream, LengthDelimitedCodec>;
+type Connection = FrameStream<nuclei::io::DuplexStream>;
 
-async fn attach(
-    core: Arc<ClientRuntime>,
-) -> Result<(Connection, tokio::task::JoinHandle<Result<()>>)> {
+async fn attach(core: Arc<ClientRuntime>) -> Result<(Connection, nuclei::Task<Result<()>>)> {
     let host = Arc::new(ClientHost::new(core));
-    let (client, server) = tokio::io::duplex(64 * 1024);
-    let task = tokio::spawn(host.serve(server, CancellationToken::new()));
-    let mut client = LengthDelimitedCodec::builder()
-        .max_frame_length(protocol::MAX_FRAME_BYTES)
-        .new_framed(client);
+    let (client, server) = nuclei::io::duplex(64 * 1024);
+    let task = nuclei::spawn(host.serve(server, CancellationToken::new()));
+    let mut client = FrameStream::new(client, protocol::MAX_FRAME_BYTES);
     client
         .send(Bytes::from(serde_json::to_vec(&json!({
             "kind":"hello", "version":protocol::PROTOCOL_VERSION,
@@ -56,7 +50,7 @@ async fn call(client: &mut Connection, node: &str, id: u64, action: Value) -> Re
             }},
         }))?))
         .await?;
-    tokio::time::timeout(Duration::from_secs(10), async {
+    nuclei::time::timeout(Duration::from_secs(10), async {
         loop {
             let reply: Value =
                 serde_json::from_slice(&client.next().await.context("bridge closed")??)?;
@@ -68,14 +62,14 @@ async fn call(client: &mut Connection, node: &str, id: u64, action: Value) -> Re
     .await?
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test]
 async fn inventory_requests_go_to_the_runtime_as_the_desktop_client() -> Result<()> {
     let root = tempfile::tempdir()?;
     let key = root.path().join("runtime.key");
-    let runtime = tokio::task::spawn_blocking(move || {
+    let runtime = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(key, None)
     })
-    .await??;
+    .await?;
     let server = MockServer::start().await;
     let endpoint = format!("{}/api/v0/graphql", server.uri());
     let paths = DesktopPaths::from_root(root.path().join("client"));
@@ -145,12 +139,12 @@ async fn inventory_requests_go_to_the_runtime_as_the_desktop_client() -> Result<
     let bearer = authorization
         .strip_prefix("Bearer ")
         .context("missing bearer")?;
-    let audience = reqwest::Url::parse(&server.uri())?.authority().to_owned();
+    let audience = url::Url::parse(&server.uri())?.authority().to_owned();
     let caller = identity::auth::verify_bearer(bearer, &[audience.as_str()])?;
     assert_eq!(caller.did.as_str(), core.node_identity().did());
     assert_ne!(caller.did.as_str(), runtime.did());
     drop(client);
-    task.await??;
+    task.await?;
     core.shutdown().await?;
     Ok(())
 }

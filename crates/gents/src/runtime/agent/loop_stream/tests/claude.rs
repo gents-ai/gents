@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn claude_messages_tool_round_trip_through_owned_loop() {
     for scope_kind in [
         gents_protocol::rendered_request::CaptureScopeKind::Inference,
@@ -119,7 +119,7 @@ async fn signed_claude_tool_round_trip_with_scope(
     let held = gents_store::config_client::ConfigApplyTxn::begin_local(&node, None)
         .await
         .unwrap();
-    let accepted = tokio::time::timeout(
+    let accepted = nuclei::time::timeout(
         std::time::Duration::from_secs(5),
         gents_toolcalls::call::lifecycle::ToolCallLifecycle::load_accepted_for_dispatch_as(
             &node,
@@ -175,7 +175,7 @@ async fn signed_claude_tool_round_trip_with_scope(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claude_messages_redacted_and_signed_tool_round_trip_through_owned_loop() {
     let [case] =
         gents_lean_vocab::families::contracts_prompt_assembly_claude_replay_round_trip::cases()
@@ -423,8 +423,9 @@ fn anthropic_api_key_client_runs_a_messages_turn_on_fixtures() {
     use gents_loop::provider::ProviderClient;
 
     let _guard = blocking_lock_fixtures_for_test();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
+    nuclei::Builder::new()
+        .worker_threads(0)
+        .thread_stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .build()
         .expect("runtime")
         .block_on(async {
@@ -560,7 +561,7 @@ async fn captured_claude_sends(
     bodies
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claude_refusal_after_partial_text_ends_after_one_attempt() {
     // Recorded shape of a streaming refusal that follows partial output: a
     // text block opens (a provider audit event) and streams a delta, then the

@@ -106,7 +106,7 @@ pub async fn load_metrics_query_data(
     Ok(core
         .with_liveness_activity(
             graphql,
-            tokio::time::Instant::now() + LIVENESS_ACTIVITY_BUDGET,
+            nuclei::time::Instant::now() + LIVENESS_ACTIVITY_BUDGET,
         )
         .await)
 }
@@ -312,7 +312,7 @@ impl MetricsCoreData {
     pub async fn with_liveness_activity(
         self,
         graphql: &GraphqlEndpoint,
-        deadline: tokio::time::Instant,
+        deadline: nuclei::time::Instant,
     ) -> MetricsQueryData {
         self.with_activity_reader(graphql, deadline, ActivityReader::Client)
             .await
@@ -321,14 +321,14 @@ impl MetricsCoreData {
     pub(super) async fn with_activity_reader(
         self,
         graphql: &GraphqlEndpoint,
-        deadline: tokio::time::Instant,
+        deadline: nuclei::time::Instant,
         reader: ActivityReader,
     ) -> MetricsQueryData {
         let Self {
             envelope,
             local_node_did,
         } = self;
-        let deadline = deadline.min(tokio::time::Instant::now() + LIVENESS_ACTIVITY_BUDGET);
+        let deadline = deadline.min(nuclei::time::Instant::now() + LIVENESS_ACTIVITY_BUDGET);
         let activity = load_liveness_activity(
             graphql,
             &local_node_did,
@@ -357,7 +357,7 @@ async fn load_liveness_activity<'a>(
     graphql: &GraphqlEndpoint,
     local_node_did: &str,
     requests: &'a [LivenessRequestRow],
-    deadline: tokio::time::Instant,
+    deadline: nuclei::time::Instant,
     reader: ActivityReader,
 ) -> LivenessActivity<'a> {
     let request_doc_ids = requests
@@ -379,7 +379,7 @@ async fn load_liveness_activity<'a>(
                 ActivityReader::Scrape => load_scrape_liveness_activity_chunk(graphql, chunk).await,
             }
         };
-        match tokio::time::timeout_at(deadline, read).await {
+        match nuclei::time::timeout_at(deadline, read).await {
             Ok(Ok(rows)) => {
                 activity.completed.extend(chunk.iter().copied());
                 activity.rows.extend(rows);

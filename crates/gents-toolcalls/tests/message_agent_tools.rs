@@ -12,7 +12,7 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
 };
 
 use gents_toolcalls::test_support::caller_agent_did;
-#[tokio::test]
+#[nuclei::test]
 async fn remote_signed_creation_survives_parent_evidence_arriving_after_claim() {
     use gents_toolcalls::call::lifecycle::admission_fixture::{
         materialize_session_message, published_admission_with_owner,
@@ -50,7 +50,7 @@ async fn remote_signed_creation_survives_parent_evidence_arriving_after_claim() 
     std::fs::remove_dir_all(&source.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_list_names_the_starter_from_the_callers_own_receipt() {
     use gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner;
 
@@ -294,7 +294,7 @@ async fn session_list_names_the_starter_from_the_callers_own_receipt() {
     std::fs::remove_dir_all(&admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_listing_discovers_unlinked_work_and_matches_send_authority() {
     let (message, mut caller_owner) =
         gents_toolcalls::call::lifecycle::admission_fixture::published_session_message_with_owner(
@@ -542,7 +542,7 @@ async fn session_listing_discovers_unlinked_work_and_matches_send_authority() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn steer_reaches_a_head_parked_for_its_backend() {
     let (message, caller, caused) = started(
         "agent-steer-parked-head",
@@ -605,7 +605,7 @@ async fn steer_reaches_a_head_parked_for_its_backend() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_the_starting_session_may_interrupt() {
     let (message, caller, caused) = started(
         "agent-interrupt-permission",
@@ -641,7 +641,7 @@ async fn only_the_starting_session_may_interrupt() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn signed_creation_waits_for_its_canonical_parent_evidence() {
     let message = published_session_message(PublishedAdmissionOptions {
         name: "delayed-agent-creation-evidence".to_owned(),
@@ -738,7 +738,7 @@ async fn signed_creation_waits_for_its_canonical_parent_evidence() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn forged_descriptive_provenance_and_altered_creation_receipt_cannot_grant_control() {
     let (message, caller, caused) = started(
         "agent-interrupt-receipt",
@@ -841,7 +841,7 @@ async fn forged_descriptive_provenance_and_altered_creation_receipt_cannot_grant
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_stops_the_turn_and_the_steer_is_a_new_request() {
     let (message, caller, caused) = started(
         "agent-interrupt-steer",
@@ -937,7 +937,7 @@ async fn interrupt_stops_the_turn_and_the_steer_is_a_new_request() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stop_then_late_message_matches_lean_session_stop_admission() {
     for case in gents_lean_vocab::families::session_stop_admission_drains::cases() {
         let (message, caller, caused) = started(
@@ -1009,7 +1009,7 @@ async fn stop_then_late_message_matches_lean_session_stop_admission() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_lists_separate_targets_from_messageable_sessions() {
     let (message, caller, caused) = started(
         "agent-list",
@@ -1075,7 +1075,7 @@ async fn agent_lists_separate_targets_from_messageable_sessions() {
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_listing_pages_by_logical_labels_and_compares_timestamp_instants() {
     let (message, caller, caused) = started(
         "session-list-order-and-time",
@@ -1151,7 +1151,7 @@ async fn session_listing_pages_by_logical_labels_and_compares_timestamp_instants
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn caused_session_records_its_opening_request() {
     let (message, caller, caused) = started(
         "opening-provenance",
@@ -1254,7 +1254,7 @@ async fn caused_session_records_its_opening_request() {
 /// cannot read the session or update its interrupt marker, so the owner the
 /// message tools and job effects call refuses with a typed refusal that names
 /// the next call and interrupts nothing; the working Agent interrupts.
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_without_a_relation_to_the_target_session_cannot_interrupt_it() {
     let (message, _caller, caused) = started(
         "agent-interrupt-foreign-agent",

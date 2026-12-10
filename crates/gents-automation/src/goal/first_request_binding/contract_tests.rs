@@ -73,7 +73,7 @@ fn generated_continuation_edges_accept_only_the_parent_assignment() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_first_request_bindings_commit_exact_physical_roots() {
     let tasks = gents_lean_vocab::families::goal_first_request_binding_task::cases();
     let bindings = gents_lean_vocab::families::goal_first_request_binding_binding::cases();

@@ -9,7 +9,7 @@ use gents_protocol::output::rows::{
 use gents_protocol::output::{MessageBlock, MessageRole};
 use gents_store::config_client::ConfigAccess;
 
-#[tokio::test]
+#[nuclei::test]
 async fn persisted_background_inputs_keep_origin_across_transcript_windows() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "background-origin",

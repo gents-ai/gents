@@ -7,8 +7,8 @@ use axum::{
     Router,
 };
 use futures_util::{future::BoxFuture, StreamExt};
+use nuclei::sync::watch;
 use std::sync::{Arc, Mutex, OnceLock};
-use tokio::sync::watch;
 
 /// Ends the runtime's server-sent event responses once serve shutdown begins.
 ///
@@ -169,7 +169,7 @@ where
     let expiry = {
         let reason = reason.clone();
         async move {
-            tokio::time::sleep(bearer.expires_in).await;
+            nuclei::time::sleep(bearer.expires_in).await;
             *reason
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(EndReason::Expired);

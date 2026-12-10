@@ -115,7 +115,7 @@ pub(super) fn asset_cache_root(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_built_pack_archive_named_by_path_resolves_as_the_subject() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("subject");

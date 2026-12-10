@@ -222,7 +222,7 @@ pub async fn submit_prepared_session_goal_control(
     grant_command_relationships(access, command, &document).await?;
     if let ConfigAccess::Graphql(endpoint) = access {
         if endpoint.requires_client_delegation().await? {
-            let mut url = reqwest::Url::parse(endpoint.url())?;
+            let mut url = url::Url::parse(endpoint.url())?;
             let base = url
                 .path()
                 .strip_suffix("/api/v0/graphql")
@@ -334,7 +334,7 @@ pub async fn submit_prepared_session_goal_control(
             }
         }
     };
-    tokio::time::timeout(std::time::Duration::from_secs(30), answered).await
+    nuclei::time::timeout(std::time::Duration::from_secs(30), answered).await
         .with_context(|| format!("Goal control {} was saved and is waiting for the runtime; its outcome is not yet confirmed.", command.command_id))?
 }
 

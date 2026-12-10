@@ -1,5 +1,7 @@
 use crate::support::*;
 
+use nuclei::sync::Notify;
+use nuclei::time::Instant;
 use std::fs::{self, File};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -7,8 +9,6 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-use tokio::sync::Notify;
-use tokio::time::Instant;
 
 use anyhow::{bail, ensure, Context, Result};
 use portable_pty::{CommandBuilder, MasterPty, PtySize};
@@ -435,7 +435,7 @@ impl Terminal {
                     self.transcript()
                 );
             }
-            let _ = tokio::time::timeout_at(deadline, self.changes.notified()).await;
+            let _ = nuclei::time::timeout_at(deadline, self.changes.notified()).await;
         }
     }
 
@@ -509,7 +509,7 @@ impl Terminal {
                 "setup closed before printing {until:?}: {}",
                 self.transcript()
             );
-            tokio::time::timeout_at(deadline, self.changes.notified())
+            nuclei::time::timeout_at(deadline, self.changes.notified())
                 .await
                 .with_context(|| {
                     format!(
@@ -543,7 +543,7 @@ impl Terminal {
         loop {
             if let Some(status) = self.child.try_wait()? {
                 while !self.drained.load(Ordering::SeqCst) && Instant::now() < deadline {
-                    let _ = tokio::time::timeout_at(deadline, self.changes.notified()).await;
+                    let _ = nuclei::time::timeout_at(deadline, self.changes.notified()).await;
                 }
                 return Ok(status.exit_code());
             }
@@ -553,7 +553,7 @@ impl Terminal {
                     self.transcript()
                 );
             }
-            let _ = tokio::time::timeout_at(deadline, self.changes.notified()).await;
+            let _ = nuclei::time::timeout_at(deadline, self.changes.notified()).await;
         }
     }
 

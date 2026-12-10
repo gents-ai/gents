@@ -35,11 +35,10 @@ fn authorized_archive_transitions_match_executed_model() {
 
 async fn key(home: &std::path::Path, name: &str) -> gents_store::identity::KeyIdentity {
     let path = home.join(format!("{name}.key"));
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(path, None)
     })
     .await
-    .unwrap()
     .unwrap()
 }
 
@@ -150,7 +149,7 @@ async fn work_rows(node: &Arc<EmbeddedNode>, actor: &dyn NodeIdentity) -> serde_
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn archive_restore_survive_reopen_and_reject_stale_windows_without_stopping_work() {
     let mut db = gents_store::test_support::TestStore::start(
         "archive-restore-survive-reopen-and-reje",
@@ -261,7 +260,7 @@ async fn archive_restore_survive_reopen_and_reject_stale_windows_without_stoppin
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn archive_authority_is_native_acp_and_never_requester_scope() {
     let home = tempfile::tempdir().unwrap();
     let owner = key(home.path(), "owner").await;
@@ -378,7 +377,7 @@ resources:
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_archive_calls_commit_one_revision() {
     let home = tempfile::tempdir().unwrap();
     let actor = key(home.path(), "owner").await;
@@ -401,7 +400,7 @@ async fn concurrent_archive_calls_commit_one_revision() {
     .await
     .unwrap();
     create_session(&node, &actor).await.unwrap();
-    let ready = tokio::sync::Barrier::new(16);
+    let ready = nuclei::sync::Barrier::new(16);
     let calls = (0..16).map(|_| async {
         ready.wait().await;
         set_session_archived_on(
@@ -428,7 +427,7 @@ async fn concurrent_archive_calls_commit_one_revision() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn authenticated_http_archive_uses_the_same_durable_transaction_owner() -> Result<()> {
     let home = tempfile::tempdir().unwrap();
     let user = key(home.path(), "user").await;

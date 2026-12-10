@@ -16,7 +16,7 @@ fn plugin_writes_failure_keeps_a_typed_conflict_replayable() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn denied_plugin_write_rolls_back_completed_terminal_and_settles_failed() {
     use crate::call::lifecycle::admission_fixture::{
         published_admission_with_owner, PublishedAdmissionOptions,
@@ -159,7 +159,7 @@ async fn denied_plugin_write_rolls_back_completed_terminal_and_settles_failed() 
         })
         .await
         .expect("the first plugin write is permitted for the same actor");
-    tokio::time::timeout(
+    nuclei::time::timeout(
         std::time::Duration::from_secs(10),
         fixture.tool.complete("successful plugin output"),
     )
@@ -222,7 +222,7 @@ async fn denied_plugin_write_rolls_back_completed_terminal_and_settles_failed() 
     fixture.node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn duplicate_and_deleted_doc_id_plugin_writes_roll_back_and_settle_failed() {
     use crate::call::lifecycle::admission_fixture::{
         published_admission_with_owner, PublishedAdmissionOptions,

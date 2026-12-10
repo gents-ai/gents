@@ -2,14 +2,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
+use nuclei::sync::{mpsc, oneshot};
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostCallError {
     #[error("the plugin invocation stopped")]
     Stopped,
     #[error("plugin worker failed: {0}")]
-    Worker(#[from] tokio::task::JoinError),
+    Worker(String),
     #[error(fmt = gents_protocol::error_chain::held)]
     Execution(#[from] anyhow::Error),
 }

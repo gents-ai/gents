@@ -260,7 +260,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> anyhow::Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(work).await?
+    nuclei::task::spawn_blocking(work).await
 }
 
 /// Runs `task` now on `node_did`, signed by `access`'s client signer.
@@ -871,7 +871,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn setting_the_default_and_turning_a_task_off_notice_what_changed() {
         const OWNER: &str = gents_session::test_support::lineage_fixtures::FIXTURE_DID;
         let did = |name| gents_host::test_support::fixture_agent_named(name).agent_did;

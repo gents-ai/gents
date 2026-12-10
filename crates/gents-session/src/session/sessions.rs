@@ -1209,7 +1209,7 @@ mod relationship_publication_tests {
     use gents_store::config_client::{ConfigAccess, NodePermission};
     use gents_store::identity::NodeIdentity;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn authorized_noncreator_can_use_completed_but_cannot_publish_pending_session() {
         let db = gents_store::test_support::TestStore::start(
             "authorized-noncreator-session",
@@ -1355,7 +1355,7 @@ mod invoke_session_isolation_tests {
             .is_some_and(|rows| rows.len() == 1))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn invoke_only_agent_creates_own_session_without_access_to_other_sessions(
     ) -> anyhow::Result<()> {
         let mut observed: Vec<(CheckKey, bool)> = Vec::new();

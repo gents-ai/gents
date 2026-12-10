@@ -5,19 +5,19 @@ use std::time::Duration;
 use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
 use gents_desktop_bridge::host::local;
 use gents_store::client_journal::paths::DesktopPaths;
-use tokio::process::Command;
+use nuclei::process::Command;
 
 use crate::support;
 use support::Attachment;
 
-#[tokio::test]
+#[nuclei::test]
 async fn standalone_installation_shares_one_store_between_stdio_clients_and_releases_it_on_shutdown(
 ) {
     check_shared_installation("client").await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn long_history_home_supports_shared_stdio_attachments_and_retains_identity() {
     check_shared_installation(&"long-editor-history-location-".repeat(5)).await;
 }
@@ -52,7 +52,7 @@ async fn check_shared_installation(home: &str) {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         Duration::from_secs(30),
         support::wait_for_listener(&paths, || {
             if let Some(status) = server.try_wait()? {
@@ -97,7 +97,7 @@ async fn check_shared_installation(home: &str) {
     {
         // SAFETY: this is the live child created above, with a registered SIGINT handler.
         assert_eq!(
-            unsafe { libc::kill(server.id().unwrap() as libc::pid_t, libc::SIGINT) },
+            unsafe { libc::kill(server.id() as libc::pid_t, libc::SIGINT) },
             0
         );
     }
@@ -106,7 +106,7 @@ async fn check_shared_installation(home: &str) {
     } else {
         Duration::from_secs(30)
     };
-    let status = tokio::time::timeout(shutdown_wait, server.wait())
+    let status = nuclei::time::timeout(shutdown_wait, server.wait())
         .await
         .unwrap()
         .unwrap();
@@ -131,14 +131,13 @@ async fn check_shared_installation(home: &str) {
     reopened.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
+    use gents_desktop_bridge::host::framing::FrameStream;
     use gents_desktop_bridge::host::{protocol, ClientHost};
+    use nuclei::sync::CancellationToken;
     use serde_json::{json, Value};
-    use tokio_util::codec::LengthDelimitedCodec;
-    use tokio_util::sync::CancellationToken;
 
     let dir = tempfile::tempdir().unwrap();
     let paths = DesktopPaths::from_root(dir.path().join("client"));
@@ -167,7 +166,7 @@ async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
         "previous-build".into(),
         previous_commands,
     ));
-    let old = tokio::spawn(async move {
+    let old = nuclei::spawn(async move {
         listener
             .serve(Arc::clone(&host), CancellationToken::new())
             .await
@@ -175,9 +174,10 @@ async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
         // As `native::serve`: the retirement is answered once the store is released.
         host.close_and_acknowledge_retirement().await.unwrap();
     });
-    let mut previous = LengthDelimitedCodec::builder()
-        .max_frame_length(protocol::MAX_FRAME_BYTES)
-        .new_framed(local::connect(&paths).await.unwrap());
+    let mut previous = FrameStream::new(
+        local::connect(&paths).await.unwrap(),
+        protocol::MAX_FRAME_BYTES,
+    );
     previous
         .send(Bytes::from(
             serde_json::to_vec(&json!({"kind":"hello", "version":protocol::PROTOCOL_VERSION}))
@@ -190,20 +190,20 @@ async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
     let mut updated = Attachment::start(&paths).await;
     let snapshot = updated.snapshot(1).await;
     assert_eq!(snapshot["client"]["clientDid"], client_did);
-    tokio::time::timeout(Duration::from_secs(30), old)
+    nuclei::time::timeout(Duration::from_secs(30), old)
         .await
-        .unwrap()
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    nuclei::time::timeout(Duration::from_secs(5), async {
         while previous.next().await.is_some() {}
     })
     .await
     .expect("the previous attachment did not close");
     updated.close().await;
 
-    let mut current = LengthDelimitedCodec::builder()
-        .max_frame_length(protocol::MAX_FRAME_BYTES)
-        .new_framed(local::connect(&paths).await.unwrap());
+    let mut current = FrameStream::new(
+        local::connect(&paths).await.unwrap(),
+        protocol::MAX_FRAME_BYTES,
+    );
     current
         .send(Bytes::from(
             serde_json::to_vec(&json!({"kind":"hello", "version":protocol::PROTOCOL_VERSION}))
@@ -239,7 +239,7 @@ async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
         ))
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(30), async {
+    nuclei::time::timeout(Duration::from_secs(30), async {
         while let Some(frame) = current.next().await {
             frame.unwrap();
         }
@@ -266,14 +266,13 @@ async fn updated_attachment_retires_the_previous_build_and_preserves_history() {
     reopened.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn different_build_with_compatible_inventory_is_reused_without_retirement() {
     use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
+    use gents_desktop_bridge::host::framing::FrameStream;
     use gents_desktop_bridge::host::{protocol, ClientHost};
+    use nuclei::sync::CancellationToken;
     use serde_json::{json, Value};
-    use tokio_util::codec::LengthDelimitedCodec;
-    use tokio_util::sync::CancellationToken;
 
     let dir = tempfile::tempdir().unwrap();
     let paths = DesktopPaths::from_root(dir.path().join("client"));
@@ -296,14 +295,15 @@ async fn different_build_with_compatible_inventory_is_reused_without_retirement(
     ));
     let server_stop = stop.clone();
     let server_core = Arc::clone(&core);
-    let server = tokio::spawn(async move {
+    let server = nuclei::spawn(async move {
         listener.serve(host, server_stop).await.unwrap();
         server_core.shutdown().await.unwrap();
     });
 
-    let mut old_host_observer = LengthDelimitedCodec::builder()
-        .max_frame_length(protocol::MAX_FRAME_BYTES)
-        .new_framed(local::connect(&paths).await.unwrap());
+    let mut old_host_observer = FrameStream::new(
+        local::connect(&paths).await.unwrap(),
+        protocol::MAX_FRAME_BYTES,
+    );
     old_host_observer
         .send(Bytes::from(
             serde_json::to_vec(&json!({"kind":"hello", "version":protocol::PROTOCOL_VERSION}))
@@ -325,9 +325,10 @@ async fn different_build_with_compatible_inventory_is_reused_without_retirement(
         "a compatible different build was retired"
     );
     let hello: Value = {
-        let mut current = LengthDelimitedCodec::builder()
-            .max_frame_length(protocol::MAX_FRAME_BYTES)
-            .new_framed(local::connect(&paths).await.unwrap());
+        let mut current = FrameStream::new(
+            local::connect(&paths).await.unwrap(),
+            protocol::MAX_FRAME_BYTES,
+        );
         current
             .send(Bytes::from(
                 serde_json::to_vec(&json!({"kind":"hello", "version":protocol::PROTOCOL_VERSION}))
@@ -343,9 +344,8 @@ async fn different_build_with_compatible_inventory_is_reused_without_retirement(
     attachment.wait_for_output_eof().await;
     let status = attachment.wait_for_exit().await;
     assert!(status.success(), "stdio attachment exited with {status}");
-    tokio::time::timeout(Duration::from_secs(10), server)
+    nuclei::time::timeout(Duration::from_secs(10), server)
         .await
-        .expect("compatible host did not stop after cancellation")
-        .unwrap();
+        .expect("compatible host did not stop after cancellation");
     assert!(old_host_observer.next().await.is_none());
 }

@@ -5,11 +5,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_rustls::TlsConnector;
+use nuclei::net::TcpStream;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use rustls_platform_verifier::BuilderVerifierExt;
-use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
 
 use super::body::{Body, ChunkState, Framing, Release};
 use super::conn::{read_head, Conn, Head, MAX_HEADERS};
@@ -283,7 +283,7 @@ impl Client {
                 .map_err(TransportError::Tls)?;
             Ok(Conn::new(Box::new(tls)))
         };
-        tokio::time::timeout(inner.connect_timeout, open)
+        nuclei::time::timeout(inner.connect_timeout, open)
             .await
             .map_err(|_| TransportError::ConnectTimeout)?
     }

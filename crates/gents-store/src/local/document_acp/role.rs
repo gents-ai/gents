@@ -269,7 +269,7 @@ pub(crate) fn clear_pending_handover(data: &Path, settled_term: u64) -> Result<(
 #[cfg(feature = "vera")]
 mod start;
 #[cfg(feature = "vera")]
-pub(crate) use start::{settle_refused, settle_started};
+pub(crate) use start::{settle_learned_holder, settle_refused, settle_started};
 
 #[cfg(all(test, feature = "vera"))]
 mod tests;

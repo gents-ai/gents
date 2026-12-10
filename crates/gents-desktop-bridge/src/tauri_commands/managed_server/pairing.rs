@@ -69,7 +69,7 @@ pub(super) async fn enroll_managed_runtime(
     core.refresh_local_runtime(&node_home, &target.node_name)
         .await
         .map_err(|error| PairingFailure::Transient(error.to_string()))?;
-    let cancel = Arc::new(tokio_util::sync::CancellationToken::new());
+    let cancel = Arc::new(nuclei::sync::CancellationToken::new());
     let task_cancel = Arc::clone(&cancel);
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
     let mut managed = state.managed_server.lock().await;
@@ -103,7 +103,7 @@ pub(super) async fn enroll_managed_runtime(
 
 pub(super) fn clear_finished_enrollment(
     managed: &mut crate::state::ManagedServerState,
-    cancel: &Arc<tokio_util::sync::CancellationToken>,
+    cancel: &Arc<nuclei::sync::CancellationToken>,
 ) {
     if managed
         .pairing_cancel

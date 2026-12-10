@@ -1,6 +1,6 @@
 use gents_session::tool_call::query::result::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_plugin_child_terminal_presentation_matches_execution_owner() {
     use gents_protocol::output::{PayloadPresentation, PresentationPart};
     let cases = gents_lean_vocab::families::plugin_effects_terminal_presentation::cases();

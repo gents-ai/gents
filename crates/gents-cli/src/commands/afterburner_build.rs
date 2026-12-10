@@ -377,7 +377,7 @@ mod tests {
     /// A pack generated from a dynamic run builds, passes its recorded step-0
     /// fixture and checks clean, offline: the stages `gents automation job promote` runs
     /// before it installs.
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_generated_promotion_pack_builds_tests_and_checks() {
         use gents_protocol::job::{
             JobCeiling, JobOrigin, JobPinSummary, JobScope, JobState, JobView,
@@ -433,11 +433,10 @@ mod tests {
         let dir = home.path().join("packs/promoted/rome");
         // The step-0 fixture runs the script under wasmtime, which blocks.
         let generated = dir.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             gents_toolcalls::background::job::promote::generate_pack(&generated, "rome", &run)
         })
         .await
-        .unwrap()
         .unwrap();
         {
             let _guard = compile_lock()
@@ -463,7 +462,7 @@ mod tests {
 
     /// `gents config pack new --template workflow --language js` scaffolds a pack whose
     /// step function builds through the harness and answers its own fixture.
-    #[tokio::test]
+    #[nuclei::test]
     async fn js_workflow_scaffold_builds_and_passes_its_fixture() {
         let dir = tempfile::tempdir().unwrap();
         let pack = dir.path().join("demo_flow");

@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn tools_set_persists_canonical_nested_policy() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home = tempdir.path().join("home");
@@ -86,7 +86,7 @@ async fn tools_set_persists_canonical_nested_policy() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn tools_set_persists_host_root_and_export_round_trips_it() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -175,7 +175,7 @@ fn explained_tool_names(explanation: &Value, agent_did: &str) -> Result<Vec<Stri
         })
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn tools_explain_reports_the_ceiling_the_running_node_enforces() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -369,7 +369,7 @@ fn assert_keys_in_order(report: &str, keys: &[&str]) {
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn tools_explain_refuses_a_live_root_the_server_cannot_resolve() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let home = tempdir.path().join("home");
@@ -412,7 +412,7 @@ async fn tools_explain_refuses_a_live_root_the_server_cannot_resolve() -> Result
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn tools_explain_refuses_a_home_whose_runtime_serves_another_node() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let cwd = tempdir.path().join("cwd");

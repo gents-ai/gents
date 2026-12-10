@@ -178,7 +178,7 @@ fn install_case(manifest: Value, expect: Value) -> Value {
 
 const HANDBOOK_ASSETS: [&str; 3] = ["README.md", "pack_config.json", "skills/radio/SKILL.md"];
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_valid_suite_with_vectors_and_a_staged_pack_passes() {
     let suites = Suites::new();
     suites.suite(
@@ -214,7 +214,7 @@ async fn a_valid_suite_with_vectors_and_a_staged_pack_passes() {
     assert!(report.repair_targets.is_empty(), "{}", report.render());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_directory_without_suites_and_an_unknown_suite_are_refused() {
     let suites = Suites::new();
     let empty = verify_suites(suites.dir(), VerifySuitesOptions::default()).await;
@@ -234,7 +234,7 @@ async fn a_directory_without_suites_and_an_unknown_suite_are_refused() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_registry_matrix_core_packs_and_subject_layering_are_held() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -271,7 +271,7 @@ async fn the_registry_matrix_core_packs_and_subject_layering_are_held() {
     assert!(mentions(&report, Area::Subject, "changes the Engineer"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cases_breaking_the_authoring_rules_fail_with_the_rule_they_break() {
     let suites = Suites::new();
     suites.suite(
@@ -319,7 +319,7 @@ async fn cases_breaking_the_authoring_rules_fail_with_the_rule_they_break() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn continuation_and_enabled_invariants_are_held() {
     let suites = Suites::new();
     suites.suite(
@@ -368,7 +368,7 @@ async fn continuation_and_enabled_invariants_are_held() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn broken_vectors_fail() {
     let suites = Suites::new();
     suites.suite("desk", &[("dock_code", dock_case())]);
@@ -429,7 +429,7 @@ async fn broken_vectors_fail() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_vector_states_a_bound_policy_and_each_rows_signers() {
     let suites = Suites::new();
     suites.suite(
@@ -516,7 +516,7 @@ async fn a_vector_states_a_bound_policy_and_each_rows_signers() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_stale_staged_manifest_fails_unless_the_case_grades_its_repair() {
     let suites = Suites::new();
     let unmoved = json!([{"path": "packs/handbook/README.md", "exists": true}]);
@@ -585,7 +585,7 @@ async fn a_stale_staged_manifest_fails_unless_the_case_grades_its_repair() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_staged_configuration_the_loader_refuses_and_a_malformed_pointer_fail() {
     let suites = Suites::new();
     let mut case = install_case(

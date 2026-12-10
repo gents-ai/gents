@@ -14,9 +14,9 @@ use gents_protocol::enrollment::{
     decode_offer, derive_enrollment_id, enrollment_schema_fingerprint, EnrollmentOfferRecord,
     EnrollmentRequestRecord, EnrollmentSealingKeys, ENROLLMENT_PROTOCOL_VERSION,
 };
+use nuclei::time::timeout;
 use serde::Deserialize;
 use serde_json::{json, Map};
-use tokio::time::timeout;
 use uuid::Uuid;
 
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError};

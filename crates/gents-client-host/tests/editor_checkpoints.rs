@@ -2,17 +2,16 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
+use gents_desktop_bridge::host::framing::FrameStream;
+use nuclei::process::{Child, ChildStdin, ChildStdout, Command};
 use serde_json::{json, Value};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio_util::codec::{FramedRead, FramedWrite, LengthDelimitedCodec};
 
 use crate::support::homes;
 
 struct Peer {
     child: Child,
-    input: FramedWrite<ChildStdin, LengthDelimitedCodec>,
-    output: FramedRead<ChildStdout, LengthDelimitedCodec>,
+    input: FrameStream<ChildStdin>,
+    output: FrameStream<ChildStdout>,
 }
 
 impl Peer {
@@ -27,8 +26,8 @@ impl Peer {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let input = FramedWrite::new(child.stdin.take().unwrap(), LengthDelimitedCodec::new());
-        let output = FramedRead::new(child.stdout.take().unwrap(), LengthDelimitedCodec::new());
+        let input = FrameStream::with_default_max(child.stdin.take().unwrap());
+        let output = FrameStream::with_default_max(child.stdout.take().unwrap());
         Self {
             child,
             input,
@@ -37,7 +36,7 @@ impl Peer {
     }
 
     async fn receive(&mut self) -> Value {
-        let bytes = tokio::time::timeout(Duration::from_secs(10), self.output.next())
+        let bytes = nuclei::time::timeout(Duration::from_secs(10), self.output.next())
             .await
             .unwrap()
             .unwrap()
@@ -60,7 +59,7 @@ impl Peer {
             "closed"
         );
         assert!(
-            tokio::time::timeout(Duration::from_secs(10), self.child.wait())
+            nuclei::time::timeout(Duration::from_secs(10), self.child.wait())
                 .await
                 .unwrap()
                 .unwrap()
@@ -76,7 +75,7 @@ fn pending(save: bool) -> Value {
         "save":{"state":if save {"saving"} else {"pending"},"exact":false}}],"closed":false}}])
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn checkpoint_process_holds_os_guard_and_retains_pending_markers_after_actual_kill() {
     for save in [false, true] {
         let root = tempfile::tempdir().unwrap();
@@ -122,7 +121,7 @@ async fn checkpoint_process_holds_os_guard_and_retains_pending_markers_after_act
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn checkpoint_process_rejects_bootstrap_fields_and_never_initializes_client_state() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("checkpoints");
@@ -152,7 +151,7 @@ async fn checkpoint_process_rejects_bootstrap_fields_and_never_initializes_clien
     assert!(!unopened.exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn checkpoint_process_requires_read_and_monotonic_exact_version_before_writing() {
     for request in [
         json!({"version":1,"id":1,"command":"write","ledger":[]}),

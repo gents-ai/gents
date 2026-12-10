@@ -323,7 +323,7 @@ fn node_publications_match_the_lean_model() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn recovery_matches_the_lean_model() {
     use gents_lean_vocab::families::client_data_publication_recovery as recovery_family;
     let scope = |value: u64| format!("scope-{value}");
@@ -342,7 +342,7 @@ async fn recovery_matches_the_lean_model() {
         let name = &case.input.name;
         let stores = ObservedStores::new();
         let mut wake = stores.subscribe_resync_requests();
-        let now = tokio::time::Instant::now();
+        let now = nuclei::time::Instant::now();
         let mut retry_not_before = None;
         let initial = recovery_family::Recovery {
             pending_scopes: scopes(stores.take_resync_requests()),
@@ -489,7 +489,8 @@ fn patch_fence_matches_the_lean_model() {
             };
             match step.step.as_str() {
                 "scope_event" => {
-                    store.observe_scope_event(&scopes(&step.named));
+                    let named: Vec<_> = step.named.iter().map(|scope| session(*scope)).collect();
+                    store.observe_scope_event(&named);
                 }
                 "unscoped_event" => {
                     store.observe_request_event();

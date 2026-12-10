@@ -26,14 +26,14 @@ pub struct Inventory {
 
 impl Inventory {
     pub async fn prepare(root: &Path) -> Result<Self> {
-        let root = tokio::fs::canonicalize(root).await?;
+        let root = nuclei::fs::canonicalize(root).await?;
         let mut files = Vec::new();
         for index in 0..=COUNT + 2 {
             let path = root.join(file(index));
             if let Some(parent) = path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
+                nuclei::fs::create_dir_all(parent).await?;
             }
-            tokio::fs::write(path, before(index)).await?;
+            nuclei::fs::write(path, before(index)).await?;
             files.push(json!({
                 "file":file(index),"before":before(index),"after":after(index),"later":later(index),
                 "beforeMarker":format!("Original recorded file {index}"),
@@ -64,7 +64,7 @@ impl Inventory {
             "First call bash with these arguments: {command}. Then call edit with these arguments: {}. Do not change other files. After both calls finish, reply briefly.",
             edit_arguments(COUNT + 2),
         );
-        tokio::fs::write(
+        nuclei::fs::write(
             root.join("editor-inventory-fixture.json"),
             serde_json::to_vec(&json!({
                 "count":COUNT,"alreadySeeded":true,"files":files,
@@ -116,7 +116,7 @@ impl Inventory {
         author: &str,
     ) -> Result<Value> {
         let ui: Value = serde_json::from_slice(
-            &tokio::fs::read(self.root.join("editor-inventory-ui.json")).await?,
+            &nuclei::fs::read(self.root.join("editor-inventory-ui.json")).await?,
         )?;
         for field in [
             "pagedAllFiles",
@@ -200,13 +200,13 @@ impl Inventory {
         let mut retained = Vec::new();
         for change in captures.iter().flat_map(|capture| &capture.changes) {
             retained.push((
-                tokio::fs::canonicalize(Path::new(&change.root).join(&change.path)).await?,
+                nuclei::fs::canonicalize(Path::new(&change.root).join(&change.path)).await?,
                 image_bytes(&change.before)?,
                 image_bytes(&change.after)?,
             ));
         }
         for index in 0..=COUNT + 2 {
-            let expected_path = tokio::fs::canonicalize(self.root.join(file(index))).await?;
+            let expected_path = nuclei::fs::canonicalize(self.root.join(file(index))).await?;
             let expected_before = before(index);
             let expected_after = after(index);
             let before_seen = retained.iter().any(|(path, before, _)| {
@@ -225,7 +225,7 @@ impl Inventory {
                 after(index)
             };
             ensure!(
-                tokio::fs::read(self.root.join(file(index))).await? == expected.as_bytes(),
+                nuclei::fs::read(self.root.join(file(index))).await? == expected.as_bytes(),
                 "review changed the current bytes of file {index}"
             );
         }

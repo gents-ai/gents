@@ -17,12 +17,12 @@ pub enum DocumentDecideError {
     #[error("{0}")]
     Authorize(#[source] ConfigClientError),
     #[error("requesting DefraDB ACP decision: {0}")]
-    Request(#[source] reqwest::Error),
+    Request(#[source] net::Error),
     #[error("reading DefraDB ACP decision response: {0}")]
-    ReadBody(#[source] reqwest::Error),
+    ReadBody(#[source] net::Error),
     #[error("DefraDB decision endpoint returned {status}: {body}")]
     Refused {
-        status: reqwest::StatusCode,
+        status: net::http::StatusCode,
         body: String,
     },
     #[error("decoding DefraDB ACP decision: {0}")]
@@ -38,7 +38,7 @@ struct DecisionResponse {
 /// holds `question.permission` on the document. `authorization` is applied
 /// to the request when present; callers own the client and its timeout.
 pub async fn decide_document_access(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     api_base: &str,
     authorization: Option<&GraphqlEndpoint>,
     question: &DocumentAccessQuestion<'_>,
@@ -61,7 +61,7 @@ pub async fn decide_document_access(
 }
 
 async fn decide_document_access_inner(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     api_base: &str,
     authorization: Option<&GraphqlEndpoint>,
     question: &DocumentAccessQuestion<'_>,

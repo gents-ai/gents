@@ -10,7 +10,7 @@ use gents_protocol::enrollment::{
     EnrollmentDecisionKind as WireDecisionKind, EnrollmentDecisionRecord, EnrollmentRequestRecord,
     DEFAULT_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS, ENROLLMENT_PROTOCOL_VERSION,
 };
-use tokio::time::timeout;
+use nuclei::time::timeout;
 
 use super::graphql::{decision_mutation, revision_mutation};
 use super::GraphqlEnrollmentStore;

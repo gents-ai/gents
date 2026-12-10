@@ -24,11 +24,11 @@ use gents_loop::provider::http::{
     self as http_client, HeaderMap, HeaderValue, Request, Transport, Uri,
 };
 use gents_loop::provider_call::ProviderCall;
+use net::http::header::HeaderName;
+use net::http::StatusCode;
+use nuclei::sync::OnceCell;
 use rand::Rng;
-use reqwest::header::HeaderName;
-use reqwest::StatusCode;
 use serde_json::Value;
-use tokio::sync::OnceCell;
 
 use crate::clients::provider_http::{observe, rejected_response_error};
 use crate::rendered_request::RenderedRequestCapturingHttpClient;
@@ -48,16 +48,16 @@ pub(crate) enum ClaudeTransportError {
     BodyNotUtf8,
     #[error("the HTTP client could not be built")]
     ClientBuild(#[source] TransportError),
-    #[error("the HTTP client setup task failed")]
-    ClientTask(#[source] tokio::task::JoinError),
+    #[error("the HTTP client setup task failed: {0}")]
+    ClientTask(String),
     #[error("the proxy setting is not usable: {0}")]
     Proxy(#[from] ProxyError),
     #[error("a target routed through the proxy has no proxied client")]
     ProxyPoolMissing,
     #[error("the request body could not be compressed: {0}")]
     Compress(#[from] CompressError),
-    #[error("the compression task failed")]
-    CompressTask(#[source] tokio::task::JoinError),
+    #[error("the compression task failed: {0}")]
+    CompressTask(String),
     #[error("the Claude request failed: {0}")]
     Transport(#[from] TransportError),
     #[error("the response header {0} is not valid")]
@@ -194,9 +194,10 @@ fn route_for(env: &ProxyEnv, target: &Target) -> Result<Route, ProxyError> {
 async fn shared() -> Result<&'static Shared, ClaudeTransportError> {
     SHARED
         .get_or_try_init(|| async {
-            tokio::task::spawn_blocking(build_shared)
+            nuclei::task::spawn_blocking(build_shared)
+                .join()
                 .await
-                .map_err(ClaudeTransportError::ClientTask)?
+                .map_err(|error| ClaudeTransportError::ClientTask(error.to_string()))?
         })
         .await
 }
@@ -339,15 +340,16 @@ impl ClaudeHttpClient {
         );
         let wire = if gzipped {
             let plain = body.clone();
-            let packed = tokio::task::spawn_blocking(move || {
+            let packed = nuclei::task::spawn_blocking(move || {
                 let mut rng = rand::rng();
                 let len = request::padding_len(rng.random());
                 let mut padded = plain.to_vec();
                 request::pad_body(&mut padded, len, || rng.random_bool(0.5));
                 gzip(&padded)
             })
+            .join()
             .await
-            .map_err(ClaudeTransportError::CompressTask)??;
+            .map_err(|error| ClaudeTransportError::CompressTask(error.to_string()))??;
             Bytes::from(packed)
         } else {
             body.clone()
@@ -537,7 +539,7 @@ impl Transport for ClaudeHttpClient {
             } = exchange.await?;
             let mut builder = HttpResponse::builder()
                 .status(status)
-                .version(reqwest::Version::HTTP_11);
+                .version(net::http::Version::HTTP_11);
             if let Some(map) = builder.headers_mut() {
                 *map = headers;
             }

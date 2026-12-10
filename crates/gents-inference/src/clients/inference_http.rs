@@ -14,7 +14,7 @@ use gents_loop::provider::http::{
     self as http_client, HeaderMap, HeaderValue, Request, StreamingResponse, Transport,
 };
 use gents_loop::provider_call::ProviderCall;
-use reqwest::header::HeaderName;
+use net::http::header::HeaderName;
 
 const SESSION_ID_HEADER: &str = "x-session-id";
 

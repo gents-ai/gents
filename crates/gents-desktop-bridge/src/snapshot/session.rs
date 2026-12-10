@@ -487,7 +487,7 @@ pub async fn load_session_live_reads(
             }
         }
     };
-    let (pending_queue, loaded_context) = tokio::join!(pending_read, context_read);
+    let (pending_queue, loaded_context) = nuclei::join!(pending_read, context_read);
     let pending_queue = pending_queue?;
     let loaded_context = loaded_context?;
     Ok(SessionLiveReads {
@@ -555,7 +555,7 @@ pub async fn build_session_snapshot_from_live_reads(
                 _ => Ok(None),
             }
         };
-        let (provenance, outcomes, history) = tokio::join!(
+        let (provenance, outcomes, history) = nuclei::join!(
             goal_provenance::observe_snapshot(
                 access,
                 request_projection.unwrap_or(&store.requests),
@@ -644,7 +644,7 @@ async fn load_context_history_on(
         .map(|row| i64::from(row.message.sequence))
         .collect::<RapidHashSet<_>>();
     let request_doc_ids = page_request_doc_ids(messages);
-    let (compactions_and_reductions, context_history) = tokio::join!(
+    let (compactions_and_reductions, context_history) = nuclei::join!(
         request_context::load_session_compactions_and_reductions(
             access,
             node_did,
@@ -812,7 +812,7 @@ pub(super) async fn attach_page_context_markers_on(
         max_seq = max_seq.max(seq);
     }
     let request_doc_ids = page_request_doc_ids(messages);
-    let (compactions_and_reductions, context_history) = tokio::join!(
+    let (compactions_and_reductions, context_history) = nuclei::join!(
         request_context::load_page_compactions_and_reductions(
             access,
             node_did,

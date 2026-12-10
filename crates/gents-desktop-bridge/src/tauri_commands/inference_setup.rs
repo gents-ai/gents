@@ -85,7 +85,10 @@ pub(crate) async fn desktop_inference_models_discover(
     state: State<'_, DesktopAppState>,
 ) -> Result<InferenceDiscoveryResult, BridgeError> {
     let core = current_core(&state);
-    discover_inference_models_for_core(request, core.as_deref()).await
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        discover_inference_models_for_core(request, core.as_deref()).await
+    })
+    .await
 }
 
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
@@ -105,7 +108,9 @@ pub(crate) struct InferenceProbeResult {
 pub(crate) async fn desktop_probe_inference_endpoint(
     request: InferenceProbeRequest,
 ) -> Result<InferenceProbeResult, BridgeError> {
-    Ok(probe_inference_models(&request.endpoint).await)
+    crate::runtime_setup::on_edge(async move { probe_inference_models(&request.endpoint).await })
+        .await
+        .map_err(|error| BridgeError::untyped(error.to_string()))
 }
 
 async fn probe_inference_models(base: &str) -> InferenceProbeResult {
@@ -117,7 +122,7 @@ async fn probe_inference_models(base: &str) -> InferenceProbeResult {
         };
     }
     let models = async {
-        let response = reqwest::Client::new()
+        let response = net::http::Client::new(crate::runtime_setup::desktop_edge().clone())
             .get(format!("{base}/models"))
             .timeout(PROBE_TIMEOUT)
             .send()
@@ -290,12 +295,11 @@ pub(crate) async fn desktop_provider_accounts_list(
 ) -> Result<Vec<ProviderAccountView>, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-    let node_did = request.node_did.trim();
-    observe_provider_accounts(
-        &state.pending_oauth_credentials,
-        core.operator_access(node_did),
-        node_did,
-    )
+    let pending = std::sync::Arc::clone(&state.pending_oauth_credentials);
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let node_did = request.node_did.trim();
+        observe_provider_accounts(&pending, core.operator_access(node_did), node_did).await
+    })
     .await
 }
 
@@ -310,18 +314,25 @@ where
 {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-    let access = core
-        .operator_access(request.node_did.trim())
-        .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    gents_inference::auth::credential::set_account_enabled(
-        &access,
-        request.node_did.trim(),
-        &request.credential_id,
-        false,
-    )
-    .await
-    .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    notify_config_changed(&app, &core, request.node_did.trim()).await;
+    let run_core = std::sync::Arc::clone(&core);
+    let node_did = request.node_did.trim().to_owned();
+    let credential_id = request.credential_id;
+    let run_node_did = node_did.clone();
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let access = run_core
+            .operator_access(&run_node_did)
+            .map_err(|error| BridgeError::untyped(error.to_string()))?;
+        gents_inference::auth::credential::set_account_enabled(
+            &access,
+            &run_node_did,
+            &credential_id,
+            false,
+        )
+        .await
+        .map_err(|error| BridgeError::untyped(error.to_string()))
+    })
+    .await?;
+    notify_config_changed(&app, &core, &node_did).await;
     Ok(())
 }
 
@@ -336,19 +347,26 @@ where
 {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-    let node_did = request.node_did.trim();
-    let access = core
-        .operator_access(node_did)
-        .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    gents_inference::auth::credential::set_account_label(
-        &access,
-        node_did,
-        &request.credential_id,
-        &request.label,
-    )
-    .await
-    .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    notify_config_changed(&app, &core, node_did).await;
+    let run_core = std::sync::Arc::clone(&core);
+    let node_did = request.node_did.trim().to_owned();
+    let credential_id = request.credential_id;
+    let label = request.label;
+    let run_node_did = node_did.clone();
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let access = run_core
+            .operator_access(&run_node_did)
+            .map_err(|error| BridgeError::untyped(error.to_string()))?;
+        gents_inference::auth::credential::set_account_label(
+            &access,
+            &run_node_did,
+            &credential_id,
+            &label,
+        )
+        .await
+        .map_err(|error| BridgeError::untyped(error.to_string()))
+    })
+    .await?;
+    notify_config_changed(&app, &core, &node_did).await;
     Ok(())
 }
 
@@ -363,14 +381,20 @@ where
 {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-    let node_did = request.node_did.trim();
-    let access = core
-        .operator_access(node_did)
-        .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    gents_server::accounts::remove_account(&access, node_did, &request.credential_id, None, true)
-        .await
-        .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    notify_config_changed(&app, &core, node_did).await;
+    let run_core = std::sync::Arc::clone(&core);
+    let node_did = request.node_did.trim().to_owned();
+    let credential_id = request.credential_id;
+    let run_node_did = node_did.clone();
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        let access = run_core
+            .operator_access(&run_node_did)
+            .map_err(|error| BridgeError::untyped(error.to_string()))?;
+        gents_server::accounts::remove_account(&access, &run_node_did, &credential_id, None, true)
+            .await
+            .map_err(|error| BridgeError::untyped(error.to_string()))
+    })
+    .await?;
+    notify_config_changed(&app, &core, &node_did).await;
     Ok(())
 }
 
@@ -381,7 +405,10 @@ pub(crate) async fn desktop_provider_usage_read(
 ) -> Result<Vec<AccountUsageView>, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
-    crate::accounts::usage::read(&core, request).await
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::accounts::usage::read(&core, request).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -399,16 +426,22 @@ where
             "desktop client is not running",
         )
     })?;
-    let node_did = request.node_did.trim();
-    let provider = request.provider.trim();
-    let credential = retry_pending_credential(
-        &state.pending_oauth_credentials,
-        core.operator_access(node_did),
-        node_did,
-        provider,
-    )
+    let run_core = std::sync::Arc::clone(&core);
+    let pending = std::sync::Arc::clone(&state.pending_oauth_credentials);
+    let node_did = request.node_did.trim().to_owned();
+    let provider = request.provider.trim().to_owned();
+    let run_node_did = node_did.clone();
+    let credential = crate::runtime_setup::run_bridge_on_edge(async move {
+        retry_pending_credential(
+            &pending,
+            run_core.operator_access(&run_node_did),
+            &run_node_did,
+            &provider,
+        )
+        .await
+    })
     .await?;
-    notify_config_changed(&app, &core, node_did).await;
+    notify_config_changed(&app, &core, &node_did).await;
     Ok(ProviderAccountView::from(&credential))
 }
 

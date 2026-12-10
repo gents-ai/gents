@@ -155,8 +155,8 @@ fn codex_catalog_retains_model_when_context_metadata_is_malformed() {
 
 use std::sync::{Arc, Mutex};
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+use nuclei::net::{TcpListener, TcpStream};
 
 fn model_names(models: &[AdvertisedModel]) -> Vec<&str> {
     models
@@ -165,13 +165,13 @@ fn model_names(models: &[AdvertisedModel]) -> Vec<&str> {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_reads_openai_models_and_sends_api_key() {
     let (endpoint, requests) =
         spawn_model_discovery_server(r#"{"data":[{"id":"gpt-4.1-mini"},{"id":" o3 "}]}"#).await;
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::OpenAiCompatible,
         &format!("{endpoint}/v1/"),
         Some("sk-test"),
@@ -196,13 +196,13 @@ async fn discover_models_reads_openai_models_and_sends_api_key() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_decodes_chatgpt_codex_models_shape() {
     let (endpoint, _requests) =
         spawn_model_discovery_server(r#"{"models":[{"slug":" codex-mini-latest "}]}"#).await;
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::OpenAiCompatible,
         &endpoint,
         None,
@@ -215,7 +215,7 @@ async fn discover_models_decodes_chatgpt_codex_models_shape() {
     assert_eq!(model_names(&models), vec!["codex-mini-latest"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_accepts_llama_models_response_with_non_slug_models() {
     let (endpoint, _requests) = spawn_model_discovery_server(
         r#"{"object":"list","data":[{"id":"google/gemma-4-12B-it-qat-q4_0-gguf","object":"model"}],"models":[{"name":"google/gemma-4-12B-it-qat-q4_0-gguf","model":"google/gemma-4-12B-it-qat-q4_0-gguf","modified_at":1710000000}]}"#,
@@ -223,7 +223,7 @@ async fn discover_models_accepts_llama_models_response_with_non_slug_models() {
     .await;
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::OpenAiCompatible,
         &endpoint,
         None,
@@ -239,7 +239,7 @@ async fn discover_models_accepts_llama_models_response_with_non_slug_models() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_accepts_common_models_id_name_model_fields() {
     let (endpoint, _requests) = spawn_model_discovery_server(
         r#"{"models":[{"id":"from-id"},{"name":"from-name"},{"model":"from-model"}]}"#,
@@ -247,7 +247,7 @@ async fn discover_models_accepts_common_models_id_name_model_fields() {
     .await;
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::OpenAiCompatible,
         &endpoint,
         None,
@@ -263,7 +263,7 @@ async fn discover_models_accepts_common_models_id_name_model_fields() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_reads_grok_models_v2_shape() {
     let (endpoint, requests) = spawn_model_discovery_server(
         r#"{"data":[{"id":"row-1","model":"grok-4.5","name":"Grok 4.5","contextWindow":256000,"apiBackend":"responses"},{"id":"row-2","modelId":"grok-build-0.1","name":"Grok Build"}]}"#,
@@ -272,7 +272,7 @@ async fn discover_models_reads_grok_models_v2_shape() {
     let credential = grok_credential();
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::XaiGrokOAuth,
         &endpoint,
         None,
@@ -291,7 +291,7 @@ async fn discover_models_reads_grok_models_v2_shape() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_grok_426_is_a_client_version_gate() {
     let (endpoint, _requests) = spawn_model_discovery_server_with_status(
         "426 Upgrade Required",
@@ -301,7 +301,7 @@ async fn discover_models_grok_426_is_a_client_version_gate() {
     let credential = grok_credential();
 
     let error = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::XaiGrokOAuth,
         &endpoint,
         None,
@@ -325,7 +325,7 @@ async fn discover_models_grok_426_is_a_client_version_gate() {
     assert!(!http.is_auth(), "{http}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_sends_chatgpt_codex_version_header_and_query_param() {
     let (endpoint, requests) =
         spawn_model_discovery_server(
@@ -352,7 +352,7 @@ async fn discover_models_sends_chatgpt_codex_version_header_and_query_param() {
     };
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::ChatGptCodex,
         &endpoint,
         None,
@@ -405,7 +405,7 @@ async fn discover_models_sends_chatgpt_codex_version_header_and_query_param() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_sends_the_configured_client_version() {
     let configured = "9.8.7-configured";
     let (endpoint, requests) =
@@ -413,7 +413,7 @@ async fn discover_models_sends_the_configured_client_version() {
     let mut credential = grok_credential();
     credential.provider = crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER.to_string();
     discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::ChatGptCodex,
         &endpoint,
         None,
@@ -435,7 +435,7 @@ async fn discover_models_sends_the_configured_client_version() {
     let (endpoint, requests) =
         spawn_model_discovery_server(r#"{"data":[{"model":"grok-4.5"}]}"#).await;
     discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::XaiGrokOAuth,
         &endpoint,
         None,
@@ -495,7 +495,7 @@ fn grok_credential() -> crate::auth::credential::OAuthCredential {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_reads_claude_models_with_oauth_headers() {
     let (endpoint, requests) = spawn_model_discovery_server(
         r#"{"data":[{"id":"claude-fable-5-1","display_name":"Claude Fable 5.1","max_input_tokens":1000000,"max_tokens":128000,"capabilities":{"effort":{"supported":true,"low":{"supported":true},"high":{"supported":true},"xhigh":{"supported":true}}},"type":"model"},{"id":"claude-opus-5","type":"model"},{"id":"claude-sonnet-5","type":"model"}],"has_more":false}"#,
@@ -504,7 +504,7 @@ async fn discover_models_reads_claude_models_with_oauth_headers() {
     let credential = claude_credential();
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::ClaudeCliSubscription,
         &format!("{endpoint}/v1"),
         None,
@@ -550,12 +550,12 @@ async fn discover_models_reads_claude_models_with_oauth_headers() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_claude_platform_probe_asks_only_whether_the_endpoint_answers() {
     for status in ["200 OK", "401 Unauthorized", "404 Not Found"] {
         let (endpoint, requests) = spawn_model_discovery_server_with_status(status, "{}").await;
         let models = discover_models(
-            &Client::new(),
+            &Client::new(gents_store::test_support::test_edge()),
             BackendProviderKind::ClaudeGateway,
             &endpoint,
             Some("placeholder-secret"),
@@ -573,7 +573,7 @@ async fn a_claude_platform_probe_asks_only_whether_the_endpoint_answers() {
     let (endpoint, _) =
         spawn_model_discovery_server_with_status("503 Service Unavailable", "{}").await;
     let error = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::ClaudeFoundry,
         &endpoint,
         None,
@@ -587,7 +587,7 @@ async fn a_claude_platform_probe_asks_only_whether_the_endpoint_answers() {
         .expect("typed error");
     assert_eq!(http.status, 503);
     let unreachable = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::ClaudeMantle,
         "http://127.0.0.1:1",
         None,
@@ -598,7 +598,7 @@ async fn a_claude_platform_probe_asks_only_whether_the_endpoint_answers() {
     assert!(unreachable.is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_reads_anthropic_key_models_without_oauth_beta() {
     let (endpoint, requests) = spawn_model_discovery_server(
         r#"{"data":[{"id":"claude-fable-5-1","display_name":"Claude Fable 5.1","max_input_tokens":1000000,"max_tokens":128000,"capabilities":{"effort":{"supported":true,"low":{"supported":true},"high":{"supported":true},"xhigh":{"supported":true}}},"type":"model"},{"id":"claude-opus-5","type":"model"},{"id":"claude-sonnet-5","type":"model"}],"has_more":false}"#,
@@ -606,7 +606,7 @@ async fn discover_models_reads_anthropic_key_models_without_oauth_beta() {
     .await;
 
     let models = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::AnthropicApiKey,
         &format!("{endpoint}/v1"),
         Some("placeholder-key"),
@@ -652,7 +652,7 @@ async fn discover_models_reads_anthropic_key_models_without_oauth_beta() {
     assert!(!request.contains("anthropic-beta"), "{request}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_claude_401_is_an_auth_error() {
     let (endpoint, _requests) = spawn_model_discovery_server_with_status(
         "401 Unauthorized",
@@ -662,7 +662,7 @@ async fn discover_models_claude_401_is_an_auth_error() {
     let credential = claude_credential();
 
     let error = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::ClaudeCliSubscription,
         &format!("{endpoint}/v1"),
         None,
@@ -681,10 +681,10 @@ async fn discover_models_claude_401_is_an_auth_error() {
     assert!(http.is_auth(), "{http}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn discover_models_claude_without_credential_names_claude_login() {
     let error = discover_models(
-        &Client::new(),
+        &Client::new(gents_store::test_support::test_edge()),
         BackendProviderKind::ClaudeCliSubscription,
         "claude-cli://subscription",
         None,
@@ -730,7 +730,7 @@ async fn spawn_model_discovery_server_with_status(
     let requests = Arc::new(Mutex::new(Vec::new()));
     let captures = Arc::clone(&requests);
 
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let Ok((mut stream, _)) = listener.accept().await else {
             return;
         };
@@ -748,7 +748,8 @@ async fn spawn_model_discovery_server_with_status(
             body
         );
         let _ = stream.write_all(response.as_bytes()).await;
-    });
+    })
+    .detach();
 
     (format!("http://{addr}"), requests)
 }

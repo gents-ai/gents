@@ -107,7 +107,7 @@ where
         .subscribe_changes("AgentRequest")
         .await;
     let mut last_answer = String::new();
-    let mut deadline = tokio::time::Instant::now() + STALL_CEILING;
+    let mut deadline = nuclei::time::Instant::now() + STALL_CEILING;
     let data = loop {
         let data = actors.fixture.access.read_data(&query).await;
         if data["Goal"]
@@ -120,10 +120,10 @@ where
         let rendered = data.to_string();
         if rendered != last_answer {
             last_answer = rendered;
-            deadline = tokio::time::Instant::now() + STALL_CEILING;
+            deadline = nuclei::time::Instant::now() + STALL_CEILING;
         }
-        let waited = tokio::time::timeout_at(deadline, async {
-            tokio::select! {
+        let waited = nuclei::time::timeout_at(deadline, async {
+            nuclei::select! {
                 () = goal_changes.recv() => {}
                 () = request_changes.recv() => {}
             }
@@ -149,7 +149,7 @@ fn all_terminal(requests: &[AgentRequestRow]) -> bool {
 /// blocked reason every turn. Its first report pauses the Goal with no further
 /// continuation; the user's next message resumes it, and the reworded second
 /// report pauses it again at once.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_reworded_blocked_report_pauses_the_goal_and_the_users_message_resumes_it() {
     const MARKER: &str = "reconcile-dock-manifest-goal";
     let plan = StreamPlan::current_authored_user(
@@ -222,7 +222,7 @@ async fn a_reworded_blocked_report_pauses_the_goal_and_the_users_message_resumes
 
 /// A Goal whose budget is reached gets exactly one wrap-up turn and then
 /// pauses at its budget.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_goal_that_reaches_its_budget_gets_one_wrapup_turn_then_pauses() {
     const MARKER: &str = "tally-pallet-goal";
     let plan = StreamPlan::current_authored_user(
@@ -323,7 +323,7 @@ async fn goal_failure(actors: &RequestActors, session: &str) -> serde_json::Valu
 /// A model that never reports blocked and repeats the same tool call with the
 /// same result is paused by the harness after `NO_PROGRESS_LIMIT` turns
 /// without progress (Lean `GoalProgress.step`), whatever it says.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_goal_that_repeats_the_same_call_is_paused_for_no_progress() {
     const MARKER: &str = "count-bins-goal";
     let limit = usize::try_from(gents_automation::goal::progress::NO_PROGRESS_LIMIT).unwrap();
@@ -403,7 +403,7 @@ async fn set_policy(
 
 /// `confirm_once`: the first blocked report gets one confirmation turn and
 /// the Goal stays active; the report in that turn pauses it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn confirm_once_pauses_on_the_second_blocked_report() {
     const MARKER: &str = "label-crates-goal";
     let plan = StreamPlan::new(
@@ -460,7 +460,7 @@ async fn confirm_once_pauses_on_the_second_blocked_report() {
 
 /// `keep_trying`: blocked reports are kept for the user and the Goal goes
 /// on; repeating them makes no progress, so the harness still pauses it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn keep_trying_continues_past_blocked_reports_until_no_progress() {
     const MARKER: &str = "sort-mail-goal";
     let limit = usize::try_from(gents_automation::goal::progress::NO_PROGRESS_LIMIT).unwrap();
@@ -520,7 +520,7 @@ async fn keep_trying_continues_past_blocked_reports_until_no_progress() {
 /// Who may create and then change a Goal's stop policy, replayed in the order
 /// the Lean access rule (`goal_policies`) decides it: the working Agent can
 /// neither create its Goal's policy nor change one its user set.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn the_working_agent_cannot_loosen_its_goal_policy() {
     const MARKER: &str = "audit-ledger-goal";
     let plan = StreamPlan::current_authored_user(MARKER, vec![]);
@@ -568,7 +568,7 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) {
         .subscribe_changes("GoalObservation")
         .await;
     let mut last_answer = String::new();
-    let mut deadline = tokio::time::Instant::now() + STALL_CEILING;
+    let mut deadline = nuclei::time::Instant::now() + STALL_CEILING;
     loop {
         let state = gents_automation::goal::load_client_session_goal_observation_state(
             &actors.fixture.access,
@@ -591,9 +591,9 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) {
         let rendered = format!("{state:?}");
         if rendered != last_answer {
             last_answer = rendered;
-            deadline = tokio::time::Instant::now() + STALL_CEILING;
+            deadline = nuclei::time::Instant::now() + STALL_CEILING;
         }
-        if tokio::time::timeout_at(deadline, changes.recv())
+        if nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .is_err()
         {
@@ -604,7 +604,7 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_and_completes_without_deadlock(
 ) {
     use gents_documents::mailbox_write_decl::{

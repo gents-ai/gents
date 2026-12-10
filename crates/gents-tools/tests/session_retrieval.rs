@@ -25,7 +25,7 @@ async fn call_tool(tool: &dyn ToolDyn, args: Value) -> Value {
     serde_json::from_str(&text).expect("tool output is JSON")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_retrieval_search_exchange_oneline_sketch_scan_and_range_transcript() {
     let db = AgentHome::start("session-retrieval").await;
     let temp = tempfile::tempdir().expect("tempdir");

@@ -83,14 +83,17 @@ pub async fn desktop_request_attachments(
 ) -> Result<Vec<RequestAttachment>, BridgeError> {
     let core = current_core(&state)
         .ok_or_else(|| BridgeError::untyped("Desktop client is not running"))?;
-    crate::commands::request_attachments(
-        &core,
-        &node_did,
-        &session_id,
-        &request_id,
-        message_key.as_deref(),
-        index,
-    )
+    crate::runtime_setup::run_bridge_on_edge(async move {
+        crate::commands::request_attachments(
+            &core,
+            &node_did,
+            &session_id,
+            &request_id,
+            message_key.as_deref(),
+            index,
+        )
+        .await
+    })
     .await
 }
 

@@ -1,8 +1,8 @@
 use gents_store::config_client::ConfigAccess;
 use gents_store::test_support::snapshot_reader::SnapshotReader;
+use nuclei::time::Instant;
 use std::path::Path;
 use std::time::Duration;
-use tokio::time::Instant;
 
 use anyhow::{anyhow, bail, Result};
 use gents_protocol::row::{decode_node_readiness_snapshot, NodeReadinessRow};
@@ -20,13 +20,13 @@ use super::graphql::{escape_graphql_string, first_graphql_row, graphql_query};
 /// which fails on a dangling link and races the store's own files.
 struct RuntimeStateChanges {
     _watcher: notify::RecommendedWatcher,
-    changes: tokio::sync::mpsc::UnboundedReceiver<notify::Result<notify::Event>>,
+    changes: nuclei::sync::mpsc::UnboundedReceiver<notify::Result<notify::Event>>,
 }
 
 impl RuntimeStateChanges {
     fn watch<'a>(directories: impl IntoIterator<Item = &'a Path>) -> Result<Self> {
         use notify::Watcher;
-        let (tx, changes) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, changes) = nuclei::sync::mpsc::unbounded_channel();
         let mut watcher = notify::recommended_watcher(move |event| {
             let _ = tx.send(event);
         })?;
@@ -40,7 +40,7 @@ impl RuntimeStateChanges {
     }
 
     async fn recv_until(&mut self, deadline: Instant) -> Result<()> {
-        if let Ok(Some(event)) = tokio::time::timeout_at(deadline, self.changes.recv()).await {
+        if let Ok(Some(event)) = nuclei::time::timeout_at(deadline, self.changes.recv()).await {
             event?;
         }
         Ok(())
@@ -77,7 +77,7 @@ where
         }
         // A file written and renamed away before the watcher reads it is
         // reported as an error; it is a change all the same.
-        let _ = tokio::time::timeout_at(deadline, changes.changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.changes.recv()).await;
     }
 }
 
@@ -137,7 +137,7 @@ pub async fn wait_for_runtime_ready(
         if client_access_open {
             match changes.as_mut() {
                 Some(changes) => {
-                    let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+                    let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
                 }
                 None => changes = Some(access.subscribe_changes("NodeReadiness").await),
             }
@@ -318,8 +318,8 @@ pub async fn wait_for_runtime_quiescence(
             .map(|at| at + quiet_period)
             .unwrap_or(deadline)
             .min(deadline);
-        let _ = tokio::time::timeout_at(wake, async {
-            tokio::select! {
+        let _ = nuclei::time::timeout_at(wake, async {
+            nuclei::select! {
                 _ = readiness_changes.recv() => {},
                 _ = runtime_changes.recv() => {},
             }
@@ -332,8 +332,8 @@ pub async fn wait_for_runtime_quiescence(
 /// then its startup gate answers 503 to every path but the bind probe.
 fn runtime_http_is_starting(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
-        cause.downcast_ref::<reqwest::Error>().is_some_and(|error| {
-            error.is_connect() || error.status() == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+        gents_protocol::error_chain::as_owner::<net::Error>(cause).is_some_and(|error| {
+            error.is_connect() || error.status() == Some(net::http::StatusCode::SERVICE_UNAVAILABLE)
         })
     })
 }
@@ -395,7 +395,7 @@ pub async fn wait_for_request(
         if Instant::now() >= deadline {
             bail!("timed out waiting for AgentRequest for {node_did}");
         }
-        let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
     }
 }
 
@@ -444,7 +444,7 @@ pub async fn wait_for_request_lifecycle_state(
                     .unwrap_or_else(|| "null".to_string())
             );
         }
-        let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
     }
 }
 
@@ -492,7 +492,7 @@ pub async fn wait_for_tool_call(graphql: &str, session_id: &str, tool_name: &str
         if Instant::now() >= deadline {
             bail!("timed out waiting for AgentToolCall {tool_name} in session {session_id}");
         }
-        let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
     }
 }
 
@@ -552,7 +552,7 @@ pub async fn wait_for_completed_tool_calls(
                 Value::Array(rows)
             );
         }
-        let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
     }
 }
 
@@ -583,8 +583,8 @@ pub async fn canonical_tool_result_text(graphql: &str, call: &Value) -> Result<S
             Ok(message) => return render_tool_result(&message),
             Err(error) if Instant::now() < deadline => {
                 let _ = error;
-                let _ = tokio::time::timeout_at(deadline, async {
-                    tokio::select! { _ = changes.recv() => {}, _ = segments.recv() => {} }
+                let _ = nuclei::time::timeout_at(deadline, async {
+                    nuclei::select! { _ = changes.recv() => {}, _ = segments.recv() => {} }
                 })
                 .await;
             }
@@ -645,6 +645,6 @@ pub async fn wait_for_completed_inference_agents(
                 Value::Array(rows)
             );
         }
-        let _ = tokio::time::timeout_at(deadline, changes.recv()).await;
+        let _ = nuclei::time::timeout_at(deadline, changes.recv()).await;
     }
 }

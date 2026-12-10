@@ -187,7 +187,7 @@ pub async fn build_backend_client(
             Ok(BackendClient::OpenRouter(client))
         }
         BackendProviderKind::ChatGptCodex => {
-            let client = tokio::time::timeout(
+            let client = nuclei::time::timeout(
                 build_timeout,
                 crate::clients::chatgpt_codex::build_responses_client(
                     cache.clone(),
@@ -225,7 +225,7 @@ pub async fn build_backend_client(
                 )
             };
             if agent.openai_wire_api == gents_loop::openai_wire::OpenAiWireApi::ChatCompletions {
-                let client = tokio::time::timeout(
+                let client = nuclei::time::timeout(
                     build_timeout,
                     crate::clients::xai_grok::build_chat_completions_client(
                         node,
@@ -241,7 +241,7 @@ pub async fn build_backend_client(
                 .with_context(|| build_context.clone())?;
                 Ok(BackendClient::XaiGrokChatCompletions(client))
             } else {
-                let client = tokio::time::timeout(
+                let client = nuclei::time::timeout(
                     build_timeout,
                     crate::clients::xai_grok::build_responses_client(
                         node,
@@ -281,7 +281,7 @@ pub async fn build_backend_client(
                     }
                 }
             };
-            let client = tokio::time::timeout(build_timeout, build)
+            let client = nuclei::time::timeout(build_timeout, build)
             .await
             .map_err(|_| {
                 anyhow::anyhow!(
@@ -479,7 +479,7 @@ mod tests {
         agent
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn each_openai_shaped_provider_kind_yields_the_expected_client_variant() {
         let node = test_node().await;
 
@@ -552,7 +552,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_refused_endpoint_keeps_its_query_credential_out_of_the_error_chain() {
         use gents_loop::openai_wire::OpenAiWireApi::{ChatCompletions, Responses};
         let node = test_node().await;
@@ -586,7 +586,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn anthropic_api_key_builds_a_key_messages_client_without_io() {
         let node = test_node().await;
         let agent = test_agent(
@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(issuer.endpoint, sign_in.endpoint);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_buildable_platform_yields_a_messages_client_on_its_own_route() {
         let node = test_node().await;
         for (kind, endpoint, settings) in [
@@ -709,7 +709,7 @@ mod tests {
             .expect("test OAuthCredential must persist");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_account_reference_builds_with_its_own_account() {
         let db = gents_documents::test_support::SignedHome::start(
             "backend-client",
@@ -781,7 +781,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn two_profiles_on_two_accounts_are_served_by_their_own() {
         let db = gents_documents::test_support::SignedHome::start(
             "backend-client",
@@ -837,7 +837,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_account_reference_never_falls_back_to_the_original_account() {
         let db = gents_documents::test_support::SignedHome::start(
             "backend-client",
@@ -879,7 +879,7 @@ mod tests {
         assert!(format!("{error:#}").contains(&missing), "{error:#}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn each_oauth_provider_kind_yields_the_expected_client_variant() {
         let db = gents_documents::test_support::SignedHome::start(
             "backend-client",
@@ -1001,7 +1001,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_signed_in_gateway_builds_from_its_stored_account() {
         let db = gents_documents::test_support::SignedHome::start(
             "backend-client",

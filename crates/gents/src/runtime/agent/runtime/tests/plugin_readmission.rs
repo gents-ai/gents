@@ -56,7 +56,7 @@ pub(super) fn install_fixture_plugin(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
     let endpoint =
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder("default")
@@ -93,7 +93,7 @@ async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
     let node_did = identity.did().to_string();
     let agent_did = agent.default_agent_did().to_string();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let run = tokio::spawn(agent.run(shutdown_rx));
+    let run = nuclei::spawn(agent.run(shutdown_rx));
     wait_for_runtime_process_state(node.as_ref(), &node_did, "ready").await;
 
     let tools: Tools = serde_json::from_value(serde_json::json!({
@@ -219,9 +219,8 @@ async fn missing_and_removed_plugins_demote_then_readmit_the_agent() {
     assert!(restored.active_generation > removed.active_generation);
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(READINESS_DEADLOCK_GUARD, run)
+    nuclei::time::timeout(READINESS_DEADLOCK_GUARD, run)
         .await
         .expect("agent task should join")
-        .expect("run task should join")
         .expect("agent run should return ok");
 }

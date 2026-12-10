@@ -9,7 +9,7 @@ use gents_documents::mailbox_write_decl::{
 use gents_loop::tool::{bind_request_tools, ToolDyn};
 use gents_store::config_client::NodePermission;
 
-#[tokio::test]
+#[nuclei::test]
 async fn delegated_http_claim_routes_mailbox_to_immediate_signer() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     let db = gents_store::test_support::TestStore::start(

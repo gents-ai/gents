@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use gents_store::graphql::escape_graphql_string;
 
@@ -658,7 +658,7 @@ pub fn spawn_request_interrupt_observer(
     request: &gents_protocol::row::AgentRequest,
     interrupt_tx: watch::Sender<Option<InterruptIntent>>,
     mut shutdown: watch::Receiver<bool>,
-) -> tokio::task::JoinHandle<()> {
+) -> nuclei::Task<()> {
     let changes = gents_store::subscription_source::subscribe_collections(
         &node,
         [gents_protocol::schemas::AGENT_SESSION_INTERRUPT_NAME],
@@ -673,7 +673,7 @@ pub fn spawn_request_interrupt_observer(
         session_id: request.session_id.clone(),
         recorded: request.interrupt_generation,
     };
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let Some(marker) = watched.marker(&access).await else {
             let _ = shutdown.changed().await;
             return;
@@ -767,14 +767,14 @@ async fn observe_request_interrupt<F, R, Fut>(
     R: FnMut() -> Fut,
     Fut: std::future::Future<Output = Option<String>>,
 {
-    let mut ticker = tokio::time::interval(if changes.is_some() {
+    let mut ticker = nuclei::time::interval(if changes.is_some() {
         OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL
     } else {
         OBSERVER_POLL_INTERVAL
     });
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     loop {
-        tokio::select! {
+        nuclei::select! {
             biased;
             _ = shutdown.changed() => return,
             _ = ticker.tick() => {}
@@ -797,11 +797,11 @@ async fn observe_request_interrupt<F, R, Fut>(
                         "interrupt observer change subscription closed; polling only"
                     );
                     changes = None;
-                    ticker = tokio::time::interval_at(
-                        tokio::time::Instant::now() + OBSERVER_POLL_INTERVAL,
+                    ticker = nuclei::time::interval_at(
+                        nuclei::time::Instant::now() + OBSERVER_POLL_INTERVAL,
                         OBSERVER_POLL_INTERVAL,
                     );
-                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
                     continue;
                 }
             },

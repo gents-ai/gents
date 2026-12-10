@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn responses_encrypted_reasoning_round_trip_through_owned_loop() {
     use axum::extract::State;
     use axum::routing::post;
@@ -53,9 +53,7 @@ async fn responses_encrypted_reasoning_round_trip_through_owned_loop() {
     let app = axum::Router::new()
         .route("/v1/responses", post(respond))
         .with_state(state.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (address, _server) = gents_store::test_support::spawn_test_router(app).await;
     let client = gents_inference::clients::openai_responses::OpenAiResponsesClient::new(
         "test-key",
         &format!("http://{address}/v1"),

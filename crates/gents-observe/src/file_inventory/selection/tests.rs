@@ -1,10 +1,8 @@
 use super::*;
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_selection_reuses_the_callers_read_snapshot() {
-    let builder = tokio::task::spawn_blocking(gents_store::test_support::node_builder)
-        .await
-        .unwrap();
+    let builder = nuclei::task::spawn_blocking(gents_store::test_support::node_builder).await;
     let node = Arc::new(builder.build().await.unwrap());
     gents_store::schema::ensure_runtime_schemas(&node)
         .await
@@ -23,7 +21,7 @@ async fn canonical_selection_reuses_the_callers_read_snapshot() {
             let before = load_session_selection_in_txn(txn, request).await?;
             assert!(before.documents.is_empty());
             let did = escape_graphql_string(&request.node_did);
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 ConfigAccess::write_local(
                     &writer,
                     "test.hydration.concurrent_selection",
@@ -36,7 +34,7 @@ async fn canonical_selection_reuses_the_callers_read_snapshot() {
                 )
                 .await
             })
-            .await??;
+            .await?;
             let after = load_session_selection_in_txn(txn, request).await?;
             assert_eq!(
                 after.documents, before.documents,
@@ -69,12 +67,10 @@ fn missing_authorized_roots_do_not_certify_empty_selection() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn canonical_selection_enumerates_multiple_native_cursor_pages() {
     use crate::file_inventory::SessionCollection;
-    let builder = tokio::task::spawn_blocking(gents_store::test_support::node_builder)
-        .await
-        .unwrap();
+    let builder = nuclei::task::spawn_blocking(gents_store::test_support::node_builder).await;
     let node = Arc::new(builder.build().await.unwrap());
     gents_store::schema::ensure_runtime_schemas(&node)
         .await
@@ -171,12 +167,10 @@ async fn canonical_selection_enumerates_multiple_native_cursor_pages() {
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hydration_segment_selection_uses_the_session_index() {
     use crate::file_inventory::SessionCollection;
-    let builder = tokio::task::spawn_blocking(gents_store::test_support::node_builder)
-        .await
-        .unwrap();
+    let builder = nuclei::task::spawn_blocking(gents_store::test_support::node_builder).await;
     let node = Arc::new(builder.build().await.unwrap());
     gents_store::schema::ensure_runtime_schemas(&node)
         .await
@@ -217,7 +211,7 @@ fn terminal_output(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_terminal_selections_preserve_superseded_requests() -> Result<()> {
     let db = gents_store::test_support::TestStore::start(
         "generated-terminal-selections",

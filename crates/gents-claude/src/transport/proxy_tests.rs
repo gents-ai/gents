@@ -1,7 +1,7 @@
 //! Tests for proxy selection and the CONNECT handshake.
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use nuclei::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use nuclei::net::TcpListener;
 
 use super::proxy::tunnel;
 use super::{proxy_from_env, Client, ClientOptions, Proxy, ProxyError, Target, TransportError};
@@ -83,11 +83,9 @@ fn bad_proxy_settings_fail_loudly() {
     }
 }
 
-async fn peer_reply(
-    reply: &'static [u8],
-) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<Vec<u8>>) {
-    let (a, mut b) = tokio::io::duplex(4096);
-    let h = tokio::spawn(async move {
+async fn peer_reply(reply: &'static [u8]) -> (DuplexStream, nuclei::Task<Vec<u8>>) {
+    let (a, mut b) = nuclei::io::duplex(4096);
+    let h = nuclei::spawn(async move {
         let mut got = Vec::new();
         let mut tmp = [0u8; 256];
         while !got.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -100,29 +98,29 @@ async fn peer_reply(
     (a, h)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tunnel_writes_connect_and_accepts_2xx() {
     let (mut io, peer) = peer_reply(b"HTTP/1.1 200 Connection established\r\n\r\n").await;
     tunnel(&mut io, "api.anthropic.com", 443, Some("Basic abc"))
         .await
         .unwrap();
     assert_eq!(
-        peer.await.unwrap(),
+        peer.await,
         b"CONNECT api.anthropic.com:443 HTTP/1.1\r\nHost: api.anthropic.com:443\r\nProxy-Authorization: Basic abc\r\n\r\n"
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tunnel_brackets_ipv6_and_omits_missing_auth() {
     let (mut io, peer) = peer_reply(b"HTTP/1.1 204 No Content\r\n\r\n").await;
     tunnel(&mut io, "::1", 443, None).await.unwrap();
     assert_eq!(
-        peer.await.unwrap(),
+        peer.await,
         b"CONNECT [::1]:443 HTTP/1.1\r\nHost: [::1]:443\r\n\r\n"
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tunnel_reports_refusal_and_bad_replies() {
     let (mut io, _p) = peer_reply(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
     assert!(matches!(
@@ -141,7 +139,7 @@ async fn tunnel_reports_refusal_and_bad_replies() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tunnel_rejects_header_injection() {
     let (mut io, _p) = peer_reply(b"").await;
     assert!(matches!(
@@ -154,12 +152,12 @@ async fn tunnel_rejects_header_injection() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn client_tunnels_tls_targets_through_the_proxy() {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
+    let (tx, rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         let mut got = Vec::new();
         let mut tmp = [0u8; 256];
@@ -171,7 +169,8 @@ async fn client_tunnels_tls_targets_through_the_proxy() {
         s.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
             .await
             .unwrap();
-    });
+    })
+    .detach();
     let c = Client::new(ClientOptions {
         proxy: Some(Proxy {
             host: "127.0.0.1".into(),

@@ -57,7 +57,7 @@ impl Fixture {
     where
         F: Future,
     {
-        tokio::time::timeout(Duration::from_secs(30), future)
+        nuclei::time::timeout(Duration::from_secs(30), future)
             .await
             .expect("file operation did not finish")
     }
@@ -144,7 +144,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn strict_ask_requests_consent_for_each_workspace_file_change() {
     let fixture = Fixture::new(Some(workspace::Mode::Ask));
     let path = fixture.key.path.join("nested/file.txt");
@@ -153,20 +153,20 @@ async fn strict_ask_requests_consent_for_each_workspace_file_change() {
         assert!(!path.exists());
         approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
     };
-    let (result, ()) = tokio::join!(fixture.write(&path), approve);
+    let (result, ()) = nuclei::join!(fixture.write(&path), approve);
     result.unwrap();
     let approve = async {
         let question = fixture.question().await;
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello world");
         approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
     };
-    let (result, ()) = tokio::join!(fixture.edit(&path, false, None), approve);
+    let (result, ()) = nuclei::join!(fixture.edit(&path, false, None), approve);
     result.unwrap();
     assert_eq!(std::fs::read_to_string(path).unwrap(), "hello reader");
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn new_file_consent_precedes_directory_creation_and_cannot_be_remembered() {
     let fixture = Fixture::new(Some(workspace::Mode::Ask));
     let path = fixture.outside();
@@ -180,7 +180,7 @@ async fn new_file_consent_precedes_directory_creation_and_cannot_be_remembered()
         assert!(approval::decide(fixture.home.path(), &question.id, Answer::AlwaysPath).is_err());
         approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
     };
-    let (result, ()) = tokio::join!(fixture.write(&path), answer);
+    let (result, ()) = nuclei::join!(fixture.write(&path), answer);
     result.unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello world");
     assert!(workspace::resolve(fixture.home.path(), &fixture.key, None)
@@ -191,7 +191,7 @@ async fn new_file_consent_precedes_directory_creation_and_cannot_be_remembered()
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn denied_native_file_changes_have_no_effects() {
     for edit in [false, true] {
         let fixture = Fixture::new(Some(workspace::Mode::Ask));
@@ -211,7 +211,7 @@ async fn denied_native_file_changes_have_no_effects() {
             let question = fixture.question().await;
             approval::decide(fixture.home.path(), &question.id, Answer::Deny).unwrap();
         };
-        let (result, ()) = tokio::join!(call, answer);
+        let (result, ()) = nuclei::join!(call, answer);
         assert!(matches!(
             &result,
             Err(ToolError::ReportedFailure {
@@ -229,7 +229,7 @@ async fn denied_native_file_changes_have_no_effects() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn edit_consent_preserves_the_stale_content_guard() {
     let fixture = Fixture::new(Some(workspace::Mode::Ask));
     let path = fixture.outside();
@@ -240,7 +240,7 @@ async fn edit_consent_preserves_the_stale_content_guard() {
         std::fs::write(&path, "changed by another editor").unwrap();
         approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
     };
-    let (result, ()) = tokio::join!(
+    let (result, ()) = nuclei::join!(
         fixture.edit(&path, false, Some(content_hash(b"hello world"))),
         answer
     );
@@ -255,7 +255,7 @@ async fn edit_consent_preserves_the_stale_content_guard() {
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn file_consent_is_rechecked_after_waiting_for_the_mutation_lock() {
     let fixture = Fixture::new(Some(workspace::Mode::Ask));
     let path = fixture.outside();
@@ -264,12 +264,12 @@ async fn file_consent_is_rechecked_after_waiting_for_the_mutation_lock() {
     let answer = async {
         let question = fixture.question().await;
         approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
-        tokio::time::timeout(Duration::from_secs(10), async {
+        nuclei::time::timeout(Duration::from_secs(10), async {
             while !approval::pending_requests(fixture.home.path())
                 .unwrap()
                 .is_empty()
             {
-                tokio::task::yield_now().await;
+                nuclei::task::yield_now().await;
             }
         })
         .await
@@ -284,7 +284,7 @@ async fn file_consent_is_rechecked_after_waiting_for_the_mutation_lock() {
         .unwrap();
         drop(guard);
     };
-    let (result, ()) = tokio::join!(fixture.write(&path), answer);
+    let (result, ()) = nuclei::join!(fixture.write(&path), answer);
     assert!(result
         .unwrap_err()
         .to_string()
@@ -293,7 +293,7 @@ async fn file_consent_is_rechecked_after_waiting_for_the_mutation_lock() {
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn newly_created_target_cannot_consume_an_earlier_creation_approval() {
     let fixture = Fixture::new(Some(workspace::Mode::Ask));
     let path = fixture.outside();
@@ -303,7 +303,7 @@ async fn newly_created_target_cannot_consume_an_earlier_creation_approval() {
         std::fs::write(&path, "another editor created this").unwrap();
         assert!(approval::decide(fixture.home.path(), &question.id, Answer::Once).is_err());
     };
-    let (result, ()) = tokio::join!(fixture.write(&path), answer);
+    let (result, ()) = nuclei::join!(fixture.write(&path), answer);
     assert!(result.unwrap_err().to_string().contains("target changed"));
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
@@ -312,11 +312,11 @@ async fn newly_created_target_cannot_consume_an_earlier_creation_approval() {
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_a_file_wait_removes_the_question_without_creating_directories() {
     let fixture = Fixture::new(Some(workspace::Mode::Ask));
     let path = fixture.outside();
-    tokio::select! {
+    nuclei::select! {
         biased;
         _ = fixture.question() => {}
         result = fixture.write(&path) => panic!("unapproved write finished: {result:?}"),
@@ -325,7 +325,7 @@ async fn cancelling_a_file_wait_removes_the_question_without_creating_directorie
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn file_tools_match_the_lean_consent_model() {
     for case in gents_lean_vocab::families::workspace_file_consent_file_tools::cases() {
         let mode: Option<workspace::Mode> = case.input.mode.as_deref().map(|wire| {
@@ -351,8 +351,8 @@ async fn file_tools_match_the_lean_consent_model() {
                 fixture.write(&path).await
             }
         };
-        let (asked, completed) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::select! {
+        let (asked, completed) = nuclei::time::timeout(Duration::from_secs(10), async {
+            nuclei::select! {
                 biased;
                 result = call => (false, result.is_ok()),
                 () = fixture.pending_question() => (true, false),
@@ -372,7 +372,7 @@ async fn file_tools_match_the_lean_consent_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn full_access_file_changes_still_obey_the_configured_tool_root() {
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));
     let path = fixture.outside();
@@ -386,7 +386,7 @@ async fn full_access_file_changes_still_obey_the_configured_tool_root() {
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn full_access_cannot_widen_read_only_workspace_authority() {
     use crate::runtime_context::ToolWorkspaceScope;
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));
@@ -398,7 +398,7 @@ async fn full_access_cannot_widen_read_only_workspace_authority() {
         workspace_authority: Some(WorkspaceAuthority::ReadOnly),
         workspace_artifact: None,
     };
-    let token = tokio_util::sync::CancellationToken::new();
+    let token = nuclei::sync::CancellationToken::new();
     let call = crate::runtime_context::entered_with_workspace_overlay(
         &fixture.call(),
         workspace.clone(),
@@ -427,7 +427,7 @@ async fn full_access_cannot_widen_read_only_workspace_authority() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn replacing_a_pending_creation_parent_with_a_symlink_invalidates_consent() {
     let fixture = Fixture::new(Some(workspace::Mode::Ask));
     let path = fixture.outside();
@@ -439,13 +439,13 @@ async fn replacing_a_pending_creation_parent_with_a_symlink_invalidates_consent(
         std::os::unix::fs::symlink(&fixture.key.path, parent).unwrap();
         assert!(approval::decide(fixture.home.path(), &question.id, Answer::Once).is_err());
     };
-    let (result, ()) = tokio::join!(fixture.write(&path), answer);
+    let (result, ()) = nuclei::join!(fixture.write(&path), answer);
     assert!(result.unwrap_err().to_string().contains("target changed"));
     assert!(!fixture.key.path.join("file.txt").exists());
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn operator_file_aliases_cannot_be_read_or_changed_with_full_access() {
     use crate::native::args::ReadFileArgs;
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));
@@ -510,7 +510,7 @@ async fn operator_file_aliases_cannot_be_read_or_changed_with_full_access() {
     fixture.assert_clear();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn ordinary_project_hard_links_remain_readable_and_editable() {
     use crate::native::args::ReadFileArgs;
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));
@@ -559,7 +559,7 @@ async fn ordinary_project_hard_links_remain_readable_and_editable() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn write_only_project_files_remain_overwritable() {
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new(Some(workspace::Mode::FullAccess));

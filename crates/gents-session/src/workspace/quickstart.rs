@@ -199,9 +199,10 @@ pub async fn provision_read_only_workspace(
         "quickstart workspace ID must be a canonical UUID"
     );
     let path = repository_path.to_owned();
-    let repository_path = tokio::task::spawn_blocking(move || std::fs::canonicalize(&path))
+    let repository_path = nuclei::task::spawn_blocking(move || std::fs::canonicalize(&path))
+        .join()
         .await
-        .context("joining repository path validation")??;
+        .map_err(|error| anyhow::anyhow!("joining repository path validation: {error}"))??;
     let repository_id = repository_id(&repository_path, &selected.node_did);
     let repository = RepositoryPlacementRef {
         repository_id: repository_id.clone(),
@@ -248,7 +249,7 @@ pub async fn provision_read_only_workspace(
         let action = action.clone();
         let repository = repository.clone();
         let provenance = provenance.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let mut reservation = super::prepare_workspace_reservation(
                 &action,
                 &repository,
@@ -261,7 +262,9 @@ pub async fn provision_read_only_workspace(
             )?);
             Ok::<_, anyhow::Error>(reservation)
         })
-        .await??
+        .join()
+        .await
+        .map_err(|error| anyhow::anyhow!("workspace reservation task failed: {error}"))??
     };
     let mut documents =
         super::runtime::load_docs_with_access(agent, &workspace_id, &selected.node_did).await?;
@@ -310,7 +313,7 @@ pub async fn provision_read_only_workspace(
         let repository = repository.clone();
         let provenance = provenance.clone();
         let caps = capabilities.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let mut documents = documents;
             let result = {
                 let mut context = HostExecutorContext {
@@ -328,7 +331,9 @@ pub async fn provision_read_only_workspace(
             };
             (documents, result)
         })
-        .await?
+        .join()
+        .await
+        .map_err(|error| anyhow::anyhow!("workspace task failed: {error}"))?
     };
     let created = match created {
         Ok(created) => created,
@@ -341,7 +346,7 @@ pub async fn provision_read_only_workspace(
     };
     let (documents, frozen) = {
         let repository = repository.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let mut documents = documents;
             let result = {
                 let mut context = HostExecutorContext {
@@ -362,7 +367,9 @@ pub async fn provision_read_only_workspace(
             };
             (documents, result)
         })
-        .await?
+        .join()
+        .await
+        .map_err(|error| anyhow::anyhow!("workspace task failed: {error}"))?
     };
     let frozen = frozen.map_err(|error| anyhow::anyhow!(error.to_string()))?;
     super::publication::flush_frozen_workspace(

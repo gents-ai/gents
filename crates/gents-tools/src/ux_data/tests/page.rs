@@ -33,7 +33,7 @@ fn page_data_admission_matches_lean() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_page_document_calls_only_what_it_declares_while_enabled() {
     let fixture = Fixture::new().await;
     fixture.write_page(fixture.board_page(true)).await;
@@ -110,7 +110,7 @@ async fn a_page_document_calls_only_what_it_declares_while_enabled() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_page_document_is_read_under_the_callers_own_access() {
     let fixture = Fixture::new().await;
     fixture.write_page(fixture.board_page(true)).await;
@@ -132,7 +132,7 @@ async fn a_page_document_is_read_under_the_callers_own_access() {
     fixture.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_page_document_creates_through_the_desktops_remote_access() {
     let fixture = Fixture::new().await;
     fixture.write_page(fixture.board_page(true)).await;

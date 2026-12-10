@@ -6,7 +6,7 @@ use super::observations::{apply_title_in_txn, GeneratedTitleNeed};
 use super::query::load_agent_session;
 use gents_protocol::session::{SessionTitle, SessionTitleSource};
 
-#[tokio::test]
+#[nuclei::test]
 async fn title_transitions_preserve_session_and_request_observation() {
     let node = Arc::new(
         gents_store::test_support::node_builder()
@@ -184,7 +184,7 @@ async fn title_transitions_preserve_session_and_request_observation() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_user_title_cases_drive_the_shared_session_owner() {
     for case in gents_lean_vocab::families::contracts_session_rename::cases::<String>() {
         let before = model_session(&serde_json::to_value(&case.input.before).unwrap());
@@ -270,7 +270,7 @@ async fn verified_signer_as_user(
     db::block::verify::verified_signature_signer_did(&block, &signature).map_err(anyhow::Error::msg)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn user_title_update_is_signed_on_authenticated_http() -> anyhow::Result<()> {
     use gents_store::identity::NodeIdentity;
     let title = "renamed";
@@ -338,7 +338,7 @@ async fn user_title_update_is_signed_on_authenticated_http() -> anyhow::Result<(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn user_rename_rebuilds_after_confirmed_http_commit_conflict() -> anyhow::Result<()> {
     use anyhow::Context;
     use gents_store::config_client::{
@@ -376,10 +376,10 @@ async fn user_rename_rebuilds_after_confirmed_http_commit_conflict() -> anyhow::
     .await
     .context("creating signed session")?;
 
-    let reader = tokio::task::spawn_blocking(|| {
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("http-user-title-reader")
     })
-    .await?;
+    .await;
     let reader_did = identity::Did::new(reader.did())?;
     let admin = ConfigAccess::local_as(db.node.clone(), identity::Did::new(node_did)?);
     for permission in [
@@ -459,15 +459,15 @@ async fn user_rename_rebuilds_after_confirmed_http_commit_conflict() -> anyhow::
             .unwrap_err();
     assert!(error.to_string().contains("no AgentSession"), "{error:#}");
 
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
+    let reached = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Notify::new());
     let mut rename = Box::pin(ConfigApplyTxn::with_successful_mutation_pause_and_count(
         1,
         reached.clone(),
         release.clone(),
         super::rename_session_on(&access, node_did, user.did(), session_id, "final title"),
     ));
-    tokio::select! {
+    nuclei::select! {
         () = reached.notified() => {}
         result = &mut rename => panic!("rename finished before the staged update: {result:?}"),
     }
@@ -505,7 +505,7 @@ async fn user_rename_rebuilds_after_confirmed_http_commit_conflict() -> anyhow::
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn title_observation_uses_selected_agent_session_access() {
     use gents_protocol::agent_identity::AgentIdentityBinding;
     use gents_store::identity::NodeIdentity;

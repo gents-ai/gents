@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::CancellationToken;
 use serde_json::Value;
-use tokio_util::sync::CancellationToken;
 
 use super::permit::{dropped_terminal, recorded_failure, DroppedTerminal};
 use super::{
@@ -216,7 +216,7 @@ fn config(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn minted_calls_carry_identity_and_isolated_joins() {
     let context = AdmissionCallContext::for_request(
         &crate::test_support::agent_request("req-x"),
@@ -267,7 +267,7 @@ async fn minted_calls_carry_identity_and_isolated_joins() {
     );
     let compaction_context = scoped.for_call(CallKind::Compaction, 1);
     let title_context = scoped.for_call(CallKind::OneOff, 1);
-    let (compaction_call, title_call) = tokio::join!(
+    let (compaction_call, title_call) = nuclei::join!(
         async {
             super::client::next_call(
                 &compaction_context,
@@ -589,7 +589,7 @@ fn fleet_observation(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_slot_accounting_fleet_cases_match_admission_runtime_boundary() {
     let contribution_cases =
         gents_lean_vocab::families::fleet_slot_accounting_contribution::cases::<String, String>();
@@ -618,7 +618,7 @@ async fn generated_slot_accounting_fleet_cases_match_admission_runtime_boundary(
         wait_for_request_call_state(&node, &registry.signer, "req-fleet-running", "running").await;
 
     let queued_registry = registry.clone();
-    let queued = tokio::spawn(async move {
+    let queued = nuclei::spawn(async move {
         let mut queued_permit = queued_registry
             .acquire_call_for_test(&queued_context)
             .await
@@ -630,7 +630,7 @@ async fn generated_slot_accounting_fleet_cases_match_admission_runtime_boundary(
 
     running_permit.finish_success(None).await.unwrap();
     drop(running_permit);
-    queued.await.unwrap();
+    queued.join().await.unwrap();
 
     let completed_row =
         wait_for_request_call_state(&node, &registry.signer, "req-fleet-running", "completed")
@@ -680,7 +680,7 @@ async fn generated_slot_accounting_fleet_cases_match_admission_runtime_boundary(
             .await
             .unwrap();
         let queued_registry = bounded_registry.clone();
-        let queued = tokio::spawn(async move {
+        let queued = nuclei::spawn(async move {
             let mut permit = queued_registry
                 .acquire_call_for_test(&queued_context)
                 .await
@@ -726,13 +726,13 @@ async fn generated_slot_accounting_fleet_cases_match_admission_runtime_boundary(
 
         first.finish_success(None).await.unwrap();
         drop(first);
-        queued.await.unwrap();
+        queued.join().await.unwrap();
         second.finish_success(None).await.unwrap();
         drop(second);
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn call_kinds_share_backend_capacity_and_persist_their_kind() {
     let (db, signer) = test_node().await;
     let node = db.node.clone();
@@ -762,11 +762,11 @@ async fn call_kinds_share_backend_capacity_and_persist_their_kind() {
                 "one_off" => CallKind::OneOff,
                 other => panic!("unmodelled call kind {other}"),
             };
-            let (release, finish) = tokio::sync::oneshot::channel::<()>();
+            let (release, finish) = nuclei::sync::oneshot::channel::<()>();
             releases.push(release);
             let call_registry = registry.clone();
             let call_context = context.for_call(kind, 1);
-            calls.push(tokio::spawn(async move {
+            calls.push(nuclei::spawn(async move {
                 let mut permit = call_registry
                     .acquire_call_for_test(&call_context)
                     .await
@@ -782,7 +782,7 @@ async fn call_kinds_share_backend_capacity_and_persist_their_kind() {
             release.send(()).unwrap();
         }
         for call in calls {
-            call.await.unwrap();
+            call.join().await.unwrap();
         }
         registry.drop_cleanup_idle().await;
         let finished =
@@ -818,7 +818,7 @@ async fn call_kinds_share_backend_capacity_and_persist_their_kind() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropped_permit_outcomes_match_lean_model() {
     let (db, signer) = test_node().await;
     let node = db.node.clone();
@@ -907,7 +907,7 @@ async fn dropped_permit_outcomes_match_lean_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_provider_usage_still_publishes_the_modeled_terminal_observation() {
     use gents_lean_vocab::families::provider_usage_invalid_storage as wire;
 
@@ -969,7 +969,7 @@ async fn invalid_provider_usage_still_publishes_the_modeled_terminal_observation
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn admission_lifecycle_and_slot_accounting_scenarios() {
     use super::stream_guard::StreamGuardLifecycle as _;
     use futures::FutureExt as _;
@@ -1039,7 +1039,7 @@ async fn admission_lifecycle_and_slot_accounting_scenarios() {
             .await
             .unwrap();
         let second_registry = registry.clone();
-        let second = tokio::spawn(async move {
+        let second = nuclei::spawn(async move {
             let mut permit = second_registry
                 .acquire_call_for_test(&second_context)
                 .await
@@ -1057,7 +1057,7 @@ async fn admission_lifecycle_and_slot_accounting_scenarios() {
         );
         first.finish_success(None).await.unwrap();
         drop(first);
-        second.await.unwrap();
+        second.join().await.unwrap();
         let rows = call_rows_for_backend(&node, &signer, backend).await;
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["call_state"], "completed");
@@ -1082,7 +1082,7 @@ async fn admission_lifecycle_and_slot_accounting_scenarios() {
             .await
             .unwrap();
         let queued_registry = registry.clone();
-        let queued = tokio::spawn(async move {
+        let queued = nuclei::spawn(async move {
             let _permit = queued_registry
                 .acquire_call_for_test(&queued_context)
                 .await
@@ -1094,7 +1094,7 @@ async fn admission_lifecycle_and_slot_accounting_scenarios() {
         assert_eq!(state_count_for_backend(&rows, backend, "queued"), 1);
 
         queued.abort();
-        let _ = queued.await;
+        let _ = queued.join().await;
         wait_for_request_call_state(&node, &signer, "req-queued-cancel", "cancelled").await;
         let rows = call_rows_for_backend(&node, &signer, backend).await;
         assert_reconstructed_slot_count(&rows, backend, 1);
@@ -1188,7 +1188,7 @@ async fn admission_lifecycle_and_slot_accounting_scenarios() {
             registry.drop_cleanup_idle().now_or_never().is_none(),
             "the flush counts a finalizer from the moment it owns the permit"
         );
-        let finalizer = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(finalizing));
+        let finalizer = nuclei::spawn(finalizing);
         assert!(
             registry.drop_cleanup_idle().now_or_never().is_none(),
             "the flush counts a spawned finalizer that has not run"
@@ -1247,7 +1247,7 @@ fn call_state_for_request(rows: &[Value], request_id: &str) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-struct WakeNotify(tokio::sync::Notify);
+struct WakeNotify(nuclei::sync::Notify);
 
 impl futures::task::ArcWake for WakeNotify {
     fn wake_by_ref(arc_self: &Arc<Self>) {
@@ -1336,7 +1336,7 @@ async fn park_with_assigned_permit(
     // The test polls the parked call itself, so it can stop polling once the
     // permit is assigned; it polls again whenever the call's waker fires or
     // its InferenceCall rows change, never on a timer (TLA+ `WallClockBound`).
-    let woken = Arc::new(WakeNotify(tokio::sync::Notify::new()));
+    let woken = Arc::new(WakeNotify(nuclei::sync::Notify::new()));
     let waker = futures::task::waker(woken.clone());
     let mut cx = std::task::Context::from_waker(&waker);
     let mut changes =
@@ -1348,8 +1348,8 @@ async fn park_with_assigned_permit(
         if call_state_for_request(&rows, request_id).as_deref() == Some("queued") {
             break;
         }
-        tokio::time::timeout(STALL_CEILING, async {
-            tokio::select! {
+        nuclei::time::timeout(STALL_CEILING, async {
+            nuclei::select! {
                 _ = woken.0.notified() => {}
                 _ = changes.recv() => {}
             }
@@ -1360,7 +1360,7 @@ async fn park_with_assigned_permit(
     // A negative check without a settled point: nothing wakes a queued call
     // while its slot is held. Drain any wake left over from queueing and
     // verify `parked` stays pending for the settling window.
-    let _ = tokio::time::timeout(Duration::from_millis(100), async {
+    let _ = nuclei::time::timeout(Duration::from_millis(100), async {
         loop {
             woken.0.notified().await;
             assert!(
@@ -1375,17 +1375,16 @@ async fn park_with_assigned_permit(
     drop(holder);
     let pool = registry.pool_for_test(backend).unwrap();
     assert_eq!(
-        pool.in_transit_for_test(),
-        1,
-        "the permit is assigned, not registered"
+        pool.held_for_test(),
+        0,
+        "the released permit is not yet registered to the parked waiter"
     );
     parked
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
     use gents_loop::test_support::collect_stream::collect_stream;
-    use std::future::Future;
 
     let (db, signer) = test_node().await;
     let node = db.node.clone();
@@ -1414,7 +1413,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
                 node.clone(),
                 pending_call(&node, "req-leak-a", "backend-queue-leak", &signer).await,
                 "backend-queue-leak:connection",
-                gents_store::drop_cleanup::DropCleanup::current(),
+                gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
                 None,
                 None,
             )
@@ -1426,7 +1425,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
                 schemaless,
                 pending_call(&node, "req-leak-b", "backend-queue-leak", &signer).await,
                 "backend-queue-leak:connection",
-                gents_store::drop_cleanup::DropCleanup::current(),
+                gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
                 None,
                 None,
             )
@@ -1444,20 +1443,19 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
             0,
             "persist failure leaked a queue-waiter unit"
         );
-        let queued = tokio::spawn(controller.clone().acquire(
+        let queued = nuclei::spawn(controller.clone().acquire(
             node.clone(),
             pending_call(&node, "req-leak-c", "backend-queue-leak", &signer).await,
             "backend-queue-leak:connection",
-            gents_store::drop_cleanup::DropCleanup::current(),
+            gents_store::drop_cleanup::DropCleanup::on(gents_store::test_support::test_edge()),
             None,
             None,
         ));
         wait_for_request_call_state(&node, &signer, "req-leak-c", "queued").await;
         drop(held);
-        let permit = tokio::time::timeout(STALL_CEILING, queued)
+        let permit = nuclei::time::timeout(STALL_CEILING, queued)
             .await
             .expect("queued acquire must not hang")
-            .expect("queued acquire task join")
             .expect("queue capacity must be available after the failed persist");
         drop(permit);
     }
@@ -1520,29 +1518,24 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
         first.finish_success(None).await.unwrap();
         drop(first);
         let parked = pool.take_unregistered_for_test();
-        let mut waiting = Box::pin(parked.0.clone().acquire_owned());
-        let waker = futures::task::noop_waker();
-        let mut cx = std::task::Context::from_waker(&waker);
-        assert!(waiting.as_mut().poll(&mut cx).is_pending());
-        drop(parked);
         assert_eq!(
             pool.in_transit_for_test(),
             1,
-            "the permit is assigned, not registered"
+            "the permit is taken, not registered"
         );
 
         registry.reconcile_one(2, config(backend, 1, 2));
         assert_eq!(pool.owed_for_test(), 1);
-        drop(waiting);
+        drop(parked);
         assert_eq!(
             pool.available_permits_for_test(),
             1,
-            "Tokio returned the abandoned permit around the ledger"
+            "dropping the unregistered permit returned it around the ledger"
         );
 
         let over_registry = registry.clone();
         let over =
-            tokio::spawn(
+            nuclei::spawn(
                 async move { acquire_on(&over_registry, "req-abandon-over", backend).await },
             );
         wait_for_request_call_state(&node, &signer, "req-abandon-over", "queued").await;
@@ -1558,9 +1551,8 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
 
         second.finish_success(None).await.unwrap();
         drop(second);
-        let mut next = tokio::time::timeout(STALL_CEILING, over)
+        let mut next = nuclei::time::timeout(STALL_CEILING, over)
             .await
-            .unwrap()
             .unwrap()
             .expect("the queued call is admitted once capacity frees");
         assert_eq!(pool.held_for_test(), 1);
@@ -1576,16 +1568,15 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
             .await
             .unwrap();
         let queued_registry = registry.clone();
-        let queued = tokio::spawn(async move {
+        let queued = nuclei::spawn(async move {
             acquire_on(&queued_registry, "req-removed-waiter", backend).await
         });
         wait_for_request_call_state(&node, &signer, "req-removed-waiter", "queued").await;
 
         registry.reconcile(2, &RapidHashMap::new());
-        let queued_error = tokio::time::timeout(STALL_CEILING, queued)
+        let queued_error = nuclei::time::timeout(STALL_CEILING, queued)
             .await
             .expect("closing the pool must wake queued calls")
-            .unwrap()
             .err()
             .expect("a removed backend must not admit its queued calls");
         assert!(
@@ -1643,7 +1634,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
             admission: Some(test_context(&registry, "req-connection-old", backend).await),
             ..Default::default()
         };
-        let old_call = tokio::spawn(async move {
+        let old_call = nuclei::spawn(async move {
             collect_stream(&old_model, &ping(), &old_context)
                 .await
                 .map(|_| ())
@@ -1663,7 +1654,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
             admission: Some(test_context(&registry, "req-connection-new", backend).await),
             ..Default::default()
         };
-        let new_call = tokio::spawn(async move {
+        let new_call = nuclei::spawn(async move {
             collect_stream(&new_model, &ping(), &new_context)
                 .await
                 .map(|_| ())
@@ -1673,10 +1664,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
         holder.finish_success(None).await.unwrap();
         drop(holder);
         for call in [old_call, new_call] {
-            let result = tokio::time::timeout(STALL_CEILING, call)
-                .await
-                .unwrap()
-                .unwrap();
+            let result = nuclei::time::timeout(STALL_CEILING, call).await.unwrap();
             assert!(result.unwrap_err().to_string().contains("provider reached"));
         }
         assert_eq!(old_calls.calls(), 1);
@@ -1707,7 +1695,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
         unavailable.measured_unhealthy = true;
         registry.reconcile_one(2, unavailable);
 
-        let error = tokio::time::timeout(STALL_CEILING, parked)
+        let error = nuclei::time::timeout(STALL_CEILING, parked)
             .await
             .unwrap()
             .err()
@@ -1736,7 +1724,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
             .await
             .unwrap();
 
-        let error = tokio::time::timeout(STALL_CEILING, parked)
+        let error = nuclei::time::timeout(STALL_CEILING, parked)
             .await
             .unwrap()
             .err()
@@ -1815,7 +1803,7 @@ async fn admission_registry_resize_and_pool_lifecycle_scenarios() {
         let new_pool = registry.pool_for_test(backend).unwrap();
         assert!(!Arc::ptr_eq(&old_pool, &new_pool));
 
-        let error = tokio::time::timeout(STALL_CEILING, parked)
+        let error = nuclei::time::timeout(STALL_CEILING, parked)
             .await
             .unwrap()
             .err()

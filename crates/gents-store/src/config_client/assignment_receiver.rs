@@ -362,17 +362,17 @@ fn stop_for_shutdown(requested: bool, closed: bool) -> bool {
 
 async fn interruptible<T>(
     future: impl Future<Output = T>,
-    shutdown: &mut Option<&mut tokio::sync::watch::Receiver<bool>>,
+    shutdown: &mut Option<&mut nuclei::sync::watch::Receiver<bool>>,
 ) -> Option<T> {
     let Some(shutdown) = shutdown.as_deref_mut() else {
         return Some(future.await);
     };
-    tokio::pin!(future);
+    let mut future = std::pin::pin!(future);
     loop {
         if stop_for_shutdown(*shutdown.borrow(), false) {
             return None;
         }
-        tokio::select! {
+        nuclei::select! {
             biased;
             changed = shutdown.changed() => {
                 if stop_for_shutdown(*shutdown.borrow(), changed.is_err()) { return None; }
@@ -385,7 +385,7 @@ async fn interruptible<T>(
 async fn stop_invalid_work(
     runtime: &impl AssignmentRuntime,
     view: &AssignmentState,
-    shutdown: &mut Option<&mut tokio::sync::watch::Receiver<bool>>,
+    shutdown: &mut Option<&mut nuclei::sync::watch::Receiver<bool>>,
 ) -> Result<Option<Vec<String>>, ReceiverError> {
     let Some(active) = interruptible(runtime.active(), shutdown).await else {
         return Ok(None);
@@ -418,7 +418,7 @@ async fn stop_owed(
     key: &str,
     view: &AssignmentState,
     previous: Option<&AssignmentState>,
-    shutdown: &mut Option<&mut tokio::sync::watch::Receiver<bool>>,
+    shutdown: &mut Option<&mut nuclei::sync::watch::Receiver<bool>>,
 ) -> Result<bool, ReceiverError> {
     if let Some(fence) = runtime.placement_fence() {
         fence.raise(key, &view.position);
@@ -451,7 +451,7 @@ impl ConfigAccess {
         scope: &AssignmentScope,
         runtime: &R,
         collection_ids: Vec<String>,
-        shutdown: tokio::sync::watch::Receiver<bool>,
+        shutdown: nuclei::sync::watch::Receiver<bool>,
     ) -> Result<(), ReceiverError>
     where
         R: AssignmentRuntime,
@@ -473,7 +473,7 @@ impl ConfigAccess {
         runtime: &impl AssignmentRuntime,
         mut changes: crate::subscription_source::ChangeSubscription,
         mut heights: events::Subscription,
-        mut shutdown: tokio::sync::watch::Receiver<bool>,
+        mut shutdown: nuclei::sync::watch::Receiver<bool>,
     ) -> Result<(), ReceiverError> {
         // The observer announces its first root with a height event only.
         let mut awaiting_first_height = true;
@@ -495,7 +495,7 @@ impl ConfigAccess {
                 Err(error) if error.retryable() => true,
                 Err(error) => return Err(error),
             };
-            tokio::select! {
+            nuclei::select! {
                 changed = shutdown.changed() => {
                     if changed.is_err() || *shutdown.borrow() { return Ok(()); }
                 }
@@ -506,7 +506,7 @@ impl ConfigAccess {
                     awaiting_first_height = false;
                     if event.is_none() { return Err(ReceiverError::SubscriptionEnded); }
                 }
-                _ = tokio::time::sleep(RETRY_INTERVAL), if retry => {}
+                _ = nuclei::time::sleep(RETRY_INTERVAL), if retry => {}
             }
         }
     }
@@ -546,7 +546,7 @@ impl ConfigAccess {
         &self,
         scope: &AssignmentScope,
         runtime: &impl AssignmentRuntime,
-        shutdown: Option<&mut tokio::sync::watch::Receiver<bool>>,
+        shutdown: Option<&mut nuclei::sync::watch::Receiver<bool>>,
         read: impl Future<Output = Result<defra_node::CertifiedAssignments, AssignmentReadError>>,
     ) -> Result<Option<AssignmentState>, ReceiverError> {
         self.refresh_from(scope, runtime, shutdown, |_| read).await
@@ -556,7 +556,7 @@ impl ConfigAccess {
         &self,
         scope: &AssignmentScope,
         runtime: &impl AssignmentRuntime,
-        mut shutdown: Option<&mut tokio::sync::watch::Receiver<bool>>,
+        mut shutdown: Option<&mut nuclei::sync::watch::Receiver<bool>>,
         read: impl FnOnce(defra_node::AssignmentQuery) -> F,
     ) -> Result<Option<AssignmentState>, ReceiverError>
     where
@@ -652,19 +652,19 @@ impl ConfigAccess {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_closed_shutdown_channel_prevents_a_ready_callback() {
-        let (sender, mut receiver) = tokio::sync::watch::channel(false);
+        let (sender, mut receiver) = nuclei::sync::watch::channel(false);
         drop(sender);
         let mut shutdown = Some(&mut receiver);
         let callback = async { panic!("callback ran after shutdown closed") };
         assert_eq!(interruptible::<()>(callback, &mut shutdown).await, None);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn false_shutdown_update_preserves_the_pending_callback() {
         use std::task::{Context, Poll};
-        let (sender, mut receiver) = tokio::sync::watch::channel(false);
+        let (sender, mut receiver) = nuclei::sync::watch::channel(false);
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let pending = async {
             calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -672,7 +672,7 @@ mod tests {
         };
         let mut shutdown = Some(&mut receiver);
         let future = interruptible(pending, &mut shutdown);
-        tokio::pin!(future);
+        let mut future = std::pin::pin!(future);
         let waker = futures::task::noop_waker();
         let mut context = Context::from_waker(&waker);
         assert!(matches!(future.as_mut().poll(&mut context), Poll::Pending));

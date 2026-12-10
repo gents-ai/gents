@@ -3,7 +3,7 @@
 use std::io::Write as _;
 use std::path::Path;
 
-use gents_protocol::operations::p2p::{AccountRecoveryReceipt, ACCOUNT_RECOVERY_PATH};
+use gents_protocol::operations::p2p::{ACCOUNT_RECOVERY_PATH, AccountRecoveryReceipt};
 use serde::{Deserialize, Serialize};
 
 use super::super::{ConfigAccess, ConfigClientError, GraphqlEndpoint};
@@ -110,7 +110,8 @@ pub(crate) async fn journal_recovery_proposal(
     let votes = paths.account_recovery_votes_path();
     let lock = paths.account_recovery_votes_lock_path();
     let recorded = vote.clone();
-    tokio::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
+    nuclei::task::spawn_blocking(move || record_recovery_vote(&votes, &lock, &recorded))
+        .join()
         .await
         .map_err(|error| AccountRecoveryError::Journal {
             path: paths.account_recovery_votes_path().display().to_string(),

@@ -100,7 +100,7 @@ fn write_policy() -> CommandExecutionPolicy {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn command_consent_precedes_execution_and_cannot_remember_a_folder() {
     let fixture = Fixture::new();
     fixture.select(workspace::Mode::Ask);
@@ -121,7 +121,7 @@ async fn command_consent_precedes_execution_and_cannot_remember_a_folder() {
         assert!(!PathBuf::from(fixture.marker()).exists());
         approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
     };
-    let (result, ()) = tokio::join!(call, answer);
+    let (result, ()) = nuclei::join!(call, answer);
     result.unwrap();
     assert!(PathBuf::from(fixture.marker()).is_file());
     assert!(approval::pending_requests(fixture.home.path())
@@ -135,7 +135,7 @@ async fn command_consent_precedes_execution_and_cannot_remember_a_folder() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn denied_command_cannot_execute() {
     let fixture = Fixture::new();
     fixture.select(workspace::Mode::Ask);
@@ -146,7 +146,7 @@ async fn denied_command_cannot_execute() {
         let question = fixture.question().await;
         approval::decide(fixture.home.path(), &question.id, Answer::Deny).unwrap();
     };
-    let (result, ()) = tokio::join!(call, answer);
+    let (result, ()) = nuclei::join!(call, answer);
     assert!(matches!(
         result,
         Err(ToolError::ReportedFailure {
@@ -158,7 +158,7 @@ async fn denied_command_cannot_execute() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn changed_workspace_selection_retires_the_command_without_execution() {
     let fixture = Fixture::new();
     fixture.select(workspace::Mode::Ask);
@@ -177,7 +177,7 @@ async fn changed_workspace_selection_retires_the_command_without_execution() {
         .unwrap();
         assert!(approval::decide(fixture.home.path(), &question.id, Answer::Once).is_err());
     };
-    let (result, ()) = tokio::join!(call, answer);
+    let (result, ()) = nuclei::join!(call, answer);
     assert!(result
         .unwrap_err()
         .to_string()
@@ -188,7 +188,7 @@ async fn changed_workspace_selection_retires_the_command_without_execution() {
         .is_empty());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn full_access_preserves_the_configured_command_ceiling() {
     let fixture = Fixture::new();
     fixture.select(workspace::Mode::FullAccess);
@@ -203,13 +203,13 @@ async fn full_access_preserves_the_configured_command_ceiling() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn cancelling_a_command_wait_removes_its_question_without_execution() {
     let fixture = Fixture::new();
     fixture.select(workspace::Mode::Ask);
     approval::mark_listening(fixture.home.path()).unwrap();
     let args = [fixture.marker()];
-    tokio::select! {
+    nuclei::select! {
         result = fixture.run(write_policy(), "/usr/bin/touch", &args) => {
             panic!("the command finished before receiving consent: {result:?}");
         }
@@ -222,7 +222,7 @@ async fn cancelling_a_command_wait_removes_its_question_without_execution() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn strict_ask_requests_consent_for_each_read_only_command() {
     let fixture = Fixture::new();
     fixture.select(workspace::Mode::Ask);
@@ -239,7 +239,7 @@ async fn strict_ask_requests_consent_for_each_read_only_command() {
             assert_eq!(question.command().unwrap().argv, ["/bin/echo", "approved"]);
             approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
         };
-        let (result, ()) = tokio::join!(call, answer);
+        let (result, ()) = nuclei::join!(call, answer);
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&result.unwrap()).unwrap()["stdout"],
             "approved\n"
@@ -248,7 +248,7 @@ async fn strict_ask_requests_consent_for_each_read_only_command() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn full_access_commands_do_not_prompt() {
     let fixture = Fixture::new();
     fixture.select(workspace::Mode::FullAccess);
@@ -266,7 +266,7 @@ async fn full_access_commands_do_not_prompt() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_preferences_route_commands_as_the_lean_model() {
     for case in gents_lean_vocab::families::workspace_permissions_command_consent::cases::<String>()
     {
@@ -329,7 +329,7 @@ async fn workspace_preferences_route_commands_as_the_lean_model() {
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_command_sandbox_tracks_the_selected_permission_mode() {
     let fixture = Fixture::new();
     let project = fixture.root.path().join("project");
@@ -390,7 +390,7 @@ async fn workspace_command_sandbox_tracks_the_selected_permission_mode() {
                 assert_eq!(writable_root.as_deref(), Some(key.path.as_path()));
                 approval::decide(fixture.home.path(), &question.id, Answer::Once).unwrap();
             };
-            let (result, ()) = tokio::join!(call, answer);
+            let (result, ()) = nuclei::join!(call, answer);
             let output: serde_json::Value = match result {
                 Ok(output) if allowed => serde_json::from_str(&output).unwrap(),
                 Err(ToolError::ReportedFailure {

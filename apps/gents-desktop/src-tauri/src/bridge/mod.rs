@@ -42,20 +42,10 @@ use tauri::Manager;
 #[cfg(desktop)]
 use tauri::{Emitter, Listener};
 
-/// On a phone the store's runtimes start before anything starts them on
-/// first use, set for a device that mostly idles: the async runtime without
-/// its handoff monitor, which wakes every tick to look for a blocked poll (a
-/// task that blocks then holds up only the other tasks of its worker), and
-/// the default worker pool on the phone's settings, returned for the app to
-/// hold.
+/// On a phone the default worker pool starts on the phone's settings before
+/// first use, returned for the app to hold; async I/O runs on `DESKTOP_EDGE`.
 #[cfg(mobile)]
 fn start_phone_runtimes() -> Option<workers::Pool> {
-    if let Err(error) = nuclei::runtime::Builder::new()
-        .handoff_after(None)
-        .build_global()
-    {
-        tracing::warn!(%error, "the store's async runtime kept its handoff monitor");
-    }
     gents_desktop_core::client::phone::start_default_pool()
         .inspect_err(|error| tracing::warn!(%error, "the default worker pool starts on first use"))
         .ok()

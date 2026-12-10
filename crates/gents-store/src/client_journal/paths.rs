@@ -52,18 +52,23 @@ impl DesktopPaths {
     }
 
     pub async fn ensure_root_dirs(&self) -> Result<()> {
-        let mut builder = tokio::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        builder.mode(0o700);
-        builder.create(&self.root).await?;
-        builder.create(&self.node_data_dir).await?;
-        #[cfg(target_os = "ios")]
-        {
-            let folder = self.node_data_dir.clone();
-            tokio::task::spawn_blocking(move || protect_journal_directory(&folder)).await??;
-        }
-        Ok(())
+        let root = self.root.clone();
+        let node_data_dir = self.node_data_dir.clone();
+        nuclei::task::spawn_blocking(move || -> Result<()> {
+            let mut builder = std::fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt as _;
+                builder.mode(0o700);
+            }
+            builder.create(&root)?;
+            builder.create(&node_data_dir)?;
+            #[cfg(target_os = "ios")]
+            protect_journal_directory(&node_data_dir)?;
+            Ok(())
+        })
+        .await
     }
 
     pub fn root(&self) -> &Path {
@@ -165,7 +170,7 @@ mod tests {
     use super::*;
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn new_desktop_directories_are_private() {
         use std::os::unix::fs::PermissionsExt;
 

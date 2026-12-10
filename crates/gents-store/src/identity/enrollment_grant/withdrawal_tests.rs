@@ -19,7 +19,7 @@ enum Provider {
     Vera,
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shutdown_cancels_pending_assignment_reads_and_runtime_callbacks(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let home = home(Provider::Vera).await?;
@@ -44,8 +44,8 @@ async fn shutdown_cancels_pending_assignment_reads_and_runtime_callbacks(
         .block_active
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let ids = crate::subscription_source::collection_ids(&home.node, ["Node"])?;
-    let (shutdown, stop) = tokio::sync::watch::channel(false);
-    let watcher = tokio::spawn({
+    let (shutdown, stop) = nuclei::sync::watch::channel(false);
+    let watcher = nuclei::spawn({
         let (access, scope, runtime, ids) =
             (access.clone(), scope.clone(), runtime.clone(), ids.clone());
         async move {
@@ -54,15 +54,15 @@ async fn shutdown_cancels_pending_assignment_reads_and_runtime_callbacks(
                 .await
         }
     });
-    tokio::time::timeout(
+    nuclei::time::timeout(
         crate::test_support::STALL_CEILING,
         runtime.active_entered.notified(),
     )
     .await?;
     // A second watcher can shut down while the first still owns this scope.
-    let (second_shutdown, stop) = tokio::sync::watch::channel(false);
+    let (second_shutdown, stop) = nuclei::sync::watch::channel(false);
     let second = access.watch_assignments(&scope, runtime.as_ref(), ids, stop);
-    tokio::pin!(second);
+    let mut second = std::pin::pin!(second);
     assert!(futures::poll!(&mut second).is_pending());
     second_shutdown.send(true)?;
     assert!(matches!(
@@ -70,26 +70,26 @@ async fn shutdown_cancels_pending_assignment_reads_and_runtime_callbacks(
         std::task::Poll::Ready(Ok(()))
     ));
     shutdown.send(true)?;
-    tokio::time::timeout(crate::test_support::STALL_CEILING, watcher).await???;
+    nuclei::time::timeout(crate::test_support::STALL_CEILING, watcher).await??;
 
-    let (shutdown, mut stop) = tokio::sync::watch::channel(false);
+    let (shutdown, mut stop) = nuclei::sync::watch::channel(false);
     runtime
         .block_active
         .store(false, std::sync::atomic::Ordering::SeqCst);
-    let (entered, reading) = tokio::sync::oneshot::channel();
+    let (entered, reading) = nuclei::sync::oneshot::channel();
     let refresh =
         access.refresh_with_assignment_view(&scope, runtime.as_ref(), Some(&mut stop), async {
             entered.send(()).unwrap();
             std::future::pending().await
         });
-    tokio::pin!(refresh);
-    tokio::select! {
+    let mut refresh = std::pin::pin!(refresh);
+    nuclei::select! {
         _ = &mut refresh => panic!("refresh returned before the provider answered"),
-        result = tokio::time::timeout(crate::test_support::STALL_CEILING, reading) => result??,
+        result = nuclei::time::timeout(crate::test_support::STALL_CEILING, reading) => result??,
     }
     shutdown.send(true)?;
     assert!(
-        tokio::time::timeout(crate::test_support::STALL_CEILING, refresh)
+        nuclei::time::timeout(crate::test_support::STALL_CEILING, refresh)
             .await??
             .is_none()
     );
@@ -97,12 +97,12 @@ async fn shutdown_cancels_pending_assignment_reads_and_runtime_callbacks(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_access_change_wakes_the_assignment_receiver() -> anyhow::Result<()> {
     exercise_assignment_withdrawal(None).await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_first_observed_height_reconciles_a_withdrawal() -> anyhow::Result<()> {
     exercise_assignment_withdrawal(Some(events::ChannelBus::new())).await
 }
@@ -131,8 +131,8 @@ async fn exercise_assignment_withdrawal(
     let runtime = Arc::new(AssignmentTestRuntime::default());
     runtime.bodies.lock().await.insert(home.node_doc.clone());
     let ids = crate::subscription_source::collection_ids(&home.node, ["Node"])?;
-    let (shutdown, stop) = tokio::sync::watch::channel(false);
-    let watcher = tokio::spawn({
+    let (shutdown, stop) = nuclei::sync::watch::channel(false);
+    let watcher = nuclei::spawn({
         let (access, runtime, scope) = (access.clone(), runtime.clone(), scope.clone());
         let subscriptions = observer.as_ref().map(|bus| {
             (
@@ -163,7 +163,7 @@ async fn exercise_assignment_withdrawal(
             if runtime.active.lock().await.contains(id) == active {
                 return;
             }
-            tokio::time::timeout(crate::test_support::STALL_CEILING, changed)
+            nuclei::time::timeout(crate::test_support::STALL_CEILING, changed)
                 .await
                 .expect("assignment runtime did not change");
         }
@@ -187,11 +187,11 @@ async fn exercise_assignment_withdrawal(
     }
     wait_active(&runtime, &home.node_doc, false).await;
     shutdown.send(true)?;
-    watcher.await??;
+    watcher.await?;
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_vera_home_reads_only_its_own_certified_assignments() -> anyhow::Result<()> {
     let home = home_with_storage(Provider::Vera, true).await?;
     let access = home.runtime()?;
@@ -327,10 +327,10 @@ async fn a_vera_home_reads_only_its_own_certified_assignments() -> anyhow::Resul
         // the authority cannot answer another read.
         let interrupted =
             access.refresh_with_assignment_view(&scope, &running, None, std::future::pending());
-        tokio::pin!(interrupted);
-        tokio::select! {
+        let mut interrupted = std::pin::pin!(interrupted);
+        nuclei::select! {
             result = &mut interrupted => panic!("refresh returned before interruption: {result:?}"),
-            stopped = tokio::time::timeout(crate::test_support::STALL_CEILING, running.stopped.notified()) => stopped?,
+            stopped = nuclei::time::timeout(crate::test_support::STALL_CEILING, running.stopped.notified()) => stopped?,
         }
     }
     assert!(running.active.lock().await.is_empty());
@@ -395,7 +395,7 @@ async fn a_vera_home_reads_only_its_own_certified_assignments() -> anyhow::Resul
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_agent_its_owner_places_is_a_certified_assignment_of_its_node() -> anyhow::Result<()> {
     let home = home(Provider::Vera).await?;
     let access = home.runtime()?;
@@ -527,7 +527,7 @@ async fn home_with_storage(provider: Provider, persistent: bool) -> anyhow::Resu
         None,
     )?);
     let (owner_key, owner) = held_client()?;
-    let metadata = Arc::new(tokio::sync::RwLock::new(json!({})));
+    let metadata = Arc::new(nuclei::sync::RwLock::new(json!({})));
     let status = axum::Router::new().route(
         "/status",
         axum::routing::get({
@@ -857,7 +857,7 @@ async fn verify_denial_owed_until_owner_settles(
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::Result<()> {
     let home = home(Provider::Local).await?;
     verify_denial_owed_until_owner_settles(&home, Provider::Local).await?;
@@ -868,7 +868,7 @@ async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::R
     let gate = crate::identity::enrollment_decision_gate(&home.node);
     let withdrawal = gate.lock().await;
     let grant = runtime.grant_node_permission(&owed_member, NodePermission::DocumentRead);
-    tokio::pin!(grant);
+    let mut grant = std::pin::pin!(grant);
     assert!(futures::poll!(&mut grant).is_pending());
     home.withdraw_denial_as_node("second", &owed_member).await?;
     drop(withdrawal);
@@ -900,7 +900,7 @@ async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::R
         matches!(
             refused,
             ConfigClientError::NodePermissionStatus {
-                status: reqwest::StatusCode::CONFLICT,
+                status: net::http::StatusCode::CONFLICT,
                 ..
             }
         ),
@@ -967,7 +967,7 @@ async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::R
     home.shutdown().await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_denial_on_a_vera_home_is_owed_until_the_owner_settles() -> anyhow::Result<()> {
     let home = home(Provider::Vera).await?;
     verify_denial_owed_until_owner_settles(&home, Provider::Vera).await?;
@@ -1009,7 +1009,7 @@ async fn a_denial_on_a_vera_home_is_owed_until_the_owner_settles() -> anyhow::Re
 /// A receipt another identity created, naming any member, is not one the
 /// runtime reads: it neither accounts for that member's tuples nor owes
 /// anything.
-#[tokio::test]
+#[nuclei::test]
 async fn a_receipt_the_runtime_did_not_write_is_not_read() -> anyhow::Result<()> {
     for provider in [Provider::Local, Provider::Vera] {
         let home = home(provider).await?;

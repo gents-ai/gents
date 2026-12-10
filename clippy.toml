@@ -6,16 +6,19 @@ type-complexity-threshold = 250
 
 # Never block a runtime thread. Each remaining use carries a reasoned
 # `#[expect(clippy::disallowed_methods, reason = "...")]` and sits off the
-# runtime workers; `Runtime::block_on` stays for entry points and dedicated
-# threads.
+# runtime workers; `Edge::block_on` / `Runtime::block_on` stay for entry points
+# and dedicated threads.
 disallowed-methods = [
-    { path = "std::thread::sleep", reason = "await tokio::time::sleep or the owner's notification" },
-    { path = "tokio::runtime::Handle::block_on", reason = "await the future; drive non-Send embedded-node futures through store::local::storage_backend::drive_unsendable" },
-    { path = "tokio::task::block_in_place", reason = "run synchronous work on spawn_blocking" },
+    { path = "std::thread::sleep", reason = "await nuclei::time::sleep or the owner's notification" },
+    { path = "edge::Edge::block_on", reason = "await the future; drive non-Send futures via edge.spawn_pinned(...).within(Duration::MAX)" },
+    { path = "edge::on_demand", reason = "thread the process Edge from the caller or use gents_protocol::graphql::process_edge" },
+    { path = "nuclei::runtime::RuntimeHandle::block_on", reason = "await the future; never block a runtime worker" },
+    { path = "nuclei::runtime::RuntimeHandle::current", reason = "thread Edge from the caller, or use DropCleanup::on / DropCleanup::for_node in a drop guard" },
+    { path = "nuclei::runtime::RuntimeHandle::try_current", reason = "thread Edge from the caller, or use DropCleanup::on / DropCleanup::for_node in a drop guard" },
     { path = "futures::executor::block_on", reason = "await the future" },
-    { path = "tauri::async_runtime::block_on", reason = "await the future" },
-    # One runtime per process: take its handle from the caller. A drop guard
-    # binds its runtime with `gents::drop_cleanup::DropCleanup::current`.
-    { path = "tokio::runtime::Handle::current", reason = "take the runtime handle from the caller, or DropCleanup::current in a drop guard" },
-    { path = "tokio::runtime::Handle::try_current", reason = "take the runtime handle from the caller, or DropCleanup::current in a drop guard" },
+    { path = "tauri::async_runtime::block_on", reason = "await the future; desktop work runs on desktop_edge() / on_edge()" },
+    { path = "tokio::runtime::Handle::block_on", reason = "await the future; Tokio is confined to Tauri IPC", allow-invalid = true },
+    { path = "tokio::runtime::Handle::current", reason = "thread Edge from the caller; Tokio is confined to Tauri IPC", allow-invalid = true },
+    { path = "tokio::runtime::Handle::try_current", reason = "thread Edge from the caller; Tokio is confined to Tauri IPC", allow-invalid = true },
+    { path = "tokio::task::block_in_place", reason = "run synchronous work on nuclei::task::spawn_blocking", allow-invalid = true },
 ]

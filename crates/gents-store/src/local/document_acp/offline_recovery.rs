@@ -1,16 +1,16 @@
 use std::{path::Path, sync::Arc};
 
-use anyhow::{ensure, Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use gents_protocol::operations::p2p::AccountRecoveryReceipt;
 
 use super::{
-    host_answer::HostAnswer as _, role, switch, terms, AccountRecoveryProposal, Open, SharedDevice,
-    VeraConnection,
+    AccountRecoveryProposal, Open, SharedDevice, VeraConnection, host_answer::HostAnswer as _,
+    role, switch, terms,
 };
 use crate::client_journal::paths::DesktopPaths;
 use crate::config_client::{
-    account_recovery::{journal_recovery_proposal, verify_proposal, RecoveryExpectation},
     ClientSigningCapability,
+    account_recovery::{RecoveryExpectation, journal_recovery_proposal, verify_proposal},
 };
 use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
@@ -160,12 +160,12 @@ mod tests {
     use crate::config_client::ConfigAccess;
     use crate::local::backend_protection::ProtectedBackendStore;
     use crate::local::document_acp::pairing::tests::{
-        assert_no_legacy_validator_secrets, verify_encrypted_publication, Paired, POLICY,
+        POLICY, Paired, assert_no_legacy_validator_secrets, verify_encrypted_publication,
     };
     use crate::local::document_acp::sealed_bulletin::BulletinSetup;
     use crate::test_support::found_on_node;
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn a_stale_stopped_backup_recovers_after_an_uncertified_attempt() -> Result<()> {
         let _ = tracing_subscriber::fmt()
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
@@ -206,7 +206,7 @@ mod tests {
         role::begin(&home.data, role::PendingSwitch::Active)?;
 
         // The old head must age past the normal ACP startup window.
-        tokio::time::sleep(Duration::from_secs(35)).await;
+        nuclei::time::sleep(Duration::from_secs(35)).await;
         let journal = tempfile::tempdir()?;
         let paths = DesktopPaths::from_root(journal.path());
         let receipt = ProtectedBackendStore::open(&home.data, &home.key, &home.lock)
@@ -240,7 +240,7 @@ mod tests {
                 .is_active()
                 .await
         );
-        tokio::time::timeout(Duration::from_secs(30), async {
+        nuclei::time::timeout(Duration::from_secs(30), async {
             loop {
                 let Some(hosted) = paired.active.embedded_vera() else {
                     anyhow::bail!("former holder's Vera stopped");
@@ -255,7 +255,7 @@ mod tests {
                         return Ok::<_, anyhow::Error>(());
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                nuclei::time::sleep(Duration::from_millis(100)).await;
             }
         })
         .await

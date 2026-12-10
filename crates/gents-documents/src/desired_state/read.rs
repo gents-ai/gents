@@ -19,7 +19,7 @@ pub(super) type DesiredStateRecordKey = (Collection, String, String);
 pub(super) type DesiredStateRecord = (String, Value);
 
 #[cfg(test)]
-tokio::task_local! {
+nuclei::task_local! {
     static DESIRED_STATE_READ_PAGE_QUERIES: std::sync::Arc<std::sync::atomic::AtomicUsize>;
 }
 

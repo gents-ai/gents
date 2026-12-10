@@ -72,9 +72,8 @@ async fn decide_identity_access(
 
     let api_base = gents_store::config_client::graphql_api_base(state.graphql.url())
         .map_err(|error| IdentityDecideError::Internal(error.to_string()))?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
+    let client = gents_protocol::graphql::http_client_builder()
+        .and_then(|builder| builder.timeout(Duration::from_secs(10)).build())
         .map_err(|error| IdentityDecideError::Internal(error.to_string()))?;
     decide_document_access(
         &client,
@@ -167,7 +166,6 @@ mod tests {
     use identity::Did;
     use serde::Deserialize;
     use serde_json::json;
-    use tokio::net::TcpListener;
 
     use super::*;
 
@@ -309,8 +307,7 @@ mod tests {
         acp: LocalDocumentACP,
         owner: &gents_store::client_journal::principal_identity::PrincipalIdentity,
     ) -> anyhow::Result<SocketAddr> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
+        let (listener, addr) = gents_store::http_server::bind_loopback().await?;
         let (activation_runtime, activation_observation) =
             crate::http::router::empty_activation_state();
         let router = crate::http::runtime_contract_router(
@@ -358,9 +355,7 @@ mod tests {
                 .route("/api/v0/acp/document/decide", post(mock_defradb_decide))
                 .with_state(Arc::new(acp)),
         );
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, router).await;
-        });
+        gents_store::test_support::spawn_test_router_on(listener, router).detach();
         Ok(addr)
     }
 
@@ -371,7 +366,7 @@ mod tests {
         permission: &str,
         resource: &str,
     ) -> anyhow::Result<IdentityDecideResponse> {
-        let response = reqwest::Client::new()
+        let response = net::http::Client::new(gents_store::test_support::test_edge())
             .post(format!("http://{runtime_addr}/identity/decide"))
             .header(
                 axum::http::header::AUTHORIZATION,
@@ -401,7 +396,7 @@ mod tests {
         Ok(body)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn identity_decide_endpoint_matches_resolved_lean_permission_cases() -> anyhow::Result<()>
     {
         let temp = tempfile::tempdir()?;

@@ -83,7 +83,7 @@ pub(crate) async fn request_maybe_retry(
     timeout: std::time::Duration,
     max_timeout: std::time::Duration,
     retry_empty: bool,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    cancel: Option<&nuclei::sync::CancellationToken>,
 ) -> Result<Value, String> {
     const MAX_EMPTY_ATTEMPTS: usize = 3;
     let deadline = std::time::Instant::now() + timeout;
@@ -113,7 +113,7 @@ pub(crate) async fn request_maybe_retry(
             return Ok(result);
         }
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        tokio::time::sleep(remaining.min(std::time::Duration::from_millis(400))).await;
+        nuclei::time::sleep(remaining.min(std::time::Duration::from_millis(400))).await;
     }
 }
 
@@ -125,7 +125,7 @@ pub(super) async fn resolve_code_action_edit(
     client: &LspClient,
     result: &Value,
     query: Option<&str>,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    cancel: Option<&nuclei::sync::CancellationToken>,
 ) -> Result<Value, ToolError> {
     let mut action = if let Some(arr) = result.as_array() {
         select_code_action(arr, query)?.clone()

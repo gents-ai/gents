@@ -758,7 +758,11 @@ pub(super) async fn handle_request(
                 &request.body,
                 "decoding tool service test request",
             )?;
-            let result = test_tool_service_config(request).await?;
+            let result = test_tool_service_config(
+                gents_desktop_bridge::runtime_setup::desktop_edge().clone(),
+                request,
+            )
+            .await?;
             Ok(HttpResponse::json_ok(serde_json::to_string(&result)?))
         }
         ("POST", "/desktop/config/components/apply") => {
@@ -906,11 +910,13 @@ where
     Ok(HttpResponse::json_ok(serde_json::to_string(&value)?))
 }
 
-async fn run_pack<F, Fut, T>(runtime: &tokio::runtime::Handle, operation: F) -> Result<T>
+async fn run_pack<F, Fut, T>(_runtime: &tokio::runtime::Handle, operation: F) -> Result<T>
 where
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Result<T>>,
+    Fut: std::future::Future<Output = Result<T>> + 'static,
     T: Send + 'static,
 {
-    gents_store::local::storage_backend::drive_unsendable(runtime, operation).await?
+    gents_desktop_bridge::runtime_setup::on_edge_pinned(operation)
+        .await
+        .map_err(|error| anyhow::anyhow!("pack operation stopped: {error}"))?
 }

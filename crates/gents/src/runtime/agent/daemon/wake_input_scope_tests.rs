@@ -455,7 +455,7 @@ async fn claim(fixture: &ScopeFixture, request: crate::AgentRequest) -> RequestL
     lifecycle
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
     use futures::stream::{self, StreamExt};
 
@@ -463,7 +463,7 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
         gents_lean_vocab::families::goal_wake_receipt_contracts_receipt::cases::<String, String>();
     let conflicting_history_cases: usize = stream::iter(cases)
         .map(|case| {
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 let name = case.input.name.as_str();
                 let fixture = ScopeFixture::new(&format!("goal-wake-scope-{name}")).await;
                 let node = fixture.db.node.clone();
@@ -773,13 +773,13 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
             })
         })
         .buffer_unordered(6)
-        .map(|result| result.unwrap())
+        .map(|result| result)
         .fold(0usize, |acc, count| async move { acc + count })
         .await;
     assert!(conflicting_history_cases > 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn claimed_background_wake_reads_user_session_as_selected_agent() {
     use gents_protocol::request_lifecycle::RequestHopCause;
     use gents_protocol::tool_call::AwaitMode;
@@ -971,10 +971,10 @@ async fn claimed_background_wake_reads_user_session_as_selected_agent() {
     drop(lifecycle);
     drop(parent);
     node.shutdown().await.expect("node shutdown");
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn private_session_runtime_paths_match_lean_actor_authority() {
     use gents_lean_vocab::families::runtime_actor_authority_private_session_access::{
         cases, PrivateSessionObserved,
@@ -1262,5 +1262,5 @@ async fn private_session_runtime_paths_match_lean_actor_authority() {
     drop(lifecycle);
     drop(parent);
     node.shutdown().await.expect("node shutdown");
-    tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+    nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
 }

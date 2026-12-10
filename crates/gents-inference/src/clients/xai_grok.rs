@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use defra_node::Node as EmbeddedNode;
 use gents_loop::provider_patches::patch_store_false;
-use reqwest::header::{HeaderMap, HeaderValue};
+use net::http::header::{HeaderMap, HeaderValue};
 
 use crate::auth::credential::{
     classify_oauth_auth_error, DbCredentialBearer, OAuthAuthProblem, OAuthRefreshKind,
@@ -207,7 +207,7 @@ mod tests {
 
     use crate::test_support::StaticBearer;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn injects_fresh_bearer() {
         let bearer = Arc::new(StaticBearer::new("tok-xyz"));
         let client = XaiGrokOAuthHttpClient::new(bearer.clone());
@@ -240,7 +240,7 @@ mod tests {
         assert!(!is_bearer_rejection(statuses, &forbidden));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn prepare_injects_identity_headers_when_absent() {
         let bearer = Arc::new(StaticBearer::new("tok-abc"));
         let client = XaiGrokOAuthHttpClient::new(bearer);
@@ -274,7 +274,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn prepare_preserves_caller_supplied_identity_headers() {
         let bearer = Arc::new(StaticBearer::new("tok-abc"));
         let client = XaiGrokOAuthHttpClient::new(bearer);
@@ -308,7 +308,7 @@ mod tests {
     /// The capture seam must be installed below this wrapper so the row
     /// carries the `store:false` Grok injects; swapping the order compiles,
     /// only composing the real stack catches it.
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_captured_row_carries_the_store_false_grok_injects() {
         use crate::rendered_request::scope::{arm, test_scope, CaptureScopeKind};
         use crate::rendered_request::{

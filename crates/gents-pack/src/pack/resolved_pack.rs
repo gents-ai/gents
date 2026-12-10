@@ -156,7 +156,7 @@ pub fn materialize_cached_pack(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resolution_falls_back_to_the_registry_and_reports_the_offline_sentence() {
         let result = resolve_pack_source(
             "definitely_not_a_stored_pack",
@@ -179,7 +179,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn resolve_pack_source_uses_the_homes_recorded_registry_when_no_flag_is_passed() {
         let home = tempfile::tempdir().unwrap();
         let recorded = "http://127.0.0.1:1";

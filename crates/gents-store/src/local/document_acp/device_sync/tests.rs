@@ -124,7 +124,7 @@ async fn admits(
 
 /// The process ends after the device was listed and before its node was
 /// asked: the next start admits the device, and so does every later one.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_listed_device_is_admitted_from_the_next_start_on() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = active_home(directory.path(), 43).await?;
@@ -144,7 +144,7 @@ async fn a_listed_device_is_admitted_from_the_next_start_on() -> anyhow::Result<
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_set_the_node_does_not_answer_in_time_is_asked_again() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = active_home(directory.path(), 45).await?;
@@ -172,7 +172,7 @@ async fn a_set_the_node_does_not_answer_in_time_is_asked_again() -> anyhow::Resu
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_list_the_node_does_not_take_is_stored_as_it_was() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let home = active_home(directory.path(), 47).await?;

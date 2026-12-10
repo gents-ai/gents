@@ -10,7 +10,7 @@ use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 
-#[tokio::test]
+#[nuclei::test]
 async fn desired_state_preview_applies_the_advertised_context_ceiling() -> Result<()> {
     use gents_lean_vocab::families::configuration_scope_context_preview as preview;
 

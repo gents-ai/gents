@@ -87,7 +87,7 @@ pub(crate) async fn file(actors: &RequestActors, payload: serde_json::Value) {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn filing_a_mailbox_item_returns_a_receipt_and_the_turn_continues() {
     let db = trial_store("live-mailbox-filing").await;
     let actors = configure(&db, false).await;
@@ -120,11 +120,10 @@ async fn filing_a_mailbox_item_returns_a_receipt_and_the_turn_continues() {
         .trim()
         .is_empty());
     let outsider_path = db.path().join("outsider.key");
-    let outsider = tokio::task::spawn_blocking(move || {
+    let outsider = nuclei::task::spawn_blocking(move || {
         gents_store::identity::KeyIdentity::load_or_create(outsider_path, None)
     })
     .await
-    .unwrap()
     .unwrap();
     let admin = gents_store::config_client::ConfigAccess::local_as(
         db.node.clone(),
@@ -151,7 +150,7 @@ async fn filing_a_mailbox_item_returns_a_receipt_and_the_turn_continues() {
     runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn an_optional_question_skip_reaches_the_asking_session() {
     let db = trial_store("live-mailbox-question").await;
     let actors = configure(&db, true).await;
@@ -303,7 +302,7 @@ async fn submit_answer(
         .unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_question_answered_while_its_session_is_busy_is_queued_behind_the_turn() {
     let db = trial_store("live-mailbox-busy").await;
     let actors = configure(&db, true).await;

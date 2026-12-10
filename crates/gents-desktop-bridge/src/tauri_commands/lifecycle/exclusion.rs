@@ -61,11 +61,11 @@ pub(super) async fn shutdown_excluded_client<Fut>(
 where
     Fut: std::future::Future<Output = Result<(), BridgeError>> + Send + 'static,
 {
-    let (finished_tx, finished_rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
+    let (finished_tx, finished_rx) = nuclei::sync::oneshot::channel();
+    drop(crate::runtime_setup::desktop_edge().spawn(async move {
         let result = shutdown.await;
         let _ = finished_tx.send((lifecycle_guard, result));
-    });
+    }));
     let (lifecycle_guard, result) = finished_rx
         .await
         .map_err(|error| BridgeError::untyped(error.to_string()))?;

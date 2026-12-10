@@ -1,10 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tokio::sync::{mpsc, watch};
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::AbortOnDropHandle;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, watch};
+use nuclei::task::JoinSet;
 
 use super::super::context::{RuntimeContext, StartupBarrier};
 use super::lifecycle_coordinator::RuntimeLifecycleCoordinator;
@@ -79,11 +78,11 @@ pub(super) fn spawn_health_probes(
     admission: &gents_inference::admission::AdmissionRegistry,
     cancel: &CancellationToken,
 ) -> (
-    AbortOnDropHandle<()>,
-    AbortOnDropHandle<()>,
-    mpsc::Receiver<()>,
+    nuclei::Task<()>,
+    nuclei::Task<()>,
+    nuclei::sync::mpsc::Receiver<()>,
 ) {
-    let health_checker = AbortOnDropHandle::new(spawn_health_checker(
+    let health_checker = spawn_health_checker(
         HealthCheckerRuntime {
             node: agent.node.clone(),
             node_did: agent.node_did().to_string(),
@@ -94,22 +93,21 @@ pub(super) fn spawn_health_probes(
             options: agent.health_checker_options.clone(),
         },
         cancel.child_token(),
-    ));
-    let (backend_health_events_tx, backend_health_events_rx) = mpsc::channel::<()>(1);
-    let backend_prober =
-        AbortOnDropHandle::new(gents_inference::backends::health::spawn_backend_prober(
-            agent.node.clone(),
-            agent.backend_health.clone(),
-            agent.backend_prober_options.clone(),
-            backend_health_events_tx,
-            cancel.child_token(),
-            agent.node_did().to_string(),
-            std::sync::Arc::new(admission.clone()),
-        ));
+    );
+    let (backend_health_events_tx, backend_health_events_rx) = nuclei::sync::mpsc::channel::<()>(1);
+    let backend_prober = gents_inference::backends::health::spawn_backend_prober(
+        agent.node.clone(),
+        agent.backend_health.clone(),
+        agent.backend_prober_options.clone(),
+        backend_health_events_tx,
+        cancel.child_token(),
+        agent.node_did().to_string(),
+        std::sync::Arc::new(admission.clone()),
+    );
     (health_checker, backend_prober, backend_health_events_rx)
 }
 
-pub(super) fn spawn_snapshot_observer(startup: StartupTasks<'_>) -> Option<AbortOnDropHandle<()>> {
+pub(super) fn spawn_snapshot_observer(startup: StartupTasks<'_>) -> Option<nuclei::Task<()>> {
     let StartupTasks {
         agent,
         shutdown,
@@ -120,7 +118,7 @@ pub(super) fn spawn_snapshot_observer(startup: StartupTasks<'_>) -> Option<Abort
         if let Some(observer) = agent.runtime_snapshot_observer.clone() {
             let mut snapshot_rx = active_snapshot_rx.clone();
             let mut observer_shutdown = shutdown.clone();
-            Some(AbortOnDropHandle::new(tokio::spawn(async move {
+            Some(nuclei::spawn(async move {
                 loop {
                     let (generation, fingerprint, runnable) = {
                         let snapshot = snapshot_rx.borrow_and_update();
@@ -134,7 +132,7 @@ pub(super) fn spawn_snapshot_observer(startup: StartupTasks<'_>) -> Option<Abort
                     };
                     observer.on_generation_published(generation, &fingerprint, &runnable);
 
-                    tokio::select! {
+                    nuclei::select! {
                         changed = snapshot_rx.changed() => {
                             if changed.is_err() {
                                 break;
@@ -143,14 +141,14 @@ pub(super) fn spawn_snapshot_observer(startup: StartupTasks<'_>) -> Option<Abort
                         _ = observer_shutdown.changed() => break,
                     }
                 }
-            })))
+            }))
         } else {
             None
         };
     runtime_snapshot_observer_handle
 }
 
-pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> AbortOnDropHandle<()> {
+pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> nuclei::Task<()> {
     let StartupTasks {
         agent,
         cancel,
@@ -174,8 +172,8 @@ pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> AbortOnDropHand
         .document_runtime_context()
         .and_then(|context| context.tool_ceiling.root())
         .map(std::path::Path::to_path_buf);
-    let trigger_engine_handle = AbortOnDropHandle::new(tokio::spawn(async move {
-        tokio::select! {
+    let trigger_engine_handle = nuclei::spawn(async move {
+        nuclei::select! {
             _ = trigger_engine_cancel.cancelled() => return,
             _ = trigger_engine_startup_barrier.wait_ready() => {}
         }
@@ -252,11 +250,11 @@ pub(super) fn spawn_trigger_engine(startup: StartupTasks<'_>) -> AbortOnDropHand
             trigger_engine_cancel,
         )
         .await;
-    }));
+    });
     trigger_engine_handle
 }
 
-pub(super) fn spawn_callback_engine(startup: StartupTasks<'_>) -> AbortOnDropHandle<()> {
+pub(super) fn spawn_callback_engine(startup: StartupTasks<'_>) -> nuclei::Task<()> {
     let StartupTasks {
         agent,
         cancel,
@@ -274,8 +272,8 @@ pub(super) fn spawn_callback_engine(startup: StartupTasks<'_>) -> AbortOnDropHan
     let callback_cancel = cancel.child_token();
     let callback_snapshots = active_snapshot_rx.clone();
     let callback_startup_barrier = startup_barrier.clone();
-    let callback_engine_handle = AbortOnDropHandle::new(tokio::spawn(async move {
-        tokio::select! {
+    let callback_engine_handle = nuclei::spawn(async move {
+        nuclei::select! {
             _ = callback_cancel.cancelled() => return,
             _ = callback_startup_barrier.wait_ready() => {}
         }
@@ -291,7 +289,7 @@ pub(super) fn spawn_callback_engine(startup: StartupTasks<'_>) -> AbortOnDropHan
         {
             tracing::error!(%error, "callback engine exited");
         }
-    }));
+    });
     callback_engine_handle
 }
 
@@ -299,7 +297,7 @@ pub(super) fn spawn_readiness(
     startup: StartupTasks<'_>,
     lifecycle: &Arc<RuntimeLifecycleCoordinator>,
     readiness_fatal_error: mpsc::UnboundedSender<anyhow::Error>,
-) -> AbortOnDropHandle<()> {
+) -> nuclei::Task<()> {
     let StartupTasks {
         cancel,
         runtime_status,
@@ -315,12 +313,12 @@ pub(super) fn spawn_readiness(
     let ready_startup_barrier = startup_barrier.clone();
     let ready_lifecycle = lifecycle.clone();
     let ready_runtime_status = runtime_status.clone();
-    let readiness_handle = AbortOnDropHandle::new(tokio::spawn(async move {
-        let mut watchdog = tokio::time::interval(std::time::Duration::from_secs(60));
-        watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let readiness_handle = nuclei::spawn(async move {
+        let mut watchdog = nuclei::time::interval(std::time::Duration::from_secs(60));
+        watchdog.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
         watchdog.tick().await;
         loop {
-            tokio::select! {
+            nuclei::select! {
                 _ = ready_cancel.cancelled() => return,
                 _ = ready_startup_barrier.wait_ready() => break,
                 _ = watchdog.tick() => {
@@ -362,7 +360,7 @@ pub(super) fn spawn_readiness(
                 "gents ready (degraded: startup build failures demoted agents)"
             );
         }
-    }));
+    });
     readiness_handle
 }
 
@@ -647,8 +645,8 @@ pub(super) fn spawn_control_watcher(
     control_subscription: Option<super::super::control_watcher::ControlSubscription>,
     reconcile_tx: &mpsc::Sender<ResolvedRuntimeSnapshot>,
     control_tool_runtime: ToolRuntimeContext,
-    backend_health_events_rx: mpsc::Receiver<()>,
-    placement_resolves: tokio::sync::watch::Receiver<u64>,
+    backend_health_events_rx: nuclei::sync::mpsc::Receiver<()>,
+    placement_resolves: nuclei::sync::watch::Receiver<u64>,
 ) {
     let StartupTasks {
         agent,

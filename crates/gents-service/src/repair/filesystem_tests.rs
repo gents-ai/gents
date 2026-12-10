@@ -3,7 +3,7 @@ use gents_protocol::operations::install_repair::Blocker;
 use std::fs;
 use std::path::Path;
 
-#[tokio::test]
+#[nuclei::test]
 async fn set_aside_moves_everything_and_keeps_nothing_behind() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join(".gents");
@@ -24,7 +24,7 @@ async fn set_aside_moves_everything_and_keeps_nothing_behind() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_held_store_prevents_archiving_its_home() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join(".gents");
@@ -38,7 +38,7 @@ async fn a_held_store_prevents_archiving_its_home() {
     assert!(home.join("data").is_dir());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_folder_that_cannot_be_renamed_is_left_alone() {
     use std::os::unix::fs::PermissionsExt as _;
     let temp = tempfile::tempdir().unwrap();
@@ -56,7 +56,7 @@ async fn a_folder_that_cannot_be_renamed_is_left_alone() {
     assert!(home.join("data").is_dir());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_symlinked_home_moves_the_link_not_the_data() {
     let temp = tempfile::tempdir().unwrap();
     let target = temp.path().join("drive");
@@ -159,7 +159,7 @@ async fn prepare_staged(home: &Path, lock: &Path) -> super::RepairReceipt {
 
 /// A home an older Gents made is refused before anything touches it, even when
 /// the user answered to set it aside.
-#[tokio::test]
+#[nuclei::test]
 async fn an_older_home_is_reported_and_left_exactly_as_it_was() {
     use gents_protocol::operations::install_repair::{IncompatibleStoreKind, RepairOutcome};
     for stage in [
@@ -200,7 +200,7 @@ async fn an_older_home_is_reported_and_left_exactly_as_it_was() {
 
 /// A key file others can read stops the repair with the `chmod` that fixes
 /// it; the home is not moved.
-#[tokio::test]
+#[nuclei::test]
 async fn a_readable_key_names_the_chmod_and_moves_nothing() {
     use gents_protocol::operations::install_repair::{IncompatibleStoreKind, RepairOutcome};
     use std::os::unix::fs::PermissionsExt as _;
@@ -295,7 +295,7 @@ async fn settle_answered(
 /// `gents --home X`, answered "Start over" on a broken X while the service
 /// ran another home's node, asked the service manager to stop that node on
 /// X's behalf; the manager refused and the answer never reached setup.
-#[tokio::test]
+#[nuclei::test]
 async fn starting_over_leaves_the_service_of_another_home_alone() {
     use gents_protocol::operations::install_repair::{
         HomeState, RepairAnswer, RepairOutcome, RepairStep,
@@ -317,7 +317,7 @@ async fn starting_over_leaves_the_service_of_another_home_alone() {
     assert!(served.join("init.json").is_file());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn continuing_a_setup_leaves_the_service_of_another_home_alone() {
     use gents_protocol::operations::install_repair::{HomeState, RepairAnswer, RepairOutcome};
     let temp = tempfile::tempdir().unwrap();
@@ -336,7 +336,7 @@ async fn continuing_a_setup_leaves_the_service_of_another_home_alone() {
     assert!(home.join("init.json").is_file());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_store_refusal_is_dropped_only_when_home_store_is_absent() {
     use crate::native_service::{
         ServiceExit, FOREIGN_STORE_EXIT_CODE, HOME_GONE_EXIT_CODE, INCOMPATIBLE_STORE_EXIT_CODE,
@@ -413,7 +413,7 @@ async fn stale_store_refusal_is_dropped_only_when_home_store_is_absent() {
 /// is offered is observed from repair itself: a home whose service last exited
 /// with the unregistered-CRDT code is read the way repair reads it, and the
 /// offer is whether that reading sets the store aside.
-#[tokio::test]
+#[nuclei::test]
 async fn custom_crdts_disposition_matches_lean_model() {
     use crate::native_service::{ServiceExit, UNREGISTERED_STORE_CRDT_EXIT_CODE};
     use gents_lean_vocab::families;

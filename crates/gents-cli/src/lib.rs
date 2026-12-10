@@ -68,7 +68,6 @@ const DEFAULT_OLLAMA_MODEL_NAME: &str = "hf.co/google/gemma-4-12B-it-qat-q4_0-gg
 const DEFAULT_CHATGPT_CODEX_MODEL_NAME: &str = "gpt-6-astra";
 const DEFAULT_XAI_GROK_OAUTH_MODEL_NAME: &str = "grok-4.7";
 const DEFAULT_INTERACTIVE_WAIT_TIMEOUT_SECS: u64 = 86_400;
-const TOKIO_WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 const DEFAULT_LOG_FILTER: &str = concat!(
     "warn,",
     "gents_host::serve=info,",
@@ -380,14 +379,24 @@ pub fn run_cli(crdts: gents_store::local::crdt_extension::CrdtExtensions) -> Cli
     stderr.install_panic_hook();
     let result = std::thread::Builder::new()
         .name("gents-cli".into())
-        .stack_size(TOKIO_WORKER_STACK_SIZE)
+        .stack_size(gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE)
         .spawn(move || {
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .thread_stack_size(TOKIO_WORKER_STACK_SIZE)
-                .build()
-                .context("building tokio runtime")
-                .and_then(|runtime| runtime.block_on(async_main(cli, runtime.handle().clone())))
+            let runtime = edge::EdgeRuntime::start(gents_store::edge_runtime::gents_edge_config(
+                "gents-cli",
+                gents_store::edge_runtime::GENTS_EDGE_STACK_SIZE,
+            ))
+            .context("building edge runtime")?;
+            let edge = runtime.edge().clone();
+            gents_protocol::graphql::install_process_edge(edge.clone());
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "CLI entry point owns the process EdgeRuntime"
+            )]
+            let result = edge
+                .block_on(async_main(cli, edge.clone()))
+                .context("running CLI edge runtime")?;
+            let _ = runtime.shutdown();
+            result
         })
         .context("spawning CLI runtime thread")
         .and_then(|join| match join.join() {
@@ -409,7 +418,7 @@ fn system_log(command: Option<&Command>) -> bool {
     }
 }
 
-async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
+async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
     let command = match cli.command {
         None => {
             return commands::start::run(
@@ -468,7 +477,11 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
     if let Some(home) = read_only_home {
         gents_service::repair::home::refuse_older_home(&resolve_home_dir(home.as_deref())).await?;
     }
-    let telemetry = gents_service::telemetry::init(DEFAULT_LOG_FILTER, system_log(Some(&command)))?;
+    let telemetry = gents_service::telemetry::init(
+        DEFAULT_LOG_FILTER,
+        system_log(Some(&command)),
+        runtime.clone(),
+    )?;
     let result = match command {
         Command::Init(args) => commands::init::init(args).await,
         Command::Server(args) => {
@@ -510,15 +523,15 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
             },
             AuthCommand::Probe { command } => match command {
                 AuthProbeCommand::Codex(args) => {
-                    commands::codex_auth_probe::codex_auth_probe(args).await
+                    commands::codex_auth_probe::codex_auth_probe(args, runtime.clone()).await
                 }
                 AuthProbeCommand::Grok(args) => {
-                    commands::grok_auth_probe::grok_auth_probe(args).await
+                    commands::grok_auth_probe::grok_auth_probe(args, runtime.clone()).await
                 }
             },
             AuthCommand::Accounts(command) => commands::accounts::dispatch(command).await,
         },
-        Command::Config { command } => commands::config::dispatch(command).await,
+        Command::Config { command } => commands::config::dispatch(command, runtime.clone()).await,
         Command::Runtime { command } => match command {
             RuntimeCommand::Server(args) => {
                 gents_host::serve::serve(
@@ -570,7 +583,7 @@ async fn async_main(cli: Cli, runtime: tokio::runtime::Handle) -> Result<()> {
             unreachable!("handled before telemetry initialization")
         }
     };
-    telemetry.shutdown();
+    telemetry.shutdown_async().await;
     result
 }
 
@@ -592,7 +605,7 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
     use gents_service::lifecycle::ServiceLifecycleReceipt;
     use gents_service::native_service::{NativeServiceConfig, NativeServiceManager};
 
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let (home, executable, action) = command.into_parts();
         let home = absolutize(resolve_home_dir(home.as_deref()))?;
         let executable = match executable {
@@ -621,7 +634,7 @@ async fn service_command(command: ServiceCommand) -> Result<()> {
         }
         Ok(())
     })
-    .await?
+    .await
 }
 
 fn absolutize(path: PathBuf) -> Result<PathBuf> {
@@ -726,11 +739,13 @@ async fn resolve_config_access_inner(
     if let Some(runtime_state) = read_runtime_state(&home_dir)? {
         if graphql_endpoint_available(&runtime_state.graphql).await {
             let endpoint = home_graphql_endpoint(&home_dir, runtime_state.graphql).await?;
-            gents_store::config_client::owed::spawn_settlement(
+            if let Some(task) = gents_store::config_client::owed::spawn_settlement(
                 endpoint.clone(),
                 runtime_state.node_did,
                 |failed| tracing::warn!("{failed}"),
-            );
+            ) {
+                task.detach();
+            }
             return Ok(ResolvedConfigAccess {
                 access: ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
                 home: home_dir,
@@ -747,7 +762,7 @@ async fn resolve_config_access_inner(
     gents_store::local::document_acp::ensure_home_opens(&config)?;
     let data_dir = default_data_dir(&home_dir);
     anyhow::ensure!(
-        tokio::fs::metadata(&data_dir)
+        nuclei::fs::metadata(&data_dir)
             .await
             .is_ok_and(|metadata| metadata.is_dir()),
         "the initialized data directory {} is unavailable",
@@ -783,12 +798,12 @@ async fn resolve_config_access_inner(
         .await?;
     // Offline client writes are signed by the client key and travel through
     // this owned node's loopback endpoint, as `gents init` publishes them.
-    let (listener, address) = tokio::task::spawn_blocking(|| -> std::io::Result<_> {
+    let (listener, address) = nuclei::task::spawn_blocking(|| -> std::io::Result<_> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?;
         Ok((listener, address))
     })
-    .await??;
+    .await?;
     let endpoint = gents_store::config_client::GraphqlEndpoint::as_principal(
         format!("http://{address}/api/v0/graphql"),
         client_identity.did(),
@@ -798,14 +813,19 @@ async fn resolve_config_access_inner(
     // Owner-staged relationship changes of those writes are decided by this
     // node's own route, as the serving runtime decides them.
     let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
+    let owner_staged_router = owner_staged.router();
     let fence_route = owner_staged.clone();
-    let http = Some(
-        gents::defra_node::HttpConfig::with_listener(listener)?
-            .with_extra_routes(owner_staged.router())
-            .with_router_transform(std::sync::Arc::new(move |router| {
-                fence_route.wrap_relationship_fence(router)
-            })),
-    );
+    let router_transform: std::sync::Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+        std::sync::Arc::new(move |router| fence_route.wrap_relationship_fence(router));
+    let http: Option<gents::runtime::node_start::HttpConfigFactory> = Some(Box::new(move || {
+        let cloned = listener
+            .try_clone()
+            .expect("cloning bound loopback listener");
+        gents::defra_node::HttpConfig::with_listener(cloned)
+            .expect("building HTTP config from bound listener")
+            .with_extra_routes(owner_staged_router.clone())
+            .with_router_transform(router_transform.clone())
+    }));
     let (node, _admission) = match plugin_guard {
         Some(guard) => {
             gents::runtime::node_start::start_node_under_plugin_store(
@@ -875,7 +895,8 @@ pub(crate) async fn persistent_node_builder(
         data_dir,
         &key,
         gents_store::local::storage_backend::StoreMemory::SERVER,
-    )?)
+    )?
+    .with_edge(gents_store::test_support::test_edge()))
 }
 
 #[cfg(test)]
@@ -1038,7 +1059,7 @@ mod tests {
         assert!(!stamps(&["gents", "status", "--home", "/h"]));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn initialized_offline_node_reuses_the_home_signer() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -1084,7 +1105,7 @@ mod tests {
         assert_eq!(node.node_identity_did(), Some(did.as_str()));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_unrecorded_key_is_not_adopted_when_opening_an_older_home() {
         let temp = tempfile::tempdir().unwrap();
         let home = initialized_home(temp.path());
@@ -1182,7 +1203,7 @@ mod tests {
         home
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_offline_access_claims_its_store_until_the_node_is_released() {
         let temp = tempfile::tempdir().unwrap();
         let home = initialized_home_with_store(temp.path()).await;
@@ -1221,7 +1242,7 @@ mod tests {
             .expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_offline_access_names_the_holder_of_a_claimed_store() {
         let temp = tempfile::tempdir().unwrap();
         let home = initialized_home_with_store(temp.path()).await;
@@ -1253,7 +1274,7 @@ mod tests {
     }
 
     #[cfg(not(feature = "vera"))]
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_build_without_the_vera_node_refuses_an_offline_vera_home_without_writing_to_it() {
         gents_service::home_state::client_identity_for_new_node(
             &gents_service::home_state::default_cli_identity_paths().unwrap(),
@@ -1291,7 +1312,7 @@ mod tests {
         assert_eq!(after, before);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn uninitialized_offline_home_requires_init() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");

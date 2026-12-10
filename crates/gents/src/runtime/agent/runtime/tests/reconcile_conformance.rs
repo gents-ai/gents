@@ -3,9 +3,9 @@ use crate::test_support::readiness::FailGenerationDefraWriter;
 use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
+use nuclei::sync::watch;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 
 async fn publish_changed_generation_on_real_runtime(pre_active_generation: u64) -> (u64, String) {
     let backend = ScriptedBackend::builder("default")
@@ -95,7 +95,7 @@ async fn apply_failed_keeps_previous_generation_on_real_runtime(
         fail_generation: pre_active_generation + 1,
     });
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let run = tokio::spawn(super::startup::run_agent_with_readiness_writer(
+    let run = nuclei::spawn(super::startup::run_agent_with_readiness_writer(
         agent,
         shutdown_rx,
         writer,
@@ -125,10 +125,9 @@ async fn apply_failed_keeps_previous_generation_on_real_runtime(
     let readiness = fetch_node_readiness(node.as_ref(), &node_did).await;
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STALL_CEILING, run)
+    nuclei::time::timeout(STALL_CEILING, run)
         .await
         .expect("runtime shuts down within ceiling")
-        .expect("runtime task joins")
         .expect("runtime shuts down cleanly");
     (readiness.active_generation, failed_status.reconcile_phase)
 }
@@ -136,7 +135,7 @@ async fn apply_failed_keeps_previous_generation_on_real_runtime(
 /// The booted runtime's generation supervisor advances active_generation and
 /// returns to idle when a configuration change applies, and keeps the previous
 /// active_generation while returning to idle when readiness publication fails.
-#[tokio::test]
+#[nuclei::test]
 async fn generation_supervisor_steps_match_lean_runtime_reconcile_cases() {
     use gents_lean_vocab::families::contracts_runtime_reconcile_supervisor as family;
     for case in family::cases() {
@@ -162,7 +161,7 @@ async fn generation_supervisor_steps_match_lean_runtime_reconcile_cases() {
 /// The booted runtime's resolver never makes an Agent runnable when a tool
 /// dependency it names is missing: the Agent is marked unavailable on the
 /// published readiness snapshot while healthy Agents stay Ready.
-#[tokio::test]
+#[nuclei::test]
 async fn resolver_marks_an_agent_with_a_missing_dependency_unavailable() {
     use gents_lean_vocab::families::contracts_runtime_reconcile_resolve as family;
     for case in family::cases() {

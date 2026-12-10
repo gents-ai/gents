@@ -103,7 +103,7 @@ mod tests {
             .await
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn backend_save_preserves_catalog_and_scoped_delete_rejects_retained_profile(
     ) -> Result<()> {
         let runtime = ServedRuntimeHome::start().await;

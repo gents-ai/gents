@@ -18,7 +18,7 @@ use gents_loop::tool::ToolDyn;
 
 use gents_inference::llm::message::Message;
 use gents_loop::provider::streaming::{RawStreamingChoice, RawStreamingToolCall};
-use tokio::sync::Mutex;
+use nuclei::sync::Mutex;
 
 use super::*;
 use gents_toolcalls::call::hook::FailurePolicy;

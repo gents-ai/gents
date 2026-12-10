@@ -27,7 +27,7 @@ async fn session(f: &Fixture) -> SessionOwnerRow {
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_goal_observations_drive_signature_and_scope_validation() {
     let f = fixture().await;
     let current = session(&f).await;
@@ -128,7 +128,7 @@ async fn durable_rows(f: &Fixture) -> Value {
         .clone()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_session_does_not_starve_other_goal_observations() {
     let f = fixture().await;
     let identity: Arc<dyn NodeIdentity> = f.identity.clone();
@@ -180,7 +180,7 @@ async fn invalid_session_does_not_starve_other_goal_observations() {
     f.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_projection_is_signed_scoped_and_settles_without_writes() {
     let f = fixture().await;
     let identity: Arc<dyn NodeIdentity> = f.identity.clone();
@@ -277,7 +277,7 @@ async fn goal_projection_is_signed_scoped_and_settles_without_writes() {
     f.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn retained_goal_observation_roots_match_the_lean_projection_model() {
     for case in gents_lean_vocab::families::goal_observation_contracts_retained_root::cases() {
         let f = fixture().await;
@@ -492,7 +492,7 @@ async fn modeled_responses(case: &Value, agent: &dyn NodeIdentity) -> (Value, Va
 /// from the read transaction's responses: through the session and projection
 /// decoders, signature and scope classification, the classifier, and the
 /// binder every send uses. Only the transport call itself is not replayed.
-#[tokio::test]
+#[nuclei::test]
 async fn generated_session_goal_reads_classify_and_bind() {
     let home = tempfile::tempdir().unwrap();
     let agent =
@@ -585,7 +585,7 @@ fn both_reads_fail_a_response_that_omits_its_rows() {
 /// The client read is one transaction: a missing projection on a readable
 /// session is unknown, a published one is observed, and another scope reads no
 /// session.
-#[tokio::test]
+#[nuclei::test]
 async fn client_goal_read_is_unknown_until_the_agent_publishes() {
     let f = fixture().await;
     let identity: Arc<dyn NodeIdentity> = f.identity.clone();
@@ -642,7 +642,7 @@ async fn client_goal_read_is_unknown_until_the_agent_publishes() {
     f.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when_settled() {
     let f = fixture().await;
     let identity: Arc<dyn NodeIdentity> = f.identity.clone();

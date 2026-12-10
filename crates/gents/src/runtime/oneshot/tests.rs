@@ -48,7 +48,7 @@ async fn oneshot_fixture(
 
 /// Streams one text chunk, then empty chunks until `eof` is cancelled, then
 /// ends without a terminal response.
-fn partial_then_empty_provider(eof: tokio_util::sync::CancellationToken) -> ScriptedProvider {
+fn partial_then_empty_provider(eof: nuclei::sync::CancellationToken) -> ScriptedProvider {
     ScriptedProvider::responding(move |_| {
         Reply::Stream(vec![
             Step::Chunk(RawStreamingChoice::Message(
@@ -73,7 +73,7 @@ fn silent_deltas(model: &ScriptedProvider) -> usize {
         .sum()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oneshot_renews_while_silent_then_preserves_partial_output_on_eof() {
     let (db, _user, _user_access, agent_access, binding) = oneshot_fixture("oneshot-lease").await;
     let node = db.node.clone();
@@ -99,11 +99,11 @@ async fn oneshot_renews_while_silent_then_preserves_partial_output_on_eof() {
         0,
         gents_inference::rendered_request::CaptureScopeKind::OneShot,
     );
-    let eof = tokio_util::sync::CancellationToken::new();
+    let eof = nuclei::sync::CancellationToken::new();
     let model = partial_then_empty_provider(eof.clone());
-    let returned = tokio_util::sync::CancellationToken::new();
+    let returned = nuclei::sync::CancellationToken::new();
     let observe_renewal = async {
-        tokio::select! {
+        nuclei::select! {
             () = returned.cancelled() => return false,
             () = model.wait_until(|log| {
                 log.iter()
@@ -138,7 +138,7 @@ async fn oneshot_renews_while_silent_then_preserves_partial_output_on_eof() {
                     }
                 }
             }
-            tokio::select! {
+            nuclei::select! {
                 () = returned.cancelled() => return false,
                 changed = changes.recv() => {
                     if changed.is_none() {
@@ -169,7 +169,7 @@ async fn oneshot_renews_while_silent_then_preserves_partial_output_on_eof() {
         returned.cancel();
         result
     };
-    let (result, renewed) = tokio::join!(run, observe_renewal);
+    let (result, renewed) = nuclei::join!(run, observe_renewal);
     assert!(
         renewed,
         "one-shot must renew its lease while the provider is silent; it returned {result:?}"
@@ -298,7 +298,7 @@ fn output_obligation_provider(
         .capturing_openai("scripted")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oneshot_configured_output_gate_requires_real_write_and_respects_trigger_scope() {
     use gents_documents::{
         WriteToolDecl, WriteToolField, WriteToolOutputObligation, WriteToolOutputObligationScope,
@@ -510,7 +510,7 @@ fn oneshot_bash_provider() -> ScriptedProvider {
     .capturing_openai("scripted")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn oneshot_bash_uses_owned_request_context() {
     let (db, _user, _user_access, agent_access, binding) = oneshot_fixture("oneshot-bash").await;
     let node = db.node.clone();
@@ -521,7 +521,7 @@ async fn oneshot_bash_uses_owned_request_context() {
     Arc::make_mut(&mut agent.agent).stream_liveness_timeout = Duration::from_secs(60);
     Arc::make_mut(&mut agent.agent).deadline_duration = Duration::from_secs(120);
     let root = tempfile::tempdir().unwrap();
-    tokio::fs::write(root.path().join("oneshot-visible.txt"), "visible")
+    nuclei::fs::write(root.path().join("oneshot-visible.txt"), "visible")
         .await
         .unwrap();
     let tools = Arc::new(

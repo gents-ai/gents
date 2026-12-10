@@ -402,7 +402,7 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pilot_refuses_an_installed_definition_without_changing_it() {
         let fixture = Fixture::new().await;
         let registry = CheckRegistry::builtin();
@@ -449,7 +449,7 @@ mod tests {
         assert!(pilot_runs(&fixture).await.is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn concurrent_pilots_cannot_replace_each_others_definition() {
         let fixture = Fixture::new().await;
         let registry = CheckRegistry::builtin();
@@ -457,7 +457,7 @@ mod tests {
         let init = context(&fixture, &registry, &root.path().join("out"));
         let drafted = drafted(&init).await;
         let dir = &drafted.written.as_ref().unwrap().out;
-        let (left, right) = tokio::join!(
+        let (left, right) = nuclei::join!(
             install_definition(&fixture.ctx, dir),
             install_definition(&fixture.ctx, dir)
         );

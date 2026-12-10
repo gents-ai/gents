@@ -4,7 +4,7 @@ use crate::test_support::doubles::{
 };
 use crate::test_support::fixed_tool::FixedTool;
 
-#[tokio::test]
+#[nuclei::test]
 async fn receipt_shaped_output_does_not_create_native_evidence() {
     let registry = crate::live_output::LiveToolOutputRegistry::default();
     let writer = registry.writer_for("physical-call").await;
@@ -23,7 +23,7 @@ async fn receipt_shaped_output_does_not_create_native_evidence() {
     assert!(registry.plugin_receipt("physical-call").await.is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn returned_receipt_survives_outer_deadline_and_conflicting_receipt_is_refused() {
     let registry = crate::live_output::LiveToolOutputRegistry::default();
     let writer = registry.writer_for("physical-call").await;
@@ -66,7 +66,7 @@ async fn returned_receipt_survives_outer_deadline_and_conflicting_receipt_is_ref
         .is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn managed_call_enforces_deadline_cancellation_and_fast_success() {
     let past_scope = ToolScopeEntry::new(
         Some(Utc::now() + chrono::Duration::milliseconds(10)),
@@ -215,7 +215,7 @@ fn dispatch_classification_maps_tool_errors() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn foreground_and_background_contexts_preserve_session_and_trigger_fill_context() {
     let mut fields = std::collections::BTreeMap::new();
     fields.insert("expected_total".to_string(), "4".to_string());
@@ -259,18 +259,17 @@ async fn foreground_and_background_contexts_preserve_session_and_trigger_fill_co
         ..ToolScopeEntry::new(None, CancellationToken::new())
     }
     .call();
-    let observed = tokio::spawn(async move {
+    let observed = nuclei::spawn(async move {
         envelope
             .runtime()
             .and_then(|scope| scope.session_id)
             .expect("background session id")
     })
-    .await
-    .unwrap();
+    .await;
     assert_eq!(observed, "background-session");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_execution_bounds_uses_command_timeout_and_earlier_request_deadline() {
     let before = Utc::now();
     let bounds = tool_execution_bounds(&ToolCallEnvelope::default(), Duration::from_secs(30));
@@ -288,7 +287,7 @@ async fn tool_execution_bounds_uses_command_timeout_and_earlier_request_deadline
     assert!(!bounded.cancellation_token.is_cancelled());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn tool_execution_bounds_arms_the_measurement_no_later_than_the_deadline() {
     let timeout = Duration::from_secs(30);
     let bounds = tool_execution_bounds(&ToolCallEnvelope::default(), timeout);

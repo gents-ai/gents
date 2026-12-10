@@ -10,9 +10,9 @@ build = "build.rs"
 
 [features]
 typegen = ["tauri-host", "dep:syn", "dep:heck", "dep:tempfile"]
-test-fixtures = ["gents-store/test-fixtures", "gents-observe/test-fixtures", "gents-desktop-core/test-fixtures"]
+test-fixtures = ["dep:axum", "gents-store/test-fixtures", "gents-observe/test-fixtures", "gents-desktop-core/test-fixtures"]
 default = ["tauri-host"]
-tauri-host = ["dep:tauri", "dep:tauri-plugin", "dep:tauri-plugin-fs"]
+tauri-host = ["dep:tauri", "dep:tauri-plugin", "dep:tauri-plugin-fs", "dep:tokio"]
 # Compiles real native-E2E command bodies (still double-gated by debug_assertions
 # and the app's --native-e2e launch argument). Never in default; app forwards
 # for E2E launchers only.
@@ -26,6 +26,7 @@ name = "connect_this_desktop"
 required-features = ["tauri-host"]
 
 [dependencies]
+nuclei.workspace = true
 syn = { version = "2", features = ["full"], optional = true }
 heck = { version = "0.5", optional = true }
 tempfile = { version = "3", optional = true }
@@ -33,6 +34,7 @@ defra-node.workspace = true
 thiserror.workspace = true
 gents-observe = { workspace = true, features = ["typescript"] }
 anyhow.workspace = true
+axum = { workspace = true, optional = true }
 async-trait = "0.1"
 bytes.workspace = true
 base64.workspace = true
@@ -58,14 +60,15 @@ gents-desktop-core = { workspace = true, features = ["typescript"] }
 gents-protocol = { workspace = true, features = ["typescript"] }
 hostname.workspace = true
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
-reqwest.workspace = true
+edge.workspace = true
+net.workspace = true
+url.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rapidhash = { workspace = true }
 tauri = { version = "2", features = [], optional = true }
 tauri-plugin-fs = { version = "2", optional = true }
-tokio.workspace = true
-tokio-util = { workspace = true, features = ["codec", "rt"] }
+tokio = { workspace = true, optional = true }
 tracing.workspace = true
 webbrowser = "1"
 tracing-subscriber.workspace = true
@@ -112,8 +115,7 @@ identity.workspace = true
 syn = { version = "2", features = ["full"] }
 heck = "0.5"
 async-trait = "0.1"
-axum = "0.8"
-wiremock = "0.6"
+axum.workspace = true
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true

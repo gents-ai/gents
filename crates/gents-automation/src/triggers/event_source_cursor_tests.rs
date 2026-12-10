@@ -8,7 +8,7 @@ use gents_store::collection::Collection;
 use gents_store::test_support::PIN_FIXED_DID;
 use serde_json::json;
 
-#[tokio::test]
+#[nuclei::test]
 async fn trigger_cursor_traces_match_the_durable_model() -> Result<()> {
     use gents_lean_vocab::families::trigger_cursor_trace as trace;
     for case in gents_lean_vocab::families::trigger_cursor_trace::cases::<String, String>() {

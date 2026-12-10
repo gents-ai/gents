@@ -40,6 +40,7 @@ pub struct HomeServing {
     pub routes: Option<HomeRoutes>,
     pub configure: Option<NodeConfigure>,
     pub durability: storage::backends::DurabilityMode,
+    pub edge: Option<edge::Edge>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -70,8 +71,8 @@ pub enum ServedHomeError {
     Protection(#[from] BackendProtectionError),
     #[error(transparent)]
     Node(#[from] defra_node::Error),
-    #[error(transparent)]
-    Join(#[from] tokio::task::JoinError),
+    #[error("{0}")]
+    Join(String),
 }
 
 type Result<T, E = ServedHomeError> = std::result::Result<T, E>;
@@ -115,20 +116,22 @@ impl ServedHome {
         serving: HomeServing,
         projection: NodeProjection,
     ) -> Result<Self> {
-        if tokio::fs::try_exists(path.join("MANIFEST")).await? {
+        if nuclei::fs::try_exists(path.join("MANIFEST")).await? {
             return Err(ServedHomeError::LegacyStore);
         }
-        let retained = tokio::fs::try_exists(path.join("data").join("MANIFEST")).await?;
+        let retained = nuclei::fs::try_exists(path.join("data").join("MANIFEST")).await?;
         let identity_path = path.join("node.key");
         let identity: Arc<dyn NodeIdentity> = Arc::new(
-            tokio::task::spawn_blocking(move || {
+            nuclei::task::spawn_blocking(move || {
                 if retained {
                     KeyIdentity::load_existing(identity_path, None)
                 } else {
                     KeyIdentity::load_or_create(identity_path, None)
                 }
             })
-            .await??,
+            .join()
+            .await
+            .map_err(|error| ServedHomeError::Join(error.to_string()))??,
         );
         Self::open_with_identity(path, identity, true, serving, projection).await
     }
@@ -142,21 +145,21 @@ impl ServedHome {
         serving: HomeServing,
         projection: NodeProjection,
     ) -> Result<Self> {
-        if tokio::fs::try_exists(path.join("MANIFEST")).await? {
+        if nuclei::fs::try_exists(path.join("MANIFEST")).await? {
             return Err(ServedHomeError::LegacyStore);
         }
         let data_path = path.join("data");
         let unavailable = || ServedHomeError::RetainedStoreUnavailable {
             path: data_path.clone(),
         };
-        if !tokio::fs::try_exists(&data_path).await? {
+        if !nuclei::fs::try_exists(&data_path).await? {
             if !create {
                 return Err(unavailable());
             }
-            tokio::fs::create_dir_all(&data_path).await?;
+            nuclei::fs::create_dir_all(&data_path).await?;
         }
         let store_lock = acquire_store(&path, &data_path, STORE_RELEASE_WAIT).await?;
-        let fresh = tokio::fs::read_dir(&data_path)
+        let fresh = nuclei::fs::read_dir(&data_path)
             .await?
             .next_entry()
             .await?
@@ -175,8 +178,10 @@ impl ServedHome {
             // (`Identity.NodeProvisioning.nacOwner`).
             let owner_path = path.join("owner.key");
             let owner =
-                tokio::task::spawn_blocking(move || KeyIdentity::load_or_create(owner_path, None))
-                    .await??;
+                nuclei::task::spawn_blocking(move || KeyIdentity::load_or_create(owner_path, None))
+                    .join()
+                    .await
+                    .map_err(|error| ServedHomeError::Join(error.to_string()))??;
             fresh_store
                 .with_durability(serving.durability)
                 .initialize(
@@ -244,11 +249,16 @@ impl ServedHome {
         // services; wait for their handles to be released before claiming an
         // exclusive durable-store reopen.
         self.node.shutdown().await?;
-        let release_deadline = tokio::time::Instant::now() + NODE_RELEASE_TIMEOUT;
-        while Arc::strong_count(&self.node) != 1 && tokio::time::Instant::now() < release_deadline {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        let release_deadline = nuclei::time::Instant::now() + NODE_RELEASE_TIMEOUT;
+        while Arc::strong_count(&self.node) != 1 && nuclei::time::Instant::now() < release_deadline
+        {
+            nuclei::time::sleep(Duration::from_millis(10)).await;
         }
-        let stand_in = Arc::new(defra_node::Node::builder().build().await?);
+        let stand_in_builder = match &self.serving.edge {
+            Some(edge) => defra_node::Node::builder().with_edge(edge.clone()),
+            None => defra_node::Node::builder(),
+        };
+        let stand_in = Arc::new(stand_in_builder.build().await?);
         match Arc::try_unwrap(std::mem::replace(&mut self.node, stand_in)) {
             Ok(owned) => drop(owned),
             Err(shared) => {
@@ -326,13 +336,16 @@ async fn start(
     serving: &HomeServing,
     projection: NodeProjection,
 ) -> Result<(Arc<defra_node::Node>, String, BackendAdmission)> {
-    let protected = ProtectedBackendStore::open(data_path, key, lock)
+    let mut protected = ProtectedBackendStore::open(data_path, key, lock)
         .await?
         .with_durability(serving.durability)
         .preflight(key, &identity, DocumentAcp::Local)
         .await?;
+    if let Some(edge) = &serving.edge {
+        protected = protected.with_edge(edge.clone());
+    }
     let served = ServedNode::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await?;
     let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr()?);
     let owner_staged = crate::config_client::OwnerStagedRoute::new();
     let mut authenticated = agent_routes(served.clone()).merge(owner_staged.router());
@@ -340,12 +353,10 @@ async fn start(
         authenticated = authenticated.merge(routes(served.clone()));
     }
     let fence_route = owner_staged.clone();
-    let http = defra_node::HttpConfig::with_listener(listener.into_std()?)?
-        .with_extra_routes(status_route(served.clone()))
-        .with_authenticated_routes(authenticated)
-        .with_router_transform(Arc::new(move |router| {
-            fence_route.wrap_relationship_fence(router)
-        }));
+    let std_listener = listener.into_inner();
+    let status = status_route(served.clone());
+    let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+        Arc::new(move |router| fence_route.wrap_relationship_fence(router));
     let configure = serving.configure.clone();
     let path = path.to_owned();
     let (node, admission) = protected
@@ -353,6 +364,14 @@ async fn start(
             key,
             identity.clone(),
             move |builder| {
+                let cloned = std_listener
+                    .try_clone()
+                    .expect("cloning bound loopback listener");
+                let http = defra_node::HttpConfig::with_listener(cloned)
+                    .expect("building HTTP config from bound listener")
+                    .with_extra_routes(status.clone())
+                    .with_authenticated_routes(authenticated.clone())
+                    .with_router_transform(router_transform.clone());
                 let builder = builder.with_http(http);
                 match &configure {
                     Some(configure) => configure(&path, builder),
@@ -375,40 +394,42 @@ async fn custodied_store_key(
     fresh: bool,
     durability: storage::backends::DurabilityMode,
 ) -> Result<StoreKey> {
-    use tokio::io::AsyncWriteExt;
+    use nuclei::io::AsyncWriteExt;
     let key_file = path.join("store.key");
     let record_path = path.join("store-custody.json");
     let record = if fresh {
         let (key_file, data) = (key_file.clone(), data.to_owned());
-        let record = tokio::task::spawn_blocking(move || {
+        let record = nuclei::task::spawn_blocking(move || {
             StoreEncryption::prepare(StoreKeyCustodyChoice::File, &key_file, &data)
         })
-        .await??;
-        let mut file = tokio::fs::OpenOptions::new()
+        .join()
+        .await
+        .map_err(|error| ServedHomeError::Join(error.to_string()))??;
+        let mut file = nuclei::fs::OpenOptions::new()
             .create_new(true)
             .write(true)
             .open(&record_path)
             .await?;
         file.write_all(&serde_json::to_vec(&record)?).await?;
-        // tokio::fs::File completes writes on a blocking thread; flush waits
-        // for the OS write to finish before drop when sync_all is skipped.
         file.flush().await?;
         if durability == storage::backends::DurabilityMode::Immediate {
             file.sync_all().await?;
         }
         record
     } else {
-        serde_json::from_slice::<StoreEncryption>(&tokio::fs::read(&record_path).await?)?
+        serde_json::from_slice::<StoreEncryption>(&nuclei::fs::read(&record_path).await?)?
     };
     let data = data.to_owned();
-    Ok(tokio::task::spawn_blocking(move || {
+    Ok(nuclei::task::spawn_blocking(move || {
         if fresh {
             record.initialize(&key_file, &data)
         } else {
             record.load(&key_file, &data)
         }
     })
-    .await??)
+    .join()
+    .await
+    .map_err(|error| ServedHomeError::Join(error.to_string()))??)
 }
 
 fn status_route(served: ServedNode) -> axum::Router {

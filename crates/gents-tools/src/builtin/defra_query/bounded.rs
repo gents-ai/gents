@@ -675,7 +675,7 @@ mod tests {
     use gents_documents::{QueryToolDecl, WriteToolField, WriteToolFieldFill};
     use gents_loop::tool::Tool;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn signer_reads_follow_the_document_signer_model() {
         let mut store = crate::test_support::MixedSigningStore::new(
             "type SignedNote { label: String step: Int }",
@@ -813,7 +813,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn native_scalar_filters_match_lean_admission() {
         let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
         node.add_collection(
@@ -929,7 +929,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn field_recovery_preserves_complete_contract_and_runtime_scope() {
         let node = node_with_findings().await;
         let text = format!("{}{}", "é".repeat(2001), "😀".repeat(300));
@@ -953,7 +953,7 @@ mod tests {
             correlation: Some("run-42".into()),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
@@ -989,7 +989,7 @@ mod tests {
             }.await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn actor_scoped_query_completes_while_mutation_gate_is_held() {
         let node = node_with_findings().await;
         let holder = gents_store::config_client::ConfigApplyTxn::begin_local(&node, None)
@@ -1002,7 +1002,7 @@ mod tests {
                 ::identity::Did::new("did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR")
                     .unwrap(),
             );
-        let result = tokio::time::timeout(
+        let result = nuclei::time::timeout(
             std::time::Duration::from_secs(10),
             Tool::call(
                 &tool,
@@ -1019,7 +1019,7 @@ mod tests {
         holder.commit().await.unwrap();
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn queries_only_the_correlated_run() {
         let node = node_with_findings().await;
         let tool = BoundedQueryTool::new(ConfigAccess::local(Arc::clone(&node)), decl());
@@ -1027,7 +1027,7 @@ mod tests {
             correlation: Some("run-42".to_string()),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
@@ -1042,7 +1042,7 @@ mod tests {
         assert!(out.contains("\"count\": 1"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn hides_filled_filter_and_rejects_model_override() {
         let node = node_with_findings().await;
         let tool = BoundedQueryTool::new(ConfigAccess::local(node), decl());
@@ -1064,7 +1064,7 @@ mod tests {
         assert!(err.to_string().contains("runtime-filled"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn rejects_fields_outside_the_allowlist() {
         let node = node_with_findings().await;
         let tool = BoundedQueryTool::new(ConfigAccess::local(node), decl());
@@ -1074,7 +1074,7 @@ mod tests {
             correlation: Some("run-42".to_string()),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
@@ -1087,7 +1087,7 @@ mod tests {
         .await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn rejects_a_persisted_protected_collection_at_execution() {
         let node = node_with_findings().await;
         let mut protected = decl();
@@ -1104,7 +1104,7 @@ mod tests {
         assert!(format!("{err:#}").contains("protected"), "{err:#}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn projection_fields_do_not_grant_filter_arguments() {
         let node = node_with_findings().await;
         let tool = BoundedQueryTool::new(ConfigAccess::local(node), decl())
@@ -1172,7 +1172,7 @@ mod tests {
         Ok(serde_json::from_str(&text)?)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn pages_through_the_cap_with_offset_and_a_stable_order() {
         let node = node_with_many_findings(7).await;
         let tool = BoundedQueryTool::new(ConfigAccess::local(node), plain_decl());
@@ -1221,7 +1221,7 @@ mod tests {
         assert!(past_the_end.get("next_offset").is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refuses_an_order_outside_the_allowlist_and_a_bad_offset() {
         let node = node_with_many_findings(1).await;
         let tool = BoundedQueryTool::new(ConfigAccess::local(node), plain_decl());
@@ -1260,7 +1260,7 @@ mod tests {
         assert_eq!(by_doc_id["count"], 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn rejects_zero_limit() {
         let node = node_with_findings().await;
         let tool = BoundedQueryTool::new(ConfigAccess::local(node), decl());
@@ -1270,7 +1270,7 @@ mod tests {
             correlation: Some("run-42".to_string()),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();

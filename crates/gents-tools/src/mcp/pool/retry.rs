@@ -1,4 +1,6 @@
-use rmcp::{model::ToolAnnotations, service::ServiceError};
+use gents_protocol::mcp::ToolAnnotations;
+
+use crate::mcp::client::McpClientError;
 
 /// Default per-call retry budget for retry-safe MCP `call_tool` calls.
 pub const DEFAULT_MCP_CALL_MAX_RETRIES: usize = 1;
@@ -93,17 +95,15 @@ impl McpCallFailureClass {
         matches!(self, Self::TransportDropped)
     }
 
-    pub fn from_service_error(error: &ServiceError) -> Self {
+    pub fn from_client_error(error: &McpClientError) -> Self {
         match error {
-            ServiceError::TransportSend(_) | ServiceError::TransportClosed => {
-                Self::TransportDropped
-            }
-            ServiceError::McpError(_) | ServiceError::UnexpectedResponse => {
-                Self::ProtocolOrToolError
-            }
-            ServiceError::Timeout { .. } => Self::TimedOut,
-            ServiceError::Cancelled { .. } => Self::Cancelled,
-            _ => Self::ProtocolOrToolError,
+            McpClientError::Transport(_) | McpClientError::StreamClosed => Self::TransportDropped,
+            McpClientError::AuthRefused(_) => Self::AuthRefused,
+            McpClientError::Timeout(_) => Self::TimedOut,
+            McpClientError::Edge(_)
+            | McpClientError::UnexpectedStatus { .. }
+            | McpClientError::Rpc(_)
+            | McpClientError::Protocol(_) => Self::ProtocolOrToolError,
         }
     }
 }
@@ -116,9 +116,9 @@ pub(crate) struct McpCallFailure {
 }
 
 impl McpCallFailure {
-    pub(crate) fn from_service_error(error: ServiceError) -> Self {
+    pub(crate) fn from_client_error(error: McpClientError) -> Self {
         Self {
-            class: McpCallFailureClass::from_service_error(&error),
+            class: McpCallFailureClass::from_client_error(&error),
             message: format!("call_tool: {error}"),
         }
     }

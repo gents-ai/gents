@@ -2,8 +2,8 @@ use rapidhash::RapidHashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 
 use crate::call::lifecycle::ToolCallLifecycle;
 use gents_loop::live_output::LiveToolOutputRegistry;
@@ -119,9 +119,9 @@ pub struct BackgroundExecutionRegistry {
     task_hook_records: crate::call::task_hooks::TaskHookRecordStore,
     service_admission: gents_store::service::RuntimeServiceAdmission,
     #[cfg(test)]
-    stop_release_observer: Option<Arc<tokio::sync::Notify>>,
+    stop_release_observer: Option<Arc<nuclei::sync::Notify>>,
     #[cfg(test)]
-    process_record_notify: Arc<tokio::sync::Notify>,
+    process_record_notify: Arc<nuclei::sync::Notify>,
     #[cfg(any(test, feature = "test-fixtures"))]
     release_wait: Option<std::time::Duration>,
 }
@@ -153,13 +153,16 @@ impl BackgroundExecutionRegistry {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_stop_release_observer(mut self, observer: Arc<tokio::sync::Notify>) -> Self {
+    pub(crate) fn with_stop_release_observer(
+        mut self,
+        observer: Arc<nuclei::sync::Notify>,
+    ) -> Self {
         self.stop_release_observer = Some(observer);
         self
     }
 
     #[cfg(test)]
-    pub(crate) fn process_record_notified(&self) -> tokio::sync::futures::Notified<'_> {
+    pub(crate) fn process_record_notified(&self) -> nuclei::sync::futures::Notified<'_> {
         self.process_record_notify.notified()
     }
 
@@ -597,7 +600,7 @@ impl BackgroundExecutionRegistry {
                 )
             })
             .collect::<Vec<_>>();
-        let mut stops = tokio::task::JoinSet::new();
+        let mut stops = nuclei::task::JoinSet::new();
         for (tool_call_id, tool_call_doc_id) in live {
             let registry = self.clone();
             stops.spawn(async move {
@@ -680,7 +683,7 @@ impl BackgroundExecutionRegistry {
             let completion_rx = execution.worker_release_tx.subscribe();
             execution.cancellation_token.cancel();
             let released =
-                tokio::time::timeout(self.release_wait(), Self::await_completion(completion_rx))
+                nuclei::time::timeout(self.release_wait(), Self::await_completion(completion_rx))
                     .await
                     .is_ok();
             #[cfg(test)]
@@ -1150,7 +1153,7 @@ impl BackgroundExecutionRegistry {
 }
 
 /// Cancellation-safe ownership reservation for the durable-running handoff.
-/// Dropping the caller future before `tokio::spawn` transfers ownership removes
+/// Dropping the caller future before `nuclei::spawn` transfers ownership removes
 /// the volatile entry synchronously, so periodic recovery can see the orphan.
 pub(crate) struct BackgroundExecutionReservation {
     registry: BackgroundExecutionRegistry,

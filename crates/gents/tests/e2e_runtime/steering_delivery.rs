@@ -13,7 +13,7 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_store::test_support::UNREACHED_DEADLINE;
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use super::queue_management::{enqueue_owned, row_as};
 use crate::support::agent_requests::{canonical_now, RequestActors};
@@ -34,7 +34,7 @@ async fn wait_for_signed_request_terminal(access: &ConfigAccess, request_id: &st
     crate::support::live_inference::wait_for_request_terminal(access, request_id).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn steering_arriving_during_terminal_response_continues_same_physical_request() {
     let name = "steering-terminal-arrival";
     let db = trial_store(name).await;
@@ -318,7 +318,7 @@ fn held_runtime(
         .tool_ceiling(gents_tools::surface::ToolCeiling::meta_only())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn signed_agent_steering_survives_a_forced_mid_turn_crash() {
     let name = "agent-steer-past-queue";
     let db = trial_store(name).await;
@@ -417,7 +417,7 @@ async fn signed_agent_steering_survives_a_forced_mid_turn_crash() {
             .unwrap(),
     )
     .await;
-    let reached = tokio::time::timeout(STALL_CEILING, entered.notified()).await;
+    let reached = nuclei::time::timeout(STALL_CEILING, entered.notified()).await;
     assert!(reached.is_ok(), "head did not reach the held tool");
     let queued = caller_message(
         &caller,

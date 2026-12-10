@@ -2,8 +2,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{ensure, Context, Result};
+use nuclei::process::Command;
 use plist::Value;
-use tokio::process::Command;
 
 use super::{config, manager, ok, output, NativeServicePlatform, ScriptedRunner};
 
@@ -20,14 +20,14 @@ impl Drop for LoadedJob {
 }
 
 async fn starts(path: &Path) -> Result<usize> {
-    match tokio::fs::read_to_string(path).await {
+    match nuclei::fs::read_to_string(path).await {
         Ok(contents) => Ok(contents.lines().count()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
         Err(error) => Err(error.into()),
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 #[ignore = "requires a per-user launchd GUI domain"]
 async fn loaded_launchd_job_restarts_after_clean_exit_and_stays_unloaded_after_stop() -> Result<()>
 {
@@ -66,7 +66,7 @@ async fn loaded_launchd_job_restarts_after_clean_exit_and_stays_unloaded_after_s
     let uid: u32 = std::str::from_utf8(&uid.stdout)?.trim().parse()?;
     let domain = format!("gui/{uid}");
     let mut job = LoadedJob(Some(format!("{domain}/{label}")));
-    let (changes_tx, mut changes_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (changes_tx, mut changes_rx) = nuclei::sync::mpsc::unbounded_channel();
     let mut watcher = notify::recommended_watcher(move |event| {
         let _ = changes_tx.send(event);
     })?;
@@ -85,7 +85,7 @@ async fn loaded_launchd_job_restarts_after_clean_exit_and_stays_unloaded_after_s
         "bootstrap failed: {}",
         String::from_utf8_lossy(&bootstrap.stderr)
     );
-    tokio::time::timeout(Duration::from_secs(35), async {
+    nuclei::time::timeout(Duration::from_secs(35), async {
         loop {
             if starts(&counter).await? >= 2 {
                 return Ok::<_, anyhow::Error>(());
@@ -109,7 +109,7 @@ async fn loaded_launchd_job_restarts_after_clean_exit_and_stays_unloaded_after_s
     );
     job.0 = None;
     let after_stop = starts(&counter).await?;
-    match tokio::time::timeout(Duration::from_secs(12), async {
+    match nuclei::time::timeout(Duration::from_secs(12), async {
         loop {
             if starts(&counter).await? > after_stop {
                 anyhow::bail!("unloaded job restarted");

@@ -81,7 +81,7 @@ pub(super) struct RequestToolRebinding {
     source: RebindingSource,
     agent_did: String,
     request: ToolRequestContext,
-    bound: tokio::sync::Mutex<Bound>,
+    bound: nuclei::sync::Mutex<Bound>,
     staged: std::sync::Mutex<Option<Staged>>,
 }
 
@@ -101,7 +101,7 @@ impl RequestToolRebinding {
             source,
             agent_did: agent.agent_did.clone(),
             request,
-            bound: tokio::sync::Mutex::new(Bound {
+            bound: nuclei::sync::Mutex::new(Bound {
                 generation,
                 configuration: agent.configuration.clone(),
                 held,
@@ -137,11 +137,11 @@ impl RequestToolRebinding {
         let Some(mut snapshots) = self.source.active_snapshots.receiver() else {
             return ToolsRebinding::Unpublished;
         };
-        let deadline = tokio::time::Instant::now() + REBINDING_WAIT;
+        let deadline = nuclei::time::Instant::now() + REBINDING_WAIT;
         loop {
             let snapshot = snapshots.borrow_and_update().clone();
             let observed = observe(&snapshot, bound.generation, &self.agent_did).await;
-            let expired = tokio::time::Instant::now() >= deadline;
+            let expired = nuclei::time::Instant::now() >= deadline;
             match answer(
                 observed.publication,
                 observed.visible,
@@ -157,11 +157,11 @@ impl RequestToolRebinding {
                         })
                 }
                 Answer::Wait => {
-                    tokio::select! {
+                    nuclei::select! {
                         changed = snapshots.changed() => if changed.is_err() {
                             return ToolsRebinding::Unpublished;
                         },
-                        () = tokio::time::sleep_until(deadline) => {}
+                        () = nuclei::time::sleep_until(deadline) => {}
                     }
                 }
             }

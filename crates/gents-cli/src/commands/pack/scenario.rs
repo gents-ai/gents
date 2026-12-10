@@ -86,7 +86,7 @@ pub(crate) async fn init_pack(args: PackInitArgs) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn seed(args: PackSeedArgs) -> Result<()> {
+pub(crate) async fn seed(args: PackSeedArgs, edge: edge::Edge) -> Result<()> {
     let (pack, _cache_lease, distribution) = resolve_scenario_dir(&args.pack, None).await?;
     let manifest = load_manifest(&pack, &distribution)?;
 
@@ -97,7 +97,7 @@ pub(crate) async fn seed(args: PackSeedArgs) -> Result<()> {
     )
     .await?;
     let healthz = format!("http://127.0.0.1:{port}/healthz");
-    wait_http_ok(&healthz, Duration::from_secs(120))
+    wait_http_ok(edge, &healthz, Duration::from_secs(120))
         .await
         .with_context(|| format!("start the pack node first (waiting on {healthz})"))?;
     wait_until(
@@ -174,7 +174,7 @@ pub(crate) async fn seed(args: PackSeedArgs) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn run(args: PackRunArgs) -> Result<()> {
+pub(crate) async fn run(args: PackRunArgs, edge: edge::Edge) -> Result<()> {
     let bin = std::env::current_exe().context("resolving the gents binary path")?;
     let (pack, _cache_lease, distribution) =
         resolve_scenario_dir(&args.pack, args.registry.as_deref()).await?;
@@ -298,7 +298,12 @@ pub(crate) async fn run(args: PackRunArgs) -> Result<()> {
             .collect::<Vec<_>>(),
     )?;
     let outcome = async {
-        wait_http(&format!("http://127.0.0.1:{port}/healthz"), &mut server).await?;
+        wait_http(
+            edge.clone(),
+            &format!("http://127.0.0.1:{port}/healthz"),
+            &mut server,
+        )
+        .await?;
         wait_for_server_ready_marker(
             &log,
             &mut server,

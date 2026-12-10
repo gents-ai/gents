@@ -78,8 +78,8 @@ async fn bounded_publication_case(change: PublicationChange) {
     let installer = gents_pack::plugin::store::lock_store(home.path()).unwrap();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = mpsc::channel(1);
-    let watcher = tokio::spawn(run_control_watcher_with_timing(
+    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
+    let watcher = nuclei::spawn(run_control_watcher_with_timing(
         ControlWatcherInputs {
             node: fixture.node.clone(),
             backend_admission: fixture.admission(),
@@ -91,7 +91,7 @@ async fn bounded_publication_case(change: PublicationChange) {
             proposals_tx: proposal_tx,
             runtime_status,
             health_events_rx: health_rx,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         },
         ControlWatcherTiming {
@@ -115,7 +115,7 @@ async fn bounded_publication_case(change: PublicationChange) {
         .await;
     }
     health_tx.send(()).await.unwrap();
-    let published = tokio::time::timeout(STALL_CEILING, proposal_rx.recv())
+    let published = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
         .await
         .expect("the held store deferred the change past its epoch")
         .unwrap();
@@ -130,9 +130,8 @@ async fn bounded_publication_case(change: PublicationChange) {
                 .plugin_resolutions()
                 .is_empty());
             let _ = shutdown_tx.send(true);
-            tokio::time::timeout(STALL_CEILING, watcher)
+            nuclei::time::timeout(STALL_CEILING, watcher)
                 .await
-                .unwrap()
                 .unwrap()
                 .unwrap();
             drop(installer);
@@ -148,31 +147,30 @@ async fn bounded_publication_case(change: PublicationChange) {
         demoted.diagnostic
     );
     drop(installer);
-    let recovered = tokio::time::timeout(STALL_CEILING, proposal_rx.recv())
+    let recovered = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
         .await
         .expect("the demoted agent was stranded after the installer released")
         .unwrap();
     assert!(recovered.agents.contains_key(&agent_did));
     assert!(!recovered.unavailable_agents.contains_key(&agent_did));
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STALL_CEILING, watcher)
+    nuclei::time::timeout(STALL_CEILING, watcher)
         .await
-        .unwrap()
         .unwrap()
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_held_store_demotes_only_after_its_epoch_and_recovers_on_release() {
     bounded_publication_case(PublicationChange::None).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_held_store_cannot_defer_a_tools_revocation_past_its_epoch() {
     bounded_publication_case(PublicationChange::RevokePlugin).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_watcher_whose_home_is_replaced_stops_without_writing_into_it() {
     let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
         "default",
@@ -211,8 +209,8 @@ async fn a_watcher_whose_home_is_replaced_stops_without_writing_into_it() {
     std::fs::create_dir(&home).unwrap();
     let (_shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = mpsc::channel(1);
-    let watcher = tokio::spawn(run_control_watcher_with_timing(
+    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
+    let watcher = nuclei::spawn(run_control_watcher_with_timing(
         ControlWatcherInputs {
             node: fixture.node.clone(),
             backend_admission: fixture.admission(),
@@ -224,7 +222,7 @@ async fn a_watcher_whose_home_is_replaced_stops_without_writing_into_it() {
             proposals_tx: proposal_tx,
             runtime_status,
             health_events_rx: health_rx,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         },
         ControlWatcherTiming {
@@ -234,10 +232,9 @@ async fn a_watcher_whose_home_is_replaced_stops_without_writing_into_it() {
         },
     ));
     health_tx.send(()).await.unwrap();
-    tokio::time::timeout(STALL_CEILING, watcher)
+    nuclei::time::timeout(STALL_CEILING, watcher)
         .await
         .expect("the watcher kept running over a replaced home")
-        .unwrap()
         .unwrap();
     assert!(proposal_rx.try_recv().is_err());
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
@@ -246,7 +243,7 @@ async fn a_watcher_whose_home_is_replaced_stops_without_writing_into_it() {
 /// The runtime started before its plugin store existed; setup then creates
 /// the store's directory and, later, its lock file. The watcher reconciles
 /// through each stage and never stops, since nothing it captured is gone.
-#[tokio::test]
+#[nuclei::test]
 async fn a_store_created_after_the_watcher_started_never_stops_it() {
     let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
         "default",
@@ -296,8 +293,8 @@ async fn a_store_created_after_the_watcher_started_never_stops_it() {
     .with_plugins(context.plugins.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = mpsc::channel(1);
-    let mut watcher = tokio::spawn(run_control_watcher_with_timing(
+    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
+    let mut watcher = nuclei::spawn(run_control_watcher_with_timing(
         ControlWatcherInputs {
             node: fixture.node.clone(),
             backend_admission: fixture.admission(),
@@ -309,7 +306,7 @@ async fn a_store_created_after_the_watcher_started_never_stops_it() {
             proposals_tx: proposal_tx,
             runtime_status,
             health_events_rx: health_rx,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         },
         ControlWatcherTiming {
@@ -326,8 +323,8 @@ async fn a_store_created_after_the_watcher_started_never_stops_it() {
     for create in stages {
         create();
         health_tx.send(()).await.unwrap();
-        tokio::time::timeout(STALL_CEILING, async {
-            tokio::select! {
+        nuclei::time::timeout(STALL_CEILING, async {
+            nuclei::select! {
                 proposal = proposal_rx.recv() => assert!(proposal.is_some()),
                 finished = &mut watcher => panic!("the watcher stopped while its store was being created: {finished:?}"),
             }
@@ -336,9 +333,8 @@ async fn a_store_created_after_the_watcher_started_never_stops_it() {
         .expect("the watcher proposed nothing after a health event");
     }
     shutdown_tx.send(true).unwrap();
-    tokio::time::timeout(STALL_CEILING, watcher)
+    nuclei::time::timeout(STALL_CEILING, watcher)
         .await
-        .unwrap()
         .unwrap()
         .unwrap();
 }
@@ -346,7 +342,7 @@ async fn a_store_created_after_the_watcher_started_never_stops_it() {
 /// Every agent selects a plugin and an installer holds the store through
 /// startup's wait: the node starts degraded instead of failing, and the agent
 /// comes back once the installer releases, with no configuration change.
-#[tokio::test]
+#[nuclei::test]
 async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() {
     let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
         "default",
@@ -382,7 +378,7 @@ async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() 
         &agent,
         &tool_runtime,
         &runtime_status,
-        tokio::time::Instant::now() + Duration::from_millis(20),
+        nuclei::time::Instant::now() + Duration::from_millis(20),
     )
     .await
     .expect("a held store must not abort startup");
@@ -391,7 +387,7 @@ async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() 
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let watcher = tokio::spawn(run_control_watcher_with_timing(
+    let watcher = nuclei::spawn(run_control_watcher_with_timing(
         ControlWatcherInputs {
             node: fixture.node.clone(),
             backend_admission: fixture.admission(),
@@ -402,8 +398,8 @@ async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() 
             system_log: false,
             proposals_tx: proposal_tx,
             runtime_status,
-            health_events_rx: mpsc::channel::<()>(1).1,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         },
         ControlWatcherTiming {
@@ -416,23 +412,22 @@ async fn a_store_held_through_startup_starts_degraded_and_recovers_on_release() 
         },
     ));
     drop(installer);
-    let recovered = tokio::time::timeout(STALL_CEILING, proposal_rx.recv())
+    let recovered = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
         .await
         .expect("the degraded agent was stranded after the installer released")
         .unwrap();
     assert!(recovered.agents.contains_key(&agent_did));
     assert!(!recovered.unavailable_agents.contains_key(&agent_did));
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STALL_CEILING, watcher)
+    nuclei::time::timeout(STALL_CEILING, watcher)
         .await
-        .unwrap()
         .unwrap()
         .unwrap();
 }
 
 /// A recovery requested while the configuration is unchanged still reaches
 /// the supervisor: a parked slot's configuration matches the active one.
-#[tokio::test]
+#[nuclei::test]
 async fn a_recovery_request_sends_an_unchanged_configuration() {
     let endpoint = gents_inference::test_support::scripted_backend::ScriptedBackend::start(
         "default",
@@ -465,8 +460,8 @@ async fn a_recovery_request_sends_an_unchanged_configuration() {
     runtime_status.initialize_startup(&agent_did).await.unwrap();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = mpsc::channel(1);
-    let watcher = tokio::spawn(run_control_watcher_with_timing(
+    let (health_tx, health_rx) = nuclei::sync::mpsc::channel(1);
+    let watcher = nuclei::spawn(run_control_watcher_with_timing(
         ControlWatcherInputs {
             node: fixture.node.clone(),
             backend_admission: fixture.admission(),
@@ -478,7 +473,7 @@ async fn a_recovery_request_sends_an_unchanged_configuration() {
             proposals_tx: proposal_tx,
             runtime_status: runtime_status.clone(),
             health_events_rx: health_rx,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         },
         ControlWatcherTiming {
@@ -488,12 +483,12 @@ async fn a_recovery_request_sends_an_unchanged_configuration() {
         },
     ));
     health_tx.send(()).await.unwrap();
-    let first = tokio::time::timeout(STALL_CEILING, proposal_rx.recv())
+    let first = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
         .await
         .unwrap()
         .unwrap();
     runtime_status.request_publication_recovery();
-    let again = tokio::time::timeout(STALL_CEILING, proposal_rx.recv())
+    let again = nuclei::time::timeout(STALL_CEILING, proposal_rx.recv())
         .await
         .expect("a recovery with an unchanged configuration was deduplicated")
         .unwrap();
@@ -503,9 +498,8 @@ async fn a_recovery_request_sends_an_unchanged_configuration() {
     );
     assert!(again.agents.contains_key(&agent_did));
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STALL_CEILING, watcher)
+    nuclei::time::timeout(STALL_CEILING, watcher)
         .await
-        .unwrap()
         .unwrap()
         .unwrap();
 }

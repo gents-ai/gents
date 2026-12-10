@@ -60,7 +60,7 @@ fn summary(latencies: &[Duration]) -> String {
 
 /// Every staged grant becomes effective; how long it takes is recorded, not
 /// asserted.
-#[tokio::test]
+#[nuclei::test]
 async fn a_staged_grant_becomes_effective_for_its_grantee() -> anyhow::Result<()> {
     let _logs =
         tracing::subscriber::set_default(tracing_subscriber::fmt().with_test_writer().finish());

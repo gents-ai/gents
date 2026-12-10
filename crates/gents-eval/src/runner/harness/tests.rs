@@ -1,6 +1,6 @@
 use gents_documents::EvalDefinition;
+use nuclei::io::{AsyncReadExt, AsyncWriteExt};
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::server::FixtureServer;
 use super::*;
@@ -43,7 +43,7 @@ async fn started(case: &EvalCase) -> FixtureServer {
 async fn request(server: &FixtureServer, method: &str, target: &str) -> (u16, String) {
     let url = server.url();
     let address = url.strip_prefix("http://").unwrap();
-    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let mut stream = nuclei::net::TcpStream::connect(address).await.unwrap();
     stream
         .write_all(
             format!(
@@ -89,7 +89,7 @@ fn the_documented_example_is_a_valid_case_that_uses_every_harness_name() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_fixture_server_answers_its_routes_by_stage_and_records_each_request() {
     let case = example();
     let server = started(&case).await;
@@ -154,7 +154,7 @@ async fn a_fixture_server_answers_its_routes_by_stage_and_records_each_request()
     assert!(select_requests(&seen, &json!({"path": {"_like": "/no%"}}), &[]).is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_product_mcp_client_lists_and_calls_the_fixture_tools() {
     let case = example();
     let server = started(&case).await;

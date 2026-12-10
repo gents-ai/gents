@@ -79,7 +79,7 @@ async fn notification(h: &LiveJobHarness) -> Notification {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_job_result_refuses_a_different_session_scope() {
     let h = completed_live_job("live-job-result-scope", json!("done")).await;
     let owner = caller(&h, &h.session_id);
@@ -98,7 +98,7 @@ async fn live_job_result_refuses_a_different_session_scope() {
     h.runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn live_resumed_prompt_follows_the_persisted_completion_notification() {
     let h = completed_live_job("live-session-notification-order", json!("completed")).await;
     let delivered = notification(&h).await;

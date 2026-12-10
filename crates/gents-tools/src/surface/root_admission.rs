@@ -989,7 +989,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn filtered_native_workspace_roots_do_not_enable_fallback() -> anyhow::Result<()> {
         use gents_store::identity::NodeIdentity;
         let directory = tempfile::tempdir()?;

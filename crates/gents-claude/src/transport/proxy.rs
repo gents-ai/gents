@@ -4,7 +4,7 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use bytes::{Buf, BytesMut};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use nuclei::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::error::TransportError;
 
@@ -168,6 +168,7 @@ where
     io.flush().await.map_err(TransportError::Io)?;
 
     let mut buf = BytesMut::with_capacity(1024);
+    let mut scratch = vec![0u8; 1024].into_boxed_slice();
     loop {
         let mut raw = [httparse::EMPTY_HEADER; 32];
         let mut res = httparse::Response::new(&mut raw);
@@ -188,8 +189,10 @@ where
             Ok(httparse::Status::Partial) if buf.len() < MAX_PROXY_REPLY => {}
             _ => return Err(TransportError::ProxyReply),
         }
-        if io.read_buf(&mut buf).await.map_err(TransportError::Io)? == 0 {
+        let n = io.read(&mut scratch).await.map_err(TransportError::Io)?;
+        if n == 0 {
             return Err(TransportError::ProxyReply);
         }
+        buf.extend_from_slice(&scratch[..n]);
     }
 }

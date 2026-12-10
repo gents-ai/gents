@@ -9,7 +9,7 @@ use gents_protocol::home_attestation::{
     AttestedAudience, HomeAttestation, HomeNonce, HomeStatement, HOME_ATTESTATION_VERSION,
     STATUS_HOME_ATTESTATION_FIELD,
 };
-use tokio::sync::Notify;
+use nuclei::sync::Notify;
 
 use crate::config_client::assignment_receiver::AssignmentRuntime;
 use crate::config_client::{
@@ -286,8 +286,8 @@ impl TupleChanges for InMemoryTuples {
 
 #[derive(Default)]
 pub(crate) struct AssignmentTestRuntime {
-    pub(crate) active: tokio::sync::Mutex<BTreeSet<String>>,
-    pub(crate) bodies: tokio::sync::Mutex<BTreeSet<String>>,
+    pub(crate) active: nuclei::sync::Mutex<BTreeSet<String>>,
+    pub(crate) bodies: nuclei::sync::Mutex<BTreeSet<String>>,
     pub(crate) fail_stop: AtomicBool,
     pub(crate) block_after_stop: AtomicBool,
     pub(crate) stopped: Notify,

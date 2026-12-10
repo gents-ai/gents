@@ -1,4 +1,4 @@
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use super::core_start::{
     acquire_client_lifecycle, bounded_client_start, classify_client_start_error,
@@ -12,11 +12,11 @@ use crate::state::ClientStartProgress;
 
 #[tokio::test]
 async fn a_stalled_client_start_keeps_the_store_locked_until_its_core_closes() {
-    let lifecycle = Arc::new(tokio::sync::Mutex::new(()));
+    let lifecycle = Arc::new(nuclei::sync::Mutex::new(()));
     let (delivery_tx, delivery_rx) = tokio::sync::oneshot::channel::<ClientStartDelivery<u8>>();
-    let (stage_tx, stage_rx) = watch::channel(NO_STAGE_COMPLETED);
+    let (stage_tx, stage_rx) = watch::channel(NO_STAGE_COMPLETED.to_string());
     let starter_guard = Arc::clone(&lifecycle).lock_owned().await;
-    stage_tx.send_replace("embedded_node");
+    stage_tx.send_replace("embedded_node".to_string());
 
     let error = tokio::time::timeout(
         std::time::Duration::from_secs(5),
@@ -24,7 +24,7 @@ async fn a_stalled_client_start_keeps_the_store_locked_until_its_core_closes() {
             delivery_rx,
             stage_rx,
             std::time::Duration::from_millis(20),
-            std::path::Path::new("/tmp/node"),
+            std::path::PathBuf::from("/tmp/node"),
         ),
     )
     .await
@@ -69,7 +69,7 @@ async fn a_stalled_client_start_keeps_the_store_locked_until_its_core_closes() {
 
 #[tokio::test]
 async fn a_retry_reports_a_previous_start_that_is_still_closing() {
-    let lifecycle = Arc::new(tokio::sync::Mutex::new(()));
+    let lifecycle = Arc::new(nuclei::sync::Mutex::new(()));
     let held = Arc::clone(&lifecycle).lock_owned().await;
     let error =
         acquire_client_lifecycle(Arc::clone(&lifecycle), std::time::Duration::from_millis(20))
@@ -78,7 +78,7 @@ async fn a_retry_reports_a_previous_start_that_is_still_closing() {
     assert_eq!(error.code, BridgeErrorCode::ClientStartFailed);
     assert!(error.message.contains("still closing"), "{}", error.message);
     drop(held);
-    acquire_client_lifecycle(lifecycle, std::time::Duration::from_millis(20))
+    let _guard = acquire_client_lifecycle(lifecycle, std::time::Duration::from_millis(20))
         .await
         .expect("a retry proceeds once the late core is closed");
 }
@@ -243,7 +243,7 @@ async fn a_client_start_cannot_open_the_store_while_a_reset_excludes_it() {
     let (_temp, state) = test_state();
     let state = Arc::new(state);
 
-    let (progress, _) = watch::channel(ClientStartProgress::Pending);
+    let (progress, _) = nuclei::sync::watch::channel(ClientStartProgress::Pending);
     state.bridge.lock().unwrap().start_inflight = Some(progress.clone());
     let mut excluding = {
         let state = Arc::clone(&state);
@@ -310,7 +310,7 @@ async fn an_insecure_old_client_key_fails_start_as_an_incompatible_local_store()
     )
     .unwrap();
 
-    let lifecycle = Arc::new(tokio::sync::Mutex::new(())).lock_owned().await;
+    let lifecycle = Arc::new(nuclei::sync::Mutex::new(())).lock_owned().await;
     let Err((error, store)) = start_client_core_async(
         paths.clone(),
         gents_store::local::store_key::StoreKeyCustodyChoice::File,

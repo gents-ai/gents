@@ -2,18 +2,18 @@ use super::*;
 use gents_store::identity::NodeIdentity;
 use gents_store::node_scope::ContextCalls as _;
 
-#[tokio::test]
+#[nuclei::test]
 async fn plugin_profile_follows_the_immediate_callers_selection() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let key_dir = directory.path().to_owned();
-    let (root, agent, sibling) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+    let (root, agent, sibling) = nuclei::task::spawn_blocking(move || -> anyhow::Result<_> {
         Ok((
             gents_store::identity::KeyIdentity::load_or_create(key_dir.join("node"), None)?,
             gents_store::identity::KeyIdentity::load_or_create(key_dir.join("agent"), None)?,
             gents_store::identity::KeyIdentity::load_or_create(key_dir.join("sibling"), None)?,
         ))
     })
-    .await??;
+    .await?;
     let node = Arc::new(
         defra_node::Node::builder()
             .with_node_identity_did(root.did())

@@ -181,7 +181,7 @@ pub struct AssistantOutput {
 /// Reads each stage request's transcript from a finished trial's retained
 /// home, as the held evaluator who created the trial.
 pub async fn export_retained_transcript(
-    runtime: &tokio::runtime::Handle,
+    edge: &edge::Edge,
     runs_dir: &Path,
     locator: &TrialLocator,
     evaluator: &dyn gents_store::identity::NodeIdentity,
@@ -190,7 +190,7 @@ pub async fn export_retained_transcript(
 ) -> Result<TrialTranscript> {
     let session_id = locator.session_id.clone();
     read_retained_home(
-        runtime,
+        edge,
         runs_dir,
         locator,
         evaluator,

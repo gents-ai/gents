@@ -166,8 +166,8 @@ pub struct WireRequest {
 #[cfg(any(test, feature = "test-fixtures"))]
 pub struct WireTestPause {
     pub home: std::path::PathBuf,
-    pub reached: tokio::sync::Notify,
-    pub release: tokio::sync::Notify,
+    pub reached: nuclei::sync::Notify,
+    pub release: nuclei::sync::Notify,
 }
 
 /// Holds a wire of `home` after it takes the plugin store lock, until
@@ -284,10 +284,15 @@ async fn wire_batch_spawned(
     let access = access.clone();
     let owner = owner.to_owned();
     let home = home.to_owned();
-    tokio::spawn(
-        async move { wire_batch_owned(&access, &owner, &home, &requests, held_user).await },
-    )
-    .await?
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
+        let outcome = wire_batch_owned(&access, &owner, &home, &requests, held_user).await;
+        let _ = done_tx.send(outcome);
+    })
+    .detach();
+    done_rx
+        .await
+        .map_err(|_| anyhow::anyhow!("owned plugin wire task did not complete"))?
 }
 
 pub fn wire_target_allowed(local: bool, preview: bool, remove: bool) -> bool {
@@ -479,12 +484,12 @@ impl WirePlan {
         let guard = match &holder {
             Some(writer) => Some(
                 writer
-                    .lock_until(tokio::time::Instant::now() + crate::plugin::store::LEASE_WAIT)
+                    .lock_until(nuclei::time::Instant::now() + crate::plugin::store::LEASE_WAIT)
                     .await?,
             ),
             None => None,
         };
-        let (store_guard, plugins) = tokio::task::spawn_blocking(move || {
+        let (store_guard, plugins) = nuclei::task::spawn_blocking(move || {
             let plugins = names
                 .iter()
                 .map(|plugin_name| {
@@ -504,7 +509,9 @@ impl WirePlan {
                 .collect::<Result<Vec<_>>>()?;
             Ok::<_, anyhow::Error>((guard, plugins))
         })
-        .await??;
+        .join()
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))??;
         #[cfg(any(test, feature = "test-fixtures"))]
         {
             let pause = WIRE_TEST_PAUSE

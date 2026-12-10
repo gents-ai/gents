@@ -153,7 +153,7 @@ fn modeled_event_source_generations_match_resolved_projection() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_group_clock_is_owned_by_selected_agent_and_linked_once() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let root = gents_store::identity::KeyIdentity::load_or_create(

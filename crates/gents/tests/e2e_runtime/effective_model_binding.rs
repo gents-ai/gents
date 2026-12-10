@@ -69,7 +69,7 @@ async fn select_effort_and_tier(turn: &SignedMailboxTurn, effort: &str, tier: &s
         .unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_claimed_request_records_the_settings_its_dispatch_bound() {
     let db = trial_store("effective-model-binding").await;
     let session_id = "effective-binding-session";
@@ -171,7 +171,7 @@ async fn a_claimed_request_records_the_settings_its_dispatch_bound() {
     runtime.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
     use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamScript};
     use gents_protocol::node_readiness::{decode_node_readiness_snapshot, NodeReadinessRow};

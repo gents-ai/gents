@@ -5,8 +5,8 @@ impl ToolServiceRegistry {
     /// Validates an operator-supplied MCP endpoint and returns its canonical form.
     /// Credentials and query strings are refused so no secret can travel in the URL
     /// or be echoed back through health rows, which record the endpoint verbatim.
-    pub fn parse_endpoint_url(raw: &str) -> anyhow::Result<reqwest::Url> {
-        let url = reqwest::Url::parse(raw.trim())
+    pub fn parse_endpoint_url(raw: &str) -> anyhow::Result<url::Url> {
+        let url = url::Url::parse(raw.trim())
             .map_err(|error| anyhow::anyhow!("endpoint_url must be an absolute URL: {error}"))?;
         anyhow::ensure!(
             matches!(url.scheme(), "http" | "https"),

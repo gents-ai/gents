@@ -15,7 +15,7 @@ const CANCELLATION_GRACE_PERIOD: std::time::Duration = std::time::Duration::from
 /// transaction, whose completion has separate drain and fencing obligations;
 /// an unrecorded managed process is killed with its group when dropped.
 pub(super) async fn prepare_unless_interrupted<T>(
-    interrupt_rx: &mut tokio::sync::watch::Receiver<
+    interrupt_rx: &mut nuclei::sync::watch::Receiver<
         Option<gents_session::request::interrupt::InterruptIntent>,
     >,
     preparation: impl std::future::Future<Output = T>,
@@ -23,9 +23,9 @@ pub(super) async fn prepare_unless_interrupted<T>(
     if interrupt_rx.borrow_and_update().is_some() {
         return None;
     }
-    tokio::pin!(preparation);
+    let mut preparation = std::pin::pin!(preparation);
     loop {
-        tokio::select! {
+        nuclei::select! {
             biased;
             changed = interrupt_rx.changed() => {
                 if changed.is_err() {
@@ -35,7 +35,7 @@ pub(super) async fn prepare_unless_interrupted<T>(
                     return None;
                 }
             }
-            result = &mut preparation => return Some(result),
+            result = preparation.as_mut() => return Some(result),
         }
     }
 }
@@ -44,7 +44,7 @@ pub(super) async fn flush_received_preparation_partial(
     capture: Option<&std::sync::Arc<gents_inference::rendered_request::scope::RequestCaptureScope>>,
     context: &str,
 ) -> Result<()> {
-    match tokio::time::timeout(
+    match nuclei::time::timeout(
         gents_store::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
         gents_inference::rendered_request::scope::flush_received_auxiliary_partial(capture),
     ).await {
@@ -154,12 +154,12 @@ where
         &mut self,
         lifecycle: &mut gents_session::request::lifecycle::RequestLifecycle,
         stream_writer: &gents_session::request::streaming::DefraStreamWriter,
-        mut shutdown: tokio::sync::watch::Receiver<bool>,
-        mut interrupt_rx: tokio::sync::watch::Receiver<
+        mut shutdown: nuclei::sync::watch::Receiver<bool>,
+        mut interrupt_rx: nuclei::sync::watch::Receiver<
             Option<gents_session::request::interrupt::InterruptIntent>,
         >,
     ) -> Result<HandleRequestOutcome> {
-        let request_token = tokio_util::sync::CancellationToken::new();
+        let request_token = nuclei::sync::CancellationToken::new();
         let request = lifecycle.request().clone();
         let effective_sampling = self.agent_config.sampling;
         effective_sampling.validate_for_provider(
@@ -297,8 +297,8 @@ where
 async fn resolve_inference_outcome(
     lifecycle: &gents_session::request::lifecycle::RequestLifecycle,
     request: &gents_protocol::row::AgentRequest,
-    request_token: &tokio_util::sync::CancellationToken,
-    interrupt_rx: &tokio::sync::watch::Receiver<
+    request_token: &nuclei::sync::CancellationToken,
+    interrupt_rx: &nuclei::sync::watch::Receiver<
         Option<gents_session::request::interrupt::InterruptIntent>,
     >,
     result: Result<HandleRequestOutcome>,
@@ -364,7 +364,7 @@ async fn resolve_inference_outcome(
             interrupt_at = %interrupt_at,
         );
         async {
-            tokio::time::sleep(CANCELLATION_GRACE_PERIOD).await;
+            nuclei::time::sleep(CANCELLATION_GRACE_PERIOD).await;
             Ok::<_, anyhow::Error>(())
         }
         .instrument(flow_span)

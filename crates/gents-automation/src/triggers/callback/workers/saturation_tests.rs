@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use axum::{extract::State, http::StatusCode, routing::get, Router};
 use futures::FutureExt;
+use nuclei::sync::CancellationToken;
+use nuclei::sync::{mpsc, oneshot};
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, oneshot};
-use tokio_util::sync::CancellationToken;
 
 use super::{CallbackWorkers, PLUGIN_CALLBACK_CONCURRENCY};
 use crate::triggers::callback::documents::{load_callback, load_invocation, CallbackInvocationDoc};
@@ -36,7 +36,7 @@ async fn hold(State(gate): State<Gate>) -> StatusCode {
     gate.hits.fetch_add(1, Ordering::SeqCst);
     let (release, waiting) = oneshot::channel();
     if gate.entered.send(release).is_ok() {
-        tokio::select! {
+        nuclei::select! {
             _ = waiting => {},
             _ = gate.release_all.cancelled() => {},
         }
@@ -70,7 +70,7 @@ async fn wait_for_invocations(
         if ready(&current) {
             return current;
         }
-        tokio::time::timeout(STALL_CEILING, updates.recv())
+        nuclei::time::timeout(STALL_CEILING, updates.recv())
             .await
             .unwrap_or_else(|_| {
                 panic!(
@@ -108,7 +108,7 @@ async fn wait_for_arrival_checkpoint(
         if cursors[0]["after"] == *through {
             return;
         }
-        tokio::time::timeout(STALL_CEILING, updates.recv())
+        nuclei::time::timeout(STALL_CEILING, updates.recv())
             .await
             .expect("source delivery must checkpoint the claimed prefix after the capacity refusal")
             .expect("database update stream stays open");
@@ -197,11 +197,13 @@ async fn output_rows(access: &ConfigAccess) -> Vec<Value> {
 /// HTTP gates must outlive this bounded scenario: the fixture declares a
 /// thirty-second plugin budget, whose HTTP allowance also exceeds twenty
 /// seconds after reserving the final round. Production budgets are unchanged.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(
+    builder = "gents_store::test_support::test_runtime_builder",
+    threads = 4
+)]
 async fn live_engine_recovers_saturated_plugin_without_new_arrivals() {
     for case in gents_lean_vocab::families::contracts_callback_saturation_trace::cases::<String>() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let (listener, address) = gents_store::http_server::bind_loopback().await.unwrap();
         let (entered, mut arrivals) = mpsc::unbounded_channel();
         let release_all = CancellationToken::new();
         let hits = Arc::new(AtomicUsize::new(0));
@@ -212,11 +214,16 @@ async fn live_engine_recovers_saturated_plugin_without_new_arrivals() {
         });
         let server_stop = CancellationToken::new();
         let server_shutdown = server_stop.clone();
-        let mut server = tokio::spawn(async move {
-            axum::serve(listener, app)
-                .with_graceful_shutdown(server_shutdown.cancelled_owned())
-                .await
-                .unwrap();
+        let server_edge = gents_store::test_support::test_edge();
+        let mut server = nuclei::spawn(async move {
+            gents_store::http_server::serve_router_with_shutdown_on(
+                listener,
+                app,
+                server_edge,
+                server_shutdown.cancelled_owned(),
+            )
+            .await
+            .unwrap();
         });
         let _server_guard = server_stop.clone().drop_guard();
         let _release_guard = release_all.clone().drop_guard();
@@ -313,7 +320,7 @@ async fn live_engine_recovers_saturated_plugin_without_new_arrivals() {
 
         let cancel = CancellationToken::new();
         let _cancel_guard = cancel.clone().drop_guard();
-        let mut engine = tokio::spawn(crate::triggers::callback::run_callback_engine(
+        let mut engine = nuclei::spawn(crate::triggers::callback::run_callback_engine(
             node.clone(),
             owner.into(),
             None,
@@ -326,7 +333,7 @@ async fn live_engine_recovers_saturated_plugin_without_new_arrivals() {
             let mut releases = Vec::new();
             for _ in 0..PLUGIN_CALLBACK_CONCURRENCY {
                 releases.push(
-                    tokio::time::timeout(STALL_CEILING, arrivals.recv())
+                    nuclei::time::timeout(STALL_CEILING, arrivals.recv())
                         .await
                         .expect("all plugin workers must enter their HTTP gates")
                         .unwrap(),
@@ -373,7 +380,7 @@ async fn live_engine_recovers_saturated_plugin_without_new_arrivals() {
             assert!(arrivals.try_recv().is_err());
 
             releases.pop().unwrap().send(()).unwrap();
-            releases.push(tokio::time::timeout(STALL_CEILING, arrivals.recv()).await
+            releases.push(nuclei::time::timeout(STALL_CEILING, arrivals.recv()).await
                 .expect("periodic recovery must start the pending invocation without another source arrival")
                 .unwrap());
             let resumed = invocations(&access).await;
@@ -474,12 +481,12 @@ async fn live_engine_recovers_saturated_plugin_without_new_arrivals() {
 
         cancel.cancel();
         release_all.cancel();
-        let drained = tokio::time::timeout(STALL_CEILING, &mut engine).await;
+        let drained = nuclei::time::timeout(STALL_CEILING, &mut engine).await;
         if drained.is_err() {
             engine.abort();
         }
         server_stop.cancel();
-        let stopped = tokio::time::timeout(STALL_CEILING, &mut server).await;
+        let stopped = nuclei::time::timeout(STALL_CEILING, &mut server).await;
         if stopped.is_err() {
             server.abort();
         }
@@ -489,8 +496,7 @@ async fn live_engine_recovers_saturated_plugin_without_new_arrivals() {
         }
         drained
             .expect("callback workers drain on cancellation")
-            .unwrap()
             .unwrap();
-        stopped.expect("HTTP gates release on cleanup").unwrap();
+        stopped.expect("HTTP gates release on cleanup");
     }
 }

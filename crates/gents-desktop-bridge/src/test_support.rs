@@ -85,7 +85,7 @@ pub(crate) struct FakeLaunch {
     >,
     pub(crate) approval_blocks: bool,
     pub(crate) approval_gated: bool,
-    pub(crate) approval_release: tokio::sync::Notify,
+    pub(crate) approval_release: nuclei::sync::Notify,
     pub(crate) starts: std::sync::Mutex<
         std::collections::VecDeque<
             Result<
@@ -99,7 +99,7 @@ pub(crate) struct FakeLaunch {
     >,
     pub(crate) start_calls: std::sync::atomic::AtomicUsize,
     pub(crate) approval_waits: std::sync::atomic::AtomicUsize,
-    pub(crate) waiting: tokio::sync::Notify,
+    pub(crate) waiting: nuclei::sync::Notify,
     pub(crate) still_booting: bool,
 }
 

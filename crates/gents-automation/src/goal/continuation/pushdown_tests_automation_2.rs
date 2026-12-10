@@ -1,6 +1,6 @@
 use super::prepare_goal_continuation;
 
-#[tokio::test]
+#[nuclei::test]
 async fn pin_goal_continuation_preparation() {
     let tempdir = tempfile::tempdir().unwrap();
     let _identity = gents_store::test_support::pin_fixed_signing_identity(tempdir.path());

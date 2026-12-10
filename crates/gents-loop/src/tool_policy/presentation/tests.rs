@@ -87,7 +87,7 @@ fn default_hidden_tools_conform_to_lean() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn hiding_keeps_the_tool_callable_and_script_description_is_cache_invariant() {
     let expected_script_desc = format!("contract\n{}", script_hint());
     let shown = present_tools(surface(&["script", "db", "config"]), &[]);

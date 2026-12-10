@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Result};
 use futures::FutureExt;
-use tokio::sync::watch;
-use tokio::task::JoinSet;
+use nuclei::sync::watch;
+use nuclei::task::JoinSet;
 
 use crate::runtime::agent::retry::RetryPolicy;
 use gents_inference::resolved::ResolvedAgent;
@@ -34,10 +34,11 @@ where
     }
 
     loop {
-        tokio::select! {
+        nuclei::select! {
             _ = shutdown.changed() => return Ok(()),
             Some(joined) = join_set.join_next() => {
-                let (behavior, outcome) = joined?;
+                let (behavior, outcome) =
+                    joined.map_err(|error| anyhow!("supervised agent task join failed: {error}"))?;
                 running.remove(&behavior.agent_did);
 
                 if shutdown.has_changed().unwrap_or(false) {
@@ -109,8 +110,8 @@ fn spawn_behavior<F, Fut>(
 }
 
 async fn wait_for_restart(shutdown: &mut watch::Receiver<bool>) -> Result<()> {
-    tokio::select! {
-        _ = tokio::task::yield_now() => Ok(()),
+    nuclei::select! {
+        _ = nuclei::task::yield_now() => Ok(()),
         _ = shutdown.changed() => bail!("shutdown requested"),
     }
 }

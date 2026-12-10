@@ -22,9 +22,9 @@ use gents_store::test_support::TestStore;
 
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry};
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 const SESSION: &str = "claimed-readiness-session";
 const BEHAVIOR: &str = "claimed-readiness-behavior";
@@ -348,7 +348,7 @@ async fn publish_readiness(
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn required_question_holds_the_claim_until_its_native_item_is_acted() {
     let mut before = active_claim();
     before["infrastructure_retries"] = json!(0);
@@ -422,7 +422,7 @@ async fn required_question_holds_the_claim_until_its_native_item_is_acted() {
     assert_eq!(child_count(&db, &goal, parent).await, 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_claimed_readiness_cases_drive_goal_source() {
     for case in
         gents_lean_vocab::families::goal_claimed_readiness_claimed::cases::<String, String>()
@@ -600,7 +600,7 @@ async fn generated_claimed_readiness_cases_drive_goal_source() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn readiness_stop_rejects_a_replaced_claim_epoch() {
     let db = trial_store("claimed-readiness-stale-epoch").await;
     let stale = install_claim(&db, &active_claim()).await;
@@ -628,7 +628,7 @@ async fn readiness_stop_rejects_a_replaced_claim_epoch() {
     db.node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
     use crate::runtime::status::RuntimeStatusHandle;
     use gents_protocol::node_readiness::ReconcilePhase;

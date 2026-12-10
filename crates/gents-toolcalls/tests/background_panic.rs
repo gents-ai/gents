@@ -8,7 +8,7 @@ use gents_toolcalls::call::hook::*;
 
 use gents_toolcalls::test_support::doubles::PanickingTool;
 
-#[tokio::test]
+#[nuclei::test]
 async fn accepted_background_panic_terminalizes_and_notifies_before_release() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "hook-background-panic",

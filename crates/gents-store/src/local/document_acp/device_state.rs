@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use nuclei::sync::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
 use vera_embedded::{
     DeviceChange, DeviceSet, HostError, OperatorApproval, PublicKey, SignedAdministrativeRequest,
 };
@@ -215,7 +215,7 @@ pub(crate) async fn administer(
                     attempt,
                     "the change to the account's devices was not confirmed; sending it again"
                 );
-                tokio::time::sleep(device_sync::retry_delay(attempt)).await;
+                nuclei::time::sleep(device_sync::retry_delay(attempt)).await;
                 attempt = attempt.saturating_add(1);
             }
             next @ AdministerNext::Withdraw => {
@@ -359,13 +359,22 @@ pub async fn remove_device(
     key: &str,
 ) -> Result<()> {
     let (data, node, owner, key) = (data.to_owned(), node.clone(), owner.clone(), key.to_owned());
-    tokio::spawn(async move {
-        let changes = membership_changes(&node);
-        let _changing = changes.0.lock().await;
-        revoke(&data, &node, &owner, &key).await
+    let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(async move {
+        let outcome = async move {
+            let changes = membership_changes(&node);
+            let _changing = changes.0.lock().await;
+            revoke(&data, &node, &owner, &key).await
+        }
+        .await;
+        let _ = done_tx.send(outcome);
     })
-    .await
-    .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
+    .detach();
+    done_rx.await.map_err(|_| {
+        DocumentAcpError::DevicesNotChanged(Box::new(std::io::Error::other(
+            "device removal task did not complete",
+        )))
+    })?
 }
 
 async fn revoke(

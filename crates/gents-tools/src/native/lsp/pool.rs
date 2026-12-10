@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::{Mutex, Notify};
+use nuclei::sync::{Mutex, Notify};
 
 use crate::native::prepare_managed_command;
 use gents_session::exec::{spawn_managed_process, ManagedExecKind, SpawnManagedProcessRequest};
@@ -148,7 +148,7 @@ impl Drop for StartingCleanup {
 
 async fn retire_slot(
     slot: Arc<Mutex<PoolEntry>>,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
+    cancel: Option<&nuclei::sync::CancellationToken>,
 ) {
     let client = {
         let mut entry = slot.lock().await;
@@ -206,6 +206,7 @@ pub struct LspPool {
     inner: Arc<Mutex<RapidHashMap<PoolKey, Arc<Mutex<PoolEntry>>>>>,
     failed: Arc<Mutex<RapidHashMap<PoolKey, (String, Instant)>>>,
     sweep_started: Arc<AtomicBool>,
+    edge: Option<edge::Edge>,
     #[cfg(test)]
     inner_changed: Arc<Notify>,
 }
@@ -216,6 +217,7 @@ impl Default for LspPool {
             inner: Arc::new(Mutex::new(RapidHashMap::new())),
             failed: Arc::new(Mutex::new(RapidHashMap::new())),
             sweep_started: Arc::new(AtomicBool::new(false)),
+            edge: None,
             #[cfg(test)]
             inner_changed: Arc::new(Notify::new()),
         }
@@ -225,6 +227,27 @@ impl Default for LspPool {
 impl LspPool {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_edge(edge: edge::Edge) -> Self {
+        Self {
+            edge: Some(edge),
+            ..Self::default()
+        }
+    }
+
+    pub fn for_node(node: &defra_node::Node) -> Self {
+        match gents_store::edge_runtime::node_edge(node) {
+            Some(edge) => Self::with_edge(edge),
+            None => Self::new(),
+        }
+    }
+
+    fn drop_cleanup(&self) -> DropCleanup {
+        match &self.edge {
+            Some(edge) => DropCleanup::on(edge.clone()),
+            None => DropCleanup::on_current_runtime(),
+        }
     }
 
     fn notify_inner_changed(&self) {
@@ -238,14 +261,19 @@ impl LspPool {
             return;
         }
         let pool = self.clone();
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(SWEEP_INTERVAL);
+        let sweeper = async move {
+            let mut interval = nuclei::time::interval(SWEEP_INTERVAL);
             interval.tick().await;
             loop {
                 interval.tick().await;
                 pool.sweep_idle().await;
             }
-        });
+        };
+        if let Some(edge) = &self.edge {
+            drop(edge.spawn(sweeper));
+        } else {
+            nuclei::spawn(sweeper).detach();
+        }
     }
 
     pub(crate) async fn sweep_idle(&self) {
@@ -316,7 +344,7 @@ impl LspPool {
             client,
             leases: entry.leases.clone(),
             slot: slot.clone(),
-            runtime: DropCleanup::current(),
+            runtime: self.drop_cleanup(),
         })
     }
 
@@ -418,7 +446,7 @@ impl LspPool {
                             client,
                             leases: entry.leases.clone(),
                             slot: slot.clone(),
-                            runtime: DropCleanup::current(),
+                            runtime: self.drop_cleanup(),
                         });
                     }
                 }
@@ -429,8 +457,7 @@ impl LspPool {
                     return Err("language-server client is retiring".into());
                 }
                 let ready = entry.ready.clone();
-                let notified = ready.notified();
-                tokio::pin!(notified);
+                let mut notified = std::pin::pin!(ready.notified());
                 // `notify_waiters` does not retain a permit; register the
                 // waiter before releasing the state lock so the starter
                 // cannot publish Ready in the gap.
@@ -444,7 +471,7 @@ impl LspPool {
             pool: self.clone(),
             key: key.clone(),
             slot: slot.clone(),
-            runtime: DropCleanup::current(),
+            runtime: self.drop_cleanup(),
             disarm: Arc::new(AtomicBool::new(false)),
         };
         let started = self.start_client(call, &key, server, config).await;
@@ -502,7 +529,7 @@ impl LspPool {
                     client,
                     leases,
                     slot,
-                    runtime: DropCleanup::current(),
+                    runtime: self.drop_cleanup(),
                 })
             }
             Err(error) => {
@@ -568,8 +595,14 @@ impl LspPool {
         })
         .await
         .map_err(ClientStartError::Initialization)?;
-        let client = LspClient::start(process, server.name.clone(), server, workspace)
-            .map_err(ClientStartError::Initialization)?;
+        let client = LspClient::start(
+            process,
+            server.name.clone(),
+            server,
+            workspace,
+            self.drop_cleanup(),
+        )
+        .map_err(ClientStartError::Initialization)?;
         if let Err(error) = client.initialize(cancel.as_ref()).await {
             client.shutdown_exit(cancel.as_ref()).await;
             return Err(ClientStartError::Initialization(error));
@@ -612,7 +645,7 @@ impl LspPool {
         agent_did: &str,
         workspace: &std::path::Path,
         digest: &str,
-        cancel: Option<&tokio_util::sync::CancellationToken>,
+        cancel: Option<&nuclei::sync::CancellationToken>,
     ) -> usize {
         let keys: Vec<PoolKey> = {
             let map = self.inner.lock().await;
@@ -634,11 +667,7 @@ impl LspPool {
     }
 
     /// `cancel` is the cancellation of the call that retires the server, if any.
-    pub async fn retire(
-        &self,
-        key: &PoolKey,
-        cancel: Option<&tokio_util::sync::CancellationToken>,
-    ) {
+    pub async fn retire(&self, key: &PoolKey, cancel: Option<&nuclei::sync::CancellationToken>) {
         let slot = {
             let mut map = self.inner.lock().await;
             map.remove(key)
@@ -828,8 +857,7 @@ impl LspPool {
     #[cfg(test)]
     pub(crate) async fn wait_for_live_count(&self, expected: usize) {
         loop {
-            let notified = self.inner_changed.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(self.inner_changed.notified());
             notified.as_mut().enable();
             if self.live_count().await == expected {
                 return;

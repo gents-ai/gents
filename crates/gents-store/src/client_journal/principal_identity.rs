@@ -34,13 +34,14 @@ struct NodeIdentityMetadata {
 impl PrincipalIdentity {
     pub async fn load_or_create(paths: &DesktopPaths) -> Result<Self> {
         let paths = paths.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             Self::load_or_create_at(&paths, |step| {
                 tracing::trace!(?step, "client identity metadata")
             })
         })
+        .join()
         .await
-        .context("joining node identity load")?
+        .map_err(|error| anyhow::anyhow!("joining node identity load: {error}"))?
     }
 
     fn load_or_create_at<F>(paths: &DesktopPaths, mut observe: F) -> Result<Self>
@@ -383,7 +384,7 @@ mod tests {
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[nuclei::test(threads = 4)]
     async fn concurrent_first_load_or_create_agrees_on_one_identity() {
         let tempdir = tempfile::tempdir().unwrap();
         let paths = DesktopPaths::from_root(tempdir.path().join("desktop"));
@@ -392,20 +393,24 @@ mod tests {
         let loads: Vec<_> = (0..8)
             .map(|_| {
                 let paths = paths.clone();
-                tokio::spawn(async move { PrincipalIdentity::load_or_create(&paths).await })
+                nuclei::spawn(async move { PrincipalIdentity::load_or_create(&paths).await })
             })
             .collect();
 
         let mut dids = Vec::new();
         for load in loads {
-            let identity = load.await.unwrap().expect("concurrent load_or_create");
+            let identity = load
+                .join()
+                .await
+                .unwrap()
+                .expect("concurrent load_or_create");
             dids.push(identity.did().to_owned());
         }
         assert!(dids.windows(2).all(|pair| pair[0] == pair[1]), "{dids:?}");
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn new_node_identity_key_and_directory_are_private() {
         use std::os::unix::fs::PermissionsExt;
 
@@ -428,7 +433,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn node_identity_rejects_symlinked_key_without_touching_target() {
         use std::os::unix::fs::symlink;
 
@@ -451,7 +456,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn node_identity_rejects_insecure_existing_key_without_rewriting_it() {
         use std::os::unix::fs::PermissionsExt;
 

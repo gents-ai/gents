@@ -1,13 +1,15 @@
-//! rmcp retries graceful SSE closes with `current_times == 0`; this policy
-//! poisons sessions after rapid stream death and caps consecutive resume errors.
-//! Server supplied SSE `retry:` intervals bypass this policy.
+//! The Streamable HTTP client retries graceful SSE closes with
+//! `current_times == 0`; this policy poisons sessions after rapid stream death
+//! and caps consecutive resume errors. Server-supplied SSE `retry:` intervals
+//! bypass this policy.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rmcp::transport::common::client_side_sse::SseRetryPolicy;
-use tokio::time::Instant;
+use nuclei::time::Instant;
+
+use crate::mcp::client::SseRetryPolicy;
 
 pub(crate) const RESUME_RECONNECT_DELAY: Duration = Duration::from_secs(1);
 
@@ -23,15 +25,14 @@ pub struct McpResumeStats {
     pub session_reinits: AtomicU64,
     pub connect_failures: AtomicU64,
     #[cfg(test)]
-    poisoned_notify: tokio::sync::Notify,
+    poisoned_notify: nuclei::sync::Notify,
 }
 
 #[cfg(test)]
 impl McpResumeStats {
     pub(crate) async fn wait_poisoned(&self) {
         loop {
-            let notified = self.poisoned_notify.notified();
-            tokio::pin!(notified);
+            let mut notified = std::pin::pin!(self.poisoned_notify.notified());
             notified.as_mut().enable();
             if self.sessions_poisoned.load(Ordering::SeqCst) > 0 {
                 return;
@@ -144,18 +145,18 @@ mod tests {
     use super::*;
     use std::sync::atomic::Ordering::SeqCst;
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn resume_after_long_lived_stream_stays_granted() {
         let policy = SessionResumePolicy::detached("healthy-service");
 
         let delay = policy
             .retry(0)
             .expect("first resume after a stream close must be granted");
-        tokio::time::advance(delay + Duration::from_secs(300)).await;
+        nuclei::time::advance(delay + Duration::from_secs(300)).await;
         let delay = policy
             .retry(0)
             .expect("resume after a long-lived stream must stay granted");
-        tokio::time::advance(delay + Duration::from_secs(300)).await;
+        nuclei::time::advance(delay + Duration::from_secs(300)).await;
         assert!(
             policy.retry(0).is_some(),
             "healthy reconnect cadence must never poison the session"
@@ -163,14 +164,14 @@ mod tests {
         assert!(!policy.is_poisoned());
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn empty_stream_resume_is_terminal_after_one_attempt() {
         let policy = SessionResumePolicy::detached("dead-session-service");
 
         let delay = policy
             .retry(0)
             .expect("first resume after a stream close must be granted");
-        tokio::time::advance(delay + Duration::from_millis(50)).await;
+        nuclei::time::advance(delay + Duration::from_millis(50)).await;
         assert_eq!(
             policy.retry(0),
             None,
@@ -181,7 +182,7 @@ mod tests {
         assert_eq!(policy.stats().sessions_poisoned.load(SeqCst), 1);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn consecutive_resume_errors_hit_cap_and_poison() {
         let policy = SessionResumePolicy::detached("erroring-service");
 
@@ -197,14 +198,14 @@ mod tests {
         assert_eq!(policy.stats().sessions_poisoned.load(SeqCst), 1);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn poisoned_policy_never_grants_again() {
         let policy = SessionResumePolicy::detached("poisoned-service");
         policy.poison_for_test();
 
         assert_eq!(policy.retry(0), None, "graceful-close path must stay shut");
         assert_eq!(policy.retry(1), None, "error path must stay shut");
-        tokio::time::advance(Duration::from_secs(3600)).await;
+        nuclei::time::advance(Duration::from_secs(3600)).await;
         assert_eq!(
             policy.retry(0),
             None,
@@ -217,12 +218,12 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[nuclei::test(start_paused = true)]
     async fn error_path_success_followed_by_immediate_death_is_terminal() {
         let policy = SessionResumePolicy::detached("flapping-service");
 
         let delay = policy.retry(1).expect("first resume error retries");
-        tokio::time::advance(delay + Duration::from_millis(50)).await;
+        nuclei::time::advance(delay + Duration::from_millis(50)).await;
         assert_eq!(
             policy.retry(0),
             None,

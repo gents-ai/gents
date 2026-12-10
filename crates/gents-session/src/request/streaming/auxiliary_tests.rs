@@ -65,7 +65,7 @@ async fn claimed_title_fixture() -> TitleFixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancelled_title_flush_replays_committed_bytes_before_shutdown_close() {
     use gents_protocol::output::OutputOutcome;
     use gents_store::config_client::ConfigApplyTxn;
@@ -105,7 +105,7 @@ async fn cancelled_title_flush_replays_committed_bytes_before_shutdown_close() {
     (sink.observe)(observation(AuxiliaryOutputEvent::AttemptStarted))
         .await
         .unwrap();
-    let committed = Arc::new(tokio::sync::Notify::new());
+    let committed = Arc::new(nuclei::sync::Notify::new());
     let mut flush = Box::pin(ConfigApplyTxn::with_embedded_commit_ack_pause(
         committed.clone(),
         async {
@@ -117,8 +117,8 @@ async fn cancelled_title_flush_replays_committed_bytes_before_shutdown_close() {
             (sink.flush_pending)(scope, 0, 0).await
         },
     ));
-    tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(5), async {
+        nuclei::select! {
             () = committed.notified() => {},
             result = &mut flush => panic!("flush skipped the commit boundary: {result:?}"),
         }
@@ -198,7 +198,7 @@ async fn cancelled_title_flush_replays_committed_bytes_before_shutdown_close() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn shutdown_close_replays_a_dropped_complete_title_closure() {
     use gents_loop::stream_processor::AssistantTurnAccumulator;
     use gents_protocol::output::OutputOutcome;
@@ -242,13 +242,13 @@ async fn shutdown_close_replays_a_dropped_complete_title_closure() {
 
     // The provider's completed turn closes the source, and shutdown drops that
     // observation after its closure commits but before it is acknowledged.
-    let committed = Arc::new(tokio::sync::Notify::new());
+    let committed = Arc::new(nuclei::sync::Notify::new());
     let mut close = Box::pin(ConfigApplyTxn::with_embedded_commit_ack_pause(
         committed.clone(),
         (sink.observe)(observation(AuxiliaryOutputEvent::TurnReady { message })),
     ));
-    tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::select! {
+    nuclei::time::timeout(Duration::from_secs(5), async {
+        nuclei::select! {
             () = committed.notified() => {},
             result = &mut close => panic!("closure skipped the commit boundary: {result:?}"),
         }

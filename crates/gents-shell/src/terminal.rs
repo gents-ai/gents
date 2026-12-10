@@ -216,7 +216,7 @@ where
     app.tick(Instant::now());
     render(&app)?;
     loop {
-        let tick = app.ticking().then_some(TICK);
+        let tick = (app.ticking() || app.waiting()).then_some(TICK);
         let Ok(first) = next_input(receiver, tick) else {
             return Err(io::Error::other("the terminal stopped sending input"));
         };

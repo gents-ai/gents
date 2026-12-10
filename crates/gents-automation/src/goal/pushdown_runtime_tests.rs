@@ -27,9 +27,9 @@ use gents_store::config_client::{ConfigAccess, NodePermission};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{NodeIdentity, RuntimeNode};
 use gents_store::subscription_source::UpdateSubscriptionSource;
+use nuclei::sync::watch;
+use nuclei::sync::CancellationToken;
 use serde::Deserialize;
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 const RESCAN: Duration = Duration::from_millis(20);
 const SETTLED_PASSES: usize = 8;
@@ -1239,7 +1239,7 @@ async fn seed_lineage_parent(
     (predecessor_doc, root)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn model_goal_create_is_idempotent_and_never_mutates_a_conflict() {
     let f = GoalFixture::start("goal-model-create").await;
     let session = "goal-model-create";
@@ -1327,7 +1327,7 @@ async fn model_goal_create_is_idempotent_and_never_mutates_a_conflict() {
     assert_eq!(unchanged.token_budget, Some(1_000));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn set_goal_over_http_transactions_computes_the_same_baseline() {
     let f = GoalFixture::start("http-goal-baseline").await;
     let session = "http-goal-session";
@@ -1421,7 +1421,7 @@ async fn set_goal_over_http_transactions_computes_the_same_baseline() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_backed_submission_commits_goal_before_request_visibility_and_retries_idempotently() {
     let f = GoalFixture::start("goal-backed-submit").await;
     let access = f.agent_access();
@@ -2014,7 +2014,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
     let right_client = f.client_access().clone();
     let left_did = f.did().to_owned();
     let right_did = f.did().to_owned();
-    let left = tokio::spawn(async move {
+    let left = nuclei::spawn(async move {
         crate::goal::create_goal_for_session_from_access(
             &left_client,
             &left_did,
@@ -2024,7 +2024,7 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
         )
         .await
     });
-    let right = tokio::spawn(async move {
+    let right = nuclei::spawn(async move {
         crate::goal::create_goal_for_session_from_access(
             &right_client,
             &right_did,
@@ -2034,8 +2034,8 @@ async fn scenario_concurrent_create_exhaustion_and_time_accounting(f: &GoalFixtu
         )
         .await
     });
-    left.await.unwrap().unwrap();
-    right.await.unwrap().unwrap();
+    left.await.unwrap();
+    right.await.unwrap();
     assert_eq!(
         f.client_access()
             .execute(r#"{ Goal(filter: { session_id: { _eq: "concurrent-create" } }) { _docID } }"#)
@@ -2207,7 +2207,7 @@ async fn scenario_operator_resume_variants(f: &GoalFixture) {
     )
     .await
     .unwrap();
-    let (left, right) = tokio::join!(
+    let (left, right) = nuclei::join!(
         crate::goal::resume_goal_request(
             f.client_access(),
             &f.home.user,
@@ -2309,7 +2309,7 @@ async fn scenario_operator_resume_variants(f: &GoalFixture) {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_cas_idempotency_baseline_and_operator_resume_scenarios() {
     let f = GoalFixture::start("goal-cas-baseline-resume").await;
     scenario_cas_and_clear(&f).await;
@@ -2829,7 +2829,7 @@ async fn scenario_idleness_retired_inputs_interrupted_and_same_second(f: &GoalFi
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_source_continuation_and_collision_scenarios() {
     let f = GoalFixture::start("goal-source-continuation").await;
     scenario_nested_workspace_lineage(&f).await;
@@ -3344,7 +3344,7 @@ async fn scenario_usage_limits_and_passed_resets(f: &GoalFixture) {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_source_budget_and_usage_limit_scenarios() {
     let f = GoalFixture::start("goal-source-budget-limits").await;
     scenario_token_budget_wrapup_and_failed_wrapup_retries(&f).await;
@@ -3612,7 +3612,7 @@ async fn scenario_readiness_defer_and_race(f: &GoalFixture) {
         )
         .with_rescan_interval(RESCAN);
         assert!(
-            tokio::time::timeout(Duration::from_millis(50), source.next_fire())
+            nuclei::time::timeout(Duration::from_millis(50), source.next_fire())
                 .await
                 .is_err(),
             "closing notifications must not retire the durable Goal source"
@@ -3631,7 +3631,7 @@ async fn scenario_readiness_defer_and_race(f: &GoalFixture) {
         .await
         .unwrap();
         let _fire =
-            tokio::time::timeout(gents_store::test_support::STALL_CEILING, source.next_fire())
+            nuclei::time::timeout(gents_store::test_support::STALL_CEILING, source.next_fire())
                 .await
                 .expect("durable rescan must find the active Goal")
                 .expect("closed notifications must not terminate the source");
@@ -3649,16 +3649,17 @@ async fn scenario_readiness_defer_and_race(f: &GoalFixture) {
             Some(GoalStatus::Active)
         );
         cancel.cancel();
-        assert!(
-            tokio::time::timeout(gents_store::test_support::STALL_CEILING, source.next_fire())
-                .await
-                .expect("cancellation must stop the source")
-                .is_none()
-        );
+        assert!(nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            source.next_fire()
+        )
+        .await
+        .expect("cancellation must stop the source")
+        .is_none());
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_source_readiness_and_closed_notification_scenarios() {
     let f = GoalFixture::start("goal-source-readiness").await;
     scenario_readiness_defer_and_race(&f).await;

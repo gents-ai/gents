@@ -124,7 +124,7 @@ mod tests {
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     use serde_json::Value;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_revoked_memory_administrator_fails_the_clone() {
         let db = AgentHome::start("clone-memory-refused").await;
         let source = db

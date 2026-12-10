@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use uuid::Uuid;
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_register_upserts_a_host_endpoint() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let node_home = tempdir.path().join("node-home");
@@ -57,7 +57,7 @@ async fn mcp_register_upserts_a_host_endpoint() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_register_stores_an_https_endpoint_verbatim_and_refuses_secrets_in_the_url(
 ) -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
@@ -129,7 +129,7 @@ async fn mcp_register_stores_an_https_endpoint_verbatim_and_refuses_secrets_in_t
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_probe_json_reports_health_snapshot_for_registry_service() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let node_home = tempdir.path().join("node-home");
@@ -201,7 +201,7 @@ async fn mcp_probe_json_reports_health_snapshot_for_registry_service() -> Result
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_probe_all_json_lists_each_enabled_service() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let node_home = tempdir.path().join("node-home");
@@ -260,7 +260,7 @@ async fn mcp_probe_all_json_lists_each_enabled_service() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_probe_single_missing_service_fails() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let node_home = tempdir.path().join("node-home");
@@ -314,7 +314,7 @@ fn mcp_register_rejects_unsupported_legacy_version() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_register_rejects_an_unavailable_explicit_node() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let node_home = tempdir.path().join("node-home");
@@ -351,7 +351,7 @@ async fn mcp_register_rejects_an_unavailable_explicit_node() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn mcp_registration_requires_client_signed_transport_when_offline() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
     let node_home = tempdir.path().join("node-home");
@@ -359,7 +359,7 @@ async fn mcp_registration_requires_client_signed_transport_when_offline() -> Res
     fixture.node.shutdown().await?;
     drop(fixture);
     let cwd = tempdir.path().to_owned();
-    let stderr = tokio::task::spawn_blocking(move || {
+    let stderr = nuclei::task::spawn_blocking(move || {
         let home = node_home.to_str().context("node home utf8")?;
         run_cli_failure_stderr_with_env(
             &cwd,
@@ -376,7 +376,7 @@ async fn mcp_registration_requires_client_signed_transport_when_offline() -> Res
             &[],
         )
     })
-    .await??;
+    .await?;
     assert!(
         stderr.contains("requires a running runtime or --graphql for client-signed publication"),
         "{stderr}"
@@ -426,7 +426,7 @@ impl McpFixture {
         let init_cwd = cwd.clone();
         let init_home = home.clone();
         let name = name.to_owned();
-        let init = tokio::task::spawn_blocking(move || {
+        let init = nuclei::task::spawn_blocking(move || {
             let home = init_home.to_str().context("home utf8")?;
             run_cli_json_with_env(
                 &init_cwd,
@@ -442,7 +442,7 @@ impl McpFixture {
                 &[],
             )
         })
-        .await??;
+        .await?;
         let node_did = node_did_from_init(&init)?;
         let runtime = identity_from_init(&init)?;
         let client =
@@ -504,7 +504,7 @@ impl McpFixture {
             node_did.to_owned(),
         ]);
         let cwd = self.cwd.clone();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             std::process::Command::new(cli_bin())
                 .env("HOME", &cwd)
                 .env("RUST_LOG", "error")
@@ -512,7 +512,7 @@ impl McpFixture {
                 .output()
                 .context("running MCP CLI")
         })
-        .await?
+        .await
     }
     async fn seed(
         &self,

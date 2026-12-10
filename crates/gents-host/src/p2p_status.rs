@@ -41,7 +41,7 @@ pub fn p2p_replicator_rows(
 }
 
 pub async fn load_collection_name_by_id(
-    client: &reqwest::Client,
+    client: &net::http::Client,
     api_base: &str,
 ) -> BTreeMap<String, String> {
     let Ok(collections) = http_get_json::<Vec<Value>>(
@@ -263,15 +263,20 @@ pub fn resolve_p2p_peer_id(
 
 /// P2P administration and probes must eventually report an unavailable runtime
 /// endpoint instead of leaving an interactive command waiting indefinitely.
-pub fn p2p_http_client() -> Result<reqwest::Client> {
+pub fn p2p_http_client() -> Result<net::http::Client> {
     use std::sync::OnceLock;
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static CLIENT: OnceLock<net::http::Client> = OnceLock::new();
     Ok(CLIENT
         .get_or_init(|| {
-            reqwest::Client::builder()
-                .pool_idle_timeout(gents_protocol::graphql::POOLED_CONNECTION_IDLE_LIMIT)
-                .timeout(std::time::Duration::from_secs(5))
-                .build()
+            gents_protocol::graphql::http_client_builder()
+                .and_then(|builder| {
+                    builder
+                        .pool_idle_timeout(Some(
+                            gents_protocol::graphql::POOLED_CONNECTION_IDLE_LIMIT,
+                        ))
+                        .timeout(std::time::Duration::from_secs(5))
+                        .build()
+                })
                 .expect("building process-wide P2P HTTP client")
         })
         .clone())
@@ -316,7 +321,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn p2p_status_reads_only_the_selected_homes_runtime_state() {
         let unreachable = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let graphql = format!(

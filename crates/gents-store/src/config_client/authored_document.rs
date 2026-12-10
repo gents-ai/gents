@@ -197,7 +197,7 @@ mod tests {
         .is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn offline_access_publishes_through_its_signed_loopback_endpoint() -> anyhow::Result<()> {
         const SDL: &str = "type OfflineAuthoredFixture { name: String }";
         let directory = tempfile::tempdir()?;
@@ -252,7 +252,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn modeled_document_creation_matches_the_publication_owner() -> anyhow::Result<()> {
         use super::super::client_signed_agent::CreateRoute;
         use gents_lean_vocab::families::client_agent_creation_document_route as family;

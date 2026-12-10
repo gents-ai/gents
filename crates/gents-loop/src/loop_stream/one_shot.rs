@@ -348,9 +348,9 @@ where
                     .expect("deadline needs auxiliary sink");
                 let (scope, turn, attempt) =
                     active_auxiliary.expect("deadline needs active source");
-                tokio::select! {
+                crate::rt::select! {
                     biased;
-                    _ = tokio::time::sleep_until(deadline) => {
+                    _ = crate::rt::time::sleep_until(deadline) => {
                         let (flushed, item) = flush_auxiliary_at_deadline(
                             sink, (scope, turn, attempt),
                             stream.next(),
@@ -639,7 +639,7 @@ mod tests {
                 Box::pin(async { Ok(()) })
             }),
             next_flush_deadline: Arc::new(move |_, _, _| {
-                let deadline = flush_fails.then(tokio::time::Instant::now);
+                let deadline = flush_fails.then(nuclei::time::Instant::now);
                 Box::pin(async move { Ok(deadline) })
             }),
             flush_pending: Arc::new(move |_, _, _| {
@@ -673,7 +673,7 @@ mod tests {
         (capture_scope, identity)
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn failed_auxiliary_deadline_flush_drains_received_signature() {
         let (sink, captured) = recording_auxiliary_sink(true);
         let (capture_scope, identity) = armed_auxiliary_scope(sink.clone()).await;
@@ -694,7 +694,7 @@ mod tests {
             .unwrap();
         drop(reservation);
 
-        let (result, item) = tokio::time::timeout(
+        let (result, item) = nuclei::time::timeout(
             std::time::Duration::from_secs(2),
             flush_auxiliary_at_deadline(&sink, identity, std::future::pending::<Option<()>>()),
         )
@@ -726,7 +726,7 @@ mod tests {
         assert!(!flush_received_auxiliary_partial(capture).await.unwrap());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn changed_audit_identity_closes_received_prefix_before_error() {
         let (sink, captured) = recording_auxiliary_sink(false);
         let (capture_scope, identity) = armed_auxiliary_scope(sink).await;
@@ -904,7 +904,7 @@ mod tests {
         assert_eq!(closes.load(Ordering::SeqCst), 1);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn failed_auxiliary_cleanup_dominates_provider_and_identity_errors_without_retry() {
         assert_failed_auxiliary_cleanup(CleanupCase::ProviderError).await;
         assert_failed_auxiliary_cleanup(CleanupCase::NoVisibleOutput).await;

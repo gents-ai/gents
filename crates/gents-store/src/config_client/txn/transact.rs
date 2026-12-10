@@ -375,7 +375,7 @@ where
                     });
                     match backoff {
                         Some(backoff) => {
-                            tokio::time::sleep(backoff).await;
+                            nuclei::time::sleep(backoff).await;
                             continue;
                         }
                         None => return Err(error.into()),
@@ -396,7 +396,10 @@ where
                 WriteBackend::Embedded => ACTIVE_EMBEDDED_TRANSACTION
                     .scope(
                         operation.as_str(),
-                        tokio::time::timeout(EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT, callback(&txn)),
+                        nuclei::time::timeout(
+                            EMBEDDED_TRANSACTION_CALLBACK_TIMEOUT,
+                            callback(&txn),
+                        ),
                     )
                     .await
                     .map_err(|_| {
@@ -716,7 +719,7 @@ where
                     drop(txn);
                     #[cfg(any(test, feature = "test-fixtures"))]
                     retry_backoff_reached_for_test();
-                    tokio::time::sleep(backoff).await;
+                    nuclei::time::sleep(backoff).await;
                 }
                 FailureDisposition::Fail => {
                     telemetry.record(AttemptReport {

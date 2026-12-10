@@ -39,7 +39,7 @@ fn native_projection_reuse_follows_the_executed_model() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_goal_projection_matches_full_history_with_fewer_reconstructions() {
     let signed_home = gents_documents::test_support::SignedHome::start(
         "goal-history-projection",
@@ -122,12 +122,10 @@ async fn native_goal_projection_matches_full_history_with_fewer_reconstructions(
     let native = facts.iter().map(ReuseFacts::can_reuse).collect::<Vec<_>>();
     assert_eq!(
         native,
-        tokio::task::spawn_blocking(move || model(&facts))
-            .await
-            .unwrap()
+        nuclei::task::spawn_blocking(move || model(&facts)).await
     );
     if let Some(path) = std::env::var_os("GENTS_GOAL_HISTORY_PROFILE") {
-        tokio::fs::write(path, serde_json::to_vec_pretty(&profile).unwrap())
+        nuclei::fs::write(path, serde_json::to_vec_pretty(&profile).unwrap())
             .await
             .unwrap();
     }

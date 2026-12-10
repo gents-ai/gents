@@ -40,7 +40,7 @@ async fn fresh_peer() -> Result<EmbeddedHome> {
 }
 
 async fn loopback_address(node: &EmbeddedNode) -> Result<String> {
-    let addresses = tokio::time::timeout(
+    let addresses = nuclei::time::timeout(
         Duration::from_secs(10),
         node.p2p().context("P2P enabled")?.listen_addresses(),
     )
@@ -89,7 +89,7 @@ async fn await_snapshot(
 ) -> Result<()> {
     let mut changes =
         gents_store::subscription_source::subscribe_collections(node, ["NodeReadiness"])?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(180);
     loop {
         if let Some(row) = readiness_row(node, did).await? {
             ensure!(
@@ -102,7 +102,7 @@ async fn await_snapshot(
                 return Ok(());
             }
         }
-        let changed = tokio::time::timeout_at(deadline, changes.recv())
+        let changed = nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .context("fresh peer did not converge on the complete readiness snapshot")?;
         ensure!(
@@ -129,7 +129,7 @@ async fn readiness_history(node: &EmbeddedNode, doc_id: &str) -> Result<Vec<Comp
     )?)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 #[ignore = "native P2P qualification with 8,200 durable readiness writes"]
 async fn fresh_peer_receives_readiness_past_8192_revisions_and_keeps_following() -> Result<()> {
     let source = fresh_peer().await?;

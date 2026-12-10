@@ -68,7 +68,7 @@ async fn serve_claiming(
     claims: Option<String>,
 ) -> anyhow::Result<(Arc<defra_node::Node>, Status)> {
     let listener =
-        tokio::task::spawn_blocking(move || std::net::TcpListener::bind(address)).await??;
+        nuclei::task::spawn_blocking(move || std::net::TcpListener::bind(address)).await?;
     let status = Status {
         identity: home.node.clone(),
         node: Arc::default(),
@@ -84,7 +84,7 @@ async fn serve_claiming(
             &home.key,
             home.node.clone(),
             {
-                let http = defra_node::HttpConfig::with_listener(listener)?.with_router_transform(
+                let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
                     Arc::new({
                         let edge = HttpEdge::new(DocumentAcp::Vera, home.node.did());
                         move |router: axum::Router| {
@@ -111,9 +111,16 @@ async fn serve_claiming(
                                 ),
                             ))
                         }
-                    }),
-                );
-                move |builder: defra_node::NodeBuilder| builder.with_http(http)
+                    });
+                move |builder: defra_node::NodeBuilder| {
+                    let cloned = listener
+                        .try_clone()
+                        .expect("cloning bound loopback listener");
+                    let http = defra_node::HttpConfig::with_listener(cloned)
+                        .expect("building HTTP config from bound listener")
+                        .with_router_transform(router_transform.clone());
+                    builder.with_http(http)
+                }
             },
             Arc::new(crate::surface::ToolCeiling::meta_only()),
             Vec::new(),
@@ -140,7 +147,7 @@ async fn vera_home(
     Ok(home)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_client_recovers_when_its_runtime_comes_back_as_another_deployment() -> anyhow::Result<()>
 {
     let directory = tempfile::tempdir()?;
@@ -151,21 +158,21 @@ async fn a_client_recovers_when_its_runtime_comes_back_as_another_deployment() -
         directory.path().join("first/node.key"),
         directory.path().join("second/node.key"),
     );
-    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+    nuclei::task::spawn_blocking(move || -> std::io::Result<()> {
         std::fs::create_dir_all(second_key.parent().expect("a home directory"))?;
         std::fs::copy(first_key, second_key).map(drop)
     })
-    .await??;
+    .await?;
     let second = vera_home(directory.path(), "second", &user_did).await?;
     assert_eq!(
         first.node.did(),
         second.node.did(),
         "the same home's node key"
     );
-    let address = tokio::task::spawn_blocking(|| {
+    let address = nuclei::task::spawn_blocking(|| {
         std::net::TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr())
     })
-    .await??;
+    .await?;
     let url = format!("http://{address}/api/v0/graphql");
     let client = GraphqlEndpoint::as_principal(&url, user.did())
         .with_client_signing_capability(user.clone())?
@@ -216,7 +223,7 @@ async fn a_client_recovers_when_its_runtime_comes_back_as_another_deployment() -
     Ok(())
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn another_vera_home_answering_for_the_saved_home_is_given_nothing() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let user = client_key(directory.path(), "user.key").await?;
@@ -224,10 +231,10 @@ async fn another_vera_home_answering_for_the_saved_home_is_given_nothing() -> an
     let saved = vera_home(directory.path(), "saved", &user_did).await?;
     let other = vera_home(directory.path(), "other", &user_did).await?;
     assert_ne!(saved.node.did(), other.node.did());
-    let address = tokio::task::spawn_blocking(|| {
+    let address = nuclei::task::spawn_blocking(|| {
         std::net::TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr())
     })
-    .await??;
+    .await?;
     let url = format!("http://{address}/api/v0/graphql");
     let client = GraphqlEndpoint::as_principal(&url, user.did())
         .with_client_signing_capability(user.clone())?

@@ -8,8 +8,8 @@ where
     F: Future,
     P: Future,
 {
-    tokio::pin!(flush);
-    tokio::select! {
+    let mut flush = std::pin::pin!(flush);
+    crate::rt::select! {
         biased;
         result = &mut flush => (result, None),
         item = progress => (flush.await, Some(item)),

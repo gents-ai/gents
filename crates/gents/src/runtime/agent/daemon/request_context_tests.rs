@@ -51,7 +51,7 @@ fn request(session_id: &str, doc_id: &str) -> AgentRequest {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
     let db = started_node("request-context-workflow-child").await;
     let source = SessionReference {

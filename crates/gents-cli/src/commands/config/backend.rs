@@ -85,8 +85,8 @@ pub(super) async fn backend_discover_models(args: BackendDiscoverModelsArgs) -> 
         return discover_stored_backend(&args, id).await;
     }
     let target = resolve_backend_discovery_target(&args)?;
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let client = gents_protocol::graphql::http_client_builder()?
+        .no_redirect()
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(10))
         .build()
@@ -127,12 +127,12 @@ async fn discover_stored_backend(args: &BackendDiscoverModelsArgs, id: &str) -> 
     let (backend, models, catalog_written) = match &access {
         ConfigAccess::Graphql(endpoint) => {
             let backend = stored_backend(&access, &owner, id).await?;
-            let mut url = reqwest::Url::parse(endpoint.url())?;
+            let mut url = url::Url::parse(endpoint.url())?;
             url.set_path(gents_host::http::inference_activity::BACKEND_DISCOVERY_PATH);
             url.set_query(None);
             url.set_fragment(None);
-            let client = reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
+            let client = gents_protocol::graphql::http_client_builder()?
+                .no_redirect()
                 .timeout(std::time::Duration::from_secs(30))
                 .build()?;
             let body = json!({"node_did":backend.node_did.as_str(), "backend_id":backend.backend_id.as_str()});
@@ -301,7 +301,7 @@ mod tests {
         BackendRotation::Pool { allow_overage }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_single_account_backend_becomes_a_pool_with_overage_off() {
         let access = seeded().await;
         let output = pool_output(&access, DID, "claude", pool(None))
@@ -319,7 +319,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn overage_is_changed_by_a_flag_and_kept_without_one() {
         let access = seeded().await;
         pool_output(&access, DID, "claude", pool(Some(true)))
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(off["auth"]["allow_overage"], json!(false));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn single_keeps_the_account_a_one_account_backend_already_uses() {
         let access = seeded().await;
         let pinned = serde_json::from_value(json!({
@@ -362,7 +362,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn single_returns_to_the_default_account_and_lists_none() {
         let access = seeded().await;
         store_sign_in(&access, claude_sign_in("a"), None)
@@ -382,7 +382,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_non_claude_backend_is_refused_and_left_unchanged() {
         let access = seeded().await;
         let error = pool_output(&access, DID, "openai", pool(None))
@@ -410,7 +410,7 @@ mod tests {
         assert!(missing.contains("does not exist"), "{missing}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn members_are_the_enabled_accounts_in_rotation_order() {
         let access = seeded().await;
         let a = store_sign_in(&access, claude_sign_in("a"), Some("label-a"))

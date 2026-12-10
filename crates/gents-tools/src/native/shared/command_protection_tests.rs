@@ -58,7 +58,7 @@ async fn run(
         argv: std::iter::once(launch.program).chain(launch.args).collect(),
         cwd: root.to_owned(),
         deadline_at: Some(chrono::Utc::now() + chrono::Duration::seconds(30)),
-        cancellation_token: tokio_util::sync::CancellationToken::new(),
+        cancellation_token: nuclei::sync::CancellationToken::new(),
         max_output_bytes: 65536,
         stdin: Vec::new(),
         environment: Some(environment),
@@ -74,7 +74,7 @@ async fn run(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn kernel_guard_preserves_work_and_denies_permission_names_links_and_moves() {
     for mode in [
         CommandExecutionMode::WorkspaceWrite,
@@ -117,7 +117,7 @@ async fn kernel_guard_preserves_work_and_denies_permission_names_links_and_moves
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn read_only_commands_keep_the_permission_guard() {
     let (_directory, root, home) = fixture();
     let target = home
@@ -137,7 +137,7 @@ async fn read_only_commands_keep_the_permission_guard() {
     assert!(!String::from_utf8_lossy(&output).contains("operator permission data"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn workspace_write_allows_rendezvous_but_refuses_other_bootstrap_names_and_outside_writes() {
     let (_directory, root, home) = fixture();
     let outside = tempfile::tempdir().unwrap();
@@ -176,7 +176,7 @@ print('scoped rendezvous and write boundary verified')
     assert!(!target.exists());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn guarded_commands_build_and_run_a_rust_workspace() {
     for mode in [
         CommandExecutionMode::WorkspaceWrite,
@@ -212,7 +212,7 @@ async fn guarded_commands_build_and_run_a_rust_workspace() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn configured_cli_tools_keep_the_guard_and_declared_environment() {
     let (_directory, root, home) = fixture();
     let tool = crate::native::cli_tool_for_test(crate::native::CliToolConfig {
@@ -262,7 +262,7 @@ async fn configured_cli_tools_keep_the_guard_and_declared_environment() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bounded_commands_protect_runtime_keys_without_workspace_consent() {
     use crate::runtime_context::ToolWorkspaceScope;
     let directory = tempfile::tempdir().unwrap();

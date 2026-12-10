@@ -54,11 +54,12 @@ impl NodeIdentity for RegisteredIdentity {
         if let Some(signer) = self.config.remote_signer.clone() {
             let payload = payload.to_vec();
             let authorization = self.config.signing_authorization.clone();
-            let signed = tokio::task::spawn_blocking(move || {
+            let signed = nuclei::task::spawn_blocking(move || {
                 signer.sign_sync(&payload, authorization.as_ref())
             })
+            .join()
             .await
-            .map_err(IdentityError::JoinRemoteSigning)?
+            .map_err(|error| IdentityError::JoinRemoteSigning(error.to_string()))?
             .map_err(|source| IdentityError::RemoteSignFailed {
                 did: self.did.clone(),
                 source,

@@ -7,7 +7,7 @@ use gents_store::test_support::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_interrupt_drain_preserves_foreign_owner_and_requester_queues() {
     for case in gents_lean_vocab::families::contracts_queue_deadline_interrupt_scope::cases() {
         let input = &case.input;
@@ -243,7 +243,7 @@ async fn generated_interrupt_drain_preserves_foreign_owner_and_requester_queues(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn logical_interrupt_latches_only_as_the_signed_working_agent() {
     let db =
         crate::triggers::callback::test_node_builder("logical-interrupt-latches-only-as-the-si")

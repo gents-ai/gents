@@ -32,7 +32,7 @@ async fn served(home_dir: &Path) -> Result<(ServeProcess, String)> {
 /// draining, so the next start finds the home as a stopped runtime leaves it.
 async fn stop(mut serve: ServeProcess) -> Result<()> {
     let pid = serve.child.id();
-    let status = tokio::task::spawn_blocking(move || -> Result<std::process::ExitStatus> {
+    let status = nuclei::task::spawn_blocking(move || -> Result<std::process::ExitStatus> {
         let signal = std::process::Command::new("kill")
             .args(["-TERM", &pid.to_string()])
             .status()
@@ -40,7 +40,7 @@ async fn stop(mut serve: ServeProcess) -> Result<()> {
         anyhow::ensure!(signal.success(), "kill -TERM {pid} failed: {signal}");
         Ok(serve.child.wait()?)
     })
-    .await??;
+    .await?;
     anyhow::ensure!(
         status.success(),
         "the runtime did not stop cleanly: {status}"
@@ -151,19 +151,19 @@ async fn a_home_is_initialized_served_used_and_reopened(document_acp: &str) -> R
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_home_on_the_node_store_is_initialized_served_used_and_reopened() -> Result<()> {
     a_home_is_initialized_served_used_and_reopened("local").await
 }
 
 #[cfg(feature = "vera")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_home_on_an_embedded_vera_node_is_initialized_served_used_and_reopened() -> Result<()> {
     a_home_is_initialized_served_used_and_reopened("vera").await
 }
 
 #[cfg(feature = "vera")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_new_vera_home_serves_with_its_client_owned_device_group() -> Result<()> {
     let home = tempfile::tempdir()?;
     let model =
@@ -201,7 +201,7 @@ async fn a_new_vera_home_serves_with_its_client_owned_device_group() -> Result<(
 }
 
 #[cfg(feature = "vera")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Result<()> {
     let host = tempfile::tempdir()?;
     let model =
@@ -274,7 +274,7 @@ async fn a_shared_home_keeps_its_signing_keys_out_of_files_and_reopens() -> Resu
 }
 
 #[cfg(feature = "vera")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> Result<()> {
     let host = tempfile::tempdir()?;
     let model =
@@ -417,7 +417,7 @@ async fn a_shared_home_serves_with_always_on_hub_and_refuses_older_records() -> 
 }
 
 #[cfg(feature = "vera")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn invalid_shared_overwrite_preserves_existing_home() -> Result<()> {
     let host = tempfile::tempdir()?;
     let model =
@@ -489,7 +489,7 @@ fn p2p_ticket_from_status(home_dir: &Path, graphql: &str) -> Result<String> {
 #[cfg(feature = "vera")]
 async fn kill_unclean(mut serve: ServeProcess) -> Result<()> {
     let pid = serve.child.id();
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    nuclei::task::spawn_blocking(move || -> Result<()> {
         let signal = std::process::Command::new("kill")
             .args(["-KILL", &pid.to_string()])
             .status()
@@ -498,11 +498,11 @@ async fn kill_unclean(mut serve: ServeProcess) -> Result<()> {
         let _ = serve.child.wait()?;
         Ok(())
     })
-    .await?
+    .await
 }
 
 #[cfg(feature = "vera")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_approval(
 ) -> Result<()> {
     use gents_protocol::enrollment::{
@@ -635,12 +635,19 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let temp_url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
     let route = OwnerStagedRoute::new();
+    let auth_router = route.router();
     let fence_route = route.clone();
-    let http = defra_node::HttpConfig::with_listener(listener)?
-        .with_authenticated_routes(route.router())
-        .with_router_transform(Arc::new(move |router| {
-            fence_route.wrap_relationship_fence(router)
-        }));
+    let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
+        Arc::new(move |router| fence_route.wrap_relationship_fence(router));
+    let http: gents::runtime::node_start::HttpConfigFactory = Box::new(move || {
+        let cloned = listener
+            .try_clone()
+            .expect("cloning bound loopback listener");
+        defra_node::HttpConfig::with_listener(cloned)
+            .expect("building HTTP config from bound listener")
+            .with_authenticated_routes(auth_router.clone())
+            .with_router_transform(router_transform.clone())
+    });
     let active_cfg = gents_service::home_state::read_init_config(active_home)?
         .context("active home init config")?;
     let active_ceiling = gents_host::tool_ceiling::host_tool_ceiling(

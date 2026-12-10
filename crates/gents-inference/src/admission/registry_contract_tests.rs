@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{bail, ensure, Context, Result};
 
 use crate::backends::registry::backend_fields;
-use tokio::task::JoinSet;
+use nuclei::task::JoinSet;
 
 use gents_lean_vocab::families::inference_registry_admission as family;
 
@@ -154,34 +154,31 @@ impl Harness {
     }
 
     async fn settle(&mut self) -> Result<()> {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let deadline = nuclei::time::Instant::now() + Duration::from_secs(30);
         loop {
             while let Some(joined) = self.calls.try_join_next() {
-                self.record_outcome(joined?)?;
+                self.record_outcome(joined.map_err(|error| anyhow::anyhow!("{error}"))?)?;
             }
             let pool = self.registry.pool_for_test(&self.backend_id);
-            let (waiters, transit, available) = pool.as_ref().map_or((0, 0, 0), |pool| {
-                (
-                    pool.queue_waiters_for_test(),
-                    pool.in_transit_for_test(),
-                    pool.available_permits_for_test(),
-                )
-            });
+            let (held, waiters, transit, available) = pool
+                .as_ref()
+                .map_or((0, 0, 0, 0), |pool| pool.snapshot_for_test());
             let open = self.registry.active_for_test(&self.backend_id).is_some();
             let parked_only = waiters == 0 || (open && available == 0);
-            if self.calls.len() == waiters && transit == 0 && parked_only {
+            if self.calls.len() == waiters && held == self.held.len() && transit == 0 && parked_only
+            {
                 return Ok(());
             }
             ensure!(
-                tokio::time::Instant::now() < deadline,
+                nuclei::time::Instant::now() < deadline,
                 "admission never settled: {} calls, {waiters} waiters, {transit} in transit",
                 self.calls.len()
             );
-            tokio::time::timeout_at(deadline, async {
-                tokio::select! {
+            nuclei::time::timeout_at(deadline, async {
+                nuclei::select! {
                     joined = self.calls.join_next(), if !self.calls.is_empty() => {
                         if let Some(joined) = joined {
-                            self.record_outcome(joined?)?;
+                            self.record_outcome(joined.map_err(|error| anyhow::anyhow!("{error}"))?)?;
                         }
                         Ok::<_, anyhow::Error>(())
                     }
@@ -295,7 +292,7 @@ async fn run_case(
     Ok(family::Outcome { observations })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_inference_registry_cases_drive_real_permits() {
     let (db, signer) = super::super::tests::test_node().await;
     let node = db.node.clone();
@@ -309,7 +306,7 @@ async fn generated_inference_registry_cases_drive_real_permits() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn rollback_reuses_epoch_with_distinct_controller_on_shared_pool() {
     let (db, signer) = super::super::tests::test_node().await;
     let node = db.node.clone();

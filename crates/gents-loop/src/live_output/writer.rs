@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use crate::rt::sync::Mutex;
 use gents_protocol::error_chain::ErrorChain;
-use tokio::sync::Mutex;
 
 use super::{
     CanonicalOutputAppender, CapturedChannel, CommandPresentationLayout, DeferredToolWrites,

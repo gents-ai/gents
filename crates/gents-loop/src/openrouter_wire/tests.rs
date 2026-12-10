@@ -7,7 +7,7 @@ fn delta(delta: serde_json::Value, finish: Option<&str>) -> serde_json::Value {
     json!({ "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }] })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_encrypted_reasoning_detail_signs_the_open_tool_call_it_names() {
     let stream = body(&[
         delta(json!({ "reasoning": "Checking the " }), None),
@@ -79,7 +79,7 @@ async fn an_encrypted_reasoning_detail_signs_the_open_tool_call_it_names() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_error_frame_or_an_early_end_fails_the_response() {
     let failed = body(&[
         delta(json!({ "content": "partial" }), None),
@@ -103,7 +103,7 @@ async fn an_error_frame_or_an_early_end_fails_the_response() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reasoning_details_are_reassembled_across_deltas_apart_from_the_calls_they_sign() {
     let stream = body(&[
         delta(
@@ -248,7 +248,7 @@ mod request {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn reasoning_details_are_grouped_by_id_in_index_order() {
     let stream = body(&[
         delta(
@@ -279,7 +279,7 @@ async fn reasoning_details_are_grouped_by_id_in_index_order() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_signature_sent_in_fragments_is_kept_whole_with_its_format_and_index() {
     let stream = body(&[
         delta(
@@ -340,7 +340,7 @@ async fn a_signature_sent_in_fragments_is_kept_whole_with_its_format_and_index()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_encrypted_detail_signs_a_call_whose_index_a_later_call_reused() {
     let call = |id: &str, arguments: &str| {
         json!({ "tool_calls": [

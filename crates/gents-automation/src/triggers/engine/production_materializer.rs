@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use defra_node::Node as EmbeddedNode;
-use tokio::sync::watch;
+use nuclei::sync::watch;
 
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;

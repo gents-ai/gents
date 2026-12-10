@@ -15,18 +15,18 @@ use gents_protocol::serve_lifecycle::{
     },
 };
 use gents_store::config_client::GraphqlEndpoint;
+use nuclei::io::{AsyncBufReadExt as _, BufReader};
+use nuclei::process::{Child as PreparationChild, Command};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt as _, BufReader};
-use tokio::process::{Child as PreparationChild, Command};
 
 use super::{Attachment, Child};
 
 const AFTER_UPDATE: &str = "Continue in the same chat after the runtime update.";
 
 pub async fn refuse_busy(binary: &Path, home: &Path) -> Result<()> {
-    let before = tokio::fs::read(home.join("runtime.json")).await?;
+    let before = nuclei::fs::read(home.join("runtime.json")).await?;
     let homes = command_homes(home.parent().context("runtime home parent")?).await?;
-    let output = tokio::time::timeout(
+    let output = nuclei::time::timeout(
         Duration::from_secs(30),
         Command::new(binary)
             .envs(homes.env())
@@ -59,7 +59,7 @@ pub async fn refuse_busy(binary: &Path, home: &Path) -> Result<()> {
         "{report:?}"
     );
     ensure!(
-        tokio::fs::read(home.join("runtime.json")).await? == before,
+        nuclei::fs::read(home.join("runtime.json")).await? == before,
         "busy preparation changed the saved route"
     );
     Ok(())
@@ -87,11 +87,11 @@ impl Fixture<'_> {
         updates: &mut Attachment,
         id: &mut u32,
     ) -> Result<Replaced> {
-        let init = tokio::fs::read(self.home.join("init.json")).await?;
+        let init = nuclei::fs::read(self.home.join("init.json")).await?;
         let config: Value = serde_json::from_slice(&init)?;
         let key_path = Path::new(config["key_path"].as_str().context("runtime key path")?);
-        let key = tokio::fs::read(key_path).await?;
-        let p2p_secret = tokio::fs::read(
+        let key = nuclei::fs::read(key_path).await?;
+        let p2p_secret = nuclei::fs::read(
             self.home
                 .join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME),
         )
@@ -124,17 +124,19 @@ impl Fixture<'_> {
             anyhow::bail!("replacement did not report readiness: {ready:?}");
         };
         ensure!(outcome == RuntimePreparationOutcome::Replaced && node_did == self.node_did);
-        ensure!(tokio::fs::canonicalize(home).await? == tokio::fs::canonicalize(self.home).await?);
+        ensure!(
+            nuclei::fs::canonicalize(home).await? == nuclei::fs::canonicalize(self.home).await?
+        );
         ensure!(
             replacement.try_wait()?.is_none(),
             "replacement stopped after its observer closed"
         );
         #[cfg(unix)]
-        let stopped = tokio::time::timeout(Duration::from_secs(30), original.wait()).await??;
+        let stopped = nuclei::time::timeout(Duration::from_secs(30), original.wait()).await??;
         #[cfg(windows)]
         let stopped = {
             let stopped =
-                tokio::time::timeout(Duration::from_secs(30), original.wait_for_exit()).await??;
+                nuclei::time::timeout(Duration::from_secs(30), original.wait_for_exit()).await??;
             original.finish_output().await?;
             stopped
         };
@@ -246,10 +248,10 @@ impl Fixture<'_> {
             );
             gents_store::identity::request_receipt::verify_request_receipt_signature(request)?;
         }
-        ensure!(tokio::fs::read(self.home.join("init.json")).await? == init);
-        ensure!(tokio::fs::read(key_path).await? == key);
+        ensure!(nuclei::fs::read(self.home.join("init.json")).await? == init);
+        ensure!(nuclei::fs::read(key_path).await? == key);
         ensure!(
-            tokio::fs::read(
+            nuclei::fs::read(
                 self.home
                     .join(gents_store::local::home::P2P_SECRET_KEY_FILE_NAME)
             )
@@ -257,7 +259,7 @@ impl Fixture<'_> {
                 == p2p_secret
         );
         let homes = command_homes(self.root).await?;
-        let reused = tokio::time::timeout(
+        let reused = nuclei::time::timeout(
             Duration::from_secs(30),
             Command::new(self.binary)
                 .envs(homes.env())
@@ -283,7 +285,7 @@ impl Fixture<'_> {
             ),
             "{reused:?}"
         );
-        tokio::fs::write(self.root.join("runtime-replacement.json"), serde_json::to_vec_pretty(&json!({
+        nuclei::fs::write(self.root.join("runtime-replacement.json"), serde_json::to_vec_pretty(&json!({
             "sameEnrolledRequester":true,"originalRequestPreserved":true,"normalRequestCount":requests.len(),
             "followupRequestId":followup,"matchingBuildReused":true,"build":build,
         }))?).await?;
@@ -305,13 +307,12 @@ impl Fixture<'_> {
             "original runtime exited before replacement"
         );
         let homes = command_homes(self.root).await?;
-        let log = tokio::fs::OpenOptions::new()
+        let log = nuclei::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(self.root.join("runtime-replacement.err"))
             .await?
-            .into_std()
-            .await;
+            .into_inner();
         let mut child = Command::new(self.binary)
             .envs(homes.env())
             .args(["prepare-runtime", "--home"])
@@ -323,7 +324,7 @@ impl Fixture<'_> {
             .spawn()?;
         let stdout = child.stdout.take().context("preparation stdout")?;
         let mut lines = BufReader::new(stdout).lines();
-        let frame = tokio::time::timeout(Duration::from_secs(60), lines.next_line())
+        let frame = nuclei::time::timeout(Duration::from_secs(60), lines.next_line())
             .await
             .context("replacement readiness deadline")??
             .context("replacement exited without a receipt")?;
@@ -354,7 +355,7 @@ impl Replaced {
         if retired.is_err() {
             let _ = self.child.start_kill();
         }
-        let status = tokio::time::timeout(Duration::from_secs(60), self.child.wait())
+        let status = nuclei::time::timeout(Duration::from_secs(60), self.child.wait())
             .await
             .context("replacement did not finish native shutdown")??;
         retired?;
@@ -368,20 +369,20 @@ impl Replaced {
     async fn request_retirement(&self) -> Result<()> {
         let (graphql, build) = (self.graphql.as_str(), self.build.as_str());
         let config: Value =
-            serde_json::from_slice(&tokio::fs::read(self.home.join("init.json")).await?)?;
+            serde_json::from_slice(&nuclei::fs::read(self.home.join("init.json")).await?)?;
         let key_path = config["key_path"]
             .as_str()
             .context("runtime key path")?
             .to_owned();
-        let identity = tokio::task::spawn_blocking(move || {
+        let identity = nuclei::task::spawn_blocking(move || {
             gents_store::identity::KeyIdentity::load_or_create(key_path, None)
         })
-        .await??;
+        .await?;
         let endpoint = GraphqlEndpoint::as_principal(graphql, &self.node_did)
             .with_client_signing_capability(identity.client_signing_capability()?)?;
-        let mut url = reqwest::Url::parse(graphql)?;
+        let mut url = url::Url::parse(graphql)?;
         url.set_path(RUNTIME_CONTROL_PATH);
-        let client = reqwest::Client::builder()
+        let client = gents_protocol::graphql::http_client_builder()?
             .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()?;
@@ -427,7 +428,7 @@ fn rows(response: Value, collection: &str) -> Result<Vec<Value>> {
 async fn command_homes(root: &Path) -> Result<super::support::homes::ProcessHomes> {
     let root = root.to_owned();
     Ok(
-        tokio::task::spawn_blocking(move || super::support::homes::ProcessHomes::under(&root))
-            .await?,
+        nuclei::task::spawn_blocking(move || super::support::homes::ProcessHomes::under(&root))
+            .await,
     )
 }

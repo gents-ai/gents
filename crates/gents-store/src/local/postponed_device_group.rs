@@ -5,17 +5,60 @@
 //! and its provider refuses certified reads of the policy they change, so the
 //! device's membership of its account's group cannot be read. Such a device
 //! starts with its [`TransportGate`] closed and runs the check once nothing
-//! is owed or it is the active device again.
+//! is owed or it is the active device again (`PostponedDeviceGroup` in Lean
+//! and `tla/PostponedDeviceGroup.tla`).
 
 use std::sync::Arc;
 use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
 
 use super::backend_protection::BackendProtectionError;
 use crate::config_client::transport_replica::{TransportGate, TransportReplica};
 
 const POLL: Duration = Duration::from_millis(500);
 
-/// Whether the device's node is a backup that owes requests.
+/// `PostponedDeviceGroup.BeforeProbe`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum BeforeProbe {
+    Wait,
+    Probe,
+}
+
+/// `PostponedDeviceGroup.AfterRefusal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AfterRefusal {
+    Retry,
+    Fail,
+}
+
+/// `PostponedDeviceGroup.beforeProbe`: sleep without hammering `admit` while
+/// this device is still a backup with owed replays; once active (or nothing is
+/// owed), probe `admit` so the provider runs `terms::check_with` and clears
+/// any remaining deferral.
+fn before_probe(hosted_active: bool, provider_owes: bool) -> BeforeProbe {
+    if !hosted_active && provider_owes {
+        BeforeProbe::Wait
+    } else {
+        BeforeProbe::Probe
+    }
+}
+
+/// `PostponedDeviceGroup.afterRefusal`: if `admit` fails while the provider
+/// still reports `owed_replays > 0`, sleep and retry even if `hosted.is_active`
+/// has already flipped to `true` before the light client observes the new
+/// active term. Once `owed_replays == 0`, fail closed.
+fn after_refusal(_hosted_active: bool, provider_owes: bool) -> AfterRefusal {
+    if provider_owes {
+        AfterRefusal::Retry
+    } else {
+        AfterRefusal::Fail
+    }
+}
+
+/// Whether the device's node still owes requests.
 #[derive(Clone, Default)]
 pub(super) struct Owing {
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -37,21 +80,40 @@ impl Owing {
         }
         owes(node).await
     }
+
+    async fn hosted_active(&self, node: &defra_node::Node) -> bool {
+        #[cfg(any(test, feature = "test-fixtures"))]
+        if self.stated.is_some() {
+            return false;
+        }
+        hosted_is_active(node).await
+    }
 }
 
-/// Whether `node` is a backup that owes requests from before a switch. Its
-/// provider refuses certified reads of what they change until they are
-/// confirmed or the device is active again.
+#[cfg(feature = "vera")]
+async fn hosted_is_active(node: &defra_node::Node) -> bool {
+    match node.embedded_vera() {
+        Some(hosted) => hosted.is_active().await,
+        None => false,
+    }
+}
+
+#[cfg(not(feature = "vera"))]
+async fn hosted_is_active(_: &defra_node::Node) -> bool {
+    false
+}
+
+/// Whether `node`'s Vera provider currently defers certified reads because
+/// requests from before a switch are still owed (`owed_replays > 0`).
 #[cfg(feature = "vera")]
 pub async fn owes(node: &defra_node::Node) -> bool {
     use acp::RemotePolicies as _;
-    let (Some(hosted), Some(provider)) = (node.embedded_vera(), node.vera_acp()) else {
+    let (Some(_hosted), Some(provider)) = (node.embedded_vera(), node.vera_acp()) else {
         return false;
     };
-    !hosted.is_active().await
-        && provider
-            .light_client_status()
-            .is_ok_and(|status| status.owed_replays > 0)
+    provider
+        .light_client_status()
+        .is_ok_and(|status| status.owed_replays > 0)
 }
 
 /// Only a home on an embedded Vera node owes requests.
@@ -96,18 +158,30 @@ impl PostponedDeviceGroup {
     /// before a start, and the gate stays closed: the device is shut out.
     pub async fn settle(&self, node: &Arc<defra_node::Node>) -> Result<(), BackendProtectionError> {
         loop {
-            while self.owing.owes(node).await {
-                tokio::time::sleep(POLL).await;
+            while before_probe(
+                self.owing.hosted_active(node).await,
+                self.owing.owes(node).await,
+            ) == BeforeProbe::Wait
+            {
+                nuclei::time::sleep(POLL).await;
             }
             match admit(node, &self.device, &self.account, self.shared).await {
                 Ok(group) => break self.gate.admit(group),
-                Err(error) if self.owing.owes(node).await => {
-                    tracing::debug!(
-                        error = %gents_protocol::error_chain::ErrorChain(&error),
-                        "the device group check waits for owed requests again"
-                    );
+                Err(error) => {
+                    match after_refusal(
+                        self.owing.hosted_active(node).await,
+                        self.owing.owes(node).await,
+                    ) {
+                        AfterRefusal::Retry => {
+                            tracing::debug!(
+                                error = %gents_protocol::error_chain::ErrorChain(&error),
+                                "the device group check waits for owed requests again"
+                            );
+                            nuclei::time::sleep(POLL).await;
+                        }
+                        AfterRefusal::Fail => return Err(error),
+                    }
                 }
-                Err(error) => return Err(error),
             }
         }
         if let Err(error) = node.database().reconcile_document_projector().await {
@@ -122,5 +196,24 @@ impl PostponedDeviceGroup {
     /// Whether the check has passed.
     pub fn passed(&self) -> bool {
         self.gate.admitted().is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn before_probe_matches_the_lean_model() {
+        gents_lean_vocab::families::postponed_device_group_before_probe::replay::<BeforeProbe>(
+            |i| before_probe(i.hosted_active, i.provider_owes),
+        );
+    }
+
+    #[test]
+    fn after_refusal_matches_the_lean_model() {
+        gents_lean_vocab::families::postponed_device_group_after_refusal::replay::<AfterRefusal>(
+            |i| after_refusal(i.hosted_active, i.provider_owes),
+        );
     }
 }

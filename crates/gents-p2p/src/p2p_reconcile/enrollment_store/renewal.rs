@@ -5,8 +5,8 @@ use chrono::Utc;
 use defra_p2p_adapter::TransportPeerId;
 use gents_protocol::enrollment::EnrollmentRenewalPolicy;
 use gents_store::graphql::rows;
+use nuclei::time::timeout;
 use serde::Deserialize;
-use tokio::time::timeout;
 
 use super::GraphqlEnrollmentStore;
 

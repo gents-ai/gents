@@ -88,7 +88,7 @@ fn backend_capacity_metrics_resolve_nullable_config_through_backend_defaults() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn failed_liveness_activity_read_degrades_to_claimed_at() {
     let claimed_at = (Utc::now() - Duration::seconds(120)).to_rfc3339();
     let database = gents_store::test_support::wire_database::WireDatabase::spawn(
@@ -129,7 +129,7 @@ async fn failed_liveness_activity_read_degrades_to_claimed_at() {
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[nuclei::test(start_paused = true)]
 async fn liveness_distinguishes_confirmed_progress_from_a_held_activity_read() {
     gents_store::test_support::with_manual_clock(check_liveness_activity_reads()).await;
 }
@@ -137,9 +137,9 @@ async fn liveness_distinguishes_confirmed_progress_from_a_held_activity_read() {
 async fn check_liveness_activity_reads() {
     use crate::http::liveness::ProgressObservation;
     use gents_store::test_support::wire_database::WireDatabase;
+    use nuclei::sync::Notify;
     use serde_json::json;
     use std::sync::Arc;
-    use tokio::sync::Notify;
 
     let claim = "2026-10-01T00:00:00Z";
     let tool = "2026-10-01T00:01:30Z";
@@ -178,13 +178,13 @@ async fn check_liveness_activity_reads() {
         .await;
         let reader = database.reader();
         let activity = load_metrics_query_data(&reader, "did:test:local");
-        tokio::pin!(activity);
+        let mut activity = std::pin::pin!(activity);
         let data = if stalled {
-            tokio::select! {
+            nuclei::select! {
                 result = &mut activity => panic!("activity settled before the inference read was held: {result:?}"),
                 () = entered.notified() => {}
             }
-            tokio::time::advance(LIVENESS_ACTIVITY_BUDGET).await;
+            nuclei::time::advance(LIVENESS_ACTIVITY_BUDGET).await;
             activity.await.unwrap()
         } else {
             activity.await.unwrap()
@@ -1142,7 +1142,7 @@ fn inference_metrics_query_reads_only_the_scrape_window() {
     assert!(!next_page.contains("offset:"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn inference_metrics_keyset_pagination_walks_timestamp_ties_without_duplicates() {
     use axum::{routing::post, Json, Router};
     use std::sync::{Arc, Mutex};
@@ -1227,11 +1227,8 @@ async fn inference_metrics_keyset_pagination_walks_timestamp_ties_without_duplic
         }),
     );
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
-    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    }));
+    let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
+    let endpoint = format!("http://{addr}/api/v0/graphql");
     let graphql = gents_store::config_client::GraphqlEndpoint::anonymous(endpoint);
 
     let data = load_inference_metrics_query_data_with_page_size(&graphql, 2)
@@ -1298,7 +1295,7 @@ fn render_inference_metrics_emits_windowed_gauge_families() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn render_prometheus_metrics_succeeds_with_null_node_and_agent_display_names() {
     let home = gents::client_test_support::ServedRuntimeHome::start().await;
     home.publish_chat_agent().await;

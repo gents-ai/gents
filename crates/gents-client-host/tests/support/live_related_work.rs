@@ -71,7 +71,7 @@ impl RelatedWork {
                 "outcome":"completed",
             })).collect::<Vec<_>>(),
         });
-        tokio::fs::write(
+        nuclei::fs::write(
             root.join("editor-related-work-fixture.json"),
             serde_json::to_vec(&fixture)?,
         )
@@ -205,7 +205,7 @@ impl RelatedWork {
             sessions.push(child_session.to_owned());
         }
         let ui: Value = serde_json::from_slice(
-            &tokio::fs::read(root.join("editor-related-work-ui.json")).await?,
+            &nuclei::fs::read(root.join("editor-related-work-ui.json")).await?,
         )?;
         ensure!(
             ui["concurrentWorkers"] == 2

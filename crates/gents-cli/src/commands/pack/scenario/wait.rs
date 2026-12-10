@@ -18,7 +18,7 @@ pub(super) async fn wait_for_event_source(
                 return Ok(());
             }
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        nuclei::time::sleep(Duration::from_millis(500)).await;
     }
     bail!(
         "timed out after {}s waiting for the event source to observe {collection} \
@@ -32,7 +32,7 @@ pub(super) async fn wait_for_event_source(
 
 pub(super) async fn wait_for_server_ready_marker(
     log: &Path,
-    server: &mut tokio::process::Child,
+    server: &mut nuclei::process::Child,
     deadline: Duration,
 ) -> Result<()> {
     let started = Instant::now();
@@ -48,7 +48,7 @@ pub(super) async fn wait_for_server_ready_marker(
                 log.display()
             );
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        nuclei::time::sleep(Duration::from_millis(200)).await;
     }
     bail!(
         "timed out after {}s waiting for the server's post-apply readiness marker; check {}",
@@ -147,7 +147,7 @@ where
             Ok(_) => {}
             Err(error) => last = Some(error.to_string()),
         }
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        nuclei::time::sleep(Duration::from_millis(400)).await;
     }
     match last {
         Some(error) => bail!("{label} timed out after {}s: {error}", deadline.as_secs()),
@@ -165,8 +165,8 @@ where
         .map(|_| ())
 }
 
-pub(super) async fn wait_http_ok(url: &str, deadline: Duration) -> Result<()> {
-    let client = reqwest::Client::new();
+pub(super) async fn wait_http_ok(edge: edge::Edge, url: &str, deadline: Duration) -> Result<()> {
+    let client = net::http::Client::new(edge);
     wait_until(url, deadline, || {
         let client = client.clone();
         async move {

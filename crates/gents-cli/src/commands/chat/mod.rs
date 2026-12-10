@@ -105,13 +105,13 @@ fn turn_failure(reason: &str) -> String {
 
 async fn deny_pending_approvals(home: &Path, session_id: &str) -> Result<bool> {
     let (home, session_id) = (home.to_path_buf(), session_id.to_owned());
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         approvals::answer_pending(&home, &session_id, |request| {
             eprintln!("{} Denied: `gents -p` has no one to ask.", request.prompt());
             Answer::Deny
         })
     })
-    .await?
+    .await
 }
 
 fn terminal_presentation(

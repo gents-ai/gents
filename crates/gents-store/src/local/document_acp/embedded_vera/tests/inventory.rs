@@ -1,4 +1,4 @@
-#[tokio::test]
+#[nuclei::test]
 async fn native_file_inventory_uses_document_ownership() -> anyhow::Result<()> {
     use crate::identity::{KeyIdentity, NodeIdentity};
     use crate::local::document_acp::{configure_fresh, DocumentAcp, VeraConnection};

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use nuclei::sync::mpsc;
 
 use crate::runtime::sleep_handover::{SleepSignalError, SleepSignals};
 

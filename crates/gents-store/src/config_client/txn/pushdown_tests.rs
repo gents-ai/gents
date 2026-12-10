@@ -9,6 +9,8 @@
 
 use anyhow::{bail, Context, Result};
 use defra_node::Node as EmbeddedNode;
+use nuclei::sync::{watch, Barrier};
+use nuclei::task::JoinSet;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -17,8 +19,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::{Duration, Instant};
-use tokio::sync::{watch, Barrier};
-use tokio::task::JoinSet;
 
 use crate::config_client::{ConfigAccess, ConfigApplyTxn};
 use crate::graphql::escape_graphql_string;
@@ -124,7 +124,7 @@ fn write_right(label: &str, amount: i64) -> String {
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn independent_reader_never_observes_half_of_a_two_document_commit() -> Result<()> {
     let node = disposable_node().await?;
     let (first_written_tx, mut first_written_rx) = watch::channel(false);
@@ -156,12 +156,12 @@ async fn independent_reader_never_observes_half_of_a_two_document_commit() -> Re
             first_written_rx.changed().await?;
         }
         let read = pair_counts(&node);
-        tokio::pin!(read);
+        let mut read = std::pin::pin!(read);
         let first_poll =
             std::future::poll_fn(|cx| Poll::Ready(Pin::as_mut(&mut read).poll(cx))).await;
         let before_release = match first_poll {
             Poll::Ready(result) => Some(result),
-            Poll::Pending => tokio::time::timeout(Duration::from_millis(250), read.as_mut())
+            Poll::Pending => nuclei::time::timeout(Duration::from_millis(250), read.as_mut())
                 .await
                 .ok(),
         };
@@ -184,8 +184,8 @@ async fn independent_reader_never_observes_half_of_a_two_document_commit() -> Re
         Ok::<_, anyhow::Error>(())
     };
 
-    let result = tokio::time::timeout(Duration::from_secs(15), async {
-        tokio::join!(writer, observer)
+    let result = nuclei::time::timeout(Duration::from_secs(15), async {
+        nuclei::join!(writer, observer)
     })
     .await;
     release_on_timeout.send_replace(true);
@@ -245,7 +245,7 @@ async fn read_then_insert_unique(txn: &ConfigApplyTxn<'_>, key: &str) -> Result<
 /// - Two concurrent read-then-insert transactions on one unique key leave one
 ///   row (`tla/SharedOwnerHotCounter.tla`).
 /// - Reading an existing unique key skips insert while committing another write.
-#[tokio::test]
+#[nuclei::test]
 async fn transaction_atomicity_rollback_and_unique_index_premises() -> Result<()> {
     let node = disposable_node().await?;
 
@@ -396,8 +396,8 @@ async fn transaction_atomicity_rollback_and_unique_index_premises() -> Result<()
             },
         )
     };
-    let (first, second) = tokio::time::timeout(Duration::from_secs(15), async {
-        tokio::join!(attempt(), attempt())
+    let (first, second) = nuclei::time::timeout(Duration::from_secs(15), async {
+        nuclei::join!(attempt(), attempt())
     })
     .await
     .context("concurrent read-then-insert timed out")?;
@@ -464,7 +464,7 @@ async fn node() -> Result<(tempfile::TempDir, Arc<EmbeddedNode>)> {
 /// bound: the owner bounds attempts and each native phase, not the time the
 /// host takes to schedule them (`WaveDeadline` fails with every safety
 /// property holding), so a hang surfaces as the owner's phase-timeout error.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn shared_owner_hot_counter_has_no_lost_updates_at_c64() -> Result<()> {
     let (_home, node) = node().await?;
     let access = ConfigAccess::local(node.clone());
@@ -489,7 +489,7 @@ async fn shared_owner_hot_counter_has_no_lost_updates_at_c64() -> Result<()> {
                         .transact_write("writer_probe.increment", |txn| {
                             Box::pin(async move {
                                 let value = writer_counter::read(txn).await?;
-                                tokio::task::yield_now().await;
+                                nuclei::task::yield_now().await;
                                 writer_counter::increment(txn, value, writer, iteration).await
                             })
                         })
@@ -511,7 +511,7 @@ async fn shared_owner_hot_counter_has_no_lost_updates_at_c64() -> Result<()> {
         next_writer += width as i64;
         let mut observations = Vec::new();
         while let Some(worker) = workers.join_next().await {
-            observations.extend(worker??);
+            observations.extend(worker.map_err(|error| anyhow::anyhow!("{error}"))??);
         }
         assert_eq!(observations.len(), width * 8);
         let accepted = observations.iter().filter(|row| row.1).count();
@@ -555,7 +555,7 @@ async fn shared_owner_hot_counter_has_no_lost_updates_at_c64() -> Result<()> {
 /// least one writer of every round of single-attempt transactions
 /// (`tla/SharedOwnerHotCounter.tla`, `Native`: `RoundProgress`), and a round
 /// that ends with none fails with each writer's phase.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn native_c64_distinct_writers_expose_conflicts_without_partial_commits() -> Result<()> {
     let (_home, node) = node().await?;
     let barrier = Arc::new(Barrier::new(64));
@@ -577,7 +577,7 @@ async fn native_c64_distinct_writers_expose_conflicts_without_partial_commits() 
             phase("begun");
             let current = active.fetch_add(1, Ordering::SeqCst) + 1;
             maximum.fetch_max(current, Ordering::SeqCst);
-            tokio::task::yield_now().await;
+            nuclei::task::yield_now().await;
             let response = transaction.execute(&format!("mutation {{ create_WriterReceipt(input: {{writer: {writer}, iteration: 0}}) {{_docID}} }}")).await;
             anyhow::ensure!(!response.has_errors(), "native write: {:?}", response.errors);
             phase("committing");
@@ -593,7 +593,7 @@ async fn native_c64_distinct_writers_expose_conflicts_without_partial_commits() 
     }
     let mut committed = BTreeSet::new();
     while let Some(worker) = workers.join_next().await {
-        if let Some(writer) = worker?? {
+        if let Some(writer) = worker.map_err(|error| anyhow::anyhow!("{error}"))?? {
             committed.insert(writer);
         }
     }

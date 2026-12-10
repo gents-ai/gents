@@ -247,7 +247,7 @@ mod tests {
     use crate::client_test_support::ServedRuntimeHome;
     use serde_json::json;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn put_stores_and_changes_request_workers() {
         let runtime = ServedRuntimeHome::start().await;
         let access = runtime.user_access();

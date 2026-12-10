@@ -302,7 +302,7 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn candidates_list_other_enabled_accounts_with_usage() {
     let fixture = Fixture::new().await;
     let observed_at = Utc::now() - chrono::Duration::minutes(5);
@@ -359,7 +359,7 @@ async fn candidates_list_other_enabled_accounts_with_usage() {
     assert_eq!(plan.candidates[1].usage.note.as_deref(), Some("unknown"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn switch_moves_only_the_profile() {
     let fixture = Fixture::new().await;
     let before = fixture.profiles().await;
@@ -388,7 +388,7 @@ async fn switch_moves_only_the_profile() {
     assert_eq!(after, others, "q and summ are untouched");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn switch_with_companions_moves_both_in_one_transaction() {
     let fixture = Fixture::new().await;
 
@@ -411,7 +411,7 @@ async fn switch_with_companions_moves_both_in_one_transaction() {
     assert_eq!(fixture.backend_of("summ").await, fixture.backends["a"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn next_turns_use_the_target_credentials() {
     use crate::auth::credential::BearerSource as _;
     let fixture = Fixture::new().await;
@@ -475,7 +475,7 @@ async fn next_turns_use_the_target_credentials() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn companions_are_the_other_profiles_of_the_same_behaviors_on_one_account() {
     let fixture = Fixture::new().await;
     let (a, b) = (&fixture.backends["a"], &fixture.backends["b"]);
@@ -540,7 +540,7 @@ async fn companions_are_the_other_profiles_of_the_same_behaviors_on_one_account(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_account_without_the_model_is_not_listed() {
     let fixture = Fixture::new().await;
     fixture.catalog("d", &["model-s"]).await;
@@ -560,7 +560,7 @@ async fn assert_refused(fixture: &Fixture, to: &str, message: &str) {
     assert_eq!(fixture.profiles().await, before, "nothing written");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refusals_write_nothing() {
     let fixture = Fixture::new().await;
     assert_refused(
@@ -602,7 +602,7 @@ async fn refusals_write_nothing() {
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn no_candidate_says_how_to_add_one() {
     let fixture = Fixture::build(&["a"]).await;
     let error = fixture.plan().await.unwrap_err();
@@ -612,7 +612,7 @@ async fn no_candidate_says_how_to_add_one() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn the_plan_holds_no_secret() {
     let fixture = Fixture::new().await;
     let plan = serde_json::to_string(&fixture.plan().await.unwrap()).unwrap();

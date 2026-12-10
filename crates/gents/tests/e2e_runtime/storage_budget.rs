@@ -30,7 +30,7 @@ const CONTEXT_WINDOW: usize = 16_000;
 const COMPACTION_THRESHOLD: f64 = 0.5;
 const DISK_BYTES_PER_REQUEST: u64 = 256 * 1024;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn per_request_store_growth_follows_new_content_not_history() {
     let started = Instant::now();
     let backend = ScriptedBackend::start_with_plans(MODEL, workload_plans()).unwrap();
@@ -249,9 +249,8 @@ fn json_fragment(text: &str) -> String {
 
 async fn disk_bytes(path: &Path) -> u64 {
     let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || dir_bytes(&path))
+    nuclei::task::spawn_blocking(move || dir_bytes(&path))
         .await
-        .expect("measure the persisted store")
         .expect("read the persisted store files")
 }
 

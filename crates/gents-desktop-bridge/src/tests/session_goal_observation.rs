@@ -3,8 +3,8 @@ use std::time::Duration;
 use gents_automation::goal::SessionGoalObservationState;
 use gents_protocol::goal_status::GoalStatus;
 use gents_store::identity::NodeIdentity as _;
+use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use super::support::{attach_host, call_host, served_desktop};
 use crate::host::{protocol, ClientHost};
@@ -17,7 +17,7 @@ use crate::host::{protocol, ClientHost};
 /// through start, pause, and resume, which a later unprojected Goal change
 /// does not replace. Signed actors who are not the session's User are refused
 /// or read no session.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn session_goal_observation_projects_verified_transitions_over_snapshot_and_host_wire() {
     let desktop = served_desktop().await;
     let runtime = &desktop.runtime;
@@ -38,7 +38,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
             ["AgentSession", "GoalObservation"],
         )
         .unwrap();
-        tokio::time::timeout(Duration::from_secs(30), async {
+        nuclei::time::timeout(Duration::from_secs(30), async {
             loop {
                 match crate::commands::session_snapshot(
                     &desktop.core,
@@ -64,7 +64,7 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
                     }
                     Err(error) => panic!("session snapshot: {error}"),
                 }
-                tokio::select! {
+                nuclei::select! {
                     changed = store_updates.changed() => {
                         changed.expect("desktop store update channel closed");
                     }
@@ -270,6 +270,6 @@ async fn session_goal_observation_projects_verified_transitions_over_snapshot_an
 
     stop.cancel();
     drop(client);
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
     desktop.shutdown().await;
 }

@@ -42,7 +42,7 @@ fn original_for(client: &str, node: &str, agent: &str) -> Value {
         "cwd":null,"capturedContext":[],"action":{"kind":"create","objective":"Retain this Goal","tokenBudget":null}})
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signed_preparation(
 ) -> Result<()> {
     use gents_store::client_journal::paths::DesktopPaths;
@@ -165,8 +165,8 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
             core.node(),
             ["PendingChatSubmission"],
         )?;
-        let (done_tx, mut done_rx) = tokio::sync::oneshot::channel();
-        let submitting = tokio::spawn(async move {
+        let (done_tx, mut done_rx) = nuclei::sync::oneshot::channel();
+        let submitting = nuclei::spawn(async move {
             let result = super::super::goal::control_goal(&submitting_core, serde_json::from_value(submitted).unwrap()).await;
             let _ = done_tx.send(());
             result
@@ -179,7 +179,7 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
                     let record: Value = serde_json::from_str(row["payload"].as_str().context("retained command")?)?;
                     return Ok::<_, anyhow::Error>(record);
                 }
-                tokio::select! {
+                nuclei::select! {
                     _ = &mut done_rx => {
                         anyhow::bail!("Goal call finished without retaining its preparation");
                     }
@@ -189,9 +189,9 @@ async fn goal_resume_refuses_missing_or_reauthored_input_without_replacing_signe
                 }
             }
         };
-        let retained = tokio::time::timeout(Duration::from_secs(5), pending).await;
+        let retained = nuclei::time::timeout(Duration::from_secs(5), pending).await;
         submitting.abort();
-        let submitted = submitting.await;
+        let submitted = submitting.join().await;
         let record = retained?.with_context(|| format!("native Goal preparation ended as {submitted:?}"))?;
         assert_eq!(record["record"]["prepared"]["initial_request"]["input"]["attachments"], request["attachments"]);
         let mut receipt = submission()["receipt"].clone();

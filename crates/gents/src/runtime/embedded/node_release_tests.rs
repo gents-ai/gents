@@ -72,25 +72,25 @@ fn sample() -> ProcessResources {
 }
 
 async fn settle_to(baseline: ProcessResources) -> ProcessResources {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(20);
     loop {
         let now = sample();
         if (now.threads <= baseline.threads && now.fds <= baseline.fds)
-            || tokio::time::Instant::now() >= deadline
+            || nuclei::time::Instant::now() >= deadline
         {
             return now;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        nuclei::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
 async fn released(node: &Weak<defra_node::Node>) -> bool {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(20);
     while node.strong_count() != 0 {
-        if tokio::time::Instant::now() >= deadline {
+        if nuclei::time::Instant::now() >= deadline {
             return false;
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        nuclei::time::sleep(Duration::from_millis(20)).await;
     }
     true
 }
@@ -102,7 +102,7 @@ where
     Fut: std::future::Future<Output = Weak<defra_node::Node>>,
 {
     released(&cycle().await).await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    nuclei::time::sleep(Duration::from_secs(2)).await;
     let baseline = sample();
     let mut retained_nodes = 0;
     for _ in 0..CYCLES {
@@ -146,18 +146,18 @@ async fn measure_fixtures() -> Vec<StageReport> {
     ]
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropped_fixture_nodes_release_threads_and_descriptors() {
     if let Some(report) = std::env::var_os(REPORT_ENV) {
         let reports = measure_fixtures().await;
-        tokio::fs::write(report, serde_json::to_vec(&reports).unwrap())
+        nuclei::fs::write(report, serde_json::to_vec(&reports).unwrap())
             .await
             .unwrap();
         return;
     }
     let dir = tempfile::tempdir().unwrap();
     let report = dir.path().join("report.json");
-    let output = tokio::process::Command::new(std::env::current_exe().unwrap())
+    let output = nuclei::process::Command::new(std::env::current_exe().unwrap())
         .args([TEST_NAME, "--exact", "--test-threads=1"])
         .env(REPORT_ENV, &report)
         .kill_on_drop(true)
@@ -172,7 +172,7 @@ async fn dropped_fixture_nodes_release_threads_and_descriptors() {
         String::from_utf8_lossy(&output.stderr)
     );
     let reports: Vec<StageReport> =
-        serde_json::from_slice(&tokio::fs::read(&report).await.unwrap()).unwrap();
+        serde_json::from_slice(&nuclei::fs::read(&report).await.unwrap()).unwrap();
     assert_eq!(reports.len(), 3, "{reports:?}");
     for report in &reports {
         assert_eq!(report.retained_nodes, 0, "{report:?}");

@@ -90,7 +90,7 @@ fn tool_ref(digest: Option<&str>) -> PluginToolRef {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn installed_filesystem_grants_cannot_expose_operator_aliases() {
     use afterburner_core::manifold::FsAccess;
     use gents_pack::plugin::Manifold;
@@ -163,7 +163,7 @@ async fn installed_filesystem_grants_cannot_expose_operator_aliases() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_model_tool_runs_the_installed_plugin_with_its_declared_schema() {
     let (home, record) = installed_echo();
     let executor = Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
@@ -214,7 +214,7 @@ fn a_plugin_that_is_not_installed_is_refused() {
         .is_err());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn changed_resource_declaration_invalidates_admission_without_new_artifact() {
     let (home, mut record) = installed_plugin(
         &gents_pack::plugin::tests::large_json_output_wat(1536 * 1024),
@@ -287,7 +287,7 @@ mod bound {
 
     fn session_call(
         workdir: &std::path::Path,
-        token: &tokio_util::sync::CancellationToken,
+        token: &nuclei::sync::CancellationToken,
         host: gents_tools::runtime_context::ToolHostContext,
     ) -> gents_loop::tool::ToolCallEnvelope {
         gents_tools::runtime_context::entered_with_workspace_overlay(
@@ -314,7 +314,7 @@ mod bound {
         interactive: bool,
         approval: Option<approval::workspace::Context>,
     ) -> Result<String, String> {
-        let token = tokio_util::sync::CancellationToken::new();
+        let token = nuclei::sync::CancellationToken::new();
         let call = session_call(
             workdir,
             &token,
@@ -368,7 +368,7 @@ mod bound {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn workspace_modes_bind_routine_plugin_writes_to_the_selected_consent_policy() {
         use approval::workspace::{self, Mode, WorkspaceKey};
 
@@ -419,7 +419,7 @@ mod bound {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn unrestricted_run_bypasses_plugin_approval_but_refuses_protected_files() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let work = fx.root.join("work");
@@ -429,7 +429,7 @@ mod bound {
         let denied = in_session(&tool, &outside, &work, false, None).await;
         assert!(denied.is_err(), "unattended normal run denies outside read");
 
-        let token = tokio_util::sync::CancellationToken::new();
+        let token = nuclei::sync::CancellationToken::new();
         let yolo_call = session_call(
             &work,
             &token,
@@ -458,7 +458,7 @@ mod bound {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_bound_plugin_rejects_changed_input_and_revised_workspace_consent() {
         use approval::workspace::{self, Mode, WorkspaceKey};
 
@@ -548,7 +548,7 @@ mod bound {
         assert!(!docs.join("out.json").exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_mounts_reject_operator_aliases_at_admission_and_execution() {
         use approval::workspace::{self, Mode, WorkspaceKey};
 
@@ -638,7 +638,7 @@ mod bound {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_guest_cannot_follow_an_outside_link_from_a_shared_folder() {
         use approval::workspace::{self, Mode, WorkspaceKey};
 
@@ -668,7 +668,7 @@ mod bound {
         assert_eq!(std::fs::read(&permission_file).unwrap(), before);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn workspace_consent_uses_the_original_scope_and_reads_each_new_selection() {
         use approval::workspace::{self, Mode, WorkspaceKey};
 
@@ -743,7 +743,7 @@ mod bound {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_workspace_mode_cannot_follow_a_redirected_working_folder() {
         use approval::workspace::{self, Mode, WorkspaceKey};
 
@@ -770,7 +770,7 @@ mod bound {
         assert!(allowed::list(fx.home.path()).unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_model_tool_reads_a_file_in_an_allowed_folder() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         allowed::add(fx.home.path(), &fx.root.join("docs"), BindAccess::Read).unwrap();
@@ -784,7 +784,7 @@ mod bound {
         assert_eq!(output, r#"{"read":true}"#);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_sandbox_sees_the_one_named_file_and_not_its_sibling() {
         let fx = fixture(&open_and_copy_wat("sibling.json", 0), BindAccess::Read);
         allowed::add(fx.home.path(), &fx.root.join("docs"), BindAccess::Read).unwrap();
@@ -804,7 +804,7 @@ mod bound {
         assert_eq!(output, "{}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_working_folder_is_allowed_with_no_configuration_and_read_only() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let tool = tool_for(&fx.home, &fx.record);
@@ -828,7 +828,7 @@ mod bound {
         assert!(!work.join("out.json").exists());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_read_write_plugin_writes_only_where_the_folder_is_read_write() {
         let fx = fixture(&create_file_wat("out.json"), BindAccess::ReadWrite);
         let tool = tool_for(&fx.home, &fx.record);
@@ -853,7 +853,7 @@ mod bound {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn one_plugin_writes_only_on_a_call_that_sets_its_write_field() {
         let mut fx = fixture(&create_file_wat("out.json"), BindAccess::ReadWrite);
         fx.record
@@ -919,7 +919,7 @@ mod bound {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn paths_that_escape_or_hide_are_refused_with_the_command_that_allows_them() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let tool = tool_for(&fx.home, &fx.record);
@@ -960,7 +960,7 @@ mod bound {
         assert!(error.contains("gents home"), "{error}");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_interactive_call_outside_every_folder_asks_and_allow_once_remembers_nothing() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let tool = tool_for(&fx.home, &fx.record);
@@ -977,7 +977,7 @@ mod bound {
         assert!(allowed::list(fx.home.path()).unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn always_allow_stores_the_folder_so_the_next_call_does_not_ask() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let tool = tool_for(&fx.home, &fx.record);
@@ -998,7 +998,7 @@ mod bound {
         assert_eq!(output.unwrap(), r#"{"read":true}"#);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_denied_call_fails_and_stores_nothing() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let tool = tool_for(&fx.home, &fx.record);
@@ -1012,7 +1012,7 @@ mod bound {
         assert!(allowed::list(fx.home.path()).unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_composed_child_the_operator_denies_fails_and_stores_nothing() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let tool = tool_for(&fx.home, &fx.record);
@@ -1022,10 +1022,13 @@ mod bound {
         let error = in_session(&tool, &target, &work, true, None)
             .await
             .unwrap_err();
-        let prompt = tokio::time::timeout(std::time::Duration::from_secs(10), asked)
-            .await
-            .expect("the operator was asked about the child's path")
-            .unwrap();
+        let prompt = nuclei::time::timeout(
+            std::time::Duration::from_secs(10),
+            std::future::IntoFuture::into_future(asked),
+        )
+        .await
+        .expect("the operator was asked about the child's path")
+        .unwrap();
         assert_eq!(
             prompt,
             format!("Allow team/plugin to read {}?", target.display())
@@ -1035,7 +1038,7 @@ mod bound {
         assert!(allowed::list(fx.home.path()).unwrap().is_empty());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn an_uncovered_bind_routes_consent_as_the_lean_model() {
         use gents_lean_vocab::families::plugin_host_calls_bind::UncoveredBind;
         for case in gents_lean_vocab::families::plugin_host_calls_bind::cases() {
@@ -1063,12 +1066,13 @@ mod bound {
                 )
                 .await;
             let prompt = match operator {
-                Some(operator) => {
-                    tokio::time::timeout(std::time::Duration::from_secs(10), operator)
-                        .await
-                        .ok()
-                        .map(Result::unwrap)
-                }
+                Some(operator) => nuclei::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    std::future::IntoFuture::into_future(operator),
+                )
+                .await
+                .ok()
+                .map(Result::unwrap),
                 None => None,
             };
             let error = result.as_ref().err().cloned().unwrap_or_default();
@@ -1081,14 +1085,14 @@ mod bound {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_dispatched_call_on_a_spawned_task_files_a_question_the_decision_unblocks() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let tool = Arc::new(tool_for(&fx.home, &fx.record));
         let work = fx.root.join("work");
         let target = fx.root.join("outside/in.json");
         let home = fx.home.path().to_owned();
-        let spawned_token = tokio_util::sync::CancellationToken::new();
+        let spawned_token = nuclei::sync::CancellationToken::new();
         let envelope = session_call(
             &work,
             &spawned_token,
@@ -1101,7 +1105,7 @@ mod bound {
             .await
             .unwrap();
         let call_args = args(&target);
-        let call = tokio::spawn(async move {
+        let call = nuclei::spawn(async move {
             gents_loop::tool_call_lifecycle::runtime::call_tool_managed(
                 tool.as_ref(),
                 call_args,
@@ -1109,8 +1113,7 @@ mod bound {
             )
             .await
         });
-        let (outcome, prompt) = tokio::join!(call, operator);
-        let outcome = outcome.unwrap();
+        let (outcome, prompt) = nuclei::join!(call, operator);
         assert!(prompt.unwrap().contains(&target.display().to_string()));
         assert!(
             matches!(&outcome, gents_loop::tool_call_lifecycle::ToolOutcome::Completed(text) if text == r#"{"read":true}"#),
@@ -1118,7 +1121,7 @@ mod bound {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn the_tool_root_is_the_working_folder_only_when_the_session_has_none_of_its_own() {
         let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
         let executor = PluginExecutor::new(Some(fx.home.path().to_owned()));
@@ -1157,7 +1160,7 @@ mod bound {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_declared_original_field_carries_the_real_path_of_a_single_file() {
         let (home, mut record) = installed_plugin(ECHO_WAT, Some(BindAccess::Read));
         record.declaration.bind_dir.as_mut().unwrap().original_field = Some("path_original".into());
@@ -1212,7 +1215,7 @@ mod bound {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_plugin_invocation_retry_revalidates_current_installation() {
     for case in gents_lean_vocab::families::plugin_resources_invocations::cases() {
         let (home, original) = installed_plugin(ECHO_WAT, Some(gents_pack::pack::BindAccess::Read));
@@ -1291,7 +1294,7 @@ async fn generated_plugin_invocation_retry_revalidates_current_installation() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn execution_receipt_hashes_canonical_values_and_keeps_tool_output_native() {
     use gents_protocol::plugin::{PluginExecutionVerdict, PluginFilesystemGrant};
     use sha2::{Digest, Sha256};
@@ -1340,7 +1343,7 @@ async fn execution_receipt_hashes_canonical_values_and_keeps_tool_output_native(
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn execution_receipts_distinguish_refusal_bad_output_and_guest_trap() {
     use gents_protocol::plugin::PluginExecutionVerdict;
     for (wat, verdict) in [
@@ -1392,7 +1395,7 @@ async fn execution_receipts_distinguish_refusal_bad_output_and_guest_trap() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn corrupted_store_bytes_are_refused_and_never_cached() {
     let (home, record) = installed_echo();
     let hex = record.digest.strip_prefix("sha256:").unwrap();
@@ -1421,7 +1424,7 @@ async fn corrupted_store_bytes_are_refused_and_never_cached() {
     assert_eq!(executor.admitted_len(), 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn bound_receipt_names_the_declared_field_not_the_host_path() {
     use gents_protocol::plugin::{PluginFilesystemGrant, PluginFilesystemScope};
     let (home, record) = installed_plugin(ECHO_WAT, Some(gents_pack::pack::BindAccess::Read));
@@ -1556,7 +1559,7 @@ mod data_calls {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn data_calls_query_substitutes_caller_did() {
         let node = node_with(&[(AGENT, "mine"), ("did:key:z6Mkother", "theirs")]).await;
         let call = ask(
@@ -1572,7 +1575,7 @@ mod data_calls {
         assert_eq!(call.outcome.output["state"], json!({"page": 1}));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn operator_data_call_uses_selected_node_and_declared_grant() {
         let node = node_with(&[(NODE, "mine"), ("did:key:z6Mkother", "theirs")]).await;
         let requests = json!([query(
@@ -1603,7 +1606,7 @@ mod data_calls {
         assert_eq!(bodies(&results_of(&call)["q"]), ["mine"]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn data_calls_query_outside_the_grant_is_refused() {
         let node = node_with(&[(NODE, "mine")]).await;
         let call = ask(
@@ -1642,7 +1645,7 @@ mod data_calls {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn data_calls_query_with_a_bad_field_name_is_refused() {
         let node = node_with(&[(NODE, "mine")]).await;
         let call = ask(
@@ -1664,7 +1667,7 @@ mod data_calls {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn data_calls_query_returns_rows_after_offset() {
         let node = node_with(&[(NODE, "a"), (NODE, "b"), (NODE, "c")]).await;
         let ordered = |id: &str, extra: Value| {
@@ -1691,7 +1694,7 @@ mod data_calls {
         assert_eq!(bodies(&answers["start"]), ["a", "b"]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn offered_host_services_shape_the_guest_input_as_the_lean_model() {
         use afterburner_core::manifold::NetAccess;
         use gents_lean_vocab::families::plugin_host_calls_prepared::{GuestField, PreparedOutput};
@@ -1778,7 +1781,7 @@ mod data_calls {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn data_call_with_an_unknown_key_is_a_bad_output() {
         let node = node_with(&[(NODE, "mine")]).await;
         let mut request = query("a", json!({"limit": 1}));
@@ -1932,7 +1935,7 @@ mod tool_writes {
             session_id: Some(format!("session-{name}")),
             ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
                 None,
-                tokio_util::sync::CancellationToken::new(),
+                nuclei::sync::CancellationToken::new(),
             )
         }
         .call();
@@ -1991,7 +1994,7 @@ mod tool_writes {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn data_plugin_tool_writes_commit_with_its_tool_row() {
         let data = grant(&["Plain"], &[], &[("Plain", &["body"])]);
         let done = run(
@@ -2011,7 +2014,7 @@ mod tool_writes {
         done.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn replayed_terminal_commits_the_writes_that_travel_with_the_call_once() {
         let data = grant(&["Plain"], &[], &[("Plain", &["body"])]);
         let done = run_with_terminal(
@@ -2026,7 +2029,7 @@ mod tool_writes {
         done.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refused_plugin_tool_write_fails_the_tool_and_commits_no_document() {
         let data = grant(&["Plain"], &[], &[("Plain", &["body"])]);
         let done = run(
@@ -2040,7 +2043,7 @@ mod tool_writes {
         done.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn non_job_stamp_context_refuses_job_only_stamps() {
         let data = grant(
             &["Stamped"],
@@ -2058,7 +2061,7 @@ mod tool_writes {
         done.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn plugin_without_data_is_unaffected() {
         let output = json!({"writes": [insert("Plain", "x")]});
         let done = run("tool-writes-no-data", None, output.clone()).await;
@@ -2069,7 +2072,7 @@ mod tool_writes {
         done.finish().await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn stamp_scoped_to_written_collection() {
         let data = || {
             grant(
@@ -2463,7 +2466,7 @@ mod job_calls {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_calls_child_output_pages_terminal_text_capped_at_result_bytes() {
         let admission = job_row("job-calls-child-pages", "team/plugin").await;
         let chain = completed_child(&admission, "twelve bytes").await;
@@ -2513,7 +2516,7 @@ mod job_calls {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_calls_result_pages_a_result_over_4000_bytes_byte_identically() {
         let text = "0123456789abcdef".repeat(563);
         assert!(text.len() > 4000);
@@ -2549,7 +2552,7 @@ mod job_calls {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_calls_result_refuses_a_row_outside_scope_or_of_another_plugin() {
         let mut ours = job_row("job-calls-result-ours", "team/plugin").await;
         settle(&mut ours, "done").await;
@@ -2623,7 +2626,7 @@ mod job_calls {
         finish(theirs).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_calls_result_on_a_running_row_is_not_terminal_with_the_next_call() {
         let admission = job_row("job-calls-result-running", "team/plugin").await;
         let row = admission.tool.doc_id().unwrap().to_owned();
@@ -2640,7 +2643,7 @@ mod job_calls {
         finish(admission).await;
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn callback_invocation_is_not_offered_job_calls_result() {
         let node = open().await;
         let callback = StampContext::Callback {
@@ -2667,7 +2670,7 @@ mod job_calls {
         node.shutdown().await.expect("node shutdown");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn job_calls_answers_are_keyed_by_id_in_job_results() {
         let mut admission = job_row("job-calls-keyed", "team/plugin").await;
         let chain = completed_child(&admission, "child text").await;
@@ -2763,7 +2766,7 @@ fn a_busy_store_resolves_to_its_typed_cause_never_to_not_installed() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plugin_tool_refused_by_a_busy_store_names_the_cause_once() {
     let (home, _) = installed_echo();
     let executor = Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
@@ -2783,7 +2786,7 @@ async fn a_plugin_tool_refused_by_a_busy_store_names_the_cause_once() {
     assert!(dispatched.plugin_receipt.is_some());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_failed_plugin_attempt_names_its_cause_once() {
     let (home, mut record) = installed_echo();
     record.granted = None;

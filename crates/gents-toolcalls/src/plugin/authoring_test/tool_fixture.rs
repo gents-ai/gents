@@ -42,9 +42,17 @@ impl ToolFixture {
         let parent = gents_loop::tool::ToolCallEnvelope::default()
             .with_effects(Some(fixture.clone() as Arc<dyn ToolEffectDispatcher>));
         let tools = super::super::tool_calls::Session::for_call(true, &parent);
-        let outcome =
-            super::super::host_calls::run(runner, bound, input, budget, budget.wall_clock, tools)
-                .await?;
+        let edge = gents_protocol::graphql::process_edge().ok();
+        let outcome = super::super::host_calls::run(
+            runner,
+            bound,
+            input,
+            budget,
+            budget.wall_clock,
+            tools,
+            edge.as_ref(),
+        )
+        .await?;
         anyhow::ensure!(
             fixture.used.load(Ordering::SeqCst) == fixture.calls.len(),
             "tools fixture consumed {} of {} calls",

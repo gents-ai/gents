@@ -2,7 +2,7 @@ use super::*;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::ConfigAccess;
 
-#[tokio::test]
+#[nuclei::test]
 async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_without_history() {
     let node = std::sync::Arc::new(
         gents_store::test_support::node_builder()
@@ -131,19 +131,21 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
             value
         })
         .collect::<Vec<_>>();
-    let server = wiremock::MockServer::start().await;
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path("/api/v0/graphql"))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200)
-                .set_body_json(serde_json::json!({"data": {"view_0":request_rows,"view_1":oversized.messages,"view_2":oversized.segments}})),
-        )
-        .expect(1)
-        .mount(&server)
-        .await;
+    let response_body = serde_json::json!({"data": {"view_0":request_rows,"view_1":oversized.messages,"view_2":oversized.segments}});
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits_handler = hits.clone();
+    let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
+        "/api/v0/graphql",
+        axum::routing::post(move || {
+            hits_handler.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let body = response_body.clone();
+            async move { axum::Json(body) }
+        }),
+    ))
+    .await;
     let remote = ConfigAccess::Graphql(
         gents_store::config_client::GraphqlEndpoint::with_authenticated_delegation(
-            format!("{}/api/v0/graphql", server.uri()),
+            format!("http://{addr}/api/v0/graphql"),
             "Bearer fixture",
             node.node_identity_did().unwrap().parse().unwrap(),
         )
@@ -157,6 +159,7 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
             .len(),
         4
     );
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
     let record = oversized.segments[0].clone();
     oversized.segments = vec![record; MAX_TIP_REQUEST_ROWS + 1];
     assert!(live_store(oversized, &request)
@@ -232,7 +235,7 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_live_text_reads_the_running_turn_and_ends_with_its_lifecycle() {
     use gents_protocol::output::rows::OutputSegmentRow;
     use gents_protocol::output::{
@@ -305,15 +308,23 @@ async fn session_live_text_reads_the_running_turn_and_ends_with_its_lifecycle() 
         "view_2": [segment_json],
     }});
     body["data"]["view_0"][0]["_docID"] = serde_json::json!("physical");
-    let server = wiremock::MockServer::start().await;
-    let reader = tokio::task::spawn_blocking(|| {
+    let current_body = std::sync::Arc::new(std::sync::Mutex::new(body.clone()));
+    let body_handler = current_body.clone();
+    let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
+        "/api/v0/graphql",
+        axum::routing::post(move || {
+            let body = body_handler.lock().unwrap().clone();
+            async move { axum::Json(body) }
+        }),
+    ))
+    .await;
+    let reader = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("live-text-view-reader")
     })
-    .await
-    .unwrap();
+    .await;
     let access = ConfigAccess::Graphql(
         gents_store::config_client::GraphqlEndpoint::as_principal(
-            format!("{}/api/v0/graphql", server.uri()),
+            format!("http://{addr}/api/v0/graphql"),
             gents_store::identity::NodeIdentity::did(&reader),
         )
         .with_client_signing_capability(
@@ -321,21 +332,14 @@ async fn session_live_text_reads_the_running_turn_and_ends_with_its_lifecycle() 
         )
         .unwrap(),
     );
-    let mount = |body: Value| {
-        wiremock::Mock::given(wiremock::matchers::method("POST"))
-            .and(wiremock::matchers::path("/api/v0/graphql"))
-            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
-    };
-    mount(body.clone()).mount(&server).await;
     let live = load_session_live_text_on(&access, &observed, "session", "node")
         .await
         .unwrap()
         .expect("running turn has live text");
     assert_eq!(live.content, "hello");
     assert!(live.reasoning.is_empty());
-    server.reset().await;
     body["data"]["view_0"][0]["lifecycle_state"] = serde_json::json!("completed");
-    mount(body).mount(&server).await;
+    *current_body.lock().unwrap() = body;
     assert!(
         load_session_live_text_on(&access, &observed, "session", "node")
             .await

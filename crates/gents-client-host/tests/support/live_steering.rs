@@ -18,7 +18,7 @@ pub async fn verify(
     goal: Option<&str>,
 ) -> Result<()> {
     let ui: Value =
-        serde_json::from_slice(&tokio::fs::read(root.join("editor-steering-ui.json")).await?)?;
+        serde_json::from_slice(&nuclei::fs::read(root.join("editor-steering-ui.json")).await?)?;
     let response = access.execute(&format!(
         "{{AgentRequest(filter: {{node_did: {{_eq: \"{}\"}}, session_id: {{_eq: \"{}\"}}, purpose: {{_eq: \"normal\"}}}}) {{{} superseded_by_request_doc_id}} Goal(filter: {{node_did: {{_eq: \"{}\"}}, session_id: {{_eq: \"{}\"}}}}) {{{}}}}}",
         escape_graphql_string(node), escape_graphql_string(session), gents::SIGNED_REQUEST_FIELDS,
@@ -85,7 +85,7 @@ pub async fn verify(
     }
     let evidence = json!({"nodeDid":node,"sessionId":session,"requestId":request,
         "goalId":goal,"ui":ui,"capture":captured,"textOnly":true});
-    tokio::fs::write(
+    nuclei::fs::write(
         root.join("editor-steering-canonical.json"),
         serde_json::to_vec(&evidence)?,
     )

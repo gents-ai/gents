@@ -4,17 +4,19 @@ use std::fs;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
+use async_tungstenite::tungstenite::client::IntoClientRequest;
 use axum::body::Bytes;
-use axum::extract::ws::{Message as ProxyMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::Router;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
+use gents_store::ws::{
+    Message as WsMessage, ServerWebSocket as WebSocket, WsUpgrade as WebSocketUpgrade,
+};
+use nuclei::sync::Semaphore;
 use serde_json::Value;
-use tokio::sync::Semaphore;
-use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as UpstreamMessage};
 use uuid::Uuid;
 
 const TRANSACTION_STAGE_DEADLINE: Duration = Duration::from_secs(10);
@@ -23,11 +25,11 @@ const TX_RECLAIM_DEADLINE: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 struct StallingProxyState {
     target_origin: String,
-    client: reqwest::Client,
+    client: net::http::Client,
     mutation_staged: std::sync::Arc<Semaphore>,
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn config_apply_sigkill_mid_apply_leaves_db_unchanged() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");
@@ -119,7 +121,7 @@ async fn config_apply_sigkill_mid_apply_leaves_db_unchanged() -> Result<()> {
         .spawn()
         .context("spawning gents config apply through transaction proxy")?;
 
-    let staged_permit = match tokio::time::timeout(
+    let staged_permit = match nuclei::time::timeout(
         TRANSACTION_STAGE_DEADLINE,
         mutation_staged.acquire(),
     )
@@ -156,7 +158,7 @@ async fn config_apply_sigkill_mid_apply_leaves_db_unchanged() -> Result<()> {
     }
     cli.kill().context("SIGKILL CLI")?;
     cli.wait().context("reap CLI")?;
-    proxy.abort();
+    drop(proxy);
 
     let access =
         gents_store::config_client::ConfigAccess::Graphql(graphql::served_endpoint(&graphql));
@@ -164,7 +166,7 @@ async fn config_apply_sigkill_mid_apply_leaves_db_unchanged() -> Result<()> {
         &str,
         gents_store::test_support::snapshot_reader::SnapshotChanges,
     > = std::collections::BTreeMap::new();
-    let deadline = tokio::time::Instant::now() + TX_RECLAIM_DEADLINE;
+    let deadline = nuclei::time::Instant::now() + TX_RECLAIM_DEADLINE;
     loop {
         let mut current = std::collections::BTreeMap::new();
         for c in &collections {
@@ -190,7 +192,7 @@ async fn config_apply_sigkill_mid_apply_leaves_db_unchanged() -> Result<()> {
             continue;
         }
         let changes = subscriptions.get_mut(drifted).expect("subscription");
-        if tokio::time::timeout_at(deadline, changes.recv())
+        if nuclei::time::timeout_at(deadline, changes.recv())
             .await
             .is_err()
         {
@@ -212,11 +214,7 @@ async fn config_apply_sigkill_mid_apply_leaves_db_unchanged() -> Result<()> {
 
 async fn start_stalling_transaction_proxy(
     graphql: &str,
-) -> Result<(
-    String,
-    std::sync::Arc<Semaphore>,
-    tokio::task::JoinHandle<()>,
-)> {
+) -> Result<(String, std::sync::Arc<Semaphore>, nuclei::Task<()>)> {
     let mut origin = url::Url::parse(graphql).context("parsing GraphQL endpoint")?;
     origin.set_path("");
     origin.set_query(None);
@@ -224,7 +222,7 @@ async fn start_stalling_transaction_proxy(
     let mutation_staged = std::sync::Arc::new(Semaphore::new(0));
     let state = StallingProxyState {
         target_origin: origin.as_str().trim_end_matches('/').to_owned(),
-        client: reqwest::Client::new(),
+        client: net::http::Client::new(gents_store::test_support::test_edge()),
         mutation_staged: mutation_staged.clone(),
     };
     let app = Router::new()
@@ -244,13 +242,11 @@ async fn start_stalling_transaction_proxy(
     let port = origin
         .port_or_known_default()
         .context("GraphQL endpoint port")?;
-    let listener = tokio::net::TcpListener::bind(("::1", port))
+    let listener = nuclei::net::TcpListener::bind(("::1", port))
         .await
         .context("binding transaction proxy")?;
     let address = listener.local_addr().context("transaction proxy address")?;
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
+    let server = gents_store::test_support::spawn_test_router_on(listener, app);
     let path = url::Url::parse(graphql)
         .context("parsing GraphQL endpoint path")?
         .path()
@@ -341,7 +337,7 @@ async fn relay_signing_conversation(
     request: axum::http::Request<()>,
     state: StallingProxyState,
 ) {
-    let Ok((upstream, _)) = tokio_tungstenite::connect_async(request).await else {
+    let Ok((upstream, _)) = gents_store::ws::connect(request).await else {
         return;
     };
     let (mut upstream_tx, mut upstream_rx) = upstream.split();
@@ -352,7 +348,7 @@ async fn relay_signing_conversation(
         let mut first = true;
         while let Some(Ok(message)) = client_rx.next().await {
             let forwarded = match message {
-                ProxyMessage::Text(text) => {
+                WsMessage::Text(text) => {
                     if std::mem::take(&mut first) {
                         let opening = serde_json::from_str::<Value>(text.as_str()).ok();
                         let in_txn = opening.as_ref().is_some_and(|value| {
@@ -363,11 +359,11 @@ async fn relay_signing_conversation(
                         });
                         start.store(in_txn, std::sync::atomic::Ordering::Release);
                     }
-                    UpstreamMessage::Text(text.as_str().into())
+                    WsMessage::Text(text)
                 }
-                ProxyMessage::Binary(bytes) => UpstreamMessage::Binary(bytes),
-                ProxyMessage::Close(_) => break,
-                ProxyMessage::Ping(_) | ProxyMessage::Pong(_) => continue,
+                WsMessage::Binary(bytes) => WsMessage::Binary(bytes),
+                WsMessage::Close(_) | WsMessage::Frame(_) => break,
+                WsMessage::Ping(_) | WsMessage::Pong(_) => continue,
             };
             if upstream_tx.send(forwarded).await.is_err() {
                 break;
@@ -377,7 +373,7 @@ async fn relay_signing_conversation(
     let inbound = async move {
         while let Some(Ok(message)) = upstream_rx.next().await {
             let forwarded = match message {
-                UpstreamMessage::Text(text) => {
+                WsMessage::Text(text) => {
                     let staged_in_txn = transactional.load(std::sync::atomic::Ordering::Acquire)
                         && serde_json::from_str::<Value>(text.as_str()).is_ok_and(|value| {
                             value.get("response").is_some_and(|response| {
@@ -388,10 +384,10 @@ async fn relay_signing_conversation(
                         state.mutation_staged.add_permits(1);
                         std::future::pending::<()>().await;
                     }
-                    ProxyMessage::Text(text.as_str().into())
+                    WsMessage::Text(text)
                 }
-                UpstreamMessage::Binary(bytes) => ProxyMessage::Binary(bytes),
-                UpstreamMessage::Close(_) => break,
+                WsMessage::Binary(bytes) => WsMessage::Binary(bytes),
+                WsMessage::Close(_) | WsMessage::Frame(_) => break,
                 _ => continue,
             };
             if client_tx.send(forwarded).await.is_err() {
@@ -399,7 +395,7 @@ async fn relay_signing_conversation(
             }
         }
     };
-    tokio::select! {
+    nuclei::select! {
         () = outbound => {}
         () = inbound => {}
     }

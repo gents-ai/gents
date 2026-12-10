@@ -15,7 +15,7 @@ use tracing_subscriber::{Layer, Registry};
 #[derive(Clone, Default)]
 struct RuntimeViewLoadCapture {
     count: Arc<AtomicUsize>,
-    notify: Arc<tokio::sync::Notify>,
+    notify: Arc<nuclei::sync::Notify>,
 }
 
 #[derive(Default)]
@@ -168,7 +168,7 @@ async fn write_documents(
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
     crate::test_support::root::enable_scoped_event_capture();
     let fixture = held_runtime_fixture(
@@ -242,7 +242,7 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
         .await
         .unwrap();
 
-    let watcher_task = tokio::spawn(
+    let watcher_task = nuclei::spawn(
         run_test_control_watcher(ControlWatcherInputs {
             node: node.clone(),
             backend_admission: agent.backend_admission.clone(),
@@ -253,14 +253,14 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
             resolve_context,
             proposals_tx: proposal_tx,
             runtime_status: runtime_status.clone(),
-            health_events_rx: mpsc::channel::<()>(1).1,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         })
         .with_subscriber(subscriber),
     );
 
-    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("an observed control update must reach the reconcile owner")
         .expect("reconciled snapshot");
@@ -285,7 +285,7 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
         .await;
     let settled = fetch_runtime_status(node.as_ref(), agent.node_did()).await;
     let reloaded = reload_notify.notified();
-    tokio::pin!(reloaded);
+    let mut reloaded = std::pin::pin!(reloaded);
     reloaded.as_mut().enable();
     let loads_after_reconcile = reload_count.load(Ordering::Relaxed);
     assert!(
@@ -293,7 +293,7 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
         "runtime-view telemetry was captured"
     );
     assert!(
-        tokio::time::timeout(TEST_CONTROL_WATCHER_TIMING.settle_retry * 5, reloaded)
+        nuclei::time::timeout(TEST_CONTROL_WATCHER_TIMING.settle_retry * 5, reloaded)
             .await
             .is_err(),
         "a visible reconcile must quiesce instead of polling the full runtime view"
@@ -329,7 +329,7 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
         .write("test.context.metadata", &mutation)
         .await
         .unwrap();
-    let repeated = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let repeated = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("metadata write must reach reconcile owner")
         .expect("proposal channel");
@@ -346,10 +346,10 @@ async fn control_watcher_publishes_reconciled_snapshot_after_relevant_update() {
     );
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_reconciles_a_local_write_without_the_replication_debounce() {
     let fixture = held_runtime_fixture(
         "control-watcher-local",
@@ -384,7 +384,7 @@ async fn control_watcher_reconciles_a_local_write_without_the_replication_deboun
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
     let subscription = subscribe_control_changes(&node).unwrap();
-    let watcher_task = tokio::spawn(run_control_watcher_with_timing(
+    let watcher_task = nuclei::spawn(run_control_watcher_with_timing(
         ControlWatcherInputs {
             node: node.clone(),
             backend_admission: agent.backend_admission.clone(),
@@ -395,8 +395,8 @@ async fn control_watcher_reconciles_a_local_write_without_the_replication_deboun
             resolve_context,
             proposals_tx: proposal_tx,
             runtime_status,
-            health_events_rx: mpsc::channel::<()>(1).1,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         },
         ControlWatcherTiming {
@@ -420,7 +420,7 @@ async fn control_watcher_reconciles_a_local_write_without_the_replication_deboun
     )
     .await;
 
-    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("a local write must reconcile after the local debounce")
         .expect("reconciled snapshot");
@@ -434,12 +434,12 @@ async fn control_watcher_reconciles_a_local_write_without_the_replication_deboun
     );
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }
 
 #[test]
 fn the_reconcile_deadline_matches_the_lean_model() {
-    let base = tokio::time::Instant::now();
+    let base = nuclei::time::Instant::now();
     let at = |millis: u64| base + Duration::from_millis(millis);
     gents_lean_vocab::families::control_debounce_due::replay(|input| {
         let due = super::super::control_watcher::due(
@@ -454,7 +454,7 @@ fn the_reconcile_deadline_matches_the_lean_model() {
 
 /// TLA `ControlDebounce` (`MCControlDebounceGreen`; without the ceiling,
 /// `MCControlDebounceUncapped`).
-#[tokio::test]
+#[nuclei::test]
 async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
     use events::Bus as _;
     let fixture = held_runtime_fixture(
@@ -499,7 +499,7 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
         local_debounce: Duration::from_millis(200),
         ..TEST_CONTROL_WATCHER_TIMING
     };
-    let watcher_task = tokio::spawn(run_control_watcher_with_timing(
+    let watcher_task = nuclei::spawn(run_control_watcher_with_timing(
         ControlWatcherInputs {
             node: node.clone(),
             backend_admission: agent.backend_admission.clone(),
@@ -510,8 +510,8 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
             resolve_context,
             proposals_tx: proposal_tx,
             runtime_status,
-            health_events_rx: mpsc::channel::<()>(1).1,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         },
         timing,
@@ -531,11 +531,11 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
         )],
     )
     .await;
-    let busy = tokio::spawn({
+    let busy = nuclei::spawn({
         let bus = bus.clone();
         async move {
-            let mut interval = tokio::time::interval(timing.debounce / 4);
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut interval = nuclei::time::interval(timing.debounce / 4);
+            interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
             loop {
                 interval.tick().await;
                 bus.publish(events::Message::acp_cache_invalidated(
@@ -550,7 +550,7 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
         }
     });
 
-    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("a pending control change is reconciled while access changes keep arriving")
         .expect("reconciled snapshot");
@@ -565,10 +565,10 @@ async fn sustained_access_changes_do_not_starve_a_pending_control_change() {
     );
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
     crate::test_support::root::enable_scoped_event_capture();
     let fixture = held_runtime_fixture(
@@ -604,12 +604,12 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
         .unwrap();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
-    let (health_tx, health_rx) = mpsc::channel::<()>(1);
+    let (health_tx, health_rx) = nuclei::sync::mpsc::channel::<()>(1);
     let phases = ReconcilePhaseCapture::default();
     let announced_phases = phases.clone();
     let subscriber = Registry::default().with(phases);
 
-    let watcher_task = tokio::spawn(
+    let watcher_task = nuclei::spawn(
         run_test_control_watcher(ControlWatcherInputs {
             node: node.clone(),
             backend_admission: agent.backend_admission.clone(),
@@ -621,13 +621,13 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
             proposals_tx: proposal_tx,
             runtime_status: runtime_status.clone(),
             health_events_rx: health_rx,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         })
         .with_subscriber(subscriber),
     );
 
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
 
     backend_health
         .set_for_test(
@@ -638,7 +638,7 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
         .await;
     health_tx.send(()).await.unwrap();
 
-    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("a measured-unhealthy transition must reach the reconcile owner")
         .expect("demotion snapshot");
@@ -674,7 +674,7 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
         .await;
     health_tx.send(()).await.unwrap();
 
-    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("a measured-healthy transition must reach the reconcile owner")
         .expect("recovery snapshot");
@@ -696,10 +696,10 @@ async fn control_watcher_demotes_and_recovers_agent_on_measured_health_flip() {
     );
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_recovers_after_resolve_error() {
     crate::test_support::root::enable_scoped_event_capture();
     let fixture = held_runtime_fixture(
@@ -738,7 +738,7 @@ async fn control_watcher_recovers_after_resolve_error() {
     let reload_count = Arc::clone(&reloads.count);
     let subscriber = Registry::default().with(reloads);
 
-    let watcher_task = tokio::spawn(
+    let watcher_task = nuclei::spawn(
         run_test_control_watcher(ControlWatcherInputs {
             node: node.clone(),
             backend_admission: agent.backend_admission.clone(),
@@ -749,14 +749,14 @@ async fn control_watcher_recovers_after_resolve_error() {
             resolve_context,
             proposals_tx: proposal_tx,
             runtime_status: runtime_status.clone(),
-            health_events_rx: mpsc::channel::<()>(1).1,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         })
         .with_subscriber(subscriber),
     );
 
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
     update_node_enabled(&user_access, agent.node_did(), false).await;
 
     let failed_status =
@@ -772,17 +772,17 @@ async fn control_watcher_recovers_after_resolve_error() {
 
     update_node_enabled(&user_access, agent.node_did(), true).await;
 
-    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("a re-enabled Node must reach the reconcile owner")
         .expect("recovered snapshot");
     assert_eq!(snapshot.default_agent_did, agent.default_agent_did());
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
     let fixture = held_runtime_fixture(
         "control-watcher-tools",
@@ -817,7 +817,7 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
 
-    let watcher_task = tokio::spawn(run_test_control_watcher(ControlWatcherInputs {
+    let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
         node: node.clone(),
         backend_admission: agent.backend_admission.clone(),
         subscription: subscribe_control_changes(&node).unwrap(),
@@ -827,12 +827,12 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
         resolve_context,
         proposals_tx: proposal_tx,
         runtime_status: runtime_status.clone(),
-        health_events_rx: mpsc::channel::<()>(1).1,
-        placement_resolves: tokio::sync::watch::channel(0).1,
+        health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+        placement_resolves: nuclei::sync::watch::channel(0).1,
         shutdown: shutdown_rx,
     }));
 
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
 
     // Under document ACP the WorkspaceRoot policy is always explicit, so host
     // tools need a User-published root the Agent is granted to read.
@@ -867,7 +867,7 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
     // The WorkspaceRoot and Tools writes are separate control changes; under
     // load the debounce can propose the root alone first. Take the first
     // proposal that reflects the published Tools document.
-    let tool_names = tokio::time::timeout(PROPOSAL_TIMEOUT, async {
+    let tool_names = nuclei::time::timeout(PROPOSAL_TIMEOUT, async {
         loop {
             let snapshot = proposal_rx.recv().await.expect("reconciled snapshot");
             let tool_names = snapshot
@@ -886,10 +886,10 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
     assert!(!tool_names.contains(&"discover_tools".to_string()));
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid() {
     let fixture = held_runtime_fixture(
         "control-watcher-settle",
@@ -1020,7 +1020,7 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         .await
         .unwrap();
 
-    let watcher_task = tokio::spawn(run_test_control_watcher(ControlWatcherInputs {
+    let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
         node: node.clone(),
         backend_admission: agent.backend_admission.clone(),
         subscription,
@@ -1030,12 +1030,12 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
         resolve_context,
         proposals_tx: proposal_tx,
         runtime_status: runtime_status.clone(),
-        health_events_rx: mpsc::channel::<()>(1).1,
-        placement_resolves: tokio::sync::watch::channel(0).1,
+        health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+        placement_resolves: nuclei::sync::watch::channel(0).1,
         shutdown: shutdown_rx,
     }));
 
-    let snapshot = tokio::time::timeout(Duration::from_secs(5), proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(Duration::from_secs(5), proposal_rx.recv())
         .await
         .expect("a permanently invalid unselected agent must not hold reconciliation")
         .expect("reconciled snapshot");
@@ -1051,7 +1051,7 @@ async fn control_watcher_settles_when_an_unselected_agent_is_permanently_invalid
     );
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 
     let view = crate::runtime::agent::document_view::load_document_runtime_view(&node, &node_did)
         .await
@@ -1141,7 +1141,7 @@ fn installed_record() -> gents_pack::plugin::store::InstalledPlugin {
     .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_installs() {
     let fixture = plugin_runtime_fixture(
         "control-watcher-plugin-install",
@@ -1175,7 +1175,7 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
     runtime_status.initialize_startup(&agent_did).await.unwrap();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (proposal_tx, mut proposal_rx) = mpsc::channel(8);
-    let watcher_task = tokio::spawn(run_test_control_watcher(ControlWatcherInputs {
+    let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
         node: node.clone(),
         backend_admission: agent.backend_admission.clone(),
         subscription: subscribe_control_changes(&node).unwrap(),
@@ -1185,11 +1185,11 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
         resolve_context,
         proposals_tx: proposal_tx,
         runtime_status,
-        health_events_rx: mpsc::channel::<()>(1).1,
-        placement_resolves: tokio::sync::watch::channel(0).1,
+        health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+        placement_resolves: nuclei::sync::watch::channel(0).1,
         shutdown: shutdown_rx,
     }));
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
 
     write_tools_naming_plugin(
         &fixture.user_access,
@@ -1197,7 +1197,7 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
         &format!("{agent_did}:tools"),
     )
     .await;
-    let absent = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let absent = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("the Tools write naming a missing plugin must reach the reconcile owner")
         .expect("proposal channel");
@@ -1215,7 +1215,7 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
         plugin_home.path(),
     )
     .await;
-    let installed = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let installed = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("a pack install must wake the reconcile owner")
         .expect("proposal channel");
@@ -1232,7 +1232,7 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
         plugin_home.path(),
     )
     .await;
-    let reinstalled = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let reinstalled = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("the reinstall observation must reach the reconcile owner")
         .expect("proposal channel");
@@ -1242,7 +1242,7 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
         "a same-digest reinstall must not produce a new fingerprint"
     );
     assert!(
-        tokio::time::timeout(
+        nuclei::time::timeout(
             TEST_CONTROL_WATCHER_TIMING.settle_window,
             proposal_rx.recv()
         )
@@ -1252,10 +1252,10 @@ async fn control_watcher_proposes_a_new_fingerprint_when_the_named_plugin_instal
     );
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
     use gents_lean_vocab::families::tool_admission_watcher_wake;
     for case in gents_lean_vocab::families::tool_admission_watcher_wake::cases::<
@@ -1319,8 +1319,8 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
         runtime_status.initialize_startup(&agent_did).await.unwrap();
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (proposal_tx, mut proposal_rx) = mpsc::channel(8);
-        let (health_tx, health_rx) = mpsc::channel::<()>(1);
-        let watcher_task = tokio::spawn(run_test_control_watcher(ControlWatcherInputs {
+        let (health_tx, health_rx) = nuclei::sync::mpsc::channel::<()>(1);
+        let watcher_task = nuclei::spawn(run_test_control_watcher(ControlWatcherInputs {
             node: node.clone(),
             backend_admission: agent.backend_admission.clone(),
             subscription: subscribe_control_changes(&node).unwrap(),
@@ -1331,12 +1331,12 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
             proposals_tx: proposal_tx,
             runtime_status,
             health_events_rx: health_rx,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         }));
 
         health_tx.send(()).await.unwrap();
-        let proposal = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+        let proposal = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
             .await
             .expect("the health event must reach the reconcile owner")
             .expect("proposal channel");
@@ -1349,11 +1349,11 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
         });
 
         let _ = shutdown_tx.send(true);
-        watcher_task.await.unwrap().unwrap();
+        watcher_task.await.unwrap();
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
     crate::test_support::root::enable_scoped_event_capture();
     let fixture = held_runtime_fixture(
@@ -1393,7 +1393,7 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
     let subscriber = Registry::default().with(reloads);
 
     let subscription = subscribe_control_changes(&node).unwrap();
-    let watcher_task = tokio::spawn(
+    let watcher_task = nuclei::spawn(
         run_test_control_watcher(ControlWatcherInputs {
             node: node.clone(),
             backend_admission: agent.backend_admission.clone(),
@@ -1404,15 +1404,15 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
             resolve_context,
             proposals_tx: proposal_tx,
             runtime_status,
-            health_events_rx: mpsc::channel::<()>(1).1,
-            placement_resolves: tokio::sync::watch::channel(0).1,
+            health_events_rx: nuclei::sync::mpsc::channel::<()>(1).1,
+            placement_resolves: nuclei::sync::watch::channel(0).1,
             shutdown: shutdown_rx,
         })
         .with_subscriber(subscriber),
     );
 
     if reload_count.load(Ordering::Relaxed) == 0 {
-        tokio::time::timeout(PROPOSAL_TIMEOUT, reload_notify.notified())
+        nuclei::time::timeout(PROPOSAL_TIMEOUT, reload_notify.notified())
             .await
             .expect("initial startup view load");
     }
@@ -1452,7 +1452,7 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
     )
     .await;
 
-    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+    let snapshot = nuclei::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
         .await
         .expect("coalesced batch must propose once")
         .expect("reconciled snapshot");
@@ -1471,5 +1471,5 @@ async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
     );
 
     let _ = shutdown_tx.send(true);
-    watcher_task.await.unwrap().unwrap();
+    watcher_task.await.unwrap();
 }

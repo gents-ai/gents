@@ -12,6 +12,7 @@ use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripte
 use gents_store::test_support::snapshot_reader::SnapshotReader as _;
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
 use rapidhash::{HashMapExt, RapidHashMap};
+use tracing::instrument::WithSubscriber as _;
 
 fn routed_snapshot(
     generation: u64,
@@ -45,7 +46,7 @@ fn routed_snapshot(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn invalid_execution_origin_route_rejection_terminalizes_without_stopping_router() {
     let db = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("invalid-origin-route").await,
@@ -132,7 +133,7 @@ pub(super) fn routed_snapshot_with_agent(
     Arc::new(snapshot)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("unresolved-session").await,
@@ -198,7 +199,7 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
 
     let router_node = node.clone();
     let router_node_did = node_did.clone();
-    let router = tokio::spawn(async move {
+    let router = nuclei::spawn(async move {
         super::super::router::run_router_with_watcher(RouterInputs {
             node: router_node,
             node_did: router_node_did,
@@ -219,7 +220,7 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         agent.as_ref(),
     )
     .unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let reason = loop {
         let response = access
             .execute(
@@ -244,7 +245,7 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
                 .unwrap_or_default()
                 .to_owned();
         }
-        tokio::time::timeout_at(deadline, updates.recv())
+        nuclei::time::timeout_at(deadline, updates.recv())
             .await
             .expect("router left an unresolvable request pending")
             .expect("request update subscription closed");
@@ -259,10 +260,9 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
     );
 
     shutdown_tx.send(true).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), router)
+    nuclei::time::timeout(Duration::from_secs(5), router)
         .await
         .expect("router must stop")
-        .unwrap()
         .unwrap();
     status_owner.close().await.unwrap();
     node.shutdown().await.expect("node shutdown");
@@ -287,7 +287,7 @@ async fn read_request_state_and_generation(
 
 const FILLED_AGENT_REQUESTS: usize = 45;
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("runtime-router-backlog").await,
@@ -389,7 +389,7 @@ async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
 
     let router_node = node.clone();
     let router_node_did = node_did.clone();
-    let router = tokio::spawn(async move {
+    let router = nuclei::spawn(async move {
         super::super::router::run_router_with_watcher(RouterInputs {
             node: router_node,
             node_did: router_node_did,
@@ -404,7 +404,7 @@ async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
         .await
     });
 
-    let dispatched = tokio::time::timeout(STALL_CEILING, idle_rx.recv())
+    let dispatched = nuclei::time::timeout(STALL_CEILING, idle_rx.recv())
         .await
         .expect("the router stopped behind the busy agent's backlog")
         .expect("the idle agent's queue closed");
@@ -416,16 +416,15 @@ async fn a_backlog_for_one_agent_never_stops_dispatch_to_another() {
     assert_eq!(backlog, FILLED_AGENT_REQUESTS);
 
     shutdown_tx.send(true).unwrap();
-    tokio::time::timeout(STALL_CEILING, router)
+    nuclei::time::timeout(STALL_CEILING, router)
         .await
         .expect("router stops on shutdown")
-        .unwrap()
         .unwrap();
     status_owner.close().await.unwrap();
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_closed_executor_queue_reroutes_on_the_next_snapshot() {
     let signed_home = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("runtime-router-closed-queue").await,
@@ -494,7 +493,7 @@ async fn a_closed_executor_queue_reroutes_on_the_next_snapshot() {
     let router_status = status.clone();
     let router_node = node.clone();
     let router_node_did = node_did.clone();
-    let router = tokio::spawn(async move {
+    let router = nuclei::spawn(async move {
         super::super::router::run_router_with_watcher(RouterInputs {
             node: router_node,
             node_did: router_node_did,
@@ -509,7 +508,7 @@ async fn a_closed_executor_queue_reroutes_on_the_next_snapshot() {
         .await
     });
 
-    tokio::time::timeout(STALL_CEILING, attempted_rx.recv())
+    nuclei::time::timeout(STALL_CEILING, attempted_rx.recv())
         .await
         .expect("the router never tried the closed queue")
         .expect("dispatch probe closed");
@@ -529,23 +528,22 @@ async fn a_closed_executor_queue_reroutes_on_the_next_snapshot() {
         .unwrap();
     active_tx.send(second).unwrap();
 
-    let dispatched = tokio::time::timeout(STALL_CEILING, live_rx.recv())
+    let dispatched = nuclei::time::timeout(STALL_CEILING, live_rx.recv())
         .await
         .expect("the request was not re-routed to the new queue")
         .expect("the new queue closed");
     assert_eq!(dispatched.request_id, "closed-queue-request");
 
     shutdown_tx.send(true).unwrap();
-    tokio::time::timeout(STALL_CEILING, router)
+    nuclei::time::timeout(STALL_CEILING, router)
         .await
         .expect("router stops on shutdown")
-        .unwrap()
         .unwrap();
     status_owner.close().await.unwrap();
     node.shutdown().await.expect("node shutdown");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn router_generation_write_failure_closes_admission_before_dequeue_or_dispatch() {
     let db = gents_documents::test_support::SignedHome::enroll(
         crate::support::trial_store("runtime-router").await,
@@ -646,8 +644,8 @@ async fn replay_router_reconcile_case(
     let identity = home.home.store.node_identity.clone();
     let node_did = identity.did().to_owned();
     let agent_did = home.agent.did().to_owned();
-    let entered = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Semaphore::new(0));
+    let entered = Arc::new(nuclei::sync::Notify::new());
+    let release = Arc::new(nuclei::sync::Semaphore::new(0));
     let writer = Arc::new(GatedRouterGenerationDefraWriter {
         node: node.clone(),
         router_generation: pre_active_generation,
@@ -667,7 +665,7 @@ async fn replay_router_reconcile_case(
     .await
     .unwrap();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let run = tokio::spawn(super::startup::run_agent_with_readiness_writer(
+    let run = nuclei::spawn(super::startup::run_agent_with_readiness_writer(
         agent,
         shutdown_rx,
         writer,
@@ -694,7 +692,7 @@ async fn replay_router_reconcile_case(
     .await;
 
     home.bind_backend(backend.endpoint(), 2).await;
-    tokio::time::timeout(STALL_CEILING, entered.notified())
+    nuclei::time::timeout(STALL_CEILING, entered.notified())
         .await
         .expect("router must attempt to acknowledge generation 2");
 
@@ -797,15 +795,14 @@ async fn replay_router_reconcile_case(
     };
 
     let _ = shutdown_tx.send(true);
-    tokio::time::timeout(STALL_CEILING, run)
+    nuclei::time::timeout(STALL_CEILING, run)
         .await
         .expect("runtime stops within ceiling")
-        .expect("runtime task joins")
         .expect("runtime stops cleanly");
     (legal, post_router_generation)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn router_generation_steps_match_lean_runtime_reconcile_cases() {
     for case in gents_lean_vocab::families::contracts_runtime_reconcile_router::cases() {
         let (legal, post_router_generation) = replay_router_reconcile_case(
@@ -835,7 +832,7 @@ struct UnhealthyRouting {
     session: String,
     request_tx: mpsc::Sender<anyhow::Result<AgentRequest>>,
     shutdown_tx: watch::Sender<bool>,
-    router: tokio::task::JoinHandle<anyhow::Result<()>>,
+    router: nuclei::Task<anyhow::Result<()>>,
     status_owner: crate::runtime::status::RuntimeStatusOwner,
     _active_tx:
         watch::Sender<Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>>,
@@ -967,7 +964,7 @@ async fn start_routing_mode(tag: &str, mode: RoutingMode, supervised: bool) -> U
         let report_status = status.clone();
         let pending_requests = Arc::new(std::sync::Mutex::new(Some(request_rx)));
         let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        tokio::spawn(super::super::router::supervision::supervise_router(
+        nuclei::spawn(super::super::router::supervision::supervise_router(
             move |_serving| {
                 let run = runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let node = router_node.clone();
@@ -1017,8 +1014,8 @@ async fn start_routing_mode(tag: &str, mode: RoutingMode, supervised: bool) -> U
             },
         ))
     } else {
-        tokio::spawn(super::super::router::run_router_with_watcher(
-            RouterInputs {
+        nuclei::spawn(
+            super::super::router::run_router_with_watcher(RouterInputs {
                 node: node.clone(),
                 node_did: node_did.clone(),
                 watcher: ScriptedWatcher::new(request_rx),
@@ -1028,8 +1025,9 @@ async fn start_routing_mode(tag: &str, mode: RoutingMode, supervised: bool) -> U
                 runtime_status: status,
                 runtime_snapshot_observer: None,
                 unresolved_session_bound: 1,
-            },
-        ))
+            })
+            .with_current_subscriber(),
+        )
     };
     UnhealthyRouting {
         node,
@@ -1146,9 +1144,9 @@ impl UnhealthyRouting {
     /// Subscribing before the first read means no update can be missed.
     async fn wait_for_state(&self, request_id: &str, state: &str) {
         let mut updates = self.node.subscribe(&[defra_node::EventName::Update]);
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
         while self.lifecycle_state(request_id).await != state {
-            tokio::time::timeout_at(deadline, updates.recv())
+            nuclei::time::timeout_at(deadline, updates.recv())
                 .await
                 .unwrap_or_else(|_| {
                     panic!("router left {request_id} short of {state} (router stopped or stalled)")
@@ -1159,10 +1157,9 @@ impl UnhealthyRouting {
 
     async fn stop(self) {
         self.shutdown_tx.send(true).unwrap();
-        tokio::time::timeout(Duration::from_secs(5), self.router)
+        nuclei::time::timeout(Duration::from_secs(5), self.router)
             .await
             .expect("router must stop")
-            .unwrap()
             .unwrap();
         self.status_owner.close().await.unwrap();
         self.node.shutdown().await.expect("node shutdown");
@@ -1173,7 +1170,7 @@ impl UnhealthyRouting {
 /// `waitingForBackend` whose retry comes due while its backend is still
 /// unhealthy is re-offered to the router; the router must leave it parked (its
 /// backend wait and deadline own it) and keep routing the requests behind it.
-#[tokio::test]
+#[nuclei::test]
 async fn parked_request_refused_while_backend_unhealthy_stays_parked_and_router_keeps_running() {
     let events = RouterEvents::default();
     let _subscriber =
@@ -1260,7 +1257,7 @@ where
 
 /// A refusal that fails for one request is logged and the router moves on:
 /// only infrastructure failures end the router task.
-#[tokio::test]
+#[nuclei::test]
 async fn refusal_failure_for_one_request_does_not_stop_routing_the_next() {
     let routing = start_unhealthy_routing("refusal-containment").await;
     let failing = routing.create_request("refusal-containment-failing").await;
@@ -1286,7 +1283,7 @@ async fn refusal_failure_for_one_request_does_not_stop_routing_the_next() {
 
 /// Refusing a parked request is not an error: the owner leaves it parked, so
 /// its backend wait keeps its wake and deadline.
-#[tokio::test]
+#[nuclei::test]
 async fn refusing_a_parked_request_leaves_it_parked_without_error() {
     let routing = start_unhealthy_routing("parked-refusal-owner").await;
     let parked = routing.create_request("parked-refusal-owner-parked").await;
@@ -1311,7 +1308,7 @@ async fn refusing_a_parked_request_leaves_it_parked_without_error() {
 
 /// A parked request whose Agent is no longer assigned fails at once with a
 /// readable reason. It does not wait out its deadline.
-#[tokio::test]
+#[nuclei::test]
 async fn parked_request_on_an_unassigned_agent_fails_at_once() {
     let routing = start_routing("parked-unassigned", true).await;
     let parked = routing.create_request("parked-unassigned-parked").await;
@@ -1330,7 +1327,7 @@ async fn parked_request_on_an_unassigned_agent_fails_at_once() {
 
 /// Containment at the Unassigned refusal site: a refusal whose request moved
 /// underneath it is logged and skipped, and the next request still routes.
-#[tokio::test]
+#[nuclei::test]
 async fn refusal_on_the_unassigned_path_does_not_stop_routing_the_next() {
     let routing = start_routing("refusal-unassigned", true).await;
     let failing = routing.create_request("refusal-unassigned-failing").await;
@@ -1351,7 +1348,7 @@ async fn refusal_on_the_unassigned_path_does_not_stop_routing_the_next() {
 
 /// A store that cannot be read during a refusal is an infrastructure failure:
 /// it is returned to the supervisor, not logged and skipped.
-#[tokio::test]
+#[nuclei::test]
 async fn a_store_failure_during_refusal_is_an_infrastructure_failure() {
     let routing = start_unhealthy_routing("refusal-store-failure").await;
     let request = routing
@@ -1404,7 +1401,7 @@ fn only_infrastructure_refusals_end_the_router() {
 /// `run_router` marks its run as serving once its gate opens. The supervisor
 /// starts the stable-run clock at that mark, so time spent waiting for admission
 /// does not count toward a stable run.
-#[tokio::test]
+#[nuclei::test]
 async fn run_router_marks_serving_only_once_the_gate_is_open() {
     let db = gents_store::test_support::TestStore::start(
         "router-serving-mark",
@@ -1420,7 +1417,7 @@ async fn run_router_marks_serving_only_once_the_gate_is_open() {
     let gate = RuntimeAdmissionGate::closed();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let serving = super::super::router::supervision::ServingMark::default();
-    let router = tokio::spawn(super::super::router::run_router(
+    let router = nuclei::spawn(super::super::router::run_router(
         super::super::router::RouterConfig {
             node: db.node.clone(),
             node_did,
@@ -1436,7 +1433,7 @@ async fn run_router_marks_serving_only_once_the_gate_is_open() {
     ));
 
     for _ in 0..50 {
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
     }
     assert!(
         !serving.is_serving(),
@@ -1450,14 +1447,13 @@ async fn run_router_marks_serving_only_once_the_gate_is_open() {
             std::time::Instant::now() < deadline,
             "the router never marked itself serving once its gate opened"
         );
-        tokio::task::yield_now().await;
+        nuclei::task::yield_now().await;
     }
 
     shutdown_tx.send(true).unwrap();
-    tokio::time::timeout(Duration::from_secs(10), router)
+    nuclei::time::timeout(Duration::from_secs(10), router)
         .await
         .expect("the router stops on shutdown")
-        .expect("router task joins")
         .expect("a router stopped by shutdown returns Ok");
     status_owner.close().await.unwrap();
     db.node.shutdown().await.unwrap();
@@ -1466,7 +1462,7 @@ async fn run_router_marks_serving_only_once_the_gate_is_open() {
 /// Containment at the session-reject site. A request whose session cannot be
 /// resolved is refused at once (attempt bound 1). It has moved to processing, so
 /// its refusal conflicts; the router logs that and dispatches the next request.
-#[tokio::test]
+#[nuclei::test]
 async fn session_reject_refusal_failure_does_not_stop_routing_the_next() {
     let mut routing =
         start_routing_mode("session-reject-containment", RoutingMode::Healthy, false).await;
@@ -1479,7 +1475,7 @@ async fn session_reject_refusal_failure_does_not_stop_routing_the_next() {
     routing.request_tx.send(Ok(unresolvable)).await.unwrap();
     routing.request_tx.send(Ok(next)).await.unwrap();
 
-    let dispatched = tokio::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
+    let dispatched = nuclei::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
         .await
         .expect("the request after a refused one is dispatched, not stranded")
         .expect("the executor channel stays open");
@@ -1498,13 +1494,13 @@ async fn session_reject_refusal_failure_does_not_stop_routing_the_next() {
 
 /// The first run of the supervised router fails. The supervisor restarts the real
 /// router, and the restarted router claims and dispatches a new Pending request.
-#[tokio::test]
+#[nuclei::test]
 async fn a_restarted_router_routes_a_new_request_end_to_end() {
     let mut routing = start_routing_mode("restart-end-to-end", RoutingMode::Healthy, true).await;
     let request = routing.create_request("restart-end-to-end-request").await;
     routing.request_tx.send(Ok(request)).await.unwrap();
 
-    let dispatched = tokio::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
+    let dispatched = nuclei::time::timeout(Duration::from_secs(10), routing.executor_rx.recv())
         .await
         .expect("the restarted router dispatches the new request")
         .expect("the executor channel stays open");

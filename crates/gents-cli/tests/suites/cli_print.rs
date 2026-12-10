@@ -38,13 +38,13 @@ async fn assert_file_read(live: &LiveCli, id: &str, token: &str) -> Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn print_writes_only_the_reply_to_stdout() -> Result<()> {
     let live = LiveCli::start("live-cli-print", false).await?;
     let result = async {
         let token = format!("file-token-{}", uuid::Uuid::new_v4());
-        tokio::fs::write(live.home.join("notes.txt"), format!("{token}\n")).await?;
+        nuclei::fs::write(live.home.join("notes.txt"), format!("{token}\n")).await?;
         let prompt = "Call read for notes.txt, then acknowledge briefly.";
         let stdout = live.text(&["-p", prompt]).await?;
         let request = request_for(&live, prompt).await?;
@@ -61,7 +61,7 @@ async fn print_writes_only_the_reply_to_stdout() -> Result<()> {
     live.finish(result).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn yolo_reuses_the_default_agent_without_creating_another_or_mutating_tools() -> Result<()> {
     let live = LiveCli::start("live-cli-yolo", false).await?;
@@ -102,7 +102,7 @@ async fn yolo_reuses_the_default_agent_without_creating_another_or_mutating_tool
         );
 
         let token = format!("reader-token-{}", uuid::Uuid::new_v4());
-        tokio::fs::write(live.home.join("reader.txt"), &token).await?;
+        nuclei::fs::write(live.home.join("reader.txt"), &token).await?;
         let second_prompt = "Call read for reader.txt, then acknowledge briefly.";
         ensure!(
             !live.text(&["--yolo", "-p", second_prompt]).await?.trim().is_empty(),
@@ -139,7 +139,7 @@ async fn yolo_reuses_the_default_agent_without_creating_another_or_mutating_tool
     live.finish(result).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
 async fn continue_adds_a_turn_to_the_session_with_the_agent_it_had() -> Result<()> {
     let live = LiveCli::start("live-cli-continue", false).await?;

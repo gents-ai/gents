@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gents_inference::auth::credential::{OAuthCredential, SignIn};
 use gents_inference::backends::setup::InferenceAuthMethod;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use super::{
     provider_label, require_reachable_configuration, save_issued_credential, sign_in_label,
@@ -61,13 +61,13 @@ where
     S: Fn(),
 {
     let shutdown = Shutdown(stop);
-    tokio::pin!(login);
+    let mut login = std::pin::pin!(login);
     let failure = match opened {
         Err(error) => error,
-        Ok(()) => tokio::select! {
+        Ok(()) => nuclei::select! {
             result = &mut login => return result.map_err(|_| BridgeError::untyped(format!("{label} sign-in failed. Start sign-in again."))),
             _ = cancel.cancelled() => BridgeError::untyped("Sign-in cancelled."),
-            _ = tokio::time::sleep(Duration::from_secs(300)) => BridgeError::untyped(format!("{label} sign-in timed out waiting for the browser.")),
+            _ = nuclei::time::sleep(Duration::from_secs(300)) => BridgeError::untyped(format!("{label} sign-in timed out waiting for the browser.")),
         },
     };
     (shutdown.0)();
@@ -179,9 +179,8 @@ where
             let failed = Arc::new(Mutex::new(None));
             let callback_stop = stop.clone();
             let callback_failed = failed.clone();
-            let http = reqwest::Client::builder()
-                .timeout(Duration::from_secs(30))
-                .build()
+            let http = gents_protocol::graphql::http_client_builder()
+                .and_then(|builder| builder.timeout(Duration::from_secs(30)).build())
                 .map_err(|_| BridgeError::untyped("Could not prepare the sign-in connection."))?;
             let login = gents_inference::auth::xai_login::run_device_code_login_with_url_callback(
                 &http,
@@ -232,7 +231,7 @@ where
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn already_cancelled_sign_in_does_not_probe_or_open_the_browser() {
         let cancel = CancellationToken::new();
         cancel.cancel();
@@ -252,10 +251,10 @@ mod tests {
         assert!(result.unwrap_err().message.contains("cancelled"));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn cancellation_drains_and_retains_an_exchange_that_issued_tokens() {
         let cancel = CancellationToken::new();
-        let released = Arc::new(tokio::sync::Notify::new());
+        let released = Arc::new(nuclei::sync::Notify::new());
         let work = released.clone();
         let finish = finish(
             async move {
@@ -267,13 +266,13 @@ mod tests {
             Ok(()),
             "Provider",
         );
-        tokio::pin!(finish);
+        let mut finish = std::pin::pin!(finish);
         assert!(futures::poll!(&mut finish).is_pending());
         cancel.cancel();
         assert_eq!(finish.await.unwrap(), "issued");
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn callback_failure_is_redacted_when_no_tokens_were_issued() {
         let result = finish(
             async { Err::<(), _>("private callback data") },

@@ -29,7 +29,7 @@ mod no_model {
             .start()
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn the_first_open_after_a_start_finds_the_default_agent() -> Result<()> {
         let backend = answering_backend()?;
@@ -57,7 +57,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_stopped_home_starts_its_service_and_opens_the_shell() -> Result<()> {
         let backend = answering_backend()?;
@@ -75,7 +75,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_home_with_no_runnable_agent_opens_the_shell_to_connect_a_model() -> Result<()> {
         let live = LiveBox::new()?;
@@ -92,7 +92,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_running_runtime_is_left_alone() -> Result<()> {
         let backend = answering_backend()?;
@@ -110,7 +110,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_stopped_service_is_started_without_reinstalling() -> Result<()> {
         let backend = answering_backend()?;
@@ -135,7 +135,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn first_run_sets_up_and_leaves_the_runtime_up() -> Result<()> {
         let backend = answering_backend()?;
@@ -253,7 +253,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_failed_setup_remembers_nothing() -> Result<()> {
         let live = LiveBox::new()?;
@@ -404,7 +404,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_setup_that_stopped_midway_is_set_aside_and_set_up_again() -> Result<()> {
         let backend = answering_backend()?;
@@ -420,7 +420,7 @@ mod no_model {
         is_set_aside_and_set_up_again(&live, &backend, &home.home, "its setup stopped midway").await
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_deleted_home_with_its_node_running_is_set_up_again() -> Result<()> {
         let backend = answering_backend()?;
@@ -450,7 +450,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_missing_store_key_sets_the_home_aside() -> Result<()> {
         let backend = answering_backend()?;
@@ -467,7 +467,7 @@ mod no_model {
         .await
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn unreadable_settings_are_set_aside() -> Result<()> {
         let backend = answering_backend()?;
@@ -484,7 +484,7 @@ mod no_model {
         .await
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn missing_settings_with_data_are_set_aside() -> Result<()> {
         let backend = answering_backend()?;
@@ -568,7 +568,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn choosing_another_folder_leaves_the_running_node_until_repoint() -> Result<()> {
         let backend = answering_backend()?;
@@ -601,7 +601,7 @@ mod no_model {
         repoint_moves_the_node(&live, &second, &first.home).await
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_program_on_the_port_is_named() -> Result<()> {
         let live = LiveBox::new()?;
@@ -622,7 +622,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_moved_binary_is_reinstalled() -> Result<()> {
         let backend = answering_backend()?;
@@ -679,7 +679,7 @@ mod no_model {
         picker_is_up(terminal).await
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_broken_explicit_folder_asks_and_2_opens_the_default() -> Result<()> {
         let backend = answering_backend()?;
@@ -709,7 +709,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_broken_explicit_folder_asks_and_1_starts_it_over() -> Result<()> {
         let backend = answering_backend()?;
@@ -747,7 +747,7 @@ mod no_model {
         repoint_moves_the_node(&live, &broken, &default.home).await
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn setup_asks_again_until_the_work_folder_is_usable() -> Result<()> {
         let live = LiveBox::new()?;
@@ -825,7 +825,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_paste_at_the_provider_list_picks_nothing_and_is_not_shown() -> Result<()> {
         const PASTED: &str = "sk-ant-api03-pasted-at-the-wrong-prompt";
@@ -858,7 +858,7 @@ mod no_model {
 
     /// The picker's inline area needs the terminal's cursor report; without one, setup asks
     /// with the numbered prompts instead of stopping.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_terminal_that_never_reports_its_cursor_gets_numbered_choices() -> Result<()> {
         let live = LiveBox::new()?;
@@ -926,7 +926,7 @@ mod no_model {
         Ok(shell)
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn ctrl_c_at_the_hidden_key_prompt_restores_the_terminal() -> Result<()> {
         let live = LiveBox::new()?;
@@ -954,7 +954,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn ctrl_c_still_stops_setup_after_the_key_prompt() -> Result<()> {
         let live = LiveBox::new()?;
@@ -980,7 +980,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn ctrl_d_at_a_question_stops_setup_and_changes_nothing() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1008,7 +1008,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn ctrl_d_at_the_hidden_key_prompt_restores_the_terminal() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1038,7 +1038,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn ctrl_d_at_a_yes_by_default_question_declines() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1061,7 +1061,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn setup_lists_the_servers_models_and_asks_each_value_with_its_default() -> Result<()> {
         let backend = answering_backend()?;
@@ -1118,7 +1118,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn setup_warns_about_a_model_that_does_not_answer_and_keeps_going() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1152,7 +1152,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn setup_prints_the_next_step_after_a_declined_sign_in() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1175,7 +1175,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn an_initialized_folder_skips_the_remaining_questions() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1201,7 +1201,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_given_home_is_not_asked_and_not_remembered() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1226,7 +1226,7 @@ mod no_model {
         Ok(())
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "drives real launchd and a PTY; run through `make live-onboarding`"]
     async fn a_vanished_remembered_folder_is_the_suggested_answer() -> Result<()> {
         let live = LiveBox::new()?;
@@ -1263,7 +1263,7 @@ mod with_model {
         Ok(terminal)
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[nuclei::test(threads = 2)]
     #[ignore = "needs a local model and real launchd; run through `make live-onboarding`"]
     async fn first_run_then_print_completes_a_turn() -> Result<()> {
         let (endpoint, model) = live_model().await?;
@@ -1280,9 +1280,9 @@ mod with_model {
         );
         let mut print = live.gents_root();
         print.args(["-p", &prompt, "--home"]).arg(&folder);
-        let output = tokio::time::timeout(
+        let output = nuclei::time::timeout(
             TURN,
-            tokio::process::Command::from(print)
+            nuclei::process::Command::from(print)
                 .kill_on_drop(true)
                 .output(),
         )

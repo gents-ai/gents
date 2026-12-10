@@ -62,7 +62,7 @@ async fn await_expired(access: &gents_store::config_client::ConfigAccess, doc_id
     .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn execution_owner_drop_panic_and_abort_expire_for_recovery() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -82,23 +82,24 @@ async fn execution_owner_drop_panic_and_abort_expire_for_recovery() {
         match exit {
             "drop" => drop(lifecycle),
             "panic" => {
-                let joined = tokio::spawn(async move {
+                let joined = nuclei::spawn(async move {
                     let _owned_lifecycle = lifecycle;
                     panic!("simulated execution panic");
                 })
+                .join()
                 .await;
                 assert!(joined.unwrap_err().is_panic());
             }
             "abort" => {
-                let (ready, started) = tokio::sync::oneshot::channel();
-                let task = tokio::spawn(async move {
+                let (ready, started) = nuclei::sync::oneshot::channel();
+                let task = nuclei::spawn(async move {
                     let _owned_lifecycle = lifecycle;
                     ready.send(()).unwrap();
                     std::future::pending::<()>().await;
                 });
                 started.await.unwrap();
                 task.abort();
-                assert!(task.await.unwrap_err().is_cancelled());
+                assert!(task.join().await.unwrap_err().is_cancelled());
             }
             _ => unreachable!(),
         }
@@ -119,7 +120,7 @@ async fn execution_owner_drop_panic_and_abort_expire_for_recovery() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_relinquishment_follows_generated_drop_cases() {
     let (node, home, identity, agent) = test_node().await;
 
@@ -192,7 +193,7 @@ async fn native_relinquishment_follows_generated_drop_cases() {
     node.shutdown().await.expect("shut down test node");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owned_stream_appends_do_not_renew_execution_lease() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -231,9 +232,9 @@ async fn owned_stream_appends_do_not_renew_execution_lease() {
     drop(lifecycle);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn renewal_timer_advances_durable_deadline_while_provider_and_tool_reads_wait() {
-    use tokio::io::AsyncReadExt;
+    use nuclei::io::AsyncReadExt;
 
     let (node, home, identity, agent) = test_node().await;
 
@@ -255,17 +256,17 @@ async fn renewal_timer_advances_durable_deadline_while_provider_and_tool_reads_w
     lifecycle.begin_owned_execution(&writer).await.unwrap();
     let doc_id = lifecycle.request().doc_id.clone();
 
-    let (mut provider_reader, _provider_writer) = tokio::io::duplex(64);
-    let (mut tool_reader, _tool_writer) = tokio::io::duplex(64);
-    let provider_read = tokio::spawn(async move {
+    let (mut provider_reader, _provider_writer) = nuclei::io::duplex(64);
+    let (mut tool_reader, _tool_writer) = nuclei::io::duplex(64);
+    let provider_read = nuclei::spawn(async move {
         let mut byte = [0];
         provider_reader.read_exact(&mut byte).await
     });
-    let tool_read = tokio::spawn(async move {
+    let tool_read = nuclei::spawn(async move {
         let mut byte = [0];
         tool_reader.read_exact(&mut byte).await
     });
-    tokio::task::yield_now().await;
+    nuclei::task::yield_now().await;
     assert!(!provider_read.is_finished());
     assert!(!tool_read.is_finished());
     let before = request_row(&access, &doc_id).await;
@@ -304,7 +305,7 @@ async fn renewal_timer_advances_durable_deadline_while_provider_and_tool_reads_w
     drop(lifecycle);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn renewal_after_a_simulated_scheduling_gap_cannot_revive_expired_owner() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -395,7 +396,7 @@ async fn output_segment_count(
         .len()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owned_begin_rejects_expiry_without_materializing_response() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -431,7 +432,7 @@ async fn owned_begin_rejects_expiry_without_materializing_response() {
     assert_eq!(output_segment_count(&access, &doc_id).await, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn owned_begin_uses_only_its_own_claim_and_rechecks_its_generation() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -485,7 +486,7 @@ async fn owned_begin_uses_only_its_own_claim_and_rechecks_its_generation() {
     assert_eq!(output_segment_count(&access, &doc_id).await, 0);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn racing_owned_begins_commit_one_processing_transition_without_renewal() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -524,7 +525,7 @@ async fn racing_owned_begins_commit_one_processing_transition_without_renewal() 
         Duration::ZERO,
     )
     .unwrap();
-    let (first, second) = tokio::join!(
+    let (first, second) = nuclei::join!(
         lifecycle.begin_owned_execution(&first_writer),
         competitor.begin_owned_execution(&second_writer),
     );
@@ -602,7 +603,7 @@ async fn recover_observed_execution(
     )
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn revocation_preserves_latest_published_header_for_supersession_and_dead_child() {
     for outcome in [
         RequestTerminalOutcome::Superseded,
@@ -673,7 +674,7 @@ async fn revocation_preserves_latest_published_header_for_supersession_and_dead_
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn expired_conflicting_source_is_revoked_without_rewriting_its_records() {
     use gents_protocol::output::rows::{
         decode_output_segment_row, output_segment_create_variables, AGENT_OUTPUT_SEGMENT_FIELDS,
@@ -749,7 +750,7 @@ async fn expired_conflicting_source_is_revoked_without_rewriting_its_records() {
     assert_eq!(output_segment_snapshot(&access, &doc_id).await, before);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn revoked_execution_rejects_stale_progress_stream_write_and_terminalization() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -826,7 +827,7 @@ async fn revoked_execution_rejects_stale_progress_stream_write_and_terminalizati
     assert_eq!(output_segment_snapshot(&access, &doc_id).await, response);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn expired_owner_racing_recovery_cannot_win_terminalization() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -837,7 +838,7 @@ async fn expired_owner_racing_recovery_cannot_win_terminalization() {
         .lifecycle;
     let doc_id = lifecycle.request().doc_id.clone();
     let observed = expire_observed_execution(&access, &doc_id).await;
-    let (owner_result, recovery_result) = tokio::join!(
+    let (owner_result, recovery_result) = nuclei::join!(
         lifecycle.terminalize_owned(
             RequestTerminalOutcome::Completed,
             TerminalOutput::NoMessage,
@@ -856,7 +857,7 @@ async fn expired_owner_racing_recovery_cannot_win_terminalization() {
     assert_eq!(terminal.terminal_output, Some(TerminalOutput::NoMessage));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn expired_stored_deadline_blocks_old_publication_and_tool_admission_after_recovery() {
     use gents_protocol::message::{AssistantContent, Message, ToolCall, ToolFunction};
 
@@ -945,7 +946,7 @@ async fn expired_stored_deadline_blocks_old_publication_and_tool_admission_after
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_recovery_of_one_observed_execution_commits_one_terminal_winner() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -965,7 +966,7 @@ async fn concurrent_recovery_of_one_observed_execution_commits_one_terminal_winn
         };
         let doc_id = lifecycle.request().doc_id.clone();
         let observed = expire_observed_execution(&access, &doc_id).await;
-        let (first, second) = tokio::join!(
+        let (first, second) = nuclei::join!(
             recover_observed_execution(&node, &observed, &identity, &agent),
             recover_observed_execution(&node, &observed, &identity, &agent),
         );
@@ -1007,7 +1008,7 @@ async fn concurrent_recovery_of_one_observed_execution_commits_one_terminal_winn
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -1059,7 +1060,7 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
                 result
             }
             _ => {
-                let (cancel, eof) = tokio::join!(
+                let (cancel, eof) = nuclei::join!(
                     crate::request::interrupt::interrupt_request_by_doc_id_with_access(
                         &access,
                         &doc_id,
@@ -1111,7 +1112,7 @@ async fn cancel_racing_provider_eof_commits_one_agreeing_terminal_pair() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_doc_id_targeting_preserves_request_update_filters() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -1184,7 +1185,7 @@ async fn native_doc_id_targeting_preserves_request_update_filters() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_renewal_invalidates_real_publication_point_read_transaction() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, transcript_message_create_variables,
@@ -1303,7 +1304,7 @@ async fn generated_renewal_invalidates_real_publication_point_read_transaction()
         else {
             panic!("generated renewal interleaving")
         };
-        let renewed = tokio::time::timeout(
+        let renewed = nuclei::time::timeout(
             Duration::from_secs(10),
             crate::request::lifecycle::renew_execution_lease_once_at_with_access(
                 &access,
@@ -1347,7 +1348,7 @@ async fn generated_renewal_invalidates_real_publication_point_read_transaction()
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_recovery_invalidates_real_admitted_renewal_transaction() {
     for case in
         gents_lean_vocab::families::request_execution_lease_contracts_observed_recovery::cases::<
@@ -1438,7 +1439,7 @@ async fn generated_recovery_invalidates_real_admitted_renewal_transaction() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn renewal_expiring_during_mutation_rolls_back_before_commit_admission() {
     for case in
         gents_lean_vocab::families::request_execution_lease_contracts_observed_recheck::cases::<
@@ -1481,7 +1482,7 @@ async fn renewal_expiring_during_mutation_rolls_back_before_commit_admission() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn natural_finish_retries_changed_pending_snapshot_and_selects_exact_saved_header() {
     let (node, home, identity, agent) = test_node().await;
 
@@ -1646,7 +1647,7 @@ async fn agent_set_backend_retry(
         .expect("Agent updates its backend wait");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_park_releases_local_lease_only_after_durable_transition() {
     let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
     let doc_id = lifecycle.request().doc_id.clone();
@@ -1662,7 +1663,7 @@ async fn backend_park_releases_local_lease_only_after_durable_transition() {
     assert!(row.execution_lease_expires_at.is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
@@ -1772,7 +1773,7 @@ async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() 
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_park_still_rejects_unpublished_closed_inference_source() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
@@ -1846,7 +1847,7 @@ async fn backend_park_still_rejects_unpublished_closed_inference_source() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_wait_is_invisible_to_an_unrelated_reader() {
     let (node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
     let doc_id = lifecycle.request().doc_id.clone();
@@ -1873,7 +1874,7 @@ async fn backend_wait_is_invisible_to_an_unrelated_reader() {
         .is_none_or(Vec::is_empty));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn session_interrupt_finds_parked_backend_request() {
     let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
     let request = lifecycle.request().clone();
@@ -1928,7 +1929,7 @@ async fn session_interrupt_finds_parked_backend_request() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_park_does_not_release_lease_when_interrupted() {
     let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
     crate::test_support::interrupt_request_doc(&access, &lifecycle.request().doc_id).await;
@@ -1937,7 +1938,7 @@ async fn backend_park_does_not_release_lease_when_interrupted() {
     assert_eq!(lifecycle.state, LocalLifecycleState::Streaming);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_resume_continues_from_the_turns_already_completed() {
     let (node, _db, identity, agent, _access, mut lifecycle) = parked_fixture().await;
     assert_eq!(lifecycle.resumed_turn_index().await.unwrap(), 0);
@@ -1970,7 +1971,7 @@ async fn backend_resume_continues_from_the_turns_already_completed() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn parked_head_keeps_its_session_closed_to_later_work() {
     let (_node, _db, identity, _agent, access, mut lifecycle) = parked_fixture().await;
     let request = lifecycle.request().clone();
@@ -2007,7 +2008,7 @@ async fn parked_head_keeps_its_session_closed_to_later_work() {
         .contains("session work is still settling"));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn parked_request_can_be_interrupted_once_without_a_live_lease() {
     let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
     let doc_id = lifecycle.request().doc_id.clone();
@@ -2038,7 +2039,7 @@ async fn parked_request_can_be_interrupted_once_without_a_live_lease() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watcher_settles_interrupted_parked_work() {
     use crate::request::watcher::Watcher;
     let (node, _db, identity, agent, access, mut lifecycle) = parked_fixture().await;
@@ -2051,14 +2052,14 @@ async fn watcher_settles_interrupted_parked_work() {
         vec![agent_identity(&identity, &agent)],
     )
     .unwrap();
-    let _ = tokio::time::timeout(Duration::from_secs(2), watcher.next_request()).await;
+    let _ = nuclei::time::timeout(Duration::from_secs(2), watcher.next_request()).await;
     assert_eq!(
         request_row(&access, &request.doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Interrupted)
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn watcher_finds_due_parked_work_after_recreation() {
     use crate::request::watcher::Watcher;
     let (node, _db, identity, agent, access, mut lifecycle) = parked_fixture().await;
@@ -2076,7 +2077,7 @@ async fn watcher_finds_due_parked_work_after_recreation() {
         vec![agent_identity(&identity, &agent)],
     )
     .unwrap();
-    let found = tokio::time::timeout(Duration::from_secs(3), watcher.next_request())
+    let found = nuclei::time::timeout(Duration::from_secs(3), watcher.next_request())
         .await
         .unwrap()
         .unwrap()
@@ -2084,7 +2085,7 @@ async fn watcher_finds_due_parked_work_after_recreation() {
     assert_eq!(found.doc_id, request.doc_id);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn expired_backend_resume_is_reparked_and_old_generation_is_fenced() {
     use crate::request::lifecycle::backend_wait::{
         repark_expired_resume, wake_parked_execution, WakeResult,
@@ -2127,15 +2128,17 @@ async fn expired_backend_resume_is_reparked_and_old_generation_is_fenced() {
         Some(RequestLifecycleState::WaitingForBackend)
     );
     assert!(row.execution_lease_expires_at.is_none());
-    assert!(
-        !RequestExecutionLease::new(generation, identity::Did::new(&agent.agent_did).unwrap())
-            .owns_execution(&node, &doc_id)
-            .await
-            .unwrap()
-    );
+    assert!(!RequestExecutionLease::new(
+        generation,
+        identity::Did::new(&agent.agent_did).unwrap(),
+        &node,
+    )
+    .owns_execution(&node, &doc_id)
+    .await
+    .unwrap());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn parked_admission_requires_the_original_claimed_deadline() {
     let (_node, _db, _identity, _agent, access, mut lifecycle) = parked_fixture().await;
     let doc_id = lifecycle.request().doc_id.clone();
@@ -2167,7 +2170,7 @@ async fn parked_admission_requires_the_original_claimed_deadline() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_wake_adopts_fresh_lease_and_preserves_claim_binding() {
     let (node, home, identity, agent, _access, mut original) = parked_fixture().await;
     let doc_id = original.request().doc_id.clone();
@@ -2201,12 +2204,12 @@ async fn backend_wake_adopts_fresh_lease_and_preserves_claim_binding() {
     assert!(resumed.owns_execution().await.unwrap());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_wake_restores_published_assistant_terminal_output_on_immediate_failure() {
     terminalize_after_wake(false).await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_wake_interrupt_before_execution_keeps_the_published_assistant() {
     terminalize_after_wake(true).await;
 }
@@ -2291,7 +2294,7 @@ async fn terminalize_after_wake(interrupted: bool) {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_wake_replaces_restored_selection_when_new_turn_publishes() {
     let (node, home, identity, agent, access, mut original) = parked_fixture().await;
     let doc_id = original.request().doc_id.clone();
@@ -2380,7 +2383,7 @@ async fn backend_wake_replaces_restored_selection_when_new_turn_publishes() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_wait_parks_once_and_fences_the_execution_generation() {
     use crate::request::lifecycle::backend_wait::{
         park_owned_execution, wake_parked_execution, ParkResult, WakeResult,
@@ -2500,7 +2503,7 @@ async fn backend_wait_parks_once_and_fences_the_execution_generation() {
 /// abandonment needs nothing off the runtime; `native_returned` does need
 /// DefraDB's own threads, so it runs after the clock resumes and its bound
 /// is a liveness backstop, not an ordering assertion.
-#[tokio::test]
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
 async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_attempt() {
     for case in gents_lean_vocab::families::native_completion_renewal_scenario::cases::<String>() {
         let mut views = Vec::new();
@@ -2529,14 +2532,14 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
         .unwrap()
         .with_timezone(&Utc);
 
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
+        let entered = Arc::new(nuclei::sync::Notify::new());
+        let release = Arc::new(nuclei::sync::Notify::new());
         let observation =
             Arc::new(gents_store::config_client::NativeOperationObservation::default());
         let access_for_attempt = access.clone();
         let request_for_attempt = doc_id.clone();
         let generation_for_attempt = generation.clone();
-        let mut first_attempt = tokio::spawn(
+        let mut first_attempt = nuclei::spawn(
             gents_store::config_client::ConfigApplyTxn::with_observed_native_operation_pause(
                 Arc::clone(&entered),
                 Arc::clone(&release),
@@ -2558,38 +2561,37 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
         for event in &case.input.events {
             match event.as_str() {
                 "native_started" => {
-                    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+                    nuclei::time::timeout(Duration::from_secs(10), entered.notified())
                         .await
                         .expect("renewal admitted one native operation");
                 }
                 "caller_timed_out" => {
-                    tokio::time::pause();
-                    tokio::time::advance(
+                    nuclei::time::pause();
+                    nuclei::time::advance(
                         gents_store::config_client::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT
                             + Duration::from_secs(1),
                     )
                     .await;
-                    tokio::time::timeout(Duration::from_secs(60), observation.abandoned())
+                    nuclei::time::timeout(Duration::from_secs(60), observation.abandoned())
                         .await
                         .expect("the expired storage step abandons the native registry");
-                    tokio::time::resume();
+                    nuclei::time::resume();
                 }
                 "native_returned" => {
                     release.notify_one();
                     first_result = Some(
-                        tokio::time::timeout(Duration::from_secs(10), &mut first_attempt)
+                        nuclei::time::timeout(Duration::from_secs(10), &mut first_attempt)
                             .await
-                            .expect("renewal owner drains after native completion")
-                            .expect("renewal attempt task"),
+                            .expect("renewal owner drains after native completion"),
                     );
                 }
                 "renewal_attempt_returned" => {
                     if first_result.is_none() {
                         if let Ok(result) =
-                            tokio::time::timeout(Duration::from_millis(50), &mut first_attempt)
+                            nuclei::time::timeout(Duration::from_millis(50), &mut first_attempt)
                                 .await
                         {
-                            first_result = Some(result.expect("renewal attempt task"));
+                            first_result = Some(result);
                         }
                     }
                     attempt_return_observed = first_result.is_some() || first_attempt.is_finished();
@@ -2639,10 +2641,9 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
         if first_result.is_none() {
             release.notify_one();
             first_result = Some(
-                tokio::time::timeout(Duration::from_secs(10), &mut first_attempt)
+                nuclei::time::timeout(Duration::from_secs(10), &mut first_attempt)
                     .await
-                    .expect("renewal owner drains after native completion")
-                    .expect("renewal attempt task"),
+                    .expect("renewal owner drains after native completion"),
             );
         }
         let first_error = first_result
@@ -2662,7 +2663,7 @@ async fn lean_periodic_renewal_waits_for_abandoned_native_operation_before_next_
 /// that commits after the natural finish read the pending queue and before the
 /// finish commits does not refuse the finish; it stays pending and the claim
 /// gate admits it as the next turn.
-#[tokio::test]
+#[nuclei::test]
 async fn input_committed_during_the_natural_finish_runs_as_the_next_turn() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);
@@ -2748,7 +2749,7 @@ async fn input_committed_during_the_natural_finish_runs_as_the_next_turn() {
         .await;
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn large_request_with_derived_effects_terminalizes_in_bounded_statements() {
     use gents_protocol::output::rows::{
         output_segment_create_variables, transcript_message_create_variables,
@@ -3271,7 +3272,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn terminalize_holds_renewal_gate_and_preserves_renewal_on_pending_queue_change() {
     let (node, home, identity, agent) = test_node().await;
     let access = agent_access(&node, &identity, &agent);

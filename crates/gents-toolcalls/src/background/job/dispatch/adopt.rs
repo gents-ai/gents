@@ -19,10 +19,12 @@ pub(super) async fn commit_adoption(
     lifecycle: &ToolCallLifecycle,
     c: StepZero<'_>,
 ) -> Result<Adopted> {
+    let admission = lifecycle.admission_gate().await?;
+    let admission = &admission;
     lifecycle
         .access()?
         .transact_write("plugin_job.adopt_step0", move |txn| {
-            Box::pin(async move { adopt_in_txn(txn, lifecycle, c).await })
+            Box::pin(async move { adopt_in_txn(txn, lifecycle, c, admission).await })
         })
         .await
 }
@@ -31,12 +33,13 @@ async fn adopt_in_txn(
     txn: &ConfigApplyTxn<'_>,
     lifecycle: &ToolCallLifecycle,
     c: StepZero<'_>,
+    admission: &crate::call::hook::persistence::AdmissionGuard,
 ) -> Result<Adopted> {
     let prepared = match prepare_in_txn(txn, lifecycle, c).await? {
         Ok(prepared) => prepared,
         Err(refused) => return Ok(refused),
     };
-    let recorded = match record_in_txn(txn, lifecycle, c, &prepared).await? {
+    let recorded = match record_in_txn(txn, lifecycle, c, &prepared, admission).await? {
         Ok(recorded) => recorded,
         Err(settled) => return Ok(settled),
     };
@@ -146,6 +149,7 @@ async fn record_in_txn(
     lifecycle: &ToolCallLifecycle,
     c: StepZero<'_>,
     prepared: &Prepared,
+    admission: &crate::call::hook::persistence::AdmissionGuard,
 ) -> Result<Result<Recorded, Adopted>> {
     let StepZero {
         runtime,
@@ -170,7 +174,7 @@ async fn record_in_txn(
     )?)
     .context("the job deadline is out of range")?;
     let flipped = lifecycle
-        .adopt_plugin_job_in_txn(txn, deadline_at)
+        .adopt_plugin_job_in_txn(txn, deadline_at, admission)
         .await?
         .context("the call is no longer a running foreground call")?;
     // (c) the pin

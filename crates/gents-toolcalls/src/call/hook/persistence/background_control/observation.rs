@@ -1,5 +1,5 @@
 use futures::StreamExt;
-use tokio::time::Instant;
+use nuclei::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(serde::Serialize, serde::Deserialize))]
@@ -94,10 +94,10 @@ impl Observation {
         F: Fn(&events::DocumentChangeBatch) -> bool,
     {
         loop {
-            let change = tokio::select! {
+            let change = nuclei::select! {
                 biased;
-                _ = tokio::time::sleep_until(deadline_at) => Change::Quiet,
-                _ = tokio::time::sleep_until(self.rescan_at()) => Change::Quiet,
+                _ = nuclei::time::sleep_until(deadline_at) => Change::Quiet,
+                _ = nuclei::time::sleep_until(self.rescan_at()) => Change::Quiet,
                 batch = changes.next(), if self.feed_open() => classify(batch.as_ref(), &relevant),
             };
             let now = Instant::now();
@@ -109,7 +109,7 @@ impl Observation {
                     return;
                 }
                 Wake::Cancel | Wake::Deadline | Wake::Changed => return,
-                Wake::Wait => tokio::task::yield_now().await,
+                Wake::Wait => nuclei::task::yield_now().await,
             }
         }
     }

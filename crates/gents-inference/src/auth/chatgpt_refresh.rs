@@ -43,7 +43,7 @@ struct RefreshResponse {
 pub(crate) async fn refresh_chatgpt_token(
     endpoint: &str,
     refresh_token: &str,
-    http: &reqwest::Client,
+    http: &net::http::Client,
 ) -> Result<RefreshedTokens, OAuthAuthProblem> {
     let request = RefreshRequest {
         client_id: CHATGPT_OAUTH_CLIENT_ID,
@@ -206,7 +206,7 @@ mod tests {
     use super::*;
     use crate::auth::credential::test_support::{one_shot_token_server, unsigned_jwt};
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_classifies_invalid_grant_without_using_display_text() {
         for (status, body, expired) in [
             (401, r#"{"error":"unauthorized"}"#, true),
@@ -222,8 +222,13 @@ mod tests {
             (500, r#"{"error":"invalid_grant"}"#, false),
         ] {
             let (url, server) = one_shot_token_server(status, body).await;
-            let result = refresh_chatgpt_token(&url, "refresh-TEST", &reqwest::Client::new()).await;
-            server.await.unwrap();
+            let result = refresh_chatgpt_token(
+                &url,
+                "refresh-TEST",
+                &net::http::Client::new(gents_store::test_support::test_edge()),
+            )
+            .await;
+            server.join().await.unwrap();
             assert_eq!(
                 matches!(result, Err(OAuthAuthProblem::Expired)),
                 expired,
@@ -235,15 +240,20 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_ignores_response_fields_it_does_not_read() {
         let (url, server) = one_shot_token_server(
             200,
             r#"{"access_token":"access-NEW","expires_in":"3600","scope":7}"#,
         )
         .await;
-        let result = refresh_chatgpt_token(&url, "refresh-OLD", &reqwest::Client::new()).await;
-        server.await.unwrap();
+        let result = refresh_chatgpt_token(
+            &url,
+            "refresh-OLD",
+            &net::http::Client::new(gents_store::test_support::test_edge()),
+        )
+        .await;
+        server.join().await.unwrap();
         let refreshed = result.expect("an unread malformed field does not fail the refresh");
         assert_eq!(refreshed.access_token, "access-NEW");
         assert_eq!(refreshed.refresh_token, "refresh-OLD");

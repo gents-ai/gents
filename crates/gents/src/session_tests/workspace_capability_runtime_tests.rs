@@ -12,7 +12,7 @@ use gents_store::identity::NodeIdentity;
 use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let user =
@@ -140,7 +140,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
             agent_doc_id: Some(agent_docs[3].clone()),
         }],
     };
-    let fx = tokio::task::spawn_blocking(Fixture::new).await?;
+    let fx = nuclei::task::spawn_blocking(Fixture::new).await;
     let mut invalid_action = action.clone();
     invalid_action.workspace_id = "denied-reservation".into();
     invalid_action.work_unit_id = "denied-unit".into();
@@ -164,7 +164,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
             caused_by_correlation: "denied-correlation".to_owned(),
             route: Default::default(),
         };
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             gents_session::workspace::executor::create::prepare_workspace_reservation(
                 &action,
                 &repository,
@@ -172,7 +172,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
                 &provenance,
             )
         })
-        .await??
+        .await?
     };
     let target = workspace_host_path(
         &fx.repo,
@@ -344,7 +344,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
         workspace_authority: Some("readWrite".into()),
         workspace_seal_hash: None,
     };
-    let (first, second) = tokio::join!(
+    let (first, second) = nuclei::join!(
         materialize_workspace_binding(&node, "one", &requests[0], writer.as_ref(), &lineage),
         materialize_workspace_binding(&node, "two", &requests[1], writer.as_ref(), &lineage)
     );
@@ -497,10 +497,10 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
     let mut args = Some(serde_json::from_value(serde_json::json!({
         "binding_id":"tool-hidden", "workspace_id":"workspace", "workspace_doc_id":workspace_doc
     }))?);
-    let cases = tokio::task::spawn_blocking(|| {
+    let cases = nuclei::task::spawn_blocking(|| {
         gents_lean_vocab::families::workspace_datastore_write_tool_call::cases()
     })
-    .await?;
+    .await;
     for case in cases {
         assert_eq!(case.input.collection, "WorkspaceBinding");
         let args = args.take().context("one modeled hidden-binding call")?;

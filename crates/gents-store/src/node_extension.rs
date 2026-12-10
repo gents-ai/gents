@@ -214,6 +214,37 @@ fn take_dead(table: &mut RapidHashMap<usize, Slots>) -> Vec<Slots> {
         .collect()
 }
 
+/// Per-key async mutexes of one node, one table per `Tag`.
+pub struct KeyedGates<Tag>(
+    Mutex<RapidHashMap<String, Weak<nuclei::sync::Mutex<()>>>>,
+    std::marker::PhantomData<fn() -> Tag>,
+);
+
+impl<Tag> Default for KeyedGates<Tag> {
+    fn default() -> Self {
+        Self(Mutex::new(RapidHashMap::new()), std::marker::PhantomData)
+    }
+}
+
+/// The mutex for `key` on this node; every caller of one key shares it while any holds it.
+pub fn keyed_gate<Tag>(node: &Arc<EmbeddedNode>, key: &str) -> Arc<nuclei::sync::Mutex<()>>
+where
+    Tag: 'static,
+{
+    let gates = attached_or_default::<KeyedGates<Tag>>(node);
+    let mut gates = gates
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(gate) = gates.get(key).and_then(Weak::upgrade) {
+        return gate;
+    }
+    gates.retain(|_, gate| gate.strong_count() > 0);
+    let gate = Arc::new(nuclei::sync::Mutex::new(()));
+    gates.insert(key.to_owned(), Arc::downgrade(&gate));
+    gate
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,7 +255,7 @@ mod tests {
         Arc::new(EmbeddedNode::builder().build().await.unwrap())
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn two_nodes_in_one_process_hold_their_own_values() {
         let first = node().await;
         let second = node().await;
@@ -237,7 +268,7 @@ mod tests {
         assert!(attached::<Marker>(&unattached).is_none());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_node_keeps_the_value_it_was_built_with() {
         let node = node().await;
         let value = Arc::new(Marker("composed"));
@@ -253,7 +284,7 @@ mod tests {
     #[derive(Default)]
     struct State;
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_caller_on_a_node_shares_its_default_state() {
         let first = node().await;
         let second = node().await;
@@ -266,7 +297,7 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_dropped_nodes_values_are_released() {
         let node = node().await;
         let value = Arc::new(Marker("released"));

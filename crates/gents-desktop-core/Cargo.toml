@@ -16,10 +16,11 @@ gents-store = { workspace = true }
 gents-protocol.workspace = true
 defra-node.workspace = true
 dirs.workspace = true
+edge.workspace = true
+nuclei.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
-tokio.workspace = true
 tracing.workspace = true
 ts-rs = { version = "10.1", default-features = false, features = [
     "serde-compat",
@@ -35,13 +36,11 @@ typescript = ["gents-protocol/typescript"]
 test-fixtures = []
 
 [dev-dependencies]
-axum = "0.8"
+axum.workspace = true
 gents-workspace-hack = { workspace = true }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-desktop-core = { path = ".", features = ["test-fixtures", "typescript"] }
 defra-core.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
-wiremock = "0.6"
 workers.workspace = true

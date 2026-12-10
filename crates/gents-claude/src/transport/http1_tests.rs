@@ -5,9 +5,9 @@ use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
-use tokio::sync::oneshot;
+use nuclei::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use nuclei::net::TcpListener;
+use nuclei::sync::oneshot;
 
 use super::http1::classify;
 use super::{Body, Client, ClientOptions, Target, TransportError};
@@ -72,11 +72,12 @@ pub(super) fn chunked(data: &[u8]) -> Vec<u8> {
 /// Serves one connection: reads a request, writes `response`, then closes.
 pub(super) async fn serve_once(response: Vec<u8>) -> Target {
     let (l, t) = listener().await;
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         read_request(&mut s).await;
         let _ = s.write_all(&response).await;
-    });
+    })
+    .detach();
     t
 }
 
@@ -100,17 +101,18 @@ pub(super) async fn fetch(t: &Target) -> Result<super::Response, TransportError>
     client().send(t, &head(0), b"").await
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn sends_head_and_body_exactly_and_reads_content_length() {
     let (l, t) = listener().await;
     let (tx, rx) = oneshot::channel();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         tx.send(read_request(&mut s).await.unwrap()).unwrap();
         s.write_all(b"HTTP/1.1 200 OK\r\nX-Test: Yes\r\nContent-Length: 5\r\n\r\nhello")
             .await
             .unwrap();
-    });
+    })
+    .detach();
     let body = br#"{"a":1}"#;
     let h = head(body.len());
     let mut r = client().send(&t, &h, body).await.unwrap();
@@ -121,11 +123,11 @@ async fn sends_head_and_body_exactly_and_reads_content_length() {
     assert_eq!(collect(&mut r.body).await, b"hello");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn chunked_events_arrive_before_the_stream_ends() {
     let (l, t) = listener().await;
     let (go_tx, go_rx) = oneshot::channel::<()>();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         read_request(&mut s).await;
         let first = [
@@ -138,7 +140,8 @@ async fn chunked_events_arrive_before_the_stream_ends() {
         s.write_all(&[chunked(b"data: 2\n\n"), b"0\r\n\r\n".to_vec()].concat())
             .await
             .unwrap();
-    });
+    })
+    .detach();
     let mut r = fetch(&t).await.unwrap();
     assert_eq!(r.body.chunk().await.unwrap().unwrap(), "data: 1\n\n");
     go_tx.send(()).unwrap();
@@ -146,7 +149,7 @@ async fn chunked_events_arrive_before_the_stream_ends() {
     assert!(r.body.chunk().await.unwrap().is_none());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn chunk_extensions_and_trailers_are_skipped() {
     let t = serve_once(
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=1\r\nhello\r\n0\r\nTrailer: x\r\n\r\n"
@@ -157,7 +160,7 @@ async fn chunk_extensions_and_trailers_are_skipped() {
     assert_eq!(collect(&mut r.body).await, b"hello");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn gzip_deflate_zstd_and_brotli_bodies_decode() {
     let data = big();
     let zl = {
@@ -191,7 +194,7 @@ async fn gzip_deflate_zstd_and_brotli_bodies_decode() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn gzip_with_every_header_field_split_into_tiny_chunks() {
     let data = big();
     let mut e = flate2::GzBuilder::new()
@@ -212,7 +215,7 @@ async fn gzip_with_every_header_field_split_into_tiny_chunks() {
     assert!(collect(&mut r.body).await == data);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn corrupt_and_truncated_gzip_are_errors() {
     let mut gz = gzip_of(&big());
     let truncated = gz[..gz.len() - 4].to_vec();
@@ -231,7 +234,7 @@ async fn corrupt_and_truncated_gzip_are_errors() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn body_without_length_reads_to_close() {
     let t =
         serve_once(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nstream to the end".to_vec()).await;
@@ -239,7 +242,7 @@ async fn body_without_length_reads_to_close() {
     assert_eq!(collect(&mut r.body).await, b"stream to the end");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn short_content_length_body_is_truncated() {
     let t = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc".to_vec()).await;
     let mut r = fetch(&t).await.unwrap();
@@ -250,7 +253,7 @@ async fn short_content_length_body_is_truncated() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_response_heads_are_rejected() {
     let mut too_many = String::from("HTTP/1.1 200 OK\r\n");
     for i in 0..129 {
@@ -298,11 +301,11 @@ async fn malformed_response_heads_are_rejected() {
 
 async fn counting_server(accepts: Arc<AtomicUsize>, close_each: bool) -> Target {
     let (l, t) = listener().await;
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
             let (mut s, _) = l.accept().await.unwrap();
             accepts.fetch_add(1, Ordering::SeqCst);
-            tokio::spawn(async move {
+            nuclei::spawn(async move {
                 while read_request(&mut s).await.is_some() {
                     let conn = if close_each {
                         "Connection: close\r\n"
@@ -314,13 +317,15 @@ async fn counting_server(accepts: Arc<AtomicUsize>, close_each: bool) -> Target 
                         break;
                     }
                 }
-            });
+            })
+            .detach();
         }
-    });
+    })
+    .detach();
     t
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn connection_pooling_policies() {
     let close_head = b"POST / HTTP/1.1\r\nConnection: Close\r\nContent-Length: 0\r\n\r\n".to_vec();
     let cases = [
@@ -380,7 +385,7 @@ async fn connection_pooling_policies() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn stale_pooled_connection_is_not_replayed() {
     // A pooled connection the server closed while idle must not cause the
     // request to be written twice: the server may have acted on the first
@@ -389,7 +394,7 @@ async fn stale_pooled_connection_is_not_replayed() {
     let accepts = Arc::new(AtomicUsize::new(0));
     let (closed_tx, closed_rx) = oneshot::channel();
     let n = accepts.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         n.fetch_add(1, Ordering::SeqCst);
         read_request(&mut s).await.unwrap();
@@ -405,7 +410,8 @@ async fn stale_pooled_connection_is_not_replayed() {
         s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\ntwo")
             .await
             .unwrap();
-    });
+    })
+    .detach();
     let c = client();
     let mut r = c.send(&t, &head(0), b"").await.unwrap();
     assert_eq!(collect(&mut r.body).await, b"one");
@@ -415,7 +421,7 @@ async fn stale_pooled_connection_is_not_replayed() {
     assert_eq!(accepts.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn full_post_on_a_reused_connection_is_sent_once() {
     // The regression: the server reads the whole second POST on the reused
     // connection and closes before answering. The client must not write that
@@ -425,7 +431,7 @@ async fn full_post_on_a_reused_connection_is_sent_once() {
     let posts = Arc::new(AtomicUsize::new(0));
     let (second_tx, second_rx) = oneshot::channel();
     let (n, p) = (accepts.clone(), posts.clone());
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         n.fetch_add(1, Ordering::SeqCst);
         // First request: answered normally, connection stays open and pooled.
@@ -447,7 +453,8 @@ async fn full_post_on_a_reused_connection_is_sent_once() {
                 p.fetch_add(1, Ordering::SeqCst);
             }
         }
-    });
+    })
+    .detach();
     let c = client();
     let mut r = c.send(&t, &head(2), b"hi").await.unwrap();
     assert_eq!(collect(&mut r.body).await, b"ok");
@@ -467,7 +474,7 @@ async fn full_post_on_a_reused_connection_is_sent_once() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_chunk_sizes_are_rejected() {
     for bad in [
         "zz\r\nhello\r\n",
@@ -485,7 +492,7 @@ async fn malformed_chunk_sizes_are_rejected() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn missing_chunk_terminator_is_rejected() {
     let t =
         serve_once(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX".to_vec())
@@ -498,12 +505,12 @@ async fn missing_chunk_terminator_is_rejected() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn dropping_a_response_mid_body_discards_its_connection() {
     let (l, t) = listener().await;
     let accepts = Arc::new(AtomicUsize::new(0));
     let n = accepts.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         n.fetch_add(1, Ordering::SeqCst);
         read_request(&mut s).await.unwrap();
@@ -518,7 +525,8 @@ async fn dropping_a_response_mid_body_discards_its_connection() {
         s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
             .await
             .unwrap();
-    });
+    })
+    .detach();
     let c = client();
     let mut r = c.send(&t, &head(0), b"").await.unwrap();
     assert_eq!(r.body.chunk().await.unwrap().unwrap(), "0123456789");
@@ -528,7 +536,7 @@ async fn dropping_a_response_mid_body_discards_its_connection() {
     assert_eq!(accepts.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interim_100_continue_is_skipped() {
     let t = serve_once(
         b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec(),
@@ -539,7 +547,7 @@ async fn interim_100_continue_is_skipped() {
     assert_eq!(collect(&mut r.body).await, b"ok");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn connection_refused_is_a_connect_error() {
     let (l, t) = listener().await;
     drop(l);
@@ -552,7 +560,7 @@ fn gzip_of(data: &[u8]) -> Vec<u8> {
     e.finish().unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concatenated_gzip_members_are_decoded() {
     let payload = [gzip_of(b"first "), gzip_of(b""), gzip_of(&big())].concat();
     let t = serve_once(with_encoding("gzip", &payload)).await;
@@ -560,7 +568,7 @@ async fn concatenated_gzip_members_are_decoded() {
     assert!(collect(&mut r.body).await == [b"first ".to_vec(), big()].concat());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn trailing_bytes_after_a_stream_are_errors() {
     let data = b"payload".to_vec();
     let zl = {
@@ -602,10 +610,10 @@ async fn trailing_bytes_after_a_stream_are_errors() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn early_response_to_a_large_upload_is_returned() {
     let (l, t) = listener().await;
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (mut s, _) = l.accept().await.unwrap();
         let mut head = [0u8; 64];
         let _ = s.read(&mut head).await;
@@ -613,32 +621,33 @@ async fn early_response_to_a_large_upload_is_returned() {
             .await
             .unwrap();
         // Dropping with unread request bytes resets the connection.
-    });
+    })
+    .detach();
     let body = vec![7u8; 128 * 1024 * 1024];
     let mut r = client().send(&t, &head(body.len()), &body).await.unwrap();
     assert_eq!(r.status, 413);
     assert_eq!(collect(&mut r.body).await, b"big");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fresh_connection_reset_keeps_its_io_error() {
     // A reset on a fresh connection is not a stale pooled socket: it must keep
     // its `Io` error, exactly as before the replay fix. Only a pooled socket
     // with nothing read is normalized to `Closed`.
     let (l, t) = listener().await;
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (s, _) = l.accept().await.unwrap();
         // Read the request, then reset rather than close cleanly.
         let mut s = s;
         let _ = read_request(&mut s).await;
         // `SO_LINGER` with a zero timeout makes `close` send RST instead of
-        // FIN, so the client sees a reset. Tokio's own `set_linger` is
-        // deprecated; `SockRef` sets the same option on the same fd.
-        socket2::SockRef::from(&s)
+        // FIN, so the client sees a reset.
+        socket2::SockRef::from(s.get_ref())
             .set_linger(Some(std::time::Duration::ZERO))
             .unwrap();
         drop(s);
-    });
+    })
+    .detach();
     let err = client().send(&t, &head(0), b"").await.err().unwrap();
     assert!(matches!(err, TransportError::Io(_)), "{err:?}");
 }
@@ -654,13 +663,14 @@ fn classify_normalizes_only_a_dead_pooled_socket() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn write_failure_without_a_reply_is_the_error() {
     let (l, t) = listener().await;
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         let (s, _) = l.accept().await.unwrap();
         drop(s);
-    });
+    })
+    .detach();
     let body = vec![7u8; 128 * 1024 * 1024];
     let err = client()
         .send(&t, &head(body.len()), &body)

@@ -180,7 +180,7 @@ fn durable_delivery_predicates_match_executable_lean_owners() {
     });
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_latest_delivery_admission_preserves_rejected_and_replayed_work() {
     for (case_index, case) in gents_lean_vocab::families::trigger_delivery_latest_admission::cases()
         .iter()
@@ -323,7 +323,7 @@ async fn generated_latest_delivery_admission_preserves_rejected_and_replayed_wor
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_fire_transactions_are_atomic_and_owner_scoped() {
     for case in gents_lean_vocab::families::trigger_delivery_fire_admission::cases() {
         let node_db = gents_store::test_support::TestStore::start(
@@ -483,7 +483,7 @@ where
     })
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn restart_outcome_recovery_matches_modeled_crash_boundaries() {
     for case in gents_lean_vocab::families::trigger_delivery_outcome_recovery::cases() {
         let pre: State = gents_lean_vocab::family::recode(&case.input.pre);
@@ -514,11 +514,10 @@ async fn restart_outcome_recovery_matches_modeled_crash_boundaries() {
             gents_store::identity::NodeIdentity::did(&fixture_root()).to_owned(),
             directory.path().join("node.key"),
         );
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             gents_store::test_support::write_held_identity_key(&root, &key)
         })
-        .await
-        .unwrap();
+        .await;
         let mut db = gents_store::test_support::TestStore::open_at(
             directory.path(),
             None,
@@ -690,7 +689,7 @@ async fn persisted_outcome_requests(
     serde_json::from_value(response["data"]["AgentRequest"].clone()).unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_terminal_outcome_action_traces_use_native_owners() {
     for case in gents_lean_vocab::families::trigger_delivery_outcome_trace::cases() {
         let name = &case.input.name;
@@ -699,11 +698,10 @@ async fn generated_terminal_outcome_action_traces_use_native_owners() {
             gents_store::identity::NodeIdentity::did(&fixture_root()).to_owned(),
             directory.path().join("node.key"),
         );
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             gents_store::test_support::write_held_identity_key(&root, &key)
         })
-        .await
-        .unwrap();
+        .await;
         let db = gents_store::test_support::TestStore::open_at(
             directory.path(),
             None,
@@ -957,7 +955,7 @@ async fn saved_arrival_cursor(
         .unwrap()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_arrival_checkpoints_preserve_committed_delivery_across_crashes() {
     use gents_documents::apply_desired_state_plan;
     use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
@@ -1292,7 +1290,7 @@ async fn admit_callback_arrival(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_callback_arrival_checkpoints_use_invocation_receipts() {
     use gents_documents::apply_desired_state_plan;
     use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
@@ -1674,7 +1672,7 @@ async fn seed_receipt(agent: &gents_store::config_client::ConfigAccess, fire: &T
         .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn generated_fire_budget_cases_stop_at_the_modeled_receipt_count() {
     let now = chrono::DateTime::parse_from_rfc3339(BUDGET_NOW).unwrap();
     for case in gents_lean_vocab::families::trigger_delivery_fire_budget_admission::cases() {
@@ -1757,7 +1755,7 @@ async fn generated_fire_budget_cases_stop_at_the_modeled_receipt_count() {
 /// already in the window. The second fire's admission commits while the
 /// first's is open; the first then aborts on the receipt sequence, admits
 /// again on a fresh count, and is refused. Two receipts are in the window.
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_fire_admissions_stay_within_the_budget() {
     let (_db, _client, agent, materializer, task, owner, trigger_doc) =
         budget_fixture("concurrent-fire-budget").await;

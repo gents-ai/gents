@@ -80,7 +80,7 @@ fn file_key(temp: &tempfile::TempDir) -> (StoreEncryption, StoreKey, PathBuf) {
     (record, key, key_file)
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn an_encrypted_store_keeps_credential_tokens_off_disk_and_reopens_with_its_key() {
     use crate::config_client::ConfigAccess;
     use crate::graphql::escape_graphql_string;
@@ -266,7 +266,7 @@ fn an_unanswered_keychain_lookup_is_an_unavailable_key_naming_its_item() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_plaintext_home_upgrades_without_changing_identity_or_documents() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("home");

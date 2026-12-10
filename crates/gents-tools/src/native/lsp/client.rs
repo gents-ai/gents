@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use nuclei::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use nuclei::process::{ChildStdin, ChildStdout};
+use nuclei::sync::{oneshot, watch, Mutex};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdin, ChildStdout};
-use tokio::sync::{oneshot, watch, Mutex};
 
 use gents_session::exec::ManagedProcess;
 use gents_store::drop_cleanup::DropCleanup;
@@ -31,8 +31,8 @@ pub(crate) struct LspClient {
     next_id: AtomicI64,
     pub server_name: String,
     process: Arc<Mutex<ManagedProcess>>,
-    reader: tokio::task::JoinHandle<()>,
-    stderr_task: tokio::task::JoinHandle<()>,
+    reader: nuclei::Task<()>,
+    stderr_task: nuclei::Task<()>,
     encoding: Mutex<super::encoding::PositionEncoding>,
     capabilities: Mutex<Value>,
     workspace: std::path::PathBuf,
@@ -46,6 +46,7 @@ pub(crate) struct LspClient {
     server_status: Arc<Mutex<Option<ServerStatus>>>,
     progress: Arc<Mutex<RapidHashSet<String>>>,
     alive: Arc<watch::Sender<bool>>,
+    runtime: DropCleanup,
 }
 
 #[derive(Debug, Clone)]
@@ -64,6 +65,7 @@ impl LspClient {
         server_name: String,
         server: &gents_documents::CatalogServer,
         workspace: std::path::PathBuf,
+        runtime: DropCleanup,
     ) -> Result<Self, String> {
         let stdin = process.stdin.take().ok_or("process stdin missing")?;
         let stdout = process.stdout.take().ok_or("process stdout missing")?;
@@ -84,7 +86,7 @@ impl LspClient {
         let alive_reader = alive.clone();
         let reader_workspace = workspace.clone();
         let settings = server.settings.clone();
-        let reader = tokio::spawn(async move {
+        let reader = nuclei::spawn(async move {
             let result = read_loop(
                 stdout,
                 ReaderShared {
@@ -104,11 +106,11 @@ impl LspClient {
                 fail_pending(&pending_reader, &error).await;
             }
         });
-        let stderr_task = tokio::spawn(async move {
+        let stderr_task = nuclei::spawn(async move {
             if let Some(mut stderr) = stderr {
                 let mut buf = [0u8; 4096];
                 loop {
-                    match tokio::io::AsyncReadExt::read(&mut stderr, &mut buf).await {
+                    match nuclei::io::AsyncReadExt::read(&mut stderr, &mut buf).await {
                         Ok(0) | Err(_) => break,
                         Ok(_) => {}
                     }
@@ -141,12 +143,13 @@ impl LspClient {
             server_status,
             progress,
             alive,
+            runtime,
         })
     }
 
     pub async fn initialize(
         &self,
-        cancel: Option<&tokio_util::sync::CancellationToken>,
+        cancel: Option<&nuclei::sync::CancellationToken>,
     ) -> Result<Value, String> {
         let root_uri = super::uri::path_to_file_uri(&self.workspace);
         let params = json!({
@@ -234,7 +237,7 @@ impl LspClient {
     pub async fn wait_until_ready(
         &self,
         timings: Option<&Value>,
-        cancel: Option<&tokio_util::sync::CancellationToken>,
+        cancel: Option<&nuclei::sync::CancellationToken>,
     ) {
         let budget = ready_wait(timings);
         if budget.is_zero() {
@@ -250,7 +253,7 @@ impl LspClient {
     async fn wait_for_rust_analyzer(
         &self,
         budget: Duration,
-        cancel: Option<&tokio_util::sync::CancellationToken>,
+        cancel: Option<&nuclei::sync::CancellationToken>,
     ) {
         const MINIMUM_SETTLE: Duration = Duration::from_secs(2);
         let deadline = Instant::now() + budget;
@@ -283,7 +286,7 @@ impl LspClient {
                 }
                 _ => {}
             }
-            tokio::time::sleep(poll).await;
+            nuclei::time::sleep(poll).await;
         }
     }
 
@@ -293,7 +296,7 @@ impl LspClient {
             if self.is_quiescent().await && self.progress.lock().await.is_empty() {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            nuclei::time::sleep(Duration::from_millis(100)).await;
         }
     }
 
@@ -306,7 +309,7 @@ impl LspClient {
         let mut busy = false;
         while Instant::now() < deadline && self.is_busy().await {
             busy = true;
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            nuclei::time::sleep(Duration::from_millis(100)).await;
         }
         busy
     }
@@ -464,7 +467,7 @@ impl LspClient {
         &self,
         method: &str,
         params: Value,
-        cancel: Option<&tokio_util::sync::CancellationToken>,
+        cancel: Option<&nuclei::sync::CancellationToken>,
     ) -> Result<Value, String> {
         self.request_with_timeout(method, params, REQUEST_TIMEOUT, cancel)
             .await
@@ -475,7 +478,7 @@ impl LspClient {
         method: &str,
         params: Value,
         timeout: Duration,
-        cancel: Option<&tokio_util::sync::CancellationToken>,
+        cancel: Option<&nuclei::sync::CancellationToken>,
     ) -> Result<Value, String> {
         if !self.is_alive() {
             return Err("language server has exited".into());
@@ -504,9 +507,9 @@ impl LspClient {
             pending: self.pending.clone(),
             id,
             completed: Arc::new(AtomicBool::new(false)),
-            runtime: DropCleanup::current(),
+            runtime: self.runtime.clone(),
         };
-        let outcome = tokio::select! {
+        let outcome = nuclei::select! {
             biased;
             _ = async {
                 if let Some(token) = cancel {
@@ -519,7 +522,7 @@ impl LspClient {
                 self.pending.lock().await.remove(&id);
                 Err(format!("LSP request {method} cancelled"))
             }
-            result = tokio::time::timeout(timeout, rx) => {
+            result = nuclei::time::timeout(timeout, rx) => {
                 match result {
                     Ok(Ok(value)) => value,
                     Ok(Err(_)) => Err(format!("LSP request {method} dropped")),
@@ -548,7 +551,7 @@ impl LspClient {
         let _ = self.notify("$/cancelRequest", json!({ "id": id })).await;
     }
 
-    pub async fn shutdown_exit(&self, cancel: Option<&tokio_util::sync::CancellationToken>) {
+    pub async fn shutdown_exit(&self, cancel: Option<&nuclei::sync::CancellationToken>) {
         let open: Vec<String> = self.versions.lock().await.keys().cloned().collect();
         for uri in open {
             self.close_document(&uri).await;

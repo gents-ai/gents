@@ -1,9 +1,9 @@
 use super::*;
 use gents_loop::session_hook::ForegroundResult;
 use gents_store::test_support::STALL_CEILING;
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
-#[tokio::test]
+#[nuclei::test]
 async fn background_request_observation_uses_selected_agent_authority() {
     use crate::call::lifecycle::admission_fixture::{
         published_admission_with_owner, PublishedAdmissionOptions,
@@ -55,11 +55,10 @@ async fn background_request_observation_uses_selected_agent_authority() {
         .await;
     assert!(node_view.is_err() || node_view.unwrap()["data"]["AgentToolCall"] == json!([]));
 
-    let foreign = tokio::task::spawn_blocking(|| {
+    let foreign = nuclei::task::spawn_blocking(|| {
         gents_store::test_support::test_identity("foreground-observation-foreign")
     })
-    .await
-    .unwrap();
+    .await;
     hook.actor = Some(identity::Did::new(foreign.did()).unwrap());
     hook.agent_signer = None;
     assert!(hook.foreground_background_request(doc).await.is_err());
@@ -67,7 +66,7 @@ async fn background_request_observation_uses_selected_agent_authority() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn foreground_background_handoff_keeps_the_same_process_after_parent_completion() {
     for case in gents_lean_vocab::families::native_execution_contracts_background_handoff::cases() {
         let observed = foreground_handoff_after_parent_completion().await;
@@ -125,7 +124,7 @@ async fn foreground_handoff_after_parent_completion(
     let cwd = dir.path().to_owned();
     let pid_arg = pid_file.to_string_lossy().into_owned();
     let gate_arg = gate.to_string_lossy().into_owned();
-    let running = tokio::spawn(async move {
+    let running = nuclei::spawn(async move {
         let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             Some(deadline),
             parent_for_task,
@@ -148,7 +147,7 @@ async fn foreground_handoff_after_parent_completion(
                 }
             })), &scope_call).await
     });
-    let pid: i32 = tokio::time::timeout(STALL_CEILING, tokio::fs::read_to_string(&pid_file))
+    let pid: i32 = nuclei::time::timeout(STALL_CEILING, nuclei::fs::read_to_string(&pid_file))
         .await
         .expect("the child reports its pid")
         .unwrap()
@@ -164,10 +163,7 @@ async fn foreground_handoff_after_parent_completion(
     )
     .await
     .unwrap());
-    let result = tokio::time::timeout(STALL_CEILING, running)
-        .await
-        .unwrap()
-        .unwrap();
+    let result = nuclei::time::timeout(STALL_CEILING, running).await.unwrap();
     let ForegroundResult::Backgrounded(receipt) = result else {
         panic!("expected background receipt");
     };
@@ -293,8 +289,8 @@ async fn foreground_handoff_after_parent_completion(
     assert!(gents_session::exec::status::active_native_executors()
         .iter()
         .any(|entry| entry.pid == pid));
-    tokio::fs::write(&gate, "released\n").await.unwrap();
-    tokio::time::timeout(
+    nuclei::fs::write(&gate, "released\n").await.unwrap();
+    nuclei::time::timeout(
         STALL_CEILING,
         hook.background_executions
             .wait_for_completion("handoff-command"),
@@ -327,7 +323,7 @@ async fn foreground_handoff_after_parent_completion(
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn cancellation_winning_handoff_clears_the_request_and_cancels_the_same_execution() {
     let node_db = gents_store::test_support::TestStore::start(
         "cancellation-winning-handoff-clears-the-",
@@ -355,9 +351,9 @@ async fn cancellation_winning_handoff_clears_the_request_and_cancels_the_same_ex
         .insert("handoff-cancel-command".into(), lifecycle);
     let token = CancellationToken::new();
     let parent = token.clone();
-    let (started, observed) = tokio::sync::oneshot::channel();
+    let (started, observed) = nuclei::sync::oneshot::channel();
     let runner = hook.clone();
-    let running = tokio::spawn(async move {
+    let running = nuclei::spawn(async move {
         let scope_call =
             gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(Some(deadline), parent)
                 .call();
@@ -396,10 +392,7 @@ async fn cancellation_winning_handoff_clears_the_request_and_cancels_the_same_ex
     .unwrap());
     token.cancel();
     drop(guard);
-    let outcome = tokio::time::timeout(STALL_CEILING, running)
-        .await
-        .unwrap()
-        .unwrap();
+    let outcome = nuclei::time::timeout(STALL_CEILING, running).await.unwrap();
     assert!(matches!(
         outcome,
         ForegroundResult::Settled(gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled)
@@ -414,7 +407,7 @@ async fn cancellation_winning_handoff_clears_the_request_and_cancels_the_same_ex
     assert!(state["data"]["AgentToolCall"][0]["background_requested_at"].is_null());
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refused_foreground_handoff_can_be_retried() {
     let node_db = gents_store::test_support::TestStore::start(
         "refused-foreground-handoff-can-be-retrie",
@@ -440,10 +433,10 @@ async fn refused_foreground_handoff_can_be_retried() {
         .lock()
         .await
         .insert("retry-command".into(), lifecycle.clone());
-    let (started, observed) = tokio::sync::oneshot::channel();
-    let (finish, finished) = tokio::sync::oneshot::channel();
+    let (started, observed) = nuclei::sync::oneshot::channel();
+    let (finish, finished) = nuclei::sync::oneshot::channel();
     let runner = hook.clone();
-    let running = tokio::spawn(async move {
+    let running = nuclei::spawn(async move {
         let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             Some(deadline),
             CancellationToken::new(),
@@ -507,14 +500,11 @@ async fn refused_foreground_handoff_can_be_retried() {
     .await
     .unwrap());
     assert!(matches!(
-        tokio::time::timeout(STALL_CEILING, running)
-            .await
-            .unwrap()
-            .unwrap(),
+        nuclei::time::timeout(STALL_CEILING, running).await.unwrap(),
         ForegroundResult::Backgrounded(_)
     ));
     finish.send(()).unwrap();
-    tokio::time::timeout(
+    nuclei::time::timeout(
         STALL_CEILING,
         hook.background_executions
             .wait_for_completion("retry-command"),
@@ -523,7 +513,7 @@ async fn refused_foreground_handoff_can_be_retried() {
     .unwrap();
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn concurrent_background_starts_on_one_request_fill_exactly_the_ceiling() {
     let node_db = gents_store::test_support::TestStore::start(
         "concurrent-background-starts-on-one-requ",
@@ -604,7 +594,7 @@ async fn concurrent_background_starts_on_one_request_fill_exactly_the_ceiling() 
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[nuclei::test]
 async fn interrupted_foreground_with_unverified_exit_remains_background_controlled() {
     for transfer_case in gents_lean_vocab::families::contracts_r6_recovery_transfer::cases() {
         for row_case in gents_lean_vocab::families::process_stop_unverified_foreground::cases::<
@@ -681,12 +671,12 @@ async fn recover_unverified_foreground(
         .await
         .insert("unverified-foreground".into(), lifecycle);
     let parent = CancellationToken::new();
-    let (process_tx, process_rx) = tokio::sync::oneshot::channel();
+    let (process_tx, process_rx) = nuclei::sync::oneshot::channel();
     let registry = hook.background_executions.clone();
     let task_hook = hook.clone();
     let task_parent = parent.clone();
     let task_doc = doc.clone();
-    let running = tokio::spawn(async move {
+    let running = nuclei::spawn(async move {
         let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
             Some(deadline),
             task_parent,
@@ -719,7 +709,7 @@ async fn recover_unverified_foreground(
     });
     let process = process_rx.await.unwrap();
     parent.cancel();
-    let result = running.await.unwrap();
+    let result = running.await;
     let transferred = matches!(result, ForegroundResult::Backgrounded(_));
     let row = fetch_tool_call_row(&hook, &session, "unverified-foreground").await;
     let mut overflow = accepted_hook_tool_lifecycle(
@@ -899,7 +889,7 @@ async fn failed_recovery_handoff_retains_physical_owner_until_periodic_recovery(
     receipt
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn confirmation_before_worker_release_keeps_typed_stop_receipt() {
     for case in gents_lean_vocab::families::process_stop_early_confirmation::cases::<
         String,
@@ -939,7 +929,7 @@ async fn confirmation_before_worker_release_keeps_typed_stop_receipt() {
             .store(true, std::sync::atomic::Ordering::SeqCst);
         reservation.disarm();
         registry.set_cancellation_reason("early-confirm", &doc, "operator requested stop", false);
-        let stopping = tokio::spawn({
+        let stopping = nuclei::spawn({
             let registry = registry.clone();
             let doc = doc.clone();
             async move { registry.stop_native_process("early-confirm", &doc).await }
@@ -950,7 +940,7 @@ async fn confirmation_before_worker_release_keeps_typed_stop_receipt() {
         execution.worker_release_tx.send_replace(true);
         case.check(
             gents_lean_vocab::families::process_stop_early_confirmation::EarlyConfirmationOutput {
-                outcome: stopping.await.unwrap(),
+                outcome: stopping.await,
             },
         );
         assert!(registry.contains("early-confirm", &doc).await);
@@ -962,7 +952,7 @@ async fn confirmation_before_worker_release_keeps_typed_stop_receipt() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn interrupt_sweep_preserves_confirmed_timeout_intent() {
     for case in gents_lean_vocab::families::process_stop_interrupt_sweep::cases::<String, String>()
     {

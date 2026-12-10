@@ -37,7 +37,7 @@ pub async fn prepare_goal_delete_evidence(
     let doc_id = doc_id.to_owned();
     let signing = (*capability.config).clone();
     let ids = access.home_policy_ids().await?;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let schema = signing_schema(gents_protocol::schemas::GOAL, "Goal", ids)?;
         let graph = db::block::builder::ClientDeleteSignatures::from_snapshot(
             &schema, &doc_id, &snapshot, &signing,
@@ -45,8 +45,9 @@ pub async fn prepare_goal_delete_evidence(
         .map_err(|source| ConfigClientError::ClientConfigurationDeleteGraph(Box::new(source)))?;
         Ok(serde_json::to_value(graph.evidence())?)
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)?
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))?
 }
 
 pub async fn verify_goal_delete_evidence(
@@ -57,7 +58,7 @@ pub async fn verify_goal_delete_evidence(
     let snapshot = goal_delete_snapshot(txn, doc_id).await?;
     let doc_id = doc_id.to_owned();
     let ids = txn.home_policy_ids().await?;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let schema = signing_schema(gents_protocol::schemas::GOAL, "Goal", ids)?;
         let evidence = serde_json::from_value(evidence)?;
         db::block::builder::VerifiedClientMutation::verify_delete(
@@ -65,8 +66,9 @@ pub async fn verify_goal_delete_evidence(
         )
         .map_err(|source| ConfigClientError::ClientVerifiedMutationGraph(Box::new(source)))
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)?
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))?
 }
 
 /// An explicitly held client key for HTTP bearer and native block signing.
@@ -127,7 +129,7 @@ impl crate::identity::NodeIdentity for ClientSigningCapability {
         use identity::FullIdentity as _;
         let actor = self.clone();
         let payload = payload.to_vec();
-        tokio::task::spawn_blocking(move || {
+        nuclei::task::spawn_blocking(move || {
             let identity = identity::RawIdentity::from_bytes(
                 crypto::KeyType::Ed25519,
                 &actor.config.private_key_bytes,
@@ -140,8 +142,9 @@ impl crate::identity::NodeIdentity for ClientSigningCapability {
                     source,
                 })
         })
+        .join()
         .await
-        .map_err(crate::identity::IdentityError::JoinRemoteSigning)?
+        .map_err(|error| crate::identity::IdentityError::JoinRemoteSigning(error.to_string()))?
     }
 
     async fn verify(
@@ -445,7 +448,7 @@ async fn client_create_graph(
 ) -> Result<db::block::builder::ClientCreateSignatures> {
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let schemas = signing_schema_arc(&schema, &collection, ids)?;
         db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
@@ -455,13 +458,14 @@ async fn client_create_graph(
         )
         .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)?
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))?
 }
 
 fn client_sign_ws_url(endpoint: &GraphqlEndpoint) -> Result<String> {
     let mut url =
-        reqwest::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
+        url::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
             url: endpoint.url().to_owned(),
             source,
         })?;
@@ -480,15 +484,12 @@ fn client_sign_ws_url(endpoint: &GraphqlEndpoint) -> Result<String> {
 async fn connect_client_sign_socket(
     url: &str,
     authorization: &str,
-) -> Result<
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
-> {
+) -> Result<crate::ws::ClientWebSocket> {
     let request = defra_http::client_signed::websocket_request(url, authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
-    let (socket, _) = tokio_tungstenite::connect_async_with_config(
+    let (socket, _) = crate::ws::connect_with_config(
         request,
         Some(defra_http::client_signed::websocket_config()),
-        false,
     )
     .await
     .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
@@ -518,7 +519,7 @@ pub(super) async fn execute_batch(
         .await?
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
 
-    let signed_items = tokio::task::spawn_blocking(move || {
+    let signed_items = nuclei::task::spawn_blocking(move || {
         let schemas = signing_schema_arc(&schema, &collection, ids)?;
         let crdts = storage::Crdts::default();
         let mut items = Vec::with_capacity(inputs.len());
@@ -534,23 +535,18 @@ pub(super) async fn execute_batch(
         }
         Ok::<_, ConfigClientError>(items)
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)??;
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))??;
 
     let mut responses = Vec::with_capacity(signed_items.len());
-    let mut prefetched_socket: Option<
-        Result<
-            tokio_tungstenite::WebSocketStream<
-                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-            >,
-        >,
-    > = None;
+    let mut prefetched_socket: Option<Result<crate::ws::ClientWebSocket>> = None;
 
     let total = signed_items.len();
     for (idx, (input, mut graph)) in signed_items.into_iter().enumerate() {
         let socket = match prefetched_socket.take() {
             Some(Ok(socket)) => socket,
-            Some(Err(_)) | None => tokio::time::timeout(
+            Some(Err(_)) | None => nuclei::time::timeout(
                 Duration::from_secs(90),
                 connect_client_sign_socket(&ws_url, &authorization),
             )
@@ -560,7 +556,7 @@ pub(super) async fn execute_batch(
 
         let query = query::QueryRequest::new(single_mutation)
             .with_variables(serde_json::json!({ "input": input }));
-        let exec_fut = tokio::time::timeout(Duration::from_secs(90), async {
+        let exec_fut = nuclei::time::timeout(Duration::from_secs(90), async {
             defra_http::client_signed::execute_with_socket(socket, query, Some(txn_id), &mut graph)
                 .await
                 .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
@@ -568,7 +564,7 @@ pub(super) async fn execute_batch(
 
         let response = if idx + 1 < total {
             let next_connect_fut = connect_client_sign_socket(&ws_url, &authorization);
-            let (exec_res, next_res) = tokio::join!(exec_fut, next_connect_fut);
+            let (exec_res, next_res) = nuclei::join!(exec_fut, next_connect_fut);
             prefetched_socket = Some(next_res);
             exec_res.map_err(ConfigClientError::ClientAgentTimeout)??
         } else {
@@ -628,7 +624,7 @@ pub(super) async fn execute(
         .ok_or(ConfigClientError::VariablesNotObject)?;
     let mut graph = client_create_graph(endpoint, input, schema, collection).await?;
     let mut url =
-        reqwest::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
+        url::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
             url: endpoint.url().to_owned(),
             source,
         })?;
@@ -648,11 +644,10 @@ pub(super) async fn execute(
     let request = defra_http::client_signed::websocket_request(url.as_str(), &authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation).with_variables(variables.clone());
-    let response = tokio::time::timeout(Duration::from_secs(90), async {
-        let (socket, _) = tokio_tungstenite::connect_async_with_config(
+    let response = nuclei::time::timeout(Duration::from_secs(90), async {
+        let (socket, _) = crate::ws::connect_with_config(
             request,
             Some(defra_http::client_signed::websocket_config()),
-            false,
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
@@ -686,7 +681,7 @@ pub(super) async fn execute_update(
         .get("input")
         .cloned()
         .ok_or(ConfigClientError::VariablesNotObject)?;
-    let mut graph = tokio::task::spawn_blocking(move || {
+    let mut graph = nuclei::task::spawn_blocking(move || {
         let SignedUpdateTarget {
             schema,
             collection,
@@ -704,10 +699,11 @@ pub(super) async fn execute_update(
         )
         .map_err(|source| ConfigClientError::ClientConfigurationGraph(Box::new(source)))
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)??;
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))??;
     let mut url =
-        reqwest::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
+        url::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
             url: endpoint.url().to_owned(),
             source,
         })?;
@@ -727,11 +723,10 @@ pub(super) async fn execute_update(
     let request = defra_http::client_signed::websocket_request(url.as_str(), &authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation).with_variables(variables.clone());
-    let response = tokio::time::timeout(Duration::from_secs(90), async {
-        let (socket, _) = tokio_tungstenite::connect_async_with_config(
+    let response = nuclei::time::timeout(Duration::from_secs(90), async {
+        let (socket, _) = crate::ws::connect_with_config(
             request,
             Some(defra_http::client_signed::websocket_config()),
-            false,
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
@@ -756,17 +751,18 @@ pub(super) async fn execute_delete(
 ) -> Result<Value> {
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
-    let mut graph = tokio::task::spawn_blocking(move || {
+    let mut graph = nuclei::task::spawn_blocking(move || {
         let schema = signing_schema(&schema, &collection, ids)?;
         db::block::builder::ClientDeleteSignatures::from_snapshot(
             &schema, &doc_id, &snapshot, &signer,
         )
         .map_err(|source| ConfigClientError::ClientConfigurationDeleteGraph(Box::new(source)))
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)??;
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))??;
     let mut url =
-        reqwest::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
+        url::Url::parse(endpoint.url()).map_err(|source| ConfigClientError::ParseEndpoint {
             url: endpoint.url().to_owned(),
             source,
         })?;
@@ -786,11 +782,10 @@ pub(super) async fn execute_delete(
     let request = defra_http::client_signed::websocket_request(url.as_str(), &authorization)
         .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
     let query = query::QueryRequest::new(mutation);
-    let response = tokio::time::timeout(Duration::from_secs(90), async {
-        let (socket, _) = tokio_tungstenite::connect_async_with_config(
+    let response = nuclei::time::timeout(Duration::from_secs(90), async {
+        let (socket, _) = crate::ws::connect_with_config(
             request,
             Some(defra_http::client_signed::websocket_config()),
-            false,
         )
         .await
         .map_err(|error| ConfigClientError::ClientAgentConnection(Box::new(error)))?;
@@ -813,7 +808,7 @@ pub async fn prepare_request_evidence(
         return Err(ConfigClientError::ClientSignerMismatch);
     }
     let signing = (*capability.config).clone();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let schema = signing_schema(gents_protocol::schemas::AGENT_REQUEST, "AgentRequest", ids)?;
         let graph = db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
@@ -824,8 +819,9 @@ pub async fn prepare_request_evidence(
         .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))?;
         Ok(serde_json::to_value(graph.evidence())?)
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)?
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))?
 }
 
 pub async fn verify_request_evidence(
@@ -833,7 +829,7 @@ pub async fn verify_request_evidence(
     evidence: Value,
     ids: &'static gents_protocol::schemas::HomePolicyIds,
 ) -> Result<db::block::builder::VerifiedClientCreate> {
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         let schema = signing_schema(gents_protocol::schemas::AGENT_REQUEST, "AgentRequest", ids)?;
         let evidence = serde_json::from_value(evidence)?;
         db::block::builder::VerifiedClientCreate::verify(
@@ -844,8 +840,9 @@ pub async fn verify_request_evidence(
         )
         .map_err(|source| ConfigClientError::ClientAgentGraph(Box::new(source)))
     })
+    .join()
     .await
-    .map_err(ConfigClientError::ClientAgentGraphJoin)?
+    .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))?
 }
 
 #[cfg(test)]

@@ -144,7 +144,7 @@ fn lifecycle(row: &serde_json::Value) -> String {
         .to_owned()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn native_transcript_owners_follow_the_lean_witnesses() {
     for case in gents_lean_vocab::families::transcript_cases_native_completion::cases() {
         let input = &case.input;

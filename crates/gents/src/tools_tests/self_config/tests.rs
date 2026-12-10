@@ -50,13 +50,11 @@ fn read_inputs(model: &ScriptedProvider) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn config_tool_access_follows_the_modeled_managed_route() {
     let fixture = gents_automation::test_support::self_config_fixture("config-tool-route").await;
     let runtime = fixture.db.node_identity.clone();
-    let foreign = tokio::task::spawn_blocking(|| node_identity("foreign-runtime"))
-        .await
-        .unwrap();
+    let foreign = nuclei::task::spawn_blocking(|| node_identity("foreign-runtime")).await;
     let sibling = gents_store::identity::resolve_agent_identity(
         runtime.as_ref(),
         &gents_store::identity::provision_agent_identity(runtime.as_ref()).unwrap(),
@@ -67,9 +65,7 @@ async fn config_tool_access_follows_the_modeled_managed_route() {
         &gents_store::identity::provision_agent_identity(foreign.as_ref()).unwrap(),
     )
     .unwrap();
-    let user = tokio::task::spawn_blocking(|| node_identity("ordinary-user"))
-        .await
-        .unwrap();
+    let user = nuclei::task::spawn_blocking(|| node_identity("ordinary-user")).await;
     let mut tampered = gents_store::identity::provision_agent_identity(runtime.as_ref()).unwrap();
     tampered.agent_did = user.did().to_owned();
     let invalid_binding =
@@ -83,11 +79,10 @@ async fn config_tool_access_follows_the_modeled_managed_route() {
         &gents_store::identity::provision_agent_identity(runtime.as_ref()).unwrap(),
     );
     assert!(spoofed_root.is_err());
-    let cases = tokio::task::spawn_blocking(
+    let cases = nuclei::task::spawn_blocking(
         gents_lean_vocab::families::agent_block_signing_config_tool::cases::<String>,
     )
-    .await
-    .unwrap();
+    .await;
     for case in &cases {
         let name = case.input.name.as_str();
         let (node_did, actor, signer) = match name {
@@ -169,7 +164,7 @@ async fn config_tool_access_follows_the_modeled_managed_route() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn agent_create_commits_and_resolves_after_restart() {
     let fixture = gents_automation::test_support::self_config_fixture("agent-create").await;
     fixture.grant_selected_configuration().await;
@@ -400,7 +395,7 @@ async fn agent_create_commits_and_resolves_after_restart() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tools() {
     let fixture =
         gents_automation::test_support::self_config_fixture("descendant-root-self-config").await;
@@ -695,7 +690,7 @@ async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tool
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_self_config_protects_raw_keys_in_writes_reads_and_diffs() {
     for case in gents_lean_vocab::families::contracts_self_config_case_raw_key_scenario::cases() {
         raw_key_scenario(&case.input, |accepted| case.check(Some(accepted))).await;
@@ -811,7 +806,7 @@ async fn raw_key_scenario(
     report(applied);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn backend_choice_uses_runtime_visible_default_in_agent_transaction() {
     let fixture =
         gents_automation::test_support::self_config_fixture("account-default-choice").await;
@@ -910,7 +905,7 @@ async fn backend_choice_uses_runtime_visible_default_in_agent_transaction() {
 /// and by the profile's own ID. The cases are the ones this fixture's
 /// backends stand in: the Agent's profile is on `chat-original`.
 
-#[tokio::test]
+#[nuclei::test]
 async fn a_profile_edit_is_fenced_alike_through_its_agent_and_by_its_exact_id() {
     let (fixture, _core) = account_choice_core("profile-routes").await;
     let tools = fixture.tools(&["profile"]);
@@ -959,7 +954,7 @@ async fn a_profile_edit_is_fenced_alike_through_its_agent_and_by_its_exact_id() 
 
 /// The operator saves the case's stored job block and then its candidate
 /// through the person-facing Tools operation on a served runtime.
-#[tokio::test]
+#[nuclei::test]
 async fn operator_job_policy_saves_follow_the_model() {
     use gents_protocol::operations::document::WriteMode;
     use gents_protocol::operations::tools::ToolsSaveInput;
@@ -1017,7 +1012,7 @@ async fn operator_job_policy_saves_follow_the_model() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn modeled_job_policy_updates_follow_native_tools_authorization() {
     for case in gents_lean_vocab::families::contracts_self_config_job_guard_native::cases() {
         let candidate_integrations =
@@ -1197,7 +1192,7 @@ async fn modeled_job_policy_updates_follow_native_tools_authorization() {
     }
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn model_reselection_and_existing_sibling_grants_use_invoker_bounds() {
     let fixture =
         gents_automation::test_support::self_config_fixture("reselection-grant-bound").await;

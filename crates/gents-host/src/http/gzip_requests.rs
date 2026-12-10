@@ -67,9 +67,7 @@ async fn inflate(request: Request) -> Result<Request, StatusCode> {
     let compressed = axum::body::to_bytes(body, LIMIT)
         .await
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
-    let inflated = tokio::task::spawn_blocking(move || inflate_bytes(&compressed))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+    let inflated = nuclei::task::spawn_blocking(move || inflate_bytes(&compressed)).await?;
     parts.headers.remove(header::CONTENT_ENCODING);
     parts
         .headers
@@ -114,11 +112,7 @@ async fn compress(response: Response) -> Response {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let plain = bytes.clone();
-    let Some(compressed) = tokio::task::spawn_blocking(move || deflate(&plain))
-        .await
-        .ok()
-        .flatten()
-    else {
+    let Some(compressed) = nuclei::task::spawn_blocking(move || deflate(&plain)).await else {
         return Response::from_parts(parts, Body::from(bytes));
     };
     parts
@@ -188,11 +182,9 @@ mod tests {
         ))
     }
 
-    async fn serve(router: axum::Router) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        format!("http://{address}/api/v0/graphql")
+    async fn serve(router: axum::Router) -> (String, nuclei::Task<()>) {
+        let (address, server) = gents_store::test_support::spawn_test_router(router).await;
+        (format!("http://{address}/api/v0/graphql"), server)
     }
 
     /// A read whose request body is well over the gzip threshold.
@@ -220,11 +212,11 @@ mod tests {
         .unwrap()
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_host_that_does_not_advertise_gzip_gets_plain_bodies() {
         let seen = Arc::new(Seen::default());
         let answer = serde_json::json!({ "data": { "Agent": [] } });
-        let graphql = serve(recording(
+        let (graphql, _server) = serve(recording(
             router(seen.clone(), answer.clone()),
             seen.clone(),
         ))
@@ -237,12 +229,12 @@ mod tests {
         assert_eq!(*seen.answers.lock().unwrap(), vec![None, None, None]);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_host_that_advertises_gzip_gets_gzipped_bodies_and_inflates_them() {
         let seen = Arc::new(Seen::default());
         /* an answer large enough that the host gzips it back */
         let answer = serde_json::json!({ "data": { "Agent": [{ "_docID": "b".repeat(8_000) }] } });
-        let graphql = serve(recording(
+        let (graphql, _server) = serve(recording(
             wrap(router(seen.clone(), answer.clone())),
             seen.clone(),
         ))
@@ -267,16 +259,16 @@ mod tests {
         assert_eq!(bodies[1]["query"], large_read());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_client_that_does_not_ask_for_gzip_gets_plain_answers() {
         let seen = Arc::new(Seen::default());
         let answer = serde_json::json!({ "data": { "Agent": [{ "_docID": "b".repeat(8_000) }] } });
-        let graphql = serve(recording(
+        let (graphql, _server) = serve(recording(
             wrap(router(seen.clone(), answer.clone())),
             seen.clone(),
         ))
         .await;
-        let response = reqwest::Client::new()
+        let response = net::http::Client::new(gents_store::test_support::test_edge())
             .post(&graphql)
             .json(&serde_json::json!({ "query": "{ Agent { _docID } }" }))
             .send()
@@ -290,7 +282,7 @@ mod tests {
     /// While a large body is inflated or a large answer gzipped, the runtime
     /// thread serves its other tasks: on a single-threaded runtime, a task
     /// polled after the codec starts still runs before the codec finishes.
-    #[tokio::test(flavor = "current_thread")]
+    #[nuclei::test(threads = 0)]
     async fn the_codec_leaves_the_runtime_thread_free() {
         use std::sync::atomic::{AtomicBool, Ordering};
         let large = br#"{"data":"#.repeat(1 << 17);
@@ -299,7 +291,7 @@ mod tests {
             .header(header::CONTENT_ENCODING, "gzip")
             .body(Body::from(deflate(&large).unwrap()))
             .unwrap();
-        let ((inflated, free_while_inflating), ()) = tokio::join!(
+        let ((inflated, free_while_inflating), ()) = nuclei::join!(
             biased;
             async { (inflate(request).await, free.load(Ordering::SeqCst)) },
             async { free.store(true, Ordering::SeqCst) },
@@ -315,7 +307,7 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(large.clone()))
             .unwrap();
-        let ((compressed, free_while_compressing), ()) = tokio::join!(
+        let ((compressed, free_while_compressing), ()) = nuclei::join!(
             biased;
             async { (compress(response).await, free.load(Ordering::SeqCst)) },
             async { free.store(true, Ordering::SeqCst) },
@@ -328,18 +320,18 @@ mod tests {
         assert_eq!(inflate_bytes(&compressed).unwrap(), large);
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn a_body_that_is_not_gzip_is_refused() {
         let seen = Arc::new(Seen::default());
-        let graphql = serve(wrap(router(seen, serde_json::json!({})))).await;
-        let response = reqwest::Client::new()
+        let (graphql, _server) = serve(wrap(router(seen, serde_json::json!({})))).await;
+        let response = net::http::Client::new(gents_store::test_support::test_edge())
             .post(&graphql)
             .header(header::CONTENT_ENCODING, "gzip")
             .body("not gzip")
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), net::http::StatusCode::BAD_REQUEST);
         assert_eq!(
             response.headers().get(header::ACCEPT_ENCODING).unwrap(),
             "gzip"

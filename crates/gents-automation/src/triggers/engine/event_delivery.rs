@@ -770,7 +770,7 @@ mod tests {
         });
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn event_group_clock_matches_the_lean_model() {
         for case in family::cases::<String, String>() {
             let observed = shared_clock_observation(&case.input.members).await;

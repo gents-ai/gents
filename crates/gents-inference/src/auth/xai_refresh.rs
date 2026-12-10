@@ -31,7 +31,7 @@ const TOKEN_ENDPOINT: TokenEndpoint = TokenEndpoint {
 pub(crate) async fn refresh_xai_token(
     endpoint: &str,
     refresh_token: &str,
-    http: &reqwest::Client,
+    http: &net::http::Client,
 ) -> Result<RefreshedTokens, OAuthAuthProblem> {
     let grant: RefreshResponse = TOKEN_ENDPOINT
         .exchange(
@@ -79,11 +79,16 @@ mod tests {
         body: &'static str,
     ) -> (Result<RefreshedTokens, OAuthAuthProblem>, String) {
         let (url, handle) = one_shot_token_server(status, body).await;
-        let result = refresh_xai_token(&url, "refresh-OLD", &reqwest::Client::new()).await;
-        (result, handle.await.expect("server"))
+        let result = refresh_xai_token(
+            &url,
+            "refresh-OLD",
+            &net::http::Client::new(gents_store::test_support::test_edge()),
+        )
+        .await;
+        (result, handle.join().await.expect("server"))
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn refresh_posts_a_form_with_client_id_and_requires_rotation() {
         let (result, request) = refresh_against(
             200,
@@ -112,7 +117,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn every_400_and_401_is_expired_and_403_is_not_entitled() {
         for (status, body, expected) in [
             (

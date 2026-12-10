@@ -153,7 +153,7 @@ pub(crate) async fn await_port(data: &Path, own: &str) -> Result<()> {
         let Some(delay) = wait_delay(attempt) else {
             return Err(DocumentAcpError::PortHeld { port: kept.port() });
         };
-        tokio::time::sleep(delay).await;
+        nuclei::time::sleep(delay).await;
         attempt += 1;
     }
     Ok(())
@@ -184,7 +184,7 @@ pub(crate) async fn keep_bound(data: &Path, node: &defra_node::Node) -> Result<(
     let own = node.node_identity_did().map(str::to_owned);
     let path = data.join(DEPLOYMENT_RECORD);
     let data = data.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    nuclei::task::spawn_blocking(move || {
         update_deployment_if_present(&data, |deployment| {
             if !runs_shared_node(&deployment.connection) {
                 return Ok(None);
@@ -194,10 +194,11 @@ pub(crate) async fn keep_bound(data: &Path, node: &defra_node::Node) -> Result<(
             Ok(follow(deployment, bound, own)?.then_some(()))
         })
     })
+    .join()
     .await
     .map_err(|source| DocumentAcpError::Inspect {
         path,
-        source: std::io::Error::other(source),
+        source: std::io::Error::other(source.to_string()),
     })??;
     Ok(())
 }
@@ -251,8 +252,9 @@ pub(crate) fn keep_moved_active(node: &std::sync::Arc<defra_node::Node>) {
     if node.embedded_vera().is_none() {
         return;
     }
+    let cleanup = crate::drop_cleanup::DropCleanup::for_node(node);
     let node = std::sync::Arc::downgrade(node);
-    crate::drop_cleanup::DropCleanup::current().spawn_unsendable(move || watch_moved_active(node));
+    cleanup.spawn_unsendable(move || watch_moved_active(node));
 }
 
 /// Watch `node` until it is shut down or dropped, holding it one
@@ -266,9 +268,9 @@ async fn watch_moved_active(node: std::sync::Weak<defra_node::Node>) {
         let Some(hosted) = node.embedded_vera().filter(|_| !node.is_shutdown()) else {
             return;
         };
-        let moved = tokio::select! {
+        let moved = nuclei::select! {
             moved = hosted.active_moved() => moved,
-            () = tokio::time::sleep(WATCH_SLICE) => continue,
+            () = nuclei::time::sleep(WATCH_SLICE) => continue,
         };
         match moved {
             None => return,

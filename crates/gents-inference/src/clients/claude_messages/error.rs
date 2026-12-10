@@ -12,7 +12,7 @@ pub(crate) const NON_SUCCESS_BODY_PREFIX_BYTES: usize = 512;
 /// `request-id` header and a bounded body prefix (Anthropic's
 /// `error.type`/`error.message`); never request headers.
 pub(crate) fn non_success_error(
-    status: reqwest::StatusCode,
+    status: net::http::StatusCode,
     request_id: Option<&str>,
     body_prefix: &str,
 ) -> CompletionError {
@@ -21,7 +21,7 @@ pub(crate) fn non_success_error(
 
 /// The text of [`non_success_error`], for callers that annotate it before wrapping.
 pub(crate) fn non_success_message(
-    status: reqwest::StatusCode,
+    status: net::http::StatusCode,
     request_id: Option<&str>,
     body_prefix: &str,
 ) -> String {

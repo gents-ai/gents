@@ -244,7 +244,7 @@ async fn add_doc(node: &defra_node::Node, owner: &str, name: &str) -> String {
         .to_owned()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[nuclei::test(threads = 4)]
 async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() {
     let _p2p_guard = super::P2P_E2E_LOCK.lock().await;
     let host = test_p2p_db("sealed-pairing-host").await;
@@ -307,7 +307,7 @@ async fn an_approved_request_carries_the_pairing_sealed_to_the_joining_device() 
         .self_did()
         .expect("actor")
         .to_owned();
-    let (paired, policy) = tokio::join!(
+    let (paired, policy) = nuclei::join!(
         pair_device(&active_home.data, &active, &owner_access, &first_pending),
         async {
             active

@@ -150,9 +150,7 @@ pub(crate) fn interactive() -> bool {
 /// `None` when the picker cannot draw, as on a terminal that never reports its cursor position;
 /// the caller then asks with its line prompt.
 pub(crate) async fn pick(choice: Choice) -> Result<Option<usize>> {
-    let picked = tokio::task::spawn_blocking(move || gents_shell::picker::pick(&choice))
-        .await
-        .context("picker task panicked")?;
+    let picked = nuclei::task::spawn_blocking(move || gents_shell::picker::pick(&choice)).await;
     let picked = match picked {
         Ok(picked) => picked,
         Err(error) => {
@@ -298,7 +296,8 @@ async fn detect_local_server() -> Option<String> {
 /// Discovery probes optional local endpoints before prompting; an absent or
 /// unresponsive endpoint must not hold the interactive setup indefinitely.
 async fn probe_models(base: &str) -> Option<String> {
-    let client = reqwest::Client::builder()
+    let client = gents_protocol::graphql::http_client_builder()
+        .ok()?
         .timeout(Duration::from_millis(700))
         .build()
         .ok()?;
@@ -354,9 +353,9 @@ async fn prompt_secret(text: &str) -> Result<String> {
     let _ = std::io::stderr().flush();
     // `biased` installs the handler on the first poll, before echo goes off, so no
     // interrupt can land while the terminal is hidden with nothing to restore it.
-    let line = tokio::select! {
+    let line = nuclei::select! {
         biased;
-        Ok(()) = tokio::signal::ctrl_c() => {
+        Ok(()) = nuclei::signal::ctrl_c() => {
             set_terminal_echo(true);
             eprintln!();
             std::process::exit(130);
@@ -365,12 +364,13 @@ async fn prompt_secret(text: &str) -> Result<String> {
     };
     // Tokio never removes the handler, so without a listener Ctrl-C would do nothing for the
     // rest of the process. An interface in raw mode reads it as a key and no signal is raised.
-    tokio::spawn(async {
-        if tokio::signal::ctrl_c().await.is_ok() {
+    nuclei::spawn(async {
+        if nuclei::signal::ctrl_c().await.is_ok() {
             eprintln!();
             std::process::exit(130);
         }
-    });
+    })
+    .detach();
     line
 }
 
@@ -395,7 +395,7 @@ fn set_terminal_echo(on: bool) -> bool {
 /// End of input (Ctrl-D or a closed stdin) is an error: as an empty line it would accept
 /// whatever the prompt offers by default.
 async fn read_line() -> Result<String> {
-    tokio::task::spawn_blocking(|| -> Result<String> {
+    nuclei::task::spawn_blocking(|| -> Result<String> {
         let mut buf = String::new();
         let read = std::io::stdin()
             .read_line(&mut buf)
@@ -407,7 +407,6 @@ async fn read_line() -> Result<String> {
         Ok(buf)
     })
     .await
-    .context("stdin reader task panicked")?
 }
 
 #[cfg(test)]

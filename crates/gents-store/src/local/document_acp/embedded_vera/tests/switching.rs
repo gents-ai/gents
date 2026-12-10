@@ -95,10 +95,10 @@ async fn start_active(
     backups: &[&DeviceKey],
 ) -> anyhow::Result<(defra_node::Node, String)> {
     let identity_path = directory.join("node.key");
-    let node: Arc<dyn NodeIdentity> = tokio::task::spawn_blocking(move || {
+    let node: Arc<dyn NodeIdentity> = nuclei::task::spawn_blocking(move || {
         Ok::<_, anyhow::Error>(Arc::new(KeyIdentity::load_or_create(identity_path, None)?))
     })
-    .await??;
+    .await?;
     let own = DeviceKey::generate()?;
     let own_key = transport_key(&own);
     let mut devices = Vec::new();
@@ -157,7 +157,7 @@ fn other_device() -> anyhow::Result<vera_node::Device> {
 
 /// A home on one device starts its node without switching, as before homes
 /// could be shared: it takes no device while it runs, and goes on serving.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let (solo, _) = start_active(directory.path(), None, &[]).await?;
@@ -186,7 +186,7 @@ async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Res
 
 /// A shared home's active device that lists no other device yet starts
 /// with switching, so it takes a device paired later while it runs.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn a_shared_home_listing_no_other_device_takes_one_later() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let account = identity::Did::new(ACCOUNT)?;
@@ -222,7 +222,7 @@ pub(in crate::local::document_acp) fn backup_of(
     Ok(settings)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[nuclei::test(threads = 2)]
 async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let backup = DeviceKey::generate()?;

@@ -10,10 +10,10 @@ use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
 use gents_store::client_journal::paths::DesktopPaths;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::NodeIdentity;
-use serde_json::{json, Value};
 #[cfg(unix)]
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use nuclei::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use nuclei::process::Command;
+use serde_json::{json, Value};
 
 use super::{ports, stop, support};
 use gents_store::test_support::bounded_process::BoundedProcess;
@@ -104,15 +104,15 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
     let steering = matches!(editor, Some("live-steering" | "live-goal-steering"));
     let goal_steering = editor == Some("live-goal-steering");
     let root_owned = root.to_owned();
-    let (binary, homes) = tokio::task::spawn_blocking(move || {
+    let (binary, homes) = nuclei::task::spawn_blocking(move || {
         Ok::<_, anyhow::Error>((
             support::native_binary("gents-client-host")?,
             support::homes::ProcessHomes::under(&root_owned),
         ))
     })
-    .await??;
+    .await?;
     let runtime_binary = if replacement {
-        tokio::task::spawn_blocking(|| support::native_binary("gents")).await??
+        nuclei::task::spawn_blocking(|| support::native_binary("gents")).await?
     } else {
         binary.clone()
     };
@@ -147,7 +147,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
             target.endpoint(),
         ]);
     let root_owned = root.to_owned();
-    let initialized = tokio::task::spawn_blocking(move || {
+    let initialized = nuclei::task::spawn_blocking(move || {
         BoundedProcess::spawn(
             command.as_std_mut(),
             &root_owned,
@@ -156,7 +156,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         )?
         .wait(WAIT)
     })
-    .await??;
+    .await?;
     let initialized: Value = serde_json::from_slice(&initialized)?;
     let node = initialized["node_did"]
         .as_str()
@@ -172,10 +172,9 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         .arg(port.to_string());
     #[cfg(unix)]
     let (mut runtime, ready, drain) = {
-        let stderr = tokio::fs::File::create(root.join("runtime.err"))
+        let stderr = nuclei::fs::File::create(root.join("runtime.err"))
             .await?
-            .into_std()
-            .await;
+            .into_inner();
         let mut runtime = server
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -183,8 +182,8 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
             .kill_on_drop(true)
             .spawn()?;
         let mut lines = BufReader::new(runtime.stdout.take().context("runtime stdout")?).lines();
-        let mut log = tokio::fs::File::create(root.join("runtime.log")).await?;
-        let ready = tokio::time::timeout(WAIT, async {
+        let mut log = nuclei::fs::File::create(root.join("runtime.log")).await?;
+        let ready = nuclei::time::timeout(WAIT, async {
             let mut output = String::new();
             while let Some(line) = lines.next_line().await? {
                 log.write_all(line.as_bytes()).await?;
@@ -206,7 +205,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         })
         .await
         .context("runtime readiness notification deadline")??;
-        let drain = tokio::spawn(async move {
+        let drain = nuclei::spawn(async move {
             while let Some(line) = lines.next_line().await? {
                 log.write_all(line.as_bytes()).await?;
                 log.write_all(b"\n").await?;
@@ -225,7 +224,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         (
             runtime,
             ready,
-            tokio::spawn(async { Ok::<_, anyhow::Error>(()) }),
+            nuclei::spawn(async { Ok::<_, anyhow::Error>(()) }),
         )
     };
     ensure!(
@@ -247,12 +246,12 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
     seed.shutdown().await?;
     drop(seed);
     let operator_paths = homes.cli_identity();
-    let operator = tokio::task::spawn_blocking(move || {
+    let operator = nuclei::task::spawn_blocking(move || {
         gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(
             &operator_paths,
         )
     })
-    .await??;
+    .await?;
     let access = ConfigAccess::Graphql(
         GraphqlEndpoint::as_principal(
             ready["graphql"]
@@ -303,7 +302,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         client.try_call(1, "client_connect_local", json!({"nodeHome": home})).await?;
         client.try_call(2, "client_enroll_local", json!({"nodeHome": home})).await?;
         let author_paths = paths.clone();
-        let author = tokio::task::spawn_blocking(move || gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(&author_paths)).await??;
+        let author = nuclei::task::spawn_blocking(move || gents_store::client_journal::principal_identity::PrincipalIdentity::load_existing(&author_paths)).await?;
         ensure!(author.did() == client_did);
         let access = ConfigAccess::Graphql(GraphqlEndpoint::as_principal(ready["graphql"].as_str().context("runtime GraphQL endpoint")?, author.did()).with_client_signing_capability(author.client_signing_capability()?)?);
         let mut id = 3;
@@ -341,7 +340,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
             if goal_steering {
                 fixture["continuationGate"] = gates[1].descriptor();
             }
-            tokio::fs::write(root.join("editor-steering-fixture.json"), serde_json::to_vec(&fixture)?).await?;
+            nuclei::fs::write(root.join("editor-steering-fixture.json"), serde_json::to_vec(&fixture)?).await?;
             super::run_editor_journey(root, &paths, &binary, session, target.endpoint(), editor.unwrap()).await?;
         }
         if !goal && editor.is_none() && !replacement {
@@ -400,7 +399,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         if let Some(scenario) = editor.filter(|_| !steering) {
             live_goals::prepare(root, scenario, &gates).await?;
             if scenario == "retry" {
-                tokio::fs::write(root.join("editor-retry-fixture.json"), serde_json::to_vec(&json!({"prompt":super::editor_retry::PROMPT,"captured":super::editor_retry::CAPTURED}))?).await?;
+                nuclei::fs::write(root.join("editor-retry-fixture.json"), serde_json::to_vec(&json!({"prompt":super::editor_retry::PROMPT,"captured":super::editor_retry::CAPTURED}))?).await?;
             }
             if let Some(inventory) = &inventory {
                 for prompt in &inventory.seed_prompts {
@@ -424,50 +423,50 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
                     ensure!(wait_for_request_terminal(&access, request,).await == "completed");
                     projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["latestRequestId"] == request && value["turnState"] == "completed").await?;
                 }
-                tokio::fs::write(root.join("editor-live-history-fixture.json"), serde_json::to_vec(&json!({"initialPrompt":opening,"latestPrompt":prompts.last(),"turnPrompts":prompts}))?).await?;
+                nuclei::fs::write(root.join("editor-live-history-fixture.json"), serde_json::to_vec(&json!({"initialPrompt":opening,"latestPrompt":prompts.last(),"turnPrompts":prompts}))?).await?;
             }
             super::run_editor_journey(root, &paths, &binary, session, target.endpoint(), scenario).await?;
             if let Some(fault) = &fault {
                 fault.wait_injected(WAIT).await?;
                 let evidence = super::editor_retry::verify(&mut client, &mut id, &access, root, node, session, &client_did).await?;
-                tokio::fs::write(root.join("editor-retry-canonical.json"), serde_json::to_vec(&evidence)?).await?;
+                nuclei::fs::write(root.join("editor-retry-canonical.json"), serde_json::to_vec(&evidence)?).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
             } else if let Some(undo) = &undo {
                 let evidence = undo.verify(&mut client, &mut id, &access, node, &client_did).await?;
-                tokio::fs::write(root.join("editor-undo-canonical.json"), serde_json::to_vec(&evidence)?).await?;
+                nuclei::fs::write(root.join("editor-undo-canonical.json"), serde_json::to_vec(&evidence)?).await?;
             } else if let Some(inventory) = &inventory {
                 let evidence = inventory.verify(&mut client, &mut id, &access, node, session, &client_did).await?;
-                tokio::fs::write(root.join("editor-inventory-canonical.json"), serde_json::to_vec(&evidence)?).await?;
+                nuclei::fs::write(root.join("editor-inventory-canonical.json"), serde_json::to_vec(&evidence)?).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
             } else if let Some(related_work) = &related_work {
                 let evidence = related_work.verify(&access, root, node, session, &client_did).await?;
-                tokio::fs::write(root.join("editor-related-work-canonical.json"), serde_json::to_vec(&evidence)?).await?;
+                nuclei::fs::write(root.join("editor-related-work-canonical.json"), serde_json::to_vec(&evidence)?).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
             } else if let Some(questions) = &questions {
                 let evidence = questions.verify(&access, root, node, session, &client_did).await?;
-                tokio::fs::write(root.join("editor-questions-canonical.json"), serde_json::to_vec(&evidence)?).await?;
+                nuclei::fs::write(root.join("editor-questions-canonical.json"), serde_json::to_vec(&evidence)?).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed" || value["turnState"] == "interrupted").await?;
             } else if matches!(scenario, "live-goal-removal" | "live-goal-replacement" | "live-goal-delivery") {
                 live_goals::verify(&access, root, node, &client_did, scenario).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
             } else if scenario == "live-review" {
                 let evidence = live_file_actions::verify_review(&mut client, &mut id, &access, root, node, session, &client_did).await?;
-                tokio::fs::write(root.join("editor-review-canonical.json"), serde_json::to_vec(&evidence)?).await?;
+                nuclei::fs::write(root.join("editor-review-canonical.json"), serde_json::to_vec(&evidence)?).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
             } else if scenario == "live-delivery" {
                 live_delivery::verify(&access, root, node, session, &client_did, &opening).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
             } else if scenario == "live-workspace" {
                 let evidence = super::editor_workspace::verify(&access, root, node, session, &client_did).await?;
-                tokio::fs::write(root.join("editor-workspace-canonical.json"), serde_json::to_vec(&evidence)?).await?;
+                nuclei::fs::write(root.join("editor-workspace-canonical.json"), serde_json::to_vec(&evidence)?).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
             } else if scenario == "live-history" {
-                let ui: Value = serde_json::from_slice(&tokio::fs::read(root.join("editor-history-ui.json")).await?)?;
-                let archive: Value = serde_json::from_slice(&tokio::fs::read(root.join("editor-archive-ui.json")).await?)?;
+                let ui: Value = serde_json::from_slice(&nuclei::fs::read(root.join("editor-history-ui.json")).await?)?;
+                let archive: Value = serde_json::from_slice(&nuclei::fs::read(root.join("editor-archive-ui.json")).await?)?;
                 ensure!(ui["sessionId"] == session && ui["allInputs"] == 45 && ui["draftPreservedAfterReload"] == true);
-                tokio::fs::write(root.join("editor-history-canonical.json"), serde_json::to_vec(&json!({"ui":ui,"archive":archive,"sessionId":session,"completedLiveTurns":45}))?).await?;
+                nuclei::fs::write(root.join("editor-history-canonical.json"), serde_json::to_vec(&json!({"ui":ui,"archive":archive,"sessionId":session,"completedLiveTurns":45}))?).await?;
             } else {
-            let evidence: Value = serde_json::from_slice(&tokio::fs::read(root.join("editor-live-canonical.json")).await?)?;
+            let evidence: Value = serde_json::from_slice(&nuclei::fs::read(root.join("editor-live-canonical.json")).await?)?;
             ensure!(evidence["sessionId"] == session);
             let prompt = evidence["prompt"].as_str().context("editor submitted prompt")?;
             let query = format!("{{ AgentRequest(filter: {{node_did: {{_eq: \"{}\"}}, session_id: {{_eq: \"{}\"}}}}) {{{}}} }}", gents_store::graphql::escape_graphql_string(node), gents_store::graphql::escape_graphql_string(session), gents::SIGNED_REQUEST_FIELDS);
@@ -547,10 +546,10 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         Some(replacement) => stopped.and(replacement.retire().await),
         None => stopped,
     };
-    let drained = tokio::time::timeout(WAIT, drain)
+    let drained = nuclei::time::timeout(WAIT, drain)
         .await
         .context("runtime output cleanup deadline")
-        .and_then(|joined| joined?);
+        .and_then(|joined| joined);
     result.and(released).and(stopped).and(drained)
 }
 
@@ -730,7 +729,7 @@ pub(super) async fn wait_client(
     args: Value,
     ready: impl Fn(&Value) -> bool,
 ) -> Result<Value> {
-    tokio::time::timeout(WAIT, async {
+    nuclei::time::timeout(WAIT, async {
         loop {
             match client.try_call(*id, command, args.clone()).await {
                 Ok(value) if ready(&value) => {
