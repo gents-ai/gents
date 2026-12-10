@@ -9,7 +9,7 @@ describe("generated seen merge", () => {
       input: { cap: number; own: string[]; stored: string[] };
       expected: { joined: string[] };
     }>("families::seen_merge_opened_join::cases()");
-    expect(cases).toHaveLength(12);
+    expect(cases).toHaveLength(13);
     for (const { input, expected } of cases) {
       expect(
         joinList(input.own, input.stored, input.cap),

@@ -108,7 +108,7 @@ describe("two windows keeping what this device has seen", () => {
     expect(saved(MAILBOX)?.opened).toEqual([keyOf("y"), keyOf("x")]);
   });
 
-  it("keeps the newest items at the cap, dropping the oldest", async () => {
+  it("keeps both windows' new items at the cap, cutting storage's oldest to fit", async () => {
     const full = Array.from({ length: 500 }, (_, n) => `old${n}`);
     localStorage.setItem(
       MAILBOX,
@@ -126,4 +126,45 @@ describe("two windows keeping what this device has seen", () => {
     expect(localStorage.getItem(MAILBOX)).toBe(before);
     expect(a.state().opened).toEqual(opened);
   });
+});
+
+describe("a window whose storage refuses its saves", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  const refuse = () =>
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+  const unavailable = () =>
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => null);
+
+  for (const [name, broken] of [
+    ["full", () => refuse()],
+    ["unavailable", () => (refuse(), unavailable())],
+  ] as const)
+    it(`keeps what it saw and opened for the run when storage is ${name}`, async () => {
+      const views = await viewsWindow();
+      const mailbox = await mailboxWindow();
+      views.seenMarks.start(SINCE);
+      mailbox.mailboxSeen.start(SINCE);
+      broken();
+      views.seenMarks.set(session("s1"), done("r1"));
+      views.seenMarks.set(session("s2"), done("r2"));
+      views.sessionViews.setPlace("s1", { key: "row", offset: 0, sequence: 1 });
+      mailbox.mailboxSeen.open([item("x")]);
+      mailbox.mailboxSeen.open([item("y")]);
+      expect(views.seenMarks.of(session("s1"))).toEqual(done("r1"));
+      expect(views.seenMarks.of(session("s2"))).toEqual(done("r2"));
+      expect(views.sessionViews.placeOf("s1")).toEqual({
+        key: "row",
+        offset: 0,
+        sequence: 1,
+      });
+      expect(mailbox.mailboxSeen.state().opened).toEqual([keyOf("y"), keyOf("x")]);
+      views.resetSessionViews();
+      mailbox.resetMailboxSeen();
+    });
 });

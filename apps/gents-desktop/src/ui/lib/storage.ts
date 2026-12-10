@@ -8,15 +8,23 @@ export const browserStorage = {
       return null;
     }
   },
-  setItem(key: string, value: string) {
+  /** whether storage took the value */
+  setItem(key: string, value: string): boolean {
     try {
       localStorage.setItem(key, value);
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
   },
-  removeItem(key: string) {
+  /** whether storage dropped the value */
+  removeItem(key: string): boolean {
     try {
       localStorage.removeItem(key);
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
   },
 };
 
