@@ -1,6 +1,6 @@
 use super::*;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 fn b(attempt: u32, retry_after: Option<&str>, random: f64) -> u64 {
     backoff_ms(attempt, retry_after, MAX_DELAY_MS, BASE_DELAY_MS, random)

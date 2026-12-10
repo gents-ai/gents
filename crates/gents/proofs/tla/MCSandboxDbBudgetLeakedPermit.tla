@@ -1,0 +1,4 @@
+---- MODULE MCSandboxDbBudgetLeakedPermit ----
+EXTENDS SandboxDbBudget
+
+====

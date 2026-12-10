@@ -13,6 +13,7 @@ use super::{
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
+use crate::app::strip::StripRow;
 use crate::app::transcript::{clip, Tab, Tool, ToolState};
 use crate::app::{App, Pane};
 use crate::keys::{in_key_set, KeyCtx};
@@ -24,6 +25,8 @@ const TEXT_X: u16 = 4;
 const SLASH_H: u16 = 15;
 const SLASH_FOOTER: &str = " tab complete · enter run · esc close";
 const RUNNING_HINT_MIN_W: u16 = 64;
+/// The key that selects the running rows from the message box, named in the strip's corner.
+const SELECT_RUNNING: &str = "ctrl-↑ select";
 
 pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
@@ -315,26 +318,41 @@ fn run_state(app: &App, state: RunState) -> (char, Color, Color) {
 
 /// Each row: its mark, name and task, and its status at the right, with the key that signs in a
 /// signed-out agent. The statuses end on one column, clear of the hint for the key that selects
-/// the rows. A narrow window drops the tasks.
+/// the rows. A narrow window drops the tasks. The folded workers end the rows as one subtle
+/// `✓ N finished`.
 fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
-    if tab.running.is_empty() {
+    let strip = tab.strip();
+    if strip.is_empty() {
         return;
     }
-    let area = running_area(app.above_message(pane), tab.running.len() as u16);
+    let area = running_area(app.above_message(pane), strip.len() as u16);
     let width = |text: &str| Span::raw(text).width() as u16;
     let hint = if app.can_fall_into_running() {
         Some("j select")
     } else if app.can_enter_running() {
-        Some("↑ select")
+        Some(SELECT_RUNNING)
     } else {
         None
     };
     let hint = hint.filter(|_| tab.running_sel.is_none() && area.width >= RUNNING_HINT_MIN_W);
     let edge = area.right() - hint.map_or(0, |hint| width(hint) + 2);
     let jump = status::jump(app.keymap.set(), app.mode);
-    let rows = tab.running.iter().zip(area.top()..area.bottom());
-    for (index, (running, y)) in rows.enumerate() {
+    for (index, (row, y)) in strip.iter().zip(area.top()..area.bottom()).enumerate() {
         let selected = tab.running_sel == Some(index);
+        let running = match row {
+            StripRow::Running(running) => running,
+            StripRow::Finished(folded) => {
+                let text = format!("✓ {} finished", folded.len());
+                match selected {
+                    true => draw_row(buf, area, y, &text, Tone::Plain, Pick::Tinted),
+                    false => {
+                        let subtle = Style::new().fg(theme::SUBTLE);
+                        buf.set_stringn(area.x, y, &text, usize::from(area.width), subtle);
+                    }
+                }
+                continue;
+            }
+        };
         let (mark, marked, said) = run_state(app, running.state);
         let signs_in = running.state == RunState::SignedOut;
         let sign_in = if signs_in { width(jump) + 10 } else { 0 };
@@ -1282,7 +1300,10 @@ mod tests {
         let mut app = with_sample_session(App::new(Regular, 40, 16));
         app.tabs[0].prompts.clear();
         let s = screen(&app);
-        for running in &app.tabs[0].running {
+        for row in app.tabs[0].strip() {
+            let StripRow::Running(running) = row else {
+                continue;
+            };
             let name = format!("{:<11} ", running.name);
             assert!(find(&s, &name).is_some(), "{name:?}: {s:#?}");
         }
@@ -1403,7 +1424,6 @@ mod tests {
                 ("Scout", "waiting for you", Some("…"), theme::WARN),
                 ("Researcher", "signed out of Claude", Some("!"), theme::WARN),
                 ("Fixer", "stopped: rate limited", Some("✗"), theme::DEL),
-                ("Triage", "done 6m", Some("✓"), theme::SUBTLE),
             ] {
                 let head = format!("{name:<11} {name} task");
                 let (y, x) = find(&s, &head).unwrap_or_else(|| panic!("{head}: {s:#?}"));
@@ -1435,6 +1455,10 @@ mod tests {
                 ends.windows(2).all(|two| two[0] == two[1]),
                 "{set:?} {ends:?}"
             );
+            let (y, x) = find(&s, "✓ 1 finished").expect("the finished row");
+            for x in (x..).take("✓ 1 finished".chars().count()) {
+                assert_eq!(buf[(x, y)].fg, theme::SUBTLE, "{set:?} {x}");
+            }
         }
     }
 

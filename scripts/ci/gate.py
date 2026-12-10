@@ -164,7 +164,18 @@ PACKAGE_FEATURES = {
 # changes what other crates see of gents-store, so these run in their own
 # build beside the package's or the archive's, never by enabling it there.
 VERA_TESTS = {
-    "gents-store": (("--lib",), "local::document_acp::"),
+    "gents-store": (
+        ("--lib",),
+        (
+            "local::document_acp::",
+            "config_client::account_recovery::",
+            "config_client::client_authentication::conformance::",
+            "config_client::document_policy::",
+            "identity::client_access::native::",
+            "identity::enrollment_grant::withdrawal_tests::",
+            "schema::catalog::vera_seed::",
+        ),
+    ),
     "gents-p2p": (("--lib",), "device_channel::"),
     "gents-tools": (("--lib",), "surface::source_policy::embedded_vera_tests::"),
     "gents-toolcalls": (("--lib",), "call::lifecycle::recovery::vera_tests::"),
@@ -1683,7 +1694,7 @@ def run_test(selection, name):
     for package in entry.get("vera", "").split():
         target, test_filter = VERA_TESTS[package]
         cargo_test(f"{package} (vera)", ["-p", package, *target, "--features", "vera"],
-                   **{**options, "harness": [test_filter, *options["harness"]]})
+                   **{**options, "harness": [*vera_filters(test_filter), *options["harness"]]})
 
 
 def target_arguments(package):
@@ -1742,6 +1753,18 @@ def macos_filterset(packages):
     return " | ".join(terms)
 
 
+def vera_filters(test_filter):
+    return (test_filter,) if isinstance(test_filter, str) else test_filter
+
+
+def vera_package_filterset(package):
+    target, test_filter = VERA_TESTS[package]
+    filters = vera_filters(test_filter)
+    matcher = (f"test(~{filters[0]})" if len(filters) == 1
+               else "(" + " | ".join(f"test(~{name})" for name in filters) + ")")
+    return f"(binary_id(={binary_id(package, target)}) & {matcher})"
+
+
 def run_vera_tests(packages):
     """The `vera` tests of an archive's packages, built apart from the archive in
     one unified `cargo nextest run` against the runner's shared target tree and
@@ -1755,10 +1778,7 @@ def run_vera_tests(packages):
     targets = sorted({VERA_TESTS[package][0] for package in packages})
     target_flags = [flag for target in targets for flag in target]
     features = ",".join(f"{package}/vera" for package in packages)
-    filterset = " | ".join(
-        f"(binary_id(={binary_id(package, VERA_TESTS[package][0])}) & test(~{VERA_TESTS[package][1]}))"
-        for package in packages
-    )
+    filterset = " | ".join(vera_package_filterset(package) for package in packages)
     expected = {binary_id(package, VERA_TESTS[package][0]) for package in packages}
     native_tests(f"{' '.join(packages)} (vera)", packages, [*target_flags, "--features", features],
                  filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE)

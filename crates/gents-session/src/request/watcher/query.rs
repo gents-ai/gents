@@ -26,9 +26,10 @@ const ACTIVE_SCHEDULING_FIELDS: &str = r#"
 "#;
 
 mod rows;
-mod scoped;
+use crate::request::scoped_scan::{
+    merge_scoped_scans, ActorScan, ScopedScanCause, ScopedScanFailure,
+};
 use rows::{is_aged_background_completion_wakeup, is_pending, preclaim_signal, PreclaimSignal};
-use scoped::{merge_scoped_scans, ActorScan, ScopedScanCause, ScopedScanFailure};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WatcherScanError {
@@ -86,7 +87,7 @@ type BackendWait = (Option<String>, Option<String>);
 
 impl PendingRequestScan {
     pub fn needs_rescan(&self) -> bool {
-        scoped::needs_rescan(&self.failures)
+        crate::request::scoped_scan::needs_rescan(&self.failures)
     }
 }
 

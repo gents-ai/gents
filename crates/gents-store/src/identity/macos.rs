@@ -148,13 +148,11 @@ fn load_or_create_macos_keychain_raw_identity(
 pub(crate) fn macos_keychain_find(
     service: &str,
     label: &str,
-) -> Result<std::result::Result<k256::elliptic_curve::zeroize::Zeroizing<Vec<u8>>, i32>> {
+) -> Result<std::result::Result<zeroize::Zeroizing<Vec<u8>>, i32>> {
     let keychain = security_framework::os::macos::keychain::SecKeychain::default()
         .map_err(IdentityError::DefaultKeychain)?;
     Ok(match keychain.find_generic_password(service, label) {
-        Ok((password, _)) => Ok(k256::elliptic_curve::zeroize::Zeroizing::new(
-            password.as_ref().to_vec(),
-        )),
+        Ok((password, _)) => Ok(zeroize::Zeroizing::new(password.as_ref().to_vec())),
         Err(error) => Err(error.code()),
     })
 }

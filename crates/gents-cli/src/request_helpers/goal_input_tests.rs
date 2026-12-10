@@ -19,6 +19,7 @@ pub(crate) struct Source {
     pub(crate) graphql: GraphqlEndpoint,
     pub(crate) node_did: String,
     pub(crate) agent_did: String,
+    binding: gents_protocol::agent_identity::AgentIdentityBinding,
     queries: Arc<Mutex<Vec<String>>>,
     _proxy: gents_host::test_support::ForwardingProxy,
 }
@@ -72,6 +73,67 @@ impl Source {
         .await?;
         gents_session::request::lifecycle::submit_client_request(&access, &create).await?;
         Ok(())
+    }
+
+    /// Claims the admitted request `request_id` as the session's Agent, as its runtime starts it,
+    /// after giving the session the interrupt marker a claim reads.
+    pub(crate) async fn claim(&self, request_id: &str) {
+        let runtime = &self.home.home;
+        let agent = gents_store::identity::resolve_agent_identity(
+            runtime.node_identity.as_ref(),
+            &self.binding,
+        )
+        .unwrap();
+        let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+            runtime.node.clone(),
+            ::identity::Did::new(&self.agent_did).unwrap(),
+            agent.as_ref(),
+        )
+        .unwrap();
+        let session = access
+            .execute(r#"{ AgentSession(filter: {session_id: {_eq: "chat"}}) { _docID } }"#)
+            .await
+            .unwrap();
+        let session_doc = session["data"]["AgentSession"][0]["_docID"]
+            .as_str()
+            .unwrap();
+        let node_did = self.node_did.as_str();
+        access
+            .transact_write("test.goal_input.interrupt_marker", |txn| {
+                Box::pin(async move {
+                    gents_session::session::interrupt_marker::create_in_txn(
+                        txn,
+                        session_doc,
+                        node_did,
+                        "chat",
+                    )
+                    .await
+                    .map(|_| ())
+                })
+            })
+            .await
+            .unwrap();
+        let response = access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{request_id}"}}}}) {{ {} }} }}"#,
+                gents_protocol::row::AGENT_REQUEST_FIELDS,
+            ))
+            .await
+            .unwrap();
+        let row: gents_protocol::row::AgentRequestRow =
+            serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
+        let mut lifecycle = gents_session::test_support::admitted_client_lifecycle(
+            runtime.node.clone(),
+            runtime.node_identity.clone(),
+            &row.try_into().unwrap(),
+            agent.as_ref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            lifecycle.claim_with_identity().await.unwrap(),
+            gents_session::request::lifecycle::ClaimOutcome::Claimed
+        );
     }
 }
 
@@ -244,7 +306,8 @@ pub(crate) async fn fixture(
     let graphql = gents_host::test_support::user_endpoint(&proxy.graphql, &home.user);
     Ok(Source {
         node_did: home.node_did().to_owned(),
-        agent_did: binding.agent_did,
+        agent_did: binding.agent_did.clone(),
+        binding,
         graphql,
         queries,
         _proxy: proxy,

@@ -38,7 +38,7 @@ tower-service.workspace = true
 url.workspace = true
 async-stream = "0.3"
 async-trait = "0.1"
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+ring = "0.17"
 base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
@@ -70,5 +70,6 @@ gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 db.workspace = true
 defra-core.workspace = true
+rsa = { version = "0.9", features = ["getrandom"] }
 schemars = "1"
 tempfile = "3"

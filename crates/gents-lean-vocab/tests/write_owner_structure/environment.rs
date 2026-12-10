@@ -37,6 +37,7 @@ const ENVIRONMENT_READ_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-eval/src/runner/freeze/pack.rs", 1, "pack manifest ${VAR} interpolation: the pack author names operator-supplied variables; legitimately external"),
     ("crates/gents-host/src/serve.rs", 2, "the secret named by the metrics token flag (legitimately external) and HOME for the default working root (platform discovery)"),
     ("crates/gents-inference/src/clients/claude_messages/transport.rs", 2, "HTTPS_PROXY/https_proxy and NO_PROXY: standard proxy convention; legitimately external"),
+    ("crates/gents-memory-embed/src/lib.rs", 1, "NEXTEST_WORKSPACE_ROOT and CARGO_MANIFEST_DIR (debug_assertions only): locates weights on disk in debug/test runs without linking 68 MB into every test binary; release builds embed them via include_bytes!"),
     ("crates/gents-pack/src/operations/pack.rs", 1, "pack variables whose declared source is the installer's own environment (Lean Pack.Operations.planEnvironment); legitimately external"),
     ("crates/gents-pack/src/pack/installation/host_roots.rs", 1, "pack manifest ${VAR} interpolation: the pack author names operator-supplied variables; legitimately external"),
     ("crates/gents-pack/src/plugin/host_imports.rs", 2, "passes the variables an installed plugin's consented env access names into its sandbox; the consent document decides, legitimately external"),

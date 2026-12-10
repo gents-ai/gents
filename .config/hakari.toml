@@ -17,8 +17,10 @@ third-party = [
     { name = "tokio" },
     { name = "tokio-util" },
     { name = "hyper-util" },
-    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
-    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
+    { name = "edge", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b" },
+    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b" },
+    { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" },
+    { name = "afterburner-wasi", git = "https://github.com/afterburner-sh/afterburner.git", rev = "98a39d2f6207477ae5e33268d79cd8d6a463eaa1" },
 ]
 
 # The Vera crates behind the opt-in `vera` feature, and vera-modules, which
@@ -27,8 +29,8 @@ third-party = [
 # The revision is the DefraDB pin in Cargo.toml.
 [traversal-excludes]
 third-party = [
-    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
-    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "643d91161dab5e0c967f575f0c083cc17e2abebe" },
-    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "c88f79f5b2aaed5f733f0d54eff6471001ea3c87" },
-    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "c88f79f5b2aaed5f733f0d54eff6471001ea3c87" },
+    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b" },
+    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "dd51d06f5f01da71762cab32acb0693dcb24ea0b" },
+    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6" },
+    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "a89ccd9a0208d85990fdb6563fe7dae4dd77c6b6" },
 ]

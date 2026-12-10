@@ -6,6 +6,7 @@ import Proofs.Store.Views
 import Proofs.Store.Identity.RelationshipReplay
 import Proofs.Store.Identity.DetachedGrantFence
 import Proofs.Store.Identity.RuntimeActorAuthority
+import Proofs.Store.Identity.PackIdentity
 import Proofs.Shared.Basic
 import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process
@@ -186,6 +187,7 @@ import Proofs.Pack.HostedRefusal
 import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.CollectionPolicy
 import Proofs.Pack.PluginActor
+import Proofs.Pack.SandboxDbBudget
 
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.SearchIndex

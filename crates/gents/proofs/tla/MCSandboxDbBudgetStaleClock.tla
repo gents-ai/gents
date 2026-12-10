@@ -1,0 +1,4 @@
+---- MODULE MCSandboxDbBudgetStaleClock ----
+EXTENDS SandboxDbBudget
+
+====

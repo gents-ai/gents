@@ -1,6 +1,7 @@
 pub mod changes;
 pub mod fields;
 pub mod form;
+mod history;
 pub mod input;
 pub mod layers;
 mod mailbox;
@@ -13,6 +14,7 @@ pub mod search;
 pub(crate) mod selection;
 pub(crate) mod sent;
 pub mod setup;
+pub(crate) mod strip;
 mod table;
 pub mod transcript;
 mod welcome;
@@ -36,7 +38,7 @@ use crate::layout::{
     sidebar_rows_area, Panes, Right, Screen, Wanted, PAD_Y, SHORT_H,
 };
 use crate::sample::{
-    answer, note, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
+    answer, note, MenuId, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
     Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, NodeRef,
@@ -230,6 +232,8 @@ pub struct App {
     pub(crate) sent: Vec<sent::Sent>,
     /// The request of each send the source has not answered, once per send (Lean `State.wire`).
     unanswered: Vec<String>,
+    /// The request of each send answered `Accepted` whose turn has not started.
+    accepted: Vec<String>,
     next_tab: u64,
     quit: bool,
 }
@@ -364,6 +368,7 @@ impl App {
             clipboard: None,
             sent: Vec::new(),
             unanswered: Vec::new(),
+            accepted: Vec::new(),
             next_tab: 0,
             quit: false,
         };
@@ -499,12 +504,21 @@ impl App {
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
                 let answered = self.replied(&turn, true);
+                let own = sent::follows_turn(answered, self.started_accepted(&turn));
                 if let Some(tab) = self.showing(&session) {
-                    if answered {
+                    if own {
                         tab.own_turn = Some(turn.clone());
                     }
                     tab.turn = Some(turn);
-                    tab.following |= answered;
+                    tab.following |= own;
+                }
+            }
+            Update::Accepted { session, request } => {
+                if self.replied(&request, true) {
+                    self.accepted.push(request);
+                }
+                if let Some(id) = self.showing(&session).map(|tab| tab.id) {
+                    self.stop_working(id);
                 }
             }
             Update::TurnEnded { session, turn } => {
@@ -899,7 +913,7 @@ impl App {
             && self.focus == Pane::Agent
             && self.slash.is_none()
             && tab.input.is_empty()
-            && !tab.running.is_empty()
+            && tab.strip_len() > 0
     }
 
     /// In vim normal mode the rows sit below the conversation: `j` at its end comes down into
@@ -909,7 +923,7 @@ impl App {
         self.ctx() == KeyCtx::Normal
             && self.focus == Pane::Agent
             && tab.scroll == 0
-            && !tab.running.is_empty()
+            && tab.strip_len() > 0
     }
 
     /// Past the last row is the message box, reached only by someone who came from it. Above the
@@ -918,7 +932,7 @@ impl App {
         let vim = self.keymap.set() == KeySet::Vim;
         let typing = !vim || self.mode == Mode::Input;
         let tab = &mut self.tabs[self.active];
-        let (Some(row), max) = (tab.running_sel, tab.running.len().saturating_sub(1)) else {
+        let (Some(row), max) = (tab.running_sel, tab.strip_len().saturating_sub(1)) else {
             return;
         };
         if forward && row == max && typing {
@@ -931,22 +945,21 @@ impl App {
         }
     }
 
-    pub(crate) fn activate_running(&mut self) {
-        let tab = &self.tabs[self.active];
-        let Some(row) = tab
-            .running_sel
-            .and_then(|row| tab.running.get(row))
-            .cloned()
-        else {
+    /// From the message box to the last running row, then up the rows; past the top row is the
+    /// shown panel, else the box again. A layer keeps the keys.
+    fn move_up(&mut self) {
+        if !self.layers.is_empty() {
             return;
-        };
-        match row.opens {
-            Opens::Agent(session) => self.open_subagent(session, row.name),
-            Opens::Workflow(address) => {
-                self.show_beside(View::Workflows);
-                self.select_job(&address);
-            }
         }
+        let tab = &self.tabs[self.active];
+        let to = match tab.running_sel {
+            Some(row) if row > 0 => Some(row - 1),
+            Some(_) if self.panel_shown() => return self.focus_pane(Pane::Panel),
+            Some(_) => None,
+            None if self.ctx() == KeyCtx::Input => tab.strip_len().checked_sub(1),
+            None => None,
+        };
+        self.tabs[self.active].running_sel = to;
     }
 
     /// The right pane shows subagent `session` as `name`. A subagent opens on its parent tab's
@@ -998,7 +1011,7 @@ impl App {
 
     /// Above the running rows, and the shown panel with a blank row each side of it.
     pub fn conversation_rect(&self, pane: Rect) -> Rect {
-        let rows = self.tabs[self.active].running.len() as u16;
+        let rows = self.tabs[self.active].strip_len() as u16;
         let above = self.panel_area(pane).filter(|_| !self.panel_takes_box());
         let panel = above.map_or(0, |(_, area)| area.height + 2);
         let pane = self.above_message(pane);
@@ -1021,7 +1034,7 @@ impl App {
             return Some((panel, Rect::new(pane.x, top, pane.width, bottom - top)));
         }
         let above = self.above_message(pane);
-        let rows = self.tabs[self.active].running.len() as u16;
+        let rows = self.tabs[self.active].strip_len() as u16;
         let lowest = running_area(above, 0).y.saturating_sub(1);
         let bottom = running_area(above, rows).y.saturating_sub(1);
         let bottom = bottom.max(highest.saturating_add(height).min(lowest));
@@ -1035,7 +1048,7 @@ impl App {
         let tab = &self.tabs[self.active];
         let room = conversation_area(pane)
             .height
-            .saturating_sub(tab.running.len() as u16);
+            .saturating_sub(tab.strip_len() as u16);
         let caption = u16::from(self.box_caption());
         let lines = tab.input.shown().len() as u16 + caption;
         let mut rows = lines.min(room.max(1 + caption));
@@ -1088,16 +1101,18 @@ impl App {
         // (crossterm-0.29.0/src/event/sys/unix/parse.rs:34-42). In a line, `esc b`, `esc f` and
         // `esc backspace` are also what terminals send for option-left, option-right and
         // option-backspace, so they edit it, as alt-left and alt-right do; alt-enter is a line break.
+        // Alt-up arrives as its own sequence (`ESC[1;3A`), never as esc then up.
         let ctx = self.ctx();
-        let edits = key.modifiers == KeyModifiers::ALT
+        let whole = key.modifiers == KeyModifiers::ALT
             && match key.code {
                 KeyCode::Char('b' | 'f') | KeyCode::Left | KeyCode::Right | KeyCode::Backspace => {
                     in_line(ctx)
                 }
                 KeyCode::Enter => ctx == KeyCtx::Input,
+                KeyCode::Up => true,
                 _ => false,
             };
-        if self.keymap.set() == KeySet::Vim && key.modifiers.contains(KeyModifiers::ALT) && !edits {
+        if self.keymap.set() == KeySet::Vim && key.modifiers.contains(KeyModifiers::ALT) && !whole {
             self.press(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
             self.press(KeyEvent::new(key.code, key.modifiers - KeyModifiers::ALT));
         } else {
@@ -1228,12 +1243,9 @@ impl App {
             Action::Prev if self.can_step_line(false) => {
                 self.tabs[self.active].input.step(false);
             }
+            Action::Prev | Action::Next if self.walks() => self.walk(action == Action::Prev),
             Action::Next if self.can_fall_into_running() => {
                 self.tabs[self.active].running_sel = Some(0);
-            }
-            Action::Prev if self.can_enter_running() => {
-                let tab = &mut self.tabs[self.active];
-                tab.running_sel = Some(tab.running.len() - 1);
             }
             Action::Submit if self.slash.is_some() => self.run_slash(),
             Action::Next if self.slash.is_some() => self.step_slash(true),
@@ -1533,7 +1545,12 @@ impl App {
 
     fn submit(&mut self) {
         match self.focus {
-            Pane::Agent if self.ctx() == KeyCtx::Input => self.send(),
+            Pane::Agent if self.ctx() == KeyCtx::Input => {
+                self.send();
+                if self.tabs[self.active].input.is_empty() {
+                    self.end_walk();
+                }
+            }
             Pane::Agent | Pane::Panel => {}
             Pane::Sessions => self.activate_session_row(),
             Pane::Sidebar => self.activate_view_row(),
@@ -1568,6 +1585,8 @@ impl App {
             if self.focus == Pane::Agent {
                 self.tabs[self.active].answering = None;
             }
+        } else if self.focus == Pane::Agent && self.tabs[self.active].walk.is_some() {
+            self.end_walk();
         } else if self.focus == Pane::Agent {
             self.tabs[self.active].answering = None;
         }
@@ -1577,7 +1596,7 @@ impl App {
     pub(crate) fn esc_stops(&self) -> bool {
         let tab = &self.tabs[self.active];
         let sidebar = self.diff.is_some() || self.subagent.is_some();
-        let agent = self.note_held() || tab.answering.is_some();
+        let agent = self.note_held() || tab.answering.is_some() || tab.walk.is_some();
         let open = !self.layers.is_empty()
             || self.slash.is_some()
             || tab.running_sel.is_some()
@@ -1784,10 +1803,10 @@ impl App {
             return;
         };
         match (self.focus, dir) {
-            (Pane::Agent, Dir::Down) if !self.tabs[self.active].running.is_empty() => {
+            (Pane::Agent, Dir::Down) if self.tabs[self.active].strip_len() > 0 => {
                 self.tabs[self.active].running_sel = Some(0);
             }
-            (Pane::Agent, Dir::Up) => self.tabs[self.active].running_sel = None,
+            (Pane::Agent, Dir::Up) => self.move_up(),
             (Pane::Agent | Pane::Panel, Dir::Left) if panes.sessions.is_some() => {
                 self.focus_pane(Pane::Sessions);
             }

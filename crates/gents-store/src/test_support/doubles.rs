@@ -1,5 +1,9 @@
-use std::collections::{BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(feature = "vera")]
+use std::collections::BTreeSet;
+use std::collections::VecDeque;
+#[cfg(feature = "vera")]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
@@ -11,13 +15,14 @@ use gents_protocol::home_attestation::{
 };
 use nuclei::sync::Notify;
 
+#[cfg(feature = "vera")]
 use crate::config_client::assignment_receiver::AssignmentRuntime;
 use crate::config_client::{
     AgentPublicationObserver, ConfigClientError, ConfigRelationshipGrant, ResolveAudience,
 };
-use crate::identity::{
-    EnrollmentGrantTuple, KeyIdentity, NativeTuples, NodeIdentity, TupleChanges,
-};
+#[cfg(feature = "vera")]
+use crate::identity::NativeTuples;
+use crate::identity::{EnrollmentGrantTuple, KeyIdentity, NodeIdentity, TupleChanges};
 
 pub(crate) struct PanicPublicationObserver;
 
@@ -213,12 +218,14 @@ impl Collection for FilterVariableProbe {
     const NAME: &'static str = "FilterVariableProbe";
 }
 
+#[cfg(feature = "vera")]
 pub(crate) struct FailingTupleChanges<'a> {
     pub(crate) inner: NativeTuples<'a>,
     pub(crate) fail_at: usize,
     pub(crate) issues: AtomicUsize,
 }
 
+#[cfg(feature = "vera")]
 impl TupleChanges for FailingTupleChanges<'_> {
     async fn issue(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
         if self.issues.fetch_add(1, Ordering::SeqCst) == self.fail_at {
@@ -284,6 +291,7 @@ impl TupleChanges for InMemoryTuples {
     }
 }
 
+#[cfg(feature = "vera")]
 #[derive(Default)]
 pub(crate) struct AssignmentTestRuntime {
     pub(crate) active: nuclei::sync::Mutex<BTreeSet<String>>,
@@ -296,6 +304,7 @@ pub(crate) struct AssignmentTestRuntime {
     pub(crate) changed: Notify,
 }
 
+#[cfg(feature = "vera")]
 #[async_trait::async_trait]
 impl AssignmentRuntime for AssignmentTestRuntime {
     async fn active(&self) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {

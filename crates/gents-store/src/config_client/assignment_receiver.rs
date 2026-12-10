@@ -541,7 +541,7 @@ impl ConfigAccess {
         .ok_or(ReceiverError::InvalidState("unexpected shutdown"))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "vera"))]
     pub(crate) async fn refresh_with_assignment_view(
         &self,
         scope: &AssignmentScope,

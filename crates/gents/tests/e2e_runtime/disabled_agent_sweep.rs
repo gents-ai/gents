@@ -4,45 +4,6 @@ use crate::support::live_inference::{
 };
 use crate::support::trial_store;
 
-async fn disable_agent(
-    access: &gents_store::config_client::ConfigAccess,
-    node_did: &str,
-    agent_did: &str,
-) {
-    use gents_documents::apply_desired_state_plan;
-    use gents_documents::{
-        read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
-    };
-    access
-        .transact_write("test.disabled_agent_sweep.disable", |txn| {
-            Box::pin(async move {
-                let (_, mut agent) = read_desired_state_record_in_txn(
-                    txn,
-                    gents_store::collection::Collection::Agent,
-                    node_did,
-                    agent_did,
-                )
-                .await?
-                .expect("sibling Agent");
-                agent["enabled"] = false.into();
-                let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
-                    collection: gents_store::collection::Collection::Agent,
-                    add: agent.clone(),
-                    update: agent,
-                }])?;
-                apply_desired_state_plan(
-                    txn,
-                    &plan,
-                    &gents_inference::resolved::ProviderProfilePolicy,
-                )
-                .await
-                .map(|_| ())
-            })
-        })
-        .await
-        .expect("disable the sibling Agent as its User");
-}
-
 #[nuclei::test(threads = 2)]
 async fn a_disabled_sibling_agent_does_not_stop_the_runtime() {
     let target = live_target().await;
@@ -55,7 +16,7 @@ async fn a_disabled_sibling_agent_does_not_stop_the_runtime() {
         "Disabled sibling",
     )
     .await;
-    disable_agent(
+    crate::support::disable_agent(
         &actors.fixture.access,
         actors.node_did(),
         &sibling.agent_did,

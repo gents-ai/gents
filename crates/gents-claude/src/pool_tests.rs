@@ -3,7 +3,7 @@ use crate::rotation::{Claim, Severity};
 use gents_lean_vocab::families;
 use gents_lean_vocab::family::recode;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 const NOW: u64 = 100;
 const FAR: u64 = 1_000_000;

@@ -191,6 +191,7 @@ impl Keymap {
                 KeyCode::Char('f') | KeyCode::Right if in_line(ctx) => Action::WordRight,
                 KeyCode::Backspace if in_line(ctx) => Action::DeleteWord,
                 KeyCode::Enter if ctx == KeyCtx::Input => Action::NewLine,
+                KeyCode::Up if moves_up(ctx) => Action::MoveFocus(Dir::Up),
                 _ => Action::None,
             };
         }
@@ -283,6 +284,7 @@ impl Keymap {
             KeyCode::Left if line => return Action::WordLeft,
             KeyCode::Right if line => return Action::WordRight,
             KeyCode::Backspace if line => return Action::DeleteWord,
+            KeyCode::Up if moves_up(ctx) => return Action::MoveFocus(Dir::Up),
             _ => return Action::None,
         };
         match c {
@@ -376,6 +378,12 @@ fn legacy(key: KeyEvent) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
+/// Ctrl-↑ and alt-↑ move up from the message box, except in a filter, the search line or a
+/// panel.
+fn moves_up(ctx: KeyCtx) -> bool {
+    matches!(ctx, KeyCtx::Normal | KeyCtx::Input | KeyCtx::Menu)
+}
+
 /// Page keys scroll what has the keys.
 fn scrolls(ctx: KeyCtx) -> bool {
     matches!(
@@ -463,6 +471,9 @@ mod tests {
         (Filter, "ctrl-j", A::None), (SearchLine, "ctrl-j", A::None), (Menu, "ctrl-j", A::None), (Filter, "alt-enter", A::None), (SearchLine, "ctrl-enter", A::None),
         (Input, "alt-left", A::WordLeft), (Input, "alt-right", A::WordRight), (Input, "ctrl-left", A::WordLeft), (Input, "ctrl-right", A::WordRight),
         (Input, "super-left", A::Home), (Input, "super-right", A::End), (Input, "alt-bs", A::DeleteWord), (Input, "ctrl-bs", A::DeleteWord), (Input, "super-bs", A::DeleteToStart),
+        (Input, "ctrl-up", A::MoveFocus(Dir::Up)), (Input, "alt-up", A::MoveFocus(Dir::Up)), (Normal, "ctrl-up", A::MoveFocus(Dir::Up)), (Normal, "alt-up", A::MoveFocus(Dir::Up)),
+        (Menu, "ctrl-up", A::MoveFocus(Dir::Up)), (Menu, "alt-up", A::MoveFocus(Dir::Up)), (Filter, "ctrl-up", A::None), (Filter, "alt-up", A::None),
+        (SearchLine, "ctrl-up", A::None), (Panel, "ctrl-up", A::None), (Panel, "alt-up", A::None),
         (Filter, "alt-left", A::WordLeft), (Filter, "alt-right", A::WordRight), (Filter, "ctrl-left", A::WordLeft), (Filter, "ctrl-right", A::WordRight),
         (Filter, "super-left", A::Home), (Filter, "super-right", A::End), (Filter, "alt-bs", A::DeleteWord), (Filter, "ctrl-bs", A::DeleteWord), (Filter, "super-bs", A::DeleteToStart),
         (SearchLine, "alt-left", A::WordLeft), (SearchLine, "alt-right", A::WordRight), (SearchLine, "ctrl-left", A::WordLeft), (SearchLine, "ctrl-right", A::WordRight),

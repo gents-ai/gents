@@ -17,6 +17,7 @@ mod file_key;
 pub mod grant_sets;
 pub mod home_status;
 pub(crate) mod macos;
+pub mod pack;
 pub(crate) mod provision_client;
 mod registered;
 pub mod request_receipt;
@@ -37,6 +38,10 @@ pub use enrollment_approval::{
     EnrollmentApprovalError, EnrollmentStanding,
 };
 pub use enrollment_gate::enrollment_decision_gate;
+#[cfg(all(test, feature = "vera"))]
+pub(crate) use enrollment_grant::NativeTuples;
+#[cfg(test)]
+pub(crate) use enrollment_grant::TupleChanges;
 pub use enrollment_grant::{
     administration_owed, after_removal, grant_enrollment_authority, lapse_clock,
     load_enrollment_grant_receipts, load_enrollment_grant_receipts_owned_by, membership_lapsed,
@@ -48,8 +53,6 @@ pub use enrollment_grant::{
 pub(crate) use enrollment_grant::{
     close_owed_removal, owed_removal_receipts, NODE_ADMINISTRATOR_RELATION,
 };
-#[cfg(test)]
-pub(crate) use enrollment_grant::{NativeTuples, TupleChanges};
 pub use error::{identity_key_unavailable, IdentityError, IdentityKeyUnavailable};
 pub use file_key::{load_file_identity, load_or_create_file_identity, InsecureKeyPermissions};
 pub(crate) use file_key::{publish_private_key_file, read_private_key_file};
@@ -59,6 +62,12 @@ pub use grant_sets::{
 pub use macos::{
     load_macos_keychain_identity, load_macos_secure_enclave_identity,
     load_or_create_macos_keychain_identity, load_or_create_macos_secure_enclave_identity,
+};
+pub use pack::{
+    derive_pack_did, is_valid_install_nonce, is_valid_pack_coordinate, is_valid_pack_did,
+    plan_pack_identity_binding, plan_verified_pack_identity_binding, provision_pack_identity,
+    resolve_pack_identity, ManagedPackSigner, PackIdentityBinding, PackIdentityError,
+    PACK_IDENTITY_HKDF_SALT,
 };
 pub use provision_client::{
     observe_admission as observe_agent_admission_remote,

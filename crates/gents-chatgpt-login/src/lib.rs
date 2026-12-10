@@ -14,7 +14,7 @@ use gents_login_ui::CallbackPage;
 use gents_protocol::chatgpt_oauth::{token_endpoint, CLIENT_ID, DEFAULT_ISSUER};
 use net::http::StatusCode;
 use nuclei::sync::{mpsc, Notify};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use tiny_http::Server;

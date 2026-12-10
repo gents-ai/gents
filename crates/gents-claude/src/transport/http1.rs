@@ -131,7 +131,7 @@ struct Inner {
 impl Client {
     /// Builds a client. Loads the platform trust roots, so call it at startup.
     pub fn new(options: ClientOptions) -> Result<Self, TransportError> {
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let builder = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(TransportError::TlsConfig)?;

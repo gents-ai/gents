@@ -2563,6 +2563,37 @@ async fn interrupt_stops_the_running_turn() {
     assert!(node.interrupted("t1").await, "the request is interrupted");
 }
 
+/// The premise the shell's reply to a send rests on (`Update::reply`): the receipt of a send into
+/// a session whose request runs names that request as the one it queued after.
+#[nuclei::test]
+async fn a_send_behind_a_running_request_is_received_as_queued_after_it() {
+    let source = crate::request_helpers::goal_input_tests::fixture(true, true, None, None)
+        .await
+        .unwrap();
+    source.admit(Default::default()).await.unwrap();
+    source.claim("manual-task").await;
+    let home = tempfile::tempdir().unwrap();
+    let work = Work {
+        endpoint: gents_host::test_support::user_endpoint(source.home.graphql(), &source.home.user),
+        home: home.path().into(),
+    };
+    let access = work.access();
+    let signer = crate::request_helpers::client_signer(&access).unwrap();
+    let input = gents_protocol::operations::request::MessageSendInput {
+        node_did: source.node_did.clone(),
+        session_id: Some("chat".to_string()),
+        agent_did: Some(source.agent_did.clone()),
+        content: "and the docs".to_string(),
+        ..Default::default()
+    };
+
+    let receipt = gents::operations::request::send(&access, &signer, input).await;
+
+    let queue = receipt.unwrap().input.and_then(|input| input.queue);
+    let after = queue.and_then(|queue| queue.queued_after_request_id);
+    assert_eq!(after.as_deref(), Some("manual-task"));
+}
+
 /// Stopping exactly the tab's turn leaves another client's newer turn running.
 #[nuclei::test]
 async fn interrupt_clears_a_turn_that_has_ended_without_stopping_another() {

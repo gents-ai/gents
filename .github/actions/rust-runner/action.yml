@@ -57,12 +57,16 @@ runs:
       run: echo "RUSTUP_HOME=$(mktemp -d "${RUNNER_TEMP}/rustup.XXXXXX")" >> "${GITHUB_ENV}"
 
     # The callback fixture and pack tests need WASI.
+    # Run before setup-macos-rust-toolchain.sh so rustup's lock serializes any
+    # toolchain install before Cargo is invoked for the SDK linker probe.
     - name: Install pinned Rust toolchain and WASM targets
       shell: bash
       run: .github/scripts/setup-rust.sh wasm32-wasip1
 
     # Run the Cargo link probe after the serialized Rust installation so it
     # cannot implicitly install components from multiple runner slots at once.
+    # The default macOS SDK can be newer than either linker on the runner
+    # understands; pin SDKROOT to the SDK of the linker's developer directory.
     - name: Select a matching macOS SDK for the linker
       if: runner.os == 'macOS'
       shell: bash

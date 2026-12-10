@@ -27,7 +27,7 @@ use gents_loop::provider_call::ProviderCall;
 use net::http::header::HeaderName;
 use net::http::StatusCode;
 use nuclei::sync::OnceCell;
-use rand::Rng;
+use rand::RngExt;
 use serde_json::Value;
 
 use crate::clients::provider_http::{observe, rejected_response_error};

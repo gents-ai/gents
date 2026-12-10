@@ -82,6 +82,12 @@ pub(crate) fn working(turn: bool, statuses: impl IntoIterator<Item = Status>) ->
     turn || statuses.into_iter().any(|status| status == Status::Pending)
 }
 
+/// Lean `ClientOptimisticSend.followsTurn`: a turn is the tab's own when it answers a send of the
+/// tab, or starts a message whose reply was `Accepted`.
+pub(crate) fn follows_turn(answered: bool, accepted: bool) -> bool {
+    answered || accepted
+}
+
 /// One message this shell sent (Lean `ClientOptimisticSend.Message`), kept while it may still
 /// fail: its tab, the agent and text Retry sends again, and the identity it sends them under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,6 +231,7 @@ impl App {
     /// shows how it ended, as Lean `ownLine` says, with nothing to act on, and is an own line
     /// no more (Lean `endOwn`).
     pub(super) fn ended(&mut self, session: &str, request: &str, ending: Ending) {
+        self.started_accepted(request);
         let at = self.sent.iter().position(|sent| sent.request == request);
         let sent = at.map(|at| self.sent.remove(at));
         let status = sent.as_ref().map_or(Status::Confirmed, |sent| sent.status);
@@ -299,6 +306,15 @@ impl App {
             }
             None => self.notice = Some(NOTHING_UNSENT.to_string()),
         }
+    }
+
+    /// Whether `request` was answered `Accepted`, which its turn or its end now settles.
+    pub(super) fn started_accepted(&mut self, request: &str) -> bool {
+        let at = self
+            .accepted
+            .iter()
+            .position(|accepted| accepted == request);
+        at.map(|at| self.accepted.swap_remove(at)).is_some()
     }
 
     /// Lean `receive`, and whether the reply answers a send of this shell.
@@ -554,6 +570,30 @@ mod conformance {
                 case["working"].as_bool(),
                 "{case}"
             );
+        }
+
+        let replies = cases["replies"].as_array().unwrap();
+        assert_eq!(replies.len(), 6);
+        for case in replies {
+            let request = case["id"].to_string();
+            let followed = case["followed"].as_u64().map(|turn| turn.to_string());
+            let queued = case["queued"].as_bool().unwrap();
+            let reply = Update::reply("s1".to_string(), request, followed.as_deref(), queued);
+            let token = match reply {
+                Update::Turn { .. } => "turn",
+                Update::Accepted { .. } => "accepted",
+                other => panic!("not a reply: {other:?}"),
+            };
+            assert_eq!(token, case["reply"], "{case}");
+        }
+
+        let follows = cases["follows"].as_array().unwrap();
+        assert_eq!(follows.len(), 4);
+        for case in follows {
+            let answered = case["answered"].as_bool().unwrap();
+            let accepted = case["accepted"].as_bool().unwrap();
+            let follows = follows_turn(answered, accepted);
+            assert_eq!(Some(follows), case["follows"].as_bool(), "{case}");
         }
 
         let traces = cases["traces"].as_array().unwrap();

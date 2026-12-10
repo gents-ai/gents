@@ -154,7 +154,9 @@ fn hints(app: &App) -> Vec<Hint> {
         };
     }
     if app.in_running() {
-        return vec![("enter", "open"), (moves(set), "move"), ("esc", "back")];
+        let selected = app.tabs[app.active].selected_row();
+        let enter = selected.map_or("open", |row| row.enter_hint());
+        return vec![("enter", enter), (moves(set), "move"), ("esc", "back")];
     }
     if app.slash.is_some() {
         return vec![("tab", "complete"), ("enter", "run"), ("esc", "close")];

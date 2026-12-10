@@ -1,14 +1,15 @@
 use super::sent::{SEND_DEADLINE, UNSENT};
+use super::strip::StripRow;
 use super::transcript::{blank, own_item, sample_chat, wrap};
 use super::*;
 use crate::draw;
 use crate::draw::theme;
 use crate::keys::KeySet::{Emacs, Regular, Vim};
-use crate::sample::{RunState, Running};
+use crate::sample::{Opens, RunState, Running};
 use crate::source::{Ending, SessionState};
 use crate::testing::{
-    buffer, find, keys, kinds, numbered, press, request_of, resolved, right_pane, screen, sent,
-    session_row, shows_words, type_text, with_right_pane, with_sample_session,
+    buffer, click_text, find, keys, kinds, numbered, press, request_of, resolved, right_pane,
+    screen, sent, session_row, shows_words, type_text, with_right_pane, with_sample_session,
 };
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -360,17 +361,16 @@ fn up_and_down_cross_the_lines_then_do_what_a_one_line_box_does() {
         assert_eq!(app.tabs[0].scroll, 0, "{set:?}");
         press(&mut app, up);
         assert_eq!(
-            app.tabs[0].scroll, 1,
-            "{set:?}: up from the first line scrolls"
+            app.tabs[0].scroll, 0,
+            "{set:?}: up from the first line never scrolls"
         );
         press(&mut app, down);
         type_text(&mut app, "?");
         assert_eq!(app.tabs[0].input.text(), "one!\ntwo?", "{set:?}");
-        assert_eq!(app.tabs[0].scroll, 1, "{set:?}");
         press(&mut app, down);
         assert_eq!(
             app.tabs[0].scroll, 0,
-            "{set:?}: down from the last line scrolls"
+            "{set:?}: down from the last line never scrolls"
         );
     }
 }
@@ -778,8 +778,8 @@ fn rows_sit_directly_above_the_message_box() {
     let s = screen(&app);
     assert_eq!(find(&s, "Reviewer    auth grouping"), Some((26, 32)));
     assert_eq!(find(&s, "! Researcher  registry login"), Some((27, 30)));
-    assert_eq!(find(&s, "✓ Engineer    inbox"), Some((28, 30)));
-    assert_eq!(find(&s, "change unit cli ux"), Some((29, 32)));
+    assert_eq!(find(&s, "change unit cli ux"), Some((28, 32)));
+    assert_eq!(find(&s, "✓ 1 finished"), Some((29, 30)));
     assert_eq!(find(&s, "reading crates/gents-cli"), Some((26, 94)));
     let buf = buffer(&app);
     assert_ne!(buf[(28, 29)].bg, theme::FIELD);
@@ -789,7 +789,8 @@ fn rows_sit_directly_above_the_message_box() {
 #[test]
 fn a_long_running_row_keeps_its_status_apart_from_its_title() {
     let mut app = session_app();
-    let row = &mut app.tabs[0].running[2];
+    let row = &mut app.tabs[0].running[3];
+    row.state = RunState::Done;
     row.name = "wf-read-only".to_string();
     row.job = "Disk scan: modules summary.".to_string();
     row.status = "finished".to_string();
@@ -840,19 +841,19 @@ fn the_conversation_gives_up_a_row_for_each() {
 #[test]
 fn the_running_rows_are_entered_and_left_at_their_edges() {
     let mut app = session_app();
-    press(&mut app, "i up");
+    press(&mut app, "i ctrl-up");
     assert_eq!(app.tabs[0].running_sel, Some(3));
     let s = screen(&app);
-    assert!(find(&s, "enter open   j/k move   esc back").is_some());
+    assert!(find(&s, "enter list   j/k move   esc back").is_some());
     press(&mut app, "down");
     assert_eq!(app.tabs[0].running_sel, None);
     assert_eq!(app.ctx(), KeyCtx::Input);
     type_text(&mut app, "x");
-    press(&mut app, "up");
-    assert_eq!(app.tabs[0].running_sel, None, "not with text in the box");
+    press(&mut app, "ctrl-up");
+    assert_eq!(app.tabs[0].running_sel, Some(3), "with text in the box too");
 
     let mut app = session_app();
-    press(&mut app, "i up up up up up");
+    press(&mut app, "i ctrl-up up up up up");
     assert_eq!(app.tabs[0].running_sel, None);
     assert_eq!(app.mode, Mode::Normal);
 
@@ -1015,7 +1016,12 @@ fn with_subagents() -> (App, std::sync::mpsc::Receiver<Intent>) {
 #[test]
 fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
     let (mut app, intents) = with_subagents();
-    press(&mut app, "up up enter");
+    let rows = vec![
+        subagent("researcher", RunState::Working, "c1"),
+        subagent("triage", RunState::Working, "c2"),
+    ];
+    app.apply(running("s1", rows));
+    press(&mut app, "ctrl-up up enter");
     let open = |session: &str| Intent::Open {
         session: session.to_string(),
         agent: "local:default".to_string(),
@@ -1064,7 +1070,7 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
 fn a_lost_connection_opens_no_subagent() {
     let (mut app, intents) = with_subagents();
     app.apply(Update::Connection(Connection::Lost("gone".to_string())));
-    press(&mut app, "up up enter");
+    press(&mut app, "ctrl-up up enter");
     assert!(intents.try_recv().is_err());
     assert_eq!(app.subagent, None);
     assert!(!right_is_shown(&app));
@@ -1084,7 +1090,7 @@ fn stopping_on_the_subagent_view_stops_the_subagent() {
         let (mut app, intents) = with_subagents();
         app.keymap = Keymap::new(set);
         app.handle(Event::Resize(size.0, size.1));
-        press(&mut app, "up up enter");
+        press(&mut app, "ctrl-up up enter");
         for (session, turn) in [("s1", "t0"), ("c1", "t1")] {
             app.apply(Update::Turn {
                 session: session.to_string(),
@@ -1123,13 +1129,13 @@ fn stopping_on_the_subagent_view_stops_the_subagent() {
 #[test]
 fn esc_closes_the_docked_subagent_view() {
     for (set, back, open) in [
-        (Regular, "esc", "up up enter"),
+        (Regular, "esc", "ctrl-up up enter"),
         (Vim, "esc", "j enter"),
-        (Emacs, "ctrl-g", "up up enter"),
+        (Emacs, "ctrl-g", "ctrl-up up enter"),
     ] {
         let (mut app, _intents) = with_subagents();
         app.keymap = Keymap::new(set);
-        press(&mut app, "up up enter");
+        press(&mut app, "ctrl-up up enter");
         assert!(right_is_shown(&app), "{set:?}");
         press(&mut app, back);
         assert_eq!(app.subagent, None, "{set:?}");
@@ -1157,7 +1163,7 @@ fn the_sidebar_scrolls_its_subagent() {
     ] {
         let (mut app, _intents) = with_subagents();
         app.keymap = Keymap::new(set);
-        press(&mut app, "up up enter");
+        press(&mut app, "ctrl-up up enter");
         app.apply(Update::Opened {
             session: "c1".to_string(),
             lines: numbered(100),
@@ -1176,7 +1182,7 @@ fn the_sidebar_scrolls_its_subagent() {
 
     let (mut app, _intents) = with_subagents();
     app.handle(Event::Resize(70, 24));
-    press(&mut app, "up up enter");
+    press(&mut app, "ctrl-up up enter");
     app.apply(Update::Opened {
         session: "c1".to_string(),
         lines: numbered(100),
@@ -1214,7 +1220,7 @@ fn a_running_selection_follows_its_row() {
     let researcher = subagent("researcher", RunState::Working, "c1");
     let triage = subagent("triage", RunState::Done, "c2");
     let scout = subagent("scout", RunState::Working, "c0");
-    press(&mut app, "up");
+    press(&mut app, "ctrl-up");
     assert_eq!(app.tabs[0].running_sel, Some(1));
     let rows = vec![scout.clone(), researcher.clone(), triage.clone()];
     app.apply(running("s1", rows));
@@ -1236,14 +1242,14 @@ fn running_rows_follow_their_update() {
     let drawn = buffer(&app);
     for (text, color) in [
         ("researcher  researcher job", theme::FAINT),
-        ("triage      triage job", theme::SUBTLE),
+        ("1 finished", theme::SUBTLE),
         ("scout       scout job", theme::DEL),
     ] {
         let (row, column) = find(&s, text).expect(text);
         assert_eq!(drawn[(column - 2, row)].fg, color, "{text}");
     }
 
-    press(&mut app, "up");
+    press(&mut app, "ctrl-up");
     assert_eq!(app.tabs[0].running_sel, Some(2));
     app.apply(running(
         "s1",
@@ -1253,6 +1259,540 @@ fn running_rows_follow_their_update() {
     app.apply(running("s1", Vec::new()));
     assert_eq!(app.tabs[0].running_sel, None);
     assert!(app.tabs[0].running.is_empty());
+}
+
+/// Researcher works, triage and auditor are done, and scout failed.
+fn mixed_workers() -> Vec<Running> {
+    vec![
+        subagent("researcher", RunState::Working, "c1"),
+        subagent("triage", RunState::Done, "c2"),
+        subagent("scout", RunState::Failed, "c3"),
+        subagent("auditor", RunState::Done, "c4"),
+    ]
+}
+
+#[test]
+fn done_workers_fold_into_one_finished_row() {
+    let (mut app, _intents) = with_subagents();
+    app.apply(running("s1", mixed_workers()));
+    assert_eq!(app.tabs[0].strip_len(), 3);
+    let (s, drawn) = (screen(&app), buffer(&app));
+    let heads = [
+        "researcher  researcher job",
+        "scout       scout job",
+        "✓ 2 finished",
+    ];
+    let rows = heads.map(|head| find(&s, head).expect(head).0);
+    assert!(rows.windows(2).all(|two| two[1] == two[0] + 1), "{rows:?}");
+    for gone in ["triage", "auditor"] {
+        assert_eq!(find(&s, gone), None, "{gone}");
+    }
+    let (y, x) = find(&s, "✓ 2 finished").unwrap();
+    for x in (x..).take("✓ 2 finished".chars().count()) {
+        assert_eq!(drawn[(x, y)].fg, theme::SUBTLE, "{x}");
+    }
+    press(&mut app, "ctrl-up");
+    assert!(matches!(
+        app.tabs[0].selected_row(),
+        Some(StripRow::Finished(_))
+    ));
+}
+
+/// The strip sizes the conversation and the box by the rows it draws, not the rows told.
+#[test]
+fn the_strip_takes_only_its_drawn_rows() {
+    for (w, h) in [(40, 16), (120, 40)] {
+        let (mut app, _intents) = crate::testing::connected(Regular, w, h);
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: vec![crate::testing::entry("q", "ask").prompt],
+        });
+        let pane = app.panes().expect("a shell").agent;
+        let bare = app.conversation_rect(pane).height;
+        app.apply(running("s1", mixed_workers()));
+        assert!(app.panel_shown(), "{w}x{h}");
+        assert!(app.message_rows(pane) >= 1, "{w}x{h}");
+        let taken = bare - app.conversation_rect(pane).height;
+        assert_eq!(taken, bare.min(3), "{w}x{h}");
+    }
+}
+
+/// A selected worker that finishes hands the selection to the Finished row, never to the row
+/// that moved into its place.
+#[test]
+fn a_selected_worker_that_finishes_selects_the_finished_row() {
+    let (mut app, _intents) = with_subagents();
+    let researcher = subagent("researcher", RunState::Working, "c1");
+    let scout = subagent("scout", RunState::Working, "c0");
+    let triage = subagent("triage", RunState::Done, "c2");
+    let rows = vec![researcher.clone(), scout.clone(), triage.clone()];
+    app.apply(running("s1", rows));
+    press(&mut app, "ctrl-up up up");
+    assert_eq!(app.tabs[0].running_sel, Some(0));
+    let researcher = Running {
+        state: RunState::Done,
+        ..researcher
+    };
+    app.apply(running("s1", vec![researcher, scout, triage]));
+    assert!(matches!(
+        app.tabs[0].selected_row(),
+        Some(StripRow::Finished(_))
+    ));
+    assert_eq!(app.tabs[0].running_sel, Some(1));
+    app.apply(running("s1", Vec::new()));
+    assert_eq!(app.tabs[0].running_sel, None);
+}
+
+/// Researcher works and scout failed.
+fn a_failure() -> (App, std::sync::mpsc::Receiver<Intent>) {
+    let (mut app, intents) = with_subagents();
+    let rows = vec![
+        subagent("researcher", RunState::Working, "c1"),
+        subagent("scout", RunState::Failed, "c3"),
+    ];
+    app.apply(running("s1", rows));
+    (app, intents)
+}
+
+fn asked_rows(app: &App) -> Vec<(String, Tone)> {
+    let rows = app.menu_rows(MenuId::Ask).0;
+    rows.iter()
+        .map(|row| (row.text.to_string(), row.tone))
+        .collect()
+}
+
+fn asked_selected(app: &App) -> String {
+    let top = app.layers.last().expect("the question");
+    asked_rows(app)[top.selected].0.clone()
+}
+
+fn sessions_opened(intents: &std::sync::mpsc::Receiver<Intent>) -> Vec<String> {
+    let sessions = sent(intents).into_iter().filter_map(|intent| match intent {
+        Intent::Open { session, .. } => Some(session),
+        _ => None,
+    });
+    sessions.collect()
+}
+
+#[test]
+fn enter_on_a_failed_worker_offers_open_and_dismiss() {
+    let (mut app, intents) = a_failure();
+    press(&mut app, "ctrl-up enter");
+    assert_eq!(kinds(&app).last(), Some(&LayerKind::Menu(MenuId::Ask)));
+    assert_eq!(app.menu_title(MenuId::Ask), "scout · scout job");
+    let plain = |text: &str| (text.to_string(), Tone::Plain);
+    assert_eq!(asked_rows(&app), [plain(" open"), plain(" dismiss")]);
+
+    press(&mut app, "enter");
+    assert_eq!(sessions_opened(&intents), ["c3"]);
+    assert_eq!(app.view, View::Subagent);
+    let s = screen(&app);
+    assert!(find(&s, "researcher  researcher job").is_some());
+    assert_eq!(find(&s, "scout       scout job"), None);
+    assert!(find(&s, "✓ 1 finished").is_some());
+}
+
+/// The dismissed row is above a live one, so a selection kept by position would land on the live
+/// row instead of the Finished row.
+#[test]
+fn dismiss_folds_the_failed_worker() {
+    let (mut app, intents) = with_subagents();
+    let rows = vec![
+        subagent("scout", RunState::Failed, "c3"),
+        subagent("researcher", RunState::Working, "c1"),
+    ];
+    app.apply(running("s1", rows));
+    press(&mut app, "ctrl-up up enter down enter");
+    assert_eq!(sessions_opened(&intents), Vec::<String>::new());
+    let s = screen(&app);
+    assert_eq!(find(&s, "scout       scout job"), None);
+    assert!(find(&s, "✓ 1 finished").is_some());
+    assert!(matches!(
+        app.tabs[0].selected_row(),
+        Some(StripRow::Finished(_))
+    ));
+}
+
+#[test]
+fn enter_on_the_finished_row_lists_folded_workers_and_opens_one() {
+    let (mut app, intents) = with_subagents();
+    let triage = Running {
+        status: "done 6m".into(),
+        ..subagent("triage", RunState::Done, "c2")
+    };
+    let scout = Running {
+        status: "stopped".into(),
+        ..subagent("scout", RunState::Failed, "c3")
+    };
+    app.tabs[0].settled.insert("c3".to_string());
+    app.apply(running("s1", vec![triage, scout]));
+    press(&mut app, "ctrl-up enter");
+    assert_eq!(app.menu_title(MenuId::Ask), "Finished");
+    assert_eq!(
+        asked_rows(&app),
+        [
+            (" ✓ triage  triage job  done 6m".to_string(), Tone::Label),
+            (" ✗ scout  scout job  stopped".to_string(), Tone::Del),
+        ]
+    );
+    press(&mut app, "down enter");
+    assert_eq!(sessions_opened(&intents), ["c3"]);
+}
+
+/// A long task never wraps a folded worker onto a second stop of the Finished menu.
+#[test]
+fn the_finished_menu_keeps_each_worker_on_one_line() {
+    let job = "Read the gate output and summarise the failing checks";
+    for (w, h) in [(132, 36), (80, 24), (40, 16)] {
+        let (mut app, _intents) = with_subagents();
+        app.handle(Event::Resize(w, h));
+        let long = |name: &str, state, session: &str, status: &str| Running {
+            job: job.to_string(),
+            status: status.to_string(),
+            ..subagent(name, state, session)
+        };
+        app.tabs[0].settled.insert("c3".to_string());
+        app.apply(running(
+            "s1",
+            vec![
+                long("researcher", RunState::Done, "c2", "done 6m 12s"),
+                long("scout", RunState::Failed, "c3", "stopped: timed out"),
+            ],
+        ));
+        press(&mut app, "ctrl-up enter");
+        let rows = asked_rows(&app);
+        assert_eq!(rows.len(), 2, "{w}x{h}: {rows:?}");
+        assert!(rows[0].0.starts_with(" ✓ researcher"), "{w}x{h}: {rows:?}");
+        assert!(
+            rows[1].0.ends_with("stopped: timed out"),
+            "{w}x{h}: {rows:?}"
+        );
+    }
+}
+
+#[test]
+fn a_tap_on_a_strip_row_opens_its_menu() {
+    let (mut app, _intents) = with_subagents();
+    app.apply(running(
+        "s1",
+        vec![
+            subagent("researcher", RunState::Working, "c1"),
+            subagent("triage", RunState::Done, "c2"),
+            subagent("scout", RunState::Failed, "c3"),
+        ],
+    ));
+    click_text(&mut app, "scout       scout job");
+    assert_eq!(kinds(&app).last(), Some(&LayerKind::Menu(MenuId::Ask)));
+    assert_eq!(app.menu_title(MenuId::Ask), "scout · scout job");
+    press(&mut app, "esc");
+    click_text(&mut app, "1 finished");
+    assert_eq!(kinds(&app).last(), Some(&LayerKind::Menu(MenuId::Ask)));
+    assert_eq!(app.menu_title(MenuId::Ask), "Finished");
+}
+
+/// A row menu moves and closes in each set while a turn runs, and closing it stops nothing.
+#[test]
+fn the_row_menus_work_in_every_set() {
+    let sets = [
+        (Regular, "ctrl-up enter", "down", "up", "esc"),
+        (Vim, "esc j j enter", "j", "k", "esc"),
+        (Emacs, "ctrl-up enter", "ctrl-n", "ctrl-p", "ctrl-g"),
+    ];
+    for (set, open, down, up, close) in sets {
+        let (mut app, intents) = a_failure();
+        app.keymap = Keymap::new(set);
+        app.apply(turn("t0"));
+        press(&mut app, open);
+        assert!(
+            set != Vim || app.mode == Mode::Normal,
+            "Vim's esc stops a turn only in Normal"
+        );
+        assert_eq!(asked_selected(&app), " open", "{set:?}");
+        press(&mut app, down);
+        assert_eq!(asked_selected(&app), " dismiss", "{set:?}");
+        press(&mut app, up);
+        assert_eq!(asked_selected(&app), " open", "{set:?}");
+        press(&mut app, close);
+        assert!(kinds(&app).is_empty(), "{set:?}");
+        let stops = sent(&intents)
+            .into_iter()
+            .filter(|intent| matches!(intent, Intent::Interrupt { .. }))
+            .count();
+        assert_eq!(stops, 0, "{set:?}");
+    }
+}
+
+/// A row menu's act names its worker, so rows that move under it do not change what it does.
+#[test]
+fn a_dismiss_acts_on_its_worker_after_the_rows_change() {
+    let (mut app, _intents) = a_failure();
+    press(&mut app, "ctrl-up enter down");
+    let rows = vec![
+        subagent("fresh", RunState::Working, "c5"),
+        subagent("researcher", RunState::Working, "c1"),
+        subagent("scout", RunState::Failed, "c3"),
+    ];
+    app.apply(running("s1", rows));
+    assert_eq!(app.tabs[0].running_sel, Some(2), "scout moved down a row");
+    press(&mut app, "enter");
+    assert!(app.tabs[0].settled.contains("c3"));
+    assert!(find(&screen(&app), "fresh       fresh job").is_some());
+    assert_eq!(find(&screen(&app), "scout       scout job"), None);
+}
+
+#[test]
+fn a_settled_failure_that_reruns_shows_again() {
+    let (mut app, _intents) = a_failure();
+    press(&mut app, "ctrl-up enter down enter");
+    assert!(app.tabs[0].settled.contains("c3"));
+    let scout = |state| vec![subagent("scout", state, "c3")];
+    app.apply(running("s1", scout(RunState::Working)));
+    assert!(!app.tabs[0].settled.contains("c3"));
+    app.apply(running("s1", scout(RunState::Failed)));
+    assert!(find(&screen(&app), "scout       scout job").is_some());
+    assert_eq!(app.tabs[0].strip_len(), 1);
+}
+
+#[test]
+fn selected_strip_rows_hint_their_enter() {
+    for set in [Regular, Vim, Emacs] {
+        let (mut app, _intents) = with_subagents();
+        app.keymap = Keymap::new(set);
+        app.apply(running(
+            "s1",
+            vec![
+                subagent("researcher", RunState::Working, "c1"),
+                subagent("scout", RunState::Failed, "c3"),
+                subagent("triage", RunState::Done, "c2"),
+            ],
+        ));
+        let steps = [
+            ("ctrl-up", "enter list"),
+            ("up", "enter open, dismiss"),
+            ("up", "enter open"),
+        ];
+        for (key, hint) in steps {
+            press(&mut app, key);
+            let status = status_row(&app);
+            assert!(status.contains(&format!("{hint}   ")), "{set:?}: {status}");
+        }
+    }
+}
+
+#[test]
+fn jobs_never_fold() {
+    let (mut app, _intents) = with_subagents();
+    let job = Running {
+        opens: Opens::Workflow("sample:nightly".to_string()),
+        ..subagent("nightly", RunState::Done, "c9")
+    };
+    app.apply(running("s1", vec![job]));
+    assert_eq!(app.tabs[0].strip_len(), 1);
+    assert!(matches!(app.tabs[0].strip()[0], StripRow::Running(_)));
+    assert!(find(&screen(&app), "nightly     nightly job").is_some());
+}
+
+#[test]
+fn ctrl_up_from_the_box_selects_the_last_running_row() {
+    for set in [Regular, Vim, Emacs] {
+        for up in ["ctrl-up", "alt-up"] {
+            let (mut app, _intents) = crate::testing::connected(set, 120, 40);
+            app.tabs[0].session = Some("s1".to_string());
+            app.tabs[0].running = crate::sample::running().into_iter().take(2).collect();
+            type_text(&mut app, "draft");
+            press(&mut app, up);
+            assert_eq!(app.tabs[0].running_sel, Some(1), "{set:?} {up}");
+            press(&mut app, up);
+            assert_eq!(app.tabs[0].running_sel, Some(0), "{set:?} {up}");
+            press(&mut app, up);
+            assert_eq!(app.tabs[0].running_sel, None, "{set:?} {up}");
+            assert_eq!(app.focus, Pane::Agent, "{set:?} {up}");
+
+            prompted(&mut app, gate());
+            press(&mut app, &format!("{up} {up} {up}"));
+            assert_eq!(app.focus, Pane::Panel, "{set:?} {up}");
+            assert_eq!(app.tabs[0].input.text(), "draft", "{set:?} {up}");
+        }
+    }
+}
+
+#[test]
+fn up_from_an_empty_box_no_longer_selects_the_strip() {
+    for set in [Regular, Vim, Emacs] {
+        let mut app = App::new(set, 120, 40);
+        app.tabs[0].running = crate::sample::running();
+        press(&mut app, "up");
+        assert_eq!(app.tabs[0].running_sel, None, "{set:?}");
+    }
+}
+
+#[test]
+fn the_strip_hint_names_ctrl_up() {
+    let mut app = App::new(Regular, 120, 40);
+    app.tabs[0].running = crate::sample::running();
+    assert!(find(&screen(&app), "ctrl-↑ select").is_some());
+}
+
+/// Your messages `texts`, oldest first, each with a reply.
+fn you_said(texts: &[&str]) -> Vec<ChatLine> {
+    let lines = texts.iter().enumerate().flat_map(|(n, text)| {
+        let you = said(text, Tone::You, &format!("m{n}"));
+        let reply = said(&format!("reply {n}"), Tone::Plain, &format!("r{n}"));
+        [you, blank(), reply, blank()]
+    });
+    lines.collect()
+}
+
+/// An app whose tab said `one` then `two`, with `draft` in the box.
+fn walking(set: KeySet) -> App {
+    let mut app = App::new(set, 120, 40);
+    app.tabs[0].lines = you_said(&["one", "two"]);
+    type_text(&mut app, "draft");
+    app
+}
+
+fn boxed(app: &App) -> (String, usize) {
+    (app.tabs[0].input.text(), app.tabs[0].input.row())
+}
+
+#[test]
+fn up_on_the_top_line_recalls_the_last_message() {
+    for set in [Regular, Vim, Emacs] {
+        let mut app = walking(set);
+        let walked: Vec<String> = ["up", "up", "up", "down", "down", "down"]
+            .into_iter()
+            .map(|key| {
+                press(&mut app, key);
+                app.tabs[0].input.text()
+            })
+            .collect();
+        assert_eq!(
+            walked,
+            ["two", "one", "one", "two", "draft", "draft"],
+            "{set:?}"
+        );
+    }
+}
+
+#[test]
+fn up_inside_a_multiline_box_moves_the_cursor() {
+    let mut app = App::new(Regular, 120, 40);
+    app.tabs[0].lines = you_said(&["one", "two"]);
+    type_text(&mut app, "a");
+    press(&mut app, "shift-enter");
+    type_text(&mut app, "b");
+    press(&mut app, "up");
+    assert_eq!(boxed(&app), ("a\nb".to_string(), 0));
+    press(&mut app, "up");
+    assert_eq!(app.tabs[0].input.text(), "two");
+    press(&mut app, "down");
+    assert_eq!(boxed(&app), ("a\nb".to_string(), 0));
+}
+
+#[test]
+fn a_recalled_multiline_message_keeps_walking() {
+    let mut app = App::new(Regular, 120, 40);
+    app.tabs[0].lines = you_said(&["one", "x\ny", "two"]);
+    press(&mut app, "up up");
+    assert_eq!(boxed(&app), ("x\ny".to_string(), 0));
+    press(&mut app, "up");
+    assert_eq!(app.tabs[0].input.text(), "one");
+    press(&mut app, "down");
+    assert_eq!(
+        boxed(&app),
+        ("x\ny".to_string(), 1),
+        "forward lands on the last line"
+    );
+    press(&mut app, "down");
+    assert_eq!(app.tabs[0].input.text(), "two");
+}
+
+#[test]
+fn up_in_the_box_never_scrolls_the_conversation() {
+    for (set, up, down) in [
+        (Regular, "up", "down"),
+        (Vim, "up", "down"),
+        (Emacs, "ctrl-p", "ctrl-n"),
+    ] {
+        let mut app = App::new(set, 120, 40);
+        app.tabs[0].lines = numbered(80);
+        press(&mut app, &format!("{up} {up} {down}"));
+        assert_eq!(app.tabs[0].scroll, 0, "{set:?}");
+        assert!(app.tabs[0].input.is_empty(), "{set:?}");
+        press(&mut app, "pgup");
+        assert!(app.tabs[0].scroll > 0, "{set:?}");
+    }
+}
+
+#[test]
+fn typing_ends_the_walk() {
+    let mut app = walking(Regular);
+    press(&mut app, "up");
+    type_text(&mut app, "!");
+    press(&mut app, "up up down");
+    assert_eq!(app.tabs[0].input.text(), "two!");
+    press(&mut app, "esc");
+    assert_eq!(
+        app.tabs[0].input.text(),
+        "draft",
+        "esc still returns the draft"
+    );
+}
+
+#[test]
+fn enter_sends_a_recalled_copy_and_the_draft_returns() {
+    let (mut app, intended) = crate::testing::connected(Regular, 120, 40);
+    app.agents = crate::sample::agents();
+    app.tabs[0].session = Some("s1".to_string());
+    app.tabs[0].lines = you_said(&["one", "two"]);
+    type_text(&mut app, "draft");
+    press(&mut app, "up up enter");
+    let sends = sent(&intended);
+    assert!(
+        matches!(&sends[..], [Intent::Send { text, .. }] if text == "one"),
+        "{sends:?}"
+    );
+    assert_eq!(app.tabs[0].input.text(), "draft");
+    press(&mut app, "up");
+    assert_eq!(
+        app.tabs[0].input.text(),
+        "one",
+        "the copy sent is the newest"
+    );
+}
+
+#[test]
+fn esc_during_a_walk_never_stops_the_turn() {
+    for (set, esc, stop) in [
+        (Regular, "esc", "esc"),
+        (Vim, "esc esc", "esc"),
+        (Emacs, "ctrl-g", "ctrl-g"),
+    ] {
+        let (mut app, intended) = running_turn(set);
+        app.tabs[0].lines = you_said(&["one", "two"]);
+        type_text(&mut app, "draft");
+        press(&mut app, "up");
+        crate::testing::drain(&intended);
+        press(&mut app, esc);
+        assert!(sent(&intended).is_empty(), "{set:?}");
+        assert_eq!(app.tabs[0].input.text(), "draft", "{set:?}");
+        press(&mut app, stop);
+        assert_eq!(sent(&intended), [interrupted(&app)], "{set:?}");
+    }
+}
+
+#[test]
+fn the_walk_follows_the_top_line_rule_in_every_set() {
+    let mut app = walking(Emacs);
+    press(&mut app, "ctrl-p ctrl-p ctrl-n");
+    assert_eq!(app.tabs[0].input.text(), "two");
+
+    let mut app = App::new(Vim, 120, 40);
+    app.tabs[0].lines = [numbered(80), you_said(&["one", "two"])].concat();
+    press(&mut app, "esc k");
+    assert_eq!(app.tabs[0].scroll, 1, "vim normal k scrolls");
+    assert!(app.tabs[0].input.is_empty());
 }
 
 #[test]
@@ -1265,7 +1805,7 @@ fn an_agents_own_reply_has_no_mark() {
 #[test]
 fn enter_on_a_workflow_row_opens_workflows_on_that_row() {
     let mut app = session_app();
-    press(&mut app, "j j j j enter");
+    press(&mut app, "j j j enter");
     assert!(right_is_shown(&app));
     assert_eq!(app.view, View::Workflows);
     assert_eq!(app.tabs[0].running_sel, None);
@@ -1274,7 +1814,7 @@ fn enter_on_a_workflow_row_opens_workflows_on_that_row() {
 
     let mut narrow = App::new(Vim, 70, 24);
     narrow.open_session(session_row("pack registry"));
-    press(&mut narrow, "shift-f6 j j j j enter");
+    press(&mut narrow, "shift-f6 j j j enter");
     assert_eq!(
         narrow.layers.last().map(|top| top.kind),
         Some(LayerKind::Sidebar)
@@ -1344,7 +1884,7 @@ fn show_file_opens_the_pane_on_that_diff_and_keeps_focus() {
 fn emacs_reaches_rows_and_ctrl_g_backs_out() {
     let mut app = App::new(Emacs, 132, 36);
     enter_on_session(&mut app, "pack registry");
-    press(&mut app, "up");
+    press(&mut app, "ctrl-up");
     assert_eq!(app.tabs[0].running_sel, Some(3));
     press(&mut app, "ctrl-p ctrl-p ctrl-p ctrl-p ctrl-p");
     assert_eq!(
@@ -1354,7 +1894,7 @@ fn emacs_reaches_rows_and_ctrl_g_backs_out() {
     );
     press(&mut app, "ctrl-g");
     assert_eq!(app.tabs[0].running_sel, None);
-    press(&mut app, "up ctrl-n");
+    press(&mut app, "ctrl-up ctrl-n");
     assert_eq!(
         app.tabs[0].running_sel, None,
         "down past the end is the box"
@@ -1395,10 +1935,10 @@ fn the_hint_names_the_way_in() {
     let mut app = session_app();
     assert!(find(&screen(&app), "j select").is_some());
     press(&mut app, "i");
-    assert!(find(&screen(&app), "↑ select").is_some());
+    assert!(find(&screen(&app), "ctrl-↑ select").is_some());
     type_text(&mut app, "x");
-    assert_eq!(find(&screen(&app), "↑ select"), None);
-    press(&mut app, "bs up");
+    assert_eq!(find(&screen(&app), "ctrl-↑ select"), None);
+    press(&mut app, "bs ctrl-up");
     assert_eq!(find(&screen(&app), "select"), None);
     let mut narrow = App::new(Vim, 60, 16);
     narrow.open_session(session_row("pack registry"));
@@ -1474,10 +2014,10 @@ fn ctrl_p_moves_up_inside_the_slash_list() {
 #[test]
 fn ctrl_p_still_moves_up_in_emacs() {
     let mut app = App::new(Emacs, 132, 36);
-    app.tabs[0].lines = numbered(100);
+    app.tabs[0].lines = you_said(&["one", "two"]);
     press(&mut app, "ctrl-p");
     assert!(app.layers.is_empty());
-    assert_eq!(app.tabs[0].scroll, 1);
+    assert_eq!(app.tabs[0].input.text(), "two");
 }
 
 #[test]
@@ -1775,7 +2315,7 @@ fn page_keys_scroll_the_conversation_past_the_rows() {
 fn typing_while_a_row_is_selected_goes_to_the_box_in_emacs() {
     let mut app = App::new(Emacs, 132, 36);
     enter_on_session(&mut app, "pack registry");
-    press(&mut app, "up");
+    press(&mut app, "ctrl-up");
     assert_eq!(app.tabs[0].running_sel, Some(3));
     type_text(&mut app, "hi");
     assert_eq!(app.tabs[0].input.text(), "hi");
@@ -2897,6 +3437,64 @@ fn a_refused_send_stops_working_under_another_clients_turn() {
         !app.tabs[0].following,
         "the desktop's turn is not the tab's"
     );
+}
+
+/// `sent_hi` answered by its turn, then "more" sent while that turn runs and accepted behind it.
+fn more_behind_hi() -> (App, std::sync::mpsc::Receiver<Intent>, String, String) {
+    let (mut app, intents, hi) = sent_hi();
+    app.apply(turn(&hi));
+    type_text(&mut app, "more");
+    press(&mut app, "enter");
+    let more = request_of(&sent(&intents));
+    app.apply(Update::Accepted {
+        session: "s1".to_string(),
+        request: more.clone(),
+    });
+    (app, intents, hi, more)
+}
+
+/// What Stop sends for the turn `turn` of the tab's session.
+fn stop_of(app: &App, turn: &str) -> Intent {
+    Intent::Interrupt {
+        session: "s1".to_string(),
+        agent: app.tabs[0].agent_id.clone(),
+        turn: turn.to_string(),
+    }
+}
+
+#[test]
+fn a_message_accepted_behind_the_running_turn_leaves_stop_and_working_on_it() {
+    let (mut app, intents, hi, _more) = more_behind_hi();
+    assert_eq!(app.tabs[0].turn.as_deref(), Some(hi.as_str()));
+    assert_eq!(app.tabs[0].own_turn.as_deref(), Some(hi.as_str()));
+    assert!(app.tabs[0].following, "the running turn is the tab's");
+    assert!(!app.waiting(), "the accepted message waits on no reply");
+    press(&mut app, "ctrl-c");
+    assert_eq!(intents.try_recv(), Ok(stop_of(&app, &hi)));
+}
+
+#[test]
+fn an_accepted_messages_turn_shows_working_when_it_starts() {
+    let (mut app, intents, hi, more) = more_behind_hi();
+    app.apply(Update::TurnEnded {
+        session: "s1".to_string(),
+        turn: hi,
+    });
+    app.apply(turn(&more));
+    assert!(app.tabs[0].following, "the accepted message is the tab's");
+    assert_eq!(app.tabs[0].own_turn.as_deref(), Some(more.as_str()));
+    press(&mut app, "ctrl-c");
+    assert_eq!(intents.try_recv(), Ok(stop_of(&app, &more)));
+}
+
+#[test]
+fn a_message_accepted_while_the_tab_follows_no_turn_stops_it_working() {
+    let (mut app, _intents, hi) = sent_hi();
+    app.apply(Update::Accepted {
+        session: "s1".to_string(),
+        request: hi,
+    });
+    assert!(!app.tabs[0].following, "the tab follows no turn");
 }
 
 #[test]
@@ -4391,7 +4989,7 @@ fn esc_stop_shows_only_where_esc_stops_the_turn() {
     for (set, esc) in [(Regular, "esc"), (Emacs, "ctrl-g")] {
         let (mut app, intents) = with_subagents();
         app.keymap = Keymap::new(set);
-        press(&mut app, "up up enter");
+        press(&mut app, "ctrl-up up enter");
         for (session, turn) in [("s1", "t0"), ("c1", "t1")] {
             app.apply(Update::Turn {
                 session: session.to_string(),

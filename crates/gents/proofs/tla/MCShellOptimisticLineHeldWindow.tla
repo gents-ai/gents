@@ -1,0 +1,4 @@
+---- MODULE MCShellOptimisticLineHeldWindow ----
+EXTENDS ShellOptimisticLine
+
+====

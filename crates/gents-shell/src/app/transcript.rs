@@ -8,6 +8,7 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
+use super::history::Walk;
 use super::input::Lines;
 use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
@@ -187,6 +188,8 @@ pub struct Tab {
     pub running: Vec<Running>,
     /// The selected running row, while those rows have the keys.
     pub running_sel: Option<usize>,
+    /// Failed subagent sessions the person opened or dismissed here.
+    pub settled: RapidHashSet<String>,
     /// The session's turn in progress.
     pub turn: Option<String>,
     /// The turn that answered a send of this tab. Only that turn keeps it working: another
@@ -210,6 +213,8 @@ pub struct Tab {
     /// The mailbox item the box's text answers, by doc id and title, from when an answer started
     /// in its view.
     pub answering: Option<(String, String)>,
+    /// Up on the box's first line walking your sent messages.
+    pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
     pub(super) wrapped: Wrapped,
 }
@@ -269,6 +274,7 @@ impl Tab {
             welcome: true,
             running: Vec::new(),
             running_sel: None,
+            settled: RapidHashSet::new(),
             turn: None,
             own_turn: None,
             starting: false,
@@ -279,6 +285,7 @@ impl Tab {
             opening: None,
             open: RapidHashSet::new(),
             answering: None,
+            walk: None,
             context: None,
             wrapped: Wrapped::default(),
         }
@@ -556,15 +563,12 @@ impl Tab {
             .extend(waiting.into_iter().flat_map(|line| [line, blank()]));
     }
 
-    /// The selected row stays selected while it is listed, else its position is kept in range.
+    /// The told rows become `rows`, and the selection follows its row (`reselect`).
     pub(super) fn set_running(&mut self, rows: Vec<Running>) {
-        let selected = self.running_sel.and_then(|row| self.running.get(row));
-        let kept =
-            selected.and_then(|selected| rows.iter().position(|row| row.opens == selected.opens));
-        let last = rows.len().checked_sub(1);
-        let clamped = self.running_sel.zip(last).map(|(sel, last)| sel.min(last));
-        self.running_sel = kept.or(clamped);
+        let key = self.selected_row().map(|row| row.key());
         self.running = rows;
+        self.forget_unfailed();
+        self.reselect(key);
     }
 
     pub(super) fn set_agent(&mut self, agent: &Agent) {

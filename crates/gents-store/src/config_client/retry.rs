@@ -210,7 +210,7 @@ pub(super) fn transaction_backoff(retry_index: u32) -> Duration {
 }
 
 pub(super) fn request_sibling_backoff(retry_index: u32) -> Duration {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     Duration::from_millis(20 * u64::from(retry_index + 1) + rand::rng().random_range(0..20))
 }
 

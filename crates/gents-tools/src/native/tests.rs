@@ -455,6 +455,20 @@ fn native_test_context(root: PathBuf) -> ToolContext {
         })
 }
 
+#[test]
+fn cargo_profile_dir_handles_legacy_deps_and_cargo_1_100_build_dir() {
+    assert_eq!(
+        native_runner::cargo_profile_dir(Path::new("/tmp/target/ci-native/deps/gents_tools-abc")),
+        Some(Path::new("/tmp/target/ci-native"))
+    );
+    assert_eq!(
+        native_runner::cargo_profile_dir(Path::new(
+            "/tmp/target/ci-native/build/gents-tools/5133b505daa46f29/out/gents_tools-abc"
+        )),
+        Some(Path::new("/tmp/target/ci-native"))
+    );
+}
+
 fn compact_meta(output: &str) -> serde_json::Value {
     let first_line = output.lines().next().expect("metadata line");
     let raw = first_line

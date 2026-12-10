@@ -10,6 +10,8 @@ mod comment_hygiene;
 mod compiled_sources;
 #[path = "write_owner_structure/defradb_access.rs"]
 mod defradb_access;
+#[path = "write_owner_structure/deps.rs"]
+mod deps;
 #[path = "write_owner_structure/environment.rs"]
 mod environment;
 #[path = "write_owner_structure/error_holders.rs"]

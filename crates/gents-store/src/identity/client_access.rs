@@ -416,5 +416,5 @@ pub async fn list_requests(
 #[cfg(test)]
 mod conformance;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vera"))]
 mod native;

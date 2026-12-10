@@ -15,6 +15,7 @@ use gents_store::graphql::escape_graphql_string;
 
 use super::queue::{row_queue, RequestQueue};
 use super::{BackgroundWakeRedriveReport, RequestLifecycle};
+use crate::request::scoped_scan::{collect_scoped_scans, ActorScan};
 
 const BACKGROUND_WAKE_REDRIVE_BATCH_LIMIT: usize = 64;
 const BACKGROUND_WAKE_RETRY_BASE_SECONDS: i64 = 5;
@@ -152,7 +153,10 @@ impl RequestLifecycle {
         let mut eligible = Vec::new();
         for (candidate, queue_key) in needs_pin {
             let doc_id = required_str(candidate.doc_id.as_deref(), "_docID")?;
-            let pin = pins.get(doc_id).copied();
+            let Some(pin) = pins.get(doc_id).copied() else {
+                report.deferred += 1;
+                continue;
+            };
             let retry_count = required_i64(candidate.retry_count, "retry_count")?;
             if !crate::request::retry_budget::successor_budget_remains(true, retry_count, pin) {
                 report.ineligible += 1;
@@ -272,6 +276,12 @@ fn actor_wake_context_query(
     )
 }
 
+struct ActorWakes {
+    failed: Vec<AgentRequestRow>,
+    successors: Vec<AgentRequestRow>,
+    pending: Vec<AgentRequestRow>,
+}
+
 async fn load_candidates(
     node_did: &str,
     accesses: &std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
@@ -281,95 +291,31 @@ async fn load_candidates(
     Vec<AgentRequestRow>,
 )> {
     let node_did = escape_graphql_string(node_did);
+    let mut scans = Vec::with_capacity(accesses.len());
+    for (actor, access) in accesses {
+        scans.push(ActorScan {
+            actor: actor.clone(),
+            outcome: scan_actor_wakes(&node_did, actor, access).await,
+        });
+    }
+    let collected = collect_scoped_scans(accesses.keys().map(String::as_str), scans);
+    for failure in &collected.failures {
+        tracing::warn!(
+            agent_did = %failure.actor,
+            cause = ?failure.cause,
+            "background wake scan failed for this actor; its wakes wait for a later tick"
+        );
+    }
     let mut failed = Vec::new();
     let mut successors = Vec::new();
     let mut pending = Vec::new();
     let mut seen_failed = BTreeSet::new();
     let mut seen_successors = BTreeSet::new();
     let mut seen_pending = BTreeSet::new();
-    for (actor, access) in accesses {
-        let agent_did = escape_graphql_string(actor);
-        let failed_response = access
-            .execute(&failed_candidates_query(&node_did, &agent_did))
-            .await?;
-        let failed_data = failed_response
-            .get("data")
-            .context("background wake query has no data")?;
-        if failed_data.get("failed").is_none() {
-            // A denied actor (a disabled Agent holds no baseline) does not
-            // block the healthy actors' scans; its rows stay for a later tick.
-            tracing::warn!(agent_did = %actor, "background wake scan omitted rows for this actor");
-            continue;
-        }
-        let actor_failed = agent_request_rows(failed_data, "failed")?;
-        if actor_failed.is_empty() {
-            continue;
-        }
-        let mut wake_doc_ids = BTreeSet::new();
-        let mut wake_sessions = BTreeSet::new();
-        for row in &actor_failed {
-            if background_queue_key(row).ok().flatten().is_some() {
-                if let Some(doc_id) = row.doc_id.as_deref() {
-                    wake_doc_ids.insert(doc_id.to_owned());
-                }
-                if let Some(session_id) = row.session_id.as_deref() {
-                    wake_sessions.insert(session_id.to_owned());
-                }
-            }
-        }
-        if wake_doc_ids.is_empty() || wake_sessions.is_empty() {
-            append_unique_rows(&mut failed, &mut seen_failed, actor_failed)?;
-            continue;
-        }
-        let doc_id_list: Vec<&str> = wake_doc_ids.iter().map(String::as_str).collect();
-        let session_list: Vec<&str> = wake_sessions.iter().map(String::as_str).collect();
-        let mut actor_successors = Vec::new();
-        let mut actor_pending = Vec::new();
-        let mut context_omitted = false;
-        let max_chunks = doc_id_list
-            .len()
-            .div_ceil(WAKE_CONTEXT_CHUNK_SIZE)
-            .max(session_list.len().div_ceil(WAKE_CONTEXT_CHUNK_SIZE));
-        for chunk_idx in 0..max_chunks {
-            let doc_start = (chunk_idx * WAKE_CONTEXT_CHUNK_SIZE).min(doc_id_list.len());
-            let doc_end = (doc_start + WAKE_CONTEXT_CHUNK_SIZE).min(doc_id_list.len());
-            let doc_chunk = if doc_start < doc_end {
-                &doc_id_list[doc_start..doc_end]
-            } else {
-                &doc_id_list[..1]
-            };
-            let sess_start = (chunk_idx * WAKE_CONTEXT_CHUNK_SIZE).min(session_list.len());
-            let sess_end = (sess_start + WAKE_CONTEXT_CHUNK_SIZE).min(session_list.len());
-            let sess_chunk = if sess_start < sess_end {
-                &session_list[sess_start..sess_end]
-            } else {
-                &session_list[..1]
-            };
-            let context_response = access
-                .execute(&actor_wake_context_query(
-                    &node_did, &agent_did, doc_chunk, sess_chunk,
-                ))
-                .await?;
-            let context_data = context_response
-                .get("data")
-                .context("background wake context query has no data")?;
-            if ["successors", "pending"]
-                .iter()
-                .any(|name| context_data.get(name).is_none())
-            {
-                tracing::warn!(agent_did = %actor, "background wake scan omitted context rows for this actor");
-                context_omitted = true;
-                break;
-            }
-            actor_successors.extend(agent_request_rows(context_data, "successors")?);
-            actor_pending.extend(agent_request_rows(context_data, "pending")?);
-        }
-        if context_omitted {
-            continue;
-        }
-        append_unique_rows(&mut failed, &mut seen_failed, actor_failed)?;
-        append_unique_rows(&mut successors, &mut seen_successors, actor_successors)?;
-        append_unique_rows(&mut pending, &mut seen_pending, actor_pending)?;
+    for (_, wakes) in collected.scanned {
+        append_unique_rows(&mut failed, &mut seen_failed, wakes.failed)?;
+        append_unique_rows(&mut successors, &mut seen_successors, wakes.successors)?;
+        append_unique_rows(&mut pending, &mut seen_pending, wakes.pending)?;
     }
     failed.sort_by(|a, b| {
         a.terminalized_at
@@ -380,6 +326,87 @@ async fn load_candidates(
         validate_failed_wake(candidate)?;
     }
     Ok((failed, successors, pending))
+}
+
+async fn scan_actor_wakes(
+    node_did: &str,
+    actor: &str,
+    access: &gents_store::config_client::ConfigAccess,
+) -> Result<ActorWakes> {
+    let agent_did = escape_graphql_string(actor);
+    let failed_response = access
+        .execute(&failed_candidates_query(node_did, &agent_did))
+        .await?;
+    let failed_data = failed_response
+        .get("data")
+        .context("background wake query has no data")?;
+    anyhow::ensure!(
+        failed_data.get("failed").is_some(),
+        "background wake scan omitted this actor's rows"
+    );
+    let mut wakes = ActorWakes {
+        failed: agent_request_rows(failed_data, "failed")?,
+        successors: Vec::new(),
+        pending: Vec::new(),
+    };
+    let mut wake_doc_ids = BTreeSet::new();
+    let mut wake_sessions = BTreeSet::new();
+    for row in &wakes.failed {
+        if background_queue_key(row).ok().flatten().is_some() {
+            if let Some(doc_id) = row.doc_id.as_deref() {
+                wake_doc_ids.insert(doc_id.to_owned());
+            }
+            if let Some(session_id) = row.session_id.as_deref() {
+                wake_sessions.insert(session_id.to_owned());
+            }
+        }
+    }
+    if wake_doc_ids.is_empty() || wake_sessions.is_empty() {
+        return Ok(wakes);
+    }
+    let doc_id_list: Vec<&str> = wake_doc_ids.iter().map(String::as_str).collect();
+    let session_list: Vec<&str> = wake_sessions.iter().map(String::as_str).collect();
+    let max_chunks = doc_id_list
+        .len()
+        .div_ceil(WAKE_CONTEXT_CHUNK_SIZE)
+        .max(session_list.len().div_ceil(WAKE_CONTEXT_CHUNK_SIZE));
+    for chunk_idx in 0..max_chunks {
+        let doc_start = (chunk_idx * WAKE_CONTEXT_CHUNK_SIZE).min(doc_id_list.len());
+        let doc_end = (doc_start + WAKE_CONTEXT_CHUNK_SIZE).min(doc_id_list.len());
+        let doc_chunk = if doc_start < doc_end {
+            &doc_id_list[doc_start..doc_end]
+        } else {
+            &doc_id_list[..1]
+        };
+        let sess_start = (chunk_idx * WAKE_CONTEXT_CHUNK_SIZE).min(session_list.len());
+        let sess_end = (sess_start + WAKE_CONTEXT_CHUNK_SIZE).min(session_list.len());
+        let sess_chunk = if sess_start < sess_end {
+            &session_list[sess_start..sess_end]
+        } else {
+            &session_list[..1]
+        };
+        let context_response = access
+            .execute(&actor_wake_context_query(
+                node_did, &agent_did, doc_chunk, sess_chunk,
+            ))
+            .await?;
+        let context_data = context_response
+            .get("data")
+            .context("background wake context query has no data")?;
+        anyhow::ensure!(
+            ["successors", "pending"]
+                .iter()
+                .all(|name| context_data.get(name).is_some()),
+            "background wake scan omitted this actor's context rows"
+        );
+        wakes
+            .successors
+            .extend(agent_request_rows(context_data, "successors")?);
+        wakes
+            .pending
+            .extend(agent_request_rows(context_data, "pending")?);
+    }
+    Ok(wakes)
 }
 
 fn append_unique_rows(
@@ -452,12 +479,12 @@ async fn candidate_pin(
 
 /// Batches Node-signed retry-budget pin lookups per `(agent_did, node_did)` so
 /// surviving candidates issue one query per actor rather than one per row.
+/// Maps each candidate whose Agent's pins were read to its pin (`None` when it
+/// holds none); a candidate left out waits for a later tick.
 async fn load_candidate_pins(
     accesses: &std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
     candidates: &[(AgentRequestRow, String)],
-) -> Result<rapidhash::RapidHashMap<String, i64>> {
-    use rapidhash::{HashMapExt, RapidHashMap};
-
+) -> Result<rapidhash::RapidHashMap<String, Option<i64>>> {
     let mut grouped: std::collections::BTreeMap<(&str, &str), Vec<&str>> =
         std::collections::BTreeMap::new();
     for (candidate, _) in candidates {
@@ -469,16 +496,37 @@ async fn load_candidate_pins(
             .or_default()
             .push(doc_id);
     }
-    let mut pins = RapidHashMap::new();
-    for ((agent_did, node_did), doc_ids) in grouped {
+    let mut scans = Vec::with_capacity(grouped.len());
+    for ((agent_did, node_did), doc_ids) in &grouped {
         let access = accesses
-            .get(agent_did)
+            .get(*agent_did)
             .context("wake agent signer unavailable")?;
-        let batch =
-            crate::request::retry_budget::read_pins_batch(access, node_did, &doc_ids).await?;
-        pins.extend(batch);
+        let outcome = crate::request::retry_budget::read_pins_batch(access, node_did, doc_ids)
+            .await
+            .map(|read| {
+                doc_ids
+                    .iter()
+                    .map(|doc_id| ((*doc_id).to_owned(), read.get(*doc_id).copied()))
+                    .collect::<Vec<_>>()
+            });
+        scans.push(ActorScan {
+            actor: (*agent_did).to_owned(),
+            outcome,
+        });
     }
-    Ok(pins)
+    let collected = collect_scoped_scans(grouped.keys().map(|(agent_did, _)| *agent_did), scans);
+    for failure in &collected.failures {
+        tracing::warn!(
+            agent_did = %failure.actor,
+            cause = ?failure.cause,
+            "background wake pin read failed for this actor; its wakes wait for a later tick"
+        );
+    }
+    Ok(collected
+        .scanned
+        .into_iter()
+        .flat_map(|(_, pins)| pins)
+        .collect())
 }
 
 fn background_queue_key(candidate: &AgentRequestRow) -> Result<Option<String>> {

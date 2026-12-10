@@ -55,7 +55,6 @@ url.workspace = true
 eventsource-stream = "0.2.3"
 lens.workspace = true
 identity.workspace = true
-k256 = { version = "0.13", default-features = false }
 libc = "0.2"
 query.workspace = true
 rand.workspace = true
@@ -90,11 +89,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
 
 [dev-dependencies]
-defra-node = { workspace = true, features = ["embedded-vera", "http"] }
-vera.workspace = true
+defra-node = { workspace = true, features = ["http"] }
 gents-claude = { workspace = true, features = ["transport"] }
 gents-store = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
-vera-modules.workspace = true
