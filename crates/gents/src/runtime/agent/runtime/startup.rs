@@ -507,6 +507,12 @@ async fn run_agent_owned(
         },
         else => Ok(()),
     };
+    if let Err(error) = &result {
+        tracing::error!(
+            error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+            "runtime stopping on this error; draining before exit"
+        );
+    }
 
     shutdown_runtime(
         result,
