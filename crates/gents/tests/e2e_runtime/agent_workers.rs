@@ -510,6 +510,8 @@ async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
     }
 
     let agent_access = ConfigAccess::local_as(db.node.clone(), agent_did.parse().unwrap());
+    // `AgentToolCall.request_doc_id` holds the request's physical document ID,
+    // not its logical `request_id`, so the tool call is named by `request_id`.
     let escaped = escape_graphql_string("agent-workers-first");
     // The first request waits inside its tool call before the second is
     // claimed: the wait has to exist for the release to matter.
@@ -520,7 +522,7 @@ async fn a_request_waiting_on_a_tool_call_gives_its_worker_back() {
         async || {
             let rows = agent_access
                 .read_data(&format!(
-                    r#"{{ AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{escaped}" }}, tool_name: {{ _eq: "bash" }} }}) {{ lifecycle_state started_at }} }}"#
+                    r#"{{ AgentToolCall(filter: {{ request_id: {{ _eq: "{escaped}" }}, tool_name: {{ _eq: "bash" }} }}) {{ lifecycle_state started_at }} }}"#
                 ))
                 .await;
             let started = rows["AgentToolCall"]
