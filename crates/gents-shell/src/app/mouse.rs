@@ -192,7 +192,7 @@ impl App {
             }
             return;
         }
-        let rows = self.tabs[self.active].running.len() as u16;
+        let rows = self.tabs[self.active].strip_len() as u16;
         let running = running_area(self.above_message(pane), rows);
         if running.contains(at) {
             self.tabs[self.active].running_sel = Some(usize::from(at.y - running.y));

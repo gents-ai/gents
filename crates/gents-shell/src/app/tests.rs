@@ -1,4 +1,5 @@
 use super::sent::{SEND_DEADLINE, UNSENT};
+use super::strip::StripRow;
 use super::transcript::{blank, own_item, sample_chat, wrap};
 use super::*;
 use crate::draw;
@@ -777,8 +778,8 @@ fn rows_sit_directly_above_the_message_box() {
     let s = screen(&app);
     assert_eq!(find(&s, "Reviewer    auth grouping"), Some((26, 32)));
     assert_eq!(find(&s, "! Researcher  registry login"), Some((27, 30)));
-    assert_eq!(find(&s, "✓ Engineer    inbox"), Some((28, 30)));
-    assert_eq!(find(&s, "change unit cli ux"), Some((29, 32)));
+    assert_eq!(find(&s, "change unit cli ux"), Some((28, 32)));
+    assert_eq!(find(&s, "✓ 1 finished"), Some((29, 30)));
     assert_eq!(find(&s, "reading crates/gents-cli"), Some((26, 94)));
     let buf = buffer(&app);
     assert_ne!(buf[(28, 29)].bg, theme::FIELD);
@@ -788,7 +789,8 @@ fn rows_sit_directly_above_the_message_box() {
 #[test]
 fn a_long_running_row_keeps_its_status_apart_from_its_title() {
     let mut app = session_app();
-    let row = &mut app.tabs[0].running[2];
+    let row = &mut app.tabs[0].running[3];
+    row.state = RunState::Done;
     row.name = "wf-read-only".to_string();
     row.job = "Disk scan: modules summary.".to_string();
     row.status = "finished".to_string();
@@ -1014,6 +1016,11 @@ fn with_subagents() -> (App, std::sync::mpsc::Receiver<Intent>) {
 #[test]
 fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
     let (mut app, intents) = with_subagents();
+    let rows = vec![
+        subagent("researcher", RunState::Working, "c1"),
+        subagent("triage", RunState::Working, "c2"),
+    ];
+    app.apply(running("s1", rows));
     press(&mut app, "ctrl-up up enter");
     let open = |session: &str| Intent::Open {
         session: session.to_string(),
@@ -1235,7 +1242,7 @@ fn running_rows_follow_their_update() {
     let drawn = buffer(&app);
     for (text, color) in [
         ("researcher  researcher job", theme::FAINT),
-        ("triage      triage job", theme::SUBTLE),
+        ("1 finished", theme::SUBTLE),
         ("scout       scout job", theme::DEL),
     ] {
         let (row, column) = find(&s, text).expect(text);
@@ -1252,6 +1259,102 @@ fn running_rows_follow_their_update() {
     app.apply(running("s1", Vec::new()));
     assert_eq!(app.tabs[0].running_sel, None);
     assert!(app.tabs[0].running.is_empty());
+}
+
+/// Researcher works, triage and auditor are done, and scout failed.
+fn mixed_workers() -> Vec<Running> {
+    vec![
+        subagent("researcher", RunState::Working, "c1"),
+        subagent("triage", RunState::Done, "c2"),
+        subagent("scout", RunState::Failed, "c3"),
+        subagent("auditor", RunState::Done, "c4"),
+    ]
+}
+
+#[test]
+fn done_workers_fold_into_one_finished_row() {
+    let (mut app, _intents) = with_subagents();
+    app.apply(running("s1", mixed_workers()));
+    assert_eq!(app.tabs[0].strip_len(), 3);
+    let (s, drawn) = (screen(&app), buffer(&app));
+    let heads = [
+        "researcher  researcher job",
+        "scout       scout job",
+        "✓ 2 finished",
+    ];
+    let rows = heads.map(|head| find(&s, head).expect(head).0);
+    assert!(rows.windows(2).all(|two| two[1] == two[0] + 1), "{rows:?}");
+    for gone in ["triage", "auditor"] {
+        assert_eq!(find(&s, gone), None, "{gone}");
+    }
+    let (y, x) = find(&s, "✓ 2 finished").unwrap();
+    for x in (x..).take("✓ 2 finished".chars().count()) {
+        assert_eq!(drawn[(x, y)].fg, theme::SUBTLE, "{x}");
+    }
+    press(&mut app, "ctrl-up");
+    assert!(matches!(
+        app.tabs[0].selected_row(),
+        Some(StripRow::Finished(_))
+    ));
+}
+
+/// The strip sizes the conversation and the box by the rows it draws, not the rows told.
+#[test]
+fn the_strip_takes_only_its_drawn_rows() {
+    for (w, h) in [(40, 16), (120, 40)] {
+        let (mut app, _intents) = crate::testing::connected(Regular, w, h);
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: vec![crate::testing::entry("q", "ask").prompt],
+        });
+        let pane = app.panes().expect("a shell").agent;
+        let bare = app.conversation_rect(pane).height;
+        app.apply(running("s1", mixed_workers()));
+        assert!(app.panel_shown(), "{w}x{h}");
+        assert!(app.message_rows(pane) >= 1, "{w}x{h}");
+        let taken = bare - app.conversation_rect(pane).height;
+        assert_eq!(taken, bare.min(3), "{w}x{h}");
+    }
+}
+
+/// A selected worker that finishes hands the selection to the Finished row, never to the row
+/// that moved into its place.
+#[test]
+fn a_selected_worker_that_finishes_selects_the_finished_row() {
+    let (mut app, _intents) = with_subagents();
+    let researcher = subagent("researcher", RunState::Working, "c1");
+    let scout = subagent("scout", RunState::Working, "c0");
+    let triage = subagent("triage", RunState::Done, "c2");
+    let rows = vec![researcher.clone(), scout.clone(), triage.clone()];
+    app.apply(running("s1", rows));
+    press(&mut app, "ctrl-up up up");
+    assert_eq!(app.tabs[0].running_sel, Some(0));
+    let researcher = Running {
+        state: RunState::Done,
+        ..researcher
+    };
+    app.apply(running("s1", vec![researcher, scout, triage]));
+    assert!(matches!(
+        app.tabs[0].selected_row(),
+        Some(StripRow::Finished(_))
+    ));
+    assert_eq!(app.tabs[0].running_sel, Some(1));
+    app.apply(running("s1", Vec::new()));
+    assert_eq!(app.tabs[0].running_sel, None);
+}
+
+#[test]
+fn jobs_never_fold() {
+    let (mut app, _intents) = with_subagents();
+    let job = Running {
+        opens: Opens::Workflow("sample:nightly".to_string()),
+        ..subagent("nightly", RunState::Done, "c9")
+    };
+    app.apply(running("s1", vec![job]));
+    assert_eq!(app.tabs[0].strip_len(), 1);
+    assert!(matches!(app.tabs[0].strip()[0], StripRow::Running(_)));
+    assert!(find(&screen(&app), "nightly     nightly job").is_some());
 }
 
 #[test]
@@ -1466,7 +1569,7 @@ fn an_agents_own_reply_has_no_mark() {
 #[test]
 fn enter_on_a_workflow_row_opens_workflows_on_that_row() {
     let mut app = session_app();
-    press(&mut app, "j j j j enter");
+    press(&mut app, "j j j enter");
     assert!(right_is_shown(&app));
     assert_eq!(app.view, View::Workflows);
     assert_eq!(app.tabs[0].running_sel, None);
@@ -1475,7 +1578,7 @@ fn enter_on_a_workflow_row_opens_workflows_on_that_row() {
 
     let mut narrow = App::new(Vim, 70, 24);
     narrow.open_session(session_row("pack registry"));
-    press(&mut narrow, "shift-f6 j j j j enter");
+    press(&mut narrow, "shift-f6 j j j enter");
     assert_eq!(
         narrow.layers.last().map(|top| top.kind),
         Some(LayerKind::Sidebar)
