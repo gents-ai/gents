@@ -261,6 +261,15 @@ describe("the search palette", () => {
     expect(view.nav().route).toEqual({ name: "settings", section: "experimental" });
   });
 
+  it("goes to the appearance settings", async () => {
+    const view = open();
+    const box = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(box, { target: { value: "appearance" } });
+    expect((await screen.findAllByRole("option"))[0]).toHaveTextContent("Appearance");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(view.nav().route).toEqual({ name: "settings", section: "appearance" });
+  });
+
   it("finds a node by its name and switches to it", async () => {
     const app = testApp({
       deployments: [

@@ -4,13 +4,12 @@ import { isMacTauriShell } from "../../../lib/shellPlatform";
 import { SwitchRow } from "../agent/editors";
 import { Group } from "../agent/rows";
 
-/** How the desktop app itself behaves, where the shell offers it: only the
-    macOS shell keeps a menu bar icon the person can do without, since the
-    Dock brings the window back. */
-export function DesktopAppGroup() {
+/** How the app sits in the system. Only the macOS shell keeps a menu bar
+    icon the person can do without, since the Dock brings the window back. */
+export function SystemGroup() {
   if (!isMacTauriShell()) return null;
   return (
-    <Group title="Desktop app">
+    <Group title="System">
       <MenuBarRow />
     </Group>
   );
@@ -33,7 +32,7 @@ function MenuBarRow() {
     <SwitchRow
       id="settings-menu-bar"
       label="Show in menu bar"
-      description="Keep the Gents icon in the menu bar."
+      description="Keep the Gents icon in the menu bar. The Dock still opens the app."
       checked={shown ?? true}
       disabled={shown === null}
       error={

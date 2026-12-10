@@ -1,7 +1,8 @@
 import { useMemo, type ComponentType } from "react";
-import { Bell, FlaskConical, SlidersHorizontal, Wrench } from "lucide-react";
+import { Bell, FlaskConical, Palette, SlidersHorizontal, Wrench } from "lucide-react";
 import type { FlagId } from "@/lib/flags";
 import { flag, usePreferences } from "@/preferences";
+import { AppearancePanel } from "./AppearancePanel";
 import { DeveloperPanel } from "./DeveloperPanel";
 import { ExperimentalPanel } from "./ExperimentalPanel";
 import { GeneralPanel } from "./GeneralPanel";
@@ -26,6 +27,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "General",
     icon: SlidersHorizontal,
     Panel: GeneralPanel,
+  },
+  {
+    group: "App",
+    id: "appearance",
+    label: "Appearance",
+    icon: Palette,
+    Panel: AppearancePanel,
   },
   {
     group: "App",
