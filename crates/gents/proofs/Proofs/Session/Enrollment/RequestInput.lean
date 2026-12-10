@@ -69,6 +69,29 @@ def RequestAttachment.wellFormed (a : RequestAttachment) : Bool :=
     ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain"].contains a.mediaType &&
     !a.data.isEmpty && a.data.utf8ByteSize <= 5592408
 
+private def ascii (text : String) : List UInt8 := text.toList.map (·.toNat.toUInt8)
+
+/-- External premise: a clipboard can answer another format than the one asked
+for (WSLg gives BMP for PNG) and a file name can lie, so an attachment frozen
+from bytes takes its media type from their signature alone. Text has no
+signature and is never sniffed. -/
+def sniffedMediaType (bytes : List UInt8) : Option String :=
+  if bytes.take 8 == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] then some "image/png"
+  else if bytes.take 3 == [0xFF, 0xD8, 0xFF] then some "image/jpeg"
+  else if bytes.take 6 == ascii "GIF87a" || bytes.take 6 == ascii "GIF89a" then some "image/gif"
+  else if bytes.take 4 == ascii "RIFF" && (bytes.drop 8).take 4 == ascii "WEBP" then some "image/webp"
+  else if bytes.take 5 == ascii "%PDF-" then some "application/pdf"
+  else none
+
+theorem sniffed_media_type_is_accepted (bytes : List UInt8) (mediaType : String)
+    (h : sniffedMediaType bytes = some mediaType) :
+    mediaType ∈ ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"] := by
+  unfold sniffedMediaType at h
+  repeat' split at h
+  all_goals simp_all
+
+theorem no_bytes_have_no_media_type : sniffedMediaType [] = none := by decide
+
 def attachmentsWellFormed (attachments : List RequestAttachment) : Bool :=
   attachments.length <= 4 && attachments.all RequestAttachment.wellFormed &&
     (attachments.map (fun a => a.data.utf8ByteSize)).sum <= 11184816
