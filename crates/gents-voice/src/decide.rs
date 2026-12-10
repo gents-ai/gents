@@ -159,33 +159,10 @@ pub enum Answer {
     Other,
 }
 
-/// ASCII letters lowered, `’` read as `'`, and anything but letters, digits,
-/// `'` and non-ASCII characters splitting words.
-pub fn words(text: &str) -> Vec<String> {
-    let kept: String = text
-        .chars()
-        .map(|c| {
-            let c = if c == '’' {
-                '\''
-            } else {
-                c.to_ascii_lowercase()
-            };
-            if c.is_ascii_alphanumeric() || c == '\'' || !c.is_ascii() {
-                c
-            } else {
-                ' '
-            }
-        })
-        .collect();
-    kept.split(' ')
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
+/// The words a transcript is matched by, as the dictionary's phrase keys are.
+pub use gents_documents::words;
 
-fn mentions(words: &[String], phrase: &[String]) -> bool {
-    !phrase.is_empty() && words.windows(phrase.len()).any(|window| window == phrase)
-}
+pub use gents_documents::mentions;
 
 fn longest<'a>(
     phrases: &'a [(Vec<String>, bool)],

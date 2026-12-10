@@ -318,35 +318,49 @@ def restPending (spoken : Nat) (bound : Nat) (more : Bool) : Bool :=
 `"Go  on!"` and `"go on"` are one phrase. -/
 def phraseKey (phrase : String) : String := " ".intercalate (words phrase)
 
-/-- Whether two phrase lists share a phrase. -/
+/-- Whether any phrase of `right` reads inside a phrase of `left`, or the same
+as one. An answer is read by `mentions` for a no and by covering the words for
+a yes, so containment, not only equality, is what makes lists clash. -/
 def shares (left right : List String) : Bool :=
-  left.any fun l => right.any fun r => decide (phraseKey l = phraseKey r && phraseKey l ≠ "")
+  left.any fun l => right.any fun r =>
+    let key := words l
+    decide (key ≠ []) && mentions key (words r)
 
 /-- Whether a layered script's phrase lists cannot be used: a yes word that is
 also a no or a rest word would answer the wrong question, because any no word
 reads as a no and only a yes word approves. -/
 def overlaps (yes no rest : List String) : Bool :=
-  shares yes no || shares yes rest || shares no rest
+  shares yes no || shares no yes || shares yes rest || shares rest yes
+    || shares no rest || shares rest no
+
+/-- A non-empty phrase reads inside itself. -/
+theorem mentions_self {phrase : List String} (read : phrase ≠ []) : mentions phrase phrase = true := by
+  unfold mentions
+  rw [Bool.and_eq_true]
+  refine ⟨by simpa using read, ?_⟩
+  rw [List.any_eq_true]
+  refine ⟨0, List.mem_range.mpr (Nat.lt_succ_of_le (Nat.zero_le _)), ?_⟩
+  simp
 
 theorem shares_of_mem {left right : List String} {phrase : String}
-    (h : phrase ∈ left) (shared : phrase ∈ right) (read : phraseKey phrase ≠ "") :
+    (h : phrase ∈ left) (shared : phrase ∈ right) (read : words phrase ≠ []) :
     shares left right = true := by
   unfold shares
   rw [List.any_eq_true]
   refine ⟨phrase, h, ?_⟩
   rw [List.any_eq_true]
   refine ⟨phrase, shared, ?_⟩
-  simp [read]
+  rw [Bool.and_eq_true]
+  refine ⟨?_, ?_⟩
+  · exact decide_eq_true read
+  · exact mentions_self read
 
 /-- A non-empty phrase in two of the lists is refused. -/
 theorem a_shared_phrase_is_refused {yes no rest : List String} {phrase : String}
-    (h : phrase ∈ yes) (shared : phrase ∈ no) (read : phraseKey phrase ≠ "") :
+    (h : phrase ∈ yes) (shared : phrase ∈ no) (read : words phrase ≠ []) :
     overlaps yes no rest = true := by
   unfold overlaps
-  rw [Bool.or_eq_true]
-  left
-  rw [Bool.or_eq_true]
-  left
-  exact shares_of_mem h shared read
+  simp only [Bool.or_eq_true]
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (shares_of_mem h shared read)))))
 
 end Voice

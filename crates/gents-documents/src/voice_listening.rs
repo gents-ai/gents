@@ -61,6 +61,8 @@ impl VoiceListening {
     pub const LIVE_EVERY_MILLIS: u64 = 1_000;
     pub const MAX_VOICED: f32 = 1.0;
     pub const MIN_SPEECH_MILLIS_FLOOR: u32 = 16;
+    /// A duration past the hosting process's patience is a typo, not a setting.
+    pub const MAX_MILLIS: u64 = 600_000;
 
     pub(crate) fn overlay(&self, later: &VoiceListening) -> VoiceListening {
         VoiceListening {
@@ -75,6 +77,70 @@ impl VoiceListening {
             max_turn_millis: later.max_turn_millis.or(self.max_turn_millis),
             live_every_millis: later.live_every_millis.or(self.live_every_millis),
         }
+    }
+
+    /// Every violation of the bounds a conversation needs, named so a pack
+    /// author fixes them in one pass. A zero chunk bound and a zero live
+    /// interval both mean "never", so they are allowed.
+    pub(crate) fn violations(&self) -> Vec<String> {
+        let mut violations = Vec::new();
+        if self.min_sentence_chars() > self.chunk_chars() && self.chunk_chars() > 0 {
+            violations.push(format!(
+                "min_sentence_chars {} must not exceed chunk_chars {}",
+                self.min_sentence_chars(),
+                self.chunk_chars()
+            ));
+        }
+        if !(0.0..=Self::MAX_VOICED).contains(&self.voiced()) || !self.voiced().is_finite() {
+            violations.push(format!(
+                "voiced {} must be within 0..={}",
+                self.voiced(),
+                Self::MAX_VOICED
+            ));
+        }
+        for (name, value) in [
+            ("loud_rms", self.loud_rms()),
+            ("silent_rms", self.silent_rms()),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                violations.push(format!("{name} must be a non-negative number"));
+            }
+        }
+        if self.silent_rms() > self.loud_rms() {
+            violations.push(format!(
+                "silent_rms {} must not exceed loud_rms {}",
+                self.silent_rms(),
+                self.loud_rms()
+            ));
+        }
+        if self.min_speech_millis() < Self::MIN_SPEECH_MILLIS_FLOOR {
+            violations.push(format!(
+                "min_speech_millis must be at least {}",
+                Self::MIN_SPEECH_MILLIS_FLOOR
+            ));
+        }
+        for (name, value) in [
+            ("confirm_millis", u64::from(self.confirm_millis())),
+            ("min_speech_millis", u64::from(self.min_speech_millis())),
+            ("output_delay_millis", self.output_delay_millis()),
+            ("max_turn_millis", u64::from(self.max_turn_millis())),
+            ("live_every_millis", self.live_every_millis()),
+        ] {
+            if value > Self::MAX_MILLIS {
+                violations.push(format!(
+                    "{name} {value} is past the most a conversation waits, {}",
+                    Self::MAX_MILLIS
+                ));
+            }
+        }
+        if self.max_turn_millis() < self.min_speech_millis() {
+            violations.push(format!(
+                "max_turn_millis {} must be at least min_speech_millis {}",
+                self.max_turn_millis(),
+                self.min_speech_millis()
+            ));
+        }
+        violations
     }
 
     pub(crate) fn concrete(&self) -> VoiceListening {

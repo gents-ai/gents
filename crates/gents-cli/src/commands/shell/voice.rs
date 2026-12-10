@@ -224,3 +224,70 @@ pub(super) fn script(
         .and_then(|script| script.compile())
         .map_err(|error| format!("{error:#}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(dictionaries: &[&str]) -> VoiceProfile {
+        serde_json::from_value(serde_json::json!({
+            "voice_profile_id": "desk",
+            "node_did": "did:key:n",
+            "language": "en",
+            "transcription": {"url": "http://h/v1/audio/transcriptions", "model": "m"},
+            "speech": {"url": "http://h/v1/audio/speech", "model": "m", "sample_rate": 16_000},
+            "dictionaries": dictionaries,
+        }))
+        .expect("the fixture is a profile")
+    }
+
+    fn dictionary(id: &str, approved: &str) -> VoiceDictionary {
+        serde_json::from_value(serde_json::json!({
+            "dictionary_id": id,
+            "node_did": "did:key:n",
+            "say": {
+                "approval": "{question} Say yes or no.",
+                "approval_again": "Yes or no?",
+                "approved": approved,
+                "denied": "No.",
+                "no_answer": "No answer.",
+                "more": "Want the rest?",
+                "note_cut_off": "[voice-note] cut off at {heard}",
+                "note_cut_off_early": "[voice-note] cut off"
+            },
+            "yes": ["yes"],
+            "no": ["no"],
+            "rest": ["the rest"],
+        }))
+        .expect("the fixture is a dictionary")
+    }
+
+    #[test]
+    fn the_profile_lists_the_dictionaries_it_sounds_like() {
+        let script = script(
+            &profile(&["base", "mine"]),
+            vec![dictionary("base", "Okay."), dictionary("mine", "Right.")],
+        )
+        .expect("both dictionaries are there");
+        assert_eq!(script.say().approved, "Right.", "the later dictionary wins");
+        assert_eq!(script.say().denied, "No.", "a key only the base sets stays");
+    }
+
+    #[test]
+    fn a_missing_dictionary_is_named_with_the_pack_that_ships_it() {
+        let error = script(
+            &profile(&[" base ", "mine", "other"]),
+            vec![dictionary("base", "Okay.")],
+        )
+        .expect_err("two dictionaries are missing");
+        assert!(error.contains("\"mine\""), "{error}");
+        assert!(error.contains("\"other\""), "{error}");
+        assert!(error.contains("voice pack"), "{error}");
+    }
+
+    #[test]
+    fn a_profile_with_no_dictionaries_is_refused() {
+        let error = script(&profile(&[]), Vec::new()).expect_err("nothing to resolve");
+        assert!(error.contains("no dictionaries"), "{error}");
+    }
+}

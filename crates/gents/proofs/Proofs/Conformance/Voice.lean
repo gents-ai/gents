@@ -66,7 +66,13 @@ def phraseOverlaps : Conformance.Family Phrases Bool where
     , ⟨["sounds good"], ["no"], ["more", "more"]⟩
     , ⟨["go on"], ["no"], ["go  on"]⟩
     , ⟨["..."], ["!!!"], []⟩
-    , ⟨[""], [""], []⟩ ]
+    , ⟨[""], [""], []⟩
+    , ⟨["no problem"], ["no"], []⟩
+    , ⟨["no"], ["no problem"], []⟩
+    , ⟨["go ahead"], [], ["go ahead"]⟩
+    , ⟨["why not"], ["not"], []⟩
+    , ⟨["not"], ["why not"], []⟩
+    , ⟨["no go ahead"], ["go"], []⟩ ]
   model := fun p => overlaps p.yes p.no p.rest
 
 @[conformance_family]

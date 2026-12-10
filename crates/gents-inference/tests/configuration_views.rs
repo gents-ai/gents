@@ -1,7 +1,7 @@
 use gents_documents::views::config::{
     AgentContextList, AgentTargetList, CompactionConfigList, DatastoreToolSurfaceList,
     DefaultAgentSelectionList, NodeList, PageList, PluginSourceList, SkillList, ToolsList,
-    VoiceProfileList,
+    VoiceDictionaryList, VoiceProfileList,
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{GrantSet, NodeIdentity};
@@ -114,6 +114,27 @@ async fn configuration_views_match_model_on_served_node() -> anyhow::Result<()> 
             json!({"node_did":node,"plugin_id":"view-plugin","language":"rust","source":""}),
         ),
         (
+            "voice_dictionary",
+            "VoiceDictionary",
+            gents_protocol::schemas::VOICE_DICTIONARY,
+            json!({
+                "node_did":node,
+                "dictionary_id":"view-dictionary",
+                "say":{
+                    "approval":"{question} yes or no",
+                    "approval_again":"yes or no",
+                    "approved":"yes",
+                    "denied":"no",
+                    "no_answer":"no answer",
+                    "more":"the rest?",
+                    "note_cut_off":"[voice-note] cut off at {heard}",
+                    "note_cut_off_early":"[voice-note] cut off"
+                },
+                "yes":["yes"],
+                "no":["no"],
+            }),
+        ),
+        (
             "voice_profile",
             "VoiceProfile",
             gents_protocol::schemas::VOICE_PROFILE,
@@ -153,7 +174,7 @@ async fn configuration_views_match_model_on_served_node() -> anyhow::Result<()> 
         }
     }
     let cases = gents_lean_vocab::families::configuration_views_inventory::cases::<String>();
-    assert_eq!(cases.len(), 44);
+    assert_eq!(cases.len(), 48);
     for case in cases {
         let access = db.client_access(if case.input.readable {
             &reader
@@ -192,6 +213,10 @@ async fn configuration_views_match_model_on_served_node() -> anyhow::Result<()> 
             "page" => !access.read_view(&PageList::new(node)).await?.is_empty(),
             "plugin_source" => !access
                 .read_view(&PluginSourceList::new(node))
+                .await?
+                .is_empty(),
+            "voice_dictionary" => !access
+                .read_view(&VoiceDictionaryList::new(node))
                 .await?
                 .is_empty(),
             "voice_profile" => !access

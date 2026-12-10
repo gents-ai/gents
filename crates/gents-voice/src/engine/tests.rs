@@ -844,6 +844,7 @@ fn a_spoken_yes_answers_the_turns_approval() {
             services(&edge),
             media,
             heard,
+            VoiceLog::off(),
         )
         .await
         .unwrap();
@@ -871,6 +872,7 @@ fn a_spoken_no_denies_the_turns_approval() {
             services(&edge),
             media,
             heard,
+            VoiceLog::off(),
         )
         .await
         .unwrap();
@@ -914,6 +916,7 @@ fn a_long_reply_offers_its_rest_and_a_yes_says_the_kept_sentences() {
             services(&edge),
             media,
             heard,
+            VoiceLog::off(),
         )
         .await
         .unwrap();

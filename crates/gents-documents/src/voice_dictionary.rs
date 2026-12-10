@@ -410,19 +410,39 @@ pub fn phrase_key(phrase: &str) -> String {
     words(phrase).join(" ")
 }
 
-/// Whether two phrase lists share a phrase. Lean `Voice.shares`.
+/// Whether `phrase`'s words appear whole somewhere in `words`.
+pub fn mentions(words: &[String], phrase: &[String]) -> bool {
+    !phrase.is_empty() && words.windows(phrase.len()).any(|window| window == phrase)
+}
+
+/// Whether any phrase of `right` reads inside a phrase of `left`, or the same
+/// as one: `"no"` inside `"no problem"`, and `"no"` itself. Two phrases that
+/// only share a filler (`"not"` and `"why not"`) do not read alike, since a no
+/// is read wherever it appears and a yes only by covering the whole answer.
+///
+/// A no phrase inside a yes phrase answers no, and a yes inside a rest phrase
+/// says the rest where a rest must never answer an approval. Lean
+/// `Voice.shares`.
 pub fn shares(left: &[String], right: &[String]) -> bool {
-    right.iter().any(|other| {
-        let key = phrase_key(other);
-        !key.is_empty() && left.iter().any(|phrase| phrase_key(phrase) == key)
+    left.iter().any(|phrase| {
+        let key = words(phrase);
+        if key.is_empty() {
+            return false;
+        }
+        right.iter().any(|other| mentions(&key, &words(other)))
     })
 }
 
-/// Whether a layered script's phrase lists cannot be used: a yes word that is
-/// also a no or a rest word would answer the wrong question, because any no
-/// word reads as a no and only a yes word approves. Lean `Voice.overlaps`.
+/// Whether a layered script's phrase lists cannot be used: any yes word that
+/// reads inside a no or a rest word, any no word inside a yes word, answers
+/// the wrong question. Lean `Voice.overlaps`.
 pub fn overlaps(yes: &[String], no: &[String], rest: &[String]) -> bool {
-    shares(yes, no) || shares(yes, rest) || shares(no, rest)
+    shares(yes, no)
+        || shares(no, yes)
+        || shares(yes, rest)
+        || shares(rest, yes)
+        || shares(no, rest)
+        || shares(rest, no)
 }
 
 /// Every `say` sentence, resolved.
@@ -595,21 +615,36 @@ impl VoiceScript {
     pub fn validation_violations(&self) -> Vec<String> {
         let mut violations = Vec::new();
         let lists = [("yes", &self.yes), ("no", &self.no), ("rest", &self.rest)];
+        // Every pair is judged both ways: a no inside a yes, and a yes inside
+        // a no, each answers the wrong question. The rest offer is read by the
+        // yes and no grammar, so a no must never cover it either.
         for (index, (left, left_words)) in lists.iter().enumerate() {
             for (right, right_words) in &lists[index + 1..] {
                 if !overlaps(left_words, right_words, &[]) {
                     continue;
                 }
-                let mut read: Vec<String> = right_words
-                    .iter()
-                    .map(|word| phrase_key(word))
-                    .filter(|key| !key.is_empty() && shares(left_words, std::slice::from_ref(key)))
-                    .collect();
+                let mut read: Vec<(bool, String)> = Vec::new();
+                for (direction, from, into) in [
+                    (true, left_words, right_words),
+                    (false, right_words, left_words),
+                ] {
+                    for phrase in into.iter() {
+                        let key = phrase_key(phrase);
+                        if !key.is_empty() && shares(from, std::slice::from_ref(phrase)) {
+                            read.push((direction, key));
+                        }
+                    }
+                }
                 read.sort();
                 read.dedup();
-                for key in read {
+                for (left_reads, key) in read {
+                    let (first, second) = if left_reads {
+                        (left, right)
+                    } else {
+                        (right, left)
+                    };
                     violations.push(format!(
-                        "voice script phrases {left} and {right} both read {key:?}"
+                        "voice script phrases {first} and {second} both read {key:?}"
                     ));
                 }
             }
@@ -637,42 +672,15 @@ impl VoiceScript {
                 ));
             }
         }
-        let numbers = &self.numbers;
-        if numbers.chunk_chars() > 0 && numbers.min_sentence_chars() > numbers.chunk_chars() {
-            violations.push(format!(
-                "voice script min_sentence_chars {} must not exceed chunk_chars {}",
-                numbers.min_sentence_chars(),
-                numbers.chunk_chars()
-            ));
-        }
-        if !(0.0..=VoiceNumbers::MAX_VOICED).contains(&numbers.voiced()) {
-            violations.push(format!(
-                "voice script voiced {} must be within 0..={}",
-                numbers.voiced(),
-                VoiceNumbers::MAX_VOICED
-            ));
-        }
-        for (name, value) in [
-            ("loud_rms", numbers.loud_rms()),
-            ("silent_rms", numbers.silent_rms()),
-        ] {
-            if !value.is_finite() || value < 0.0 {
-                violations.push(format!("voice script {name} must be a non-negative number"));
-            }
-        }
-        if numbers.silent_rms() > numbers.loud_rms() {
-            violations.push(format!(
-                "voice script silent_rms {} must not exceed loud_rms {}",
-                numbers.silent_rms(),
-                numbers.loud_rms()
-            ));
-        }
-        if numbers.min_speech_millis() < VoiceNumbers::MIN_SPEECH_MILLIS_FLOOR {
-            violations.push(format!(
-                "voice script min_speech_millis must be at least {}",
-                VoiceNumbers::MIN_SPEECH_MILLIS_FLOOR
-            ));
-        }
+        // A dictionary's own numbers are judged with the defaults it inherits,
+        // so an install refuses a typo instead of a start failing later.
+        violations.extend(
+            VoiceNumbers::default()
+                .overlay(&self.numbers)
+                .violations()
+                .into_iter()
+                .map(|violation| format!("voice script {violation}")),
+        );
         violations
     }
 
@@ -809,6 +817,43 @@ mod tests {
         }
         assert!(!message.contains("missing say approved"), "{message}");
         assert!(!message.contains("missing the yes phrases"), "{message}");
+    }
+
+    #[test]
+    fn a_phrase_inside_another_in_the_wrong_list_is_refused() {
+        let mut value = base();
+        value["yes"] = json!(["go ahead"]);
+        value["rest"] = json!(["go ahead", "go"]);
+        let error = VoiceScript::resolve(&[dictionary(value)]).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("phrases yes and rest"),
+            "{error:#}"
+        );
+        let mut value = base();
+        value["yes"] = json!(["no problem"]);
+        value["no"] = json!(["no"]);
+        let error = VoiceScript::resolve(&[dictionary(value)]).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("phrases yes and no"),
+            "{error:#}"
+        );
+        let mut value = base();
+        value["yes"] = json!(["why not"]);
+        value["no"] = json!(["not"]);
+        let error = VoiceScript::resolve(&[dictionary(value)]).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("phrases yes and no both read \"not\""),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn phrases_that_only_share_a_filler_are_read_apart() {
+        let mut value = base();
+        value["yes"] = json!(["go on"]);
+        value["no"] = json!(["no go ahead"]);
+        value["rest"] = json!(["the rest"]);
+        VoiceScript::resolve(&[dictionary(value)]).expect("no phrase reads inside another");
     }
 
     #[test]

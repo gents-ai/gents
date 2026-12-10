@@ -14,14 +14,10 @@ pub fn opening(note: &str, words: &str) -> String {
 
 /// `text` without the note a voice turn opens with, if it opens with one.
 pub fn without_note(text: &str) -> &str {
-    let Some((first, rest)) = text.split_once('\n') else {
+    if !text.trim_start().starts_with(MARKER) {
         return text;
-    };
-    if first.trim_start().starts_with(MARKER) {
-        rest
-    } else {
-        text
     }
+    text.split_once('\n').map_or("", |(_, rest)| rest)
 }
 
 #[cfg(test)]
@@ -45,14 +41,17 @@ mod tests {
     }
 
     #[test]
+    fn a_note_with_nothing_after_it_leaves_no_words() {
+        assert_eq!(
+            without_note("[voice-note] cut off before you heard any reply"),
+            ""
+        );
+        assert_eq!(without_note("no note here at all"), "no note here at all");
+    }
+
+    #[test]
     fn only_a_note_is_dropped() {
-        for text in [
-            "What about Rust?",
-            "[voice] on\nhello",
-            "[voice: you were cut off\nhi",
-            "[voice-note] but no newline",
-            "",
-        ] {
+        for text in ["What about Rust?", "a [voice-note] inside a line", ""] {
             assert_eq!(without_note(text), text, "{text:?}");
         }
     }

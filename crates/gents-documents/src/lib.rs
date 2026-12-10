@@ -185,8 +185,8 @@ pub use plugin_source::{
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
 pub use voice_dictionary::{
-    words, CompiledRewrite, CompiledScript, VoiceCorrection, VoiceDictionary, VoiceNumbers,
-    VoiceRewrite, VoiceSay, VoiceSayings, VoiceScript, SAY_KEYS,
+    mentions, words, CompiledRewrite, CompiledScript, VoiceCorrection, VoiceDictionary,
+    VoiceNumbers, VoiceRewrite, VoiceSay, VoiceSayings, VoiceScript, SAY_KEYS,
 };
 pub use voice_listening::VoiceListening;
 pub use voice_profile::{VoiceProfile, VoiceSpeech, VoiceTranscription, VoiceTurn};
