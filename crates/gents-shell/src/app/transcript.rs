@@ -8,6 +8,7 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
+use super::history::Walk;
 use super::input::Lines;
 use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
@@ -210,6 +211,8 @@ pub struct Tab {
     /// The mailbox item the box's text answers, by doc id and title, from when an answer started
     /// in its view.
     pub answering: Option<(String, String)>,
+    /// Up on the box's first line walking your sent messages.
+    pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
     pub(super) wrapped: Wrapped,
 }
@@ -279,6 +282,7 @@ impl Tab {
             opening: None,
             open: RapidHashSet::new(),
             answering: None,
+            walk: None,
             context: None,
             wrapped: Wrapped::default(),
         }

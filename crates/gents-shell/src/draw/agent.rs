@@ -24,6 +24,8 @@ const TEXT_X: u16 = 4;
 const SLASH_H: u16 = 15;
 const SLASH_FOOTER: &str = " tab complete · enter run · esc close";
 const RUNNING_HINT_MIN_W: u16 = 64;
+/// The key that selects the running rows from the message box, named in the strip's corner.
+const SELECT_RUNNING: &str = "ctrl-↑ select";
 
 pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
@@ -317,7 +319,7 @@ fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     let hint = if app.can_fall_into_running() {
         Some("j select")
     } else if app.can_enter_running() {
-        Some("↑ select")
+        Some(SELECT_RUNNING)
     } else {
         None
     };
