@@ -1416,7 +1416,9 @@ impl App {
         }
     }
 
-    /// The commands, then the tab agent's skills, that match the box's first word.
+    /// The commands, then the tab agent's skills, that match the box's first word. A skill goes
+    /// by its short name unless a command or another skill has it; then it goes by its full id,
+    /// which it alone matches by prefix, so the shared name never picks one.
     pub fn slash_matches(&self) -> Vec<SlashRow> {
         let tab = &self.tabs[self.active];
         let text = tab.input.text();
@@ -1428,19 +1430,27 @@ impl App {
                 run: SlashRun::Effect(command.effect),
             })
         });
+        let commands = commands.filter(|row| subsequence(query, &row.name));
         let (agent, skills) = &self.skills;
-        let skills = skills
-            .iter()
-            .filter(|_| *agent == tab.agent_id)
-            .map(|skill| SlashRow {
-                name: skill.id.clone(),
+        let offered = skills.iter().filter(|_| *agent == tab.agent_id);
+        let names = COMMANDS.iter().filter_map(|command| command.slash);
+        let names = names.chain(offered.clone().map(|skill| skill.name.as_str()));
+        let taken = |name: &str| {
+            let same = |other: &&str| other.eq_ignore_ascii_case(name);
+            names.clone().filter(same).count() > 1
+        };
+        let lowered = query.to_lowercase();
+        let skills = offered.filter_map(|skill| {
+            let shared = taken(&skill.name);
+            let by_id = skill.id.to_lowercase().starts_with(&lowered);
+            let by_name = !shared && subsequence(query, &skill.name);
+            (by_id || by_name).then(|| SlashRow {
+                name: if shared { &skill.id } else { &skill.name }.clone(),
                 about: skill.about.clone(),
                 run: SlashRun::Skill(skill.id.clone()),
-            });
-        commands
-            .chain(skills)
-            .filter(|row| subsequence(query, &row.name))
-            .collect()
+            })
+        });
+        commands.chain(skills).collect()
     }
 
     fn selected_slash(&self) -> Option<SlashRow> {
