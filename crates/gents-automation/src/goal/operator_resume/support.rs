@@ -1,4 +1,5 @@
 use super::*;
+use crate::goal::test_helpers::{grant_node_permissions, update_goal_fields};
 use gents_documents::{apply_desired_state_plan, write_inference_backend_document};
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_inference::auth::claude::CLAUDE_OAUTH_PROVIDER;
@@ -7,7 +8,7 @@ use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestScope,
 };
 use gents_store::collection::Collection;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, NodePermission};
 use gents_store::identity::request_receipt::verify_request_receipt_signature;
 use gents_store::identity::KeyIdentity;
 use serde_json::{json, Value};
@@ -58,15 +59,15 @@ impl FixtureNode {
             db.node.clone(),
             ::identity::Did::new(db.node_identity.did()).unwrap(),
         );
-        for permission in [
-            gents_store::config_client::NodePermission::DacRelationDelete,
-            gents_store::config_client::NodePermission::DocumentDelete,
-        ] {
-            admin
-                .grant_node_permission(&::identity::Did::new(user.did()).unwrap(), permission)
-                .await
-                .unwrap();
-        }
+        grant_node_permissions(
+            &admin,
+            &::identity::Did::new(user.did()).unwrap(),
+            [
+                NodePermission::DacRelationDelete,
+                NodePermission::DocumentDelete,
+            ],
+        )
+        .await;
         Self {
             db: Arc::new(db),
             user: Arc::new(user),
@@ -96,17 +97,17 @@ impl FixtureNode {
             node.db.node.clone(),
             ::identity::Did::new(node.db.node_identity.did()).unwrap(),
         );
-        for permission in [
-            gents_store::config_client::NodePermission::CollectionGet,
-            gents_store::config_client::NodePermission::DocumentRead,
-            gents_store::config_client::NodePermission::DocumentUpdate,
-            gents_store::config_client::NodePermission::DacRelationAdd,
-        ] {
-            admin
-                .grant_node_permission(&requester_did, permission)
-                .await
-                .unwrap();
-        }
+        grant_node_permissions(
+            &admin,
+            &requester_did,
+            [
+                NodePermission::CollectionGet,
+                NodePermission::DocumentRead,
+                NodePermission::DocumentUpdate,
+                NodePermission::DacRelationAdd,
+            ],
+        )
+        .await;
         node.user_access
             .add_actor_relationship("Agent", &agent_doc_id, "session_writer", &requester_did)
             .await
@@ -332,19 +333,19 @@ async fn provision_fixture_agent(
     let agent = gents_store::identity::resolve_agent_identity(identity.as_ref(), &binding).unwrap();
     let admin = ConfigAccess::local_as(node.clone(), ::identity::Did::new(identity.did()).unwrap());
     let actor = ::identity::Did::new(agent.did()).unwrap();
-    for permission in [
-        gents_store::config_client::NodePermission::CollectionGet,
-        gents_store::config_client::NodePermission::DocumentRead,
-        gents_store::config_client::NodePermission::DocumentUpdate,
-        gents_store::config_client::NodePermission::DocumentDelete,
-        gents_store::config_client::NodePermission::DacRelationAdd,
-        gents_store::config_client::NodePermission::DacRelationDelete,
-    ] {
-        admin
-            .grant_node_permission(&actor, permission)
-            .await
-            .unwrap();
-    }
+    grant_node_permissions(
+        &admin,
+        &actor,
+        [
+            NodePermission::CollectionGet,
+            NodePermission::DocumentRead,
+            NodePermission::DocumentUpdate,
+            NodePermission::DocumentDelete,
+            NodePermission::DacRelationAdd,
+            NodePermission::DacRelationDelete,
+        ],
+    )
+    .await;
     let context = format!("{}:context", binding.agent_did);
     let tools = format!("{}:tools", binding.agent_did);
     let profile = format!("{}:inference", binding.agent_did);
@@ -638,14 +639,11 @@ impl Fixture {
             };
             format!("\"{request}\"")
         };
-        execute(
+        update_goal_fields(
             &self.agent_access(),
+            &self.goal,
             &format!(
-                r#"mutation {{ update_Goal(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{
-            continuation_sequence: {}, last_continued_from_request_id: {last},
-            wrapup_requested: {}, wrapup_completed: {}, tokens_used: {}, token_budget: {}
-        }}) {{ _docID }} }}"#,
-                escape_graphql_string(&self.goal.doc_id),
+                "continuation_sequence: {}, last_continued_from_request_id: {last}, wrapup_requested: {}, wrapup_completed: {}, tokens_used: {}, token_budget: {}",
                 before["sequence"],
                 before["wrapup_requested"],
                 before["wrapup_completed"],
@@ -1195,6 +1193,7 @@ impl Fixture {
             "children":children,"tokens_used":g.tokens_used.unwrap_or(0),"token_budget":g.token_budget})
     }
 }
+#[cfg(test)]
 pub(crate) async fn execute(access: &ConfigAccess, query: &str) {
     access.write("test.goal.fixture", query).await.unwrap();
 }

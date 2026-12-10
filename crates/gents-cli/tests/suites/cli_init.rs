@@ -51,88 +51,49 @@ async fn apply_config_root_through_served_home(
     node_did: &str,
     root: &Path,
 ) -> Result<()> {
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
-    let mut serve = spawn_server(home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, node_did, Duration::from_secs(30)).await?;
+    let served = CliServedHome::boot(home_dir, node_did).await?;
     run_cli_json(
         home_dir,
         &[
             "config",
             "apply",
             "--graphql",
-            &graphql,
+            served.graphql(),
             "--root",
             root.to_str().context("pack root utf8")?,
         ],
     )?;
-    serve.child.kill()?;
-    serve.child.wait()?;
     Ok(())
 }
 
 #[nuclei::test(threads = 2)]
 async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-
-    let model_name = format!("mock-model-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-
-    let port = allocate_port()?;
-    let agent_name = format!("cli-init-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
-
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
+    let home = CliServedMockHome::builder("cli-init").initialize()?;
     assert_eq!(
-        init.get("status").and_then(Value::as_str),
+        home.init().get("status").and_then(Value::as_str),
         Some("initialized")
     );
     assert_eq!(
-        init.pointer("/init/tool_ceiling").and_then(Value::as_str),
+        home.init()
+            .pointer("/init/tool_ceiling")
+            .and_then(Value::as_str),
         Some("Readonly")
     );
-    let node_did = node_did_from_init(&init)?;
-    let backend_id = generated_backend_id_for_agent(&node_did);
-    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(&init)?);
-
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    serve
-        .capturing(wait_for_runtime_ready(
-            &graphql,
-            &node_did,
-            Duration::from_secs(30),
-        ))
-        .await
-        .context("initial boot readiness")?;
+    let backend_id = generated_backend_id_for_agent(home.node_did());
+    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(home.init())?);
+    let served = home.serve().await.context("initial boot readiness")?;
 
     assert_runtime_init_state(
-        &graphql,
-        &node_did,
+        served.graphql(),
+        served.node_did(),
         &backend_id,
         &tools_id,
         ExpectedBackend {
             provider_kind: "OpenAiCompatible",
-            endpoint: mock_endpoint.endpoint(),
+            endpoint: served.mock().endpoint(),
             api_key: None,
             api_key_env_var: None,
-            model_name: &model_name,
+            model_name: served.model_name(),
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
@@ -142,41 +103,22 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
     )
     .await?;
 
-    drop(serve);
-
-    run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    serve
-        .capturing(wait_for_runtime_ready(
-            &graphql,
-            &node_did,
-            Duration::from_secs(30),
-        ))
+    let served = served
+        .restart()
         .await
         .context("restart readiness after idempotent init")?;
 
     assert_runtime_init_state(
-        &graphql,
-        &node_did,
+        served.graphql(),
+        served.node_did(),
         &backend_id,
         &tools_id,
         ExpectedBackend {
             provider_kind: "OpenAiCompatible",
-            endpoint: mock_endpoint.endpoint(),
+            endpoint: served.mock().endpoint(),
             api_key: None,
             api_key_env_var: None,
-            model_name: &model_name,
+            model_name: served.model_name(),
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
@@ -187,7 +129,7 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
     .await?;
 
     let backend_rows = graphql_query(
-        &graphql,
+        served.graphql(),
         &format!(
             r#"{{
                 InferenceBackendMetadata(filter: {{ backend_id: {{ _eq: "{}" }} }}) {{
@@ -207,14 +149,14 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
     );
 
     let agent_rows = graphql_query(
-        &graphql,
+        served.graphql(),
         &format!(
             r#"{{
                 Agent(filter: {{ node_did: {{ _eq: "{}" }} }}) {{
                     agent_did
                 }}
             }}"#,
-            escape_graphql_string(&node_did),
+            escape_graphql_string(served.node_did()),
         ),
     )
     .await?;
@@ -226,7 +168,7 @@ async fn init_bootstraps_backend_default_agent_and_tools_idempotently() -> Resul
         Some(1)
     );
     let tools_rows = graphql_query(
-        &graphql,
+        served.graphql(),
         &format!(
             r#"{{
                 Tools(filter: {{ tools_id: {{ _eq: "{}" }} }}) {{
@@ -502,64 +444,41 @@ async fn server_apply_root_waits_for_task_only_runtime_generation() -> Result<()
 
 #[nuclei::test(threads = 2)]
 async fn init_supports_provider_auth_backend_fields() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-
-    let model_name = format!("mock-openrouter-model-{}", Uuid::new_v4().simple());
     let raw_api_key = "openrouter-raw-key";
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .replies("OPENROUTER_BACKEND_OK")
-            .require_bearer(Some(raw_api_key))
-            .start()?;
-
-    let port = allocate_port()?;
-    let agent_name = format!("cli-openrouter-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
-
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--provider-kind",
-            "OpenRouter",
-            "--api-key",
-            raw_api_key,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
+    let home = CliServedMockHome::builder("cli-openrouter")
+        .scripted(|builder| {
+            builder
+                .replies("OPENROUTER_BACKEND_OK")
+                .require_bearer(Some(raw_api_key))
+        })
+        .init_arg("--provider-kind", "OpenRouter")
+        .init_arg("--api-key", raw_api_key)
+        .initialize()?;
     assert_eq!(
-        init.pointer("/init/provider_kind").and_then(Value::as_str),
+        home.init()
+            .pointer("/init/provider_kind")
+            .and_then(Value::as_str),
         Some("OpenRouter")
     );
     assert_eq!(
-        init.pointer("/init/api_key").and_then(Value::as_str),
+        home.init().pointer("/init/api_key").and_then(Value::as_str),
         Some("<redacted>")
     );
-    let node_did = node_did_from_init(&init)?;
-    let backend_id = generated_backend_id_for_agent(&node_did);
-    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(&init)?);
-
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let backend_id = generated_backend_id_for_agent(home.node_did());
+    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(home.init())?);
+    let served = home.serve().await?;
 
     assert_runtime_init_state(
-        &graphql,
-        &node_did,
+        served.graphql(),
+        served.node_did(),
         &backend_id,
         &tools_id,
         ExpectedBackend {
             provider_kind: "OpenRouter",
-            endpoint: mock_endpoint.endpoint(),
+            endpoint: served.mock().endpoint(),
             api_key: Some(raw_api_key),
             api_key_env_var: None,
-            model_name: &model_name,
+            model_name: served.model_name(),
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
@@ -776,36 +695,20 @@ async fn init_rejects_setting_both_api_key_and_api_key_env_var() -> Result<()> {
 
 #[nuclei::test(threads = 2)]
 async fn init_dangerously_overwrite_replaces_existing_home() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-
     let model_name = format!("overwrite-model-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
     let agent_name = format!("cli-overwrite-{}", Uuid::new_v4().simple());
+    let home = CliServedMockHome::builder("cli-overwrite")
+        .model_name(&model_name)
+        .node_name(&agent_name)
+        .initialize()?;
 
-    run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
-
-    let runtime_home = home_dir.join(".gents");
+    let runtime_home = home.home_dir().join(".gents");
     let stale_path = runtime_home.join("stale.txt");
     fs::write(&stale_path, "stale").context("writing stale file into runtime home")?;
     assert!(stale_path.exists(), "expected stale file to exist");
 
     run_init_json(
-        &home_dir,
+        home.home_dir(),
         &[
             "--dangerously-overwrite",
             "--node-name",
@@ -813,7 +716,7 @@ async fn init_dangerously_overwrite_replaces_existing_home() -> Result<()> {
             "--model-name",
             &model_name,
             "--inference-url",
-            mock_endpoint.endpoint(),
+            home.mock().endpoint(),
         ],
     )?;
 
@@ -831,51 +734,28 @@ async fn init_dangerously_overwrite_replaces_existing_home() -> Result<()> {
 
 #[nuclei::test(threads = 2)]
 async fn init_accepts_explicit_backend_and_model_together() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-
     let model_name = format!("explicit-model-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-
-    let port = allocate_port()?;
     let agent_name = format!("cli-explicit-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
     let backend_id = format!("{agent_name}-custom-backend");
-
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--backend-id",
-            &backend_id,
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
-    let node_did = node_did_from_init(&init)?;
-    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(&init)?);
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let served = CliServedMockHome::builder("cli-explicit")
+        .model_name(&model_name)
+        .node_name(&agent_name)
+        .init_arg("--backend-id", &backend_id)
+        .boot()
+        .await?;
+    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(served.init())?);
 
     assert_runtime_init_state(
-        &graphql,
-        &node_did,
+        served.graphql(),
+        served.node_did(),
         &backend_id,
         &tools_id,
         ExpectedBackend {
             provider_kind: "OpenAiCompatible",
-            endpoint: mock_endpoint.endpoint(),
+            endpoint: served.mock().endpoint(),
             api_key: None,
             api_key_env_var: None,
-            model_name: &model_name,
+            model_name: served.model_name(),
         },
         ExpectedModes {
             file_tools_mode: "ReadOnly",
@@ -1362,55 +1242,30 @@ async fn init_pins_the_tool_root_under_an_explicit_workspace_root_policy() -> Re
 
 #[nuclei::test(threads = 2)]
 async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-
-    let model_name = format!("write-model-{}", Uuid::new_v4().simple());
-    let mock_endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-
-    let port = allocate_port()?;
-    let agent_name = format!("cli-write-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
-
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &agent_name,
-            "--model-name",
-            &model_name,
-            "--write",
-            "--inference-url",
-            mock_endpoint.endpoint(),
-        ],
-    )?;
+    let home = CliServedMockHome::builder("cli-write")
+        .init_flag("--write")
+        .initialize()?;
     assert_eq!(
-        init.pointer("/init/tool_ceiling").and_then(Value::as_str),
+        home.init()
+            .pointer("/init/tool_ceiling")
+            .and_then(Value::as_str),
         Some("Readwrite")
     );
-    let node_did = node_did_from_init(&init)?;
-    let backend_id = generated_backend_id_for_agent(&node_did);
-    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(&init)?);
-
-    let mut serve = spawn_server(&home_dir, port)?;
-    wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let backend_id = generated_backend_id_for_agent(home.node_did());
+    let tools_id = generated_tools_id_for_agent(&agent_did_from_init(home.init())?);
+    let served = home.serve().await?;
 
     assert_runtime_init_state(
-        &graphql,
-        &node_did,
+        served.graphql(),
+        served.node_did(),
         &backend_id,
         &tools_id,
         ExpectedBackend {
             provider_kind: "OpenAiCompatible",
-            endpoint: mock_endpoint.endpoint(),
+            endpoint: served.mock().endpoint(),
             api_key: None,
             api_key_env_var: None,
-            model_name: &model_name,
+            model_name: served.model_name(),
         },
         ExpectedModes {
             file_tools_mode: "ReadWrite",
@@ -1420,7 +1275,7 @@ async fn init_with_write_tools_bootstraps_write_defaults() -> Result<()> {
     )
     .await?;
     let response = graphql_query(
-        &graphql,
+        served.graphql(),
         &format!(
             r#"{{
                 Tools(filter: {{ tools_id: {{ _eq: "{}" }} }}, limit: 1) {{

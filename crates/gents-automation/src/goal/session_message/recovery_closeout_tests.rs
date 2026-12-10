@@ -1,4 +1,5 @@
 use super::SessionGoals;
+use crate::goal::test_helpers::update_goal_fields;
 use gents_protocol::tool_call::AwaitMode;
 use gents_toolcalls::call::lifecycle::admission_fixture::{
     complete_child_managed_verified, completion_obligations, published_admission,
@@ -198,7 +199,7 @@ async fn generated_session_message_recovery_cases_use_accepted_call() {
                                 )
                                 .await
                                 .expect("persist a Goal in the caused session");
-                                seed_goal_status(
+                                update_goal_fields(
                                     &admission.tool.access().unwrap(),
                                     &goal,
                                     r#"status: "corrupted-status""#,
@@ -357,30 +358,4 @@ fn settled(
             .and_then(|(_, rest)| rest.split_once("</reason>"))
             .map(|(reason, _)| reason.to_owned()),
     }
-}
-
-/// Corrupt a persisted Goal status through the document mutation path the
-/// goal controller tests use, producing an unreadable assignment observation
-/// (`parsed_status` resolves the document but cannot parse the status).
-async fn seed_goal_status(
-    access: &gents_store::config_client::ConfigAccess,
-    goal: &crate::goal::GoalDocument,
-    fields: &str,
-) {
-    let doc_id = gents_store::graphql::escape_graphql_string(&goal.doc_id);
-    let node_did = gents_store::graphql::escape_graphql_string(&goal.node_did);
-    let response = access
-        .write(
-            "fixture.goal.seed_status",
-            &format!(
-                r#"mutation {{ update_Goal(filter: {{ _docID: {{ _eq: "{doc_id}" }}, node_did: {{ _eq: "{node_did}" }} }}, input: {{ {fields} }}) {{ _docID }} }}"#
-            ),
-        )
-        .await
-        .expect("seed Goal status as its owning Agent");
-    assert_eq!(
-        response["data"]["update_Goal"].as_array().map(Vec::len),
-        Some(1),
-        "seed Goal status must change the Agent's Goal: {response}"
-    );
 }

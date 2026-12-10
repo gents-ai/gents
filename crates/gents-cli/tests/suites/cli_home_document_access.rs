@@ -1,11 +1,11 @@
 use crate::support::*;
 
+#[cfg(feature = "vera")]
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
-use uuid::Uuid;
 
 const REPLY: &str = "HOME_DOCUMENT_ACCESS_REPLY";
 
@@ -92,47 +92,29 @@ fn kept(before: &[(String, u64)], after: &[(String, u64)], when: &str) -> Result
 }
 
 async fn a_home_is_initialized_served_used_and_reopened(document_acp: &str) -> Result<()> {
-    let tempdir = tempfile::tempdir().context("creating tempdir")?;
-    let home_dir = tempdir.path().join("home");
-    fs::create_dir_all(&home_dir)?;
-    let model_name = format!("mock-home-access-{}", Uuid::new_v4().simple());
-    let model =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
-            .replies(REPLY)
-            .start()?;
+    let home = CliServedMockHome::builder("cli-home-access")
+        .scripted(|builder| builder.replies(REPLY))
+        .init_arg("--document-acp", document_acp)
+        .initialize()?;
+    let home_dir = home.home_dir();
 
-    let init = run_init_json(
-        &home_dir,
-        &[
-            "--node-name",
-            &format!("cli-home-access-{}", Uuid::new_v4().simple()),
-            "--model-name",
-            &model_name,
-            "--inference-url",
-            model.endpoint(),
-            "--document-acp",
-            document_acp,
-        ],
-    )?;
-    node_did_from_init(&init)?;
-
-    let (serve, graphql) = served(&home_dir).await?;
-    prompted(&home_dir, "first start: answer the home's client")?;
-    let first = sessions(&home_dir, Some(&graphql))?;
+    let (serve, graphql) = served(home_dir).await?;
+    prompted(home_dir, "first start: answer the home's client")?;
+    let first = sessions(home_dir, Some(&graphql))?;
     anyhow::ensure!(
         first.iter().any(|(_, requests)| *requests >= 1),
         "the client's request is not in any session: {first:?}"
     );
     stop(serve).await?;
 
-    let (serve, graphql) = served(&home_dir).await?;
+    let (serve, graphql) = served(home_dir).await?;
     kept(
         &first,
-        &sessions(&home_dir, Some(&graphql))?,
+        &sessions(home_dir, Some(&graphql))?,
         "across the restart",
     )?;
-    prompted(&home_dir, "second start: answer the home's client again")?;
-    let second = sessions(&home_dir, Some(&graphql))?;
+    prompted(home_dir, "second start: answer the home's client again")?;
+    let second = sessions(home_dir, Some(&graphql))?;
     anyhow::ensure!(
         second.len() > first.len(),
         "the second start's request did not open a session: {second:?}"
@@ -141,7 +123,7 @@ async fn a_home_is_initialized_served_used_and_reopened(document_acp: &str) -> R
 
     kept(
         &second,
-        &sessions(&home_dir, None)?,
+        &sessions(home_dir, None)?,
         "for a client opening the stopped home",
     )?;
     Ok(())

@@ -1,49 +1,29 @@
 use crate::support::*;
 
-use std::{fs, time::Duration};
-
 use anyhow::{Context, Result};
 use serde_json::Value;
-use uuid::Uuid;
 
 #[nuclei::test(threads = 2)]
 async fn config_apply_reconciles_running_context_without_restart() -> Result<()> {
     let tempdir = tempfile::tempdir()?;
-    let home = tempdir.path().join("home");
     let root = tempdir.path().join("config");
-    fs::create_dir_all(&home)?;
-    let model = format!("running-apply-{}", Uuid::new_v4().simple());
-    let endpoint =
-        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model)
-            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
-            .start()?;
-    let init = run_init_json(
-        &home,
-        &[
-            "--node-name",
-            "running-apply",
-            "--model-name",
-            &model,
-            "--inference-url",
-            endpoint.endpoint(),
-        ],
-    )?;
-    let node_did = node_did_from_init(&init)?;
-    let (_server, port, _) =
-        spawn_server_with_ready_json_recovering(&home, allocate_port()?, &[], &[])?;
-    let graphql = graphql_url(port);
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+    let runtime = CliServedMockHome::builder("running-apply")
+        .node_name("running-apply")
+        .recover_stolen_port()
+        .boot()
+        .await?;
+    let home = runtime.home_dir();
     run_cli_text(
-        &home,
+        home,
         &[
             "config",
             "export",
             "--root",
             root.to_str().unwrap(),
             "--graphql",
-            &graphql,
+            runtime.graphql(),
             "--node-did",
-            &node_did,
+            runtime.node_did(),
         ],
     )?;
     let path = root.join("pack_config.json");
@@ -55,18 +35,18 @@ async fn config_apply_reconciles_running_context_without_restart() -> Result<()>
     config["contexts"][0]["system_prompt"] = Value::String("updated live prompt".to_string());
     write_json_file(&path, &config)?;
     run_cli_json(
-        &home,
+        home,
         &[
             "config",
             "apply",
             "--root",
             root.to_str().unwrap(),
             "--graphql",
-            &graphql,
+            runtime.graphql(),
         ],
     )?;
     let response = graphql_query(
-        &graphql,
+        runtime.graphql(),
         &format!(
             r#"{{ AgentContext(filter: {{ context_id: {{ _eq: "{}" }} }}, limit: 1) {{ system_prompt }} }}"#,
             escape_graphql_string(&context_id)

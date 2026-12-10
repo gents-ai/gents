@@ -1,4 +1,5 @@
 use super::SessionGoals;
+use crate::goal::test_helpers::verified_block_signer_did;
 use gents_protocol::request_lifecycle::{SessionMessageCause, SessionMessageTarget};
 use gents_protocol::tool_call::AwaitMode;
 use gents_session::session::message::plan::plan;
@@ -8,7 +9,6 @@ use gents_session::session::message::{
 };
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
-use gents_store::node_scope::ContextCalls as _;
 use gents_toolcalls::call::lifecycle::admission_fixture::{
     cause, owner, set_state, signer, PublishedAdmissionOptions, PublishedSessionMessage,
 };
@@ -25,18 +25,6 @@ async fn started(
         crate::lifecycle_hooks::composition(),
     )
     .await
-}
-
-/// Goal rows carry document ACP, so their signed blocks are read as the
-/// owning Agent; the node's own caller holds no relation to them.
-async fn signer_as_actor(node: &defra_node::Node, actor: &str, cid: &str) -> String {
-    let (block, signature) = node
-        .authorized_signed_block_bytes_by(cid, actor)
-        .await
-        .unwrap();
-    let block = defra_core::block::Block::from_dag_cbor(&block).unwrap();
-    let signature = defra_core::block::Signature::from_dag_cbor(&signature).unwrap();
-    db::block::verify::verified_signature_signer_did(&block, &signature).unwrap()
 }
 
 /// Goal rows are Agent-owned, so the calling Agent reads the canonical goal.
@@ -485,7 +473,7 @@ async fn agent_new_goal_publishes_for_target_with_the_caller_as_native_owner() {
         let history = caller_access.execute(&format!(r#"{{ _commits(docID: "{doc}", filter: {{fieldName: {{_eq: "_C"}}}}, order: {{height: ASC}}, limit: 1) {{cid}} }}"#)).await.unwrap();
         let cid = history["data"]["_commits"][0]["cid"].as_str().unwrap();
         assert_eq!(
-            signer_as_actor(&node, &caller.agent_did, cid).await,
+            verified_block_signer_did(&node, &caller.agent_did, cid).await,
             caller.agent_did
         );
     }

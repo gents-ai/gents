@@ -1,6 +1,7 @@
 use super::*;
 use crate::goal::operator_resume::support::{execute, Fixture, SESSION};
 use crate::goal::session_goal_control::process_command;
+use crate::goal::test_helpers::grant_node_permissions;
 use gents_protocol::goal_control::{
     GoalControlOutcome, GoalOperation, GoalRevision, SESSION_GOAL_CONTROL_VERSION,
 };
@@ -271,17 +272,17 @@ async fn user_without_session_access_receives_the_modeled_refusal() {
             fixture.node.clone(),
             ::identity::Did::new(fixture.identity.did()).unwrap(),
         );
-        for permission in [
-            gents_store::config_client::NodePermission::CollectionGet,
-            gents_store::config_client::NodePermission::DocumentRead,
-            gents_store::config_client::NodePermission::DocumentUpdate,
-            gents_store::config_client::NodePermission::DacRelationAdd,
-        ] {
-            admin
-                .grant_node_permission(&requester_did, permission)
-                .await
-                .unwrap();
-        }
+        grant_node_permissions(
+            &admin,
+            &requester_did,
+            [
+                gents_store::config_client::NodePermission::CollectionGet,
+                gents_store::config_client::NodePermission::DocumentRead,
+                gents_store::config_client::NodePermission::DocumentUpdate,
+                gents_store::config_client::NodePermission::DacRelationAdd,
+            ],
+        )
+        .await;
         let session = session_doc_id(&fixture).await;
         owner_access
             .add_actor_relationship("AgentSession", &session, "reader", &requester_did)

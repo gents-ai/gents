@@ -1,6 +1,7 @@
 use super::contract_tests::{persist_command, receipt, try_persist_command};
 use super::*;
 use crate::goal::session_goal_control::process_command;
+use crate::goal::test_helpers::grant_node_permissions;
 use gents_lean_vocab::families::goal_client_start_contracts_starts::{StartInput, StartOutput};
 use gents_protocol::goal_control::{GoalRevision, SESSION_GOAL_CONTROL_VERSION};
 use gents_protocol::request_admission::AgentRequestAdmissionRecord;
@@ -67,32 +68,32 @@ async fn drive_start(case: &StartInput<String>) -> bool {
     let admin = ConfigAccess::local_as(node.clone(), ::identity::Did::new(identity.did()).unwrap());
     for principal in [agent_identity.did(), other_agent_identity.did()] {
         let principal = ::identity::Did::new(principal).unwrap();
-        for permission in [
+        grant_node_permissions(
+            &admin,
+            &principal,
+            [
+                gents_store::config_client::NodePermission::CollectionGet,
+                gents_store::config_client::NodePermission::DocumentRead,
+                gents_store::config_client::NodePermission::DocumentUpdate,
+                gents_store::config_client::NodePermission::DocumentDelete,
+                gents_store::config_client::NodePermission::DacRelationAdd,
+                gents_store::config_client::NodePermission::DacRelationDelete,
+            ],
+        )
+        .await;
+    }
+    let foreign_did = ::identity::Did::new(foreign.did()).unwrap();
+    grant_node_permissions(
+        &admin,
+        &foreign_did,
+        [
             gents_store::config_client::NodePermission::CollectionGet,
             gents_store::config_client::NodePermission::DocumentRead,
             gents_store::config_client::NodePermission::DocumentUpdate,
-            gents_store::config_client::NodePermission::DocumentDelete,
             gents_store::config_client::NodePermission::DacRelationAdd,
-            gents_store::config_client::NodePermission::DacRelationDelete,
-        ] {
-            admin
-                .grant_node_permission(&principal, permission)
-                .await
-                .unwrap();
-        }
-    }
-    let foreign_did = ::identity::Did::new(foreign.did()).unwrap();
-    for permission in [
-        gents_store::config_client::NodePermission::CollectionGet,
-        gents_store::config_client::NodePermission::DocumentRead,
-        gents_store::config_client::NodePermission::DocumentUpdate,
-        gents_store::config_client::NodePermission::DacRelationAdd,
-    ] {
-        admin
-            .grant_node_permission(&foreign_did, permission)
-            .await
-            .unwrap();
-    }
+        ],
+    )
+    .await;
     for agent_did in [&binding.agent_did, &other_binding.agent_did] {
         let doc = super::agent_document_for_test(&access, identity.did(), agent_did).await;
         access
@@ -553,13 +554,12 @@ async fn drive_start(case: &StartInput<String>) -> bool {
                     )
                     .await
                     .unwrap());
-                admin
-                    .grant_node_permission(
-                        &::identity::Did::new(user.did()).unwrap(),
-                        gents_store::config_client::NodePermission::DocumentDelete,
-                    )
-                    .await
-                    .unwrap();
+                grant_node_permissions(
+                    &admin,
+                    &::identity::Did::new(user.did()).unwrap(),
+                    [gents_store::config_client::NodePermission::DocumentDelete],
+                )
+                .await;
                 access
                     .transact_write("test.goal.delete_original_session", |txn| {
                         let old_session = &old_session;
@@ -964,27 +964,26 @@ async fn client_goal_control_cannot_publish_user_graph_as_the_agent() {
             gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding).unwrap();
         let admin =
             ConfigAccess::local_as(node.clone(), ::identity::Did::new(runtime.did()).unwrap());
-        admin
-            .grant_node_permission(
-                &::identity::Did::new(user.did()).unwrap(),
-                gents_store::config_client::NodePermission::DocumentDelete,
-            )
-            .await
-            .unwrap();
+        grant_node_permissions(
+            &admin,
+            &::identity::Did::new(user.did()).unwrap(),
+            [gents_store::config_client::NodePermission::DocumentDelete],
+        )
+        .await;
         let actor = ::identity::Did::new(agent.did()).unwrap();
-        for permission in [
-            gents_store::config_client::NodePermission::CollectionGet,
-            gents_store::config_client::NodePermission::DocumentRead,
-            gents_store::config_client::NodePermission::DocumentUpdate,
-            gents_store::config_client::NodePermission::DocumentDelete,
-            gents_store::config_client::NodePermission::DacRelationAdd,
-            gents_store::config_client::NodePermission::DacRelationDelete,
-        ] {
-            admin
-                .grant_node_permission(&actor, permission)
-                .await
-                .unwrap();
-        }
+        grant_node_permissions(
+            &admin,
+            &actor,
+            [
+                gents_store::config_client::NodePermission::CollectionGet,
+                gents_store::config_client::NodePermission::DocumentRead,
+                gents_store::config_client::NodePermission::DocumentUpdate,
+                gents_store::config_client::NodePermission::DocumentDelete,
+                gents_store::config_client::NodePermission::DacRelationAdd,
+                gents_store::config_client::NodePermission::DacRelationDelete,
+            ],
+        )
+        .await;
         let agent_access =
             ConfigAccess::local_managed_agent(node.clone(), actor, agent.as_ref()).unwrap();
         let agent_doc = super::agent_document_for_test(&client, runtime.did(), agent.did()).await;
