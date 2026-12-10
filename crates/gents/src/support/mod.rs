@@ -151,6 +151,45 @@ pub async fn install_managed_agent(
     .await
 }
 
+pub async fn disable_agent(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    agent_did: &str,
+) {
+    use gents_documents::apply_desired_state_plan;
+    use gents_documents::{
+        read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    };
+    access
+        .transact_write("test.support.disable_agent", |txn| {
+            Box::pin(async move {
+                let (_, mut agent) = read_desired_state_record_in_txn(
+                    txn,
+                    gents_store::collection::Collection::Agent,
+                    node_did,
+                    agent_did,
+                )
+                .await?
+                .expect("the Agent to disable");
+                agent["enabled"] = false.into();
+                let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+                    collection: gents_store::collection::Collection::Agent,
+                    add: agent.clone(),
+                    update: agent,
+                }])?;
+                apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .expect("disable the Agent as its User");
+}
+
 /// A [`TestStore`](gents_store::test_support::TestStore) projecting what a
 /// trial home's node projects: the meta-only tool ceiling and the lifecycle
 /// hook composition.

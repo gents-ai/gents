@@ -73,6 +73,57 @@ fn background_wake_input(session_id: &str) -> gents_protocol::request_input::Req
     }
 }
 
+/// A failed scheduled background-completion wake of `actors`' Agent, its
+/// retry budget pinned at `max_retries`, terminalized `elapsed_seconds` ago.
+async fn seed_failed_background_wake(
+    db: &gents_store::test_support::TestStore,
+    actors: &RequestActors,
+    session_id: &str,
+    request_id: &str,
+    retry_count: u64,
+    max_retries: u64,
+    elapsed_seconds: u64,
+) {
+    let terminalized_at = chrono::Utc::now() - chrono::Duration::seconds(elapsed_seconds as i64);
+    let created_at = crate::support::agent_requests::canonical_at(
+        terminalized_at - chrono::Duration::seconds(1),
+    );
+    let terminalized_at = terminalized_at.to_rfc3339();
+    let mut seed = RequestSeed::new(request_id, session_id, &created_at);
+    seed.content = Some("continue after background completion");
+    seed.execution_origin = Some("scheduled");
+    let mut create = actors.request_create(&seed);
+    create.input = background_wake_input(session_id);
+    create.retry_count = retry_count.try_into().unwrap();
+    let failed_doc = actors.create_signed(create).await;
+    gents_session::request::retry_budget::write_pin(
+        actors.node.clone(),
+        db.node_identity.clone(),
+        db.node_identity.did(),
+        &failed_doc,
+        max_retries,
+    )
+    .await
+    .unwrap();
+    actors
+        .update_request(
+            &failed_doc,
+            serde_json::json!({
+                "lifecycle_state": "failed",
+                "failure_reason": "provider failed",
+                "terminalized_at": terminalized_at,
+            }),
+        )
+        .await;
+    actors
+        .seed_session_observation_from_request(
+            session_id,
+            request_id,
+            "continue after background completion",
+        )
+        .await;
+}
+
 #[nuclei::test]
 async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
     use gents_lean_vocab::families::wake_redrive_sweep_sweep;
@@ -83,47 +134,16 @@ async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
         let access = &actors.agent_access;
         let node_did = db.node_identity.did().to_string();
         let session_id = "wake-isolated-backoff-session";
-        let request_id = "failed-isolated-backoff-wake";
-        let input = background_wake_input(session_id);
-        let terminalized_at =
-            chrono::Utc::now() - chrono::Duration::seconds(case.input.elapsed_seconds as i64);
-        let created_at = crate::support::agent_requests::canonical_at(
-            terminalized_at - chrono::Duration::seconds(1),
-        );
-        let terminalized_at = terminalized_at.to_rfc3339();
-        let mut seed = RequestSeed::new(request_id, session_id, &created_at);
-        seed.content = Some("continue after background completion");
-        seed.execution_origin = Some("scheduled");
-        let mut create = actors.request_create(&seed);
-        create.input = input;
-        create.retry_count = case.input.retry_count.try_into().unwrap();
-        let failed_doc = actors.create_signed(create).await;
-        gents_session::request::retry_budget::write_pin(
-            actors.node.clone(),
-            db.node_identity.clone(),
-            db.node_identity.did(),
-            &failed_doc,
+        seed_failed_background_wake(
+            &db,
+            &actors,
+            session_id,
+            "failed-isolated-backoff-wake",
+            case.input.retry_count,
             case.input.max_retries,
+            case.input.elapsed_seconds,
         )
-        .await
-        .unwrap();
-        actors
-            .update_request(
-                &failed_doc,
-                serde_json::json!({
-                    "lifecycle_state": "failed",
-                    "failure_reason": "provider failed",
-                    "terminalized_at": terminalized_at,
-                }),
-            )
-            .await;
-        actors
-            .seed_session_observation_from_request(
-                session_id,
-                request_id,
-                "continue after background completion",
-            )
-            .await;
+        .await;
 
         let before = background_wake_retry_rows(access, session_id).await;
         let report = RequestLifecycle::redrive_failed_background_wakeups_with_identities(
@@ -153,6 +173,45 @@ async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
             rows_unchanged: background_wake_retry_rows(access, session_id).await == before,
         });
     }
+}
+
+/// Property: a sweep holding the identity of an Agent disabled since the
+/// runtime last published its snapshot (the disable revokes the Agent's grants
+/// in its own transaction; the snapshot follows later) treats that Agent's
+/// refused scan as its failure for the tick, and still redrives the failed
+/// wake of the healthy Agent beside it.
+#[nuclei::test]
+async fn a_disabled_agent_in_the_sweep_does_not_stop_a_healthy_agents_redrive() {
+    let db = trial_store("lifecycle-background-wake-disabled-sibling").await;
+    let actors = RequestActors::new(&db).await;
+    let node_did = db.node_identity.did().to_string();
+    seed_failed_background_wake(
+        &db,
+        &actors,
+        "wake-disabled-sibling-session",
+        "failed-wake-beside-disabled-sibling",
+        0,
+        6,
+        3600,
+    )
+    .await;
+    let (sibling, binding) = crate::support::install_managed_agent(
+        &db,
+        &actors.fixture.access,
+        &actors.fixture.user,
+        "Disabled sibling",
+    )
+    .await;
+    crate::support::disable_agent(&actors.fixture.access, &node_did, &binding.agent_did).await;
+
+    let report = RequestLifecycle::redrive_failed_background_wakeups_with_identities(
+        &db.node,
+        &node_did,
+        &[actors.agent().clone(), sibling],
+    )
+    .await
+    .expect("a disabled Agent's refused scan fails only that Agent");
+    assert_eq!(report.redriven, 1, "{report:?}");
 }
 
 /// Property: a failed background wake is not redriven before its persisted
