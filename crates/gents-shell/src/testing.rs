@@ -5,12 +5,13 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use ratatui::layout::Rect;
 use ratatui::{Frame, Terminal};
 
 use crate::app::layers::LayerKind;
 use crate::app::session_rows;
 use crate::app::transcript::ChatLine;
-use crate::app::App;
+use crate::app::{App, Pane};
 use crate::draw;
 use crate::keys::KeySet;
 use crate::layout::{layout, Right, Screen};
@@ -234,6 +235,25 @@ pub fn click_text(app: &mut App, text: &str) {
         row,
         modifiers: KeyModifiers::NONE,
     }));
+}
+
+/// The conversation's rows as drawn with no pin.
+pub fn unpinned_rows(app: &App) -> Rect {
+    let pane = app.panes().expect("the panes").agent;
+    app.visible_rows(Pane::Agent, app.conversation_rect(pane))
+}
+
+/// A line of `tone` saying `text`, with no item, change or request.
+pub fn line(text: &str, tone: Tone) -> ChatLine {
+    ChatLine {
+        text: text.to_string(),
+        tone,
+        item: None,
+        change: None,
+        under: None,
+        tool: None,
+        request: None,
+    }
 }
 
 pub fn numbered(count: usize) -> Vec<ChatLine> {

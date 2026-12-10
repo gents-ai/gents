@@ -54,7 +54,7 @@ fn is_own(line: &ChatLine) -> bool {
 
 /// Whether the last line of your message says it was not sent, a failure and its reason: on an
 /// own line, or on the line its request's end left with no item (`App::ended`).
-fn says_not_sent(line: &ChatLine) -> bool {
+pub(super) fn says_not_sent(line: &ChatLine) -> bool {
     let last = line.text.rsplit_once('\n').map(|(_, last)| last);
     let own = is_own(line) || line.item.is_none();
     line.tone == Tone::You && own && last.is_some_and(|last| last.starts_with(NOT_SENT_ROW))
@@ -317,9 +317,14 @@ impl Tab {
         rows.map(|(.., join)| join).collect()
     }
 
+    /// The line that shows `row` of `wrapped_rows`; a card's rows show none.
+    pub(super) fn line_at(&self, width: u16, row: usize) -> Option<&ChatLine> {
+        self.lines.get(self.rows_of_lines(width).get(row)?.2?)
+    }
+
     /// The item whose line shows `row` of `wrapped_rows`, when lines open under it.
     pub(super) fn opener_at(&self, width: u16, row: usize) -> Option<String> {
-        let line = &self.lines[self.rows_of_lines(width).get(row)?.2?];
+        let line = self.line_at(width, row)?;
         let item = line.item.as_ref()?;
         let opens = self
             .lines
@@ -789,11 +794,15 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// The columns your message's text wraps to in a conversation `width` columns wide.
+pub(super) fn bubble_room(width: usize) -> usize {
+    (width * 3 / 4).min(width.saturating_sub(4)).max(1)
+}
+
 /// Padded on the left so one block of text ends at the right edge, with a blank row above and
 /// below for its tint, which a copy leaves out. Padding in the text keeps search columns right.
 pub(super) fn bubble(text: &str, width: usize) -> Vec<(String, &'static str)> {
-    let room = (width * 3 / 4).min(width.saturating_sub(4)).max(1);
-    let rows = joined_rows(text, room);
+    let rows = joined_rows(text, bubble_room(width));
     let widest = rows
         .iter()
         .map(|(row, _)| Span::raw(row.as_str()).width())

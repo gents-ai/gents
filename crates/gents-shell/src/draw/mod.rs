@@ -144,6 +144,10 @@ fn draw_search(app: &App, search: &Search, has_keys: bool, buf: &mut Buffer) {
         rows.map(|(row, _)| row).collect()
     });
     let visible = app.visible_rows(search.pane, rows);
+    let visible = match search.pane {
+        Pane::Agent => app.pinned(visible).1,
+        _ => visible,
+    };
     let (drawn, top, area) = search_view(app, search.pane, &lines, rows, visible);
     let starts = list::starts(&lines, &drawn);
     for (index, found) in found.iter().enumerate() {
@@ -689,6 +693,36 @@ mod tests {
             find(&screen(&app), "ctrl-w ...").map(|(row, _)| row),
             Some(34)
         );
+    }
+
+    #[test]
+    fn search_never_lights_the_pin() {
+        use crate::testing::{line, unpinned_rows};
+        let mut app = App::new(Vim, 45, 21);
+        let mut lines = vec![line("alpha", Tone::You), line("", Tone::Plain)];
+        lines.extend((0..20).map(|n| match n {
+            8 | 11 => line(&format!("reply {n} needle"), Tone::Reply),
+            _ => line(&format!("reply {n}"), Tone::Reply),
+        }));
+        app.tabs[0].lines = lines;
+        press(&mut app, "esc /");
+        type_text(&mut app, "needle");
+        press(&mut app, "enter");
+        let area = unpinned_rows(&app);
+        let shown = app.conversation_rows(area.width);
+        let first = shown
+            .iter()
+            .position(|(row, _)| row.contains("reply 8 needle"));
+        let first = first.expect("the needle the pin covers");
+        app.tabs[0].scroll = shown.len() - usize::from(area.height) - first;
+        let buf = buffer(&app);
+        let lit = |x: u16, y: u16| {
+            let cell = &buf[(x, y)];
+            cell.bg == theme::MARKER || cell.modifier.contains(Modifier::UNDERLINED)
+        };
+        assert!((area.left()..area.right()).all(|x| !lit(x, area.y)));
+        let (y, x) = find(&rows(&buf), "11 needle").expect("the needle below");
+        assert!((x + 3..x + 9).all(|x| lit(x, y)));
     }
 
     #[test]
