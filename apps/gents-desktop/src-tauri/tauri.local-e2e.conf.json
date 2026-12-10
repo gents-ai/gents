@@ -7,6 +7,7 @@
         "attention",
         "default",
         "desktop-runtime-admin",
+        "main-window",
         "menu-bar-setting",
         "native-windows",
         "open-links",

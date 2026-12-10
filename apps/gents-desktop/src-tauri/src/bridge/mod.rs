@@ -208,7 +208,8 @@ pub fn run() {
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled,
         run_on_startup::desktop_run_on_startup,
-        run_on_startup::desktop_set_run_on_startup
+        run_on_startup::desktop_set_run_on_startup,
+        desktop_show_main
     ]);
     #[cfg(all(desktop, not(target_os = "macos")))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -218,12 +219,14 @@ pub fn run() {
         plugin_window::desktop_plugin_prompt_to_main,
         run_on_startup::desktop_run_on_startup,
         run_on_startup::desktop_set_run_on_startup,
+        desktop_show_main,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
     ]);
     #[cfg(not(desktop))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        desktop_show_main,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
@@ -535,6 +538,21 @@ where
         }
         let _ = window.set_focus();
     }
+}
+
+/// Brings the main view forward for the view itself, as the shell's own ways
+/// back to it do: the window alone cannot unhide an app the system hid whole
+/// (a quiet login launch, Hide Gents). A phone app's one view has nowhere
+/// to come forward from.
+#[tauri::command]
+fn desktop_show_main<R>(app: tauri::AppHandle<R>)
+where
+    R: tauri::Runtime,
+{
+    #[cfg(desktop)]
+    show_main_window(&app);
+    #[cfg(not(desktop))]
+    let _ = app;
 }
 
 /// Sent to the main view with a place in the app to open, from a plugin's

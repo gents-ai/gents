@@ -113,8 +113,12 @@ export function onWindowFocused(handler: () => void): () => void {
   };
 }
 
+/** Brings this view forward. The main view asks the shell, which first
+    unhides an app the system hid whole (a quiet login launch, Hide Gents);
+    a window alone cannot. */
 export async function showAndFocusWindow() {
   const appWindow = getCurrentWindow();
+  if (appWindow.label === "main") return invoke<void>("desktop_show_main");
   await appWindow.show();
   await appWindow.setFocus();
 }

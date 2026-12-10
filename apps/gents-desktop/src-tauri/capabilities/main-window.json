@@ -1,0 +1,6 @@
+{
+  "identifier": "main-window",
+  "description": "The main view brings itself forward through the shell, which unhides the app first when the system hid it whole.",
+  "windows": ["main"],
+  "permissions": ["main-window"]
+}
