@@ -33,7 +33,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Notifications",
     icon: Bell,
     Panel: NotificationsGroup,
-    flag: "notifications",
   },
   {
     group: "App",

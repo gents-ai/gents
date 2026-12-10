@@ -1,6 +1,6 @@
 import type { FleetStore } from "../../../hooks/fleetStore";
 import type { SelectionStore } from "../../../hooks/selectionStore";
-import { flag, notifyKinds } from "@/preferences";
+import { notifyKinds } from "@/preferences";
 import { inNativeShell, windowLabel } from "../../../lib/nativeShell";
 import type { Route } from "../router";
 import { changesBetween, type NotifyEvent, type NotifyKind } from "./events";
@@ -24,7 +24,6 @@ const UNPACED: ReadonlySet<NotifyKind> = new Set(["question", "failed"]);
 export type NotifyDeps = PaceDeps & {
   /** the window is shown, in front or not */
   visible: () => boolean;
-  enabled: () => boolean;
   kinds: () => Record<NotifyKind, boolean>;
   /** this window tells about the fleet: the main window, or a browser tab */
   speaks: () => boolean;
@@ -33,7 +32,6 @@ export type NotifyDeps = PaceDeps & {
 const defaults = (selection: SelectionStore): NotifyDeps => ({
   ...paceDefaults(() => selection.getState().nodeDid),
   visible: () => document.visibilityState === "visible",
-  enabled: () => flag("notifications"),
   kinds: notifyKinds,
   speaks: () => !inNativeShell() || windowLabel() === "main",
 });
@@ -149,7 +147,6 @@ export function watchNotifications(
   const unsubscribe = stores.fleet.subscribe((next) => {
     const events = changesBetween(prev, next, since);
     prev = next;
-    if (!deps.enabled()) return;
     const kinds = deps.kinds();
     for (const e of events) {
       if (!kinds[e.kind] || told.has(e.key)) continue;
