@@ -45,7 +45,7 @@ heap-profiling = ["dep:tikv-jemallocator"]
 # Release builds enable it (`make release-cli` and the release workflows);
 # workspace builds and tests leave it off because it adds the Vera node and
 # its consensus library to the build.
-vera = ["gents-host/vera", "dep:hex", "dep:zeroize"]
+vera = ["gents-host/vera", "dep:hex", "dep:zeroize", "futures-util/io"]
 
 [dependencies]
 gents-eval.workspace = true
