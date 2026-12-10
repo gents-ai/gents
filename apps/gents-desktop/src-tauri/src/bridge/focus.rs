@@ -1,13 +1,17 @@
 //! Which of the app's windows the person is looking at.
+#[cfg(target_os = "macos")]
 use std::sync::Mutex;
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 /// The view of the app (the main view or another, never a plugin's own
-/// window) that had focus last, where a clicked notification opens.
+/// window) that had focus last, where a clicked notification opens. Only
+/// macOS reports a notification's click.
+#[cfg(target_os = "macos")]
 #[derive(Default)]
 pub(super) struct LastView(Mutex<Option<String>>);
 
+#[cfg(target_os = "macos")]
 pub(super) fn setup<R>(app: &tauri::App<R>)
 where
     R: Runtime,
@@ -16,6 +20,7 @@ where
 }
 
 /// Remembers `label` once it has focus, when it is a view of the app.
+#[cfg(target_os = "macos")]
 pub(super) fn focused<R>(app: &AppHandle<R>, label: &str)
 where
     R: Runtime,
@@ -32,6 +37,7 @@ where
 }
 
 /// The view the person used last, if it is still there.
+#[cfg(target_os = "macos")]
 pub(super) fn last_view<R>(app: &AppHandle<R>) -> Option<String>
 where
     R: Runtime,
@@ -46,8 +52,11 @@ where
 /// Where a clicked notification opens. A plugin's own window opens its own
 /// notices. Anything else opens in the view the person used last while it
 /// is open (the main view not while it is closed out of sight), otherwise
-/// in another open view, and the main view comes back only when no other
-/// view is open. `open` holds every open window's label.
+/// in the main view while it is shown, otherwise in another open view, the
+/// lowest numbered; the main view comes back only when no other view is
+/// open, and without it the posting window opens it. `open` holds every
+/// open window's label.
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn click_target<'a>(
     posting: &'a str,
     last: Option<&'a str>,
@@ -65,13 +74,26 @@ pub(super) fn click_target<'a>(
     if let Some(last) = last.filter(shown) {
         return last;
     }
+    if shown(&"main") {
+        return "main";
+    }
+    let number = |label: &str| {
+        label
+            .strip_prefix("gents-view-")
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(u64::MAX)
+    };
     let mut others: Vec<&str> = open
         .iter()
         .copied()
         .filter(|label| *label != "main" && shown(label))
         .collect();
-    others.sort_unstable();
-    others.first().copied().unwrap_or("main")
+    others.sort_unstable_by_key(|label| (number(label), *label));
+    match others.first() {
+        Some(other) => other,
+        None if open.contains(&"main") => "main",
+        None => posting,
+    }
 }
 
 /// The app's window that has focus; none while another app is in front or
@@ -124,29 +146,60 @@ mod tests {
     #[test]
     fn a_click_opens_in_the_view_used_last_and_brings_main_back_only_alone() {
         let page = super::super::plugin_window::LABEL_PREFIX.to_owned() + "626f617264";
-        let open = ["main", "gents-view-2", "gents-view-1", page.as_str()];
+        let open = [
+            "main",
+            "gents-view-10",
+            "gents-view-2",
+            "gents-view-1x",
+            page.as_str(),
+        ];
         assert_eq!(
-            click_target("main", Some("gents-view-2"), &open, true),
-            "gents-view-2"
+            click_target("main", Some("gents-view-10"), &open, true),
+            "gents-view-10"
         );
         assert_eq!(click_target("main", Some("main"), &open, false), "main");
-        /* main closed out of sight, or the last view gone: another view */
+        /* the last view gone or a plugin's own: the main view while shown */
+        assert_eq!(
+            click_target("main", Some("gents-view-9"), &open, false),
+            "main"
+        );
+        assert_eq!(
+            click_target("main", Some(page.as_str()), &open, false),
+            "main"
+        );
+        /* main closed out of sight: the lowest numbered other view */
         assert_eq!(
             click_target("main", Some("main"), &open, true),
+            "gents-view-2"
+        );
+        assert_eq!(click_target("main", None, &open, true), "gents-view-2");
+        /* main closed with Cmd-W while a new window is open, whichever
+        had focus last */
+        let two = ["main", "gents-view-1"];
+        assert_eq!(
+            click_target("main", Some("main"), &two, true),
             "gents-view-1"
         );
         assert_eq!(
-            click_target("main", Some("gents-view-9"), &open, true),
+            click_target("main", Some("gents-view-1"), &two, true),
             "gents-view-1"
         );
-        assert_eq!(click_target("main", None, &open, true), "gents-view-1");
-        /* a plugin's own window is never where the app's notices open */
+        /* main comes back only alone */
         assert_eq!(
             click_target("main", Some(page.as_str()), &["main", page.as_str()], true),
             "main"
         );
         assert_eq!(click_target("main", None, &["main"], true), "main");
-        /* it opens its own notices */
+        /* without the main view */
+        assert_eq!(
+            click_target("gents-view-3", None, &["gents-view-3"], true),
+            "gents-view-3"
+        );
+        assert_eq!(
+            click_target("gents-view-3", None, &[], true),
+            "gents-view-3"
+        );
+        /* a plugin's own window opens its own notices */
         assert_eq!(
             click_target(page.as_str(), Some("gents-view-2"), &open, false),
             page.as_str()

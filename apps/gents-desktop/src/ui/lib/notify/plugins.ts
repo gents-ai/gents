@@ -45,8 +45,9 @@ export type PluginNotifyDeps = PaceDeps & {
   ) => void;
 };
 
-const defaults = (): PluginNotifyDeps => ({
-  ...paceDefaults(),
+/** The app's own, with `node` the view's node. */
+export const pluginNotifyDefaults = (node: () => string | null): PluginNotifyDeps => ({
+  ...paceDefaults(node),
   enabled: () => flag("notifications") && flag("pack-notifications"),
   speaks: ({ id }) => !inNativeShell() || speaksHere(id, windowLabel(), windowOpen),
   switchedOn: pluginNotifyOn,
@@ -206,7 +207,7 @@ const refuser =
     throw new Error(`${caller.id}: ctx.notify: ${why}`);
   };
 
-export function createPluginNotifier(deps: PluginNotifyDeps = defaults()) {
+export function createPluginNotifier(deps: PluginNotifyDeps) {
   const shown = new Map<string, number[]>();
   /* a kind that's off is offered once while the app runs, not on every try */
   const offered = new Set<string>();

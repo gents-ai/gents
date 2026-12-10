@@ -101,7 +101,9 @@ export type Pacer<E> = {
 };
 
 /** The app's own platform, clock, window and navigation. */
-export const paceDefaults = (): PaceDeps => ({
+/** `node`: this view's node, which a place opened in another view is read
+    against there, as it would be here. */
+export const paceDefaults = (node: () => string | null = () => null): PaceDeps => ({
   platform: notifyPlatform,
   now: () => Date.now(),
   focused: windowInFront,
@@ -111,7 +113,7 @@ export const paceDefaults = (): PaceDeps => ({
       : Promise.resolve(false),
   open: (to, window) =>
     window && inNativeShell() && window !== windowLabel()
-      ? void openPlaceIn(window, pathFor(to)).catch(notShown)
+      ? void openPlaceIn(window, pathFor(to), node()).catch(notShown)
       : navigate(to),
   offer: (offer, open) =>
     void toast(offer.title, { action: { label: offer.action, onClick: open } }),

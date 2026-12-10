@@ -170,6 +170,7 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 run_on_startup::refresh(app.handle());
+                #[cfg(target_os = "macos")]
                 focus::setup(app);
                 links::setup(app)?;
                 plugin_window::setup(app);
@@ -238,6 +239,7 @@ pub fn run() {
     ]);
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
+        #[cfg(target_os = "macos")]
         if matches!(event, tauri::WindowEvent::Focused(true)) {
             focus::focused(window.app_handle(), window.label());
         }

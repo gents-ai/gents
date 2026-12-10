@@ -220,7 +220,7 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   /* the UX plugin host and its doors: reads the stores, re-renders nothing */
   useUxHost(app, bridge.listenToUpdates);
   useMainNavigation();
-  useOpenedPlaces();
+  useOpenedPlaces(app.actions.selectNode);
   return <NodeNavigationGuard />;
 }
 
